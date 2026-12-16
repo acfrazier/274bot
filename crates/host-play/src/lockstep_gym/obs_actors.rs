@@ -5,8 +5,8 @@ use api::game_data::NpcAttackKind;
 use api::snapshot::{
     ActorKind, ActorTargetView, GameSnapshot, NpcView, PlayerView, ProjectileView, WorldTile,
 };
-use client::client::Client;
-use client::dash3d::client_entity::ClientEntity;
+use client_adapter::dash3d::client_entity::ClientEntity;
+use client_adapter::Client;
 use script::combat::tables::StyleMask;
 use script::combat::CombatTables;
 

@@ -15,7 +15,7 @@ use api::obj_names::ObjNames;
 use api::process_condition::ProcessConditions;
 use api::snapshot::WorldTile;
 use api::work::{SubmissionRefusal, WorkAdmission, WorkTicket};
-use client::config::Cache;
+use client_adapter::config::Cache;
 use nav_planner::bank_fetch::BankRows;
 use nav_planner::router::{AvoidRect, FindOptions};
 use nav_planner::world::NavWorld;

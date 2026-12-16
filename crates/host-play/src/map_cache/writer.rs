@@ -10,7 +10,7 @@ use crate::map_cache::storage::{regular_file_length, sync_directory, unit_relati
 use crate::map_cache::{
     MAX_ARTIFACT_ROOT_ENTRIES, MAX_CACHE_ARTIFACT_ROOTS, MAX_CACHE_SCAN_ENTRIES,
 };
-use client::map_cache::MAP_PLANES;
+use client_adapter::map_cache::MAP_PLANES;
 use nav_planner::map::cache::{
     ArtifactIdentity, Checkpoint, CompletedUnit, UnitKey, CHECKPOINT_SCHEMA,
 };

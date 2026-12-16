@@ -2,6 +2,7 @@
 
 use super::*;
 use api::snapshot::WorldTile;
+use client_adapter::SnapshotExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -193,7 +194,7 @@ fn tile_from_env() -> WorldTile {
     tile
 }
 
-fn send_cheat(client: &mut client::client::Client, command: &str) -> Result<(), String> {
+fn send_cheat(client: &mut client_adapter::Client, command: &str) -> Result<(), String> {
     if api::interact::cheat(client, command).is_sent() {
         Ok(())
     } else {
@@ -202,7 +203,7 @@ fn send_cheat(client: &mut client::client::Client, command: &str) -> Result<(), 
 }
 
 fn live_frame(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     username: &str,
     account: &str,
     tile: WorldTile,
@@ -254,7 +255,7 @@ fn live_frame(
             }
             SeedPhase::Logout => {
                 let ifaces = Arc::clone(&client.ifaces);
-                if api::interact::logout(client, &ifaces) {
+                if client_adapter::logout(client, &ifaces) {
                     state.phase = SeedPhase::WaitRelog;
                     arm.arm_explicit_login();
                     Ok(())

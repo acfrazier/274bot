@@ -1,7 +1,9 @@
 //! Producer-thread allocation and retained-size gates for selected actors.
-use api::snapshot::{actor_observation, ActorObservationView, ActorSelector};
-use client::client::{Client, ClientConfig};
-use client::dash3d::ClientPlayer;
+use api::snapshot::{ActorObservationView, ActorSelector};
+use client_adapter::client_types::ClientConfig;
+use client_adapter::dash3d::ClientPlayer;
+use client_adapter::snapshot::actor_observation;
+use client_adapter::Client;
 use scenario::actor::ActorObserver;
 use scenario::{
     Proof, RunnerStatus, Scenario, ScenarioRunner, ScenarioSettings, Seed, Step, StepKind, Wait,
@@ -25,7 +27,7 @@ fn client() -> Client {
     client.local_player = Some(player);
     client.map_build_base_x = 3200;
     client.map_build_base_z = 3200;
-    client.bump_gens(client::io::ServerProt::PLAYER_INFO);
+    client.bump_gens(client_adapter::io::ServerProt::PLAYER_INFO);
     client
 }
 

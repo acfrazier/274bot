@@ -10,7 +10,7 @@ use std::{
 use api::identity::SessionKey;
 use api::lifecycle::{Intent, IntentGeneration};
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use parking_lot::{Mutex, MutexGuard};
 use scenario::file_scenario::{self as grammar, FileCheck, FileJournal, FileRole};
 use script::surface::extension::{
@@ -132,8 +132,8 @@ enum Preamble {
 struct SeedCall {
     sequence: u64,
     pending: FixtureCall,
-    observer: api::scenario_observe::ScenarioObserveAdapter,
-    events: Box<[Option<api::scenario_observe::AppliedEvent>]>,
+    observer: client_adapter::scenario_observe::ScenarioObserveAdapter,
+    events: Box<[Option<client_adapter::scenario_observe::AppliedEvent>]>,
 }
 
 enum FixtureCall {

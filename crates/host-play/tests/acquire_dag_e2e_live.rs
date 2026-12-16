@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::interact;
 use api::snapshot::{GameSnapshot, ItemView, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use host::Pump;
 use host_play::{ProfileOptions, SharedClientTemplate, SlotArm};
 use script::native::NativePhase;

@@ -89,7 +89,7 @@ pub mod tick_engine_test_support;
 pub mod walk_map;
 #[cfg(feature = "js")]
 pub use card_siblings::card_siblings;
-pub use client::Transport;
+pub use client_adapter::Transport;
 pub use profile::{
     install_resource_root, parse_profile_args, parse_revision, GameDataStatus, NavLoadCounters,
     ProfileClass, ProfileOptions, ProfileSelection, ServerProfile, TemplatePreparation,
@@ -103,7 +103,7 @@ use std::sync::{Arc, Mutex};
 pub use host::lock_order::{Mutex as SharedMutex, MutexGuard as SharedMutexGuard};
 
 #[cfg(test)]
-use client::client::Client;
+use client_adapter::Client;
 pub use host::debug_enabled;
 pub use host::set_debug;
 pub use host::Host;

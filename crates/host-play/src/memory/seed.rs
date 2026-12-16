@@ -26,7 +26,7 @@ pub(super) static SEEDS: Mutex<Option<HashMap<String, Arc<Mutex<Seed>>>>> = Mute
 /// Called from the existing frontend slot observe hook. Drives the selected
 /// benchmark's seed/proof; unseeded idle installs no seeds.
 pub(crate) fn client_frame(
-    c: &mut client::client::Client,
+    c: &mut client_adapter::Client,
     name: &str,
     hold: bool,
     run_state: Option<script::RunState>,
@@ -53,7 +53,7 @@ pub(crate) fn client_frame(
 /// One client frame of a slot's seed. A duel slot reports its tile to the pair
 /// gate on every in-scene frame, even when the runner or a pending Start sends
 /// nothing.
-pub(super) fn seed_frame(seed: &mut Seed, c: &mut client::client::Client, hold: bool) {
+pub(super) fn seed_frame(seed: &mut Seed, c: &mut client_adapter::Client, hold: bool) {
     if let Some(duel) = &seed.duel {
         if let Some(tile) = duel_scene_tile(c) {
             duel.gate.observe(duel.slot, tile);

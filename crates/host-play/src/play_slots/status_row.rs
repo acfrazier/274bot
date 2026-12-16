@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use client::client::Client;
+use client_adapter::Client;
 
 use crate::play_status::{apply_startup_phase, copy_stream_bytes, lock_statuses, StartupSample};
 #[cfg(any(

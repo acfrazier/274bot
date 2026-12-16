@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use api::snapshot::{ActorKind, GameSnapshot, ItemContainer};
+use client_adapter::io::ClientProt289;
 #[cfg(all(feature = "live-harness", feature = "test-support"))]
-use client::client::Client;
-use client::io::ClientProt289;
+use client_adapter::Client;
 use script::interact::InteractReq;
 use script::native::{HostAuthority, NativePhase, ScriptStatus, StatusValue};
 use serde_json::{json, Value};

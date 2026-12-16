@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use api::interact::{self, Driver};
 use api::prot::Send as ProtSend;
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use host::{Pump, SlotInput};
 use host_play::friendly::{canonical_friendly_key, FriendlySet};
 use host_play::lockstep_gym::{

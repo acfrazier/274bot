@@ -13,7 +13,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::interact::{self, Interactions, SendResult};
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
 use host::{Guardian, Pump};
 use host_play::engine_speed::{parse_claimed_tick_ms, ProofWindow, ReceiveInterval};
 use host_play::{ProfileOptions, SharedClientTemplate};

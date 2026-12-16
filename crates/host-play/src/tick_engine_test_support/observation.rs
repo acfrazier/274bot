@@ -8,7 +8,8 @@ use super::{
     TickEngineTestHook, TickEngineTrace,
 };
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::{client::LocalAnimationUpdate, Client};
+use client_adapter::client_types::LocalAnimationUpdate;
+use client_adapter::Client;
 use script::native::ScriptStatus;
 use std::sync::Arc;
 use std::time::Duration;

@@ -2524,7 +2524,7 @@ impl GatherSlot {
         }
     }
 
-    fn relog_frame(&mut self, client: &mut client::client::Client) {
+    fn relog_frame(&mut self, client: &mut client_adapter::Client) {
         let step = self
             .witness
             .last_status_bank
@@ -2557,7 +2557,7 @@ impl GatherSlot {
             if self.relog.dead_server {
                 self.relog_pause_requested = true;
             } else {
-                let mut payload = client::io::Packet::new(vec![]);
+                let mut payload = client_adapter::io::Packet::new(vec![]);
                 client.ptype = 74;
                 client.psize = 0;
                 client.handle_packet(74, &mut payload);
@@ -2790,7 +2790,7 @@ impl GatherSlot {
         self.cell.name_for_case(self.case)
     }
 
-    fn publish(&mut self, client: &client::client::Client) -> Observation {
+    fn publish(&mut self, client: &client_adapter::Client) -> Observation {
         let drain = self.pump.drain_client(client);
         self.native_tick = self.native_tick.wrapping_add(drain.packet_delta);
         host::publish_snapshot(&mut self.snapshot, client, drain);
@@ -2946,7 +2946,7 @@ impl GatherSlot {
 
     fn frame(
         &mut self,
-        client: &mut client::client::Client,
+        client: &mut client_adapter::Client,
         hold: bool,
         progress: Option<&FixtureProgress>,
     ) {
@@ -3033,7 +3033,7 @@ impl GatherSlot {
         }
     }
 
-    fn record_soak_facts(&mut self, client: &client::client::Client, observation: &Observation) {
+    fn record_soak_facts(&mut self, client: &client_adapter::Client, observation: &Observation) {
         let bank_com = self.snapshot.bank_component_id();
         let inv_state = (bank_com >= 0)
             .then(|| client.inventory_packet_state(bank_com))
@@ -3082,7 +3082,7 @@ impl GatherSlot {
         facts.push_back(stamped);
     }
 
-    fn soak_refill(&mut self, client: &mut client::client::Client) -> Result<(), String> {
+    fn soak_refill(&mut self, client: &mut client_adapter::Client) -> Result<(), String> {
         let soak = &self.witness.soak;
         if soak.block_pending
             || self.snapshot.bank_component_id() >= 0
@@ -3291,7 +3291,7 @@ impl GatherSlot {
 
     fn advance_fixture_with_progress(
         &mut self,
-        client: &mut client::client::Client,
+        client: &mut client_adapter::Client,
         progress: Option<&FixtureProgress>,
     ) -> Result<(), String> {
         if matches!(
@@ -3312,7 +3312,7 @@ impl GatherSlot {
     /// calls cheat_skill_macro_event.rs2:67-76 (gas only, no random selector).
     fn advance_inject_fixture(
         &mut self,
-        client: &mut client::client::Client,
+        client: &mut client_adapter::Client,
         progress: &FixtureProgress,
     ) -> Result<(), String> {
         let Some(FixtureTask::InjectAfterProgress {
@@ -3430,7 +3430,7 @@ impl GatherSlot {
         Ok(())
     }
 
-    fn advance_fixture(&mut self, client: &mut client::client::Client) -> Result<(), String> {
+    fn advance_fixture(&mut self, client: &mut client_adapter::Client) -> Result<(), String> {
         let Some(FixtureTask::Chop { tile, mut stage }) = self.fixture_task.take() else {
             self.fixture_done = true;
             return Ok(());
@@ -4283,7 +4283,7 @@ impl GatherSlot {
         !stats.is_empty() && stats.iter().all(|stat| !stat.used || stat.base > 0)
     }
 
-    fn advance_prep(&mut self, client: &mut client::client::Client) -> Result<(), String> {
+    fn advance_prep(&mut self, client: &mut client_adapter::Client) -> Result<(), String> {
         match self.phase {
             Prep::WaitIngame => {
                 if self.snapshot.ingame() && self.snapshot.scene_state() == 2 {
@@ -6187,13 +6187,13 @@ fn auto_next_group(start: WorldTile, normal_trees: &BTreeSet<(i32, i32, i32)>) -
         .collect()
 }
 
-fn run_orb_echo(client: &client::client::Client) -> Option<bool> {
+fn run_orb_echo(client: &client_adapter::Client) -> Option<bool> {
     let off = client.if_(152)?;
     let on = client.if_(153)?;
     (off.hide != on.hide).then_some(!off.hide)
 }
 
-fn send_cheat(client: &mut client::client::Client, command: &str) -> Result<(), String> {
+fn send_cheat(client: &mut client_adapter::Client, command: &str) -> Result<(), String> {
     if interact::cheat(client, command).is_sent() {
         Ok(())
     } else {
@@ -6264,7 +6264,7 @@ struct PendingGathererCapture {
 }
 
 fn submit_live_capture(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     writer: &EvidenceWriter,
     directory: &Path,
     receipt: &Value,
@@ -6276,12 +6276,12 @@ fn submit_live_capture(
         .as_secs();
     let stem = format!("{epoch}Z_01-final");
     let render_start = Instant::now();
-    let mut renderer = client::render::Renderer::new_prefer(client.config.lowmem, false);
+    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
     let was_draw = client.draw;
     client.set_draw(true);
     let frame = renderer.mainredraw(client);
     client.set_draw(was_draw);
-    let client::render::backend::FrameOutput::PixMap(pixels) = frame else {
+    let client_adapter::render::backend::FrameOutput::PixMap(pixels) = frame else {
         return Err("live capture did not return a CPU PixMap".into());
     };
     println!(
@@ -8595,7 +8595,7 @@ struct QuesterSharedCoreState {
 
 #[cfg(feature = "live-harness")]
 impl QuesterSharedCoreState {
-    fn frame(&mut self, client: &mut client::client::Client, hold: bool) {
+    fn frame(&mut self, client: &mut client_adapter::Client, hold: bool) {
         let drain = self.pump.drain_client(client);
         host::publish_snapshot(&mut self.snapshot, client, drain);
         if self.runner.on_start_script() && self.start_count == 0 {

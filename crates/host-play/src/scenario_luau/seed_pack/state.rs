@@ -1,6 +1,6 @@
-use api::scenario_observe::ScenarioObserveWatermark;
 use api::snapshot::{GameSnapshot, ItemContainer};
-use client::client::Client;
+use client_adapter::scenario_observe::ScenarioObserveWatermark;
+use client_adapter::Client;
 use serde_json::{json, Value};
 
 use super::model::StateMatchSpec;

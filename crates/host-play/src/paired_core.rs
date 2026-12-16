@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use api::game_data::{DuelControls, SelectedGameData};
 use api::snapshot::{GameSnapshot, ItemView, WidgetView};
-use client::util::JString;
+use client_adapter::util::JString;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 #[path = "pair_case.rs"]

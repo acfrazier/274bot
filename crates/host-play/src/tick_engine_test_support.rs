@@ -4,8 +4,9 @@
 
 use api::interact::server_ordered::ServerOrderedDispatch;
 use api::snapshot::{GameSnapshot, LocView, WorldTile};
-use client::client::{client::LocalAnimationUpdate, Client};
-use client::io::PacketObserver;
+use client_adapter::client_types::LocalAnimationUpdate;
+use client_adapter::io::PacketObserver;
+use client_adapter::Client;
 use host::SlotInput;
 use script::native::{HostAuthority, ScriptStatus};
 use std::cell::RefCell;

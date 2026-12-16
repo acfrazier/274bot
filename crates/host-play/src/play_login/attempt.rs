@@ -7,10 +7,10 @@ use std::time::{Duration, Instant};
 
 use api::lifecycle::{
     AbortedAttempt, HandshakeKind, Intent, IntentCommand, LoginLatch, SessionEndCause,
-    SessionEventOut, TransportFailure, WorldChoice as IntentWorldChoice,
+    SessionEventOut, WorldChoice as IntentWorldChoice,
 };
-use client::client::LoginError;
-use client::io::client_stream::LoginCancel;
+use client_adapter::client_types::LoginError;
+use client_adapter::io::client_stream::LoginCancel;
 
 use super::lifecycle::{CleanExit, SlotLifecycle};
 
@@ -275,7 +275,9 @@ impl SlotArm {
 pub(crate) fn record_failed_attempt(lifecycle: &mut SlotLifecycle, error: &LoginError) {
     if let Some(transport) = error.transport.as_ref() {
         lifecycle.slot_event(SessionEventOut::HandshakeAborted {
-            reason: AbortedAttempt::Transport(TransportFailure::classify(transport)),
+            reason: AbortedAttempt::Transport(client_adapter::classify_transport_failure(
+                transport,
+            )),
         });
     } else if let Ok(code) = u8::try_from(error.code) {
         lifecycle.slot_event(SessionEventOut::HandshakeRefused {

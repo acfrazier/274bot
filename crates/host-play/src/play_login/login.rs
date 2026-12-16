@@ -6,13 +6,12 @@ use std::time::{Duration, Instant};
 
 use api::host_log;
 use api::hostlog::{Category, Level};
-use api::lifecycle::{
-    Intent, IntentCommand, LoginRefusal, SessionEndCause, WorldChoice as IntentWorldChoice,
-};
-use client::client::{Client, LoginError};
-use client::config::IfType;
-use client::io::client_stream::LoginCancel;
-use client::io::ClientRevision;
+use api::lifecycle::{Intent, IntentCommand, LoginRefusal, WorldChoice as IntentWorldChoice};
+use client_adapter::client_types::LoginError;
+use client_adapter::config::IfType;
+use client_adapter::io::client_stream::LoginCancel;
+use client_adapter::Client;
+use client_adapter::ClientRevision;
 use host::login_queue::LoginBackoff;
 use vault::Profile;
 
@@ -184,7 +183,7 @@ impl SlotLogin<'_> {
 /// but `take_session_exit_reason` gives exactly one of them the fact.
 pub(crate) fn observe_client_session_exit(client: &mut Client, arm: &SlotArm) {
     if let Some(reason) = client.take_session_exit_reason() {
-        let cause = SessionEndCause::classify(&reason);
+        let cause = client_adapter::classify_session_end(&reason);
         let (stopping, latch, repeat) = arm.observe_client_exit(
             cause,
             client.session_resumable(),
@@ -244,7 +243,7 @@ pub(crate) fn tick_flags(
 ) -> bool {
     observe_client_session_exit(client, arm);
     if let Some(command) = arm.logout_command(client.ingame) {
-        if !api::interact::logout(client, ifaces) {
+        if !client_adapter::logout(client, ifaces) {
             return arm.stop.load(Ordering::Relaxed);
         }
         arm.acknowledge_logout(command);

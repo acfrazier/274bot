@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use client::client::Client;
+use client_adapter::Client;
 use scenario::{
     file_scenario::{file_scenario, FileScenario},
     ScenarioSettings,
@@ -73,7 +73,7 @@ pub(super) struct Provenance {
     profile: String,
     revision: u16,
     #[serde(skip)]
-    transport: client::Transport,
+    transport: client_adapter::Transport,
     engine_mirror_head: String,
     content_mirror_head: String,
     game_endpoint: (String, u16),

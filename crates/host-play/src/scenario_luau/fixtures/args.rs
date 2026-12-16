@@ -94,8 +94,8 @@ pub(in crate::scenario_luau) fn send_cheat_once(
     command: &str,
 ) -> Result<(), String> {
     match api::interact::cheat(client, command) {
-        client::CheatSend::Sent => Ok(()),
-        client::CheatSend::Refused(reason) => {
+        client_adapter::CheatSend::Sent => Ok(()),
+        client_adapter::CheatSend::Refused(reason) => {
             Err(format!("fixture command send was refused: {reason:?}"))
         }
     }

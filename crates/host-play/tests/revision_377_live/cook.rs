@@ -4,7 +4,7 @@ use host_play::evidence_writer::{EvidenceRequest, EvidenceWriter, PngColor, DEFA
 use scenario::{RunnerStatus, ScenarioRunner};
 use std::io::Write;
 
-fn sample(client: &client::client::Client, snapshot: &GameSnapshot) -> Value {
+fn sample(client: &client_adapter::Client, snapshot: &GameSnapshot) -> Value {
     json!({
         "tick": snapshot.tick(), "tile": snapshot.tile(),
         "scene": snapshot.scene_state(),
@@ -149,8 +149,8 @@ fn cook_377_route_a() -> Result<(), String> {
             if let Some(result) = outcome {
                 if raster {
                     let mut renderer =
-                        client::render::Renderer::new_prefer(client.config.lowmem, false);
-                    let client::render::backend::FrameOutput::PixMap(pixels) =
+                        client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
+                    let client_adapter::render::backend::FrameOutput::PixMap(pixels) =
                         renderer.mainredraw(&mut client)
                     else {
                         return Err("Cook terminal frame was not a CPU PixMap".into());

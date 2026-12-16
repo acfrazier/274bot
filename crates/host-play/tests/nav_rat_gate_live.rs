@@ -201,7 +201,7 @@ fn selected() -> (Arc<ServerProfile>, Arc<SharedClientTemplate>) {
 
 struct Bot {
     name: String,
-    client: client::client::Client,
+    client: client_adapter::Client,
     snapshot: GameSnapshot,
     pump: Pump,
     traveller: Traveller,

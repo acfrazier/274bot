@@ -37,7 +37,7 @@ struct Live {
 }
 
 impl Live {
-    fn observe(&mut self, client: &client::client::Client) {
+    fn observe(&mut self, client: &client_adapter::Client) {
         let drain = self.pump.drain_client(client);
         host::publish_snapshot(&mut self.snapshot, client, drain);
         self.player_info_generation = client.gens.player_info;
@@ -309,7 +309,7 @@ fn run_condition_cell(super_dose: bool, deposit: bool) {
                 let snapshot = &live.snapshot;
                 let sent = match action {
                     Manual::Poison => {
-                        interact::cheat(client, "~poison 27") == client::CheatSend::Sent
+                        interact::cheat(client, "~poison 27") == client_adapter::CheatSend::Sent
                     }
                     Manual::Open => matches!(
                         Interactions::new(snapshot, client).open_nearest_booth(),
@@ -542,7 +542,8 @@ mod oracle_tests {
 
     #[test]
     fn live_observer_relog_keeps_condition_stamp_comparable() {
-        use client::client::{Client, ClientConfig, ClientPlayer};
+        use client_adapter::client_types::{ClientConfig, ClientPlayer};
+        use client_adapter::Client;
 
         let mut client = Client::new(ClientConfig {
             host: "127.0.0.1".into(),

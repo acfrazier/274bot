@@ -146,7 +146,7 @@ impl GathererBot {
         &mut self,
         tick: u64,
         reason: &'static str,
-        c: &client::client::Client,
+        c: &client_adapter::Client,
         run_state: Option<RunState>,
     ) {
         self.missing_position_samples = self.missing_position_samples.saturating_add(1);
@@ -242,7 +242,7 @@ pub(crate) fn gatherer_catalog(catalog: Arc<api::gather_methods::GatherCatalog>)
     }
 }
 
-pub(crate) fn gatherer_anchor(name: &str, c: &client::client::Client) {
+pub(crate) fn gatherer_anchor(name: &str, c: &client_adapter::Client) {
     if !GATHERER_ENABLED.load(Ordering::Relaxed) {
         return;
     }
@@ -405,7 +405,7 @@ fn in_gatherer_window(start_tick: Option<u64>, tick: u64, budget_ticks: u32) -> 
         .is_some_and(|start| tick > start && tick <= start.saturating_add(u64::from(budget_ticks)))
 }
 
-fn current_tile(c: &client::client::Client) -> Option<WorldTile> {
+fn current_tile(c: &client_adapter::Client) -> Option<WorldTile> {
     if !c.ingame || c.scene_state != 2 {
         return None;
     }
@@ -464,7 +464,7 @@ pub(crate) fn sent(name: &str, wrote: bool) {
         }
     }
 }
-pub(crate) fn frame(c: &client::client::Client, name: &str, hold: bool) {
+pub(crate) fn frame(c: &client_adapter::Client, name: &str, hold: bool) {
     let Some(all) = SLOTS.get() else { return };
     let mut all = all.lock().expect("all mutex poisoned");
     let Some(slot) = all.get_mut(name) else {

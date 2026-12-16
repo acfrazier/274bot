@@ -296,7 +296,7 @@ struct LiveState {
 }
 
 impl LiveState {
-    fn publish(&mut self, client: &client::client::Client) -> Observation {
+    fn publish(&mut self, client: &client_adapter::Client) -> Observation {
         let drain = self.pump.drain_client(client);
         host::publish_snapshot(&mut self.snapshot, client, drain);
         Observation::from_snapshot(&self.snapshot)
@@ -312,7 +312,7 @@ impl LiveState {
             .player
             .as_deref()
             .ok_or_else(|| "Start baseline has no local player".to_string())?;
-        let expected = client::util::jstring::JString::to_screen_name(&self.account);
+        let expected = client_adapter::util::jstring::JString::to_screen_name(&self.account);
         if !player.eq_ignore_ascii_case(&expected) {
             return Err(format!(
                 "Start baseline player {player:?} is not fresh account {:?}",
@@ -417,7 +417,7 @@ impl LiveState {
                 .any(|text| text.to_ascii_lowercase().contains(needle))
     }
 
-    fn frame(&mut self, client: &mut client::client::Client, hold: bool) {
+    fn frame(&mut self, client: &mut client_adapter::Client, hold: bool) {
         let observation = self.publish(client);
         self.last_hold = hold;
         if hold && self.prep != Prep::Relog {
@@ -436,7 +436,7 @@ impl LiveState {
 
     fn advance_prep(
         &mut self,
-        client: &mut client::client::Client,
+        client: &mut client_adapter::Client,
         observation: &Observation,
         hold: bool,
     ) -> Result<(), String> {

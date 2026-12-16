@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use api::lifecycle::IntentCommand;
-use client::client::LoginError;
+use client_adapter::client_types::LoginError;
 use host::login_queue::LoginBackoff;
 
 use super::world::{WorldChoice, WorldEndpoint, WorldFullReceipt};

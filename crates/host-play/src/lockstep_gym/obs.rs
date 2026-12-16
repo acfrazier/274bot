@@ -1,8 +1,8 @@
 //! Flat `2,196`-byte observation encoder (`[f32; 268]` + `[i32; 281]`, zero heap allocations)
-//! over [`api::snapshot::GameSnapshot`], [`client::client::Client`], and [`SlotCooldowns`].
+//! over [`api::snapshot::GameSnapshot`], [`client_adapter::Client`], and [`SlotCooldowns`].
 
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use nav_planner::world::NavWorld;
 use script::combat::CombatTables;
 use sha2::{Digest, Sha256};

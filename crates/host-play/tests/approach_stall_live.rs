@@ -19,10 +19,10 @@ use api::interact::{
     NativeMenuTarget, OpReach, OpTarget, PacketCheckpoint, SendReason, SendResult,
     APPROACH_STALL_TICKS,
 };
+use api::prot::{map_client_prot, ClientProt};
 use api::query::SceneQuery;
 use api::snapshot::{GameSnapshot, NpcView, WorldTile};
-use client::client::{Client, ClientRevision};
-use client::io::{client_prot_289::map_client_prot, ClientProt};
+use client_adapter::{Client, ClientRevision};
 use host::Pump;
 use host_play::{ProfileOptions, SharedClientTemplate};
 use serde_json::json;
@@ -298,7 +298,7 @@ fn live_engine_a_unreachable_op_refused_and_stall_watched() {
             continue;
         }
 
-        let checkpoint = PacketCheckpoint::capture(&world.client);
+        let checkpoint = client_adapter::capture_packet_checkpoint(&world.client);
         let refused = Interactions::new(&world.snapshot, &mut world.client)
             .interact(OpTarget::Npc(&hans), ActionSpec::Label(TALK_TO.into()));
         let refused_opcodes = world.opcodes_since(checkpoint);
@@ -319,7 +319,7 @@ fn live_engine_a_unreachable_op_refused_and_stall_watched() {
         refusal_checked += 1;
 
         let before = world.snapshot.tile().expect("player tile");
-        let checkpoint = PacketCheckpoint::capture(&world.client);
+        let checkpoint = client_adapter::capture_packet_checkpoint(&world.client);
         let sent = Driver::dispatch_native_menu(
             &mut world.client,
             &world.snapshot,
@@ -480,7 +480,7 @@ fn live_engine_a_unreachable_op_refused_and_stall_watched() {
             controls.push(json!({"stand": stand, "reach": format!("{reach:?}"), "skipped": "not an approach"}));
             continue;
         }
-        let checkpoint = PacketCheckpoint::capture(&world.client);
+        let checkpoint = client_adapter::capture_packet_checkpoint(&world.client);
         let mut ix = Interactions::new(&world.snapshot, &mut world.client);
         let result = ix.interact(OpTarget::Npc(&banker), ActionSpec::Label(TALK_TO.into()));
         let mut watch = ix.take_approach_watch();

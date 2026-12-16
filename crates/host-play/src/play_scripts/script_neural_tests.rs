@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use api::game_data::SelectedGameData;
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use script::neural_combat::NeuralSeatState;
 use script::team::TeamHub;
 use script::SlotScript;

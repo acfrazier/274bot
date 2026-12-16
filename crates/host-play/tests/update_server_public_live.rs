@@ -1,7 +1,7 @@
 //! Read each public update endpoint once without logging in or using a warm cache.
 
-use client::client::Client;
-use client::Transport;
+use client_adapter::Client;
+use client_adapter::Transport;
 
 fn public_readers(host: &str) {
     assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"));
@@ -31,7 +31,7 @@ fn public_readers(host: &str) {
     .expect("the public title JAG must pass its CRC");
     assert!(!title.is_empty());
     assert_eq!(
-        client::io::Packet::getcrc(&title, 0, title.len()),
+        client_adapter::io::Packet::getcrc(&title, 0, title.len()),
         checksums[1]
     );
     assert_eq!(

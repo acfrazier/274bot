@@ -11,6 +11,7 @@
 //! ```
 use super::*;
 use api::snapshot::WorldTile;
+use client_adapter::SnapshotExt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -153,7 +154,7 @@ fn varp(snapshot: &api::snapshot::GameSnapshot, index: i32) -> i32 {
 /// Fresh account → tutorial skip → relog → `cheats` one per frame → tele →
 /// wait until on the tile with `ready_check`.
 fn frame(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     arm: &SlotArm,
     state: &mut Observed,
     cheats: &[String],
@@ -246,7 +247,7 @@ fn frame(
     if state.error.is_some() {
         return;
     }
-    let send = |client: &mut client::client::Client, command: &str| -> Result<(), String> {
+    let send = |client: &mut client_adapter::Client, command: &str| -> Result<(), String> {
         if api::interact::cheat(client, command).is_sent() {
             Ok(())
         } else {
@@ -274,7 +275,7 @@ fn frame(
                 .any(|line| line.to_ascii_lowercase().contains("get tutorial: 1000")) =>
             {
                 let ifaces = Arc::clone(&client.ifaces);
-                if !api::interact::logout(client, &ifaces) {
+                if !client_adapter::logout(client, &ifaces) {
                     return Err("tutorial logout interface unavailable".into());
                 }
                 arm.arm_explicit_login();

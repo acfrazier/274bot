@@ -54,6 +54,7 @@ use super::bank_core_live::{
 };
 use super::local_state::{Durability, LocalStateService, StateComposition, StateRoot};
 use super::{run_with_template_and_state, SharedClientTemplate};
+use client_adapter::SnapshotExt;
 
 const FISHING_ROD: i32 = 307;
 const FISHING_BAIT: i32 = 313;

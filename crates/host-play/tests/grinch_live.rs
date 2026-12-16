@@ -9,6 +9,7 @@ mod grinch_driver;
 #[path = "support/grinch_oracle.rs"]
 mod grinch_oracle;
 
+use client_adapter::SnapshotExt;
 use grinch_driver::Case;
 
 fn capture(case: Case) {
@@ -209,7 +210,7 @@ mod return_boundary {
     }
 
     impl Capture {
-        fn frame(&mut self, client: &mut client::client::Client, hold: bool) {
+        fn frame(&mut self, client: &mut client_adapter::Client, hold: bool) {
             self.snapshot.rebuild(client);
             let tick = self.snapshot.tick();
             let scene = self.snapshot.scene_state();
@@ -308,7 +309,7 @@ mod return_boundary {
             }
         }
 
-        fn drop_one(&mut self, client: &mut client::client::Client) -> bool {
+        fn drop_one(&mut self, client: &mut client_adapter::Client) -> bool {
             let Some(item) = self
                 .snapshot
                 .inventory()

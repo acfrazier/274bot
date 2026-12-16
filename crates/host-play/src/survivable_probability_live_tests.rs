@@ -6,8 +6,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::interact::{self, Interactions};
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::client::SessionExitReason;
-use client::client::Client;
+use client_adapter::client_types::SessionExitReason;
+use client_adapter::Client;
 use nav_planner::router::{FindOptions, Route};
 use nav_planner::world::NavWorld;
 use nav_planner::zones::ZoneExempt;
@@ -156,7 +156,7 @@ impl Rig {
         self.send(|_, client| {
             let ifaces = Arc::clone(&client.ifaces);
             assert!(
-                interact::logout(client, &ifaces),
+                client_adapter::logout(client, &ifaces),
                 "logout button unavailable"
             );
         });

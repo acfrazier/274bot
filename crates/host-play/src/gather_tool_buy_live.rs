@@ -52,6 +52,7 @@ use super::combat_proof::{
     self, CaptureRegistration, CombatCapture, DriverPacketCounts, MAX_DRIVER_PACKETS_PER_TICK,
 };
 use super::{run_with_template, tele_args, SharedClientTemplate};
+use client_adapter::SnapshotExt;
 
 const PROFILE: &str = "local-289";
 const ENGINE_L_GAME_PORT: u16 = 47_594;

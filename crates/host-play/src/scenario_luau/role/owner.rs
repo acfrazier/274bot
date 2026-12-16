@@ -389,7 +389,7 @@ impl Role {
             .arm
             .session_key()
             .ok_or("seed requires a current host session")?;
-        let observer = api::scenario_observe::ScenarioObserveAdapter::arm(
+        let observer = client_adapter::scenario_observe::ScenarioObserveAdapter::arm(
             client,
             key,
             selection,
@@ -489,7 +489,7 @@ impl Role {
             .arm
             .session_key()
             .ok_or("seed requires a current host session")?;
-        let observer = api::scenario_observe::ScenarioObserveAdapter::arm(
+        let observer = client_adapter::scenario_observe::ScenarioObserveAdapter::arm(
             client,
             key,
             selection,
@@ -563,7 +563,7 @@ impl Role {
             .arm
             .session_key()
             .ok_or("server_var requires a current host session")?;
-        let observer = api::scenario_observe::ScenarioObserveAdapter::arm(
+        let observer = client_adapter::scenario_observe::ScenarioObserveAdapter::arm(
             client,
             key,
             selection,

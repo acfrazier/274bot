@@ -2,7 +2,7 @@ use super::super::script_runtime::BankPickWorkObservation;
 use super::teller_types::{TellerOutcome, TellerTrace};
 use api::interact;
 use api::snapshot::WorldTile;
-use client::client::Client;
+use client_adapter::Client;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 

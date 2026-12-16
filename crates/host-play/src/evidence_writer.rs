@@ -20,7 +20,7 @@
 //! loudly like any other capture error, never stall it silently. Drops,
 //! failures and writes are counted ([`EvidenceWriter::stats`]) and logged.
 
-use client::render::backend::ReadbackPermit;
+use client_adapter::render::backend::ReadbackPermit;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -85,7 +85,7 @@ pub struct RgbaEvidenceRequest {
     #[cfg(feature = "render-diagnostics")]
     diagnostic_label: String,
     #[cfg(feature = "render-diagnostics")]
-    pixel_roi: Option<client::render::diagnostics::PixelRoiShotBind>,
+    pixel_roi: Option<client_adapter::render::diagnostics::PixelRoiShotBind>,
     readback_permit: ReadbackPermit,
 }
 
@@ -123,7 +123,7 @@ impl RgbaEvidenceRequest {
     pub fn with_diagnostics(
         mut self,
         diagnostic_label: String,
-        pixel_roi: Option<client::render::diagnostics::PixelRoiShotBind>,
+        pixel_roi: Option<client_adapter::render::diagnostics::PixelRoiShotBind>,
     ) -> Self {
         self.diagnostic_label = diagnostic_label;
         self.pixel_roi = pixel_roi;

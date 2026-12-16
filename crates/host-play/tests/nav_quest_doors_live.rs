@@ -19,7 +19,8 @@ use api::prereq_knowledge::{self, Fact, Observation, SessionMemory};
 use api::quest_progress::{EvidenceProvider, EvidenceStamp, QuestListEvidenceProvider};
 use api::selected::{ClientRevision, Truth};
 use api::snapshot::{GameSnapshot, ReadContext, SnapshotView, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use host::Pump;
 use host_play::live_env::LiveEnv;
 use host_play::{mint_live_entries, mint_live_names, ProfileOptions, SharedClientTemplate};
@@ -199,9 +200,9 @@ fn save_frame(
     detail: Value,
 ) -> Result<(), String> {
     client.draw = true;
-    let mut renderer = client::render::Renderer::new_prefer(client.config.lowmem, false);
+    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
     let output = renderer.mainredraw(client);
-    let client::render::backend::FrameOutput::PixMap(pixels) = output else {
+    let client_adapter::render::backend::FrameOutput::PixMap(pixels) = output else {
         client.draw = false;
         return Err("the CPU renderer did not produce a pixmap".into());
     };
@@ -365,8 +366,8 @@ fn live_fortress_disguise_and_secret_wall_use_content_navigation() {
         world.collision.standable(DESTINATION),
         "the proof destination must be a real stand, not the adjacent ladder's blocked anchor"
     );
-    let data =
-        game_data::for_revision(client::io::ClientRevision::R289).expect("selected R289 game data");
+    let data = game_data::for_revision(client_adapter::io::ClientRevision::R289)
+        .expect("selected R289 game data");
     let helm = data
         .item_by_alias(HELM_ALIAS)
         .expect("selected bronze helm fact");

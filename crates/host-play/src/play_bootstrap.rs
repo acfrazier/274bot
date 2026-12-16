@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex};
 use api::host_log;
 use api::hostlog::{Category, Level};
 use api::snapshot::WorldTile;
-use client::client::{Client, ClientConfig};
-use client::config::{Cache, IfType, IfTypeMut};
+use client_adapter::client_types::ClientConfig;
+use client_adapter::config::{Cache, IfType, IfTypeMut};
+use client_adapter::Client;
 use host::login_queue::LoginQueue;
 use nav_planner::world::NavWorld;
 use parking_lot::Mutex as QueueMutex;
@@ -63,7 +64,7 @@ fn wilderness_levels_of(world: Option<&NavWorld>) -> Arc<dyn script::surface::Wi
 #[derive(Clone)]
 pub struct PlayOptions {
     pub host: String,
-    pub transport: client::Transport,
+    pub transport: client_adapter::Transport,
     pub port: u16,
     pub cache_dir: String,
     pub lowmem: bool,
@@ -139,7 +140,7 @@ impl PlayConnection {
 pub fn default_pack_path() -> std::path::PathBuf {
     match std::env::var("NAV_PACK") {
         Ok(p) => std::path::PathBuf::from(p),
-        Err(_) => match client::operator_home() {
+        Err(_) => match client_adapter::transport::operator_home() {
             Ok(home) => std::path::PathBuf::from(format!("{home}/.274bot/274bot.navpack")),
             Err(_) => std::path::PathBuf::from(".274bot/274bot.navpack"),
         },
@@ -154,7 +155,7 @@ impl Play {
     pub(super) fn new(options: &PlayOptions) -> Play {
         assert_eq!(
             options.transport,
-            client::Transport::Tcp,
+            client_adapter::Transport::Tcp,
             "direct PlayOptions supports only tcp"
         );
         let (cache, ifaces, ifaces_mut_template) = load_template(&options.cache_dir);
@@ -202,7 +203,7 @@ impl Play {
         wilderness_rules: Arc<dyn script::surface::WildernessLevels>,
         state: Option<Arc<super::local_state::LocalStateService>>,
     ) -> Play {
-        let obj_names = Arc::new(api::obj_names::ObjNames::from_objs(&cache.objs));
+        let obj_names = Arc::new(client_adapter::obj_names_from_objs(&cache.objs));
         let named_banks = named_banks_of(world.as_deref(), game_data.as_deref());
         let local_state = local_state_of(&connection, state);
         Play {

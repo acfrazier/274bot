@@ -3,7 +3,7 @@ use std::sync::Arc;
 use api::host_log;
 use api::hostlog::{Category, Level};
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
 use host::{Pump, ScriptRunPolicy};
 
 use crate::play_login::{should_handshake, RelogParkReason};

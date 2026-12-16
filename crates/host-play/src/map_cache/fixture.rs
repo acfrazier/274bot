@@ -106,7 +106,7 @@ pub fn ship_fixture_catalogue(dir: &Path) -> ShippedMap {
 /// definition, no sprites, and three plane-0 mapsquares of that floor.
 /// Returns its jag and snapshot directories under `dir`.
 pub fn synthetic_client_snapshot(dir: &Path) -> (PathBuf, PathBuf) {
-    use client::io::cache_289::synthetic_jag;
+    use client_adapter::io::cache_289::synthetic_jag;
     let (jag, snapshot) = (dir.join("jag"), dir.join("snapshot"));
     std::fs::create_dir_all(&jag).expect("create fixture directory");
     std::fs::create_dir_all(&snapshot).expect("create fixture directory");

@@ -2,7 +2,7 @@
 use super::menu::{wait_pair, Peer};
 use super::*;
 use api::snapshot::{actor_observation, ActorSelector};
-use client::render::backend::FrameOutput;
+use client_adapter::render::backend::FrameOutput;
 use scenario::{
     Proof, RunnerStatus, Scenario, ScenarioRunner, ScenarioSettings, Seed, Step, StepKind, Wait,
 };

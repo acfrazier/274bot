@@ -16,7 +16,7 @@ const FACADE: &str = include_str!("upstream_e2e/facade.js");
 const CASES: &str = include_str!("../../../tools/live-map/upstream-cases.json");
 const OBSERVER: &str = "import { LoopingBot } from '#/bot/api/bot/Bot.js';\nexport default class E2EObserver extends LoopingBot { async loop() { return 1000; } }";
 type Reply = Result<Value, String>;
-type FrameAction = Box<dyn FnOnce(&mut client::client::Client) -> Reply + Send>;
+type FrameAction = Box<dyn FnOnce(&mut client_adapter::Client) -> Reply + Send>;
 type FrameQueue = Arc<Mutex<VecDeque<(FrameAction, mpsc::Sender<Reply>)>>>;
 
 struct EventCapture {
@@ -706,11 +706,11 @@ impl Adapter {
                 frame_call(
                     &self.queue,
                     Box::new(move |client| match api::interact::cheat(client, &command) {
-                        client::CheatSend::Sent => Ok(json!(true)),
-                        client::CheatSend::Refused(client::CheatRefusal::NotIngame) => {
-                            Ok(json!(false))
-                        }
-                        client::CheatSend::Refused(reason) => {
+                        client_adapter::CheatSend::Sent => Ok(json!(true)),
+                        client_adapter::CheatSend::Refused(
+                            client_adapter::CheatRefusal::NotIngame,
+                        ) => Ok(json!(false)),
+                        client_adapter::CheatSend::Refused(reason) => {
                             Err(format!("native fixture cheat refused: {reason:?}"))
                         }
                     }),
@@ -720,7 +720,7 @@ impl Adapter {
                 &self.queue,
                 Box::new(|client| {
                     let ifaces = Arc::clone(&client.ifaces);
-                    Ok(json!(api::interact::logout(client, &ifaces)))
+                    Ok(json!(client_adapter::logout(client, &ifaces)))
                 }),
             ),
             "login" => {
@@ -738,13 +738,16 @@ impl Adapter {
                 frame_call(
                     &self.queue,
                     Box::new(move |client| {
-                        let mut renderer =
-                            client::render::Renderer::new_prefer(client.config.lowmem, false);
+                        let mut renderer = client_adapter::render::Renderer::new_prefer(
+                            client.config.lowmem,
+                            false,
+                        );
                         let was_draw = client.draw;
                         client.set_draw(true);
                         let frame = renderer.mainredraw(client);
                         client.set_draw(was_draw);
-                        let client::render::backend::FrameOutput::PixMap(pixels) = frame else {
+                        let client_adapter::render::backend::FrameOutput::PixMap(pixels) = frame
+                        else {
                             return Err("no CPU framebuffer".into());
                         };
                         std::fs::create_dir_all(path.parent().ok_or("shot parent")?)

@@ -9,7 +9,7 @@ pub(super) enum SampledPosition {
 }
 
 pub(super) fn build_gatherer_geometry(
-    c: &client::client::Client,
+    c: &client_adapter::Client,
     world: &Arc<nav_planner::world::NavWorld>,
     catalog: &api::gather_methods::GatherCatalog,
     anchor: WorldTile,
@@ -55,7 +55,7 @@ pub(super) fn build_gatherer_geometry(
 /// Walk the catalog's spots and keep each resource placement that has at
 /// least one safe stand. Returns the candidate count and the kept trees.
 fn collect_trees<'a>(
-    c: &client::client::Client,
+    c: &client_adapter::Client,
     world: &nav_planner::world::NavWorld,
     filter: &nav_planner::zones::ZoneFilter<'_>,
     spots: impl Iterator<Item = &'a api::gather_methods::GatherSpot>,
@@ -124,7 +124,7 @@ fn scene_region(anchor: WorldTile, radius: i32) -> api::gather_methods::SceneReg
 
 /// The placed loc's approach geometry, when its footprint matches the spot.
 fn placed_loc_approach(
-    c: &client::client::Client,
+    c: &client_adapter::Client,
     id: i32,
     spot: &api::gather_methods::GatherSpot,
 ) -> Option<LocApproach> {

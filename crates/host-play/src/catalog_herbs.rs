@@ -20,7 +20,7 @@ pub struct HerbCleanerStartPreparation {
 
 impl HerbCleanerStartPreparation {
     pub fn observe(&mut self, account: &str, observation: &Observation) {
-        let expected = client::util::jstring::JString::to_screen_name(account);
+        let expected = client_adapter::util::jstring::JString::to_screen_name(account);
         if !observation.ingame
             || observation.scene_state != 2
             || !observation
@@ -69,7 +69,7 @@ impl HerbCleanerStartPreparation {
         if !self.closed_after_loaded || baseline.bank_open || baseline.bank_loaded {
             return None;
         }
-        let expected = client::util::jstring::JString::to_screen_name(account);
+        let expected = client_adapter::util::jstring::JString::to_screen_name(account);
         let loaded = self.loaded.as_ref()?;
         (baseline.bank.is_empty()
             && baseline.bank_ids.is_empty()

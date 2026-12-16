@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use api::interact;
 use api::snapshot::{ChatLineView, GameSnapshot, QuestListStatus, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use host_play::{
     mint_live_entries, mint_live_names, run_with_template, Play, ProfileOptions, SlotArm,
 };

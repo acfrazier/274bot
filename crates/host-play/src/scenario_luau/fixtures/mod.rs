@@ -1,12 +1,12 @@
 use super::plan::seed_pack::{NameTable, ResolvedName};
 use api::game_data::SelectedGameData;
-use api::scenario_observe::{
+use api::snapshot::{self, GameSnapshot};
+use client_adapter::io::JagFile;
+use client_adapter::scenario_observe::{
     AppliedEvent, DecodedDomainEvent, DecodedDomainSelection, InventoryForm, InventoryScope,
     ScenarioObserveWatermark,
 };
-use api::snapshot::{self, GameSnapshot};
-use client::client::Client;
-use client::io::JagFile;
+use client_adapter::Client;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};

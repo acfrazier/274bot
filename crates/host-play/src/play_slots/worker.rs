@@ -6,8 +6,8 @@ use std::thread;
 
 use api::host_log;
 use api::hostlog::{Category, Level};
-use client::client::Client;
-use client::config::{Cache, IfType, IfTypeMut};
+use client_adapter::config::{Cache, IfType, IfTypeMut};
+use client_adapter::Client;
 use host::{prepare_client, SlotInput, SlotRender};
 use vault::Profile;
 
@@ -329,10 +329,14 @@ fn prepare_slot_client(args: &SlotThreadArgs, username: &str) -> Option<Client> 
         }
     };
     if let PlayConnection::Direct(options) = &args.connection {
-        client.set_transport(options.transport);
+        client.set_transport(client_adapter::convert::to_client_transport(
+            options.transport,
+        ));
         client.set_cheat_admission(match args.connection.profile_class() {
-            crate::ProfileClass::Local => client::CheatAdmission::Granted,
-            crate::ProfileClass::Remote => client::CheatAdmission::Remote(options.transport),
+            crate::ProfileClass::Local => client_adapter::CheatAdmission::Granted,
+            crate::ProfileClass::Remote => {
+                client_adapter::CheatAdmission::Remote(options.transport)
+            }
         });
     }
     client.set_external_reconnect_owner(true);

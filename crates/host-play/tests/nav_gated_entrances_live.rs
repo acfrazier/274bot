@@ -16,8 +16,8 @@ use api::quest_progress::{self, EvidenceProvider, EvidenceStamp, QuestListEviden
 use api::selected::{InclusiveRange, QuestGate, RunKey, Truth};
 use api::snapshot::{GameSnapshot, QuestListStatus, ReadContext, SnapshotView, WorldTile};
 use api::work::{PreparationPhase, SharedCancellation, SliceBudget, StepContext, SystemClock};
-use client::client::Client;
-use client::io::ClientRevision;
+use client_adapter::Client;
+use client_adapter::ClientRevision;
 use host::Pump;
 use host_play::{mint_live_entries, mint_live_names, ProfileOptions, SharedClientTemplate};
 use nav_executor::{TravelEvent, TravelOptions, TravelOutcome, Traveller};
@@ -384,9 +384,9 @@ fn save_frame(
     detail: Value,
 ) -> Result<(), String> {
     client.draw = true;
-    let mut renderer = client::render::Renderer::new_prefer(client.config.lowmem, false);
+    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
     let output = renderer.mainredraw(client);
-    let client::render::backend::FrameOutput::PixMap(pixels) = output else {
+    let client_adapter::render::backend::FrameOutput::PixMap(pixels) = output else {
         client.draw = false;
         return Err("BOT_CPU=1 did not produce a CPU pixmap".into());
     };

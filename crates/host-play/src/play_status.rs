@@ -3,7 +3,8 @@ use std::time::Instant;
 
 use api::host_log;
 use api::hostlog::{Category, Level};
-use client::client::{Client, LoginError};
+use client_adapter::client_types::LoginError;
+use client_adapter::Client;
 
 use super::RandomStatus;
 

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
 use nav_planner::world::NavWorld;
 use script::combat::tables::PotionKind;
 use script::combat::CombatTables;

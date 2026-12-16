@@ -16,7 +16,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::interact::{self, Interactions, OpTarget, SendResult};
 use api::snapshot::{GameSnapshot, ReadContext};
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use host_play::{mint_live_entries, mint_live_names, run_with_template, Play, ProfileOptions};
 use serde_json::{json, Value};
 use vault::{Profile, ProfileSettings};
@@ -1618,9 +1619,13 @@ fn run_captured(test_name: &str, cell: Cell, body: fn()) {
         "no native requests were accepted: {text}"
     );
 
-    let revision = client::io::ClientRevision::R289;
+    let revision = client_adapter::io::ClientRevision::R289;
     if cell == Cell::CastNpc {
-        let opcode = client::io::map_client_prot(revision, client::io::ClientProt::OPNPCT).id as u8;
+        let opcode = client_adapter::io::map_client_prot(
+            revision,
+            client_adapter::io::ClientProt::OPNPCT,
+        )
+        .id as u8;
         let casts = opcodes
             .iter()
             .filter(|entry| entry["opcode"].as_u64() == Some(u64::from(opcode)))
@@ -1689,10 +1694,16 @@ fn run_captured(test_name: &str, cell: Cell, body: fn()) {
         receipt["driver"]["cancel_dispatches_after_stop"] = json!(cancel_dispatches);
     }
     if cell == Cell::QuestJournal {
-        let button =
-            client::io::map_client_prot(revision, client::io::ClientProt::IF_BUTTON).id as u8;
-        let close =
-            client::io::map_client_prot(revision, client::io::ClientProt::CLOSE_MODAL).id as u8;
+        let button = client_adapter::io::map_client_prot(
+            revision,
+            client_adapter::io::ClientProt::IF_BUTTON,
+        )
+        .id as u8;
+        let close = client_adapter::io::map_client_prot(
+            revision,
+            client_adapter::io::ClientProt::CLOSE_MODAL,
+        )
+        .id as u8;
         let counts = json!({
             "wrong_title": {
                 "open": packet_count(

@@ -136,7 +136,7 @@ fn totals_json(totals: &BTreeMap<i32, i32>) -> Value {
 }
 
 impl SeedState {
-    fn frame(&mut self, client: &mut client::client::Client, hold: bool) {
+    fn frame(&mut self, client: &mut client_adapter::Client, hold: bool) {
         let drain = self.pump.drain_client(client);
         host::publish_snapshot(&mut self.snapshot, client, drain);
         if self.snapshot.ingame() && self.snapshot.scene_state() == 2 {

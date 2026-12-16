@@ -7,11 +7,11 @@
 //! so a packet check spanning it fails instead of passing on partial history.
 
 use api::identity::SessionKey;
-use api::scenario_observe::{
+use client_adapter::scenario_observe::{
     AppliedEvent, DecodedDomainEvent, DecodedDomainSelection, InventoryForm, InventoryScope,
     ScenarioObserveAdapter,
 };
-use client::client::Client;
+use client_adapter::Client;
 use scenario::file_journal::{FileJournal, PacketInventoryForm, PacketKinds, PacketRecord};
 
 /// Events drained per owner poll; the client queue holds the same bound.

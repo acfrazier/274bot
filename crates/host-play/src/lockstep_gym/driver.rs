@@ -1,5 +1,5 @@
 //! Symmetric byte-barrier RL environment driver (`LockstepGymEnv`) over persistent real
-//! [`client::client::Client`] slots and [`api::snapshot::GameSnapshot`].
+//! [`client_adapter::Client`] slots and [`api::snapshot::GameSnapshot`].
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use api::selected::ClientRevision;
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use host::{Pump, SlotInput};
 use nav_planner::world::NavWorld;
 use script::combat::CombatTables;

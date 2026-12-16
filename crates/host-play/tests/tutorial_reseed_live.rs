@@ -56,13 +56,13 @@ fn selected_template() -> std::sync::Arc<SharedClientTemplate> {
     SharedClientTemplate::load(profile).expect("load R289 template")
 }
 
-fn pump_once(client: &mut client::client::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
+fn pump_once(client: &mut client_adapter::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
     client.mainloop();
     host::publish_snapshot(snapshot, client, pump.drain_client(client));
 }
 
 fn wait_for(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     snapshot: &mut GameSnapshot,
     pump: &mut Pump,
     timeout: Duration,
@@ -141,7 +141,10 @@ fn live_tutorial_reseed_wields_bow() {
         |s| s.tile() != island_tile && scenario::tutorial::tutorial_confirmed(s, 0),
     );
     let ifaces = std::sync::Arc::clone(&client.ifaces);
-    assert!(interact::logout(&mut client, &ifaces), "logout after skip");
+    assert!(
+        client_adapter::logout(&mut client, &ifaces),
+        "logout after skip"
+    );
     wait_for(
         &mut client,
         &mut snapshot,

@@ -20,6 +20,7 @@ use vault::{Profile, ProfileSettings};
 
 use super::bank_core_live::{check_prerequisites, frame, live_profile, Cell, Prep, CAPTURE_GRACE};
 use super::{run_with_template, SharedClientTemplate};
+use client_adapter::SnapshotExt;
 
 const NET: i32 = 303;
 const SHRIMP: i32 = 317;

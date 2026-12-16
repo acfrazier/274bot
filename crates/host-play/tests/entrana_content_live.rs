@@ -61,7 +61,7 @@ fn fixture() -> scenario::Scenario {
                 "give spade 1",
             ]
             .into_iter()
-            .all(|command| api::interact::cheat(client, command) == client::CheatSend::Sent)
+            .all(|command| api::interact::cheat(client, command) == client_adapter::CheatSend::Sent)
         }),
     };
     seed.wait = Wait {

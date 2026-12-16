@@ -50,7 +50,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use api::interact;
 use api::named_banks::{BankPreferences, NamedBankFacts};
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use parking_lot::Mutex;
 use script::bank::{Close, Open, OpenArgs, Select, SelectArgs, Withdraw, WithdrawArgs, Withdrawal};
 use script::native::{ActionHandle, NativeTick, Script, ScriptFailure, ScriptFlow};
@@ -61,6 +61,7 @@ use super::evidence_writer::{
     write_failure_sidecar, EvidenceJob, EvidenceRequest, EvidenceSidecar, EvidenceWriter, PngColor,
 };
 use super::{run_with_template, tele_args, ProfileOptions, SharedClientTemplate};
+use client_adapter::SnapshotExt;
 
 const COINS: i32 = 995;
 const SEEDED: i32 = 50;

@@ -76,7 +76,7 @@ fn native_key_duration_377() -> Result<(), String> {
         runner.set_scene_settle(Duration::ZERO);
         runner.set_key_input(input.authority());
         let writer = EvidenceWriter::new(2);
-        let mut renderer = client::render::Renderer::new_prefer(false, false);
+        let mut renderer = client_adapter::render::Renderer::new_prefer(false, false);
         let mut jobs = Vec::new();
         let ch = GestureKey::ArrowLeft.shell_char();
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -107,7 +107,7 @@ fn native_key_duration_377() -> Result<(), String> {
                 }
             }
             client.set_draw(true);
-            let client::render::backend::FrameOutput::PixMap(pixels) =
+            let client_adapter::render::backend::FrameOutput::PixMap(pixels) =
                 renderer.mainredraw(&mut client)
             else {
                 return Err("key frame was not a CPU PixMap".into());

@@ -1,7 +1,8 @@
 //! Drawing-only allocation evidence. M3 timing never installs this allocator.
 #![cfg(feature = "draw-memory-profile")]
 
-use client::render::backend::{cpu::CpuBackend, RenderBackend};
+use client_adapter::render::backend::cpu::CpuBackend;
+use client_adapter::render::backend::RenderBackend;
 use host_play::memory::{native_allocator_sample, rust_allocator_counts, CountingAllocator};
 
 #[global_allocator]
@@ -83,9 +84,9 @@ use std::time::{Duration, Instant};
 
 use api::interact;
 use api::snapshot::GameSnapshot;
-use client::client::Client;
-use client::render::backend::{BackendKind, FrameOutput, SceneProgress};
-use client::render::budget::RenderBytes;
+use client_adapter::render::backend::{BackendKind, FrameOutput, SceneProgress};
+use client_adapter::render::budget::RenderBytes;
+use client_adapter::Client;
 use host::render_head::test_hooks::RenderTestControl;
 use host::{render_head, FrameBuf, Pump, SlotInput};
 use host_play::walk_map::{ActionKind, FocusToken, MapContext, MapModel};
@@ -353,7 +354,7 @@ fn configure_drawing_fixture() {
         serde_json::from_str(&required("T44_RENDER_BUDGET_LIMITS_JSON"))
             .expect("all thirteen explicit fixture byte ceilings are required");
     render_head::test_hooks::configure_render_budgets(
-        client::render::budget::RenderBudgetLimits::new(
+        client_adapter::render::budget::RenderBudgetLimits::new(
             budgets.capture,
             budgets.nav_vertices,
             budgets.nav_quads,
@@ -1020,11 +1021,12 @@ fn drawing_memory_verdict_with_process(
                 if output.kind != "pixmap"
                     || !output.fresh
                     || output.fault.is_some()
-                    || output.width != Some(client::client::APPLET_W)
-                    || output.height != Some(client::client::APPLET_H)
+                    || output.width != Some(client_adapter::client_types::APPLET_W)
+                    || output.height != Some(client_adapter::client_types::APPLET_H)
                     || output.pixels
                         != Some(
-                            client::client::APPLET_W as usize * client::client::APPLET_H as usize,
+                            client_adapter::client_types::APPLET_W as usize
+                                * client_adapter::client_types::APPLET_H as usize,
                         )
                 {
                     return Err(format!(
@@ -1327,10 +1329,11 @@ fn capture_sample(
     let process_render = reconcile_process_render(
         ProcessRenderCensus {
             shared_host_capture_storage_bytes:
-                client::render::backend::gpu::process_capture_storage_bytes(),
-            media_process_storage_bytes: client::render::media::Media::process_storage_bytes(),
+                client_adapter::render::backend::gpu::process_capture_storage_bytes(),
+            media_process_storage_bytes:
+                client_adapter::render::media::Media::process_storage_bytes(),
             retained_present_resource_count:
-                client::render::backend::present::process_retained_present_resource_count(),
+                client_adapter::render::backend::present::process_retained_present_resource_count(),
         },
         &observations,
     );
@@ -1609,9 +1612,12 @@ fn memory_verdict_fixture(name: &str, generation: u64) -> DrawingHeadObservation
         paint_delta: 1,
         output: Some(OutputObservation {
             kind: "pixmap",
-            width: Some(client::client::APPLET_W),
-            height: Some(client::client::APPLET_H),
-            pixels: Some(client::client::APPLET_W as usize * client::client::APPLET_H as usize),
+            width: Some(client_adapter::client_types::APPLET_W),
+            height: Some(client_adapter::client_types::APPLET_H),
+            pixels: Some(
+                client_adapter::client_types::APPLET_W as usize
+                    * client_adapter::client_types::APPLET_H as usize,
+            ),
             fresh: true,
             fault: None,
             generation: 9,
@@ -1723,8 +1729,8 @@ fn drawing_memory_oracle_rejects_missing_heads_and_copy_leaks() {
 
     live.output = Some(OutputObservation {
         kind: "pixmap",
-        width: Some(client::client::APPLET_W),
-        height: Some(client::client::APPLET_H),
+        width: Some(client_adapter::client_types::APPLET_W),
+        height: Some(client_adapter::client_types::APPLET_H),
         pixels: Some(1),
         fresh: true,
         fault: None,
@@ -1882,7 +1888,7 @@ fn t44_cpu_draw_memory_ab() {
 
     let output = PathBuf::from(required("M3_OUT"));
     std::fs::create_dir_all(&output).expect("create M3_OUT");
-    client::profiling::enable();
+    client_adapter::profiling::enable();
     std::sync::LazyLock::force(&EPOCH);
     configure_drawing_fixture();
 
@@ -2180,7 +2186,7 @@ fn t44_cpu_draw_memory_ab() {
 #[test]
 #[ignore = "requires live Engine A, GPU, explicit retained cap, and measurement directory"]
 fn t44_gpu_retained_live() {
-    use client::render::backend::{
+    use client_adapter::render::backend::{
         capture::CaptureGeometry,
         present::{self, ConsumerFrame, ReadbackKind},
         readback::{ReadbackBudget, ReadbackError},
@@ -2196,7 +2202,7 @@ fn t44_gpu_retained_live() {
     let output = PathBuf::from(required("M3_OUT"));
     std::fs::create_dir_all(&output).unwrap();
     configure_drawing_fixture();
-    client::profiling::enable();
+    client_adapter::profiling::enable();
     let bound = ProfileOptions {
         profile: Some("local-289".into()),
         revision: Some("289".into()),
@@ -3229,7 +3235,7 @@ fn real_region_crossing_draws_loading_splash_and_current_overlays() {
     if let Some(parent) = evidence_path.parent() {
         std::fs::create_dir_all(parent).expect("create region-crossing evidence directory");
     }
-    client::profiling::enable();
+    client_adapter::profiling::enable();
     std::sync::LazyLock::force(&EPOCH);
     configure_drawing_fixture();
 

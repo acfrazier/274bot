@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
-use client::client::Client;
+use client_adapter::Client;
 use host::SlotInput;
 
 #[cfg(feature = "memory-profile")]

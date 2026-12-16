@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use api::interact::{self, Driver, Interactions, SendResult};
 use api::prot::Send as ProtSend;
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 
 use super::{LiveDuelSlot, LOGIN_RETRY_TIMEOUT};
 

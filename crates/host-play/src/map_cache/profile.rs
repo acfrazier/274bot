@@ -2,7 +2,7 @@
 
 use crate::map_cache::error::MapCacheError;
 use crate::map_cache::{MAX_CATALOGUE_KEY_BYTES, MAX_IMAGE_KEY_BYTES};
-use client::unpack::PreparedRuntimeCache;
+use client_adapter::unpack::PreparedRuntimeCache;
 use nav_planner::map::cache::CHECKPOINT_SCHEMA;
 use nav_planner::map::formats::MAX_IMAGE_BYTES;
 use nav_planner::map::identity::{
@@ -113,7 +113,7 @@ impl PreparedMapInput {
         snapshot_root: &Path,
     ) -> Result<Self, MapCacheError> {
         let versionlist = fs::read(jag_dir.join("versionlist"))?;
-        let snapshot_dir = snapshot_root.join(client::unpack::version_hash(&versionlist));
+        let snapshot_dir = snapshot_root.join(client_adapter::unpack::version_hash(&versionlist));
         Ok(Self::with_snapshot(
             revision,
             jag_dir.to_path_buf(),

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::map_cache::ReadyCatalogue;
 use api::snapshot::WorldTile;
-use client::dash3d::CollisionFlag;
+use client_adapter::dash3d::CollisionFlag;
 use nav_planner::contract::PackId;
 use nav_planner::map::formats::{ClientPois, Coverage, ServicePois, MAX_POIS};
 use nav_planner::map::identity::{CatalogueIdentity, Digest};

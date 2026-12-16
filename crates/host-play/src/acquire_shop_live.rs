@@ -15,7 +15,7 @@ use api::named_banks::NamedBankFacts;
 use api::selected::ClientRevision;
 use api::service_pick::ShopKeeperFacts;
 use api::snapshot::{GameSnapshot, ItemView, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use host::{FrameBuf, Pump};
 use parking_lot::Mutex;
 use scenario::{self, Proof, RunnerStatus, Scenario, ScenarioRunner, Step, StepKind, Wait};

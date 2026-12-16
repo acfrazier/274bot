@@ -10,7 +10,7 @@
 //! output. The barrier proves processing and progress, not which branch ran.
 
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
 use serde_json::{json, Value};
 
 /// Observed ticks a query may wait for its fresh reply.
@@ -54,8 +54,8 @@ impl Barrier {
         let command = format!("getvar {}", self.varp);
         let chat_baseline = snapshot.chat_lines().first().map(|line| line.sequence);
         match api::interact::cheat(client, &command) {
-            client::CheatSend::Sent => {}
-            client::CheatSend::Refused(reason) => {
+            client_adapter::CheatSend::Sent => {}
+            client_adapter::CheatSend::Refused(reason) => {
                 return Err(format!("barrier query send was refused: {reason:?}"))
             }
         }

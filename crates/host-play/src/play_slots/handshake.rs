@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 use api::host_log;
 use api::hostlog::{Category, Level};
 use api::lifecycle::{IntentCommand, LoginRefusal};
-use client::client::{Client, LoginError};
+use client_adapter::client_types::LoginError;
+use client_adapter::Client;
 use host::login_queue::LoginBackoff;
 use host::TitleWait;
 

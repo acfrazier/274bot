@@ -1,9 +1,9 @@
 //! Two real players, normal mouse menus, and read-only runner observations.
 use super::*;
 use api::snapshot::{MenuEntryQuery, MenuOperation, MenuTargetSelector};
-use client::client::MiniMenuAction;
-use client::render::Renderer;
-use client::util::JString;
+use client_adapter::client_types::MiniMenuAction;
+use client_adapter::render::Renderer;
+use client_adapter::util::JString;
 use scenario::{
     Proof, RunnerStatus, Scenario, ScenarioRunner, ScenarioSettings, Seed, Step, StepKind, Wait,
 };

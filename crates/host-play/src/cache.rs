@@ -10,8 +10,8 @@
 
 use std::path::Path;
 
-use client::unpack::{self, FetchEndpoint, SnapshotPreparation, SnapshotState};
-use client::Transport;
+use client_adapter::unpack::{self, FetchEndpoint, SnapshotPreparation, SnapshotState};
+use client_adapter::Transport;
 
 use crate::progress::{ProfileProgress, ProfileProgressObserver, ProfileProgressStage};
 
@@ -102,7 +102,7 @@ pub fn prepare(
         &cache,
         &unpack_root,
         Some(FetchEndpoint {
-            transport,
+            transport: client_adapter::convert::to_client_transport(transport),
             host: asset_host,
             port: asset_port,
         }),

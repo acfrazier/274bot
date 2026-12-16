@@ -8,6 +8,7 @@ use super::combat_proof::{CaptureRegistration, CombatCapture};
 use super::nav_arrival_live_tests::{absolute_env_path, live_profile, required_directory};
 use super::{mint_live_entries, mint_live_names, run_with_template, ProfileOptions, SlotArm};
 use api::snapshot::{GameSnapshot, WorldTile};
+use client_adapter::SnapshotExt;
 use host::FrameBuf;
 use script::native::walk::Walk;
 use script::native::{
@@ -384,7 +385,7 @@ fn stat_value(snapshot: &GameSnapshot, index: i32) -> Option<(i32, i32)> {
         .map(|row| (row.base, row.effective))
 }
 
-fn sample_snapshot(snapshot: &GameSnapshot, client: &client::client::Client, tick: u32) -> Value {
+fn sample_snapshot(snapshot: &GameSnapshot, client: &client_adapter::Client, tick: u32) -> Value {
     let tile = snapshot
         .tile()
         .map(|(x, z, level)| WorldTile { x, z, level });
@@ -435,7 +436,7 @@ fn sample_snapshot(snapshot: &GameSnapshot, client: &client::client::Client, tic
 }
 
 fn send_cheat(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     state: &mut LiveState,
     tick: u32,
     command: &str,
@@ -458,7 +459,7 @@ fn frame_hook(
     case: Case,
     fixture: Fixture,
     arm: Arc<SlotArm>,
-) -> impl Fn(&mut client::client::Client, &str, crate::SlotFrameInput) + Send + Sync + 'static {
+) -> impl Fn(&mut client_adapter::Client, &str, crate::SlotFrameInput) + Send + Sync + 'static {
     move |client, username, _input| {
         if username != account {
             return;
@@ -535,7 +536,7 @@ fn frame_hook(
                         .any(|line| line.eq_ignore_ascii_case("get tutorial: 1000")) =>
             {
                 let ifaces = Arc::clone(&client.ifaces);
-                if !api::interact::logout(client, &ifaces) {
+                if !client_adapter::logout(client, &ifaces) {
                     state.setup_error = Some("tutorial logout interface was unavailable".into());
                 } else {
                     arm.arm_explicit_login();

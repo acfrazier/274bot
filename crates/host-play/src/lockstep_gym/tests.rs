@@ -14,9 +14,10 @@ use api::snapshot::{
     ProjectileView, SceneView, SideTabView, StatView, VarpView, WidgetKind, WidgetRoot, WidgetView,
     WorldStateView, WorldTile,
 };
-use client::client::{Client, ClientConfig};
-use client::config::Cache;
-use client::io::Isaac;
+use client_adapter::client_types::ClientConfig;
+use client_adapter::config::Cache;
+use client_adapter::io::Isaac;
+use client_adapter::Client;
 use host::SlotInput;
 use script::combat::CombatTables;
 

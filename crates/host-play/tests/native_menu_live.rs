@@ -7,11 +7,11 @@ use std::time::{Duration, Instant};
 use api::interact::{
     self, ActionSpec, Driver, Interactions, OpTarget, PacketCheckpoint, SendResult, WireCommand,
 };
+use api::prot::{map_client_prot, ClientProt};
 use api::query::SceneQuery;
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::{Client, ClientRevision};
-use client::config::if_type::ButtonType;
-use client::io::{client_prot_289::map_client_prot, ClientProt};
+use client_adapter::config::if_type::ButtonType;
+use client_adapter::{Client, ClientRevision};
 use host::Pump;
 use host_play::{ProfileOptions, SharedClientTemplate};
 use serde_json::json;
@@ -257,7 +257,7 @@ fn live_engine_a_native_menu_talk_continue_choice() {
             banker.distance, BANKER_TALK_RANGE,
             "the account stand must be in the banker's authored Talk-to range"
         );
-        let checkpoint = PacketCheckpoint::capture(&client);
+        let checkpoint = client_adapter::capture_packet_checkpoint(&client);
         let local_route = client
             .local_player
             .as_ref()

@@ -10,7 +10,7 @@ use api::lifecycle::{
     HandshakeKind, IntentCommand, IntentMailbox, LifecycleFact, LoginLatch, SessionEndCause,
     SessionEventOut, SessionGate, WorldChoice as IntentWorldChoice,
 };
-use client::io::client_stream::LoginCancel;
+use client_adapter::io::client_stream::LoginCancel;
 
 use super::*;
 pub(crate) struct CleanExit {

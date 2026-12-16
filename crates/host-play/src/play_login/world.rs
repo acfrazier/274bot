@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use client::client::{Client, LoginError};
+use client_adapter::client_types::LoginError;
+use client_adapter::Client;
 
 use crate::{clear_startup_progress, lock_statuses, public_worlds, Play, SlotStatus, StartupPhase};
 
@@ -95,7 +96,7 @@ pub(crate) fn configure_slot_world(
     stop: &AtomicBool,
 ) -> Result<(), String> {
     let modulus = public_worlds::modulus_for(world, refresh, |host, port| {
-        Client::fetch_login_modulus_for(client::Transport::Wss, host, port)
+        Client::fetch_login_modulus_for(client_adapter::Transport::Wss, host, port)
     })?;
     if stop.load(Ordering::Relaxed) {
         return Ok(());

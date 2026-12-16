@@ -238,7 +238,7 @@ fn reseed_after_relog(scenario: &mut scenario::Scenario) {
                     ["setvar tutorial 1000", "getvar tutorial"]
                         .into_iter()
                         .all(|command| {
-                            api::interact::cheat(client, command) == client::CheatSend::Sent
+                            api::interact::cheat(client, command) == client_adapter::CheatSend::Sent
                         })
                 }),
             },
@@ -268,7 +268,7 @@ fn entrana_fixture() -> scenario::Scenario {
                 "give spade 1",
             ]
             .into_iter()
-            .all(|command| api::interact::cheat(client, command) == client::CheatSend::Sent)
+            .all(|command| api::interact::cheat(client, command) == client_adapter::CheatSend::Sent)
         }),
     };
     seed.wait.arm = Proof::ItemId {

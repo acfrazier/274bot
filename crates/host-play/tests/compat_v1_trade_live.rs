@@ -11,7 +11,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::interact;
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use host_play::{mint_live_entries, mint_live_names, run_with_template, Play, ProfileOptions};
 use serde_json::{json, Value};
 use vault::{Profile, ProfileSettings};
@@ -672,9 +673,9 @@ fn compat_v1_trade_engine_l() {
     let receiver = names[0].clone();
     let giver = names[1].clone();
     let stranger = names[2].clone();
-    let receiver_screen = client::util::jstring::JString::to_screen_name(&receiver);
-    let giver_screen = client::util::jstring::JString::to_screen_name(&giver);
-    let stranger_screen = client::util::jstring::JString::to_screen_name(&stranger);
+    let receiver_screen = client_adapter::util::jstring::JString::to_screen_name(&receiver);
+    let giver_screen = client_adapter::util::jstring::JString::to_screen_name(&giver);
+    let stranger_screen = client_adapter::util::jstring::JString::to_screen_name(&stranger);
     let mut receiver_logs = Vec::new();
     let mut giver_logs = Vec::new();
     let mut stranger_logs = Vec::new();

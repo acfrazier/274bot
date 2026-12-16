@@ -657,7 +657,7 @@ struct PendingCapture {
 /// background evidence writer. The hook polls the job and records the path
 /// only once the files are durable.
 fn submit_capture(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     writer: &EvidenceWriter,
     directory: &Path,
     sequence: usize,
@@ -666,12 +666,12 @@ fn submit_capture(
 ) -> Result<PendingCapture, String> {
     let stem = format!("{sequence:02}-{label}");
     let render_start = Instant::now();
-    let mut renderer = client::render::Renderer::new_prefer(client.config.lowmem, false);
+    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
     let was_draw = client.draw;
     client.set_draw(true);
     let frame = renderer.mainredraw(client);
     client.set_draw(was_draw);
-    let client::render::backend::FrameOutput::PixMap(pixels) = frame else {
+    let client_adapter::render::backend::FrameOutput::PixMap(pixels) = frame else {
         return Err("capture produced no CPU PixMap framebuffer".into());
     };
     println!(

@@ -24,7 +24,7 @@ use api::selected::{ClientRevision, RunKey};
 use api::service_pick::ShopKeeperFacts;
 use api::snapshot::{GameSnapshot, WorldTile};
 use api::tick_health::TickHealthReceipt;
-use client::client::Client;
+use client_adapter::Client;
 use host::{FrameBuf, Pump};
 use parking_lot::Mutex;
 use scenario::{self, Proof, RunnerStatus, Scenario, ScenarioRunner, Step, StepKind, Wait};
@@ -3431,7 +3431,7 @@ mod network_coords_tests {
             ));
         }
 
-        let mut client = Client::new(client::client::ClientConfig {
+        let mut client = Client::new(client_adapter::client_types::ClientConfig {
             host: "127.0.0.1".into(),
             port: 0,
             cache_dir: String::new(),
@@ -3446,7 +3446,7 @@ mod network_coords_tests {
         client.map_build_base_z = observed.identity.map_base_z;
         client.minusedlevel = observed.identity.level;
         client.build_minusedlevel = observed.identity.level;
-        client.local_player = Some(client::dash3d::ClientPlayer::at(
+        client.local_player = Some(client_adapter::dash3d::ClientPlayer::at(
             observed.player_tile.x - observed.identity.map_base_x,
             observed.player_tile.z - observed.identity.map_base_z,
         ));
@@ -3458,7 +3458,7 @@ mod network_coords_tests {
             level: observed.identity.level,
             ..Default::default()
         });
-        client.bump_gens(client::io::ServerProt::PLAYER_INFO);
+        client.bump_gens(client_adapter::io::ServerProt::PLAYER_INFO);
         assert!(snapshot.rebuild_family(&client, api::snapshot::Family::Player));
         slot.on_game_tick(&mut script::ScriptCtx {
             driver: &mut client,
@@ -3580,7 +3580,7 @@ mod network_coords_tests {
 
         let mut snapshot = GameSnapshot::new();
         snapshot.seed_ingame(2);
-        let mut client = Client::new(client::client::ClientConfig {
+        let mut client = Client::new(client_adapter::client_types::ClientConfig {
             host: "127.0.0.1".into(),
             port: 0,
             cache_dir: String::new(),
@@ -3665,7 +3665,7 @@ mod network_coords_tests {
             )
             .expect("install the no-reply owned probe adapter");
         let empty_run = empty_slot.native_run().expect("no-reply probe run");
-        let mut empty_client = Client::new(client::client::ClientConfig {
+        let mut empty_client = Client::new(client_adapter::client_types::ClientConfig {
             host: "127.0.0.1".into(),
             port: 0,
             cache_dir: String::new(),
@@ -4072,7 +4072,7 @@ mod network_coords_tests {
                 None,
             )
             .unwrap();
-            let mut driver = Client::new(client::client::ClientConfig {
+            let mut driver = Client::new(client_adapter::client_types::ClientConfig {
                 host: "127.0.0.1".into(),
                 port: 0,
                 cache_dir: String::new(),
@@ -4188,7 +4188,7 @@ mod network_coords_tests {
 
     fn dispatch_r289_packet(client: &mut Client, ptype: i32, bytes: Vec<u8>) {
         client.psize = bytes.len() as i32;
-        let mut packet = client::io::Packet::new(bytes);
+        let mut packet = client_adapter::io::Packet::new(bytes);
         client.handle_packet(ptype, &mut packet);
         assert_eq!(packet.pos, packet.length());
     }
@@ -4250,17 +4250,17 @@ mod network_coords_tests {
             let run = slot.native_run().expect("owned probe run");
 
             let mut client = Client::from_shared_with_revision(
-                client::client::ClientConfig {
+                client_adapter::client_types::ClientConfig {
                     host: "127.0.0.1".into(),
                     port: 0,
                     cache_dir: String::new(),
                     members: false,
                     lowmem: true,
                 },
-                Arc::new(client::config::Cache::default()),
+                Arc::new(client_adapter::config::Cache::default()),
                 Arc::new(Vec::new()),
                 Vec::new(),
-                client::io::ClientRevision::R289,
+                client_adapter::io::ClientRevision::R289,
             );
             client.ingame = true;
             client.scene_state = 2;
@@ -4280,9 +4280,9 @@ mod network_coords_tests {
                     if cache.objs.len() <= index {
                         cache
                             .objs
-                            .resize(index + 1, client::config::ObjType::default());
+                            .resize(index + 1, client_adapter::config::ObjType::default());
                     }
-                    cache.objs[index] = client::config::ObjType {
+                    cache.objs[index] = client_adapter::config::ObjType {
                         id,
                         name: name.into(),
                         ..Default::default()
@@ -4290,8 +4290,8 @@ mod network_coords_tests {
                 }
                 cache
                     .npcs
-                    .resize_with(keeper_type + 1, client::config::NpcType::default);
-                cache.npcs[keeper_type] = client::config::NpcType {
+                    .resize_with(keeper_type + 1, client_adapter::config::NpcType::default);
+                cache.npcs[keeper_type] = client_adapter::config::NpcType {
                     id: fixture.keeper.id,
                     name: "Gerrant".into(),
                     op: vec![Some("Trade".into())],
@@ -4299,7 +4299,7 @@ mod network_coords_tests {
                 };
             }
 
-            let mut npc = client::client::ClientNpc::at(
+            let mut npc = client_adapter::client_types::ClientNpc::at(
                 fixture.keeper.tile.x - PROBE_TEST_BASE_X,
                 fixture.keeper.tile.z - PROBE_TEST_BASE_Z,
             );
@@ -4307,26 +4307,26 @@ mod network_coords_tests {
             client.npc[PROBE_TEST_KEEPER_INDEX] = Some(Box::new(npc));
             client.npc_ids[0] = PROBE_TEST_KEEPER_INDEX as i32;
             client.npc_count = 1;
-            client.local_player = Some(client::dash3d::ClientPlayer::at(
+            client.local_player = Some(client_adapter::dash3d::ClientPlayer::at(
                 fixture.stand.x - PROBE_TEST_BASE_X,
                 fixture.stand.z - PROBE_TEST_BASE_Z,
             ));
 
             client.set_iface(
                 3824,
-                client::config::IfType {
+                client_adapter::config::IfType {
                     id: 3824,
                     layer_id: 3824,
-                    r#type: client::config::if_type::ComponentType::TYPE_LAYER,
+                    r#type: client_adapter::config::if_type::ComponentType::TYPE_LAYER,
                     ..Default::default()
                 },
             );
             client.set_iface(
                 3900,
-                client::config::IfType {
+                client_adapter::config::IfType {
                     id: 3900,
                     layer_id: 3824,
-                    r#type: client::config::if_type::ComponentType::TYPE_INV,
+                    r#type: client_adapter::config::if_type::ComponentType::TYPE_INV,
                     iop: [
                         Some("Value".into()),
                         Some("Buy 1".into()),
@@ -4339,7 +4339,7 @@ mod network_coords_tests {
             );
             client.set_iface_mut(
                 3900,
-                client::config::IfTypeMut {
+                client_adapter::config::IfTypeMut {
                     link_obj_type: Some(vec![315, 0]),
                     link_obj_number: Some(vec![100, 0]),
                     ..Default::default()
@@ -4377,7 +4377,7 @@ mod network_coords_tests {
         }
 
         fn publish_player(&mut self, tick: u64, tile: WorldTile) {
-            self.client.local_player = Some(client::dash3d::ClientPlayer::at(
+            self.client.local_player = Some(client_adapter::dash3d::ClientPlayer::at(
                 tile.x - PROBE_TEST_BASE_X,
                 tile.z - PROBE_TEST_BASE_Z,
             ));
@@ -4462,7 +4462,7 @@ mod network_coords_tests {
             payload.extend_from_slice(&zone_z.to_be_bytes());
             dispatch_r289_packet(
                 &mut self.client,
-                client::io::ServerProt289::REBUILD_NORMAL,
+                client_adapter::io::ServerProt289::REBUILD_NORMAL,
                 payload,
             );
             assert_eq!(self.client.gens.invalidations, invalidations + 1);
@@ -4482,7 +4482,7 @@ mod network_coords_tests {
             payload.extend_from_slice(&zone_z.to_be_bytes());
             dispatch_r289_packet(
                 &mut self.client,
-                client::io::ServerProt289::REBUILD_NORMAL,
+                client_adapter::io::ServerProt289::REBUILD_NORMAL,
                 payload,
             );
             assert_eq!(self.client.gens.invalidations, invalidations + 1);
@@ -4491,7 +4491,7 @@ mod network_coords_tests {
             assert_eq!(self.client.map_build_base_z, PROBE_TEST_BASE_Z);
 
             self.client.scene_state = 2;
-            self.client.local_player = Some(client::dash3d::ClientPlayer::at(
+            self.client.local_player = Some(client_adapter::dash3d::ClientPlayer::at(
                 tile.x - self.client.map_build_base_x,
                 tile.z - self.client.map_build_base_z,
             ));
@@ -4515,7 +4515,7 @@ mod network_coords_tests {
         }
 
         fn refresh_keeper_generation(&mut self) {
-            let mut npc = client::client::ClientNpc::at(
+            let mut npc = client_adapter::client_types::ClientNpc::at(
                 self.fixture.keeper.tile.x - PROBE_TEST_BASE_X,
                 self.fixture.keeper.tile.z - PROBE_TEST_BASE_Z,
             );
@@ -4531,7 +4531,7 @@ mod network_coords_tests {
         fn set_stock(&mut self, count: i32) {
             self.client.set_iface_mut(
                 3900,
-                client::config::IfTypeMut {
+                client_adapter::config::IfTypeMut {
                     link_obj_type: Some(vec![315, 0]),
                     link_obj_number: Some(vec![count, 0]),
                     ..Default::default()
@@ -4546,7 +4546,7 @@ mod network_coords_tests {
         fn open_shop(&mut self, stock: i32) {
             dispatch_r289_packet(
                 &mut self.client,
-                client::io::ServerProt289::IF_OPENMAIN,
+                client_adapter::io::ServerProt289::IF_OPENMAIN,
                 3824u16.to_be_bytes().to_vec(),
             );
             self.set_stock(stock);
@@ -4556,7 +4556,7 @@ mod network_coords_tests {
         fn close_shop(&mut self) {
             dispatch_r289_packet(
                 &mut self.client,
-                client::io::ServerProt289::IF_CLOSE,
+                client_adapter::io::ServerProt289::IF_CLOSE,
                 Vec::new(),
             );
             self.client.gens.inv += 1;
@@ -4855,7 +4855,7 @@ mod receipt_tests {
         }));
         let mut login_client_session = Some(0);
         let mut login_start_tick = None;
-        let mut client = Client::new(client::client::ClientConfig {
+        let mut client = Client::new(client_adapter::client_types::ClientConfig {
             host: "127.0.0.1".into(),
             port: 0,
             cache_dir: String::new(),

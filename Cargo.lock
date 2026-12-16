@@ -1930,7 +1930,7 @@ version = "0.3.1"
 dependencies = [
  "allocation-counter",
  "api",
- "client",
+ "client-adapter",
  "crossterm",
  "host",
  "libc",

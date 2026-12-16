@@ -192,7 +192,7 @@ fn frame(client: &mut Client, state: &Mutex<LiveState>) {
             state.phase = Phase::Faulted;
             match state.fault {
                 Fault::ProtocolError => {
-                    let mut payload = client::io::Packet::new(vec![]);
+                    let mut payload = client_adapter::io::Packet::new(vec![]);
                     client.ptype = 74;
                     client.psize = 0;
                     client.handle_packet(74, &mut payload);

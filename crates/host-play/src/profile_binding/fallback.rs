@@ -52,7 +52,7 @@ impl WorldFallback {
     pub(super) fn next(
         &mut self,
         selection: &mut ProfileSelection,
-        error: &client::unpack::RuntimeCacheError,
+        error: &client_adapter::unpack::RuntimeCacheError,
     ) -> bool {
         if !error.is_connection() {
             return false;

@@ -5,7 +5,7 @@ use super::drain::DrainedRunPolicyUpdate;
 use super::observe::ObserveWake;
 use crate::play_login::SlotArm;
 use api::snapshot::GameSnapshot;
-use client::config::Cache;
+use client_adapter::config::Cache;
 use host::{ScriptRunPolicy, SlotInput};
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;

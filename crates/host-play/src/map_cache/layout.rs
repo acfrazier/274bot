@@ -42,7 +42,7 @@ impl MapCacheRoot {
     }
 
     pub fn current() -> Result<Self, MapCacheError> {
-        let home = client::operator_home().map_err(|error| {
+        let home = client_adapter::transport::operator_home().map_err(|error| {
             MapCacheError::Message(format!(
                 "cannot resolve operator home for map cache: {error}"
             ))

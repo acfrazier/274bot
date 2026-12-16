@@ -332,7 +332,7 @@ impl BankChoiceState {
     /// writer; the path lands in `capture_paths` via [`poll_captures`].
     fn save_capture(
         &mut self,
-        client: &mut client::client::Client,
+        client: &mut client_adapter::Client,
         label: &'static str,
         receipt: Value,
     ) {
@@ -489,7 +489,7 @@ impl BankChoiceState {
             && self.snapshot.bank_component_id() < 0
     }
 
-    fn frame(&mut self, client: &mut client::client::Client, hold: bool) {
+    fn frame(&mut self, client: &mut client_adapter::Client, hold: bool) {
         let drain = self.pump.drain_client(client);
         host::publish_snapshot(&mut self.snapshot, client, drain);
         if let Some(tile) = observed_tile(&self.snapshot) {
@@ -747,7 +747,7 @@ struct PendingChoiceCapture {
 /// client) and hand the pixels plus the JSON receipt to the shared
 /// background evidence writer for encode and write.
 fn submit_live_capture(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     directory: &Path,
     label: &str,
     sequence: u32,
@@ -767,12 +767,12 @@ fn submit_live_capture(
         .as_millis();
     let stem = format!("{epoch_ms}Z_{sequence:02}-{label}");
     let render_start = Instant::now();
-    let mut renderer = client::render::Renderer::new_prefer(client.config.lowmem, false);
+    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
     let was_draw = client.draw;
     client.set_draw(true);
     let frame = renderer.mainredraw(client);
     client.set_draw(was_draw);
-    let client::render::backend::FrameOutput::PixMap(pixels) = frame else {
+    let client_adapter::render::backend::FrameOutput::PixMap(pixels) = frame else {
         return Err("live capture did not return a CPU PixMap; run with BOT_CPU=1".into());
     };
     println!(

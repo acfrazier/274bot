@@ -82,7 +82,7 @@ fn merge_observed_npc<'a>(entry: &mut ObservedArenaNpc<'a>, candidate: &'a NpcVi
 }
 
 fn client_npc_has_fresh_hitmark(
-    client: &client::client::Client,
+    client: &client_adapter::Client,
     npc_index: usize,
     loop_cycle: i32,
 ) -> bool {

@@ -2,7 +2,7 @@ use super::*;
 
 /// The local player's world tile, only while the scene is built (`scene_state
 /// == 2`), the same base + route head a snapshot reports.
-pub(super) fn duel_scene_tile(c: &client::client::Client) -> Option<(i32, i32, i32)> {
+pub(super) fn duel_scene_tile(c: &client_adapter::Client) -> Option<(i32, i32, i32)> {
     if !c.ingame || c.scene_state != 2 {
         return None;
     }

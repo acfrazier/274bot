@@ -4,7 +4,7 @@
 use api::interact::{self, ActionSpec, Driver, Interactions, OpTarget, SendResult};
 use api::prot::Send as ProtSend;
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use nav_planner::world::NavWorld;
 use script::combat::attack_label;
 use script::combat::schedule::{InputEffect, OpKind};

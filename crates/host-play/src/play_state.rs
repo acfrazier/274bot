@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use client::config::{Cache, IfType, IfTypeMut};
+use client_adapter::config::{Cache, IfType, IfTypeMut};
 use host::SlotWake;
 use nav_planner::world::NavWorld;
 use vault::Profile;

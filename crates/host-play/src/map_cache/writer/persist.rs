@@ -12,7 +12,7 @@ use crate::map_cache::writer::BakeWriter;
 use crate::map_cache::{
     MAX_ARTIFACT_ROOT_ENTRIES, MAX_CACHE_SCAN_ENTRIES, MAX_GENERATED_CACHE_BYTES,
 };
-use client::map_cache::MAP_PLANES;
+use client_adapter::map_cache::MAP_PLANES;
 use nav_planner::map::cache::{ArtifactIdentity, BakeStage, Checkpoint, CompletedUnit, UnitKey};
 use nav_planner::map::formats::{
     CatalogueManifest, ClientPois, PayloadReceipt, TileReceipt, MAX_JSON_BYTES,

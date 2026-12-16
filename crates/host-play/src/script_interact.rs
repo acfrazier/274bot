@@ -2,7 +2,7 @@ use super::script_nav::CompatWalkBot;
 use super::NavBot;
 use api::bank_memory::BankMemory;
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::config::Cache;
+use client_adapter::config::Cache;
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 use parking_lot::RwLock;

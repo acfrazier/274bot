@@ -9,7 +9,7 @@ workspace = true
 
 [dependencies]
 api = { path = "../api", features = ["embedded-game-data"] }
-client = { workspace = true }
+client-adapter = { workspace = true }
 host = { path = "../host" }
 nav-planner = { path = "../nav-planner" }
 nav-executor = { path = "../nav-executor" }
@@ -232,8 +232,8 @@ default = ["js", "luau", "neural-combat"]
 js = ["dep:script-js"]
 luau = ["dep:script-luau"]
 neural-combat = ["script/neural-combat", "script-luau?/neural-combat"]
-scenario-luau = ["luau", "script-luau/scenario-luau", "client/scenario-observe", "dep:toml_edit"]
-render-diagnostics = ["client/render-diagnostics", "host/render-diagnostics"]
+scenario-luau = ["luau", "script-luau/scenario-luau", "client-adapter/scenario-observe", "dep:toml_edit"]
+render-diagnostics = ["client-adapter/render-diagnostics", "host/render-diagnostics"]
 # Opt-in render controls for deterministic integration tests, never timing.
 render-test-hooks = ["host/render-test-hooks"]
 
@@ -244,7 +244,7 @@ memory-profile = ["js", "script-js/memory-profile", "host/performance-profile", 
 # Drawing-owner instrumentation is isolated from the M3 timing executable.
 draw-memory-profile = ["memory-profile", "render-test-hooks", "host/draw-memory-profile"]
 # Same source and memory-only paint selector in comparator and candidate.
-draw-memory-case = ["memory-profile", "host/draw-memory-case", "client/draw-memory-case"]
+draw-memory-case = ["memory-profile", "host/draw-memory-case", "client-adapter/draw-memory-case"]
 # Live A/B diagnostics; only measures when BOT_OBSERVE_COST_OUT is set.
 observe-cost-profile = ["memory-profile", "host/observe-cost-profile"]
 
@@ -270,6 +270,6 @@ live-probe = ["host/live-probe"]
 # Windows-only headed Quester journal paint proof. The code remains gated by
 # both this feature and `cfg(windows)` so ordinary Mac/headless tests never
 # construct a native window.
-journal-paint-proof = ["client/headed-fixture", "host/journal-paint-proof"]
+journal-paint-proof = ["client-adapter/headed-fixture", "host/journal-paint-proof"]
 # Debug lock-order checker for the shared Play mutexes. Off by default.
 lock-order = ["host/lock-order"]

@@ -191,7 +191,7 @@ impl GameplayPhases {
 
 pub(super) static GAMEPLAY_PHASES: Mutex<Option<Arc<Mutex<GameplayPhases>>>> = Mutex::new(None);
 
-pub(super) fn observe_gameplay_phase(c: &client::client::Client, name: &str, running: bool) {
+pub(super) fn observe_gameplay_phase(c: &client_adapter::Client, name: &str, running: bool) {
     let phases = GAMEPLAY_PHASES
         .lock()
         .expect("GAMEPLAY_PHASES mutex poisoned")
@@ -227,7 +227,7 @@ pub(super) fn observe_gameplay_phase(c: &client::client::Client, name: &str, run
 /// The food count in the slot's posted inventory. Resolves the inventory
 /// component once, then borrows the posted inventory.
 fn inventory_food_count(
-    c: &client::client::Client,
+    c: &client_adapter::Client,
     slot: &mut PhaseObservation,
     food_item_id: i32,
 ) -> Option<i32> {
@@ -240,7 +240,7 @@ fn inventory_food_count(
 }
 
 /// Sum the posted counts of `food_item_id + 1` (stored ids are offset by one).
-fn posted_food_count(c: &client::client::Client, component: i32, food_item_id: i32) -> Option<i32> {
+fn posted_food_count(c: &client_adapter::Client, component: i32, food_item_id: i32) -> Option<i32> {
     let inv = c.if_(component as usize)?;
     let ids = inv.link_obj_type.as_ref()?;
     let counts = inv.link_obj_number.as_ref()?;

@@ -6,6 +6,7 @@ use super::nav_arrival_live_tests::{
 };
 use super::*;
 use api::snapshot::{GameSnapshot, QuestListStatus, WorldTile};
+use client_adapter::SnapshotExt;
 use host::FrameBuf;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -85,7 +86,7 @@ impl LiveState {
             .find(|row| row.name.eq_ignore_ascii_case("Imp Catcher"))
             .map(|row| row.status())
     }
-    fn frame(&mut self, client: &mut client::client::Client, cell: Cell) {
+    fn frame(&mut self, client: &mut client_adapter::Client, cell: Cell) {
         client.set_draw(true);
         self.snapshot.rebuild(client);
         self.ingame = client.ingame;
@@ -110,7 +111,7 @@ impl LiveState {
             ] {
                 assert_eq!(
                     api::interact::cheat(client, command),
-                    client::CheatSend::Sent,
+                    client_adapter::CheatSend::Sent,
                     "seed only the owned account: {command}"
                 );
             }
@@ -118,7 +119,7 @@ impl LiveState {
                 for command in ["setstat defence 99", "setstat hitpoints 99"] {
                     assert_eq!(
                         api::interact::cheat(client, command),
-                        client::CheatSend::Sent
+                        client_adapter::CheatSend::Sent
                     );
                 }
             }
@@ -130,7 +131,7 @@ impl LiveState {
             if let Some(supply) = supply {
                 assert_eq!(
                     api::interact::cheat(client, supply),
-                    client::CheatSend::Sent
+                    client_adapter::CheatSend::Sent
                 );
             }
             self.primed = Some(Instant::now());
@@ -138,7 +139,7 @@ impl LiveState {
         }
         if !self.logout_sent && self.primed.unwrap().elapsed() >= Duration::from_secs(2) {
             let ifaces = Arc::clone(&client.ifaces);
-            self.logout_sent = api::interact::logout(client, &ifaces);
+            self.logout_sent = client_adapter::logout(client, &ifaces);
             return;
         }
         if !(self.logout_sent && self.saw_offline) {

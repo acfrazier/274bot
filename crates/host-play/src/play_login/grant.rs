@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use api::host_log;
 use api::hostlog::{Category, Level};
-use client::io::client_stream::LoginCancel;
+use client_adapter::io::client_stream::LoginCancel;
 
 use super::*;
 /// Owns one granted login reservation from the granting poll on (it is

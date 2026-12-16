@@ -41,7 +41,7 @@ fn disarmed_combat_observation_allocates_nothing_after_repeated_owner_and_sessio
 #[test]
 fn unchanged_armed_window_polls_allocate_nothing_on_the_producer_thread() {
     std::thread::spawn(|| {
-        let mut client = client::client::Client::new(client::client::ClientConfig {
+        let mut client = client_adapter::Client::new(client_adapter::client_types::ClientConfig {
             host: "127.0.0.1".into(),
             port: 43594,
             cache_dir: std::env::temp_dir()
@@ -53,14 +53,14 @@ fn unchanged_armed_window_polls_allocate_nothing_on_the_producer_thread() {
         });
         client.ingame = true;
         client.scene_state = 2;
-        client.local_player = Some(client::dash3d::ClientPlayer::at(20, 20));
+        client.local_player = Some(client_adapter::dash3d::ClientPlayer::at(20, 20));
         client.stat_effective_level[3] = 10;
         client.map_build_base_x = 3200;
         client.map_build_base_z = 3200;
         for prot in [
-            client::io::ServerProt::PLAYER_INFO,
-            client::io::ServerProt::REBUILD_NORMAL,
-            client::io::ServerProt::UPDATE_STAT,
+            client_adapter::io::ServerProt::PLAYER_INFO,
+            client_adapter::io::ServerProt::REBUILD_NORMAL,
+            client_adapter::io::ServerProt::UPDATE_STAT,
         ] {
             client.bump_gens(prot);
         }

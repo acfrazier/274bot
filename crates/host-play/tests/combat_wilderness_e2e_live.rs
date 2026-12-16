@@ -22,7 +22,7 @@ use api::game_data::SelectedGameData;
 use api::interact;
 use api::selected::ClientRevision;
 use api::snapshot::{ActorKind, GameSnapshot, ItemView, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use host::Pump;
 use host_play::{ProfileOptions, SharedClientTemplate, SlotArm};
 use script::api_combat::{CombatSessionRequest, CombatSummary, ReportEnd};

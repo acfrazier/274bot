@@ -76,7 +76,7 @@ impl Play {
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_post_native_player_info_observer(
         &mut self,
-        observer: impl Fn(&client::client::Client, &str) + Send + Sync + 'static,
+        observer: impl Fn(&client_adapter::Client, &str) + Send + Sync + 'static,
     ) {
         self.post_native_player_info = Some(Arc::new(observer));
     }
@@ -87,7 +87,7 @@ impl Play {
     #[cfg(feature = "test-support")]
     pub fn set_post_host_frame_observer(
         &mut self,
-        observer: impl Fn(&client::client::Client, &str) + Send + Sync + 'static,
+        observer: impl Fn(&client_adapter::Client, &str) + Send + Sync + 'static,
     ) {
         self.post_host_frame = Some(Arc::new(observer));
     }

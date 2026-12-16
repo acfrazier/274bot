@@ -15,8 +15,8 @@ const _: () =
     assert!(TEMPLATE_STEP_WAIT.as_nanos() < script::work_admission::WORK_SLICE.as_nanos());
 
 /// Log a cache-fill name lookup step that ended after its deadline, the
-/// one exception to the step deadline ([`client::unpack::SlowLookup`]).
-fn log_slow_lookup(lookup: &client::unpack::SlowLookup<'_>) {
+/// one exception to the step deadline ([`client_adapter::unpack::SlowLookup`]).
+fn log_slow_lookup(lookup: &client_adapter::unpack::SlowLookup<'_>) {
     host_log!(
         stderr;
         Category::Lifecycle,
@@ -32,7 +32,7 @@ fn log_slow_lookup(lookup: &client::unpack::SlowLookup<'_>) {
 
 /// A runtime template preparation in bounded steps
 /// ([`ProfileSelection::begin_template_preparation`]). The cache fill is a
-/// [`client::unpack::RuntimeCacheFill`]; each step reports
+/// [`client_adapter::unpack::RuntimeCacheFill`]; each step reports
 /// `PreparingCache n/total` once the entry count is known. When the cache is
 /// ready, one step binds the profile and the next loads the template. A
 /// connection failure to the asset host or the game host moves on to the
@@ -51,10 +51,10 @@ pub(super) enum TemplateStage {
     Start,
     Fill {
         /// Boxed: the fill is far larger than the other stages.
-        fill: Box<client::unpack::RuntimeCacheFill>,
+        fill: Box<client_adapter::unpack::RuntimeCacheFill>,
     },
     Bind {
-        prepared: Arc<client::unpack::PreparedRuntimeCache>,
+        prepared: Arc<client_adapter::unpack::PreparedRuntimeCache>,
     },
     Load(Arc<ServerProfile>),
     Done,
@@ -121,7 +121,7 @@ impl TemplatePreparation {
             0,
             1,
         ));
-        let mut fill = Box::new(client::unpack::RuntimeCacheFill::begin(
+        let mut fill = Box::new(client_adapter::unpack::RuntimeCacheFill::begin(
             &runtime_cache_request(&self.selected),
         ));
         fill.observe_slow_lookups(log_slow_lookup);
@@ -135,12 +135,12 @@ impl TemplatePreparation {
     /// One bounded fill step; a failed connection moves the fill to the next world.
     fn advance_fill(
         &mut self,
-        mut fill: Box<client::unpack::RuntimeCacheFill>,
+        mut fill: Box<client_adapter::unpack::RuntimeCacheFill>,
         until: std::time::Instant,
         observer: &ProfileProgressObserver,
     ) -> TemplateStep {
         match fill.step(Some(until)) {
-            Ok(client::unpack::RuntimeCacheStep::Continue { written, total }) => {
+            Ok(client_adapter::unpack::RuntimeCacheStep::Continue { written, total }) => {
                 if let Some(total) = total {
                     self.last_total = Some(total);
                     observer.report(ProfileProgress::steps(
@@ -155,7 +155,7 @@ impl TemplatePreparation {
                     total,
                 }
             }
-            Ok(client::unpack::RuntimeCacheStep::Ready(prepared)) => {
+            Ok(client_adapter::unpack::RuntimeCacheStep::Ready(prepared)) => {
                 let total = u64::from(self.last_total.unwrap_or(1));
                 observer.report(ProfileProgress::steps(
                     ProfileProgressStage::PreparingCache,
@@ -180,7 +180,7 @@ impl TemplatePreparation {
     /// Bind the profile over the prepared cache.
     fn bind_prepared(
         &mut self,
-        prepared: Arc<client::unpack::PreparedRuntimeCache>,
+        prepared: Arc<client_adapter::unpack::PreparedRuntimeCache>,
         observer: &ProfileProgressObserver,
     ) -> TemplateStep {
         let bound = bind_with_cache(

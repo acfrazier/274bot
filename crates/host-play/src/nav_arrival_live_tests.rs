@@ -12,7 +12,8 @@
 
 use super::*;
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::render::backend::FrameOutput;
+use client_adapter::render::backend::FrameOutput;
+use client_adapter::SnapshotExt;
 use host::FrameBuf;
 use script::native::walk::Walk;
 use script::native::{
@@ -1366,7 +1367,7 @@ fn gnome_facts_ready(snapshot: &GameSnapshot) -> bool {
 }
 
 fn prepare_mainland_account(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     snapshot: &GameSnapshot,
     arm: &SlotArm,
     state: &mut LiveState,
@@ -1412,7 +1413,7 @@ fn prepare_mainland_account(
                 return true;
             }
             let ifaces = Arc::clone(&client.ifaces);
-            if !api::interact::logout(client, &ifaces) {
+            if !client_adapter::logout(client, &ifaces) {
                 state.setup_error = Some("Tutorial logout interface was unavailable".into());
             } else {
                 arm.arm_explicit_login();
@@ -1436,7 +1437,7 @@ fn prepare_mainland_account(
 }
 
 fn prepare_gnome_account(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     snapshot: &GameSnapshot,
     state: &mut LiveState,
 ) -> bool {
@@ -1467,7 +1468,7 @@ fn prepare_gnome_account(
     false
 }
 
-fn teleport_to_seed(client: &mut client::client::Client, seed: WorldTile, state: &mut LiveState) {
+fn teleport_to_seed(client: &mut client_adapter::Client, seed: WorldTile, state: &mut LiveState) {
     let command = api::interact::tele_args(seed.level, seed.x, seed.z);
     if !api::interact::cheat(client, &command).is_sent() {
         state.setup_error = Some(format!("Teleport to {seed:?} was refused"));
@@ -1481,7 +1482,7 @@ fn frame_hook(
     door_state_changed: Arc<parking_lot::Condvar>,
     arm: Arc<SlotArm>,
     prime_tower_door: bool,
-) -> impl Fn(&mut client::client::Client, &str, crate::SlotFrameInput) + Send + Sync + 'static {
+) -> impl Fn(&mut client_adapter::Client, &str, crate::SlotFrameInput) + Send + Sync + 'static {
     let prepare_mainland = matches!(
         scenario,
         Scenario::GnomeMaze
@@ -2279,17 +2280,17 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
         (Scenario::TowerTop, true),
         (Scenario::GnomeMaze, false),
     ] {
-        let mut client = client::client::Client::new_with_revision(
-            client::client::ClientConfig {
+        let mut client = client_adapter::Client::new_with_revision(
+            client_adapter::client_types::ClientConfig {
                 host: "127.0.0.1".into(),
                 port: 44594,
                 cache_dir: "unused".into(),
                 members: true,
                 lowmem: true,
             },
-            client::client::ClientRevision::R289,
+            client_adapter::ClientRevision::R289,
         );
-        client.set_cheat_admission(client::CheatAdmission::Granted);
+        client.set_cheat_admission(client_adapter::CheatAdmission::Granted);
         client.ingame = true;
         client.scene_state = 2;
         client.gens.player = 1;
@@ -2297,7 +2298,7 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
         client.gens.session = 1;
         client.map_build_base_x = 3072;
         client.map_build_base_z = 3072;
-        client.local_player = Some(client::client::ClientPlayer::at(22, 34));
+        client.local_player = Some(client_adapter::client_types::ClientPlayer::at(22, 34));
 
         let state = Arc::new(parking_lot::Mutex::new(LiveState::default()));
         let frame = frame_hook(
@@ -2308,7 +2309,7 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
             SlotArm::new(1, true),
             prime_tower_door,
         );
-        let advance = |client: &mut client::client::Client| {
+        let advance = |client: &mut client_adapter::Client| {
             frame(client, "alice", crate::SlotFrameInput::default());
         };
         advance(&mut client);
@@ -2327,7 +2328,7 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
         client.scene_state = 1;
         client.map_build_base_x = 3200;
         client.map_build_base_z = 3200;
-        client.local_player = Some(client::client::ClientPlayer::at(20, 20));
+        client.local_player = Some(client_adapter::client_types::ClientPlayer::at(20, 20));
         client.gens.player += 1;
         client.gens.player_info += 1;
         advance(&mut client);
@@ -2371,7 +2372,7 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
         } else {
             client.set_iface(
                 100,
-                client::config::IfType {
+                client_adapter::config::IfType {
                     id: 100,
                     client_code: api::interact::CC_LOGOUT,
                     ..Default::default()
