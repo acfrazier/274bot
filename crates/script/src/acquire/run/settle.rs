@@ -120,21 +120,20 @@ fn plan_frame(
     mode: CountMode,
 ) -> Result<AcquireVerdict, ActionError> {
     let snapshot = cx.snapshot();
-    let fallback = match pinned {
-        Some(_) => None,
-        None => Some(
-            api::game_data::for_revision(cx.revision())
-                .map_err(|error| ActionError::Unavailable(Arc::from(error.to_string())))?,
-        ),
-    };
-    let data = pinned.or(fallback.as_deref());
+    let owned = api::game_data::for_revision(cx.revision()).ok();
+    if pinned.is_none() && owned.is_none() {
+        return Err(ActionError::Unavailable(Arc::from(
+            "selected game data unavailable for acquire replan",
+        )));
+    }
+    let data = pinned.or(owned.as_deref());
     let quests = dag::SnapshotQuests {
         data,
         statuses: snapshot.quest_statuses().map(|rows| rows.value),
     };
     let world = WorldFacts {
         data,
-        owned_data: fallback.as_ref(),
+        owned_data: owned.as_ref(),
         recipes: None,
         gather: None,
         members: snapshot.world().is_some_and(|w| w.value.members),
@@ -144,6 +143,15 @@ fn plan_frame(
         quests: Some(&quests),
         protected_slots: unbankable_pack_slots(data, snapshot.inventory().map(|r| r.value)),
     };
+    plan_with_mode(request, &snapshot, world, mode)
+}
+
+fn plan_with_mode(
+    request: &AcquireRequest,
+    snapshot: &api::snapshot::SnapshotView<'_>,
+    world: WorldFacts<'_>,
+    mode: CountMode,
+) -> Result<AcquireVerdict, ActionError> {
     let stock = snapshot.stock();
     match mode {
         CountMode::LiveBank => {

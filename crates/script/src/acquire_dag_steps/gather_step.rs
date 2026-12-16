@@ -268,9 +268,9 @@ impl DagGatherStep {
             )));
         };
         self.active_tile = Some(tile);
-        if stations::tile_dist_sq(here, tile) > 36 {
+        if stations::tile_dist_sq(here, tile) > 2 {
             self.walk = Some(PrereqWalk::begin(
-                area_walk(request, tile, 4, tick),
+                area_walk(request, tile, 1, tick),
                 tick.actions,
                 &mut tick.cx,
             )?);
@@ -481,9 +481,9 @@ impl DagGatherStep {
             ))));
         };
         self.active_tile = Some(tile);
-        if stations::tile_dist_sq(here, tile) > 64 {
+        if stations::tile_dist_sq(here, tile) > 4 {
             self.walk = Some(PrereqWalk::begin(
-                area_walk(request, tile, 5, tick),
+                area_walk(request, tile, 1, tick),
                 tick.actions,
                 &mut tick.cx,
             )?);

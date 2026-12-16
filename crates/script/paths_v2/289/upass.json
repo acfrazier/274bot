@@ -25,12 +25,12 @@
     { "item": "spade", "qty": 1 },
     { "item": "tinderbox", "qty": 1 },
     { "item": "woodplank", "qty": 1 },
-    { "item": "bucket", "qty": 1 },
+    { "item": "bucket_empty", "qty": 1 },
     { "item": "shortbow", "qty": 1 },
     { "item": "bronze_arrow", "qty": 20 }
   ],
   "gear": { "style": "melee" },
-  "food_hp": 220,
+  "food_hp": 140,
   "reserved_slots": 12,
   "sequences": [
     {
@@ -41,8 +41,8 @@
         { "kind": "acquire", "item": "spade", "qty": 1 },
         { "kind": "acquire", "item": "tinderbox", "qty": 1 },
         { "kind": "acquire", "item": "woodplank", "qty": 1 },
-        { "kind": "acquire", "item": "bucket", "qty": 1 },
-        { "kind": "equip", "style": "melee", "food_hp": 220, "reserved_slots": 12 },
+        { "kind": "acquire", "item": "bucket_empty", "qty": 1 },
+        { "kind": "equip", "style": "melee", "food_hp": 140, "reserved_slots": 12 },
         {
           "kind": "talk",
           "npc": "King Lathas",
@@ -82,7 +82,7 @@
       "stage": 3,
       "stage_max": 4,
       "comment": "Cross the Underground Pass floor grid puzzle via custom upass_grid handler",
-      "journal_markers": ["grid", "second area", "unicorn"],
+      "journal_markers": ["climb down a well", "Something is watching me"],
       "steps": [
         {
           "kind": "custom",

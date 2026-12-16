@@ -28,6 +28,12 @@ const TREE_TILE: WorldTile = WorldTile {
     level: 0,
 };
 
+const CHICKEN_COOP: WorldTile = WorldTile {
+    x: 3229,
+    z: 3299,
+    level: 0,
+};
+
 const BRONZE_AXE: i32 = 1351;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -35,6 +41,7 @@ enum CellMode {
     Combat,
     Gather,
     Quest,
+    Acquire,
 }
 
 #[derive(Default)]
@@ -253,6 +260,12 @@ fn fixture_frame(
                         cheat(client, "getvar rjquest")?;
                         state.phase = 5;
                     }
+                    CellMode::Acquire => {
+                        state.tutorial_reseed =
+                            Some(scenario::tutorial::PostRelogTutorial::new(baseline));
+                        cheat(client, "clearinv")?;
+                        state.phase = 5;
+                    }
                 }
             }
             5 if mode == CellMode::Quest => {
@@ -292,6 +305,7 @@ fn fixture_frame(
                     let tile = match mode {
                         CellMode::Combat => COW_FIELD,
                         CellMode::Gather => TREE_TILE,
+                        CellMode::Acquire => CHICKEN_COOP,
                         CellMode::Quest => unreachable!(),
                     };
                     cheat(client, &interact::tele_args(tile.level, tile.x, tile.z))?;
@@ -312,6 +326,7 @@ fn fixture_frame(
                             && stat_base(&snapshot, "woodcutting") == 1
                             && state.has_axe,
                     ),
+                    CellMode::Acquire => (CHICKEN_COOP, true),
                     CellMode::Quest => unreachable!(),
                 };
                 if client.ingame
@@ -832,6 +847,76 @@ return {
             "progress_cook": progress_cook,
             "progress_rj": progress_rj,
             "progress_unknown": progress_unknown,
+            "logs": logs,
+            "receipt": receipt,
+        }),
+    );
+}
+
+#[test]
+#[ignore = "requires LIVE=1, disposable HOME/cache, Engine A/Q and real R289 nav pack"]
+fn luau_acquire_live() {
+    let (play, account, fixture) = start_fixture(CellMode::Acquire, 274_289_404);
+    fixture.lock().unwrap().started = true;
+    let source = r#"
+local started = false
+return {
+    tick = function(api)
+        if started then return end
+        started = true
+        local dry = api.can_acquire("egg", 1, { method = "ground" })
+        api.log("acquire:dry", dry.ok, dry.status, dry.reason or "")
+        local got = api.acquire("egg", 1, { method = "ground" })
+        api.log("acquire:run", got.ok, got.complete, got.held, got.reason or "")
+        api.stop("luau acquire complete")
+    end,
+}
+"#;
+    let mut logs = Vec::new();
+    play.script_start_luau(&account, source.to_owned(), None)
+        .expect("start Luau acquire live");
+    wait_for(
+        &play,
+        &account,
+        &fixture,
+        Duration::from_secs(120),
+        |play| {
+            take_logs(play, &account, &mut logs);
+            assert_ne!(
+                play.script_state(&account),
+                script::RunState::Error,
+                "Luau acquire errored: {:?}; logs={logs:?}",
+                play.script_last_error(&account)
+            );
+            play.script_state(&account) == script::RunState::Idle
+                && play
+                    .script_lifecycle_receipt(&account)
+                    .is_some_and(|receipt| {
+                        receipt.state == script::slot::ScriptTerminalState::Stopped
+                    })
+        },
+    );
+    take_logs(&play, &account, &mut logs);
+    let receipt = play
+        .script_lifecycle_receipt(&account)
+        .expect("acquire lifecycle receipt");
+    assert_eq!(receipt.reason, "luau acquire complete", "logs={logs:?}");
+    let dry = logged_fields(&logs, "acquire:dry");
+    assert_eq!(dry[0], "true", "dry={dry:?}");
+    let run = logged_fields(&logs, "acquire:run");
+    assert_eq!(run[0], "true", "run={run:?}");
+    assert_eq!(run[1], "true", "run={run:?}");
+    assert!(
+        run[2].parse::<i32>().unwrap_or(0) >= 1,
+        "expected held >= 1, run={run:?}"
+    );
+    save_receipt(
+        "luau-acquire-live-receipt.json",
+        &json!({
+            "cell": "luau_acquire_live",
+            "account": account,
+            "dry": dry,
+            "run": run,
             "logs": logs,
             "receipt": receipt,
         }),

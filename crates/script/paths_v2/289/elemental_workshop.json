@@ -55,20 +55,13 @@
           "name": "Battered book",
           "action": "Read",
           "skip_if": { "varp_bit_set": 1 }
-        },
-        {
-          "kind": "use",
-          "item": "knife",
-          "target_kind": "item",
-          "target": "elemental_workshop_shield_book",
-          "skip_if": { "has_item": "elemental_workshop_key" }
         }
       ]
     },
     {
       "stage": 1,
       "stage_max": 2097151,
-      "comment": "Enter workshop, repair waterwheel/bellows/furnace, kill earth elemental, smelt & smith shield",
+      "comment": "Slash book for key, enter workshop, repair waterwheel/bellows/furnace, kill earth elemental, smelt & smith shield",
       "journal_markers": [
         "found a secret door",
         "obviously lots to do",
@@ -78,6 +71,13 @@
         "made a bar"
       ],
       "steps": [
+        {
+          "kind": "use",
+          "item": "knife",
+          "target_kind": "item",
+          "target": "elemental_workshop_shield_book",
+          "skip_if": { "has_item": "elemental_workshop_key" }
+        },
         {
           "kind": "use",
           "item": "elemental_workshop_key",
@@ -122,7 +122,7 @@
           "kind": "interact",
           "target_kind": "loc",
           "id": 3397,
-          "name": "Crate",
+          "name": "Boxes",
           "action": "Search",
           "tile": [2724, 9894, 0],
           "radius": 2,
@@ -132,7 +132,7 @@
           "kind": "interact",
           "target_kind": "loc",
           "id": 3404,
-          "name": "Water controls",
+          "name": "Water Valve",
           "action": "Turn",
           "tile": [2726, 9908, 0],
           "radius": 2,
@@ -142,7 +142,7 @@
           "kind": "interact",
           "target_kind": "loc",
           "id": 3405,
-          "name": "Water controls",
+          "name": "Water Valve",
           "action": "Turn",
           "tile": [2713, 9908, 0],
           "radius": 2,
@@ -202,7 +202,7 @@
           "kind": "interact",
           "target_kind": "loc",
           "id": 3403,
-          "name": "Elemental rock",
+          "name": "Pile of Rock",
           "action": "Mine",
           "tile": [2703, 9911, 0],
           "radius": 2,
@@ -211,6 +211,7 @@
         {
           "kind": "combat",
           "npc": "Earth elemental",
+          "npc_id": 1023,
           "tile": [2703, 9911, 0],
           "radius": 6,
           "neural": true,

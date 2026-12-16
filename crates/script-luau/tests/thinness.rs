@@ -1953,8 +1953,6 @@ const OPEN_T6_BINDINGS: &[&str] = &[
     "team.lead",
     "team.signal",
     "shop.buy",
-    "acquire",
-    "can_acquire",
 ];
 
 /// The T6-open requests of this build. `combat.neural` (feature

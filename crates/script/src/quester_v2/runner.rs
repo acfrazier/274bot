@@ -2,21 +2,20 @@
 //! rev-289 stage tracking (with 1-time journal resume), per-account UI
 //! publishing, and Neural PvE combat delegation.
 
+use super::bank_scan::{BankScan, ScanPoll};
 use super::card::{PreparedV2, CARD};
-use super::exec::{should_skip, start_step, walk_near, StepExec, StepPoll};
+use super::exec::{should_skip, start_step, StepCtx, StepExec, StepPoll};
 use super::schema::{QuestDoc, QuestStep};
 use super::ui_state::{publish_ui_state, QuesterUiSnapshot};
 use crate::acquire::dag::SnapshotQuests;
-use crate::native::walk::Walk;
 use crate::native::{
     ActionError, ActionHandle, NativePhase, NativeTick, Script, ScriptFailure, ScriptFlow,
     ScriptStatus, StatusField, StatusValue, StopReason, WalkBit, WalkOptions,
 };
-use crate::native_bank::{nearest_eligible_bank, BankAction, BankMachine, BankRequest};
 use crate::prep::preflight::{self, PreflightVerdict, PreflightWorld};
 use crate::quest_journal::{JournalMachine, JournalRequest};
 use api::game_data::{SelectedGameData, Transmission};
-use api::named_banks::{NamedBank, NamedBankFacts};
+use api::named_banks::NamedBankFacts;
 use api::quest_facts::QuestCatalog;
 use api::snapshot::{QuestListStatus, SnapshotView};
 use std::sync::Arc;
@@ -40,14 +39,7 @@ const UI_STOPPED: UiFlags = UiFlags {
     neural: false,
 };
 
-enum BankScan {
-    Walk {
-        bank: NamedBank,
-        walk: ActionHandle<Walk>,
-    },
-    Open(ActionHandle<BankMachine>),
-}
-
+#[derive(PartialEq, Eq)]
 enum ProgressRead {
     Waiting,
     Complete,
@@ -109,17 +101,22 @@ impl QuesterV2 {
         let Some(row) = find_quest_row(&self.selected, doc) else {
             return ProgressRead::Waiting;
         };
+        let local_fallback = self.journal_synced && self.seq_index > 0;
         if let Some(read) = read_list_status(row, snapshot) {
-            return read;
+            return if read == ProgressRead::Waiting && local_fallback {
+                ProgressRead::InProgressLocal
+            } else {
+                read
+            };
         }
-        let Some(rows) = snapshot.varps() else {
-            return ProgressRead::Waiting;
-        };
-        match rows.value.iter().find(|v| v.index == row.varp_id) {
-            Some(v) if doc.is_complete_varp(v.value) => ProgressRead::Complete,
-            Some(v) => ProgressRead::Transmitted(v.value),
-            None => ProgressRead::Waiting,
+        if row.transmission == Transmission::NotTransmitted {
+            return if local_fallback {
+                ProgressRead::InProgressLocal
+            } else {
+                ProgressRead::Waiting
+            };
         }
+        read_varp_progress(doc, row.varp_id, snapshot)
     }
 
     fn publish_ui(&self, task: &str, flags: UiFlags) {
@@ -184,13 +181,14 @@ impl QuesterV2 {
             data: Some(self.selected.as_ref()),
             statuses: snapshot.quest_statuses().map(|r| r.value),
         };
+        let quest_points = read_quest_points(&snapshot);
         let world = PreflightWorld {
             data: &self.selected,
             recipes: None,
             gather: None,
             stats: snapshot.stats().map_or(&[][..], |r| r.value),
             quests: Some(&quests),
-            quest_points: None,
+            quest_points,
             members: snapshot.world().is_some_and(|w| w.value.members),
             allow_wilderness: self.walk_opts.allow_wilderness == WalkBit::Allow,
             wilderness: tick.cx.wilderness(),
@@ -231,82 +229,33 @@ impl QuesterV2 {
     }
 
     fn poll_bank_scan(&mut self, tick: &mut NativeTick<'_>) -> Result<bool, ScriptFailure> {
-        let Some(scan) = self.bank_scan.take() else {
+        let Some(mut scan) = self.bank_scan.take() else {
             return Ok(false);
         };
-        if tick.cx.snapshot().bank_memory().is_some_and(|b| b.known()) {
-            return Ok(false);
-        }
-        match scan {
-            BankScan::Walk { bank, walk } => self.poll_bank_walk(bank, walk, tick),
-            BankScan::Open(open) => match tick.actions.poll(&open, &mut tick.cx) {
-                Poll::Pending => {
-                    self.bank_scan = Some(BankScan::Open(open));
-                    self.publish_ui("Scanning bank for preflight...", UI_RUNNING);
-                    Ok(true)
-                }
-                Poll::Ready(Ok(_)) => Ok(false),
-                Poll::Ready(Err(err)) => Err(action_to_failure(err)),
-            },
-        }
-    }
-
-    fn poll_bank_walk(
-        &mut self,
-        bank: NamedBank,
-        walk: ActionHandle<Walk>,
-        tick: &mut NativeTick<'_>,
-    ) -> Result<bool, ScriptFailure> {
-        match tick.actions.poll(&walk, &mut tick.cx) {
-            Poll::Pending => {
-                self.bank_scan = Some(BankScan::Walk { bank, walk });
-                self.publish_ui("Walking to bank for 1-time preflight scan...", UI_RUNNING);
+        match scan.poll(self.walk_opts, tick).map_err(action_to_failure)? {
+            ScanPoll::Working(msg) => {
+                self.bank_scan = Some(scan);
+                self.publish_ui(msg, UI_RUNNING);
                 Ok(true)
             }
-            Poll::Ready(Ok(_)) => {
-                let req = BankRequest {
-                    bank: Some(bank),
-                    action: BankAction::Scan,
-                    partial_ok: false,
-                    access: None,
-                };
-                let open = tick
-                    .actions
-                    .begin::<BankMachine>(req, &mut tick.cx)
-                    .map_err(action_to_failure)?;
-                self.bank_scan = Some(BankScan::Open(open));
-                self.publish_ui("Opening bank for 1-time preflight scan...", UI_RUNNING);
-                Ok(true)
-            }
-            Poll::Ready(Err(err)) => Err(action_to_failure(err)),
+            ScanPoll::Done => Ok(false),
         }
     }
 
     fn start_bank_scan(&mut self, tick: &mut NativeTick<'_>) -> Result<(), ScriptFailure> {
-        let here = tick.cx.snapshot().here().map(|h| h.value);
-        let Some(bank) = self.pick_scan_bank(here) else {
-            return Err(ScriptFailure {
-                code: "no-bank".into(),
-                message: "No bank available to scan for preflight".into(),
-            });
-        };
-        let req = walk_near(bank.tile, 3, self.walk_opts, tick.cx.evidence());
-        let walk = tick
-            .actions
-            .begin::<Walk>(req, &mut tick.cx)
-            .map_err(action_to_failure)?;
-        self.bank_scan = Some(BankScan::Walk { bank, walk });
-        self.publish_ui("Walking to bank for 1-time preflight scan...", UI_RUNNING);
-        Ok(())
-    }
-
-    fn pick_scan_bank(&self, here: Option<api::WorldTile>) -> Option<NamedBank> {
-        if let Some(tile) = here {
-            if let Some(bank) = nearest_eligible_bank(&self.banks, tile, |b| b.routable) {
-                return Some(bank);
-            }
+        if tick.cx.snapshot().here().is_none() || !tick.cx.may_continue_this_tick() {
+            self.publish_ui("Waiting for player position...", UI_RUNNING);
+            return Ok(());
         }
-        self.banks.banks().first().copied()
+        match BankScan::begin(&self.banks, self.walk_opts, tick) {
+            Ok(scan) => {
+                self.bank_scan = Some(scan);
+                self.publish_ui("Selecting nearest reachable bank...", UI_RUNNING);
+                Ok(())
+            }
+            Err(ActionError::BudgetExhausted) => Ok(()),
+            Err(err) => Err(action_to_failure(err)),
+        }
     }
 
     fn poll_journal_resume(
@@ -437,30 +386,43 @@ impl QuesterV2 {
     }
 
     fn advance_after_sequence(&mut self, doc: &QuestDoc, local_mode: bool) {
-        self.step_index = 0;
         self.active_step = None;
         if local_mode && self.seq_index + 1 < doc.sequences.len() {
             self.seq_index += 1;
+            self.step_index = 0;
         }
     }
 
     fn drive_step(
         &mut self,
+        doc: &QuestDoc,
         step: &QuestStep,
         tick: &mut NativeTick<'_>,
     ) -> Result<ScriptFlow, ScriptFailure> {
+        let ctx = StepCtx {
+            selected: &self.selected,
+            banks: &self.banks,
+            walk_opts: self.walk_opts,
+            must_keep: &doc.must_keep,
+        };
         if self.active_step.is_none() {
-            let exec = start_step(step, tick, &self.selected, &self.banks, self.walk_opts)
-                .map_err(action_to_failure)?;
-            self.active_step = Some(exec);
+            match start_step(step, tick, ctx) {
+                Ok(exec) => self.active_step = Some(exec),
+                Err(ActionError::BudgetExhausted) => return Ok(ScriptFlow::Continue),
+                Err(err) => return Err(action_to_failure(err)),
+            }
         }
         let summary = step.summary();
-        let poll = self
+        let poll = match self
             .active_step
             .as_mut()
             .expect("active_step initialized")
-            .poll(tick, &self.selected, &self.banks, self.walk_opts)
-            .map_err(action_to_failure)?;
+            .poll(tick, ctx)
+        {
+            Ok(poll) => poll,
+            Err(ActionError::BudgetExhausted) => return Ok(ScriptFlow::Continue),
+            Err(err) => return Err(action_to_failure(err)),
+        };
         match poll {
             StepPoll::Working { in_combat, neural } => {
                 self.emit_status(tick, &summary);
@@ -503,7 +465,7 @@ impl Script for QuesterV2 {
         match self.resolve_step(&doc, varp_value, &snapshot) {
             Err(failure) => Ok(ScriptFlow::Blocked(failure)),
             Ok(None) => Ok(ScriptFlow::Continue),
-            Ok(Some(step)) => self.drive_step(step, tick),
+            Ok(Some(step)) => self.drive_step(&doc, step, tick),
         }
     }
 
@@ -627,8 +589,9 @@ impl QuesterV2 {
             }
             ProgressRead::Transmitted(v) => Ok(Some(Some(v))),
             ProgressRead::NotStarted => {
-                self.journal_synced = true;
-                self.seq_index = 0;
+                if self.seq_index == 0 {
+                    self.journal_synced = true;
+                }
                 Ok(Some(None))
             }
             ProgressRead::InProgressLocal => {
@@ -639,6 +602,22 @@ impl QuesterV2 {
             }
         }
     }
+}
+
+fn read_varp_progress(doc: &QuestDoc, varp_id: i32, snapshot: &SnapshotView<'_>) -> ProgressRead {
+    let Some(rows) = snapshot.varps() else {
+        return ProgressRead::Waiting;
+    };
+    match rows.value.iter().find(|v| v.index == varp_id) {
+        Some(v) if doc.is_complete_varp(v.value) => ProgressRead::Complete,
+        Some(v) => ProgressRead::Transmitted(v.value),
+        None => ProgressRead::Waiting,
+    }
+}
+
+fn read_quest_points(snapshot: &SnapshotView<'_>) -> Option<i32> {
+    let rows = snapshot.varps()?;
+    rows.value.iter().find(|v| v.index == 101).map(|v| v.value)
 }
 
 fn missing_stage_error(display: &str, stage: i32) -> ScriptFailure {

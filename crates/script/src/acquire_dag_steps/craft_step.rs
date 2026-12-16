@@ -153,7 +153,7 @@ impl DagCraftStep {
                 }
             }
         }
-        if self.poll_triggers(recipe, tick)? || self.poll_make_or_wait(tick)? {
+        if self.poll_triggers(recipe, tick)? || self.poll_make_or_wait(recipe, tick)? {
             return Ok(true);
         }
         Ok(false)
@@ -204,7 +204,11 @@ impl DagCraftStep {
         }
     }
 
-    fn poll_make_or_wait(&mut self, tick: &mut NativeTick<'_>) -> Result<bool, ActionError> {
+    fn poll_make_or_wait(
+        &mut self,
+        recipe: &Recipe,
+        tick: &mut NativeTick<'_>,
+    ) -> Result<bool, ActionError> {
         if let Some(handle) = self.make.take() {
             match tick.actions.poll(&handle, &mut tick.cx) {
                 Poll::Pending => {
@@ -226,7 +230,8 @@ impl DagCraftStep {
             }
         }
         if let Some(deadline) = self.wait_until_tick {
-            let moved = inputs_decreased(&tick.cx.snapshot().stock(), &self.inputs_before);
+            let moved = recipe.kind != RecipeKind::Mill
+                && inputs_decreased(&tick.cx.snapshot().stock(), &self.inputs_before);
             if moved || tick.cx.evidence().tick >= deadline {
                 self.wait_until_tick = None;
             } else {
@@ -458,7 +463,9 @@ impl DagCraftStep {
                 self.drive_mill_fill(request, &mill, (here, grain_id), tick)?
             }
             MillStage::FillHopper => self.mill_stage = MillStage::EmptyBin,
-            MillStage::OperateControls => self.drive_mill_controls(&mill, has_grain, tick)?,
+            MillStage::OperateControls => {
+                self.drive_mill_controls(request, &mill, (here, has_grain), tick)?
+            }
             MillStage::EmptyBin => self.drive_mill_empty(request, &mill, here, tick)?,
         }
         Ok(StepOutcome::Pending)
@@ -496,11 +503,21 @@ impl DagCraftStep {
 
     fn drive_mill_controls(
         &mut self,
+        request: &AcquireRequest,
         mill: &Windmill,
-        has_grain: bool,
+        state: (WorldTile, bool),
         tick: &mut NativeTick<'_>,
     ) -> Result<(), ActionError> {
+        let (here, has_grain) = state;
         let controls_tile = mill.controls.to_world_tile();
+        if here.level != controls_tile.level || stations::tile_dist_sq(here, controls_tile) > 36 {
+            self.walk = Some(PrereqWalk::begin(
+                station_walk(request, controls_tile, tick),
+                tick.actions,
+                &mut tick.cx,
+            )?);
+            return Ok(());
+        }
         let loc_id = find_station_loc(tick.cx.snapshot(), &mill.control_locs, controls_tile)
             .map(|l| l.id)
             .or_else(|| mill.control_locs.first().copied());

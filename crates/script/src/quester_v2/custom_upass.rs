@@ -5,6 +5,7 @@
 //! spike pit (`upass_grilltrap_hand_holds`) on `"It's a trap!"`, and walking
 //! across to `x < 2467` (arrival `[2466, 9677, 0]`) once all 3 lanes are known.
 
+use super::emit::PendingEmit;
 use super::exec::{walk_near, StepPoll};
 use crate::interact::InteractReq;
 use crate::native::walk::Walk;
@@ -41,8 +42,11 @@ pub struct UpassGridExec {
     hand_holds_id: Option<i32>,
     known: [Option<u8>; 3],
     tried_mask: [u8; 3],
+    active_probe: Option<(usize, u8)>,
     phase: Option<Phase>,
     walk_opts: WalkOptions,
+    emit: PendingEmit,
+    last_eat_tick: Option<u64>,
 }
 
 impl UpassGridExec {
@@ -54,12 +58,19 @@ impl UpassGridExec {
             hand_holds_id,
             known: [None; 3],
             tried_mask: [0; 3],
+            active_probe: None,
             phase: None,
             walk_opts,
+            emit: PendingEmit::new(),
+            last_eat_tick: None,
         }
     }
 
     pub fn poll(&mut self, tick: &mut NativeTick<'_>) -> Result<StepPoll, ActionError> {
+        if self.emit.busy() {
+            self.emit.poll(tick.actions, &mut tick.cx);
+            return Ok(working());
+        }
         let snapshot = tick.cx.snapshot();
         let Some(here) = snapshot.here().map(|h| h.value) else {
             return Ok(working());
@@ -68,7 +79,13 @@ impl UpassGridExec {
             return Ok(StepPoll::Done);
         }
         if here.z <= PIT_Z_MAX {
+            if let Some((col, lane)) = self.active_probe.take() {
+                self.tried_mask[col] |= 1u8 << lane;
+            }
             return self.climb_from_pit(tick);
+        }
+        if self.maybe_eat_food(tick) {
+            return Ok(working());
         }
         match self.phase.take() {
             Some(Phase::Walk(handle)) => self.poll_walk(handle, tick),
@@ -79,6 +96,34 @@ impl UpassGridExec {
             }) => self.poll_observe(col, lane, start_tick, tick),
             Some(Phase::ClimbPit { .. }) | None => self.begin_next_move(here, tick),
         }
+    }
+
+    fn maybe_eat_food(&mut self, tick: &mut NativeTick<'_>) -> bool {
+        let snapshot = tick.cx.snapshot();
+        if current_hitpoints(&snapshot) > 25 {
+            return false;
+        }
+        let now = tick.cx.evidence().tick;
+        if self
+            .last_eat_tick
+            .is_some_and(|t| now.saturating_sub(t) < 3)
+        {
+            return true;
+        }
+        let req = find_edible_item(&snapshot).map(|food| InteractReq::Held {
+            name: food.def.name.clone().unwrap_or_default(),
+            action: "Eat".to_owned(),
+            slot: Some(food.slot),
+            target_item_id: Some(food.def.id),
+        });
+        let Some(req) = req else {
+            return false;
+        };
+        if self.emit.send(tick.actions, &mut tick.cx, req) {
+            self.last_eat_tick = Some(now);
+            return true;
+        }
+        false
     }
 
     fn poll_walk(
@@ -114,6 +159,7 @@ impl UpassGridExec {
         }
         if now.saturating_sub(start_tick) >= OBSERVE_TICKS {
             self.known[col] = Some(lane);
+            self.active_probe = None;
             return Ok(working());
         }
         self.phase = Some(Phase::Observe {
@@ -131,18 +177,23 @@ impl UpassGridExec {
             _ => None,
         };
         if last.is_none_or(|t| now.saturating_sub(t) >= 4) {
-            if let Some(loc) = find_hand_holds(&tick.cx.snapshot(), self.hand_holds_id) {
-                let _ = tick.cx.emit(InteractReq::Loc {
+            let req = {
+                let snap = tick.cx.snapshot();
+                find_hand_holds(&snap, self.hand_holds_id).map(|loc| InteractReq::Loc {
                     x: loc.tile.x,
                     z: loc.tile.z,
                     level: loc.tile.level,
                     action: "Climb".to_owned(),
                     id: Some(loc.id),
-                });
-                self.phase = Some(Phase::ClimbPit {
-                    last_click_tick: Some(now),
-                });
-                return Ok(working());
+                })
+            };
+            if let Some(req) = req {
+                if self.emit.send(tick.actions, &mut tick.cx, req) {
+                    self.phase = Some(Phase::ClimbPit {
+                        last_click_tick: Some(now),
+                    });
+                    return Ok(working());
+                }
             }
         }
         self.phase = Some(Phase::ClimbPit {
@@ -162,6 +213,7 @@ impl UpassGridExec {
             return Ok(working());
         }
         if let Some((col, lane)) = self.next_unknown_probe() {
+            self.active_probe = Some((col, lane));
             let target = WorldTile {
                 x: PROBE_X[col],
                 z: lane_z(lane),
@@ -235,6 +287,33 @@ fn saw_trap_message(snapshot: &api::snapshot::SnapshotView<'_>) -> bool {
         .take(4)
         .any(|row| row.text.contains("It's a trap!"));
     found
+}
+
+fn find_edible_item<'a>(
+    snapshot: &'a api::snapshot::SnapshotView<'_>,
+) -> Option<&'a api::snapshot::ItemView> {
+    let rows = snapshot.inventory()?.value;
+    rows.iter().find(|row| is_edible_row(row))
+}
+
+fn is_edible_row(row: &api::snapshot::ItemView) -> bool {
+    row.count > 0
+        && row
+            .actions
+            .iter()
+            .flatten()
+            .any(|a| a.eq_ignore_ascii_case("Eat"))
+}
+
+fn current_hitpoints(snapshot: &api::snapshot::SnapshotView<'_>) -> i32 {
+    let Some(stats) = snapshot.stats() else {
+        return 99;
+    };
+    stats
+        .value
+        .iter()
+        .find(|r| r.index == 3)
+        .map_or(99, |r| r.effective)
 }
 
 fn find_hand_holds<'a>(

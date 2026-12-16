@@ -65,6 +65,8 @@ fn prepare_navigation_families(
     worker: &mut api::selected::FamilyPreparation,
 ) -> Result<(), api::selected::FactError> {
     data.prepare_quests(worker)?;
+    let _ = data.prepare_recipes(worker);
+    let _ = data.prepare_gathering(worker);
     if data.revision() == client::io::ClientRevision::R289.as_i32() {
         data.prepare_prereq_steps(worker)?;
     }

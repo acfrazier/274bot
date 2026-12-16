@@ -27,7 +27,7 @@ const RS2B0T_WITNESSES: &[(&str, &str, &str, &str)] = &[
         "buyById",
     ),
 ];
-const NO_LIVE_CELL_ROWS: &[&str] = &["Acquire", "CastNpc"];
+const NO_LIVE_CELL_ROWS: &[&str] = &["CastNpc"];
 
 const PROMOTION_OPS: &[&str] = &[
     "close",

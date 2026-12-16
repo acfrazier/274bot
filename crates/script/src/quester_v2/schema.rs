@@ -152,6 +152,9 @@ pub struct SkipCondition {
     /// `[min_x, min_z, max_x, max_z, level]`
     #[serde(default)]
     pub in_area: Option<[i32; 5]>,
+    /// Skip unless the player is inside `[min_x, min_z, max_x, max_z, level]`.
+    #[serde(default)]
+    pub not_in_area: Option<[i32; 5]>,
     #[serde(default)]
     pub on_level: Option<i32>,
     #[serde(default)]
@@ -195,6 +198,11 @@ pub enum QuestStep {
         radius: i32,
         #[serde(default)]
         choices: Vec<String>,
+        /// Optional repeat-until target: keep interacting until carried count of `until_item` >= `until_qty`.
+        #[serde(default)]
+        until_item: Option<String>,
+        #[serde(default = "default_one")]
+        until_qty: i32,
         #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
@@ -213,6 +221,9 @@ pub enum QuestStep {
         radius: i32,
         #[serde(default)]
         choices: Vec<String>,
+        /// Optional repetition count: `None` or `Some(1)` = once, `Some(0)` = repeat while source item is held.
+        #[serde(default)]
+        repeat: Option<u32>,
         #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]

@@ -16,3 +16,4 @@ inventory.useOn: scenario.file-light-sources-r377-live
 inventory.option: scenario.file-light-sources-r377-live
 equipment.remove: scenario.file-light-sources-r377-live
 loc.interact: scenario.file-light-sources-r377-live
+can_acquire: host.luau-acquire-live

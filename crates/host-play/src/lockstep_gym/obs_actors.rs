@@ -12,7 +12,7 @@ use script::combat::CombatTables;
 
 use super::action::player_attackable_with_friendly;
 use super::action_items::{
-    cheb_dist, npc_is_attackable, select_top_refs, sorted_nearby_npcs,
+    cheb_dist, npc_is_attackable, select_top_refs, sorted_nearby_npcs_for_target,
     sorted_nearby_players_with_friendly,
 };
 use super::obs::ObsEncodeInput;
@@ -118,10 +118,14 @@ fn weapon_style_scalar(tables: &CombatTables, weapon: Option<i32>) -> f32 {
 }
 
 /// Encode `obs_f32[172..244]` (`6 × 12` threat-sorted nearby NPCs).
-pub(crate) fn encode_nearby_npcs(out: &mut [f32], input: ObsEncodeInput<'_>) {
+pub(crate) fn encode_nearby_npcs(
+    out: &mut [f32],
+    input: ObsEncodeInput<'_>,
+    target_npc_id: Option<i32>,
+) {
     let here = ego_tile(input.snapshot);
     let self_idx = input.snapshot.local_player().map(|lp| lp.player.index);
-    let npcs = sorted_nearby_npcs(input.snapshot, input.tables);
+    let npcs = sorted_nearby_npcs_for_target(input.snapshot, input.tables, target_npc_id);
 
     for (rank, npc) in npcs.iter().enumerate() {
         let base = rank * 12;

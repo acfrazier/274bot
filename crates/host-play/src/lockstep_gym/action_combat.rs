@@ -16,8 +16,8 @@ use super::action::{
     COMBAT_OP_RUB_GLORY,
 };
 use super::action_items::{
-    available_escape_teleport, first_charged_glory, npc_is_attackable, sorted_nearby_npcs,
-    sorted_nearby_players_with_friendly,
+    available_escape_teleport, first_charged_glory, npc_is_attackable,
+    sorted_nearby_npcs_for_target, sorted_nearby_players_with_friendly,
 };
 use super::action_spells::{best_pvp_combat_spell, best_pvp_freeze_spell};
 
@@ -37,6 +37,7 @@ pub(super) fn dispatch_combat_or_escape(
     ctx: &mut ActionDispatchCtx<'_>,
     budget: u8,
     effective_rhand: Option<i32>,
+    target_npc_id: Option<i32>,
 ) -> u8 {
     if combat_op == COMBAT_OP_CLEAN_LOGOUT && budget >= 1 && ctx.cooldowns.logout_lock_rem() == 0 {
         return u8::from(send_if_button(ctx.client, 2458));
@@ -46,7 +47,13 @@ pub(super) fn dispatch_combat_or_escape(
     }
     match combat_op {
         1..=4 => dispatch_attack_player(usize::from(combat_op - 1), ctx, budget, effective_rhand),
-        5..=10 => dispatch_attack_npc(usize::from(combat_op - 5), ctx, budget, effective_rhand),
+        5..=10 => dispatch_attack_npc(
+            usize::from(combat_op - 5),
+            ctx,
+            budget,
+            effective_rhand,
+            target_npc_id,
+        ),
         COMBAT_OP_CAST_COMBAT => dispatch_pvp_spell(ctx, effective_rhand, false),
         COMBAT_OP_CAST_FREEZE => dispatch_pvp_spell(ctx, effective_rhand, true),
         COMBAT_OP_ESCAPE_TELE if ctx.wilderness_level <= 20 => {
@@ -118,8 +125,9 @@ fn dispatch_attack_npc(
     ctx: &mut ActionDispatchCtx<'_>,
     budget: u8,
     effective_rhand: Option<i32>,
+    target_npc_id: Option<i32>,
 ) -> u8 {
-    let npcs = sorted_nearby_npcs(ctx.snapshot, ctx.tables);
+    let npcs = sorted_nearby_npcs_for_target(ctx.snapshot, ctx.tables, target_npc_id);
     let Some(target) = npcs.get(rank).copied() else {
         return 0;
     };

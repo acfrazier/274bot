@@ -114,9 +114,21 @@ fn player_sort_key(
 /// `(!attackable, boss_tier, !targeting_me, footprint_cheb_dist, npc.index)`, where
 /// `size >= 5` bosses (KQ, KBD) always outrank `size == 4` adds (Kalphite Guardians) and
 /// smaller NPCs.
+#[cfg(test)]
 pub(crate) fn sorted_nearby_npcs<'a>(
     snapshot: &'a GameSnapshot,
     tables: &CombatTables,
+) -> TopRefs<'a, NpcView, 6> {
+    sorted_nearby_npcs_for_target(snapshot, tables, None)
+}
+
+/// Threat-sorted nearby NPCs (`<= 6`), pinning live instances of `target_npc_id`
+/// to slot 0 so boss/quest neural PvE never gets distracted by adjacent mobs
+/// behind dungeon walls or locked doors.
+pub(crate) fn sorted_nearby_npcs_for_target<'a>(
+    snapshot: &'a GameSnapshot,
+    tables: &CombatTables,
+    target_npc_id: Option<i32>,
 ) -> TopRefs<'a, NpcView, 6> {
     let here = snapshot
         .tile()
@@ -125,12 +137,13 @@ pub(crate) fn sorted_nearby_npcs<'a>(
         kind: ActorKind::Player,
         index: lp.player.index,
     });
+    let want_type = target_npc_id.and_then(|id| usize::try_from(id).ok());
     select_top_refs(
         snapshot
             .npcs()
             .iter()
             .filter(|n| n.network.level == here.level),
-        |n| npc_threat_key(n, here, self_target, tables),
+        |n| npc_threat_key(n, here, self_target, tables, want_type),
     )
 }
 
@@ -139,8 +152,11 @@ fn npc_threat_key(
     here: WorldTile,
     self_target: Option<ActorTargetView>,
     tables: &CombatTables,
-) -> (bool, u8, bool, i32, usize) {
+    want_type: Option<usize>,
+) -> (bool, bool, bool, u8, bool, i32, usize) {
     let attackable = npc_is_attackable(npc, tables);
+    let dying = npc.total_health > 0 && npc.health <= 0;
+    let is_target = want_type.is_some_and(|want| npc.r#type == Some(want));
     let boss_tier = if npc.size >= 5 {
         0
     } else if npc.size == 4 {
@@ -150,7 +166,15 @@ fn npc_threat_key(
     };
     let targeting_me = self_target.is_some() && npc.target == self_target;
     let dist = npc_footprint_cheb_dist(here, npc.network, npc.size);
-    (!attackable, boss_tier, !targeting_me, dist, npc.index)
+    (
+        !attackable,
+        dying,
+        !is_target,
+        boss_tier,
+        !targeting_me,
+        dist,
+        npc.index,
+    )
 }
 
 fn npc_footprint_cheb_dist(here: WorldTile, sw: WorldTile, size: i32) -> i32 {

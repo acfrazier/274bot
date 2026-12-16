@@ -108,8 +108,8 @@ impl SourceSet {
             AcquireMethod::Auto => Self::SELF_SUFFICIENT,
             AcquireMethod::Bank => Self::PACK.or(Self::WORN).or(Self::BANK),
             AcquireMethod::Shop => Self::PACK.or(Self::WORN).or(Self::BANK).or(Self::SHOP),
-            AcquireMethod::Ground => Self::PACK.or(Self::WORN).or(Self::BANK).or(Self::GROUND),
-            AcquireMethod::Gather => Self::PACK.or(Self::WORN).or(Self::BANK).or(Self::GATHER),
+            AcquireMethod::Ground => Self::PACK.or(Self::WORN).or(Self::GROUND),
+            AcquireMethod::Gather => Self::PACK.or(Self::WORN).or(Self::GATHER),
             AcquireMethod::Craft => Self::PACK
                 .or(Self::WORN)
                 .or(Self::BANK)

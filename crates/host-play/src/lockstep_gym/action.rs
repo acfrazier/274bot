@@ -25,7 +25,10 @@ use super::action_items::{
 };
 pub(crate) use super::action_mask::player_attackable_with_friendly;
 use super::action_mask::{active_protect_varp, best_offensive_prayer};
-pub use super::action_mask::{compute_action_mask, compute_action_mask_with_friendly};
+pub use super::action_mask::{
+    compute_action_mask, compute_action_mask_with_friendly, compute_action_mask_with_scope,
+    CombatMaskScope,
+};
 use super::action_spells::best_magic_switch;
 use super::LockstepGymError;
 
@@ -382,7 +385,16 @@ pub fn queue_no_timeout(client: &mut Client) -> Result<(), LockstepGymError> {
 /// `combat_op (1..=2)` -> `move_op (<=1, skipped when combat_op emitted)`.
 pub fn decode_and_dispatch_action(
     action: GymAction,
+    ctx: ActionDispatchCtx<'_>,
+) -> Result<ActionDispatchReport, LockstepGymError> {
+    decode_and_dispatch_action_with_target(action, ctx, None)
+}
+
+/// Emit `ClientProt::NO_TIMEOUT` followed by `action`, pinning `target_npc_id` into NPC rank 0.
+pub fn decode_and_dispatch_action_with_target(
+    action: GymAction,
     mut ctx: ActionDispatchCtx<'_>,
+    target_npc_id: Option<i32>,
 ) -> Result<ActionDispatchReport, LockstepGymError> {
     queue_no_timeout(ctx.client)?;
     let mut report = ActionDispatchReport::default();
@@ -412,7 +424,13 @@ pub fn decode_and_dispatch_action(
     }
 
     dispatch_consume_phase(action.consume_op, &mut ctx, &mut report, effective_rhand);
-    dispatch_combat_and_move_phase(action, &mut ctx, &mut report, effective_rhand);
+    dispatch_combat_and_move_phase(
+        action,
+        &mut ctx,
+        &mut report,
+        effective_rhand,
+        target_npc_id,
+    );
     Ok(report)
 }
 
@@ -441,11 +459,13 @@ fn dispatch_combat_and_move_phase(
     ctx: &mut ActionDispatchCtx<'_>,
     report: &mut ActionDispatchReport,
     effective_rhand: Option<i32>,
+    target_npc_id: Option<i32>,
 ) {
     let mut used_terminal = false;
     if action.combat_op > 0 && report.user_events_emitted < MAX_USER_EVENTS_PER_TICK {
         let rem = MAX_USER_EVENTS_PER_TICK - report.user_events_emitted;
-        let used = dispatch_combat_or_escape(action.combat_op, ctx, rem, effective_rhand);
+        let used =
+            dispatch_combat_or_escape(action.combat_op, ctx, rem, effective_rhand, target_npc_id);
         if used > 0 {
             report.user_events_emitted += used;
             report.terminal_op_sent = true;

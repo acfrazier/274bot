@@ -30,6 +30,37 @@ fn native_emission_class(
     }
 }
 
+fn push_native_seat_action(
+    seat: &mut GameplaySeat<SeatEffect>,
+    pending_logs: &mut Vec<String>,
+    action: crate::native::HostAction,
+    owner: Option<RequestId>,
+) {
+    if !action.live() {
+        seat.count_dropped(1);
+        return;
+    }
+    let walk = match &action.effect {
+        crate::native::HostEffect::Walk(_) => native_walk_id(action.request_id.get()),
+        crate::native::HostEffect::Interaction(req) => seat_walk_id(req, owner),
+        _ => None,
+    };
+    if matches!(&action.effect, crate::native::HostEffect::Walk(_)) && walk.is_none() {
+        seat.count_dropped(1);
+        return;
+    }
+    let source = owner.map_or(EmissionSource::Root, EmissionSource::Owner);
+    let (class, release) = native_emission_class(&action, owner);
+    let effect = SeatEffect::Native(action);
+    let result = match walk {
+        Some(id) => seat.push_walk(effect, source, id),
+        None => seat.push(effect, class, source, release),
+    };
+    if let Err(error) = result {
+        pending_logs.push(format!("seat native emission refused: {error:?}"));
+    }
+}
+
 impl SlotScript {
     pub(super) fn capture_native_seat_rows(&mut self) {
         let Some(seat) = self.seat.as_mut() else {
@@ -45,37 +76,19 @@ impl SlotScript {
         seat.retire_inactive_native_walks(active_native_walk);
 
         let bank_owner = self.bank.as_ref().and_then(|bank| bank.action_owner);
+        let acquire_owner = self
+            .acquire
+            .as_ref()
+            .and_then(|acquire| acquire.active_owner());
         let owner = bank_owner
+            .or(acquire_owner)
             .or(self.seat_compiled_owner)
             .or_else(|| seat.session());
-        let source = owner.map_or(EmissionSource::Root, EmissionSource::Owner);
         let Some(ledger) = self.native_runtime.ledger.as_mut() else {
             return;
         };
         for action in ledger.outbox.drain(..) {
-            if !action.live() {
-                seat.count_dropped(1);
-                continue;
-            }
-            let walk = match &action.effect {
-                crate::native::HostEffect::Walk(_) => native_walk_id(action.request_id.get()),
-                crate::native::HostEffect::Interaction(req) => seat_walk_id(req, owner),
-                _ => None,
-            };
-            if matches!(&action.effect, crate::native::HostEffect::Walk(_)) && walk.is_none() {
-                seat.count_dropped(1);
-                continue;
-            }
-            let (class, release) = native_emission_class(&action, owner);
-            let effect = SeatEffect::Native(action);
-            let result = match walk {
-                Some(id) => seat.push_walk(effect, source, id),
-                None => seat.push(effect, class, source, release),
-            };
-            if let Err(error) = result {
-                self.pending_logs
-                    .push(format!("seat native emission refused: {error:?}"));
-            }
+            push_native_seat_action(seat, &mut self.pending_logs, action, owner);
         }
     }
 

@@ -161,6 +161,14 @@ fn pack_le_bytes(
 
 /// Encode all 10 slices of `DESIGN.md` §2.1 into a fixed `2,196`-byte [`Obs2196`].
 pub fn encode_obs2196(input: ObsEncodeInput<'_>) -> Obs2196 {
+    encode_obs2196_with_target(input, None)
+}
+
+/// Encode [`Obs2196`] while pinning live instances of `target_npc_id` into NPC slot 0.
+pub fn encode_obs2196_with_target(
+    input: ObsEncodeInput<'_>,
+    target_npc_id: Option<i32>,
+) -> Obs2196 {
     let mut f32s = [0.0f32; OBS_F32_LEN];
     let mut i32s = [0i32; OBS_I32_LEN];
 
@@ -176,7 +184,7 @@ pub fn encode_obs2196(input: ObsEncodeInput<'_>) -> Obs2196 {
         input.cooldowns,
     );
     encode_nearby_players(&mut f32s[108..172], input);
-    encode_nearby_npcs(&mut f32s[172..244], input);
+    encode_nearby_npcs(&mut f32s[172..244], input, target_npc_id);
     encode_projectiles(
         &mut f32s[244..268],
         input.snapshot,

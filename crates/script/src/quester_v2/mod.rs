@@ -2,11 +2,14 @@
 //! shared Rust host capabilities (`acquire`, `prep::{gear, food, juggle, preflight}`,
 //! `bank`, `nav`, and Neural PvE combat by default).
 
+mod bank_scan;
 mod card;
 pub mod combat;
 mod custom_upass;
 pub mod dialogue;
+mod emit;
 pub mod exec;
+mod exec_equip;
 mod exec_interact;
 pub mod registry;
 pub mod runner;

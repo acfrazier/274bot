@@ -6,6 +6,7 @@
 //! seamlessly to deterministic `crate::combat::Combat` if neural policy load
 //! fails or `neural: false`, and handles optional loot pickup after the kill.
 
+use super::emit::PendingEmit;
 use super::exec::walk_near;
 use super::schema::{resolve_item_id, tile_from_array};
 use crate::combat::{Combat, CombatEnd, CombatRequest, CombatTables, Pick, Target};
@@ -58,7 +59,7 @@ enum CombatPhase {
     Legacy(Box<ActionHandle<Combat>>),
     Loot {
         item_id: i32,
-        wait_ticks: u8,
+        start_tick: Option<u64>,
     },
 }
 
@@ -75,6 +76,7 @@ pub struct CombatStepRunner {
     #[cfg(feature = "neural-combat")]
     neural_declined: bool,
     phase: Option<CombatPhase>,
+    emit: PendingEmit,
     last_loot_tick: Option<u64>,
 }
 
@@ -93,6 +95,7 @@ impl CombatStepRunner {
             #[cfg(feature = "neural-combat")]
             neural_declined: false,
             phase: None,
+            emit: PendingEmit::new(),
             last_loot_tick: None,
         }
     }
@@ -178,7 +181,7 @@ impl CombatStepRunner {
             if let Some(item_id) = resolve_item_id(selected, loot) {
                 self.phase = Some(CombatPhase::Loot {
                     item_id,
-                    wait_ticks: 12,
+                    start_tick: None,
                 });
                 return;
             }
@@ -196,28 +199,36 @@ impl CombatStepRunner {
         if self.kills_left == 0 && self.phase.is_none() {
             return Ok(CombatStepPoll::Done);
         }
-        let snapshot = cx.snapshot();
         if self.phase.is_none() {
-            return self.start_phase(actions, cx, &snapshot, selected, walk_opts);
+            return self.start_phase(actions, cx, selected, walk_opts);
         }
-        self.poll_active(actions, cx, &snapshot, selected)
+        self.poll_active(actions, cx, selected)
     }
 
     fn start_phase(
         &mut self,
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
-        snapshot: &SnapshotView<'_>,
         selected: &Arc<SelectedGameData>,
         walk_opts: WalkOptions,
     ) -> Result<CombatStepPoll, ActionError> {
-        if let Some(npc_id) = self.find_live_npc(snapshot) {
+        let (live_npc, here, alive) = {
+            let snapshot = cx.snapshot();
+            (
+                self.find_live_npc(&snapshot),
+                snapshot.here().map(|o| o.value),
+                current_hitpoints(&snapshot) > 0,
+            )
+        };
+        if !alive {
+            return Ok(POLL_IDLE);
+        }
+        if let Some(npc_id) = live_npc {
             return self.engage_npc(npc_id, actions, cx, selected);
         }
         let Some(dest) = self.tile else {
             return Ok(POLL_IDLE);
         };
-        let here = snapshot.here().map(|o| o.value);
         if here.is_some_and(|h| chebyshev(h, dest) <= self.radius) {
             return Ok(POLL_IDLE);
         }
@@ -252,7 +263,6 @@ impl CombatStepRunner {
         &mut self,
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
-        snapshot: &SnapshotView<'_>,
         selected: &Arc<SelectedGameData>,
     ) -> Result<CombatStepPoll, ActionError> {
         match self.phase.take() {
@@ -265,8 +275,8 @@ impl CombatStepRunner {
             Some(CombatPhase::Legacy(handle)) => self.poll_legacy(handle, actions, cx, selected),
             Some(CombatPhase::Loot {
                 item_id,
-                wait_ticks,
-            }) => self.poll_loot(cx, snapshot, item_id, wait_ticks),
+                start_tick,
+            }) => self.poll_loot(actions, cx, item_id, start_tick),
             None => Ok(CombatStepPoll::Done),
         }
     }
@@ -314,36 +324,42 @@ impl CombatStepRunner {
 
     fn poll_loot(
         &mut self,
+        actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
-        snapshot: &SnapshotView<'_>,
         item_id: i32,
-        wait_ticks: u8,
+        start_tick: Option<u64>,
     ) -> Result<CombatStepPoll, ActionError> {
-        if snapshot.stock().held(item_id).unwrap_or(0) > 0 {
+        const LOOT_WAIT_GAME_TICKS: u64 = 25;
+        let tick = cx.evidence().tick;
+        let started = start_tick.unwrap_or(tick);
+        if self.emit.busy() {
+            self.emit.poll(actions, cx);
+            self.phase = Some(CombatPhase::Loot {
+                item_id,
+                start_tick: Some(started),
+            });
+            return Ok(POLL_IDLE);
+        }
+        let (held, req) = {
+            let snapshot = cx.snapshot();
+            let held = snapshot.stock().held(item_id).unwrap_or(0) > 0;
+            let req = find_ground_take_req(&snapshot, item_id);
+            (held, req)
+        };
+        if held {
             return Ok(self.loot_finished());
         }
-        let tick = cx.evidence().tick;
-        if let Some(rows) = snapshot.ground_items() {
-            if let Some(ground) = rows.value.iter().find(|g| g.def.id == item_id) {
-                if self.last_loot_tick != Some(tick) {
-                    let _ = cx.emit(InteractReq::Obj {
-                        x: ground.tile.x,
-                        z: ground.tile.z,
-                        level: ground.tile.level,
-                        name: ground.def.name.clone(),
-                        action: "Take".to_owned(),
-                        id: Some(ground.def.id),
-                    });
-                    self.last_loot_tick = Some(tick);
-                }
+        if let Some(req) = req {
+            if self.last_loot_tick != Some(tick) && self.emit.send(actions, cx, req) {
+                self.last_loot_tick = Some(tick);
             }
         }
-        if wait_ticks == 0 {
+        if tick.saturating_sub(started) >= LOOT_WAIT_GAME_TICKS {
             return Ok(self.loot_finished());
         }
         self.phase = Some(CombatPhase::Loot {
             item_id,
-            wait_ticks: wait_ticks - 1,
+            start_tick: Some(started),
         });
         Ok(POLL_IDLE)
     }
@@ -414,4 +430,28 @@ fn chebyshev(a: WorldTile, b: WorldTile) -> i32 {
     } else {
         (a.x - b.x).abs().max((a.z - b.z).abs())
     }
+}
+
+fn current_hitpoints(snapshot: &SnapshotView<'_>) -> i32 {
+    let Some(stats) = snapshot.stats() else {
+        return 1;
+    };
+    stats
+        .value
+        .iter()
+        .find(|r| r.index == 3)
+        .map_or(1, |r| r.effective)
+}
+
+fn find_ground_take_req(snapshot: &SnapshotView<'_>, item_id: i32) -> Option<InteractReq> {
+    let rows = snapshot.ground_items()?;
+    let ground = rows.value.iter().find(|g| g.def.id == item_id)?;
+    Some(InteractReq::Obj {
+        x: ground.tile.x,
+        z: ground.tile.z,
+        level: ground.tile.level,
+        name: ground.def.name.clone(),
+        action: "Take".to_owned(),
+        id: Some(ground.def.id),
+    })
 }

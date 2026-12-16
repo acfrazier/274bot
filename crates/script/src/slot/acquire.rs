@@ -33,6 +33,10 @@ pub(super) struct AcquireSeat {
 }
 
 impl AcquireSeat {
+    pub(super) fn active_owner(&self) -> Option<RequestId> {
+        self.active.as_ref().map(|run| run.id)
+    }
+
     pub(super) fn result_values<'a>(
         &'a self,
         results: &[crate::native::seat::SeatResult],
@@ -129,19 +133,11 @@ impl SlotScript {
         let revision = compiled::selected_revision(&selected)
             .map_err(|_| AcquireSeatReceipt::refused("unsupported revision"))?;
         let banks = Arc::clone(&surface_start.named_banks);
-        let generation = self
-            .control_generation
-            .max(self.runtime_generation)
-            .checked_add(1)
-            .ok_or_else(|| AcquireSeatReceipt::refused("the run generation is exhausted"))?;
-        let run = RunKey {
-            slot: self.incarnation,
-            run: generation,
-            session: self
-                .seat
-                .as_ref()
-                .map_or(self.work_epoch, |seat| seat.run().session),
-        };
+        let run = self
+            .seat
+            .as_ref()
+            .ok_or_else(|| AcquireSeatReceipt::refused("the slot has no active seat"))?
+            .run();
         if self.active_acquire_live() {
             return Err(AcquireSeatReceipt::refused(
                 "another acquire request is live",
@@ -150,7 +146,6 @@ impl SlotScript {
         if let Some(seat) = self.acquire.as_mut() {
             seat.active = None;
         }
-        self.control_generation = generation;
         Ok(Box::new(AcquireRunState {
             id,
             run,

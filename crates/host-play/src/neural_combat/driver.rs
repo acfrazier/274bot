@@ -14,9 +14,10 @@ use script::neural_combat::{
 
 use crate::friendly::FriendlySet;
 use crate::lockstep_gym::{
-    compute_action_mask_with_friendly, decode_and_dispatch_action, encode_obs2196, potion_doses_of,
-    sanitize_pvp_duel_mask, snapshot_wilderness_level, ActionDispatchCtx, ActionDispatchReport,
-    ActionSampling, GruScratch, GruState, GymAction, ObsEncodeInput, SlotCooldowns, Xorshift64,
+    compute_action_mask_with_scope, decode_and_dispatch_action_with_target,
+    encode_obs2196_with_target, potion_doses_of, sanitize_pvp_duel_mask, snapshot_wilderness_level,
+    ActionDispatchCtx, ActionDispatchReport, ActionSampling, CombatMaskScope, GruScratch, GruState,
+    GymAction, ObsEncodeInput, SlotCooldowns, Xorshift64,
 };
 
 use super::{NeuralCombatError, NeuralPolicyCache, NeuralPolicyHandle};
@@ -165,16 +166,28 @@ impl NeuralCombatDriver {
         }
         self.observe_cooldowns_for_tick(snapshot, tables);
         let wild = snapshot_wilderness_level(self.world.as_deref(), snapshot);
-        let obs = encode_obs2196(ObsEncodeInput {
+        let target_npc_id = self.config.stop_on_npc_dead;
+        let obs = encode_obs2196_with_target(
+            ObsEncodeInput {
+                snapshot,
+                client,
+                tables,
+                cooldowns: &self.cooldowns,
+                wilderness_level: wild,
+                friendly,
+            },
+            target_npc_id,
+        );
+        let mut mask = compute_action_mask_with_scope(
             snapshot,
-            client,
             tables,
-            cooldowns: &self.cooldowns,
-            wilderness_level: wild,
-            friendly,
-        });
-        let mut mask =
-            compute_action_mask_with_friendly(snapshot, tables, &self.cooldowns, wild, friendly);
+            &self.cooldowns,
+            wild,
+            CombatMaskScope {
+                friendly,
+                target_npc_id,
+            },
+        );
         let boss_pve = wild == 0 && self.config.stop_on_npc_dead.is_some();
         let wildy_pvp = wild > 0 && self.config.stop_on_npc_dead.is_none();
         if boss_pve {
@@ -195,7 +208,7 @@ impl NeuralCombatDriver {
         // Match lockstep_gym/driver.rs:497,557: observe at tick t, then advance to t + 1
         // right before stamping outgoing action cooldowns.
         self.cooldowns.episode_tick = self.cooldowns.episode_tick.wrapping_add(1);
-        let report = decode_and_dispatch_action(
+        let report = decode_and_dispatch_action_with_target(
             action,
             ActionDispatchCtx {
                 client,
@@ -207,6 +220,7 @@ impl NeuralCombatDriver {
                 retreat_anchor: None,
                 friendly,
             },
+            target_npc_id,
         )?;
         self.ticks_elapsed = self.ticks_elapsed.saturating_add(1);
         self.last_action = Some(action);

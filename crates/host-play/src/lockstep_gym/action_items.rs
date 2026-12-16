@@ -8,8 +8,10 @@ use api::spell_requirements::{stands_in, RIGHT_HAND_SLOT};
 use script::combat::tables::{FoodFact, PotionKind, StyleMask};
 use script::combat::CombatTables;
 
+#[cfg(test)]
+pub(crate) use super::top_refs::sorted_nearby_npcs;
 pub(crate) use super::top_refs::{
-    cheb_dist, npc_is_attackable, select_top_refs, sorted_nearby_npcs,
+    cheb_dist, npc_is_attackable, select_top_refs, sorted_nearby_npcs_for_target,
     sorted_nearby_players_with_friendly,
 };
 

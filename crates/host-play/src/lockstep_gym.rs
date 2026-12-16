@@ -30,8 +30,9 @@ mod rpc;
 mod top_refs;
 
 pub use action::{
-    compute_action_mask, compute_action_mask_with_friendly, decode_and_dispatch_action,
-    queue_no_timeout, refresh_watchdog_timestamps, ActionDispatchCtx, ActionDispatchReport,
+    compute_action_mask, compute_action_mask_with_friendly, compute_action_mask_with_scope,
+    decode_and_dispatch_action, decode_and_dispatch_action_with_target, queue_no_timeout,
+    refresh_watchdog_timestamps, ActionDispatchCtx, ActionDispatchReport, CombatMaskScope,
     GymAction, SlotCooldowns, ACTION_HEAD_SIZES, ACTION_MASK_LEN, COMBAT_OP_CAST_COMBAT,
     COMBAT_OP_CAST_FREEZE, COMBAT_OP_CLEAN_LOGOUT, COMBAT_OP_ESCAPE_TELE, COMBAT_OP_RUB_GLORY,
     MAX_USER_EVENTS_PER_TICK,
@@ -56,8 +57,8 @@ pub use mlp_policy::{
     MLP_MAX_HIDDEN_DIM, MLP_WALK_GRID_LEN, RLP1_MAGIC, RLP_HEADER_LEN, RLP_MAGIC, RLP_VERSION,
 };
 pub use obs::{
-    encode_obs2196, snapshot_wilderness_level, Obs2196, ObsEncodeInput, OBS_BYTE_LEN, OBS_F32_LEN,
-    OBS_I32_LEN,
+    encode_obs2196, encode_obs2196_with_target, snapshot_wilderness_level, Obs2196, ObsEncodeInput,
+    OBS_BYTE_LEN, OBS_F32_LEN, OBS_I32_LEN,
 };
 #[cfg(any(feature = "live-harness", test))]
 pub use observer::{

@@ -4,18 +4,15 @@
 use super::combat::{CombatStepArgs, CombatStepPoll, CombatStepRunner};
 use super::custom_upass::UpassGridExec;
 use super::dialogue::DialogueDrive;
-use super::exec_interact::{InteractExec, TalkExec, UseExec};
-use super::schema::{
-    build_gear_request, resolve_item_id, tile_from_array, QuestStep, SkipCondition,
-};
+use super::emit::PendingEmit;
+use super::exec_equip::{start_equip, EquipExec};
+use super::exec_interact::{poll_approach, InteractExec, TalkExec, UseExec};
+use super::schema::{resolve_item_id, tile_from_array, QuestStep, SkipCondition};
 use crate::acquire::run::AcquireRun;
 use crate::acquire::seat::{evaluate_seat_plan, AcquireSeatArgs};
 use crate::acquire::{AcquireOutcome, AcquireVerdict, OpenGate};
-use crate::interact::InteractReq;
 use crate::native::walk::Walk;
 use crate::native::{ActionError, ActionHandle, NativeTick, WalkBit, WalkOptions, WalkRequest};
-use crate::prep::food::{plan_food_supply, FoodRequest};
-use crate::prep::gear::{plan_best_gear, GearWorld};
 use api::game_data::SelectedGameData;
 use api::named_banks::NamedBankFacts;
 use api::quest_progress::EvidenceStamp;
@@ -23,6 +20,15 @@ use api::snapshot::SnapshotView;
 use api::WorldTile;
 use std::sync::Arc;
 use std::task::Poll;
+
+/// Shared immutable step execution context passed from [`QuesterV2`].
+#[derive(Clone, Copy)]
+pub struct StepCtx<'a> {
+    pub selected: &'a Arc<SelectedGameData>,
+    pub banks: &'a Arc<NamedBankFacts>,
+    pub walk_opts: WalkOptions,
+    pub must_keep: &'a [String],
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StepPoll {
@@ -33,7 +39,11 @@ pub enum StepPoll {
 /// Live state machine for whichever [`QuestStep`] is currently executing.
 pub enum StepExec {
     Done,
-    Walk(ActionHandle<Walk>),
+    Walk {
+        target: WorldTile,
+        radius: i32,
+        handle: Option<ActionHandle<Walk>>,
+    },
     Acquire(Box<AcquireRun>),
     Talk(TalkExec),
     Interact(InteractExec),
@@ -41,14 +51,6 @@ pub enum StepExec {
     Equip(EquipExec),
     Combat(Box<CombatStepRunner>),
     UpassGrid(Box<UpassGridExec>),
-}
-
-pub struct EquipExec {
-    pending_wear: Vec<i32>,
-    pending_unequip: Vec<api::loadout::WornSlot>,
-    withdraw_queue: Vec<(i32, i32)>,
-    active_acquire: Option<Box<AcquireRun>>,
-    last_send_tick: Option<u64>,
 }
 
 /// Build an area-arrival [`WalkRequest`] for Quester v2 steps.
@@ -91,9 +93,17 @@ pub fn should_skip(
     {
         return true;
     }
-    let here = snapshot.here().map(|o| o.value);
+    skip_location(skip, snapshot.here().map(|o| o.value))
+}
+
+fn skip_location(skip: &SkipCondition, here: Option<WorldTile>) -> bool {
     if let Some(area) = skip.in_area {
         if here.is_some_and(|h| in_box(h, area)) {
+            return true;
+        }
+    }
+    if let Some(area) = skip.not_in_area {
+        if here.is_some_and(|h| !in_box(h, area)) {
             return true;
         }
     }
@@ -179,20 +189,20 @@ const fn in_box(here: WorldTile, area: [i32; 5]) -> bool {
 pub fn start_step(
     step: &QuestStep,
     tick: &mut NativeTick<'_>,
-    selected: &Arc<SelectedGameData>,
-    banks: &Arc<NamedBankFacts>,
-    walk_opts: WalkOptions,
+    ctx: StepCtx<'_>,
 ) -> Result<StepExec, ActionError> {
     match step {
-        QuestStep::Walk { tile, radius, .. } => start_walk(*tile, *radius, tick, walk_opts),
-        QuestStep::Acquire { .. } => start_acquire(step, tick, selected, banks, walk_opts),
+        QuestStep::Walk { tile, radius, .. } => start_walk(*tile, *radius, tick, ctx.walk_opts),
+        QuestStep::Acquire { .. } => {
+            start_acquire(step, tick, ctx.selected, ctx.banks, ctx.walk_opts)
+        }
         QuestStep::Talk { .. } => Ok(start_talk(step)),
         QuestStep::Interact { .. } => Ok(start_interact(step)),
         QuestStep::Use { .. } => Ok(start_use(step)),
-        QuestStep::Equip { .. } => start_equip(step, tick, selected),
+        QuestStep::Equip { .. } => start_equip(step, tick, ctx),
         QuestStep::Combat { .. } => Ok(start_combat(step)),
         QuestStep::Custom { handler, .. } if handler == "upass_grid" => Ok(StepExec::UpassGrid(
-            Box::new(UpassGridExec::new(selected, walk_opts)),
+            Box::new(UpassGridExec::new(ctx.selected, ctx.walk_opts)),
         )),
         QuestStep::Custom { handler, .. } => Err(ActionError::Blocked(Arc::from(format!(
             "custom handler `{handler}` is not yet bound in quester_v2"
@@ -203,13 +213,14 @@ pub fn start_step(
 fn start_walk(
     tile: [i32; 3],
     radius: i32,
-    tick: &mut NativeTick<'_>,
-    walk_opts: WalkOptions,
+    _tick: &mut NativeTick<'_>,
+    _walk_opts: WalkOptions,
 ) -> Result<StepExec, ActionError> {
-    let req = walk_near(tile_from_array(tile), radius, walk_opts, tick.cx.evidence());
-    Ok(StepExec::Walk(
-        tick.actions.begin::<Walk>(req, &mut tick.cx)?,
-    ))
+    Ok(StepExec::Walk {
+        target: tile_from_array(tile),
+        radius: radius.max(0),
+        handle: None,
+    })
 }
 
 fn start_talk(step: &QuestStep) -> StepExec {
@@ -233,6 +244,7 @@ fn start_talk(step: &QuestStep) -> StepExec {
         choices: choices.clone(),
         continue_only: *continue_only,
         clicked_tick: None,
+        emit: PendingEmit::new(),
     })
 }
 
@@ -245,6 +257,8 @@ fn start_interact(step: &QuestStep) -> StepExec {
         tile,
         radius,
         choices,
+        until_item,
+        until_qty,
         ..
     } = step
     else {
@@ -260,7 +274,10 @@ fn start_interact(step: &QuestStep) -> StepExec {
         walk: None,
         dialogue: None,
         choices: choices.clone(),
+        until_item: until_item.clone(),
+        until_qty: (*until_qty).max(1),
         sent_tick: None,
+        emit: PendingEmit::new(),
     })
 }
 
@@ -273,6 +290,7 @@ fn start_use(step: &QuestStep) -> StepExec {
         tile,
         radius,
         choices,
+        repeat,
         ..
     } = step
     else {
@@ -289,6 +307,9 @@ fn start_use(step: &QuestStep) -> StepExec {
         dialogue: None,
         choices: choices.clone(),
         sent_tick: None,
+        repeat: *repeat,
+        uses_done: 0,
+        emit: PendingEmit::new(),
     })
 }
 
@@ -356,7 +377,7 @@ fn start_acquire(
     }
 }
 
-fn start_acquire_run(
+pub(super) fn start_acquire_run(
     args: &AcquireSeatArgs,
     selected: &Arc<SelectedGameData>,
     banks: &Arc<NamedBankFacts>,
@@ -376,90 +397,50 @@ fn start_acquire_run(
     }
 }
 
-fn start_equip(
-    step: &QuestStep,
-    tick: &NativeTick<'_>,
-    selected: &Arc<SelectedGameData>,
-) -> Result<StepExec, ActionError> {
-    let QuestStep::Equip {
-        style,
-        locked_slots,
-        forbid_slots,
-        food_hp,
-        reserved_slots,
-        ..
-    } = step
-    else {
-        return Ok(StepExec::Done);
-    };
-    let snapshot = tick.cx.snapshot();
-    let stock = snapshot.stock();
-    let members = snapshot.world().is_some_and(|w| w.value.members);
-    let stats = snapshot.stats().map_or(&[][..], |s| s.value);
-    let quests = crate::acquire::dag::SnapshotQuests {
-        data: Some(selected.as_ref()),
-        statuses: snapshot.quest_statuses().map(|r| r.value),
-    };
-    let req = build_gear_request(*style, locked_slots, forbid_slots, selected);
-    let gear = plan_best_gear(
-        &req,
-        &stock,
-        GearWorld {
-            data: selected.as_ref(),
-            stats,
-            quests: Some(&quests),
-            members,
-        },
-    );
-    let mut withdraw_queue = gear.withdraw;
-    if let Some(hp) = food_hp.filter(|v| *v > 0) {
-        let food = plan_food_supply(
-            FoodRequest::for_hp(hp, reserved_slots.unwrap_or(10)),
-            &stock,
-            selected.as_ref(),
-            members,
-        );
-        withdraw_queue.extend(food.withdraw);
-    }
-    Ok(StepExec::Equip(EquipExec {
-        pending_wear: gear.wear,
-        pending_unequip: gear.unequip,
-        withdraw_queue,
-        active_acquire: None,
-        last_send_tick: None,
-    }))
-}
-
 impl StepExec {
     pub fn poll(
         &mut self,
         tick: &mut NativeTick<'_>,
-        selected: &Arc<SelectedGameData>,
-        banks: &Arc<NamedBankFacts>,
-        walk_opts: WalkOptions,
+        ctx: StepCtx<'_>,
     ) -> Result<StepPoll, ActionError> {
         match self {
             Self::Done => Ok(StepPoll::Done),
-            Self::Walk(handle) => poll_walk(handle, tick),
+            Self::Walk {
+                target,
+                radius,
+                handle,
+            } => poll_walk(*target, *radius, handle, tick, ctx.walk_opts),
             Self::Acquire(run) => poll_acquire(run, tick),
-            Self::Talk(exec) => exec.poll(tick.actions, &mut tick.cx, walk_opts),
-            Self::Interact(exec) => exec.poll(tick.actions, &mut tick.cx, walk_opts),
-            Self::Use(exec) => exec.poll(tick.actions, &mut tick.cx, selected, walk_opts),
-            Self::Equip(exec) => exec.poll(tick, selected, banks, walk_opts),
-            Self::Combat(runner) => poll_combat(runner, tick, selected, walk_opts),
+            Self::Talk(exec) => exec.poll(tick.actions, &mut tick.cx, ctx.walk_opts),
+            Self::Interact(exec) => {
+                exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts)
+            }
+            Self::Use(exec) => exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts),
+            Self::Equip(exec) => exec.poll(tick, ctx.selected, ctx.banks, ctx.walk_opts),
+            Self::Combat(runner) => poll_combat(runner, tick, ctx.selected, ctx.walk_opts),
             Self::UpassGrid(exec) => exec.poll(tick),
         }
     }
 }
 
 fn poll_walk(
-    handle: &ActionHandle<Walk>,
+    target: WorldTile,
+    radius: i32,
+    handle: &mut Option<ActionHandle<Walk>>,
     tick: &mut NativeTick<'_>,
+    walk_opts: WalkOptions,
 ) -> Result<StepPoll, ActionError> {
-    match tick.actions.poll(handle, &mut tick.cx) {
-        Poll::Pending => Ok(idle()),
-        Poll::Ready(Ok(_)) => Ok(StepPoll::Done),
-        Poll::Ready(Err(err)) => Err(err),
+    if poll_approach(
+        handle,
+        Some(target),
+        radius,
+        tick.actions,
+        &mut tick.cx,
+        walk_opts,
+    )? {
+        Ok(StepPoll::Done)
+    } else {
+        Ok(idle())
     }
 }
 
@@ -478,7 +459,10 @@ fn poll_combat(
     }
 }
 
-fn poll_acquire(run: &mut AcquireRun, tick: &mut NativeTick<'_>) -> Result<StepPoll, ActionError> {
+pub(super) fn poll_acquire(
+    run: &mut AcquireRun,
+    tick: &mut NativeTick<'_>,
+) -> Result<StepPoll, ActionError> {
     match run.poll(tick, OpenGate::Open) {
         Poll::Pending => Ok(idle()),
         Poll::Ready(Ok(AcquireOutcome::Done(_))) => Ok(StepPoll::Done),
@@ -489,92 +473,7 @@ fn poll_acquire(run: &mut AcquireRun, tick: &mut NativeTick<'_>) -> Result<StepP
     }
 }
 
-impl EquipExec {
-    fn poll(
-        &mut self,
-        tick: &mut NativeTick<'_>,
-        selected: &Arc<SelectedGameData>,
-        banks: &Arc<NamedBankFacts>,
-        walk_opts: WalkOptions,
-    ) -> Result<StepPoll, ActionError> {
-        if let Some(run) = self.active_acquire.as_mut() {
-            if matches!(poll_acquire(run, tick)?, StepPoll::Done) {
-                self.active_acquire = None;
-            }
-            return Ok(idle());
-        }
-        if let Some((id, qty)) = self.withdraw_queue.pop() {
-            self.begin_withdraw(id, qty, tick, selected, banks, walk_opts)?;
-            return Ok(idle());
-        }
-        let now = tick.cx.evidence().tick;
-        if self.last_send_tick == Some(now) {
-            return Ok(idle());
-        }
-        self.poll_wear_or_unequip(tick, now)
-    }
-
-    fn begin_withdraw(
-        &mut self,
-        id: i32,
-        qty: i32,
-        tick: &NativeTick<'_>,
-        selected: &Arc<SelectedGameData>,
-        banks: &Arc<NamedBankFacts>,
-        walk_opts: WalkOptions,
-    ) -> Result<(), ActionError> {
-        let name = selected
-            .item_by_id(id)
-            .and_then(|r| r.name.clone())
-            .unwrap_or_else(|| format!("item_{id}"));
-        let args = AcquireSeatArgs {
-            item: name,
-            qty: qty.max(1),
-            method: crate::acquire::AcquireMethod::Bank,
-            walk: walk_opts,
-            dry_run: false,
-        };
-        if let Some(run) = start_acquire_run(&args, selected, banks, &tick.cx)? {
-            self.active_acquire = Some(Box::new(run));
-        }
-        Ok(())
-    }
-
-    fn poll_wear_or_unequip(
-        &mut self,
-        tick: &mut NativeTick<'_>,
-        now: u64,
-    ) -> Result<StepPoll, ActionError> {
-        let snapshot = tick.cx.snapshot();
-        if let Some(slot) = self.pending_unequip.pop() {
-            if let Some(rows) = snapshot.equipment() {
-                if let Some(worn) = rows.value.iter().find(|r| r.slot == (slot as i32)) {
-                    let name = worn.def.name.clone().unwrap_or_default();
-                    let _ = tick.cx.emit(InteractReq::Unequip { name });
-                    self.last_send_tick = Some(now);
-                }
-            }
-            return Ok(idle());
-        }
-        if let Some(id) = self.pending_wear.pop() {
-            if let Some(rows) = snapshot.inventory() {
-                if let Some(row) = rows.value.iter().find(|r| r.def.id == id && r.count > 0) {
-                    let name = row.def.name.clone().unwrap_or_default();
-                    let _ = tick.cx.emit(InteractReq::Wear {
-                        name,
-                        id: Some(id),
-                        slot: Some(row.slot),
-                    });
-                    self.last_send_tick = Some(now);
-                }
-            }
-            return Ok(idle());
-        }
-        Ok(StepPoll::Done)
-    }
-}
-
-const fn idle() -> StepPoll {
+pub(super) const fn idle() -> StepPoll {
     StepPoll::Working {
         in_combat: false,
         neural: false,
