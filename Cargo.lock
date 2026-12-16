@@ -4167,7 +4167,7 @@ name = "scenario"
 version = "0.3.1"
 dependencies = [
  "api",
- "client",
+ "client-adapter",
  "host",
  "host-play",
  "image",

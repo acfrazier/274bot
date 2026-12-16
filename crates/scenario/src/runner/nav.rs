@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use api::snapshot::WorldTile;
-use client::client::Client;
+use client_adapter::Client;
 use nav_executor::{TravelOptions, TravelOutcome};
 use nav_planner::router::FindOptions;
 

@@ -10,7 +10,7 @@ use super::protects::ProtectWindowObservation;
 use super::receipt::script_failure_text;
 use super::types::{Phase, TerminalCleanup, TerminalOutcome};
 use super::ScenarioRunner;
-use client::client::Client;
+use client_adapter::Client;
 
 impl ScenarioRunner {
     /// The predicate the terminal evidence names: the failing step's arm,

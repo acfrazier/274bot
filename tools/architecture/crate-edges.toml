@@ -2,8 +2,6 @@
 #
 # Checked by tools/architecture/check_crate_edges.py using
 # `cargo metadata --no-deps --format-version 1` plus root Cargo.toml patch inspection.
-# Replaces external 274bot-arch file-ownership, provenance baselines, and
-# vendored-manifest SHA pins with a strict workspace DAG + boundary allowlist.
 
 # [[allow]] keys: from, to, kinds, reason, and optionally
 #   no_default_features_for  kinds whose dependency must set default-features = false
@@ -16,12 +14,10 @@ schema_version = 1
 
 [workspace]
 # Exact set of workspace members reported by `cargo metadata --no-deps`.
-# `client` appears via root [workspace.dependencies] path resolution.
 members = [
     "api",
-    "api-read",
     "client",
-    "client-data",
+    "client-adapter",
     "frontend-core",
     "host",
     "host-play",
@@ -46,28 +42,24 @@ members = [
 # Permitted [patch.*] / [replace] entries in root Cargo.toml (name -> tree-relative path).
 [root_patches]
 
-# --- Leaves (api, host) ---
+# --- Adapter boundary (`client-adapter` is the SOLE crate depending on `client`) ---
 
 [[allow]]
-from = "client-data"
+from = "client-adapter"
 to = "client"
 kinds = ["normal"]
-reason = "client-data is the read-only cache/collision/map facade over the vendored client library."
+reason = "client-adapter is the sole workspace crate permitted to depend on crates/client."
 
 [[allow]]
-from = "api"
-to = "client"
-kinds = ["normal"]
-reason = "api is the host-facing facade over the vendored client library."
-
-[[allow]]
-from = "api-read"
+from = "client-adapter"
 to = "api"
-kinds = ["normal"]
-no_default_features_for = ["normal"]
-allowed_features = { normal = [] }
-allowed_forwarded_features = { normal = ["embedded-game-data", "test-support"] }
-reason = "api-read forwards embedded-game-data and test-support on demand without enabling any api features inline."
+kinds = ["normal", "dev"]
+no_default_features_for = ["normal", "dev"]
+allowed_features = { normal = [], dev = ["test-support"] }
+allowed_forwarded_features = { normal = ["test-support"] }
+reason = "client-adapter bridges client state onto pure api types without enabling api defaults inline."
+
+# --- Host ---
 
 [[allow]]
 from = "host"
@@ -77,9 +69,9 @@ reason = "host consumes api snapshot/interact types; dev enables api/test-suppor
 
 [[allow]]
 from = "host"
-to = "client"
+to = "client-adapter"
 kinds = ["normal", "dev"]
-reason = "host pumps Client instances; dev enables client/test-support."
+reason = "host pumps Client instances through client-adapter; dev enables client-adapter/test-support."
 
 [[allow]]
 from = "host"
@@ -91,36 +83,26 @@ reason = "host reads vaulted credentials and assignments."
 
 [[allow]]
 from = "nav-planner"
-to = "api-read"
+to = "api"
 kinds = ["normal", "dev"]
 no_default_features_for = ["normal", "dev"]
 allowed_features = { normal = [], dev = ["embedded-game-data", "test-support"] }
 allowed_forwarded_features = { normal = ["test-support"] }
-reason = "nav-planner reads read-only api-read types with default-features = false; dev and test-support forward fixture seeds."
+reason = "nav-planner reads pure api types with default-features = false; dev and test-support forward fixture seeds."
 
 [[allow]]
 from = "nav-planner"
-to = "client-data"
+to = "client-adapter"
 kinds = ["normal"]
-reason = "nav-planner reads read-only client cache/collision/map types via client-data."
-
-[[allow]]
-from = "nav-planner"
-to = "api"
-kinds = ["dev"]
-reason = "nav-planner dev tests use api/test_support::CountingAllocator."
+no_default_features_for = ["normal"]
+allowed_features = { normal = [] }
+reason = "nav-planner reads read-only offline cache/collision/map types via client-adapter with default-features = false."
 
 [[allow]]
 from = "nav-executor"
 to = "api"
 kinds = ["normal", "dev"]
-reason = "nav-executor executes steps over api interact types; dev enables api/test-support."
-
-[[allow]]
-from = "nav-executor"
-to = "client"
-kinds = ["normal"]
-reason = "nav-executor observes client state during walk execution."
+reason = "nav-executor executes steps over api interact/snapshot types; dev enables api/test-support."
 
 [[allow]]
 from = "nav-executor"
@@ -130,17 +112,19 @@ reason = "nav-executor follows nav-planner routes."
 
 [[allow]]
 from = "nav-bake"
-to = "api-read"
+to = "api"
 kinds = ["normal", "dev"]
 no_default_features_for = ["normal", "dev"]
 allowed_features = { normal = [], dev = ["embedded-game-data"] }
-reason = "nav-bake uses read-only api-read types without default features; dev allows embedded-game-data."
+reason = "nav-bake uses pure api types without default features; dev allows embedded-game-data."
 
 [[allow]]
 from = "nav-bake"
-to = "client-data"
+to = "client-adapter"
 kinds = ["normal"]
-reason = "nav-bake decodes read-only client cache/collision data via client-data."
+no_default_features_for = ["normal"]
+allowed_features = { normal = [] }
+reason = "nav-bake decodes read-only offline cache/collision data via client-adapter with default-features = false."
 
 [[allow]]
 from = "nav-bake"
@@ -176,9 +160,9 @@ reason = "script uses nav-planner::contract queries; nav-executor and nav-bake s
 
 [[allow]]
 from = "script"
-to = "client"
+to = "client-adapter"
 kinds = ["dev"]
-reason = "dev-only unit tests construct client fixtures; compiled script stays client-free."
+reason = "dev-only unit tests construct client fixtures via client-adapter; compiled script stays client-free."
 
 [[allow]]
 from = "script-js"
@@ -200,9 +184,9 @@ reason = "script-js resolves bounded script paths via vault."
 
 [[allow]]
 from = "script-js"
-to = "client"
+to = "client-adapter"
 kinds = ["dev"]
-reason = "dev-only tests inspect client fixture types."
+reason = "dev-only tests inspect client fixture types via client-adapter."
 
 [[allow]]
 from = "script-js"
@@ -238,9 +222,9 @@ reason = "scenario drives host-facing api types."
 
 [[allow]]
 from = "scenario"
-to = "client"
+to = "client-adapter"
 kinds = ["normal"]
-reason = "scenario observes client state for live/offline gates."
+reason = "scenario observes client state through client-adapter for live/offline gates."
 
 [[allow]]
 from = "scenario"
@@ -270,9 +254,9 @@ reason = "host-play exposes api snapshot/interact types; dev enables api/test-su
 
 [[allow]]
 from = "host-play"
-to = "client"
-kinds = ["normal"]
-reason = "host-play owns and pumps Client slots."
+to = "client-adapter"
+kinds = ["normal", "dev"]
+reason = "host-play owns and pumps Client slots through client-adapter."
 
 [[allow]]
 from = "host-play"
@@ -410,9 +394,9 @@ reason = "frontend-core manages unlocked vault profiles."
 
 [[allow]]
 from = "frontend-core"
-to = "client"
+to = "client-adapter"
 kinds = ["dev"]
-reason = "dev-only lifecycle tests drive Client fixtures; production stays client-free."
+reason = "dev-only lifecycle tests drive Client fixtures via client-adapter; production stays client-free."
 
 [[allow]]
 from = "panel"
@@ -422,9 +406,9 @@ reason = "panel UI binds host-facing api types; dev enables api/test-support."
 
 [[allow]]
 from = "panel"
-to = "client"
+to = "client-adapter"
 kinds = ["normal"]
-reason = "panel blits client framebuffers and feeds input."
+reason = "panel blits client framebuffers and feeds input via client-adapter."
 
 [[allow]]
 from = "panel"
@@ -458,9 +442,9 @@ reason = "tui binds host-facing api types; dev enables api/test-support."
 
 [[allow]]
 from = "tui"
-to = "client"
+to = "client-adapter"
 kinds = ["normal"]
-reason = "tui observes client facts headless."
+reason = "tui observes client facts headless via client-adapter."
 
 [[allow]]
 from = "tui"
@@ -496,9 +480,9 @@ reason = "seed-calc offline tool reads api facts; dev enables api/test-support f
 
 [[allow]]
 from = "seed-calc"
-to = "client"
+to = "client-adapter"
 kinds = ["normal"]
-reason = "seed-calc offline tool reads client facts."
+reason = "seed-calc offline tool reads client facts through client-adapter."
 
 [[allow]]
 from = "seed-calc"

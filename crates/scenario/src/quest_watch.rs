@@ -19,7 +19,8 @@
 use crate::{command_step, Proof, Scenario, ScenarioSettings, Seed, Step, StepKind, Wait};
 use api::selected::ClientRevision;
 use api::snapshot::WorldTile;
-use client::client::skill::Skill;
+use api::Skill;
+use client_adapter::logout;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -646,7 +647,7 @@ fn push_mode_tail_step(steps: &mut Vec<Step>, mode: SeedScenarioMode) {
             kind: StepKind::Repeat {
                 send: Box::new(|client, _| {
                     let ifaces = std::sync::Arc::clone(&client.ifaces);
-                    api::interact::logout(client, ifaces.as_slice())
+                    logout(client, ifaces.as_slice())
                 }),
             },
             wait: Wait {

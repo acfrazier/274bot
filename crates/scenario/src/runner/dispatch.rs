@@ -1,8 +1,9 @@
 //! Step-action dispatch: each StepKind's one-shot send, the sustain cheats fired around it, and the seed-deposit trace.
 
-use api::interact::{cheat, logout, Interactions};
+use api::interact::{cheat, Interactions};
 
-use client::client::Client;
+use client_adapter::logout;
+use client_adapter::Client;
 
 use super::ScenarioRunner;
 use crate::evidence::SeedDepositEvidence;

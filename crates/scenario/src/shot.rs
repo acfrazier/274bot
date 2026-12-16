@@ -98,7 +98,7 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 pub fn default_shot_root() -> PathBuf {
     match std::env::var(SHOT_ROOT_ENV) {
         Ok(dir) if !dir.is_empty() => PathBuf::from(dir),
-        _ => match client::operator_home() {
+        _ => match client_adapter::transport::operator_home() {
             Ok(home) => PathBuf::from(format!("{home}/.274bot/smoke")),
             Err(_) => PathBuf::from(".274bot/smoke"),
         },
@@ -119,7 +119,7 @@ pub fn run_dir_path_with_limit(max_path_bytes: usize) -> io::Result<PathBuf> {
     let id = format!("{}_{}", stamp_utc(SystemTime::now()), std::process::id());
     match std::env::var(SHOT_ROOT_ENV) {
         Ok(root) if !root.is_empty() => bounded_child_path(Path::new(&root), &id, max_path_bytes),
-        _ => match client::operator_home() {
+        _ => match client_adapter::transport::operator_home() {
             Ok(home) => {
                 let root = bounded_child_path(Path::new(&home), ".274bot/smoke", max_path_bytes)?;
                 bounded_child_path(&root, &id, max_path_bytes)

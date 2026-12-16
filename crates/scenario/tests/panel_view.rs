@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use client::render::backend::FrameOutput;
+use client_adapter::render::backend::FrameOutput;
 use common::{fail, live, options, profiles, wait_ingame};
 use host::{FrameBuf, InputEv, SlotInput};
 use host_play::run_with_io;

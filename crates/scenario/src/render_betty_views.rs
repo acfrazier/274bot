@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use api::interact::{cheat, tele_args};
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 
 use crate::{Proof, Scenario, ScenarioNav, ScenarioSettings, Seed, Step, StepKind, Wait};
 

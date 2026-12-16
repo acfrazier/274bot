@@ -44,11 +44,12 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 use api::interact::{
-    cheat, logout, op_loc, tele_args, ActionSpec, Driver, Interactions, OpTarget, SendReason,
-    SendResult, MAXME_SETSTATS,
+    cheat, op_loc, tele_args, ActionSpec, Driver, Interactions, OpTarget, SendReason, SendResult,
+    MAXME_SETSTATS,
 };
 use api::snapshot::{GameSnapshot, ReadContext, WorldTile};
-use client::client::Client;
+use client_adapter::logout;
+use client_adapter::Client;
 use serde_json::{Map, Value};
 
 pub use catalog::{
@@ -212,7 +213,7 @@ impl FleetStart {
     /// Start order. Partner and roster settings name players as the game
     /// shows them (`JString::to_screen_name`), as the frozen cards compare.
     pub fn members(self, names: &[String]) -> Result<Vec<FleetMember>, String> {
-        let shown = |name: &String| client::util::JString::to_screen_name(name);
+        let shown = |name: &String| client_adapter::util::JString::to_screen_name(name);
         match self {
             Self::ClueDuel => {
                 let [solver, helper] = names else {
@@ -460,7 +461,7 @@ pub struct Step {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StepSendRefusal {
     Interaction(api::interact::SendReason),
-    Cheat(client::CheatRefusal),
+    Cheat(api::CheatRefusal),
 }
 
 impl std::fmt::Display for StepSendRefusal {
@@ -687,7 +688,7 @@ pub fn fail(msg: &str) -> ! {
 pub fn default_pack_path() -> PathBuf {
     match std::env::var("NAV_PACK") {
         Ok(p) => PathBuf::from(p),
-        Err(_) => match client::operator_home() {
+        Err(_) => match client_adapter::transport::operator_home() {
             Ok(home) => PathBuf::from(format!("{home}/.274bot/274bot.navpack")),
             Err(_) => PathBuf::from(".274bot/274bot.navpack"),
         },
