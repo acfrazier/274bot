@@ -635,18 +635,27 @@ function rustFamilySources(root, nativeFamilies) {
     return result;
 }
 
-const SCRIPT_USE = /\buse\s+script::([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)/g;
+const MODULE_USE = /\buse\s+(script|crate)::([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)/g;
+const COMPAT_CORE_MODULES = new Set([
+    'bank', 'clue', 'content', 'economy', 'food_policy',
+    'hunt', 'keep_list', 'task', 'trade_screen', 'travel',
+]);
 
-// A thin row runs a core it imports from the `script` crate, so the code
-// evidence for its family also covers the deepest `script` module each
-// `use script::...` path names (the module file and, for a directory
-// module, every file below it).
-function importedScriptSources(scriptRoot, source, cache) {
+// A thin row runs a core it imports from `script` or from the moved compat
+// core modules inside `script-js`, so the code evidence for its family also
+// covers the deepest module each such `use` path names (the module file and,
+// for a directory module, every file below it).
+function importedModuleSources(scriptRoot, crateRoot, source, cache) {
     const sources = [];
-    for (const match of source.matchAll(SCRIPT_USE)) {
-        let parent = scriptRoot;
+    for (const match of source.matchAll(MODULE_USE)) {
+        const segments = match[2].split('::');
+        const base = match[1] === 'script'
+            ? scriptRoot
+            : (COMPAT_CORE_MODULES.has(segments[0]) ? crateRoot : null);
+        if (!base) continue;
+        let parent = base;
         let files = [];
-        for (const segment of match[1].split('::')) {
+        for (const segment of segments) {
             const next = path.join(parent, segment);
             const isDir = fs.existsSync(next) && fs.statSync(next).isDirectory();
             const isFile = fs.existsSync(`${next}.rs`);
@@ -671,12 +680,12 @@ function deriveNavFamilies({ frozenSourceRoot, nativeSourceRoots, nativeFamilyFa
             if (nativeFamilySources.has(nativeFamily)) {
                 fail(`Native family source appears under both roots: ${nativeFamily}`);
             }
-            nativeFamilySources.set(nativeFamily, sources);
+            nativeFamilySources.set(nativeFamily, sources.map(entry => ({ ...entry, root })));
         }
     }
     const coreSources = new Map();
-    const usesNav = ({ source }) => NAV_RUST_USE.test(source) || (scriptModuleRoot !== null
-        && importedScriptSources(scriptModuleRoot, source, coreSources).some(core => NAV_RUST_USE.test(core)));
+    const usesNav = ({ source, root }) => NAV_RUST_USE.test(source)
+        || importedModuleSources(scriptModuleRoot, root, source, coreSources).some(core => NAV_RUST_USE.test(core));
     for (const [nativeFamily, familyId] of nativeFamilyFamilies) {
         const sources = nativeFamilySources.get(nativeFamily) || [];
         if (sources.some(usesNav)) navFamilies.add(familyId);
