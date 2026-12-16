@@ -95,6 +95,14 @@ impl SlotScript {
     pub(super) fn acquire_session_boundary(&mut self, reconnect: bool) {
         if !reconnect {
             self.acquire_runtime_boundary();
+            return;
+        }
+        let next_run = self.seat.as_ref().map(|seat| seat.run());
+        if let Some(active) = self.acquire.as_mut().and_then(|s| s.active.as_mut()) {
+            if let Some(run) = next_run {
+                active.run = run;
+            }
+            active.runner = None;
         }
     }
 

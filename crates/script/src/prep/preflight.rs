@@ -298,6 +298,15 @@ fn check_item_need(
             }
             if let Some(dag) = plan.dag.as_ref() {
                 *estimated_coins = estimated_coins.saturating_add(dag.plan.coin_reserve);
+            } else {
+                for buy in plan.purchases[..plan.purchase_count].iter().flatten() {
+                    let unit = world
+                        .data
+                        .item_by_id(buy.item)
+                        .map_or(0, |row| i64::from(row.cost.max(0)));
+                    *estimated_coins =
+                        estimated_coins.saturating_add(unit.saturating_mul(i64::from(buy.minimum)));
+                }
             }
         }
         Ok(AcquireVerdict::Blocked(block)) => {

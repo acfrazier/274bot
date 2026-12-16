@@ -16,6 +16,8 @@ use api::snapshot::ChatOptionView;
 const CLOSE_QUIET_TICKS: u64 = 4;
 /// Maximum ticks to wait for an initial chat page after clicking Talk-to.
 const OPEN_TIMEOUT_TICKS: u64 = 16;
+/// Upper bound on total dialogue answers/continues before timing out a looping menu.
+const MAX_DIALOGUE_TURNS: u16 = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialoguePoll {
@@ -34,6 +36,7 @@ pub struct DialogueDrive {
     start_tick: Option<u64>,
     last_send_tick: Option<u64>,
     closed_since_tick: Option<u64>,
+    turns: u16,
     emit: PendingEmit,
 }
 
@@ -54,6 +57,7 @@ impl DialogueDrive {
             start_tick: None,
             last_send_tick: None,
             closed_since_tick: None,
+            turns: 0,
             emit: PendingEmit::new(),
         }
     }
@@ -66,6 +70,9 @@ impl DialogueDrive {
         if self.emit.busy() {
             self.emit.poll(actions, cx);
             return DialoguePoll::Working;
+        }
+        if self.turns >= MAX_DIALOGUE_TURNS {
+            return DialoguePoll::TimedOut;
         }
         let tick = cx.evidence().tick;
         let start = *self.start_tick.get_or_insert(tick);
@@ -80,6 +87,7 @@ impl DialogueDrive {
                         .send(actions, cx, InteractReq::Answer { option: pick })
                 {
                     self.last_send_tick = Some(tick);
+                    self.turns = self.turns.saturating_add(1);
                 }
                 DialoguePoll::Working
             }
@@ -94,6 +102,7 @@ impl DialogueDrive {
                     )
                 {
                     self.last_send_tick = Some(tick);
+                    self.turns = self.turns.saturating_add(1);
                 }
                 DialoguePoll::Working
             }
@@ -110,8 +119,7 @@ impl DialogueDrive {
         let snapshot = cx.snapshot();
         let options = snapshot.chat_options().map_or(&[][..], |o| o.value);
         let has_continue = snapshot.chat_continue().is_some_and(|c| c.value >= 0);
-        let modal_open = snapshot.chat_modal().is_some_and(|m| m.value.root >= 0)
-            || (self.saw_open && snapshot.main_modal().is_some_and(|m| m.value.root >= 0));
+        let modal_open = snapshot.chat_modal().is_some_and(|m| m.value.root >= 0);
         if !options.is_empty() {
             ChatAction::Answer(pick_option(&self.choices, &mut self.used, options))
         } else if has_continue {

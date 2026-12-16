@@ -102,18 +102,7 @@ fn prepare(
         .prepare_gathering(cx.families)
         .map_err(StartError::Facts)?;
     let quest_ids = parse_quest_list(&bag)?;
-    let folder = bag
-        .get("folder")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from);
-    let mut docs = Vec::with_capacity(quest_ids.len());
-    for id in &quest_ids {
-        let doc = load_quest(id, folder.as_deref())
-            .map_err(|msg| StartError::Config(ConfigError::new("quests", "unknown-quest", msg)))?;
-        docs.push(doc);
-    }
+    let docs = load_and_validate_docs(&quest_ids, &bag, &cx.selected)?;
     let quest_catalog = Arc::new(
         api::quest_facts::QuestCatalog::from_identity(cx.selected.quest_identity())
             .map_err(StartError::Facts)?,
@@ -133,6 +122,33 @@ fn prepare(
             settings_revision: revision,
         },
     ))
+}
+
+fn load_and_validate_docs(
+    quest_ids: &[String],
+    bag: &SettingsBag,
+    selected: &SelectedGameData,
+) -> Result<Vec<Arc<QuestDoc>>, StartError> {
+    let folder = bag
+        .get("folder")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    let mut docs = Vec::with_capacity(quest_ids.len());
+    for id in quest_ids {
+        let doc = load_quest(id, folder.as_deref())
+            .map_err(|msg| StartError::Config(ConfigError::new("quests", "unknown-quest", msg)))?;
+        if let Err(errs) = doc.validate(selected) {
+            return Err(StartError::Config(ConfigError::new(
+                "quests",
+                "invalid-quest-doc",
+                errs.join("; "),
+            )));
+        }
+        docs.push(doc);
+    }
+    Ok(docs)
 }
 
 fn parse_quest_list(bag: &SettingsBag) -> Result<Vec<String>, StartError> {

@@ -163,15 +163,23 @@ pub struct SkipCondition {
     pub varp_bit_set: Option<u8>,
     #[serde(default)]
     pub varp_bit_clear: Option<u8>,
+    /// Optional OR combinator: skip if any sub-condition holds (fields on the
+    /// same `SkipCondition` object are ANDed together).
+    #[serde(default)]
+    pub any: Vec<SkipCondition>,
 }
 
-/// The 8 crisp step verbs of Quester v2.
+/// The 10 crisp step verbs of Quester v2.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum QuestStep {
     Talk {
         #[serde(default)]
         npc: Option<String>,
+        #[serde(default)]
+        npc_id: Option<i32>,
+        #[serde(default)]
+        action: Option<String>,
         #[serde(default)]
         tile: Option<[i32; 3]>,
         #[serde(default = "default_radius")]
@@ -256,6 +264,8 @@ pub enum QuestStep {
         #[serde(default)]
         min_free_slots: Option<usize>,
         #[serde(default)]
+        skip_if: Option<SkipCondition>,
+        #[serde(default)]
         comment: Option<String>,
     },
     Combat {
@@ -290,13 +300,52 @@ pub enum QuestStep {
         #[serde(default)]
         comment: Option<String>,
     },
+    Widget {
+        component_id: i32,
+        #[serde(default)]
+        target_kind: Option<TargetKind>,
+        #[serde(default)]
+        target: Option<String>,
+        #[serde(default)]
+        target_id: Option<i32>,
+        #[serde(default)]
+        tile: Option<[i32; 3]>,
+        #[serde(default = "default_radius")]
+        radius: i32,
+        #[serde(default)]
+        choices: Vec<String>,
+        #[serde(default)]
+        repeat: Option<u32>,
+        #[serde(default)]
+        skip_if: Option<SkipCondition>,
+        #[serde(default)]
+        comment: Option<String>,
+    },
+    Wait {
+        #[serde(default = "default_wait_ticks")]
+        ticks: u16,
+        #[serde(default)]
+        until_chat: Option<String>,
+        #[serde(default)]
+        close_modal: bool,
+        #[serde(default)]
+        skip_if: Option<SkipCondition>,
+        #[serde(default)]
+        comment: Option<String>,
+    },
     Custom {
         handler: String,
         #[serde(default)]
         args: serde_json::Value,
         #[serde(default)]
+        skip_if: Option<SkipCondition>,
+        #[serde(default)]
         comment: Option<String>,
     },
+}
+
+fn default_wait_ticks() -> u16 {
+    3
 }
 
 fn default_one() -> i32 {
@@ -329,6 +378,10 @@ impl QuestStep {
                 return comment.trim().to_owned();
             }
         }
+        self.default_summary()
+    }
+
+    fn default_summary(&self) -> String {
         match self {
             Self::Talk { npc, .. } => format!("Talk to {}", npc.as_deref().unwrap_or("NPC")),
             Self::Interact { action, name, .. } => {
@@ -343,6 +396,12 @@ impl QuestStep {
                 style.unwrap_or(GearStyle::Melee),
                 food_hp.unwrap_or(0)
             ),
+            _ => self.default_summary_tail(),
+        }
+    }
+
+    fn default_summary_tail(&self) -> String {
+        match self {
             Self::Combat { npc, npc_id, .. } => format!(
                 "Defeat {}",
                 npc.as_deref()
@@ -350,7 +409,22 @@ impl QuestStep {
                     .unwrap_or_else(|| format!("NPC #{}", npc_id.unwrap_or(-1)))
             ),
             Self::Walk { tile, .. } => format!("Walk to ({}, {}, {})", tile[0], tile[1], tile[2]),
+            Self::Widget {
+                component_id,
+                target,
+                ..
+            } => match target.as_deref() {
+                Some(t) => format!("Widget #{component_id} on {t}"),
+                None => format!("Click widget #{component_id}"),
+            },
+            Self::Wait {
+                ticks, until_chat, ..
+            } => match until_chat.as_deref() {
+                Some(msg) => format!("Wait for \"{msg}\""),
+                None => format!("Wait {ticks} ticks"),
+            },
             Self::Custom { handler, .. } => format!("Puzzle: {handler}"),
+            _ => String::new(),
         }
     }
 
@@ -363,6 +437,8 @@ impl QuestStep {
             | Self::Equip { comment, .. }
             | Self::Combat { comment, .. }
             | Self::Walk { comment, .. }
+            | Self::Widget { comment, .. }
+            | Self::Wait { comment, .. }
             | Self::Custom { comment, .. } => comment.as_deref(),
         }
     }
@@ -373,9 +449,12 @@ impl QuestStep {
             | Self::Interact { skip_if, .. }
             | Self::Use { skip_if, .. }
             | Self::Acquire { skip_if, .. }
+            | Self::Equip { skip_if, .. }
             | Self::Combat { skip_if, .. }
-            | Self::Walk { skip_if, .. } => skip_if.as_ref(),
-            Self::Equip { .. } | Self::Custom { .. } => None,
+            | Self::Walk { skip_if, .. }
+            | Self::Widget { skip_if, .. }
+            | Self::Wait { skip_if, .. }
+            | Self::Custom { skip_if, .. } => skip_if.as_ref(),
         }
     }
 }

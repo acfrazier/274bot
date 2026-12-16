@@ -433,7 +433,18 @@ fn shorter_bank_fetch_route(
     if total_ticks + BANK_DETOUR_MIN_SAVINGS_TICKS >= direct.ticks {
         return None;
     }
-    session_route(world, leg.from, leg.to, fetch, leg.opts, avoid)
+    let final_route = RoutePath::legacy(Arc::new(post.clone()));
+    Some(RouteOutcome::BankSession {
+        pending: PendingBankFetch {
+            steps: fetch.steps.into(),
+            dest: leg.to,
+            opts: strict_opts,
+            final_route,
+            avoid: avoid.to_vec(),
+            progress: StepProgress::default(),
+        },
+        route: post,
+    })
 }
 
 fn bank_approach_cost(

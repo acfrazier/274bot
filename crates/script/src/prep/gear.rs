@@ -482,7 +482,12 @@ pub fn plan_best_gear(request: &GearRequest, stock: &Stock<'_>, world: GearWorld
     let mut plan = GearPlan::default();
 
     for (&slot, &id) in &request.locked_slots {
-        if owned.contains_key(&id) {
+        if owned.contains_key(&id)
+            && world
+                .data
+                .item_by_id(id)
+                .is_some_and(|i| can_wear(i, world))
+        {
             plan.desired.insert(slot, id);
         } else {
             plan.missing_locked.push((slot, id));

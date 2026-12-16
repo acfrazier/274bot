@@ -4,9 +4,9 @@
 
 use super::bank_scan::{BankScan, ScanPoll};
 use super::card::{PreparedV2, CARD};
-use super::exec::{should_skip, start_step, StepCtx, StepExec, StepPoll};
+use super::exec::{latest_chat_seq, should_skip, start_step, StepCtx, StepExec, StepPoll};
 use super::schema::{QuestDoc, QuestStep};
-use super::ui_state::{publish_ui_state, QuesterUiSnapshot};
+use super::ui_state::{clear_ui_state, publish_ui_state, QuesterUiSnapshot};
 use crate::acquire::dag::SnapshotQuests;
 use crate::native::{
     ActionError, ActionHandle, NativePhase, NativeTick, Script, ScriptFailure, ScriptFlow,
@@ -63,8 +63,12 @@ pub struct QuesterV2 {
     journal_probe: Option<ActionHandle<JournalMachine>>,
     journal_synced: bool,
     seq_index: usize,
+    active_seq_index: Option<usize>,
     last_stage: Option<i32>,
     step_index: usize,
+    step_chat_seq: i32,
+    seq_end_tick: Option<u64>,
+    seq_retries: u8,
     active_step: Option<StepExec>,
     shortages: Vec<String>,
 }
@@ -86,8 +90,12 @@ impl QuesterV2 {
             journal_probe: None,
             journal_synced: false,
             seq_index: 0,
+            active_seq_index: None,
             last_stage: None,
             step_index: 0,
+            step_chat_seq: 0,
+            seq_end_tick: None,
+            seq_retries: 0,
             active_step: None,
             shortages: Vec::new(),
         }
@@ -328,13 +336,23 @@ impl QuesterV2 {
         self.journal_probe = None;
         self.journal_synced = false;
         self.seq_index = 0;
+        self.active_seq_index = None;
         self.last_stage = None;
         self.step_index = 0;
+        self.step_chat_seq = 0;
+        self.seq_end_tick = None;
+        self.seq_retries = 0;
         self.active_step = None;
         self.publish_ui(&format!("Completed {display}"), UI_RUNNING);
     }
 
     fn sync_account(&mut self, tick: &NativeTick<'_>) {
+        if let Some(acct) = tick.output.account().filter(|a| !a.is_empty()) {
+            if self.account != acct {
+                self.account = acct.to_owned();
+            }
+            return;
+        }
         if self.account.is_empty() {
             if let Some(name) = tick
                 .cx
@@ -353,17 +371,23 @@ impl QuesterV2 {
         doc: &'a QuestDoc,
         varp_value: Option<i32>,
         snapshot: &SnapshotView<'_>,
+        now_tick: u64,
     ) -> Result<Option<&'a QuestStep>, ScriptFailure> {
         if let Some(stage) = varp_value {
-            if self.last_stage != Some(stage) {
-                self.last_stage = Some(stage);
+            self.last_stage = Some(stage);
+            let idx = doc
+                .sequences
+                .iter()
+                .position(|s| s.matches_stage(stage))
+                .ok_or_else(|| missing_stage_error(&doc.display, stage))?;
+            if self.active_seq_index != Some(idx) {
+                self.active_seq_index = Some(idx);
+                self.seq_index = idx;
                 self.step_index = 0;
+                self.step_chat_seq = latest_chat_seq(snapshot);
+                self.seq_end_tick = None;
+                self.seq_retries = 0;
                 self.active_step = None;
-                self.seq_index = doc
-                    .sequences
-                    .iter()
-                    .position(|s| s.matches_stage(stage))
-                    .ok_or_else(|| missing_stage_error(&doc.display, stage))?;
             }
         }
         let Some(seq) = doc.sequences.get(self.seq_index) else {
@@ -372,25 +396,55 @@ impl QuesterV2 {
         self.last_stage = Some(varp_value.unwrap_or(seq.stage));
         while let Some(step) = seq.steps.get(self.step_index) {
             let can_skip = self.active_step.is_none()
-                && step
-                    .skip_if()
-                    .is_some_and(|s| should_skip(s, snapshot, &self.selected, varp_value));
+                && step.skip_if().is_some_and(|s| {
+                    should_skip(s, snapshot, &self.selected, varp_value, self.step_chat_seq)
+                });
             if can_skip {
                 self.step_index += 1;
                 continue;
             }
             return Ok(Some(step));
         }
-        self.advance_after_sequence(doc, varp_value.is_none());
+        self.advance_after_sequence(doc, varp_value.is_none(), now_tick, snapshot)?;
         Ok(None)
     }
 
-    fn advance_after_sequence(&mut self, doc: &QuestDoc, local_mode: bool) {
+    fn advance_after_sequence(
+        &mut self,
+        doc: &QuestDoc,
+        local_mode: bool,
+        now_tick: u64,
+        snapshot: &SnapshotView<'_>,
+    ) -> Result<(), ScriptFailure> {
+        const SEQ_SETTLE_TICKS: u64 = 20;
+        const MAX_SEQ_RETRIES: u8 = 3;
         self.active_step = None;
         if local_mode && self.seq_index + 1 < doc.sequences.len() {
             self.seq_index += 1;
             self.step_index = 0;
+            self.step_chat_seq = latest_chat_seq(snapshot);
+            self.seq_end_tick = None;
+            self.seq_retries = 0;
+            return Ok(());
         }
+        let ended = *self.seq_end_tick.get_or_insert(now_tick);
+        if now_tick.saturating_sub(ended) < SEQ_SETTLE_TICKS {
+            return Ok(());
+        }
+        self.seq_retries = self.seq_retries.saturating_add(1);
+        if self.seq_retries > MAX_SEQ_RETRIES {
+            return Err(ScriptFailure {
+                code: "stage-did-not-advance".into(),
+                message: Arc::from(format!(
+                    "{}: sequence {} finished but quest stage did not advance",
+                    doc.display, self.seq_index
+                )),
+            });
+        }
+        self.step_index = 0;
+        self.step_chat_seq = latest_chat_seq(snapshot);
+        self.seq_end_tick = None;
+        Ok(())
     }
 
     fn drive_step(
@@ -404,6 +458,7 @@ impl QuesterV2 {
             banks: &self.banks,
             walk_opts: self.walk_opts,
             must_keep: &doc.must_keep,
+            quest_items: &doc.items,
         };
         if self.active_step.is_none() {
             match start_step(step, tick, ctx) {
@@ -438,6 +493,7 @@ impl QuesterV2 {
             StepPoll::Done => {
                 self.active_step = None;
                 self.step_index += 1;
+                self.seq_end_tick = None;
                 tick.note_progress();
                 self.publish_ui(&summary, UI_RUNNING);
             }
@@ -454,6 +510,10 @@ impl Script for QuesterV2 {
             return Ok(ScriptFlow::Complete);
         };
         if !self.preflight_ok {
+            if !snapshot_hydrated(&tick.cx.snapshot()) {
+                self.publish_ui("Waiting for login state...", UI_RUNNING);
+                return Ok(ScriptFlow::Continue);
+            }
             if let Some(flow) = self.run_preflight(&doc, tick)? {
                 return Ok(flow);
             }
@@ -461,16 +521,24 @@ impl Script for QuesterV2 {
         let Some(varp_value) = self.prepare_progress(&doc, tick)? else {
             return Ok(ScriptFlow::Continue);
         };
+        let now_tick = tick.cx.evidence().tick;
         let snapshot = tick.cx.snapshot();
-        match self.resolve_step(&doc, varp_value, &snapshot) {
+        match self.resolve_step(&doc, varp_value, &snapshot, now_tick) {
             Err(failure) => Ok(ScriptFlow::Blocked(failure)),
             Ok(None) => Ok(ScriptFlow::Continue),
             Ok(Some(step)) => self.drive_step(&doc, step, tick),
         }
     }
 
-    fn on_stop(&mut self, _reason: StopReason) {
-        self.publish_ui("Stopped", UI_STOPPED);
+    fn on_stop(&mut self, reason: StopReason) {
+        match reason {
+            StopReason::Operator | StopReason::Replaced | StopReason::Removed => {
+                clear_ui_state(&self.account);
+            }
+            StopReason::Completed | StopReason::Error => {
+                self.publish_ui("Stopped", UI_STOPPED);
+            }
+        }
     }
 
     #[cfg(feature = "neural-combat")]
@@ -602,6 +670,14 @@ impl QuesterV2 {
             }
         }
     }
+}
+
+fn snapshot_hydrated(snapshot: &SnapshotView<'_>) -> bool {
+    snapshot.world().is_some()
+        && snapshot.stats().is_some()
+        && snapshot.inventory().is_some()
+        && snapshot.quest_statuses().is_some()
+        && snapshot.varps().is_some()
 }
 
 fn read_varp_progress(doc: &QuestDoc, varp_id: i32, snapshot: &SnapshotView<'_>) -> ProgressRead {

@@ -41,4 +41,7 @@ impl NativeOutput for Output {
     fn settings_applied(&mut self, revision: u64) {
         self.applied = std::num::NonZeroU64::new(revision);
     }
+    fn account(&self) -> Option<&str> {
+        self.account.as_deref()
+    }
 }

@@ -14,10 +14,10 @@
     "spade",
     "tinderbox",
     "woodplank",
-    "ibans_doll",
-    "ibans_dove",
+    "ibandoll",
+    "ibansdove",
     "ibans_ashes",
-    "ibans_shadow",
+    "ibansshadow",
     "klanks_gauntlets"
   ],
   "items": [
@@ -117,7 +117,7 @@
         },
         {
           "kind": "use",
-          "item": "ibans_doll",
+          "item": "ibandoll",
           "target_kind": "loc",
           "target": "Well",
           "tile": [2133, 4647, 1],

@@ -11,9 +11,12 @@ mod emit;
 pub mod exec;
 mod exec_equip;
 mod exec_interact;
+mod exec_lookup;
+mod exec_widget;
 pub mod registry;
 pub mod runner;
 pub mod schema;
+mod schema_validate;
 pub mod ui_state;
 
 pub use card::CARD;

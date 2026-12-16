@@ -155,7 +155,7 @@ fn npc_threat_key(
     want_type: Option<usize>,
 ) -> (bool, bool, bool, u8, bool, i32, usize) {
     let attackable = npc_is_attackable(npc, tables);
-    let dying = npc.total_health > 0 && npc.health <= 0;
+    let dying = want_type.is_some() && npc.total_health > 0 && npc.health <= 0;
     let is_target = want_type.is_some_and(|want| npc.r#type == Some(want));
     let boss_tier = if npc.size >= 5 {
         0

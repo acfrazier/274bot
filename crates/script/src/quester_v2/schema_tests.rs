@@ -8,12 +8,22 @@ use client::io::ClientRevision;
 #[test]
 fn bundled_pilot_quests_parse_and_compile_preflight_cleanly() {
     let list = bundled_quest_list();
+    let data = api::game_data::for_revision(ClientRevision::R289).ok();
+    for (id, _) in &list {
+        let doc = bundled_quest(id).expect("bundled quest");
+        assert!(!doc.sequences.is_empty(), "{id} has sequences");
+        if let Some(ref gd) = data {
+            if let Err(errs) = doc.validate(gd) {
+                panic!("quest `{id}` failed strict schema validation: {errs:?}");
+            }
+            let _spec = doc.to_preflight_spec(gd);
+        }
+    }
     for id in ["cook", "hunt", "elemental_workshop", "dragon", "upass"] {
         assert!(list.iter().any(|(q, _)| q == id), "missing pilot {id}");
-        let doc = bundled_quest(id).expect("pilot bundled");
-        assert!(!doc.sequences.is_empty(), "{id} has sequences");
-        if let Ok(data) = api::game_data::for_revision(ClientRevision::R289) {
-            let spec = doc.to_preflight_spec(&data);
+        if let Some(ref gd) = data {
+            let doc = bundled_quest(id).expect("pilot bundled");
+            let spec = doc.to_preflight_spec(gd);
             assert!(
                 !spec.items.is_empty() || spec.extra_coins > 0,
                 "{id} preflight spec populated"

@@ -52,6 +52,7 @@ pub struct NeuralCombatDriver {
     last_snapshot_tick: Option<u32>,
     target_npc_seen_alive: bool,
     target_npc_low_hp_seen: bool,
+    engaged_npc_index: Option<usize>,
     stopped: Option<NeuralCombatStopReason>,
     last_action: Option<GymAction>,
     last_value: Option<f32>,
@@ -73,6 +74,7 @@ impl NeuralCombatDriver {
             last_snapshot_tick: None,
             target_npc_seen_alive: false,
             target_npc_low_hp_seen: false,
+            engaged_npc_index: None,
             stopped: None,
             last_action: None,
             last_value: None,
@@ -102,6 +104,7 @@ impl NeuralCombatDriver {
         self.last_snapshot_tick = None;
         self.target_npc_seen_alive = false;
         self.target_npc_low_hp_seen = false;
+        self.engaged_npc_index = None;
         self.stopped = None;
         self.last_action = None;
         self.last_value = None;
@@ -293,27 +296,42 @@ impl NeuralCombatDriver {
         let Ok(want_type) = usize::try_from(target_npc_id) else {
             return false;
         };
+        let player_target = snapshot
+            .local_player()
+            .and_then(|lp| lp.player.actor.target)
+            .filter(|t| t.kind == api::snapshot::ActorKind::Npc)
+            .map(|t| t.index);
         let mut any_present = false;
+        let mut engaged_present = false;
         for npc in snapshot.npcs() {
             if npc.r#type != Some(want_type) {
                 continue;
             }
             any_present = true;
+            if player_target == Some(npc.index) {
+                self.engaged_npc_index = Some(npc.index);
+            }
+            let is_ours = self.engaged_npc_index.is_none_or(|idx| idx == npc.index);
+            if self.engaged_npc_index == Some(npc.index) {
+                engaged_present = true;
+            }
             if npc.total_health > 0 && npc.health <= 0 {
-                if self.target_npc_seen_alive {
+                if self.target_npc_seen_alive && is_ours {
                     return true;
                 }
                 continue;
             }
-            self.target_npc_seen_alive = true;
-            if npc.total_health > 0 && npc.health.saturating_mul(4) <= npc.total_health {
-                self.target_npc_low_hp_seen = true;
+            if is_ours {
+                self.target_npc_seen_alive = true;
+                if npc.total_health > 0 && npc.health.saturating_mul(4) <= npc.total_health {
+                    self.target_npc_low_hp_seen = true;
+                }
             }
         }
-        !any_present
-            && snapshot.scene_state() == 2
-            && self.target_npc_seen_alive
-            && self.target_npc_low_hp_seen
+        let engaged_gone =
+            self.engaged_npc_index.is_some() && !engaged_present && self.ticks_elapsed >= 4;
+        let all_gone = !any_present && self.target_npc_low_hp_seen;
+        snapshot.scene_state() == 2 && self.target_npc_seen_alive && (engaged_gone || all_gone)
     }
 }
 

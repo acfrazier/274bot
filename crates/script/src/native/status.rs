@@ -55,4 +55,8 @@ pub trait NativeOutput {
     fn paint(&mut self, frame: Arc<ScriptPaint>);
     fn log(&mut self, level: api::hostlog::Level, message: &str);
     fn settings_applied(&mut self, revision: u64);
+    /// Canonical vault/profile account key owning this compiled run, if known.
+    fn account(&self) -> Option<&str> {
+        None
+    }
 }

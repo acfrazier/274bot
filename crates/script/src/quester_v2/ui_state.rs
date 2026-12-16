@@ -6,7 +6,7 @@
 //! remaining tasks, and queue without cross-account leakage.
 
 use std::collections::BTreeMap;
-use std::sync::{LazyLock, RwLock};
+use std::sync::{LazyLock, Mutex};
 
 /// Read-only snapshot of one account's Quester state rendered by Panel and TUI.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -26,15 +26,15 @@ pub struct QuesterUiSnapshot {
     pub queue: Vec<String>,
 }
 
-static UI_STATES: LazyLock<RwLock<BTreeMap<String, QuesterUiSnapshot>>> =
-    LazyLock::new(|| RwLock::new(BTreeMap::new()));
+static UI_STATES: LazyLock<Mutex<BTreeMap<String, QuesterUiSnapshot>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 /// Publish the latest [`QuesterUiSnapshot`] for `account`.
 pub fn publish_ui_state(account: &str, snapshot: QuesterUiSnapshot) {
     if account.is_empty() {
         return;
     }
-    if let Ok(mut map) = UI_STATES.write() {
+    if let Ok(mut map) = UI_STATES.lock() {
         map.insert(account.to_owned(), snapshot);
     }
 }
@@ -42,14 +42,14 @@ pub fn publish_ui_state(account: &str, snapshot: QuesterUiSnapshot) {
 /// Read the latest [`QuesterUiSnapshot`] for `account`, or `None` if never started.
 pub fn read_ui_state(account: &str) -> Option<QuesterUiSnapshot> {
     UI_STATES
-        .read()
+        .lock()
         .ok()
         .and_then(|map| map.get(account).cloned())
 }
 
 /// Remove the published UI snapshot for `account` (e.g. on account removal/reset).
 pub fn clear_ui_state(account: &str) {
-    if let Ok(mut map) = UI_STATES.write() {
+    if let Ok(mut map) = UI_STATES.lock() {
         map.remove(account);
     }
 }

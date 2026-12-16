@@ -9,7 +9,7 @@ use std::path::Path;
 use dear_imgui_rs::{Condition, Ui, WindowFlags};
 use frontend_core::scripts::{
     available_quester_v2_quests, live_quester_view, truncate_task_label, CardSource,
-    QuesterLiveView, ScriptRunState,
+    CompiledCardId, QuesterLiveView, ScriptRunState,
 };
 use serde_json::Value;
 
@@ -51,6 +51,7 @@ pub fn window(ui: &Ui, session: &mut Session) {
 }
 
 fn draw_account_body(ui: &Ui, session: &mut Session, account: &str) {
+    let _acct_scope = ui.push_id(account);
     let live = live_quester_view(account);
     let minimized = session
         .quester_ui
@@ -152,15 +153,23 @@ fn draw_controls_row(ui: &Ui, session: &mut Session, account: &str, minimized: b
 }
 
 fn draw_start_pause_stop(ui: &Ui, session: &mut Session, state: ScriptRunState, active: bool) {
+    let quester_selected = matches!(
+        session.script_sel.as_ref().and_then(|s| s.compiled_id()),
+        Some(CompiledCardId::QUESTER_V2 | CompiledCardId::QUESTER)
+    );
     {
-        let _dis = active.then(|| ui.begin_disabled());
+        let _dis = (active || !quester_selected).then(|| ui.begin_disabled());
         if ui.button("Start##quester-win") {
             session.script_start_selected();
         }
     }
+    if !quester_selected && ui.is_item_hovered() {
+        ui.set_item_tooltip("Select Quester in the Scripts tab first");
+    }
     ui.same_line();
     {
-        let pause_ok = matches!(state, ScriptRunState::Running | ScriptRunState::Paused);
+        let pause_ok =
+            quester_selected && matches!(state, ScriptRunState::Running | ScriptRunState::Paused);
         let _dis = (!pause_ok).then(|| ui.begin_disabled());
         let label = if state == ScriptRunState::Paused {
             "Resume##quester-win"
@@ -173,7 +182,7 @@ fn draw_start_pause_stop(ui: &Ui, session: &mut Session, state: ScriptRunState, 
     }
     ui.same_line();
     {
-        let _dis = (!active).then(|| ui.begin_disabled());
+        let _dis = (!active || !quester_selected).then(|| ui.begin_disabled());
         if ui.button("Stop##quester-win") {
             session.script_stop();
         }

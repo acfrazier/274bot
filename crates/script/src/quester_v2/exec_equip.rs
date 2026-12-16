@@ -2,7 +2,7 @@
 
 use super::emit::PendingEmit;
 use super::exec::{idle, poll_acquire, start_acquire_run, StepCtx, StepExec, StepPoll};
-use super::schema::{build_gear_request, resolve_item_id, QuestStep};
+use super::schema::{build_gear_request, resolve_item_id, QuestItemReq, QuestStep};
 use crate::acquire::run::AcquireRun;
 use crate::acquire::seat::AcquireSeatArgs;
 use crate::acquire::{
@@ -21,12 +21,22 @@ use api::snapshot::{ItemView, SnapshotView};
 use api::stock::Stock;
 use std::sync::Arc;
 
+const MAX_EQUIP_EMIT_RETRIES: u8 = 4;
+
+enum InFlightEquip {
+    Wear(i32),
+    Unequip(WornSlot),
+}
+
 pub struct EquipExec {
     pending_wear: Vec<i32>,
     pending_unequip: Vec<WornSlot>,
+    locked_ids: Vec<i32>,
     deposit_capacity: Option<(Arc<[i32]>, u8)>,
     withdraw_queue: Vec<(i32, i32)>,
     active_acquire: Option<Box<AcquireRun>>,
+    in_flight: Option<InFlightEquip>,
+    emit_retries: u8,
     emit: PendingEmit,
     last_send_tick: Option<u64>,
 }
@@ -51,38 +61,22 @@ pub(super) fn start_equip(
     let snapshot = tick.cx.snapshot();
     let stock = snapshot.stock();
     let members = snapshot.world().is_some_and(|w| w.value.members);
-    let stats = snapshot.stats().map_or(&[][..], |s| s.value);
-    let quests = crate::acquire::dag::SnapshotQuests {
-        data: Some(ctx.selected.as_ref()),
-        statuses: snapshot.quest_statuses().map(|r| r.value),
-    };
     let req = build_gear_request(*style, locked_slots, forbid_slots, ctx.selected);
-    let gear = plan_best_gear(
-        &req,
+    let locked_ids: Vec<i32> = req.locked_slots.values().copied().collect();
+    let gear = plan_gear_for_snapshot(&req, &snapshot, &stock, members, ctx.selected);
+    let withdraw_queue = build_withdraw_queue(
+        *food_hp,
+        *reserved_slots,
+        &gear.withdraw,
         &stock,
-        GearWorld {
-            data: ctx.selected.as_ref(),
-            stats,
-            quests: Some(&quests),
-            members,
-        },
+        ctx.selected,
+        members,
     );
-    // Push food first, then gear on top so `.pop()` withdraws & equips all gear
-    // before filling remaining free inventory slots with food.
-    let mut withdraw_queue = Vec::new();
-    if let Some(hp) = food_hp.filter(|v| *v > 0) {
-        let food = plan_food_supply(
-            FoodRequest::for_hp(hp, reserved_slots.unwrap_or(10)),
-            &stock,
-            ctx.selected.as_ref(),
-            members,
-        );
-        withdraw_queue.extend(food.withdraw);
-    }
-    withdraw_queue.extend(gear.withdraw);
+    let needed_slots = needed_free_slots(*min_free_slots, &withdraw_queue, ctx.selected);
     let deposit_capacity = plan_equip_juggle(
-        *min_free_slots,
+        needed_slots,
         ctx.must_keep,
+        ctx.quest_items,
         &gear.wear,
         &stock,
         ctx.selected,
@@ -90,17 +84,86 @@ pub(super) fn start_equip(
     Ok(StepExec::Equip(EquipExec {
         pending_wear: gear.wear,
         pending_unequip: gear.unequip,
+        locked_ids,
         deposit_capacity,
         withdraw_queue,
         active_acquire: None,
+        in_flight: None,
+        emit_retries: 0,
         emit: PendingEmit::new(),
         last_send_tick: None,
     }))
 }
 
+fn plan_gear_for_snapshot(
+    req: &crate::prep::gear::GearRequest,
+    snapshot: &SnapshotView<'_>,
+    stock: &Stock<'_>,
+    members: bool,
+    selected: &SelectedGameData,
+) -> crate::prep::gear::GearPlan {
+    let stats = snapshot.stats().map_or(&[][..], |s| s.value);
+    let quests = crate::acquire::dag::SnapshotQuests {
+        data: Some(selected),
+        statuses: snapshot.quest_statuses().map(|r| r.value),
+    };
+    plan_best_gear(
+        req,
+        stock,
+        GearWorld {
+            data: selected,
+            stats,
+            quests: Some(&quests),
+            members,
+        },
+    )
+}
+
+fn build_withdraw_queue(
+    food_hp: Option<i32>,
+    reserved_slots: Option<usize>,
+    gear_withdraw: &[(i32, i32)],
+    stock: &Stock<'_>,
+    selected: &SelectedGameData,
+    members: bool,
+) -> Vec<(i32, i32)> {
+    // Push food first, then gear on top so `.pop()` withdraws & equips all gear
+    // before filling remaining free inventory slots with food.
+    let mut withdraw_queue = Vec::new();
+    if let Some(hp) = food_hp.filter(|v| *v > 0) {
+        let food = plan_food_supply(
+            FoodRequest::for_hp(hp, reserved_slots.unwrap_or(10)),
+            stock,
+            selected,
+            members,
+        );
+        withdraw_queue.extend(food.withdraw);
+    }
+    withdraw_queue.extend(gear_withdraw.iter().copied());
+    withdraw_queue
+}
+
+fn needed_free_slots(
+    explicit_min: Option<usize>,
+    withdraw_queue: &[(i32, i32)],
+    selected: &SelectedGameData,
+) -> Option<usize> {
+    let mut need = explicit_min.unwrap_or(0);
+    let mut withdraw_slots = 0usize;
+    for &(id, qty) in withdraw_queue {
+        let stackable = selected.item_by_id(id).is_some_and(|item| item.stackable);
+        withdraw_slots += if stackable { 1 } else { qty.max(1) as usize };
+    }
+    if withdraw_slots > 0 {
+        need = need.max(withdraw_slots.min(20));
+    }
+    (need > 0).then_some(need)
+}
+
 fn plan_equip_juggle(
     min_free: Option<usize>,
     must_keep: &[String],
+    quest_items: &[QuestItemReq],
     wear_ids: &[i32],
     stock: &Stock<'_>,
     selected: &SelectedGameData,
@@ -111,6 +174,11 @@ fn plan_equip_juggle(
     let mut policy = JugglePolicy::default().with_min_free(want_free);
     for raw in must_keep {
         if let Some(id) = resolve_item_id(selected, raw) {
+            policy = policy.with_must_keep(id);
+        }
+    }
+    for req in quest_items {
+        if let Some(id) = resolve_item_id(selected, &req.item) {
             policy = policy.with_must_keep(id);
         }
     }
@@ -141,10 +209,7 @@ impl EquipExec {
             return Ok(idle());
         }
         let now = tick.cx.evidence().tick;
-        if self.has_carried_wear(&tick.cx.snapshot()) {
-            if self.last_send_tick != Some(now) {
-                self.try_wear_carried(tick, now);
-            }
+        if self.try_local_equipment_step(tick, now) {
             return Ok(idle());
         }
         if self.begin_next_bank_step(tick, selected, banks, walk_opts)? {
@@ -153,12 +218,14 @@ impl EquipExec {
         if self.last_send_tick == Some(now) {
             return Ok(idle());
         }
-        self.poll_wear_or_unequip(tick, now)
+        self.finish_or_block(&tick.cx.snapshot(), selected)
     }
 
     fn poll_in_flight(&mut self, tick: &mut NativeTick<'_>) -> Result<bool, ActionError> {
         if self.emit.busy() {
-            self.emit.poll(tick.actions, &mut tick.cx);
+            if let Some(accepted) = self.emit.poll(tick.actions, &mut tick.cx) {
+                self.finish_emit(accepted)?;
+            }
             return Ok(true);
         }
         if let Some(run) = self.active_acquire.as_mut() {
@@ -168,6 +235,52 @@ impl EquipExec {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    fn finish_emit(&mut self, accepted: bool) -> Result<(), ActionError> {
+        let Some(item) = self.in_flight.take() else {
+            return Ok(());
+        };
+        if accepted {
+            self.emit_retries = 0;
+            return Ok(());
+        }
+        self.emit_retries = self.emit_retries.saturating_add(1);
+        if self.emit_retries > MAX_EQUIP_EMIT_RETRIES {
+            return Err(ActionError::Blocked(Arc::from(
+                "equip/unequip action repeatedly rejected",
+            )));
+        }
+        match item {
+            InFlightEquip::Wear(id) => self.pending_wear.push(id),
+            InFlightEquip::Unequip(slot) => self.pending_unequip.push(slot),
+        }
+        Ok(())
+    }
+
+    fn try_local_equipment_step(&mut self, tick: &mut NativeTick<'_>, now: u64) -> bool {
+        // Unequip forbidden/conflicting slots first (e.g. 1H+shield before 2H weapon).
+        if let Some(slot) = self.pending_unequip.last().copied() {
+            if self.last_send_tick != Some(now) {
+                self.pending_unequip.pop();
+                if let Some(req) = find_unequip_req(&tick.cx.snapshot(), slot) {
+                    if self.emit.send(tick.actions, &mut tick.cx, req) {
+                        self.last_send_tick = Some(now);
+                        self.in_flight = Some(InFlightEquip::Unequip(slot));
+                    } else {
+                        self.pending_unequip.push(slot);
+                    }
+                }
+            }
+            return true;
+        }
+        if self.has_carried_wear(&tick.cx.snapshot()) {
+            if self.last_send_tick != Some(now) {
+                self.try_wear_carried(tick, now);
+            }
+            return true;
+        }
+        false
     }
 
     fn begin_next_bank_step(
@@ -186,6 +299,22 @@ impl EquipExec {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    fn finish_or_block(
+        &self,
+        snapshot: &SnapshotView<'_>,
+        selected: &SelectedGameData,
+    ) -> Result<StepPoll, ActionError> {
+        for &id in &self.locked_ids {
+            if snapshot.stock().worn(id).unwrap_or(0) == 0 {
+                let name = item_query_key(selected, id);
+                return Err(ActionError::Blocked(Arc::from(format!(
+                    "required locked gear `{name}` could not be equipped"
+                ))));
+            }
+        }
+        Ok(StepPoll::Done)
     }
 
     fn has_carried_wear(&self, snapshot: &SnapshotView<'_>) -> bool {
@@ -213,6 +342,9 @@ impl EquipExec {
         if let Some(req) = find_wear_req(rows.value, id) {
             if self.emit.send(tick.actions, &mut tick.cx, req) {
                 self.last_send_tick = Some(now);
+                self.in_flight = Some(InFlightEquip::Wear(id));
+            } else {
+                self.pending_wear.push(id);
             }
         }
         true
@@ -259,10 +391,20 @@ impl EquipExec {
             quests: None,
             protected_slots: 0,
         };
-        if let Ok(AcquireVerdict::Plan(plan)) = crate::acquire::plan::plan(&req, &stock, world) {
-            self.active_acquire = Some(Box::new(AcquireRun::new(req, plan, banks, &tick.cx)));
+        match crate::acquire::plan::plan(&req, &stock, world) {
+            Ok(AcquireVerdict::Plan(plan)) => {
+                self.active_acquire = Some(Box::new(AcquireRun::new(req, plan, banks, &tick.cx)));
+                Ok(())
+            }
+            Ok(AcquireVerdict::Satisfied) => Ok(()),
+            Ok(AcquireVerdict::Blocked(block)) => Err(ActionError::Blocked(Arc::from(format!(
+                "equip deposit blocked: {}",
+                block.message
+            )))),
+            Err(err) => Err(ActionError::Blocked(Arc::from(format!(
+                "equip deposit failed: {err}"
+            )))),
         }
-        Ok(())
     }
 
     fn begin_withdraw(
@@ -274,10 +416,7 @@ impl EquipExec {
         banks: &Arc<NamedBankFacts>,
         walk_opts: WalkOptions,
     ) -> Result<(), ActionError> {
-        let name = selected
-            .item_by_id(id)
-            .and_then(|r| r.name.clone())
-            .unwrap_or_else(|| format!("item_{id}"));
+        let key = item_query_key(selected, id);
         let snap = tick.cx.snapshot();
         let carried = snap.stock().carried(id).unwrap_or(0);
         let free = 28_i32.saturating_sub(count_used_slots(&snap));
@@ -288,10 +427,15 @@ impl EquipExec {
             qty.max(1).min(free)
         };
         if delta <= 0 {
+            if self.locked_ids.contains(&id) {
+                return Err(ActionError::Blocked(Arc::from(format!(
+                    "no free inventory slot to withdraw locked gear `{key}`"
+                ))));
+            }
             return Ok(());
         }
         let args = AcquireSeatArgs {
-            item: name,
+            item: key,
             qty: carried.saturating_add(delta),
             method: AcquireMethod::Bank,
             walk: walk_opts,
@@ -302,34 +446,18 @@ impl EquipExec {
         }
         Ok(())
     }
+}
 
-    fn poll_wear_or_unequip(
-        &mut self,
-        tick: &mut NativeTick<'_>,
-        now: u64,
-    ) -> Result<StepPoll, ActionError> {
-        let snapshot = tick.cx.snapshot();
-        if let Some(slot) = self.pending_unequip.pop() {
-            if let Some(req) = find_unequip_req(&snapshot, slot) {
-                if self.emit.send(tick.actions, &mut tick.cx, req) {
-                    self.last_send_tick = Some(now);
-                }
-            }
-            return Ok(idle());
+fn item_query_key(selected: &SelectedGameData, id: i32) -> String {
+    if let Some(row) = selected.item_by_id(id) {
+        if let Some(alias) = row.alias.as_ref() {
+            return alias.clone();
         }
-        if let Some(id) = self.pending_wear.pop() {
-            if let Some(req) = snapshot
-                .inventory()
-                .and_then(|rows| find_wear_req(rows.value, id))
-            {
-                if self.emit.send(tick.actions, &mut tick.cx, req) {
-                    self.last_send_tick = Some(now);
-                }
-            }
-            return Ok(idle());
+        if let Some(name) = row.name.as_ref() {
+            return name.clone();
         }
-        Ok(StepPoll::Done)
     }
+    format!("item_{id}")
 }
 
 fn inv_has_item(rows: &[ItemView], id: i32) -> bool {

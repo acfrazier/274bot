@@ -8,6 +8,7 @@
 
 use super::emit::PendingEmit;
 use super::exec::walk_near;
+use super::exec_lookup::find_nearest_ground;
 use super::schema::{resolve_item_id, tile_from_array};
 use crate::combat::{Combat, CombatEnd, CombatRequest, CombatTables, Pick, Target};
 use crate::interact::InteractReq;
@@ -59,9 +60,14 @@ enum CombatPhase {
     Legacy(Box<ActionHandle<Combat>>),
     Loot {
         item_id: i32,
+        pre_held: i32,
         start_tick: Option<u64>,
     },
 }
+
+#[cfg(feature = "neural-combat")]
+const MAX_COMBAT_RETRIES: u8 = 2;
+const MAX_LOOT_REKILLS: u8 = 3;
 
 pub struct CombatStepRunner {
     npc_name: Option<String>,
@@ -75,6 +81,11 @@ pub struct CombatStepRunner {
     budget_ticks: u16,
     #[cfg(feature = "neural-combat")]
     neural_declined: bool,
+    pre_kill_held: i32,
+    #[cfg(feature = "neural-combat")]
+    timeout_retries: u8,
+    loot_rekills: u8,
+    pending_failure: Option<&'static str>,
     phase: Option<CombatPhase>,
     emit: PendingEmit,
     last_loot_tick: Option<u64>,
@@ -94,6 +105,11 @@ impl CombatStepRunner {
             budget_ticks: args.budget_ticks.max(50),
             #[cfg(feature = "neural-combat")]
             neural_declined: false,
+            pre_kill_held: 0,
+            #[cfg(feature = "neural-combat")]
+            timeout_retries: 0,
+            loot_rekills: 0,
+            pending_failure: None,
             phase: None,
             emit: PendingEmit::new(),
             last_loot_tick: None,
@@ -159,16 +175,30 @@ impl CombatStepRunner {
             return false;
         }
         match outcome {
-            NeuralOutcome::TargetNpcDead => self.on_kill_complete(selected),
+            NeuralOutcome::TargetNpcDead => {
+                self.timeout_retries = 0;
+                self.on_kill_complete(selected);
+            }
             NeuralOutcome::Failed => {
                 self.neural_declined = true;
                 self.phase = None;
             }
-            NeuralOutcome::PlayerDead
-            | NeuralOutcome::Flee(_)
-            | NeuralOutcome::MaxTicks
-            | NeuralOutcome::Stopped
-            | NeuralOutcome::LoggedOut => {
+            NeuralOutcome::PlayerDead => {
+                self.phase = None;
+                self.pending_failure = Some("player died during quest combat");
+            }
+            NeuralOutcome::Flee(_) => {
+                self.phase = None;
+                self.pending_failure = Some("neural combat triggered emergency flee");
+            }
+            NeuralOutcome::MaxTicks => {
+                self.phase = None;
+                self.timeout_retries = self.timeout_retries.saturating_add(1);
+                if self.timeout_retries > MAX_COMBAT_RETRIES {
+                    self.pending_failure = Some("quest combat exceeded retry budget");
+                }
+            }
+            NeuralOutcome::Stopped | NeuralOutcome::LoggedOut => {
                 self.phase = None;
             }
         }
@@ -181,6 +211,7 @@ impl CombatStepRunner {
             if let Some(item_id) = resolve_item_id(selected, loot) {
                 self.phase = Some(CombatPhase::Loot {
                     item_id,
+                    pre_held: self.pre_kill_held,
                     start_tick: None,
                 });
                 return;
@@ -196,6 +227,9 @@ impl CombatStepRunner {
         selected: &Arc<SelectedGameData>,
         walk_opts: WalkOptions,
     ) -> Result<CombatStepPoll, ActionError> {
+        if let Some(reason) = self.pending_failure.take() {
+            return Ok(CombatStepPoll::Failed(reason));
+        }
         if self.kills_left == 0 && self.phase.is_none() {
             return Ok(CombatStepPoll::Done);
         }
@@ -245,6 +279,7 @@ impl CombatStepRunner {
         cx: &mut ActionContext<'_>,
         selected: &Arc<SelectedGameData>,
     ) -> Result<CombatStepPoll, ActionError> {
+        self.pre_kill_held = self.current_loot_held(selected, &cx.snapshot());
         #[cfg(feature = "neural-combat")]
         if self.use_neural && !self.neural_declined {
             let token = NEURAL_TOKENS.fetch_add(1, Ordering::Relaxed);
@@ -275,8 +310,9 @@ impl CombatStepRunner {
             Some(CombatPhase::Legacy(handle)) => self.poll_legacy(handle, actions, cx, selected),
             Some(CombatPhase::Loot {
                 item_id,
+                pre_held,
                 start_tick,
-            }) => self.poll_loot(actions, cx, item_id, start_tick),
+            }) => self.poll_loot(actions, cx, item_id, pre_held, start_tick),
             None => Ok(CombatStepPoll::Done),
         }
     }
@@ -327,6 +363,7 @@ impl CombatStepRunner {
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
         item_id: i32,
+        pre_held: i32,
         start_tick: Option<u64>,
     ) -> Result<CombatStepPoll, ActionError> {
         const LOOT_WAIT_GAME_TICKS: u64 = 25;
@@ -336,17 +373,18 @@ impl CombatStepRunner {
             self.emit.poll(actions, cx);
             self.phase = Some(CombatPhase::Loot {
                 item_id,
+                pre_held,
                 start_tick: Some(started),
             });
             return Ok(POLL_IDLE);
         }
         let (held, req) = {
             let snapshot = cx.snapshot();
-            let held = snapshot.stock().held(item_id).unwrap_or(0) > 0;
+            let held = snapshot.stock().held(item_id).unwrap_or(0);
             let req = find_ground_take_req(&snapshot, item_id);
             (held, req)
         };
-        if held {
+        if held > pre_held {
             return Ok(self.loot_finished());
         }
         if let Some(req) = req {
@@ -355,13 +393,30 @@ impl CombatStepRunner {
             }
         }
         if tick.saturating_sub(started) >= LOOT_WAIT_GAME_TICKS {
-            return Ok(self.loot_finished());
+            self.loot_rekills = self.loot_rekills.saturating_add(1);
+            if self.loot_rekills > MAX_LOOT_REKILLS {
+                return Ok(CombatStepPoll::Failed(
+                    "required quest loot drop was not obtained",
+                ));
+            }
+            self.kills_left = self.kills_left.saturating_add(1);
+            return Ok(POLL_IDLE);
         }
         self.phase = Some(CombatPhase::Loot {
             item_id,
+            pre_held,
             start_tick: Some(started),
         });
         Ok(POLL_IDLE)
+    }
+
+    fn current_loot_held(&self, selected: &SelectedGameData, snapshot: &SnapshotView<'_>) -> i32 {
+        let Some(loot) = self.loot_item.as_deref() else {
+            return 0;
+        };
+        resolve_item_id(selected, loot)
+            .and_then(|id| snapshot.stock().held(id))
+            .unwrap_or(0)
     }
 
     fn loot_finished(&self) -> CombatStepPoll {
@@ -444,8 +499,7 @@ fn current_hitpoints(snapshot: &SnapshotView<'_>) -> i32 {
 }
 
 fn find_ground_take_req(snapshot: &SnapshotView<'_>, item_id: i32) -> Option<InteractReq> {
-    let rows = snapshot.ground_items()?;
-    let ground = rows.value.iter().find(|g| g.def.id == item_id)?;
+    let ground = find_nearest_ground(snapshot, Some(item_id), None, None)?;
     Some(InteractReq::Obj {
         x: ground.tile.x,
         z: ground.tile.z,

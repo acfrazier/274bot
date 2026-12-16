@@ -1,0 +1,348 @@
+//! Scene target lookups and `InteractReq` builders shared by Quester v2 executors.
+
+use super::exec_interact::{InteractExec, UseExec};
+use super::schema::{resolve_item_id, TargetKind};
+use crate::interact::InteractReq;
+use api::game_data::SelectedGameData;
+use api::snapshot::{GroundItemView, ItemView, LocView, NpcView, SnapshotView};
+use api::WorldTile;
+
+pub(super) fn find_npc<'a>(
+    snapshot: &'a SnapshotView<'_>,
+    name: &str,
+    id: Option<i32>,
+) -> Option<&'a NpcView> {
+    let npcs = snapshot.npcs()?.value;
+    let here = snapshot.here().map(|h| h.value);
+    let mut best: Option<(&NpcView, i32)> = None;
+    for npc in npcs {
+        if !npc_matches(npc, name, id) {
+            continue;
+        }
+        let dist = here.map_or(0, |h| loc_dist(npc.tile, h));
+        if best.is_none_or(|(_, prev)| dist < prev) {
+            best = Some((npc, dist));
+        }
+    }
+    best.map(|(n, _)| n)
+}
+
+fn npc_matches(npc: &NpcView, name: &str, id: Option<i32>) -> bool {
+    if let Some(want) = id {
+        return npc.r#type.and_then(|t| i32::try_from(t).ok()) == Some(want);
+    }
+    npc.name
+        .as_deref()
+        .is_some_and(|n| n.eq_ignore_ascii_case(name))
+}
+
+pub(super) fn build_talk_req(
+    snapshot: &SnapshotView<'_>,
+    npc_name: &str,
+    npc_id: Option<i32>,
+    action: &str,
+) -> Option<InteractReq> {
+    let npc = find_npc(snapshot, npc_name, npc_id)?;
+    Some(InteractReq::Npc {
+        name: npc.name.clone().unwrap_or_else(|| npc_name.to_owned()),
+        action: action.to_owned(),
+        index: Some(npc.index as i32),
+    })
+}
+
+pub(super) fn build_interact_req(
+    exec: &InteractExec,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
+    match exec.kind {
+        TargetKind::Npc => build_interact_npc(exec, snapshot),
+        TargetKind::Loc => build_interact_loc(exec, snapshot),
+        TargetKind::Ground => build_interact_ground(exec, snapshot),
+        TargetKind::Item => build_interact_item(exec, snapshot),
+    }
+}
+
+fn build_interact_npc(exec: &InteractExec, snapshot: &SnapshotView<'_>) -> Option<InteractReq> {
+    let fallback = exec.name.as_deref().unwrap_or_default();
+    let npc = find_npc(snapshot, fallback, exec.id)?;
+    Some(InteractReq::Npc {
+        name: npc.name.clone().unwrap_or_else(|| fallback.to_owned()),
+        action: exec.action.clone(),
+        index: Some(npc.index as i32),
+    })
+}
+
+fn build_interact_loc(exec: &InteractExec, snapshot: &SnapshotView<'_>) -> Option<InteractReq> {
+    let loc = find_nearest_loc(
+        snapshot,
+        exec.id,
+        exec.name.as_deref(),
+        Some(exec.action.as_str()),
+        exec.tile,
+    )?;
+    Some(InteractReq::Loc {
+        x: loc.tile.x,
+        z: loc.tile.z,
+        level: loc.tile.level,
+        action: exec.action.clone(),
+        id: Some(loc.id),
+    })
+}
+
+fn build_interact_ground(exec: &InteractExec, snapshot: &SnapshotView<'_>) -> Option<InteractReq> {
+    let obj = find_nearest_ground(snapshot, exec.id, exec.name.as_deref(), exec.tile)?;
+    Some(InteractReq::Obj {
+        x: obj.tile.x,
+        z: obj.tile.z,
+        level: obj.tile.level,
+        name: obj.def.name.clone(),
+        action: exec.action.clone(),
+        id: Some(obj.def.id),
+    })
+}
+
+fn build_interact_item(exec: &InteractExec, snapshot: &SnapshotView<'_>) -> Option<InteractReq> {
+    let rows = snapshot.inventory()?;
+    let item = rows.value.iter().find(|r| {
+        r.count > 0
+            && matches_id_or_name(
+                r.def.id,
+                r.def.name.as_deref(),
+                exec.id,
+                exec.name.as_deref(),
+            )
+    })?;
+    let fallback = exec.name.as_deref().unwrap_or_default();
+    Some(InteractReq::Held {
+        name: item.def.name.clone().unwrap_or_else(|| fallback.to_owned()),
+        action: exec.action.clone(),
+        slot: Some(item.slot),
+        target_item_id: Some(item.def.id),
+    })
+}
+
+pub(super) fn build_use_on_req(
+    exec: &UseExec,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
+    let src_id = resolve_item_id(selected, &exec.item)?;
+    let rows = snapshot.inventory()?;
+    let src = rows
+        .value
+        .iter()
+        .find(|r| r.def.id == src_id && r.count > 0)?;
+    match exec.target_kind {
+        TargetKind::Loc => build_use_on_loc(exec, src, snapshot),
+        TargetKind::Npc => build_use_on_npc(exec, src, snapshot),
+        TargetKind::Item => build_use_on_item(exec, src, selected, snapshot),
+        TargetKind::Ground => build_use_on_ground(exec, src, snapshot),
+    }
+}
+
+fn build_use_on_loc(
+    exec: &UseExec,
+    src: &ItemView,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
+    let loc = find_nearest_loc(
+        snapshot,
+        exec.target_id,
+        exec.target.as_deref(),
+        None,
+        exec.tile,
+    )?;
+    Some(InteractReq::UseOn {
+        name: src.def.name.clone().unwrap_or_else(|| exec.item.clone()),
+        kind: "loc".to_owned(),
+        target_name: loc.name.clone(),
+        x: loc.tile.x,
+        z: loc.tile.z,
+        level: loc.tile.level,
+        index: None,
+        source_item_id: Some(src.def.id),
+        source_item_slot: Some(src.slot),
+        target_item_id: Some(loc.id),
+        target_item_slot: None,
+    })
+}
+
+fn build_use_on_npc(
+    exec: &UseExec,
+    src: &ItemView,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
+    let npc = find_npc(
+        snapshot,
+        exec.target.as_deref().unwrap_or_default(),
+        exec.target_id,
+    )?;
+    Some(InteractReq::UseOn {
+        name: src.def.name.clone().unwrap_or_else(|| exec.item.clone()),
+        kind: "npc".to_owned(),
+        target_name: npc.name.clone(),
+        x: npc.tile.x,
+        z: npc.tile.z,
+        level: npc.tile.level,
+        index: Some(npc.index as i32),
+        source_item_id: Some(src.def.id),
+        source_item_slot: Some(src.slot),
+        target_item_id: npc.r#type.and_then(|t| i32::try_from(t).ok()),
+        target_item_slot: None,
+    })
+}
+
+fn build_use_on_ground(
+    exec: &UseExec,
+    src: &ItemView,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
+    let obj = find_nearest_ground(snapshot, exec.target_id, exec.target.as_deref(), exec.tile)?;
+    Some(InteractReq::UseOn {
+        name: src.def.name.clone().unwrap_or_else(|| exec.item.clone()),
+        kind: "obj".to_owned(),
+        target_name: obj.def.name.clone(),
+        x: obj.tile.x,
+        z: obj.tile.z,
+        level: obj.tile.level,
+        index: None,
+        source_item_id: Some(src.def.id),
+        source_item_slot: Some(src.slot),
+        target_item_id: Some(obj.def.id),
+        target_item_slot: None,
+    })
+}
+
+fn build_use_on_item(
+    exec: &UseExec,
+    src: &ItemView,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
+    let dst_id = match exec.target_id {
+        Some(id) => Some(id),
+        None => exec
+            .target
+            .as_deref()
+            .and_then(|t| resolve_item_id(selected, t)),
+    };
+    let (id, rows) = (dst_id?, snapshot.inventory()?);
+    let dst = rows
+        .value
+        .iter()
+        .find(|r| r.def.id == id && r.count > 0 && r.slot != src.slot)?;
+    Some(InteractReq::UseOn {
+        name: src.def.name.clone().unwrap_or_else(|| exec.item.clone()),
+        kind: "held".to_owned(),
+        target_name: dst.def.name.clone(),
+        x: 0,
+        z: 0,
+        level: 0,
+        index: None,
+        source_item_id: Some(src.def.id),
+        source_item_slot: Some(src.slot),
+        target_item_id: Some(dst.def.id),
+        target_item_slot: Some(dst.slot),
+    })
+}
+
+fn matches_id_or_name(
+    row_id: i32,
+    row_name: Option<&str>,
+    want_id: Option<i32>,
+    want_name: Option<&str>,
+) -> bool {
+    if want_id == Some(row_id) {
+        return true;
+    }
+    match (want_name, row_name) {
+        (Some(want), Some(have)) => have.eq_ignore_ascii_case(want),
+        _ => false,
+    }
+}
+
+pub(super) fn find_nearest_ground<'a>(
+    snapshot: &'a SnapshotView<'_>,
+    want_id: Option<i32>,
+    want_name: Option<&str>,
+    anchor: Option<WorldTile>,
+) -> Option<&'a GroundItemView> {
+    let rows = snapshot.ground_items()?.value;
+    let origin = match anchor {
+        Some(tile) => Some(tile),
+        None => snapshot.here().map(|h| h.value),
+    };
+    let mut best: Option<(&GroundItemView, i32)> = None;
+    for obj in rows {
+        if !matches_id_or_name(obj.def.id, obj.def.name.as_deref(), want_id, want_name) {
+            continue;
+        }
+        let dist = origin.map_or(0, |o| loc_dist(obj.tile, o));
+        if dist == i32::MAX {
+            continue;
+        }
+        if best.is_none_or(|(_, prev)| dist < prev) {
+            best = Some((obj, dist));
+        }
+    }
+    best.map(|(o, _)| o)
+}
+
+pub(super) fn find_nearest_loc<'a>(
+    snapshot: &'a SnapshotView<'_>,
+    want_id: Option<i32>,
+    want_name: Option<&str>,
+    want_action: Option<&str>,
+    anchor: Option<WorldTile>,
+) -> Option<&'a LocView> {
+    let rows = snapshot.locs()?.value;
+    let origin = match anchor {
+        Some(tile) => Some(tile),
+        None => snapshot.here().map(|h| h.value),
+    };
+    let mut best: Option<(&LocView, i32)> = None;
+    for loc in rows {
+        if !matches_id_or_name(loc.id, loc.name.as_deref(), want_id, want_name) {
+            continue;
+        }
+        if let Some(act) = want_action.filter(|a| !a.is_empty()) {
+            if !loc_has_action(loc, act) {
+                continue;
+            }
+        }
+        let dist = origin.map_or(0, |o| loc_dist(loc.tile, o));
+        if best.is_none_or(|(_, prev)| dist < prev) {
+            best = Some((loc, dist));
+        }
+    }
+    best.map(|(l, _)| l)
+}
+
+fn loc_has_action(loc: &LocView, act: &str) -> bool {
+    loc.actions
+        .iter()
+        .flatten()
+        .any(|a| a.eq_ignore_ascii_case(act))
+}
+
+const fn loc_dist(a: WorldTile, b: WorldTile) -> i32 {
+    if a.level != b.level {
+        i32::MAX
+    } else {
+        (a.x - b.x).abs() + (a.z - b.z).abs()
+    }
+}
+
+pub(super) fn chat_is_open(snapshot: &SnapshotView<'_>) -> bool {
+    snapshot.chat_options().is_some_and(|o| !o.value.is_empty())
+        || snapshot.chat_continue().is_some_and(|c| c.value >= 0)
+        || snapshot.chat_modal().is_some_and(|m| m.value.root >= 0)
+}
+
+pub(super) fn has_source_item(
+    selected: &SelectedGameData,
+    item: &str,
+    snapshot: &SnapshotView<'_>,
+) -> bool {
+    resolve_item_id(selected, item).is_some_and(|id| snapshot.stock().held(id).unwrap_or(0) > 0)
+}
