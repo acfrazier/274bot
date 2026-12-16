@@ -4,7 +4,7 @@
 
 use super::bank_scan::{BankScan, ScanPoll};
 use super::card::{PreparedV2, CARD};
-use super::exec::{latest_chat_seq, should_skip, start_step, StepCtx, StepExec, StepPoll};
+use super::exec::{should_skip, start_step, StepCtx, StepExec, StepPoll};
 use super::schema::{QuestDoc, QuestStep};
 use super::ui_state::{clear_ui_state, publish_ui_state, QuesterUiSnapshot};
 use crate::acquire::dag::SnapshotQuests;
@@ -384,7 +384,7 @@ impl QuesterV2 {
                 self.active_seq_index = Some(idx);
                 self.seq_index = idx;
                 self.step_index = 0;
-                self.step_chat_seq = latest_chat_seq(snapshot);
+                self.step_chat_seq = snapshot.latest_chat_seq();
                 self.seq_end_tick = None;
                 self.seq_retries = 0;
                 self.active_step = None;
@@ -422,7 +422,7 @@ impl QuesterV2 {
         if local_mode && self.seq_index + 1 < doc.sequences.len() {
             self.seq_index += 1;
             self.step_index = 0;
-            self.step_chat_seq = latest_chat_seq(snapshot);
+            self.step_chat_seq = snapshot.latest_chat_seq();
             self.seq_end_tick = None;
             self.seq_retries = 0;
             return Ok(());
@@ -442,7 +442,7 @@ impl QuesterV2 {
             });
         }
         self.step_index = 0;
-        self.step_chat_seq = latest_chat_seq(snapshot);
+        self.step_chat_seq = snapshot.latest_chat_seq();
         self.seq_end_tick = None;
         Ok(())
     }

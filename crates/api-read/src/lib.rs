@@ -10,8 +10,8 @@
 #![warn(missing_docs)]
 
 pub use api::{
-    bank_memory, combination_lock, cook_locations, crossing_dialogue, game_data, gather_methods,
-    hostlog, identity, line_of_sight, named_banks, obj_names, prereq_knowledge, prereq_steps,
-    query, quest_facts, quest_progress, selected, service_pick, shop_facts, snapshot, work,
-    ItemDefView, LocDefView, LocDefs, LocalTile, ObjNames, WorldTile,
+    bank_memory, combination_lock, contains_ignore_ascii_case, cook_locations, crossing_dialogue,
+    game_data, gather_methods, hostlog, identity, line_of_sight, named_banks, obj_names,
+    prereq_knowledge, prereq_steps, query, quest_facts, quest_progress, selected, service_pick,
+    shop_facts, snapshot, work, ItemDefView, LocDefView, LocDefs, LocalTile, ObjNames, WorldTile,
 };

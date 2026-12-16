@@ -6,7 +6,7 @@
 
 use super::dialogue::{DialogueDrive, DialoguePoll};
 use super::emit::PendingEmit;
-use super::exec::{idle, latest_chat_seq, StepPoll};
+use super::exec::{idle, StepPoll};
 use super::exec_interact::poll_approach;
 use super::exec_lookup::{chat_is_open, find_nearest_loc};
 use super::schema::tile_from_array;
@@ -233,7 +233,7 @@ impl ComboLockExec {
         };
         if index >= DIALS {
             self.stage = Stage::Confirm {
-                chat_since: latest_chat_seq(&snapshot),
+                chat_since: snapshot.latest_chat_seq(),
                 sent_tick: None,
             };
             return Ok(idle());
@@ -284,10 +284,10 @@ impl ComboLockExec {
         sent_tick: Option<u64>,
     ) -> Result<StepPoll, ActionError> {
         let snapshot = tick.cx.snapshot();
-        if chat_contains(&snapshot, chat_since, &self.lock.solved_message) {
+        if snapshot.chat_contains_since(chat_since, &self.lock.solved_message) {
             return Ok(StepPoll::Done);
         }
-        if chat_contains(&snapshot, chat_since, &self.lock.failed_message) {
+        if snapshot.chat_contains_since(chat_since, &self.lock.failed_message) {
             self.stage = Stage::OpenDoor;
             return Ok(idle());
         }
@@ -359,21 +359,6 @@ fn read_chat_modal_lines(snapshot: &SnapshotView<'_>) -> Option<Vec<String>> {
         }
     }
     (!lines.is_empty()).then_some(lines)
-}
-
-fn chat_contains(snapshot: &SnapshotView<'_>, since_seq: i32, needle: &str) -> bool {
-    if needle.is_empty() {
-        return false;
-    }
-    let Some(lines) = snapshot.chat_lines(since_seq) else {
-        return false;
-    };
-    let lower = needle.to_ascii_lowercase();
-    let found = lines
-        .value
-        .iter()
-        .any(|r| r.text.to_ascii_lowercase().contains(&lower));
-    found
 }
 
 /// What the riddle pages seen so far say about the riddle: the riddles whose

@@ -162,11 +162,17 @@ fn wildcard_match(pattern: &str, text: &str) -> bool {
 /// `chebyshevDistance`). This is public so adapters can reuse the host's
 /// distance policy rather than reimplementing coordinate arithmetic.
 pub fn chebyshev_to(a: WorldTile, b: WorldTile) -> i32 {
-    if a.level != b.level {
-        i32::MAX
-    } else {
-        (a.x - b.x).abs().max((a.z - b.z).abs())
-    }
+    a.chebyshev(b)
+}
+
+/// ASCII case-insensitive substring test without allocating; an empty
+/// `needle` matches.
+pub fn contains_ignore_ascii_case(hay: &str, needle: &str) -> bool {
+    let (hay, needle) = (hay.as_bytes(), needle.as_bytes());
+    !needle.is_empty()
+        && hay
+            .windows(needle.len())
+            .any(|window| window.eq_ignore_ascii_case(needle))
 }
 
 /// Distance to the nearest tile in an NPC's server footprint.

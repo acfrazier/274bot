@@ -16,13 +16,15 @@ use std::time::{Duration, Instant};
 use host_play::Play;
 use parking_lot::Mutex;
 
+mod ack;
 mod format;
 
-use format::format_rate;
-pub use format::{
-    background_bots_acked, clear_background_bots_ack_error, cpu_from_delta, format_background,
-    format_bots, format_bytes,
+pub use ack::{
+    background_bots_ack_error, background_bots_acked, begin_persist_background_bots_ack,
+    clear_background_bots_ack_error,
 };
+use format::format_rate;
+pub use format::{cpu_from_delta, format_background, format_bots, format_bytes};
 
 /// How often the meter samples.
 pub const SAMPLE_PERIOD: Duration = Duration::from_secs(1);

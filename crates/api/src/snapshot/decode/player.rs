@@ -3,7 +3,7 @@ use super::actors::{
     actor_view, decode_projectile_target, local_player_taking_damage, ActorViewSource, NpcSlot,
 };
 use super::{
-    chebyshev, entity_network_tile, entity_world_tile, local_world_tile, player_weapon,
+    entity_network_tile, entity_world_tile, local_world_tile, player_weapon,
     projectile_source_tile, track, write_row,
 };
 use client::client::ClientPlayer;
@@ -110,7 +110,9 @@ impl GameSnapshot {
         };
         self.refresh_loc_distances(client, (lx, lz));
         for item in &mut self.ground_item {
-            item.distance = chebyshev(item.tile.x, item.tile.z, lx, lz);
+            item.distance = item
+                .tile
+                .chebyshev_xz(WorldTile::new(lx, lz, item.tile.level));
         }
     }
 
@@ -131,7 +133,7 @@ impl GameSnapshot {
             if let Some(npc) = client.npc.get(index).and_then(|n| n.as_ref()) {
                 let tile = entity_world_tile(&npc.entity, base, level);
                 let distance = local_tile
-                    .map(|(lx, lz)| chebyshev(tile.x, tile.z, lx, lz))
+                    .map(|(lx, lz)| tile.chebyshev_xz(WorldTile::new(lx, lz, tile.level)))
                     .unwrap_or(0);
                 let slot = NpcSlot {
                     index,
@@ -293,7 +295,7 @@ fn remote_player_views(client: &Client, base: (i32, i32), out: &mut Vec<PlayerVi
         if let Some(player) = client.players.get(index).and_then(|p| p.as_ref()) {
             let tile = entity_world_tile(&player.entity, base, level);
             let distance = local_tile
-                .map(|(lx, lz)| chebyshev(tile.x, tile.z, lx, lz))
+                .map(|(lx, lz)| tile.chebyshev_xz(WorldTile::new(lx, lz, tile.level)))
                 .unwrap_or(0);
             let source = ActorViewSource {
                 entity: &player.entity,

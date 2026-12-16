@@ -1,5 +1,6 @@
 //! Chat and modal refusals read from the snapshot while a gather runs.
 
+use api::contains_ignore_ascii_case;
 use api::snapshot::SnapshotView;
 
 use super::GatherEnd;
@@ -54,11 +55,5 @@ pub(super) fn refusal(snapshot: SnapshotView<'_>, chat_since: &mut i32) -> Optio
 pub(super) fn contains_any(text: &str, needles: &[&str]) -> bool {
     needles
         .iter()
-        .any(|needle| contains_ignore_case(text, needle))
-}
-
-fn contains_ignore_case(text: &str, needle: &str) -> bool {
-    text.as_bytes()
-        .windows(needle.len())
-        .any(|part| part.eq_ignore_ascii_case(needle.as_bytes()))
+        .any(|needle| contains_ignore_ascii_case(text, needle))
 }

@@ -1,5 +1,5 @@
 use super::super::*;
-use super::{chebyshev, copy_text, item_def_view, local_world_tile, track};
+use super::{copy_text, item_def_view, local_world_tile, track};
 use client::config::LocType;
 use client::dash3d::MapFlag;
 pub(in crate::snapshot) use loc_rows::LocRows;
@@ -254,7 +254,7 @@ impl GameSnapshot {
                     level,
                 };
                 let distance = local_tile
-                    .map(|(lx, lz)| chebyshev(tile.x, tile.z, lx, lz))
+                    .map(|(lx, lz)| tile.chebyshev_xz(WorldTile::new(lx, lz, tile.level)))
                     .unwrap_or(0);
                 list.for_each(|obj| {
                     self.ground_item.push(GroundItemView {
@@ -409,7 +409,13 @@ fn loc_view(request: LocViewRequest<'_>, reuse: Option<&mut LocView>) -> LocView
         },
         distance: request
             .local_tile
-            .map(|(lx, lz)| chebyshev(x, z, lx, lz))
+            .map(|(lx, lz)| {
+                WorldTile::new(x, z, request.level).chebyshev_xz(WorldTile::new(
+                    lx,
+                    lz,
+                    request.level,
+                ))
+            })
             .unwrap_or(0),
         layer: request.layer,
         shape,

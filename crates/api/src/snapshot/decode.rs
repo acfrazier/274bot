@@ -107,10 +107,6 @@ fn local_world_tile(client: &Client) -> Option<(i32, i32)> {
     })
 }
 
-fn chebyshev(ax: i32, az: i32, bx: i32, bz: i32) -> i32 {
-    (ax - bx).abs().max((az - bz).abs())
-}
-
 /// The absolute world tile of an entity: its scene-local pixel coords
 /// (`route * 128 + size * 64`) un-scaled by 128 and offset by the build
 /// base, so every actor view is in the same world-tile space as the local

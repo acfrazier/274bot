@@ -1,7 +1,6 @@
 use super::super::NavBot;
 use super::*;
 use api::interact::Driver;
-use nav_executor::TravelOptions;
 use nav_planner::bank_fetch::BankStep;
 use std::sync::Arc;
 
@@ -142,29 +141,21 @@ fn follow_route_outcome<D: Driver>(
     route: &crate::walk_plan::RoutePath,
     on_event: Option<Box<dyn FnMut(nav_executor::TravelEvent) + '_>>,
 ) -> Option<nav_executor::TravelOutcome> {
-    let borrowed_world = cx.borrowed_world();
     let spell_data = api::game_data::for_revision(driver.revision()).ok();
-    let mut options = TravelOptions {
-        staves: spell_data
+    let mut options = crate::walk_arm::build_travel_options(
+        driver,
+        cx.borrowed_world(),
+        bot.route_quest_evidence.as_ref(),
+        route.prereq_content().map(|content| content.as_ref()),
+        spell_data
             .as_deref()
             .map(|data| data as &dyn api::spell_requirements::StaffSupply),
-        close_enough: 0,
-        door_crossings: bot
-            .tracks_door_crossing()
-            .then_some(&mut bot.crossing_tracker),
-        teleports: borrowed_world
-            .map(|world| nav_planner::transport::GraphView::teleports(&world.graph)),
-        edges: borrowed_world.map(|world| nav_planner::transport::GraphView::edges(&world.graph)),
-        quest_evidence: bot.route_quest_evidence.as_ref(),
-        crossing_dialogues: crate::walk_arm::crossing_dialogues(driver.revision()),
-        crossing_dialogue_prefer: bot.route_dialogue_prefer.clone(),
-        on_event,
-        ..TravelOptions::default()
-    };
-    if let Some(content) = route.prereq_content() {
-        options.refusal_texts = Arc::clone(&content.refusal_texts);
-        options.crossing_passes = Arc::clone(&content.crossing_passes);
-    }
+    );
+    options.door_crossings = bot
+        .tracks_door_crossing()
+        .then_some(&mut bot.crossing_tracker);
+    options.crossing_dialogue_prefer = bot.route_dialogue_prefer.clone();
+    options.on_event = on_event;
     match route.plan_for_follow() {
         Some(plan) => bot
             .traveller

@@ -3,7 +3,7 @@
 
 use super::dialogue::{DialogueDrive, DialoguePoll};
 use super::emit::PendingEmit;
-use super::exec::{idle, latest_chat_seq, StepPoll};
+use super::exec::{idle, StepPoll};
 use super::exec_interact::{close_open_modal, poll_approach};
 use super::exec_lookup::{chat_is_open, find_nearest_ground, find_nearest_loc, find_npc};
 use super::schema::{resolve_item_id, TargetKind};
@@ -207,9 +207,9 @@ impl WaitExec {
         let snapshot = cx.snapshot();
         let since_seq = *self
             .start_chat_seq
-            .get_or_insert_with(|| latest_chat_seq(&snapshot));
+            .get_or_insert_with(|| snapshot.latest_chat_seq());
         if let Some(needle) = self.until_chat.as_deref() {
-            if chat_seen_since(&snapshot, needle, since_seq) {
+            if snapshot.chat_contains_since(since_seq, needle) {
                 return Ok(StepPoll::Done);
             }
         }
@@ -218,18 +218,6 @@ impl WaitExec {
         }
         Ok(idle())
     }
-}
-
-fn chat_seen_since(snapshot: &SnapshotView<'_>, needle: &str, since_seq: i32) -> bool {
-    let Some(lines) = snapshot.chat_lines(since_seq) else {
-        return false;
-    };
-    let lower = needle.to_ascii_lowercase();
-    let found = lines
-        .value
-        .iter()
-        .any(|row| row.text.to_ascii_lowercase().contains(&lower));
-    found
 }
 
 fn build_widget_req(

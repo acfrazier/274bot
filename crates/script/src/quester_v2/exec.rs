@@ -151,15 +151,7 @@ fn check_location(skip: &SkipCondition, here: Option<WorldTile>) -> Option<bool>
 
 fn check_chat(skip: &SkipCondition, snapshot: &SnapshotView<'_>, since_seq: i32) -> Option<bool> {
     let needle = skip.chat_contains.as_deref()?;
-    let Some(lines) = snapshot.chat_lines(since_seq) else {
-        return Some(false);
-    };
-    let lower = needle.to_ascii_lowercase();
-    let matched = lines
-        .value
-        .iter()
-        .any(|row| row.text.to_ascii_lowercase().contains(&lower));
-    Some(matched)
+    Some(snapshot.chat_contains_since(since_seq, needle))
 }
 
 fn check_varp_bits(skip: &SkipCondition, quest_varp: Option<i32>) -> Option<bool> {
@@ -613,14 +605,6 @@ pub(super) fn poll_acquire(
         )),
         Poll::Ready(Err(err)) => Err(err),
     }
-}
-
-pub(super) fn latest_chat_seq(snapshot: &SnapshotView<'_>) -> i32 {
-    let Some(lines) = snapshot.chat_lines(0) else {
-        return 0;
-    };
-    let seq = lines.value.iter().last().map_or(0, |r| r.sequence);
-    seq
 }
 
 pub(super) const fn idle() -> StepPoll {

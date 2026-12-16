@@ -1,11 +1,6 @@
 //! Live-slot facts the operator session's resource meter samples
-//! (`frontend-core` owns the meter itself), the background-bot count, and
-//! the background-bots notice preference. The shared `panel-ui.json`
-//! preferences are the process local-state service's `preferences` domain
-//! (T5.2 r3, [`crate::local_state::Preferences`]); nothing here reads or
-//! writes the file.
+//! (`frontend-core` owns the meter itself) and the background-bot count.
 
-use crate::local_state::Preferences;
 use crate::Play;
 
 /// One live worker lifetime at sample time. Terminal history rows are omitted
@@ -78,34 +73,4 @@ where
     live.into_iter()
         .filter(|name| focused != Some(name.as_ref()))
         .count()
-}
-
-const BACKGROUND_BOTS_ACK_KEY: &str = "background_bots_ack";
-
-/// Whether the operator acknowledged that other profiles keep running.
-pub fn background_bots_acked(preferences: &Preferences) -> bool {
-    preferences
-        .value(BACKGROUND_BOTS_ACK_KEY)
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false)
-}
-
-pub fn background_bots_ack_error(err: &impl std::fmt::Display) -> String {
-    format!("background bots: {err}")
-}
-
-pub fn clear_background_bots_ack_error(error: &mut Option<String>) {
-    if error
-        .as_deref()
-        .is_some_and(|msg| msg.starts_with("background bots:"))
-    {
-        *error = None;
-    }
-}
-
-/// Submit the acknowledgement without waiting for storage.
-pub fn begin_persist_background_bots_ack(
-    preferences: &Preferences,
-) -> Result<crate::local_state::Update, crate::local_state::PreferenceError> {
-    preferences.begin_set(BACKGROUND_BOTS_ACK_KEY, serde_json::Value::Bool(true))
 }

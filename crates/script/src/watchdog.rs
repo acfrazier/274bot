@@ -461,5 +461,6 @@ impl ProgressWatchdog {
 }
 
 pub fn chebyshev_xz(a: (i32, i32), b: (i32, i32)) -> i32 {
-    (a.0 - b.0).abs().max((a.1 - b.1).abs())
+    api::snapshot::WorldTile::new(a.0, a.1, 0)
+        .chebyshev_xz(api::snapshot::WorldTile::new(b.0, b.1, 0))
 }

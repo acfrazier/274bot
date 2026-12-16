@@ -1,4 +1,4 @@
-use super::{chebyshev, PROBE_RADIUS};
+use super::PROBE_RADIUS;
 use crate::ground_take::GroundKey;
 use crate::native::ActionContext;
 use crate::reach_rules::{flood, Target};
@@ -27,14 +27,14 @@ impl Area {
     /// Whether a target at `tile` (`player_distance` from the player) is in the area.
     pub fn contains(&self, tile: WorldTile, player_distance: i32) -> bool {
         match self.anchor {
-            Some(anchor) => chebyshev(anchor, tile) <= self.radius.max(PROBE_RADIUS),
+            Some(anchor) => anchor.chebyshev(tile) <= self.radius.max(PROBE_RADIUS),
             None => self.radius <= 0 || player_distance <= self.radius,
         }
     }
 
     pub(super) fn tie_break(&self, tile: WorldTile, player_distance: i32) -> i32 {
         self.anchor
-            .map_or(player_distance, |anchor| chebyshev(anchor, tile))
+            .map_or(player_distance, |anchor| anchor.chebyshev(tile))
     }
 }
 
@@ -127,7 +127,7 @@ impl Avoid {
 /// An absent player or a different level cannot establish proximity.
 pub(crate) fn npc_distance(cx: &ActionContext<'_>, npc: &api::snapshot::NpcView) -> i32 {
     cx.snapshot().local_player().map_or(i32::MAX, |player| {
-        chebyshev(player.value.player.network, npc.network)
+        player.value.player.network.chebyshev(npc.network)
     })
 }
 

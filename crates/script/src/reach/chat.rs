@@ -2,16 +2,7 @@ use super::CANT_REACH;
 use crate::native::ActionContext;
 
 pub fn last_chat_seq(cx: &ActionContext<'_>) -> i32 {
-    let snapshot = cx.snapshot();
-    let Some(lines) = snapshot.chat_lines(0) else {
-        return 0;
-    };
-    lines
-        .value
-        .iter()
-        .map(|line| line.sequence)
-        .max()
-        .unwrap_or(0)
+    cx.snapshot().latest_chat_seq()
 }
 
 pub(crate) fn saw_cant_reach(cx: &ActionContext<'_>, since: i32) -> bool {

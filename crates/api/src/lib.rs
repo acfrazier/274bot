@@ -2,6 +2,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_macros))]
 
 pub use obj_names::{ItemDefView, LocDefView, LocDefs, ObjNames};
+pub use query::contains_ignore_ascii_case;
 pub use random::{DetectedRandom, RandomClaim, RandomKind};
 pub use snapshot::{LocalTile, WorldTile};
 /// Maximum further bank returns accepted by the ChickenKiller bank check.
