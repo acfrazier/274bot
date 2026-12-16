@@ -91,7 +91,7 @@ impl SelectedGameData {
         self.shop_stock.as_ref()
     }
 
-    pub(crate) fn shop_records(&self) -> Result<&[crate::shop_facts::ShopRecord], FactError> {
+    pub fn shop_records(&self) -> Result<&[crate::shop_facts::ShopRecord], FactError> {
         self.shops
             .as_deref()
             .ok_or_else(|| FactError::FamilyUnavailable((*LOCAL_GAME_DATA_FAMILY).clone()))

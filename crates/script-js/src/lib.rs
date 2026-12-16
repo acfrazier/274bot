@@ -7,14 +7,28 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_macros))]
 
 pub mod compat;
+
+pub mod acquire;
+pub mod boost_potions;
+pub mod cake_stall;
+pub mod compat_quests;
+pub mod ent;
+pub mod fishing_gear;
+pub mod gather_locations;
+pub mod gather_tools;
 pub mod library;
+pub mod loadout_plan;
 /// Per-isolate step-machine host: families Rust begins, steps and aborts.
 mod machine;
 mod materialize;
+pub mod melee_weapons;
+pub mod ranged;
 pub mod runtime;
 pub mod scene;
 pub mod shim;
+pub mod shop_facts;
 pub mod surface;
+pub mod thieving_core;
 pub mod tooling;
 pub mod wire;
 

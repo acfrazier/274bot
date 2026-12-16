@@ -2,8 +2,8 @@
 //! piece copies, and the plan objects the frozen `planFishingGearBuys` returns.
 
 use super::*;
-use script::fishing_gear::{self as gear, BuyPlan};
-use script::gather_locations::js_max;
+use crate::fishing_gear::{self as gear, BuyPlan};
+use crate::gather_locations::js_max;
 
 pub(super) fn shop_cost<'s>(
     scope: &mut v8::PinScope<'s, '_>,

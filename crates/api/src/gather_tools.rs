@@ -64,38 +64,3 @@ pub const PICKAXES: &[GatherTool] = &[
     pick("iron_pickaxe", "Iron pickaxe", 0, Some(1)),
     pick("bronze_pickaxe", "Bronze pickaxe", 0, None),
 ];
-
-impl GatherTool {
-    fn json(self, data: &crate::game_data::SelectedGameData) -> Option<serde_json::Value> {
-        let id = data.item_by_alias(self.alias)?.id;
-        Some(serde_json::json!({
-            "id": id,
-            "name": self.name,
-            "use_skill": self.use_skill,
-            "use_level": self.use_level,
-            "wield_attack": self.wield_attack,
-        }))
-    }
-}
-
-/// The JSON rows for `rows` from selected item aliases, empty when no data.
-fn tool_rows(
-    data: Option<&crate::game_data::SelectedGameData>,
-    rows: &[GatherTool],
-) -> Vec<serde_json::Value> {
-    let Some(data) = data else {
-        return Vec::new();
-    };
-    rows.iter()
-        .copied()
-        .filter_map(|tool| tool.json(data))
-        .collect()
-}
-
-/// Posted onto `__rs2b0t_host.content.gather_tools` from selected item aliases.
-pub fn content_json_value(data: Option<&crate::game_data::SelectedGameData>) -> serde_json::Value {
-    serde_json::json!({
-        "axes": tool_rows(data, AXES),
-        "pickaxes": tool_rows(data, PICKAXES),
-    })
-}

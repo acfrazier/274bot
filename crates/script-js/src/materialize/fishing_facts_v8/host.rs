@@ -115,7 +115,7 @@ impl<'a, 's, 'i> V8Gear<'a, 's, 'i> {
     }
 }
 
-impl<'s> script::fishing_gear::GearHost for V8Gear<'_, 's, '_> {
+impl<'s> crate::fishing_gear::GearHost for V8Gear<'_, 's, '_> {
     type Error = cb::Throw<'s>;
 
     fn facts(&mut self, error: api::selected::FactError) -> cb::Throw<'s> {
@@ -143,22 +143,22 @@ impl<'s> script::fishing_gear::GearHost for V8Gear<'_, 's, '_> {
 
     fn count(
         &mut self,
-        which: script::fishing_gear::Count,
-        item: script::fishing_gear::Item,
+        which: crate::fishing_gear::Count,
+        item: crate::fishing_gear::Item,
     ) -> JsResult<'s, f64> {
         let argument = match item {
-            script::fishing_gear::Item::Piece(piece) => self.name_value(piece)?,
-            script::fishing_gear::Item::Coins => cb::string(self.scope, "Coins"),
+            crate::fishing_gear::Item::Piece(piece) => self.name_value(piece)?,
+            crate::fishing_gear::Item::Coins => cb::string(self.scope, "Coins"),
         };
         let nothing = undefined(self.scope);
         let result = match (&self.counts, which) {
             (Counts::Plain(count), _) => {
                 cb::call(self.scope, *count, nothing, &[argument], "count")?
             }
-            (Counts::World(world), script::fishing_gear::Count::Held) => {
+            (Counts::World(world), crate::fishing_gear::Count::Held) => {
                 cb::call_method(self.scope, *world, "heldCount", &[argument], "w.heldCount")?
             }
-            (Counts::World(world), script::fishing_gear::Count::Inv) => {
+            (Counts::World(world), crate::fishing_gear::Count::Inv) => {
                 cb::call_method(self.scope, *world, "invCount", &[argument], "w.invCount")?
             }
             (Counts::World(world), _) => {

@@ -11,7 +11,7 @@ pub(super) fn range_supply_empty<'s>(
     let Some(args) = payloads(scope, &args) else {
         return;
     };
-    rv.set_bool(script::ranged::range_supply_empty_args(&args));
+    rv.set_bool(crate::ranged::range_supply_empty_args(&args));
 }
 
 pub(super) fn matches_common_bank_loot<'s>(

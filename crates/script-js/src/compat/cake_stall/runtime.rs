@@ -1,14 +1,14 @@
 //! Rust-owned Baker stall sequencing: the frozen `stealCakes` loop.
-//! `api::cake_stall` owns the posted pins and row types; this module owns
+//! `crate::cake_stall` owns the posted pins and row types; this module owns
 //! selection, restock and stall-food predicates and the whole steal loop:
 //! its exits, its waits, and the stand, refusal and lockout state local to
 //! one `cake_stall` step-machine row; JavaScript only marshals the options and
 //! awaits its completion.
 
+use crate::cake_stall::BAKER_STALL;
+use crate::cake_stall::{needs_cake_restock, LOCKOUT_TICKS, RESET_AFTER_REFUSALS};
 use crate::machine::{AbortReason, Begin, Call, Cx, Family, Reply, Step};
 use crate::scene::observed;
-use api::cake_stall::BAKER_STALL;
-use script::cake_stall::{needs_cake_restock, LOCKOUT_TICKS, RESET_AFTER_REFUSALS};
 use script::interact::InteractReq;
 use serde::Deserialize;
 use serde_json::{json, Value};

@@ -1,4 +1,8 @@
 use super::*;
+
+/// Maximum further bank returns accepted by the ChickenKiller bank check.
+const CHICKEN_BANK_MAX_RESTARTS: u8 = 3;
+
 /// Lumbridge chicken pen (east of the castle). ChickenKiller anchors at
 /// Start — host tele lands here after mainland/tutskip/relog, then Start.
 const LUMBRIDGE_CHICKENS: WorldTile = WorldTile {
@@ -198,7 +202,7 @@ pub(crate) fn chicken_killer_bank_scenario() -> Scenario {
         kind: StepKind::ObserveCombatAcrossBankReturns {
             stand: tele,
             radius: 6,
-            max_restarts: api::CHICKEN_BANK_MAX_RESTARTS,
+            max_restarts: CHICKEN_BANK_MAX_RESTARTS,
         },
         wait: Wait {
             arm: further_strength,

@@ -1,6 +1,6 @@
+use crate::cake_stall::{counts_as_stall_food, select_baker_stall};
+use crate::cake_stall::{StallLoc, BAKER_STALL};
 use crate::scene::observed::{ChatLine, ItemRow, Scene, SceneRow};
-use api::cake_stall::{StallLoc, BAKER_STALL};
-use script::cake_stall::{counts_as_stall_food, select_baker_stall};
 use serde_json::Value;
 
 /// Frozen `NEAR_STALL`: a claim this close to the stall tile may steal.

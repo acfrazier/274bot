@@ -109,7 +109,7 @@ pub(super) fn range_loadout<'s>(
     let weapon = js_to_string(scope, weapon)?;
     let ammo = js_to_string(scope, ammo)?;
     let data = selected_data::selected_data();
-    let loadout = script::ranged::range_loadout_of_items(
+    let loadout = crate::ranged::range_loadout_of_items(
         data.as_deref()
             .map_or(&[], api::game_data::SelectedGameData::items),
         &weapon,
@@ -137,7 +137,7 @@ pub(super) fn ranged_item<'s>(
     let fallback = js_to_string(scope, fallback)?;
     let key = js_to_string(scope, key)?;
     let resolved =
-        script::ranged::ranged_item(Some(&selected), Some(&custom), &fallback, key == "bow")?;
+        crate::ranged::ranged_item(Some(&selected), Some(&custom), &fallback, key == "bow")?;
     v8_str(scope, resolved)
 }
 
