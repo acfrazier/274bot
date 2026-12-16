@@ -1052,12 +1052,12 @@
         },
         {
           "kind": "interact",
-          "target_kind": "loc",
-          "name": "Plant",
-          "action": "Pick",
+          "target_kind": "ground",
+          "name": "arcenia_root",
+          "action": "Take",
           "tile": [
-            3356,
-            9818,
+            3351,
+            9824,
             0
           ],
           "radius": 3,
@@ -1301,12 +1301,12 @@
         },
         {
           "kind": "interact",
-          "target_kind": "loc",
-          "name": "Stone tablet",
+          "target_kind": "ground",
+          "name": "zarosstonetablet",
           "action": "Take",
           "tile": [
-            3370,
-            9764,
+            3374,
+            9747,
             0
           ],
           "radius": 3,

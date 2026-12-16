@@ -208,11 +208,11 @@
           "kind": "use",
           "item": "princeskey",
           "target_kind": "loc",
-          "target": "Door",
-          "target_id": 1541,
+          "target": "alidoor",
+          "target_id": 2881,
           "tile": [
-            3128,
-            3246,
+            3123,
+            3243,
             0
           ],
           "radius": 2,

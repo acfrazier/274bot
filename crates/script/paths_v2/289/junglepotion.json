@@ -123,7 +123,7 @@
         {
           "kind": "interact",
           "target_kind": "item",
-          "name": "Unidentified snake weed",
+          "name": "unidentified_snake_weed",
           "action": "Identify",
           "skip_if": {
             "has_item": "snake_weed"
@@ -199,7 +199,7 @@
         {
           "kind": "interact",
           "target_kind": "item",
-          "name": "Unidentified snake weed",
+          "name": "unidentified_snake_weed",
           "action": "Identify",
           "skip_if": {
             "has_item": "snake_weed"
@@ -275,7 +275,7 @@
         {
           "kind": "interact",
           "target_kind": "item",
-          "name": "Unidentified ardrigal",
+          "name": "unidentified_ardrigal",
           "action": "Identify",
           "skip_if": {
             "has_item": "ardrigal"
@@ -351,7 +351,7 @@
         {
           "kind": "interact",
           "target_kind": "item",
-          "name": "Unidentified ardrigal",
+          "name": "unidentified_ardrigal",
           "action": "Identify",
           "skip_if": {
             "has_item": "ardrigal"
@@ -427,7 +427,7 @@
         {
           "kind": "interact",
           "target_kind": "item",
-          "name": "Unidentified sito foil",
+          "name": "unidentified_sito_foil",
           "action": "Identify",
           "skip_if": {
             "has_item": "sito_foil"
@@ -503,7 +503,7 @@
         {
           "kind": "interact",
           "target_kind": "item",
-          "name": "Unidentified sito foil",
+          "name": "unidentified_sito_foil",
           "action": "Identify",
           "skip_if": {
             "has_item": "sito_foil"
@@ -579,7 +579,7 @@
         {
           "kind": "interact",
           "target_kind": "item",
-          "name": "Unidentified volencia moss",
+          "name": "unidentified_volencia_moss",
           "action": "Identify",
           "skip_if": {
             "has_item": "volencia_moss"
@@ -655,7 +655,7 @@
         {
           "kind": "interact",
           "target_kind": "item",
-          "name": "Unidentified volencia moss",
+          "name": "unidentified_volencia_moss",
           "action": "Identify",
           "skip_if": {
             "has_item": "volencia_moss"
@@ -845,7 +845,7 @@
         {
           "kind": "interact",
           "target_kind": "item",
-          "name": "Unidentified rogues purse",
+          "name": "unidentified_rogues_purse",
           "action": "Identify",
           "skip_if": {
             "has_item": "rogues_purse"
@@ -1035,7 +1035,7 @@
         {
           "kind": "interact",
           "target_kind": "item",
-          "name": "Unidentified rogues purse",
+          "name": "unidentified_rogues_purse",
           "action": "Identify",
           "skip_if": {
             "has_item": "rogues_purse"
