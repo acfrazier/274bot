@@ -260,8 +260,8 @@ pub(crate) fn measure_food_route(
     route: nav_planner::contract::RouteView<'_>,
     zones: nav_planner::contract::ZoneTableView<'_>,
     run_ticks: u16,
-) -> Option<script::quester::FoodRoute> {
-    script::quester::FoodRoute::measure(route, zones, &tables(world)?.risks, run_ticks)
+) -> Option<script::food_route::FoodRoute> {
+    script::food_route::FoodRoute::measure(route, zones, &tables(world)?.risks, run_ticks)
 }
 
 /// The same shared selection the admission model uses, read at session start.

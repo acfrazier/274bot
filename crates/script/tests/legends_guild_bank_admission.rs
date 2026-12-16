@@ -333,7 +333,7 @@ fn legends_guild_journal_rules_prove_stage_50_and_training_stages_and_reject_ear
         Arc::<str>::from("@str@I've handed the totem pole and map over to Radimus."),
         Arc::<str>::from("@dre@Radimus@dbl@ asked me to join him inside the @dre@Legends Guild@dbl@ to discuss my reward."),
     ];
-    let stage_50_norm = script::quester::progress::normalize_journal(&stage_50_lines);
+    let stage_50_norm = script::quest_journal::normalize_journal(&stage_50_lines);
     let matched_50: Vec<_> = journal
         .rules
         .iter()
@@ -348,7 +348,7 @@ fn legends_guild_journal_rules_prove_stage_50_and_training_stages_and_reject_ear
         Arc::<str>::from("@dre@Radimus Erkle@dbl@, the @dre@Grand Vizier@dbl@ of the @dre@Legends Guild@dbl@ has offered me some @dre@training@dbl@ for completing the @dre@quest@dbl@."),
         Arc::<str>::from("@dbl@I still have @dre@two@dbl@ training sessions with @dre@Radimus@dbl@."),
     ];
-    let stage_60_norm = script::quester::progress::normalize_journal(&stage_60_lines);
+    let stage_60_norm = script::quest_journal::normalize_journal(&stage_60_lines);
     let matched_60: Vec<_> = journal
         .rules
         .iter()
@@ -361,7 +361,7 @@ fn legends_guild_journal_rules_prove_stage_50_and_training_stages_and_reject_ear
         Arc::<str>::from("@str@Gujuo gave me a fine gilded totem pole for freeing the"),
         Arc::<str>::from("@dbl@The @dre@gilded totem pole@dbl@ will make a find addition to the @dre@Legends Guild@dbl@."),
     ];
-    let stage_45_norm = script::quester::progress::normalize_journal(&stage_45_lines);
+    let stage_45_norm = script::quest_journal::normalize_journal(&stage_45_lines);
     assert!(journal
         .rules
         .iter()

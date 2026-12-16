@@ -30,13 +30,6 @@ impl ModalCloseCapability {
         }
     }
 
-    /// Build the root set compiled from a Quester Path's operations.
-    pub(crate) fn from_path_roots(roots: Vec<i32>) -> Self {
-        Self {
-            roots: ModalRoots::PathRoots(Arc::from(roots)),
-        }
-    }
-
     /// Whether this capability permits closing the observed root.
     pub fn allows(&self, root: i32) -> bool {
         if root == -1 {

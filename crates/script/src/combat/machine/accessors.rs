@@ -46,17 +46,6 @@ impl Combat {
     pub fn engaged(&self) -> Option<ActorRef> {
         self.engaged
     }
-    /// Stand-approach walk failures this attempt inherited and spent. The quest
-    /// step mirrors this into the run that outlives one attempt.
-    pub(crate) fn stand_walk_failures(&self) -> u8 {
-        self.stand_walk_failures
-    }
-    /// Continue a quest step's spent stand approaches: the step owns the count,
-    /// so the attempt it starts keeps counting toward the same bound. Every
-    /// other caller begins at zero.
-    pub(crate) fn seed_stand_walk_failures(&mut self, failures: u8) {
-        self.stand_walk_failures = failures;
-    }
     /// Observed resource consumption counts splashes as casts, never as hits.
     pub fn casts(&self) -> u16 {
         self.counters.casts

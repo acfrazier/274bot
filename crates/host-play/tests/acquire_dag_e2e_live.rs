@@ -106,82 +106,34 @@ fn build_must_have_cook_path(spec: &ScenarioSpec) -> Value {
     let items: Vec<Value> = spec
         .must_have
         .iter()
-        .map(|(alias, _, qty)| {
-            json!({
-                "obj": alias,
-                "qty": qty,
-                "kind": "must_have",
-                "from_stage": "cook:0",
-            })
-        })
+        .map(|(alias, _, qty)| json!({ "item": alias, "qty": qty }))
         .collect();
-    let checks: Vec<Value> = spec
+    let steps: Vec<Value> = spec
         .must_have
         .iter()
         .map(|(alias, _, qty)| {
             json!({
-                "Fact": {
-                    "kind": "has_item",
-                    "version": 1,
-                    "args": { "obj": alias, "qty": qty },
-                }
+                "kind": "acquire",
+                "item": alias,
+                "qty": qty,
             })
         })
         .collect();
-    let predicate = if checks.len() == 1 {
-        checks.into_iter().next().expect("single check")
-    } else {
-        json!({ "All": checks })
-    };
     json!({
-        "schema": 3,
         "id": "cook",
-        "display_name": "Cook's Assistant",
-        "required": [],
-        "tested_stats": null,
-        "partner": null,
-        "quest": {
-            "members": false,
-            "quest_points": 1,
-            "requirements": [],
-            "items": items,
-            "acquire": {},
-            "bank": null,
-            "coin_float": 0,
-            "loadouts": {},
-            "areas": {},
-            "tools": [],
-            "owns_inventory": false,
-        },
-        "roles": [{
-            "role": null,
-            "progress_binding": "journal:cook",
-            "progress": {
-                "colour": {
-                    "not_started": "cook:0",
-                    "in_progress": "cook:1",
-                    "complete": "cook:2",
-                },
-                "rules": [],
-                "flags": [],
-                "monotonic": false,
-            },
-            "prelude": [],
-            "sequences": [{
-                "stage": "cook:0",
-                "required": [],
-                "terminal": true,
-                "recovery_entry": null,
-                "steps": [{
-                    "id": "verify-must-have",
-                    "kind": "wait",
-                    "version": 1,
-                    "advances": false,
-                    "args": { "ms": 600 },
-                    "skip_if": predicate,
-                    "settle": predicate,
-                }],
-            }],
+        "display": "Cook's Assistant",
+        "varp": "cookquest",
+        "complete": 2,
+        "members": false,
+        "min_qp": 0,
+        "prereqs": [],
+        "skills": [],
+        "extra_coins": 0,
+        "must_keep": [],
+        "items": items,
+        "sequences": [{
+            "stage": 0,
+            "steps": steps,
         }],
     })
 }
@@ -563,6 +515,7 @@ fn poll_until_settled(
     spec: &ScenarioSpec,
     play: &host_play::Play,
     account: &str,
+    paths_dir: &Path,
     state: &Arc<Mutex<SlotRunner>>,
 ) -> Result<Option<String>, String> {
     let prep_limit = Instant::now() + PREP_DEADLINE;
@@ -601,7 +554,7 @@ fn poll_until_settled(
                 script::CompiledId("Quester"),
                 json_settings(json!({
                     "quests": ["cook"],
-                    "include_draft_guides": true,
+                    "folder": paths_dir.to_string_lossy(),
                 })),
             )
             .map_err(|err| format!("{} Start failed: {err}", spec.name))?;
@@ -677,7 +630,6 @@ fn run_e2e_scenario(kind: ScenarioKind) -> Result<(), String> {
         serde_json::to_vec_pretty(&path_doc).map_err(|err| err.to_string())?,
     )
     .map_err(|err| err.to_string())?;
-    scenario::quester::reload_quester_path_source("cook", Some(&paths_dir))?;
 
     let paths = resolve_env_paths(spec.name, &temp.0)?;
     let template = bind_template(&paths, &temp.0)?;
@@ -708,11 +660,10 @@ fn run_e2e_scenario(kind: ScenarioKind) -> Result<(), String> {
         label: spec.name,
         attempted: false,
     };
-    let settled = poll_until_settled(&spec, &play, &account, &state);
+    let settled = poll_until_settled(&spec, &play, &account, &paths_dir, &state);
     play.script_stop(&account);
     std::thread::sleep(SETTLE_AFTER_STOP);
     let blocked_detail = settled?;
-    let _ = scenario::quester::reload_quester_path_source("cook", None);
     let obs = state.lock().map_err(|_| "slot mutex poisoned")?.obs.clone();
     let receipt = build_receipt(&spec, &obs, blocked_detail)?;
     let receipt_path = paths.receipt_dir.join("acquire-dag-e2e-receipt.json");

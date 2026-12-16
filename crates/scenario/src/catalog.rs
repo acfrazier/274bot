@@ -533,7 +533,6 @@ const REGISTRY: &[Entry] = &[
         "quester_romeo_and_juliet",
         scenarios::quester_romeo_and_juliet_scenario,
     ),
-    Entry::fallible("quester_path", scenarios::quester_path_scenario),
     Entry::fallible(
         "quest_watch_seed",
         quest_watch::quest_watch_seed_scenario_from_env,

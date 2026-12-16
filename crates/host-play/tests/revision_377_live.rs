@@ -53,18 +53,8 @@ mod test_executable;
 #[path = "revision_377_live/keys.rs"]
 mod keys;
 
-#[path = "revision_377_live/quester.rs"]
-mod quester;
-
-#[path = "revision_377_live/quester_imp.rs"]
-mod quester_imp;
-
 #[path = "revision_377_live/actor.rs"]
 mod actor;
-#[path = "revision_377_live/quester_doric.rs"]
-mod quester_doric;
-#[path = "revision_377_live/quester_journal.rs"]
-mod quester_journal;
 #[path = "revision_377_live/varbit.rs"]
 mod varbit;
 

@@ -17,10 +17,10 @@ use crate::acquire::{AcquireRequest, PlannedDag};
 use crate::gatherer::{self, gather, select, settings};
 use crate::interact::InteractReq;
 use crate::native::{ActionError, ActionHandle, NativeActions, NativeTick, WalkEnd, WalkRequest};
-use crate::quester::families::reach::{ApproachMode, ReachArgs, ReachKind};
-use crate::quester::families::UseOnAction;
-use crate::quester::prereq::reach::{PrereqGroundTake, PrereqReach};
-use crate::quester::prereq::walk::PrereqWalk;
+use crate::prereq::reach::{PrereqGroundTake, PrereqReach};
+use crate::prereq::walk::PrereqWalk;
+use crate::reach::UseOnAction;
+use crate::reach::{ApproachMode, ReachArgs, ReachKind};
 
 const MAX_SPOT_WAIT_TICKS: u64 = 40;
 

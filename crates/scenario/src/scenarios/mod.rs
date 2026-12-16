@@ -108,8 +108,8 @@ pub(crate) use production::{
 pub(crate) use quantity::fletching_make_x_scenario;
 pub(crate) use quester::{
     quester_cook_login_scenario, quester_cook_restart_scenario, quester_cook_resume_scenario,
-    quester_cook_scenario, quester_path_scenario, quester_queue_scenario,
-    quester_romeo_and_juliet_scenario, quester_rune_mysteries_scenario, quester_sheep_scenario,
+    quester_cook_scenario, quester_queue_scenario, quester_romeo_and_juliet_scenario,
+    quester_rune_mysteries_scenario, quester_sheep_scenario,
 };
 pub use quester::{quester_stage, quester_stage_with_watch, QuesterStageSpec};
 pub(crate) use ranging_guild::{

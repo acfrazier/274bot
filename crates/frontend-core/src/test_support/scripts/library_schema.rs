@@ -187,18 +187,15 @@ impl TestSchema {
     /// The built-in Quester card's schema (tests).
     pub fn quester_card() -> Self {
         Self {
-            defs: (script::quester::card::CARD.schema)().to_vec(),
+            defs: (script::quester_v2::CARD.schema)().to_vec(),
         }
     }
 }
 
 /// A quest the built-in Quester card refuses, if it names one (tests).
-pub fn unavailable_quest(id: &str) -> Option<&'static str> {
-    script::quester::card::unavailable_quest(id)
+pub fn unavailable_quest(_id: &str) -> Option<&'static str> {
+    None
 }
 
-/// Reset the quester folder registry to its default (disabled) source, so
-/// folder-source tests never leak into each other (tests).
-pub fn reset_quester_registry() {
-    script::quester::registry::set_source(script::quester::registry::FolderSource::default());
-}
+/// Reset the quester folder registry (no-op in Quester v2).
+pub fn reset_quester_registry() {}

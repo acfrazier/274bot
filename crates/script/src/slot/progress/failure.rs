@@ -53,10 +53,3 @@ fn refusal_error_reason(error: ActionError) -> Arc<str> {
         rest => unreachable!("refusal handled by error_reason or step_error_reason: {rest:?}"),
     }
 }
-
-pub(super) fn compile_error_reason(error: crate::quester::compile::CompileError) -> Arc<str> {
-    match error.detail.as_deref() {
-        Some(detail) => format!("failed:{}: {detail}", error.code).into(),
-        None => format!("failed:{}", error.code).into(),
-    }
-}

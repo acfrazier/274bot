@@ -116,47 +116,17 @@ impl PreparationInput {
             .ok_or(SubmissionRefusal::InvalidArgument)?;
         Self::new(revision, bytes, SCRATCH_BYTES, RESULT_BYTES)
     }
+}
 
-    /// Reserve the bounded Quester folder's retained documents, current
-    /// file, compiled rows and terminal in addition to the actual settings
-    /// tree. Folder bytes reserve their fixed declared maxima (rather than
-    /// the old 128 MiB reservation); settings and path bytes are measured.
-    /// Scanning and parsing stay on the worker.
-    pub fn for_quester_folder(
-        revision: u64,
-        settings: Self,
-        source: &crate::quester::registry::FolderSource,
-    ) -> Result<Self, SubmissionRefusal> {
-        if !source.enabled {
-            return Ok(settings.with_quester_registry_actions());
-        }
-        use crate::quester::registry::{
-            PathRow, MAX_REGISTRY_FILE_BYTES, MAX_REGISTRY_ROWS, MAX_RETAINED_FOLDER_DOCUMENT_BYTES,
-        };
-        let path_bytes = source.folder.as_os_str().len();
-        if path_bytes > MAX_REGISTRY_FILE_BYTES {
-            return Err(SubmissionRefusal::InvalidArgument);
-        }
-        let input = settings
-            .charge
-            .input_bytes()
-            .checked_add(MAX_RETAINED_FOLDER_DOCUMENT_BYTES)
-            .and_then(|bytes| bytes.checked_add(MAX_REGISTRY_FILE_BYTES))
-            .and_then(|bytes| bytes.checked_add(path_bytes))
-            .ok_or(SubmissionRefusal::InvalidArgument)?;
-        let scratch = settings
-            .charge
-            .scratch_bytes()
-            .checked_add(4 * MAX_REGISTRY_FILE_BYTES)
-            .ok_or(SubmissionRefusal::InvalidArgument)?;
-        let result = settings
-            .charge
-            .result_bytes()
-            .checked_add(2 * MAX_RETAINED_FOLDER_DOCUMENT_BYTES)
-            .and_then(|bytes| bytes.checked_add(MAX_REGISTRY_ROWS * std::mem::size_of::<PathRow>()))
-            .ok_or(SubmissionRefusal::InvalidArgument)?;
-        Self::new(revision, input, scratch, result).map(Self::with_quester_registry_actions)
-    }
+/// Test helper: run one off-pump family preparation closure synchronously.
+#[cfg(any(test, feature = "test-hooks"))]
+pub fn prepare_for_test<R: Send + 'static>(
+    work: impl FnOnce(&mut FamilyPreparation) -> R + Send + 'static,
+) -> R {
+    FamilyPreparation::run(work)
+        .expect("start test family preparation")
+        .join()
+        .expect("join test family preparation")
 }
 
 /// One owner-controlled unit of preparation on the shared worker.

@@ -19,7 +19,7 @@ use crate::acquire::{
 use crate::native::{
     ActionContext, ActionError, ActionHandle, NativeActions, NativeTick, WalkEnd, WalkRequest,
 };
-use crate::quester::prereq::walk::PrereqWalk;
+use crate::prereq::walk::PrereqWalk;
 
 pub(crate) struct DagShopStep {
     item_id: i32,

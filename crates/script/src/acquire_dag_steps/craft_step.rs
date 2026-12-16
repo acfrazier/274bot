@@ -19,10 +19,10 @@ use crate::acquire::AcquireRequest;
 use crate::interact::InteractReq;
 use crate::native::{ActionError, ActionHandle, NativeActions, NativeTick, WalkEnd, WalkRequest};
 use crate::native_production::{MakeMachine, MakeRequest};
-use crate::quester::families::reach::{ApproachMode, ReachArgs, ReachKind};
-use crate::quester::families::UseOnAction;
-use crate::quester::prereq::reach::PrereqReach;
-use crate::quester::prereq::walk::PrereqWalk;
+use crate::prereq::reach::PrereqReach;
+use crate::prereq::walk::PrereqWalk;
+use crate::reach::UseOnAction;
+use crate::reach::{ApproachMode, ReachArgs, ReachKind};
 
 const MAX_STATION_LOC_WAIT_TICKS: u64 = 8;
 const MAX_CHOICE_WAIT_TICKS: u64 = 8;

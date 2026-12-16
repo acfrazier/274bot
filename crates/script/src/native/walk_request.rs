@@ -106,7 +106,7 @@ pub struct AssessReceipt {
     pub detail: Option<Arc<str>>,
     pub route_ticks: u32,
     /// None explicitly means the walking hunt-range fallback, never zero exposure.
-    pub food_route: Option<Arc<crate::quester::FoodRoute>>,
+    pub food_route: Option<Arc<crate::food_route::FoodRoute>>,
 }
 
 /// Native walk failure classification, independent of Traveller internals.

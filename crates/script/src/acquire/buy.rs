@@ -326,7 +326,7 @@ pub struct BuyMachine {
     opening_trade: Option<OpeningTrade>,
     trade_attempted: bool,
     /// Wander replans left for this machine
-    /// ([`crate::quester::families::dialogue::npc_approach_replan_budget`]).
+    /// ([`crate::dialogue::npc_approach_replan_budget`]).
     /// As in Dialogue (`dialogue.rs:1376-1383`), only a keeper tile that
     /// changed since the last walk spends one.
     approach_replans_left: u16,
@@ -372,8 +372,7 @@ impl NativeMachine for BuyMachine {
         } else {
             Phase::Open
         };
-        let approach_replans_left =
-            crate::quester::families::dialogue::npc_approach_replan_budget(cx, request.npc_id);
+        let approach_replans_left = crate::dialogue::npc_approach_replan_budget(cx, request.npc_id);
         Ok(Self {
             request,
             run: cx.run(),

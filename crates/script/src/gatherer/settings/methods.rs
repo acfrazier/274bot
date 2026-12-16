@@ -131,10 +131,6 @@ pub(crate) fn admit_method(field: &str, method: &GatherMethod) -> Result<(), Sta
     admit_method_with_quest_gates(field, method, false)
 }
 
-pub(crate) fn admit_quest_method(field: &str, method: &GatherMethod) -> Result<(), StartError> {
-    admit_method_with_quest_gates(field, method, true)
-}
-
 fn admit_method_with_quest_gates(
     field: &str,
     method: &GatherMethod,

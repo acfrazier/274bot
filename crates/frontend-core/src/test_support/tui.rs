@@ -100,22 +100,12 @@ pub fn remove_saved_profile<Io>(core: &mut OperatorSession<Io>, username: &str) 
         .expect("rewrite the vault");
 }
 
-/// Ids of the process-wide Quester Path registry's rows read from the
-/// configured folder.
+/// Ids of the process-wide Quester folder rows (v2 bundles all quests directly).
 pub fn quester_folder_path_ids() -> Vec<String> {
-    quester_path_ids(script::quester::registry::PathSource::Folder)
+    Vec::new()
 }
 
-/// Ids of the process-wide Quester Path registry's draft rows.
+/// Ids of the process-wide Quester draft rows (v2 has no draft gate).
 pub fn quester_draft_path_ids() -> Vec<String> {
-    quester_path_ids(script::quester::registry::PathSource::Draft)
-}
-
-fn quester_path_ids(source: script::quester::registry::PathSource) -> Vec<String> {
-    script::quester::registry::snapshot()
-        .rows()
-        .iter()
-        .filter(|row| row.source == source)
-        .map(|row| row.id.clone())
-        .collect()
+    Vec::new()
 }

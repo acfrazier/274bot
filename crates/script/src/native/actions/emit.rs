@@ -3,17 +3,6 @@
 use super::*;
 
 impl ActionContext<'_> {
-    /// Whether a movement with these step crossings is covered by a crossing
-    /// declaration: the test `apply_stage_cross` applies to a walk request (a
-    /// non-empty union of the step's and the stage's zones).
-    pub(crate) fn crossing_declared(&self, step: &[Arc<str>]) -> bool {
-        !step.is_empty()
-            || self
-                .stage_cross
-                .as_deref()
-                .is_some_and(|stage| !stage.is_empty())
-    }
-
     pub fn charge_transition(&mut self) -> bool {
         self.eligible && self.budget.transition()
     }

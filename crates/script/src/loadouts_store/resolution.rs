@@ -134,11 +134,3 @@ pub fn resolve_compat_script_loadout_setting<'a>(
     }
     resolve_script_loadout_setting(rows, wanted)
 }
-
-/// Exact case-sensitive lookup for Quester Path loadout names.
-pub(crate) fn select_loadout<'a>(
-    rows: impl IntoIterator<Item = &'a Loadout>,
-    wanted: &str,
-) -> Option<&'a Loadout> {
-    rows.into_iter().find(|row| row.name == wanted)
-}

@@ -33,23 +33,18 @@ pub fn resolve_parameter_options(
     game_data: Option<&api::game_data::SelectedGameData>,
 ) -> Result<ParameterOptions, api::selected::FactError> {
     let def = def.def();
-    resolve_parameter_options_with_registry(def, bag, loadouts.store(), game_data, None)
+    resolve_parameter_options_inner(def, bag, loadouts.store(), game_data)
 }
 
-fn resolve_parameter_options_with_registry(
+fn resolve_parameter_options_inner(
     def: &script::SettingDef,
     bag: &serde_json::Map<String, Value>,
     loadouts: &script::LoadoutsStore,
     game_data: Option<&api::game_data::SelectedGameData>,
-    path_registry: Option<&script::quester::registry::PathRegistry>,
 ) -> Result<ParameterOptions, api::selected::FactError> {
     let source = def.options_from.as_deref().unwrap_or_default();
     if source == "released-paths" || source == "released-path-order" {
-        if let Some(registry) = path_registry {
-            return Ok(resolve_released_path_options(def, bag, registry));
-        }
-        let registry = script::quester::registry::snapshot();
-        return Ok(resolve_released_path_options(def, bag, &registry));
+        return Ok(resolve_bundled_v2_options(def, bag));
     }
 
     let base = script::resolve_setting_options_with_labels(def, loadouts, game_data)?;
@@ -82,170 +77,17 @@ fn resolve_parameter_options_with_registry(
     Ok(options)
 }
 
-/// A row that can run, but live testing has not qualified it.
-fn unqualified_path_row(row: &script::quester::registry::PathRow) -> bool {
-    row.unavailable.is_none()
-        && row.status != Some(script::quester::queue::ReleasePathStatus::Qualified)
-}
-
-/// A row the picker lets the user choose: a qualified guide, or an
-/// unqualified one when the "Allow unqualified guides" setting is on.
-fn selectable_path_row(row: &script::quester::registry::PathRow, allow_unqualified: bool) -> bool {
-    row.unavailable.is_none() && (!unqualified_path_row(row) || allow_unqualified)
-}
-
-fn resolve_released_path_options(
+fn resolve_bundled_v2_options(
     def: &script::SettingDef,
     bag: &serde_json::Map<String, Value>,
-    registry: &script::quester::registry::PathRegistry,
 ) -> ParameterOptions {
-    let rows = registry.rows();
-    let allow_unqualified = bag
-        .get("include_draft_guides")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let source = def.options_from.as_deref().unwrap_or_default();
     let mut options = ParameterOptions::default();
-    if source == "released-paths" {
-        fill_released_path_options(def, bag, rows, allow_unqualified, &mut options);
-        return options;
-    }
-    fill_ordered_path_options(def, bag, rows, allow_unqualified, &mut options);
-    options
-}
-
-fn path_selectable_by_id(
-    rows: &[script::quester::registry::PathRow],
-    id: &str,
-    allow_unqualified: bool,
-) -> bool {
-    rows.iter()
-        .find(|row| row.id == id)
-        .is_some_and(|row| selectable_path_row(row, allow_unqualified))
-}
-
-fn fill_released_path_options(
-    def: &script::SettingDef,
-    bag: &serde_json::Map<String, Value>,
-    rows: &[script::quester::registry::PathRow],
-    allow_unqualified: bool,
-    options: &mut ParameterOptions,
-) {
-    for row in rows {
-        options.values.push(row.id.clone());
-        let label = if unqualified_path_row(row) {
-            format!(
-                "{} — {}",
-                row.label,
-                script::quester::queue::UNQUALIFIED_PATH_REASON
-            )
-        } else {
-            row.label.clone()
-        };
-        options.labels.push(label);
-    }
-    move_unselectable_to_preserved(options, |id| {
-        path_selectable_by_id(rows, id, allow_unqualified)
-    });
-    preserve_unknown_values(def, bag, options);
-}
-
-fn ordered_path_ids(
-    def: &script::SettingDef,
-    bag: &serde_json::Map<String, Value>,
-    rows: &[script::quester::registry::PathRow],
-    allow_unqualified: bool,
-) -> (Vec<String>, Vec<String>) {
-    let quests = bag
-        .get("quests")
-        .and_then(Value::as_array)
-        .map(|items| items.iter().filter_map(Value::as_str).collect::<Vec<_>>())
-        .unwrap_or_default();
-    let mut ids: Vec<String> = if quests.is_empty() {
-        rows.iter().map(|row| row.id.clone()).collect()
-    } else {
-        quests
-            .into_iter()
-            .filter(|id| row_id_exists(rows, id))
-            .map(str::to_owned)
-            .collect()
-    };
-    let priority = setting_values(def, bag);
-    for id in &priority {
-        if !ids.contains(id)
-            && rows
-                .iter()
-                .find(|row| row.id == *id)
-                .is_some_and(|row| !selectable_path_row(row, allow_unqualified))
-        {
-            ids.push(id.clone());
-        }
-    }
-    (ids, priority)
-}
-
-fn row_id_exists(rows: &[script::quester::registry::PathRow], id: &str) -> bool {
-    rows.iter().any(|row| row.id == id)
-}
-
-fn path_display_label(
-    def: &script::SettingDef,
-    row: &script::quester::registry::PathRow,
-    id: &str,
-    priority: &[String],
-) -> String {
-    let mut display = if row.source == script::quester::registry::PathSource::Bundled
-        && row.unavailable.is_none()
-    {
-        let display = def
-            .options
-            .iter()
-            .position(|option| option == id)
-            .and_then(|index| def.option_labels.get(index))
-            .unwrap_or(&row.label);
-        if row.status == Some(script::quester::queue::ReleasePathStatus::Draft)
-            && !display.ends_with("[draft]")
-        {
-            format!("{display} [draft]")
-        } else {
-            display.clone()
-        }
-    } else {
-        row.label.clone()
-    };
-    if unqualified_path_row(row) {
-        display.push_str(" — ");
-        display.push_str(script::quester::queue::UNQUALIFIED_PATH_REASON);
-    }
-    priority
-        .iter()
-        .position(|selected| selected == id)
-        .map_or_else(
-            || display.clone(),
-            |number| format!("{}. {}", number + 1, display),
-        )
-}
-
-fn fill_ordered_path_options(
-    def: &script::SettingDef,
-    bag: &serde_json::Map<String, Value>,
-    rows: &[script::quester::registry::PathRow],
-    allow_unqualified: bool,
-    options: &mut ParameterOptions,
-) {
-    let (ids, priority) = ordered_path_ids(def, bag, rows, allow_unqualified);
-    for id in ids {
-        let Some(row) = rows.iter().find(|row| row.id == id) else {
-            continue;
-        };
-        let label = path_display_label(def, row, &id, &priority);
+    for (id, label) in script::quester_v2::registry::bundled_quest_list() {
         options.values.push(id);
         options.labels.push(label);
     }
-    move_unselectable_to_preserved(options, |id| {
-        path_selectable_by_id(rows, id, allow_unqualified)
-    });
-    preserve_unknown_values(def, bag, options);
+    preserve_unknown_values(def, bag, &mut options);
+    options
 }
 
 fn resolve_gather_site_options(

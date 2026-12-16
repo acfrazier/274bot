@@ -3,7 +3,7 @@
 //! fallback of a facing-tile approach.
 
 use crate::native::{WalkEnd, WalkReceipt, WalkRefusal, WalkRequest};
-use crate::quester::families::reach::walk_request;
+use crate::reach::walk_request;
 use api::query::ReachQueryView;
 use api::quest_progress::EvidenceStamp;
 use api::snapshot::{LocLayer, LocView};

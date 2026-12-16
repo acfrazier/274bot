@@ -34,7 +34,7 @@ use script::native::{
     ActionContext, ActionError, ActionHandle, NativeMachine, NativeTick, Script, ScriptFailure,
     ScriptFlow, WalkEnd,
 };
-use script::quester::families::reach::walk_request;
+use script::reach::walk_request;
 use script::shop_open::{self, Decision, Facts, Keeper, OpenCore, Session};
 use serde_json::{json, Value};
 use vault::{Profile, ProfileSettings};

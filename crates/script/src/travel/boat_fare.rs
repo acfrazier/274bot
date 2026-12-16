@@ -65,9 +65,9 @@ use super::walk::{
     WalkExecutorOutcome, WalkOptions, WalkStop,
 };
 use super::{with_reach_view, Host, NpcLeg, Poll, TileArg};
+use crate::dialogue::DRIVE_STEPS;
 use crate::hunt::scene::{with_scene, LocRef, Pages};
 use crate::interact::{InspectAvoidWire, InteractReq};
-use crate::quester::families::dialogue::DRIVE_STEPS;
 use crate::reach_rules::StandSearch;
 use crate::task::dialog::PAGE_ACK_MS;
 use crate::task::Start;

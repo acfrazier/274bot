@@ -23,7 +23,6 @@ pub struct ScriptStartHandle {
     #[cfg(feature = "neural-combat")]
     neural: Arc<crate::neural_combat::NeuralCombatHub>,
     game_data: Option<Arc<api::game_data::SelectedGameData>>,
-    world: Option<Arc<nav_planner::world::NavWorld>>,
     named_banks: Arc<api::named_banks::NamedBankFacts>,
     #[cfg(feature = "js")]
     wilderness_rules: Arc<dyn script::surface::WildernessLevels>,
@@ -90,14 +89,10 @@ fn validate_script_loadout_setting(
 /// The Quester card's navigation lease, read from the handle's world only
 /// for that card.
 fn quester_nav_lease(
-    handle: &ScriptStartHandle,
-    id: script::CompiledId,
+    _handle: &ScriptStartHandle,
+    _id: script::CompiledId,
 ) -> Option<nav_planner::contract::NavLease> {
-    if id != script::quester::card::CARD.id {
-        return None;
-    }
-    let world = handle.world.as_ref()?;
-    nav_planner::producer::lease(world).ok()
+    None
 }
 
 impl ScriptStartHandle {
@@ -113,7 +108,6 @@ impl ScriptStartHandle {
             #[cfg(feature = "neural-combat")]
             neural: Arc::clone(&play.scripting.neural_combat),
             game_data: play.assets.game_data.clone(),
-            world: play.nav.world.clone(),
             named_banks: Arc::clone(&play.assets.named_banks),
             #[cfg(feature = "js")]
             wilderness_rules: Arc::clone(&play.nav.wilderness_rules),

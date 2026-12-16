@@ -188,12 +188,12 @@ fn iron_bar_preflight_respects_allow_wilderness_at_level_one() {
     let Ok(data) = api::game_data::for_revision(ClientRevision::R289) else {
         return;
     };
-    let recipes = crate::quester::compile::prepare_for_test({
+    let recipes = crate::preparation::prepare_for_test({
         let data = Arc::clone(&data);
         move |worker| data.prepare_recipes(worker)
     })
     .expect("289 recipes");
-    let gather = crate::quester::compile::prepare_for_test({
+    let gather = crate::preparation::prepare_for_test({
         let data = Arc::clone(&data);
         move |worker| data.prepare_gathering(worker)
     })

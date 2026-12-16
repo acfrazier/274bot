@@ -57,7 +57,6 @@ impl Scripts {
         core: &OperatorSession<Io>,
         profile: &str,
         card: Option<&ScriptChoice>,
-        registry: &script::quester::registry::PathRegistry,
     ) -> Result<Option<QuesterStartZones>, String> {
         let is_quester = card.map_or_else(
             || Self::assignment_is_quester(core, profile),
@@ -69,7 +68,7 @@ impl Scripts {
         let settings = self
             .compiled_bag(core, profile, CompiledCardId::QUESTER)
             .map_err(|error| format!("Quester settings are unavailable: {error}"))?;
-        prestart_zones::resolve_selected_zones(registry, &settings).map(Some)
+        prestart_zones::resolve_selected_zones(&settings).map(Some)
     }
 
     fn assignment_is_quester<Io>(core: &OperatorSession<Io>, profile: &str) -> bool {

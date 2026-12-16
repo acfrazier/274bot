@@ -1,8 +1,8 @@
 //! The posted facts the dialogue drive decides from: the chat page, the
 //! session's pending interrupts and the attackers of the local player.
 
+use crate::dialogue::PageAcknowledgement;
 use crate::economy::scene::{Pages, Scene};
-use crate::quester::families::dialogue::PageAcknowledgement;
 use api::snapshot::{AttackActor, AttackMarks};
 use std::ops::ControlFlow;
 

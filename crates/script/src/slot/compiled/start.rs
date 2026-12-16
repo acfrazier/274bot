@@ -70,7 +70,7 @@ impl SlotScript {
             bag,
             selected,
             banks,
-            nav,
+            nav: _,
         } = inputs;
         let (handover, route_run) = match manual_handover {
             Some((handover, route_run)) => (Some(handover), route_run),
@@ -97,7 +97,6 @@ impl SlotScript {
                 banks,
                 retained,
                 account: account.to_owned(),
-                nav,
             },
             loadouts.is_some(),
             handover_reserved,
@@ -128,8 +127,8 @@ impl SlotScript {
     fn admissible_card(
         &self,
         id: crate::CompiledId,
-        bag: &SettingsBag,
-        selected: &api::game_data::SelectedGameData,
+        _bag: &SettingsBag,
+        _selected: &api::game_data::SelectedGameData,
     ) -> Result<&'static crate::native::CompiledCard, StartError> {
         if self.quest_pairs.as_ref().is_some_and(|pairs| pairs.busy()) {
             return Err(StartError::Unavailable("Stop this pair first".into()));
@@ -142,14 +141,6 @@ impl SlotScript {
         }
         let card = crate::compiled_card(id)
             .ok_or_else(|| StartError::Unavailable(format!("not ported: {}", id.0).into()))?;
-        if id == crate::quester::card::CARD.id
-            && self.quest_pairs.is_none()
-            && crate::quester::card::requires_pairs(bag, selected).map_err(StartError::Config)?
-        {
-            return Err(StartError::Unavailable(
-                "partner capability is not installed in this Play".into(),
-            ));
-        }
         Ok(card)
     }
 
@@ -323,10 +314,7 @@ impl SlotScript {
             let _ = job.join();
             return;
         }
-        let identity = job.worker.identity();
-        let result = job
-            .join()
-            .and_then(|run| commit_pending_registry(run, identity));
+        let result = job.join();
         match result {
             Ok(run) => {
                 self.install_compiled(run);
@@ -453,7 +441,6 @@ fn build_restarted_run(
         script,
         config,
         pending,
-        pending_registry: None,
         run,
         selected,
         revision,
@@ -476,16 +463,4 @@ fn reserve_handover(
         .map_err(|_| StartError::Unavailable("walk handover storage unavailable".into()))?
         .set_walk_handover(run, handover)?;
     Ok(Some(run))
-}
-
-/// Applies a finished run's registry snapshot before it is installed.
-fn commit_pending_registry(
-    mut run: CompiledRun,
-    identity: api::identity::WorkIdentity,
-) -> Result<CompiledRun, StartError> {
-    if let Some(candidate) = run.pending_registry.take() {
-        crate::quester::registry::commit_snapshot(*candidate, identity, identity)
-            .map_err(prepare::registry_error)?;
-    }
-    Ok(run)
 }

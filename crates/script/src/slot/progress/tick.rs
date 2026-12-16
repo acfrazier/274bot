@@ -1,9 +1,7 @@
-//! The progress tick: admit a waiting preparation, join a finished job, then
-//! settle the reading phase. Each phase guards on the seat state, so the three
-//! run in sequence and the later phases no-op once an earlier one has moved on.
+//! The progress tick: admit a waiting preparation, join a finished job, then settle reading.
 
 use super::start::refuse_progress_page;
-use super::submission::{lease_operator_loadouts, submit_progress, ProgressSubmission};
+use super::submission::{submit_progress, ProgressSubmission};
 use super::*;
 
 impl SlotScript {
@@ -12,20 +10,17 @@ impl SlotScript {
         seat: &mut ApiSeat,
         ctx: &mut ScriptCtx<'_>,
     ) {
-        self.admit_progress_seat(seat, ctx);
+        self.admit_progress_seat(seat);
         self.join_progress_job(seat);
         self.tick_progress_reading(seat, ctx);
     }
 
-    /// Re-submit a preparation that waited for a free worker. A fresh job moves
-    /// the seat to `Preparing`; a still-full worker keeps waiting; any other
-    /// refusal publishes the reason and idles the seat.
-    fn admit_progress_seat(&mut self, seat: &mut ApiSeat, ctx: &mut ScriptCtx<'_>) {
+    fn admit_progress_seat(&mut self, seat: &mut ApiSeat) {
         let ProgressSeat::AwaitingAdmission {
             token,
             run,
             selected,
-            bytes,
+            doc,
             requested_name,
             input,
         } = &seat.progress
@@ -37,26 +32,12 @@ impl SlotScript {
             seat.progress = ProgressSeat::Idle;
             return;
         };
-        let operator = if bytes.is_some() {
-            match lease_operator_loadouts(self.local_state.as_deref()) {
-                Ok(operator) => Some(operator),
-                Err(code) => {
-                    refuse_progress_page(seat, *token, format!("unavailable:{code}"));
-                    seat.progress = ProgressSeat::Idle;
-                    return;
-                }
-            }
-        } else {
-            None
-        };
         match submit_progress(ProgressSubmission {
             slot,
             input: *input,
             selected: Arc::clone(selected),
-            bytes: *bytes,
+            doc: doc.clone(),
             requested_name: requested_name.clone(),
-            operator,
-            nav: ctx.compiled.nav.cloned(),
         }) {
             Ok(job) => {
                 seat.progress = ProgressSeat::Preparing {
@@ -73,8 +54,6 @@ impl SlotScript {
         }
     }
 
-    /// Join a preparation job that has finished: a prepared progress moves the
-    /// seat to `Reading`, a failure publishes the reason.
     fn join_progress_job(&mut self, seat: &mut ApiSeat) {
         if !matches!(&seat.progress, ProgressSeat::Preparing { job, .. } if job.is_finished()) {
             return;

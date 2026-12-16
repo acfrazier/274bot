@@ -1,10 +1,9 @@
 //! The start path: gate a progress request against the seat's live state,
-//! gather the bounded preparation arguments, and submit the job.
+//! resolve the bundled v2 `QuestDoc`, and submit the bounded preparation job.
 
-use super::submission::{lease_operator_loadouts, submit_progress, ProgressSubmission};
+use super::submission::{submit_progress, ProgressSubmission};
 use super::*;
 
-/// Refuse the current progress attempt with a short reason.
 pub(super) fn refuse_progress_page(seat: &mut ApiSeat, token: u64, reason: impl Into<Arc<str>>) {
     seat.progress_page = Some(ProgressPage::Refused {
         token,
@@ -12,10 +11,6 @@ pub(super) fn refuse_progress_page(seat: &mut ApiSeat, token: u64, reason: impl 
     });
 }
 
-/// The start-time "busy" refusals: another activity holds the seat, an owned
-/// journal read is still open, or the retiring queue is full. The journal case
-/// marks the read discarded so superseding it never revokes an owned close.
-/// Returns `true` when the start must stop.
 fn progress_busy_refusal(seat: &mut ApiSeat, token: u64) -> bool {
     if seat.gather.token().is_some()
         || seat.combat.token().is_some()
@@ -41,47 +36,31 @@ fn progress_busy_refusal(seat: &mut ApiSeat, token: u64) -> bool {
     false
 }
 
-/// The bounded arguments a progress preparation needs, gathered on the slot
-/// thread before the job is submitted.
 struct ProgressStartRequest {
     slot: SlotKey,
     input: PreparationInput,
     selected: Arc<api::game_data::SelectedGameData>,
-    bytes: Option<&'static [u8]>,
+    doc: Option<Arc<QuestDoc>>,
     requested_name: Option<Arc<str>>,
-    operator: Option<crate::local_state::OperatorLoadouts>,
-    nav: Option<nav_planner::contract::NavLease>,
     generation: u64,
 }
 
-/// The arguments gathered before the preparation input and slot binding: the
-/// selected game data, the run generation, the compiled path bytes, the leased
-/// operator loadouts and the journal-only request name.
 struct ProgressGathered {
     selected: Arc<api::game_data::SelectedGameData>,
     generation: u64,
-    bytes: Option<&'static [u8]>,
-    operator: Option<crate::local_state::OperatorLoadouts>,
+    doc: Option<Arc<QuestDoc>>,
     requested_name: Option<Arc<str>>,
-    nav: Option<nav_planner::contract::NavLease>,
 }
 
-/// The read-only inputs the gather step needs from the slot, so it never borrows
-/// the seat's owner while the seat is borrowed.
 struct ProgressPrep<'a> {
     token: u64,
     quest: &'a str,
     journal_only: bool,
-    nav: Option<nav_planner::contract::NavLease>,
     game_data: Option<Arc<api::game_data::SelectedGameData>>,
     control_generation: u64,
     runtime_generation: u64,
-    local_state: Option<&'a crate::local_state::SlotState>,
 }
 
-/// Gather the selected game data, the run generation, the path bytes and the
-/// operator loadouts, refusing the attempt (and returning `None`) when any is
-/// unavailable.
 fn prepare_progress_request(
     seat: &mut ApiSeat,
     prep: ProgressPrep<'_>,
@@ -102,61 +81,37 @@ fn prepare_progress_request(
         refuse_progress_page(seat, prep.token, "unavailable:run generation exhausted");
         return None;
     };
-    let bytes = if prep.journal_only {
+    let doc = if prep.journal_only {
         None
     } else {
-        let Some(bytes) = crate::quester::registry::bundled_path(prep.quest) else {
+        let Some(doc) = crate::quester_v2::registry::bundled_quest(prep.quest) else {
             refuse_progress_page(seat, prep.token, "unknown-path");
             return None;
         };
-        Some(bytes)
-    };
-    let operator = if prep.journal_only {
-        None
-    } else {
-        match lease_operator_loadouts(prep.local_state) {
-            Ok(operator) => Some(operator),
-            Err(code) => {
-                refuse_progress_page(seat, prep.token, format!("unavailable:{code}"));
-                return None;
-            }
-        }
+        Some(doc)
     };
     Some(ProgressGathered {
         selected,
         generation,
-        bytes,
-        operator,
+        doc,
         requested_name: prep.journal_only.then(|| Arc::<str>::from(prep.quest)),
-        nav: prep.nav,
     })
 }
 
-/// Finish the request: build the bounded preparation input and bind the slot
-/// worker, refusing the attempt when either is unavailable.
 fn finalize_progress_request(
     seat: &mut ApiSeat,
     token: u64,
     gathered: ProgressGathered,
     incarnation: u64,
-    journal_only: bool,
 ) -> Option<ProgressStartRequest> {
     let ProgressGathered {
         selected,
         generation,
-        bytes,
-        operator,
+        doc,
         requested_name,
-        nav,
     } = gathered;
-    let input = match PreparationInput::new(
-        generation,
-        bytes.map_or(0, |bytes| bytes.len()),
-        2 * 1024 * 1024,
-        2 * 1024 * 1024,
-    ) {
-        Ok(input) if journal_only => input,
-        Ok(input) => input.with_quester_progress_compile(),
+    let input = match PreparationInput::new(generation, 0, 2 * 1024 * 1024, 2 * 1024 * 1024) {
+        Ok(input) => input,
         Err(error) => {
             refuse_progress_page(seat, token, format!("unavailable:{error}"));
             return None;
@@ -170,17 +125,12 @@ fn finalize_progress_request(
         slot,
         input,
         selected,
-        bytes,
+        doc,
         requested_name,
-        operator,
-        nav,
         generation,
     })
 }
 
-/// Submit the gathered job and move the seat into the matching state: a fresh
-/// job prepares, a full worker waits for admission, any other refusal publishes
-/// the reason.
 fn dispatch_progress_job(
     seat: &mut ApiSeat,
     token: u64,
@@ -192,20 +142,16 @@ fn dispatch_progress_job(
         slot,
         input,
         selected,
-        bytes,
+        doc,
         requested_name,
-        operator,
-        nav,
         generation,
     } = request;
     let job = submit_progress(ProgressSubmission {
         slot,
         input,
         selected: Arc::clone(&selected),
-        bytes,
+        doc: doc.clone(),
         requested_name: requested_name.clone(),
-        operator,
-        nav,
     });
     match job {
         Ok(job) => {
@@ -219,7 +165,7 @@ fn dispatch_progress_job(
                 token,
                 run,
                 selected,
-                bytes,
+                doc,
                 requested_name,
                 input,
             };
@@ -237,7 +183,7 @@ impl SlotScript {
         token: u64,
         quest: &str,
         journal_only: bool,
-        nav: Option<nav_planner::contract::NavLease>,
+        _nav: Option<nav_planner::contract::NavLease>,
     ) {
         if !self.surface_active() {
             return;
@@ -266,18 +212,15 @@ impl SlotScript {
                 token,
                 quest,
                 journal_only,
-                nav,
                 game_data,
                 control_generation: self.control_generation,
                 runtime_generation: self.runtime_generation,
-                local_state: self.local_state.as_deref(),
             },
         ) else {
             return;
         };
         let generation = gathered.generation;
-        let Some(request) =
-            finalize_progress_request(seat, token, gathered, self.incarnation, journal_only)
+        let Some(request) = finalize_progress_request(seat, token, gathered, self.incarnation)
         else {
             return;
         };

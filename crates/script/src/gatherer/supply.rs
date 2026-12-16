@@ -22,10 +22,7 @@ use api::gather_methods::GatherCatalog;
 use std::sync::Arc;
 
 pub use admission::best_tool;
-pub(crate) use admission::{
-    meets_gate, method_readiness, method_ready, method_tool_candidates, MethodReadiness,
-    MISSING_USABLE_TOOL,
-};
+pub(crate) use admission::{meets_gate, method_ready};
 pub use plan::SupplyPlan;
 pub use protect::{bank_deposit_ids, protected_ids};
 

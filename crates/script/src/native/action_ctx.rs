@@ -17,7 +17,7 @@ pub struct ActionContext<'a> {
     pub(crate) stage_cross: Option<Arc<[Arc<str>]>>,
     pub(crate) stage_progress: Option<Arc<api::quest_progress::QuestProgress>>,
     /// The Quester's NPC-pin scope for this frame; the default outside a Quester tick.
-    pub(crate) quester_npc_scope: crate::quester::npc_pin::NpcScope,
+    pub(crate) quester_npc_scope: crate::npc_pin::NpcScope,
     pub(crate) condition: Option<api::condition::BotCondition>,
     pub(crate) poison_unknown_pulse: u8,
     pub(crate) cure_poison: crate::survival::CurePoison,
@@ -147,11 +147,8 @@ impl<'a> ActionContext<'a> {
         self.retained
     }
     /// Sighting of the NPC the Quester's last interaction chose in this frame's scope.
-    pub(crate) fn quester_npc_pin(&self) -> Option<crate::quester::npc_pin::NpcSighting> {
-        self.retained
-            .quester
-            .npc_pin
-            .sighting(self.quester_npc_scope)
+    pub(crate) fn quester_npc_pin(&self) -> Option<crate::npc_pin::NpcSighting> {
+        self.retained.npc_pin.sighting(self.quester_npc_scope)
     }
     /// Pin the NPC at `index` in this frame's scope; an NPC absent from the frame or too large for
     /// the compact sighting clears the pin.
@@ -160,11 +157,8 @@ impl<'a> ActionContext<'a> {
             .snapshot
             .npcs()
             .and_then(|npcs| npc_at_index(npcs.value, index))
-            .and_then(crate::quester::npc_pin::NpcSighting::of);
-        self.retained
-            .quester
-            .npc_pin
-            .set(self.quester_npc_scope, sighting);
+            .and_then(crate::npc_pin::NpcSighting::of);
+        self.retained.npc_pin.set(self.quester_npc_scope, sighting);
     }
     pub fn action_id(&self) -> u64 {
         self.action_id

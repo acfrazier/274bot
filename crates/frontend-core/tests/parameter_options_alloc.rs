@@ -54,16 +54,20 @@ static ALLOCATOR: Counting = Counting;
 fn events() -> usize {
     EVENTS.with(Cell::get)
 }
-fn quest_options() -> frontend_core::scripts::ParameterOptions {
-    let schema = (script::quester::card::CARD.schema)();
+fn quest_options_for(stored: serde_json::Value) -> frontend_core::scripts::ParameterOptions {
+    let schema = (script::quester_v2::CARD.schema)();
     let quests = schema
         .iter()
         .find(|field| field.id == "quests")
         .expect("Quester schema has a quest roster");
-    let bag = serde_json::Map::from_iter([("quests".into(), serde_json::json!(["priest"]))]);
+    let bag = serde_json::Map::from_iter([("quests".into(), stored)]);
     let loadouts = Loadouts::default();
     resolve_parameter_options(SettingView::from_script(quests), &bag, &loadouts, None)
         .expect("the Quester quest roster resolves its options")
+}
+
+fn quest_options() -> frontend_core::scripts::ParameterOptions {
+    quest_options_for(serde_json::json!(["priest"]))
 }
 
 fn repeated_lookup_allocations(
@@ -83,11 +87,11 @@ fn repeated_lookup_allocations(
 
 #[test]
 fn repeated_unavailable_label_lookups_allocate_nothing() {
-    let options = quest_options();
-    let stored = serde_json::json!(["hauntedmine"]);
+    let stored = serde_json::json!(["unavailable_legacy_quest"]);
+    let options = quest_options_for(stored.clone());
     let labels = options.preserved_stored_labels(&stored).collect::<Vec<_>>();
     assert_eq!(labels.len(), 1);
-    assert!(labels[0].contains("Haunted Mine"));
+    assert!(labels[0].contains("unavailable_legacy_quest"));
 
     assert_eq!(
         repeated_lookup_allocations(&options, &stored),
@@ -145,7 +149,7 @@ fn warm_quester_script_section_shares_its_zone_text_without_allocating() {
     }
     .into_entry();
     let key = script::compiled_identity_key(id);
-    let mut vault = VaultFixture::create(&directory.join("vault"), "test-passphrase-01");
+    let mut vault = VaultFixture::create(&stores.home().join("vault"), "test-passphrase-01");
     vault.put(with_settings_bag(
         FixtureProfile::new("alice", "pw").uid(1),
         &key,
@@ -171,12 +175,6 @@ fn warm_quester_script_section_shares_its_zone_text_without_allocating() {
         .expect("the selected Quester scope is cached");
     let zones = view.as_ref().as_ref().expect("the queue settings resolve");
     let notice = zones.notice();
-    let label = zones
-        .scopes
-        .first()
-        .expect("the selected guide declares a crossing")
-        .display_label
-        .as_str();
 
     let before = events();
     for _ in 0..256 {
@@ -190,7 +188,6 @@ fn warm_quester_script_section_shares_its_zone_text_without_allocating() {
             .as_ref()
             .expect("the same queue stays valid");
         assert_eq!(current_zones.notice(), notice);
-        assert_eq!(current_zones.scopes[0].display_label, label);
     }
     assert_eq!(
         events() - before,

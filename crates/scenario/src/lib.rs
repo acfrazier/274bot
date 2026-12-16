@@ -29,7 +29,6 @@ mod native_seed;
 pub mod proof;
 mod quest_fast;
 pub mod quest_watch;
-pub mod quester;
 pub mod random_episode;
 mod render_betty_views;
 mod runner;

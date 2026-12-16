@@ -55,7 +55,7 @@ static SCHEMA: LazyLock<Vec<SettingDef>> = LazyLock::new(|| {
             option_labels: labels,
             group: Some("Queue".to_owned()),
             show_if: None,
-            options_from: None,
+            options_from: Some("released-paths".to_owned()),
             csv_toggle: None,
             help: Some("Quests to run in order (preflight checked before starting).".to_owned()),
             item_option_spec: None,

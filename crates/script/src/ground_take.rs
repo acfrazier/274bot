@@ -6,7 +6,7 @@
 use api::ground_take::GroundKey;
 
 /// Observed game ticks to avoid a key after a true failed attempt.
-pub use crate::quester::families::reach::AVOID_TICKS;
+pub use crate::reach::AVOID_TICKS;
 /// True failed attempts that permanently exclude a key for this run.
 pub const MAX_KEY_FAILURES: u8 = 3;
 

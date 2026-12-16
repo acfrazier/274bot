@@ -170,7 +170,7 @@ impl RouteJob {
     fn outcome_food_route(
         &self,
         outcome: &RouteJobOutcome,
-    ) -> Option<Arc<script::quester::FoodRoute>> {
+    ) -> Option<Arc<script::food_route::FoodRoute>> {
         if !matches!(self.kind, Some(RouteDemandKind::Advisory { .. })) {
             return None;
         }

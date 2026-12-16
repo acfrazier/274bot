@@ -213,7 +213,7 @@ pub struct SlotScript {
     acquire: Option<Box<acquire_seat::AcquireSeat>>,
     retained: Option<Arc<std::sync::Mutex<RetainedMemory>>>,
     native_runtime: crate::native::ledger::Runtime,
-    quest_pairs: Option<Arc<dyn crate::quester::pair::QuestPairPort>>,
+    quest_pairs: Option<Arc<dyn crate::pair::QuestPairPort>>,
     /// The slot's local-state capability, bound by the composition root;
     /// `None` when the composition opened no state service.
     local_state: Option<Arc<crate::local_state::SlotState>>,
@@ -446,7 +446,7 @@ impl SlotScript {
         }
     }
     /// Install this Play's account-bound authority, without taking another slot lock.
-    pub fn bind_quest_pairs(&mut self, port: Arc<dyn crate::quester::pair::QuestPairPort>) {
+    pub fn bind_quest_pairs(&mut self, port: Arc<dyn crate::pair::QuestPairPort>) {
         self.quest_pairs = Some(port);
     }
 

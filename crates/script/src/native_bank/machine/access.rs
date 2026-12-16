@@ -171,16 +171,16 @@ fn click_object(
     else {
         return Err(PhaseStep::Pending);
     };
-    let Some(loc) = crate::quester::families::reach::choose_loc(
+    let Some(loc) = crate::reach::choose_loc(
         cx,
-        crate::quester::families::reach::LocQuery {
+        crate::reach::LocQuery {
             id: Some(candidate_id),
             name: None,
             op: Some(operation.op),
             target_tile: Some(candidate_tile),
         },
-        crate::quester::families::reach::Area::new(None, BANK_OBJECT_RADIUS),
-        &crate::quester::families::reach::Avoid::default(),
+        crate::reach::Area::new(None, BANK_OBJECT_RADIUS),
+        &crate::reach::Avoid::default(),
     )
     .reachable() else {
         return Err(PhaseStep::Pending);

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::interact::InteractReq;
 use crate::paint::ScriptPaint;
-use crate::quester::pair::QuestPairPort;
+use crate::pair::QuestPairPort;
 use crate::{CompiledId, SettingDef};
 use api::game_data::SelectedGameData;
 use api::quest_progress::{EvidenceProvider, EvidenceStamp, QuestProgress};
@@ -74,7 +74,6 @@ pub mod ledger;
 mod owner;
 mod prereq;
 mod server_ordered;
-pub mod thieve;
 pub use prereq::{
     HandoverEntry, OuterIdentity, OuterWalk, PrereqAllow, PrereqFailure, PrereqMissing,
     PrereqRefusal, PrereqStepIdentity, PrereqSwitch, PrereqWaitName, TalkReachCause, WalkHandover,

@@ -38,11 +38,11 @@ pub struct ScriptFailure {
 
 pub trait Script: Send {
     /// Visible per-account pairing intent; the Play broker never starts another slot.
-    fn pair_settings(&self) -> Option<crate::quester::pair::PairSettings> {
+    fn pair_settings(&self) -> Option<crate::pair::PairSettings> {
         None
     }
     /// Paired Path currently active; no binding while queued, unpaired or finished.
-    fn pair_binding(&self) -> Option<crate::quester::pair::PairBinding<'_>> {
+    fn pair_binding(&self) -> Option<crate::pair::PairBinding<'_>> {
         None
     }
     fn tick(&mut self, cx: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure>;

@@ -482,11 +482,11 @@ fn quester_disclosures<Io>(
     if !matches!(action, FleetAction::Start | FleetAction::AssignRestart) {
         return (Vec::new(), None);
     }
-    let (registry, revision) = script::quester::registry::snapshot_with_revision();
+    let revision = crate::quester_paths::quester_registry_revision();
     let mut zones = Vec::new();
     let mut disclosed = Vec::with_capacity(frozen.targets.len());
     for (identity, name) in std::mem::take(&mut frozen.targets) {
-        match scripts.quester_start_zones_for_card(core, &name, card, &registry) {
+        match scripts.quester_start_zones_for_card(core, &name, card) {
             Ok(zones_for) => {
                 zones.push(QuesterStartDisclosure {
                     profile: identity,

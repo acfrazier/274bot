@@ -27,7 +27,7 @@ pub(crate) struct RouteJobOutput {
     pub(super) outcome: RouteJobOutcome,
     pub(super) search_result: Option<RouteSearchResultKind>,
     pub(super) assessment: Option<Arc<script::combat::risk::RouteAssessment>>,
-    pub(super) food_route: Option<Arc<script::quester::FoodRoute>>,
+    pub(super) food_route: Option<Arc<script::food_route::FoodRoute>>,
     pub(super) refusal: Option<script::native::WalkRefusal>,
     pub(super) blocked: Box<[ZoneKey]>,
     pub(super) native_failure: Option<script::native::WalkEnd>,

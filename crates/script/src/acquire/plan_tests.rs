@@ -383,12 +383,12 @@ fn real_289_catalog_plans_dragon_slayer_and_ikov_self_sufficient_kits() {
     }
     let data = api::game_data::for_revision(api::selected::ClientRevision::R289)
         .expect("289 selected data");
-    let recipes = crate::quester::compile::prepare_for_test({
+    let recipes = crate::preparation::prepare_for_test({
         let data = std::sync::Arc::clone(&data);
         move |worker| data.prepare_recipes(worker)
     })
     .expect("289 recipes");
-    let gather = crate::quester::compile::prepare_for_test({
+    let gather = crate::preparation::prepare_for_test({
         let data = std::sync::Arc::clone(&data);
         move |worker| data.prepare_gathering(worker)
     })

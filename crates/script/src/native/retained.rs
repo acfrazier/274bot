@@ -7,7 +7,7 @@ use super::*;
 pub struct RetainedMemory {
     pub(super) clue: crate::clue::ClueRecovery,
     pub(super) gather: crate::gatherer::GatherRetained,
-    pub(super) quester: crate::quester::QuesterRetained,
+    pub(super) npc_pin: crate::npc_pin::NpcPin,
     pub(super) sherlock: SherlockRetained,
     pub(super) walk_handover: Option<Box<RetainedWalkHandover>>,
 }
@@ -49,10 +49,6 @@ impl RetainedMemory {
 
     pub fn gather(&mut self) -> &mut crate::gatherer::GatherRetained {
         &mut self.gather
-    }
-
-    pub fn quester(&mut self) -> &mut crate::quester::QuesterRetained {
-        &mut self.quester
     }
 
     pub fn sherlock(&mut self) -> &mut SherlockRetained {

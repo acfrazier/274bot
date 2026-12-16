@@ -10,8 +10,8 @@ use crate::native::{
     RetainedMemory, Script, ScriptFailure, ScriptStatus, StartError, StatusField, StatusValue,
     WalkOptions, WalkRecovery,
 };
-use crate::quester::prereq::reach::PrereqGroundTake;
-use crate::quester::prereq::walk::PrereqWalk;
+use crate::prereq::reach::PrereqGroundTake;
+use crate::prereq::walk::PrereqWalk;
 use crate::{CompiledId, SettingDef};
 use api::ground_take::GroundKey;
 use api::selected::RunKey;

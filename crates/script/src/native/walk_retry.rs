@@ -8,34 +8,10 @@ pub(super) const MAX_RETURN_RECOVERY_ATTEMPTS: u8 = 2;
 /// Shared bounded-recovery policy, not a content timer: one initial route plus two fresh replans.
 pub(crate) const QUEST_WALK_MAX_ATTEMPTS: u8 = 3;
 
-/// The bounded next-tick retry of the survival retreat walks, and the classification of the
-/// receipts a walk owner that keeps its own counter may plan again after
-/// ([`WalkRetryState::retryable_receipt`]). Quester's approach walks recover through
-/// [`WalkRecovery`].
-pub(crate) struct WalkRetryState {
-    pub(super) recovery: ReturnStallRecovery,
-    pub(super) retry_after_tick: u64,
-}
-
-impl Default for WalkRetryState {
-    fn default() -> Self {
-        Self {
-            recovery: ReturnStallRecovery::with_max_attempts(QUEST_WALK_MAX_ATTEMPTS),
-            retry_after_tick: 0,
-        }
-    }
-}
+/// Classification of the receipts a walk owner that keeps its own counter may plan again after.
+pub(crate) struct WalkRetryState;
 
 impl WalkRetryState {
-    pub(crate) fn observe_failure(&mut self, receipt: &WalkReceipt, tick: u64) -> bool {
-        if self.recovery.observe_receipt(receipt) {
-            self.retry_after_tick = tick;
-            true
-        } else {
-            false
-        }
-    }
-
     /// Whether an approach or walk owner may plan again toward the same goal; a relocation is
     /// never retryable here because the goal belonged to the old position.
     pub(crate) fn retryable_receipt(receipt: &WalkReceipt) -> bool {
@@ -49,23 +25,6 @@ impl WalkRetryState {
                 &receipt.end,
                 WalkEnd::NoPath | WalkEnd::RouteEnded | WalkEnd::Stalled(_) | WalkEnd::Failed
             )
-    }
-
-    pub(crate) fn pending(&self) -> bool {
-        self.recovery.pending()
-    }
-
-    pub(crate) fn waiting_for_next_tick(&self, tick: u64) -> bool {
-        self.pending() && tick <= self.retry_after_tick
-    }
-
-    pub(crate) fn action_submitted(&mut self) {
-        self.recovery.action_submitted();
-        self.retry_after_tick = 0;
-    }
-
-    pub(crate) fn retry_attempt_number(&self) -> u8 {
-        self.recovery.retry_attempt_number()
     }
 }
 
@@ -111,10 +70,6 @@ impl ReturnStallRecovery {
         } else {
             false
         }
-    }
-
-    pub(crate) fn pending(&self) -> bool {
-        self.pending
     }
 
     pub(crate) fn action_submitted(&mut self) {

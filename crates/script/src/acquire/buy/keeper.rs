@@ -10,7 +10,7 @@ use crate::native::walk::Walk;
 use crate::native::{
     ActionContext, ActionError, NativeMachine, WalkRecoveryFailure, WalkRecoveryFrame,
 };
-use crate::quester::families::reach::walk_request;
+use crate::reach::walk_request;
 use crate::reach_rules::flood;
 use crate::shop_open::{self, Decision, Facts, Keeper, OpenCore, Session};
 use api::shop_facts::RestockFact;

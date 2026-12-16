@@ -1,7 +1,7 @@
 //! Play-owned bounded pair leases. Never takes a slot lock or retains a world.
 use api::quest_progress::EvidenceStamp;
 use api::selected::{Knowledge, RunKey};
-use script::quester::pair::*;
+use script::pair::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};

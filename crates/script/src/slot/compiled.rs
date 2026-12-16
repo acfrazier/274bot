@@ -50,7 +50,6 @@ pub(super) struct CompiledRun {
     pub revision: ClientRevision,
     pub output: Output,
     pub actions: NativeActions,
-    pending_registry: Option<Box<crate::quester::registry::PreparedRegistry>>,
 }
 
 pub(super) struct PendingConfig {
@@ -134,7 +133,6 @@ pub(super) struct PendingCompiledStart {
     pub(super) selected: Arc<api::game_data::SelectedGameData>,
     pub(super) banks: Arc<api::named_banks::NamedBankFacts>,
     pub(super) retained: Arc<Mutex<RetainedMemory>>,
-    pub(super) nav: Option<nav_planner::contract::NavLease>,
     pub(super) account: String,
 }
 

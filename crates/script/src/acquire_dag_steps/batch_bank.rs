@@ -11,8 +11,8 @@ use crate::acquire::{AcquireRequest, OpenGate, PlannedDag};
 use crate::bank::{self, BankStandAccess, PickKind};
 use crate::native::{ActionError, ActionHandle, NativeActions, NativeTick, WalkEnd, WalkRequest};
 use crate::native_bank::{BankAction, BankMachine, BankRequest, Withdrawal};
-use crate::quester::prereq::reach::PrereqSelect;
-use crate::quester::prereq::walk::PrereqWalk;
+use crate::prereq::reach::PrereqSelect;
+use crate::prereq::walk::PrereqWalk;
 
 #[derive(Clone, Copy)]
 pub(crate) enum BatchBankKind {

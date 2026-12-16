@@ -30,7 +30,7 @@ pub mod flood;
 mod wall;
 
 use crate::native::WalkRequest;
-use crate::quester::families::reach::walk_request;
+use crate::reach::walk_request;
 use api::game_data::ApproachMode;
 use api::query::loc_approach;
 use api::query::ReachQueryView;

@@ -38,9 +38,5 @@ allocation-counter = "0.8.1"
 client = { workspace = true }
 script = { path = ".", default-features = false, features = ["test-hooks", "path-schema"] }
 
-[[example]]
-name = "regen_path_schema"
-required-features = ["path-schema"]
-
 [lints]
 workspace = true

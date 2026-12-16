@@ -11,7 +11,7 @@ use crate::native::{
     ActionError, NativeTick, WalkAttempt, WalkBit, WalkEnd, WalkOptions, WalkReceipt, WalkRecovery,
     WalkRecoveryFailure, WalkRecoveryFrame, WalkRefusal, WalkRequest,
 };
-use crate::quester::prereq::walk::PrereqWalk;
+use crate::prereq::walk::PrereqWalk;
 use api::snapshot::WorldTile;
 use nav_planner::contract::ArrivalKind;
 use std::sync::Arc;

@@ -438,45 +438,6 @@ impl SurvivalStep {
         }
     }
 
-    /// An unpriced kind-1 hit in the threat set's current unknown window.
-    pub(crate) fn unattributed_hit(&self, cx: &ActionContext<'_>) -> Option<i32> {
-        let frame = Frame::borrow(cx.snapshot())?;
-        if !self.threats.has_unattributed_event(frame.tick) {
-            return None;
-        }
-        frame
-            .hitmarks
-            .iter()
-            .filter(|mark| mark.kind == 1 && mark.cycle > frame.loop_cycle && mark.value > 0)
-            .map(|mark| mark.value)
-            .max()
-    }
-
-    /// No live threat row and no overflowed threat window: nothing is attacking
-    /// the player, so a supply trip is not walked into a fight. Poison does not
-    /// count; a cure is fetched while poisoned.
-    pub(crate) fn unthreatened(&self, cx: &ActionContext<'_>) -> bool {
-        Frame::borrow(cx.snapshot()).is_some_and(|frame| {
-            !self.threats.has_overflow(frame.tick) && self.threats.iter(frame.tick).next().is_none()
-        })
-    }
-
-    /// A quiet recovery bound excludes live rows, overflow and poison.
-    /// The selected step's committed hit may occupy the unknown window.
-    pub(crate) fn quiet_hazard_recovery(&self, cx: &ActionContext<'_>) -> bool {
-        let Some(frame) = Frame::borrow(cx.snapshot()) else {
-            return false;
-        };
-        !self.threats.has_overflow(frame.tick)
-            && self.threats.iter(frame.tick).next().is_none()
-            && cx.condition().is_some_and(|condition| {
-                matches!(
-                    condition.poison,
-                    PoisonState::Clear | PoisonState::Immune { .. }
-                )
-            })
-    }
-
     /// The runner defers this frame's click to a walk, a fight or a bank
     /// transfer's boundary (design A6.6): report the need, not a click in
     /// progress.

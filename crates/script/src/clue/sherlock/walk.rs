@@ -76,12 +76,7 @@ impl ClueWalk {
         attempt: WalkAttempt,
     ) -> Poll<Result<(), ScriptFailure>> {
         let (target, radius, loc_id) = self.target;
-        let request = crate::quester::families::reach::walk_request(
-            target,
-            radius,
-            loc_id,
-            tick.cx.evidence(),
-        );
+        let request = crate::reach::walk_request(target, radius, loc_id, tick.cx.evidence());
         match tick.actions.begin::<Walk>(request, &mut tick.cx) {
             Ok(handle) => {
                 self.recovery

@@ -13,9 +13,9 @@ mod facts;
 
 use super::scene::Pages;
 use super::{with_scene, Host, Poll};
+use crate::dialogue::PageAcknowledgement;
 use crate::dialogue_outcome::{CombatSignal, DialogueOutcome};
 use crate::interact::InteractReq;
-use crate::quester::families::dialogue::PageAcknowledgement;
 use crate::task::dialog::{pick_preferred, CHOICE_TICKS, CONTINUE_TICKS, PAGE_ACK_MS};
 use crate::task::{Start, Tick};
 use crate::travel::NpcLeg;
@@ -330,7 +330,7 @@ impl Dialog {
     /// began (`attack_after`). The compat contract stays the frozen bool.
     /// This only changes a would-be success to the failure value `false`.
     /// The native Quester dialogue applies the same rule
-    /// (`crate::quester::families::dialogue`).
+    /// (`crate::dialogue`).
     fn note_facts(&mut self, facts: &Facts) {
         let landed = self.attack_after(facts);
         self.fight_going = AttackMarks::fight_going(

@@ -3,7 +3,7 @@
 //! and trade reporting.
 use api::quest_progress::EvidenceStamp;
 use api::selected::{Knowledge, RunKey};
-use script::quester::pair::*;
+use script::pair::*;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -493,7 +493,7 @@ impl QuestPairPort for Seat {
         {
             return Err(PairError::Stale);
         }
-        let evidence = script::quester::gang::resolve(read);
+        let evidence = script::gang::resolve(read);
         let gang = evidence.gang;
         entry.gang = Some((gang.clone(), read.closed));
         Ok(gang)

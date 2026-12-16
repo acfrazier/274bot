@@ -7,8 +7,8 @@ mod methods;
 mod schema;
 mod validate;
 
+pub(crate) use methods::method_requirements;
 pub(in crate::gatherer) use methods::resolve_methods_for_prepare;
-pub(crate) use methods::{admit_quest_method, method_requirements};
 pub use methods::{has_members_requirement, method_level};
 pub use schema::schema;
 

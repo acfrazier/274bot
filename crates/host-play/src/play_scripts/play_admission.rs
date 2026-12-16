@@ -12,28 +12,20 @@ use crate::Play;
 /// One cooperative preparation stage; the bag rides the stage until the
 /// stage settles it.
 enum PrepareStage {
-    Registry(Arc<script::native::SettingsBag>),
     Decode(Arc<script::native::SettingsBag>),
     Configure(Arc<script::native::SettingsBag>),
     Done,
 }
 
-/// Bounded state one cooperative Quester/gathering preparation retains across
+/// Bounded state one cooperative gathering/card preparation retains across
 /// scheduler yields.
 struct PrepareRun {
     stage: PrepareStage,
-    nav: Option<nav_planner::contract::NavLease>,
-    folder_source: Option<script::quester::registry::FolderSource>,
     selected: Arc<api::game_data::SelectedGameData>,
     banks: Arc<api::named_banks::NamedBankFacts>,
-    quester: bool,
     cold_gathering: bool,
     id: script::CompiledId,
     revision: u64,
-    registry_preparation: Option<script::quester::registry::RegistryPreparation<'static>>,
-    registry_quests: Option<Arc<api::quest_facts::QuestCatalog>>,
-    prepared_registry: Option<script::quester::registry::PreparedRegistry>,
-    registry_actions: u32,
 }
 
 impl PrepareRun {
@@ -46,100 +38,10 @@ impl PrepareRun {
         Result<PreparedScriptConfig, script::native::StartError>,
     > {
         match std::mem::replace(&mut self.stage, PrepareStage::Done) {
-            PrepareStage::Registry(bag) => self.step_registry(worker, bag),
             PrepareStage::Decode(bag) => self.step_decode(worker, bag),
             PrepareStage::Configure(bag) => self.step_configure(worker, bag),
             PrepareStage::Done => unreachable!("completed preparation is not dispatched"),
         }
-    }
-
-    /// Build the Quester registry candidate lazily, then advance it one unit.
-    fn step_registry(
-        &mut self,
-        worker: &mut api::selected::FamilyPreparation,
-        bag: Arc<script::native::SettingsBag>,
-    ) -> script::preparation::CooperativePreparationStep<
-        Result<PreparedScriptConfig, script::native::StartError>,
-    > {
-        self.registry_actions = self
-            .registry_actions
-            .checked_add(1)
-            .expect("bounded Quester registry action count");
-        let result = self.registry_candidate(worker);
-        match result {
-            Ok(Some(candidate)) => {
-                self.registry_preparation = None;
-                self.prepared_registry = Some(candidate);
-                self.stage = PrepareStage::Configure(bag);
-                script::preparation::CooperativePreparationStep::Continue {
-                    completed: self.registry_actions,
-                    total: Some(self.registry_actions),
-                }
-            }
-            Ok(None) => {
-                self.stage = PrepareStage::Registry(bag);
-                script::preparation::CooperativePreparationStep::Continue {
-                    completed: self.registry_actions,
-                    total: None,
-                }
-            }
-            Err(error) => script::preparation::CooperativePreparationStep::Complete {
-                output: Err(error),
-                completed: self.registry_actions,
-                total: Some(self.registry_actions),
-            },
-        }
-    }
-
-    /// The retained registry candidate, built from the Quester folder source
-    /// on first use.
-    fn registry_candidate(
-        &mut self,
-        worker: &mut api::selected::FamilyPreparation,
-    ) -> Result<Option<script::quester::registry::PreparedRegistry>, script::native::StartError>
-    {
-        if self.registry_preparation.is_none() {
-            let quests = Arc::new(
-                api::quest_facts::QuestCatalog::from_identity(self.selected.quest_identity())
-                    .map_err(script::native::StartError::Facts)?,
-            );
-            let source = self
-                .folder_source
-                .take()
-                .expect("Quester folder source captured");
-            let preparation = script::quester::registry::RegistryPreparation::from_source(
-                source,
-                Arc::clone(&self.selected),
-                Arc::clone(&quests),
-                self.nav.clone(),
-            )
-            .map_err(|error| {
-                script::native::StartError::Unavailable(
-                    format!(
-                        "{}: {}",
-                        error.code,
-                        error.detail.as_deref().unwrap_or("Path reload failed")
-                    )
-                    .into(),
-                )
-            })?;
-            self.registry_preparation = Some(preparation);
-            self.registry_quests = Some(quests);
-        }
-        self.registry_preparation
-            .as_mut()
-            .expect("registry preparation initialized")
-            .step(worker)
-            .map_err(|error| {
-                script::native::StartError::Unavailable(
-                    format!(
-                        "{}: {}",
-                        error.code,
-                        error.detail.as_deref().unwrap_or("Path reload failed")
-                    )
-                    .into(),
-                )
-            })
     }
 
     /// One unit of gathering-family decoding.
@@ -166,8 +68,7 @@ impl PrepareRun {
         }
     }
 
-    /// Seal the prepared config, publishing the Quester registry when one was
-    /// prepared.
+    /// Seal the prepared config.
     fn step_configure(
         &mut self,
         worker: &mut api::selected::FamilyPreparation,
@@ -175,20 +76,7 @@ impl PrepareRun {
     ) -> script::preparation::CooperativePreparationStep<
         Result<PreparedScriptConfig, script::native::StartError>,
     > {
-        let ready = if self.quester {
-            Some(script::quester::card::QuesterRegistryReady::new(
-                self.prepared_registry
-                    .as_ref()
-                    .expect("Quester registry prepared")
-                    .registry()
-                    .clone(),
-                self.registry_quests
-                    .take()
-                    .expect("Quester quest facts prepared"),
-            ))
-        } else {
-            None
-        };
+        let total = if self.cold_gathering { 2 } else { 1 };
         script::preparation::CooperativePreparationStep::Complete {
             output: script::slot::prepare_config(
                 worker,
@@ -198,24 +86,11 @@ impl PrepareRun {
                     bag,
                     selected: Arc::clone(&self.selected),
                     banks: Arc::clone(&self.banks),
-                    quester: ready,
                 },
             )
-            .map(|config| PreparedScriptConfig::new(config, self.prepared_registry.take())),
-            completed: if self.quester {
-                self.registry_actions + 1
-            } else if self.cold_gathering {
-                2
-            } else {
-                1
-            },
-            total: Some(if self.quester {
-                self.registry_actions + 1
-            } else if self.cold_gathering {
-                2
-            } else {
-                1
-            }),
+            .map(PreparedScriptConfig::new),
+            completed: total,
+            total: Some(total),
         }
     }
 }
@@ -331,44 +206,26 @@ impl Play {
             )
         })?;
         let banks = Arc::clone(&self.assets.named_banks);
-        let quester = id == script::quester::card::CARD.id;
-        let nav = quester_prep_nav(self, quester);
         let cold_gathering =
             id == script::CompiledId("Gatherer") && selected.try_gathering().is_none();
         let settings_input = script::preparation::PreparationInput::for_settings(revision, &bag)?;
-        let folder_source = quester.then(script::quester::registry::source_for_preparation);
-        let input = if let Some(source) = folder_source.as_ref() {
-            script::preparation::PreparationInput::for_quester_folder(
-                revision,
-                settings_input,
-                source,
-            )?
-        } else if cold_gathering {
+        let input = if cold_gathering {
             settings_input.with_gathering_family_decode()
         } else {
             settings_input
         };
-        let stage = if quester {
-            PrepareStage::Registry(bag)
-        } else if cold_gathering {
+        let stage = if cold_gathering {
             PrepareStage::Decode(bag)
         } else {
             PrepareStage::Configure(bag)
         };
         let mut run = PrepareRun {
             stage,
-            nav,
-            folder_source,
             selected,
             banks,
-            quester,
             cold_gathering,
             id,
             revision,
-            registry_preparation: None,
-            registry_quests: None,
-            prepared_registry: None,
-            registry_actions: 0,
         };
         script::preparation::submit_cooperative(
             script::preparation::PreparationKind::Profile,
@@ -489,14 +346,4 @@ impl Play {
     pub fn script_poll_start(&self, name: &str) -> script::StartPoll {
         poll_start(&self.scripting.scripts, name)
     }
-}
-
-/// The Quester card's navigation lease for a preparation, read from Play's
-/// world only for that card.
-fn quester_prep_nav(play: &Play, quester: bool) -> Option<nav_planner::contract::NavLease> {
-    if !quester {
-        return None;
-    }
-    let world = play.nav.world.as_ref()?;
-    nav_planner::producer::lease(world).ok()
 }

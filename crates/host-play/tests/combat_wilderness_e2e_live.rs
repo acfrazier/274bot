@@ -35,7 +35,7 @@ use script::native::{
     ActionError, ActionHandle, NativeTick, PvpGlobals, Script, ScriptFailure, ScriptFlow,
     WalkAllow, WalkBit, WalkEnd, WalkOptions, WalkReceipt, WalkRequest,
 };
-use script::quester::families::reach::{Reach, ReachArgs, ReachKind};
+use script::reach::{Reach, ReachArgs, ReachKind};
 use serde_json::{json, Value};
 use vault::{Profile, ProfileSettings};
 

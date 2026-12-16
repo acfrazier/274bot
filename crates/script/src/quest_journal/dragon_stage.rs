@@ -15,7 +15,7 @@
 //! heard all three of Oziach's hints shows "I should return to Oziach", the
 //! same line stage 2 shows (`dragon_journal.rs2:27` and `:39`).
 
-use crate::quester::progress::normalize_journal;
+use crate::quest_journal::normalize_journal;
 use std::sync::Arc;
 
 /// The quest's catalog id (`crates/script/paths/289/dragon.json`).

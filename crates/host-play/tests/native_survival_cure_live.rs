@@ -9,14 +9,12 @@ use api::interact::{Interactions, OpTarget, SendResult};
 use api::snapshot::{AnimationUpdateView, GameSnapshot, WorldTile};
 use quester_live::{Cell, LiveProfileControl, Mode, PathCell};
 use script::native::{NativePhase, ScriptStatus, StatusValue};
-use script::quester::registry::{self, FolderSource};
 use script::survival::{
     cure::CureWhy,
     math::{NeedWhy, SurvivalNeed},
     Decision, Owner, SurvivalReport,
 };
 use serde_json::{json, Map, Value};
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -42,16 +40,6 @@ const GATHERER_BANK_TRIP_CURE_DEADLINE_TICKS: u32 =
     GATHERER_BANK_ONE_WAY_TILES * 2 + GATHERER_CURE_BUDGET_TICKS;
 const GATHERER_STARTING_WILLOW_LOGS: i32 = 25;
 const GATHERER_INVENTORY_CAPACITY: i32 = 28;
-const MINING_STAND: WorldTile = WorldTile {
-    x: 3253,
-    z: 3420,
-    level: 0,
-};
-const COPPER_STAND: WorldTile = WorldTile {
-    x: 3289,
-    z: 3362,
-    level: 0,
-};
 const DESERT_CAPTAIN_STAND: WorldTile = WorldTile {
     x: 3270,
     z: 3029,
@@ -67,7 +55,6 @@ const WOODCUTTING_STAT: i32 = 8;
 const MINING_STAT: i32 = 14;
 const HITPOINTS_STAT: i32 = 3;
 const WILLOW_LOG_ID: i32 = 1519;
-const COPPER_ORE_ID: i32 = 436;
 const ANTIPOISON_ALIAS: &str = "1doseantipoison";
 
 const STRANGE_FRUIT_ALIAS: &str = "macro_triffidfruit";
@@ -75,7 +62,6 @@ const RUNE_AXE_ALIAS: &str = "rune_axe";
 // content/scripts/skill_firemaking/configs/firemaking.obj:164-166 defines this
 // item alias for logs cut from willow trees.
 const WILLOW_LOGS_ALIAS: &str = "willow_logs";
-const RUNE_PICKAXE_ALIAS: &str = "rune_pickaxe";
 const SINISTER_KEY_ALIAS: &str = "sinister_key";
 const SINISTER_KEY_ID: i32 = 993;
 const TWISTED_CHEST_LOC_ID: i32 = 377;
@@ -131,8 +117,6 @@ const LETHAL_OUTLOOK: u16 = 330;
 // (`skill_woodcutting/configs/trees.dbrow:103`) and 289 axes have no
 // Woodcutting requirement (`skill_woodcutting/scripts/woodcut.rs2:161-183`).
 const WORK_SKILL_LEVEL: i32 = 41;
-
-const COOK_PATH_JSON: &str = include_str!("../../script/paths/289/cook.json");
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Activity {
@@ -587,7 +571,6 @@ fn fixture(
         display: "Cook's Assistant",
         label: label.to_owned(),
         stage: Some("cook:0"),
-        loadout: None,
         extra_items,
         skills: &[],
         seed_vars,
@@ -700,72 +683,6 @@ fn bank_seed_step(alias: &'static str) -> scenario::Step {
             budget_ticks: 3,
         },
     }
-}
-
-fn add_login_timer_wait_before_start(
-    scenario: &mut scenario::Scenario,
-    witness: Arc<Mutex<Witness>>,
-) {
-    let start = scenario
-        .steps
-        .iter()
-        .position(|step| matches!(step.kind, scenario::StepKind::StartScript))
-        .expect("fixture starts its native script");
-    let wait_witness = Arc::clone(&witness);
-    let stand = witness.lock().expect("survival witness").stand;
-    let wait = scenario::Step {
-        name: "wait for the 31-tick login poison timer to clear before provisioning",
-        kind: scenario::StepKind::Await {
-            evidence:
-                "31 observed ticks after the final login; login.rs2:63, poison.rs2:20-23,69-75",
-            ready: Box::new(move |snapshot| {
-                if !snapshot.ingame()
-                    || snapshot.scene_state() != 2
-                    || snapshot.local_player().is_none()
-                {
-                    return false;
-                }
-                wait_witness
-                    .lock()
-                    .expect("survival witness")
-                    .session
-                    .login_timer_cleared()
-            }),
-            summary: None,
-        },
-        wait: scenario::Wait {
-            arm: scenario::Proof::Arrived {
-                x: stand.x,
-                z: stand.z,
-                level: stand.level,
-            },
-            budget_ticks: TIMER_CLEAR_TICKS + 1,
-        },
-    };
-    scenario.steps.splice(start..start, [wait]);
-}
-
-fn install_path_source(evidence: &std::path::Path, name: &str, steps: Value) -> SourceRestore {
-    let folder = evidence.join("native-cure-path").join(name);
-    std::fs::create_dir_all(&folder).expect("create isolated path source");
-    let mut document: Value = serde_json::from_str(COOK_PATH_JSON).expect("embedded Cook path");
-    document["roles"][0]["sequences"][0]["steps"] = steps;
-    std::fs::write(
-        folder.join("index.json"),
-        br#"{"schema":1,"paths":[{"id":"cook","file":"cook.json"}]}"#,
-    )
-    .expect("write isolated path index");
-    std::fs::write(
-        folder.join("cook.json"),
-        serde_json::to_vec_pretty(&document).expect("serialize live Path"),
-    )
-    .expect("write isolated Cook Path");
-    let previous = registry::source();
-    registry::set_source(FolderSource {
-        enabled: true,
-        folder,
-    });
-    SourceRestore(previous)
 }
 
 fn add_poison_steps(
@@ -2493,314 +2410,6 @@ fn live_l_cure_gatherer_keeps_dose_through_bank_trip_and_resumes() {
     assert_common_cure(proof, u64::from(GATHERER_CURE_BUDGET_TICKS));
 }
 
-static PATH_SOURCE_LOCK: Mutex<()> = Mutex::new(());
-
-#[test]
-#[ignore = "requires LIVE=1, Engine L debug procedures enabled (debug: true), and isolated HOME"]
-fn live_l_cure_when_needed_quester_mines_copper_and_resumes_gather() {
-    if !api::test_support::game_data_available() {
-        return;
-    }
-    assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"));
-    let _path_source_guard = PATH_SOURCE_LOCK.lock().expect("Quester path source lock");
-    let evidence = PathBuf::from(std::env::var_os("LIVE_EVIDENCE_DIR").expect("LIVE_EVIDENCE_DIR"));
-    let _restore = install_path_source(
-        &evidence,
-        "copper-mining",
-        json!([{
-            "id":"survival-work",
-            "kind":"gather",
-            "version":1,
-            "advances":false,
-            "args":{
-                "skill":"mining",
-                "resource":"copper",
-                "anchor":{
-                    "tile":[COPPER_STAND.x, COPPER_STAND.z, COPPER_STAND.level],
-                    "source":"C:maps/m51_52.jm2:5202-5203,5234; C:pack/loc.pack:2091-2092"
-                },
-                "until":{"obj":{"id":436},"qty":100}
-            },
-            "skip_if":{"Any":[]},
-            "settle":{"All":[]}
-        }]),
-    );
-    let mut cell = fixture(
-        Activity::Mining,
-        "L-CURE-WHEN-NEEDED-QUESTER",
-        COPPER_STAND,
-        &[(RUNE_PICKAXE_ALIAS, 1), (ANTIPOISON_ALIAS, 1)],
-        &[("cookquest", 0)],
-        vec![],
-        Mode::Stage {
-            expect: vec!["cook:0".into()],
-        },
-    );
-    let witness = new_witness(
-        Activity::Mining,
-        "Mining",
-        MINING_STAT,
-        Some(COPPER_ORE_ID),
-        Some(RUNE_PICKAXE_ALIAS),
-        PoisonSource::AccountStateDebugProc,
-        COPPER_STAND,
-    );
-    add_poison_steps(&mut cell.scenario, Arc::clone(&witness), false, 120);
-    let settings: Map<String, Value> =
-        serde_json::from_value(json!({"quests":["cook"]})).expect("Quester settings");
-    let receipt = run_family(
-        cell,
-        "Quester",
-        settings,
-        Arc::clone(&witness),
-        vault::CurePoison::WhenNeeded,
-        move |snapshot, status, witness| work_receipt(snapshot, status, witness, "Quester", 120),
-    );
-    let proof = &receipt["family_receipt"];
-    assert_eq!(proof["family"], "Quester");
-    assert_eq!(proof["poison_source"], "account-state-debugproc");
-    assert_eq!(proof["poison_source_chat_modal"], -1);
-    assert_eq!(proof["resumed_step_id"], "survival-work");
-    assert_eq!(proof["stand"]["x"], COPPER_STAND.x);
-    assert_eq!(proof["stand"]["z"], COPPER_STAND.z);
-    assert!(
-        proof["skill_xp_after"].as_i64().unwrap() > proof["skill_xp_at_need"].as_i64().unwrap()
-    );
-    assert!(
-        proof["resource_count_after"].as_i64().unwrap()
-            > proof["resource_count_at_start"].as_i64().unwrap()
-    );
-    assert!(proof["work_animation_tick"].as_u64().is_some());
-    assert!(proof["work_animation"].is_object());
-    assert_common_cure(proof, 120);
-}
-
-#[test]
-#[ignore = "requires LIVE=1, Engine L debug procedures enabled (debug: true), and isolated HOME"]
-fn live_l_cure_quester_interrupts_bank_provisioning_and_resumes_mining() {
-    if !api::test_support::game_data_available() {
-        return;
-    }
-    assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"));
-    let _path_source_guard = PATH_SOURCE_LOCK.lock().expect("Quester path source lock");
-    let evidence = PathBuf::from(std::env::var_os("LIVE_EVIDENCE_DIR").expect("LIVE_EVIDENCE_DIR"));
-    // The account provisions at the Varrock east bank (MINING_STAND). Without
-    // an anchor the gather step's work area is the 12-tile radius around the
-    // tile where it starts (`quester/families/gather.rs:7-9`, `:368-372`), and
-    // no copper rock lies within 12 tiles of the bank, so the step would wait
-    // there. The anchor is the copper stand the mining cell uses.
-    let _restore = install_path_source(
-        &evidence,
-        "copper-mining-provisioning",
-        json!([{
-            "id":"survival-work",
-            "kind":"gather",
-            "version":1,
-            "advances":false,
-            "args":{
-                "skill":"mining",
-                "resource":"copper",
-                "anchor":{
-                    "tile":[COPPER_STAND.x, COPPER_STAND.z, COPPER_STAND.level],
-                    "source":"C:maps/m51_52.jm2:5202-5203,5234; C:pack/loc.pack:2091-2092"
-                },
-                "until":{"obj":{"id":436},"qty":100}
-            },
-            "skip_if":{"Any":[]},
-            "settle":{"All":[]}
-        }]),
-    );
-    let mut cell = fixture(
-        Activity::Mining,
-        "L-CURE-QUESTER-PROVISIONING",
-        MINING_STAND,
-        &[(ANTIPOISON_ALIAS, 1)],
-        &[("cookquest", 0)],
-        vec![bank_seed_step(RUNE_PICKAXE_ALIAS)],
-        Mode::Stage {
-            expect: vec!["cook:0".into()],
-        },
-    );
-    let witness = new_witness(
-        Activity::Mining,
-        "Mining",
-        MINING_STAT,
-        Some(COPPER_ORE_ID),
-        Some(RUNE_PICKAXE_ALIAS),
-        PoisonSource::AccountStateDebugProc,
-        MINING_STAND,
-    );
-    {
-        let mut witness = witness.lock().expect("survival witness");
-        witness.expected_tool_at_start = 0;
-        witness.poison_during_provisioning = true;
-    }
-    add_login_timer_wait_before_start(&mut cell.scenario, Arc::clone(&witness));
-    add_poison_steps(&mut cell.scenario, Arc::clone(&witness), false, 120);
-    let settings: Map<String, Value> =
-        serde_json::from_value(json!({"quests":["cook"]})).expect("Quester settings");
-    let receipt = run_family(
-        cell,
-        "Quester",
-        settings,
-        Arc::clone(&witness),
-        vault::CurePoison::WhenNeeded,
-        move |snapshot, status, witness| work_receipt(snapshot, status, witness, "Quester", 120),
-    );
-    let proof = &receipt["family_receipt"];
-    assert_eq!(proof["family"], "Quester");
-    assert_eq!(proof["poison_source"], "account-state-debugproc");
-    assert_eq!(proof["poison_source_chat_modal"], -1);
-    assert_eq!(proof["resumed_step_id"], "survival-work");
-    assert_eq!(proof["tool_count_at_start"], 0);
-    assert_eq!(proof["poison_seed_tool_count"], 0);
-    assert_eq!(proof["poison_seed_bank_open"], true);
-    assert_eq!(proof["tool_count_after"], 1);
-    assert!(
-        proof["provisioning_tick"].as_u64().unwrap()
-            <= proof["poison_source_tick"].as_u64().unwrap()
-    );
-    assert!(
-        proof["work_active_tick"].as_u64().unwrap() > proof["poison_source_tick"].as_u64().unwrap()
-    );
-    assert_common_cure(proof, 120);
-}
-
-#[test]
-#[ignore = "requires LIVE=1, Engine L debug procedures enabled (debug: true), and isolated HOME"]
-fn live_l_cure_quester_dialogue_updates_policy_on_desert_captain_page() {
-    if !api::test_support::game_data_available() {
-        return;
-    }
-    assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"));
-    let _path_source_guard = PATH_SOURCE_LOCK.lock().expect("Quester path source lock");
-    let evidence = PathBuf::from(std::env::var_os("LIVE_EVIDENCE_DIR").expect("LIVE_EVIDENCE_DIR"));
-    let _restore = install_path_source(
-        &evidence,
-        "desert-captain-dialogue",
-        json!([{
-            "id":"survival-talk",
-            "kind":"talk",
-            "version":1,
-            "advances":false,
-            "args":{
-                "npc":"desertminingcaptain",
-                "prefer":[
-                    "Wow! A real captain!",
-                    "I'd love to work for a tough guy like you!",
-                    "Can't I do something for a strong Captain like you?",
-                    "Sorry Sir, I don't think I can do that.",
-                    "It's a funny captain who can't fight his own battles!"
-                ]
-            },
-            "skip_if":{"Any":[]},
-            "settle":{"All":[]}
-        }]),
-    );
-    let mut cell = fixture(
-        Activity::Dialogue,
-        "L-CURE-QUESTER-DIALOGUE",
-        DESERT_CAPTAIN_STAND,
-        &[(ANTIPOISON_ALIAS, 1), (SINISTER_KEY_ALIAS, 1)],
-        &[("cookquest", 0), ("desertrescue", 3)],
-        vec![],
-        Mode::Stage {
-            expect: vec!["cook:0".into()],
-        },
-    );
-    let witness = new_witness(
-        Activity::Dialogue,
-        "Mining",
-        MINING_STAT,
-        None,
-        None,
-        PoisonSource::TwistedChest,
-        DESERT_CAPTAIN_STAND,
-    );
-    add_poison_steps(&mut cell.scenario, Arc::clone(&witness), true, 40);
-    let settings: Map<String, Value> =
-        serde_json::from_value(json!({"quests":["cook"]})).expect("Quester settings");
-    let receipt = run_family(
-        cell,
-        "Quester",
-        settings,
-        Arc::clone(&witness),
-        vault::CurePoison::Never,
-        dialogue_receipt,
-    );
-    let proof = &receipt["family_receipt"];
-    assert_eq!(proof["family"], "Quester");
-    assert_eq!(proof["poison_source"], "yanille-twisted-chest");
-    assert_eq!(proof["sinister_key_at_start"], 0);
-    assert_eq!(proof["sinister_key_after"], 0);
-    assert_eq!(
-        proof["chest_reward_count_at_start"],
-        TWISTED_CHEST_REWARD_COUNT
-    );
-    assert_eq!(
-        proof["inventory_total_at_start"],
-        1 + TWISTED_CHEST_REWARD_COUNT
-    );
-    assert_eq!(
-        proof["inventory_total_after"],
-        TWISTED_CHEST_REWARD_COUNT + 1
-    );
-    assert_eq!(proof["npc_config"], "desertminingcaptain");
-    assert_eq!(proof["npc_stage"], DESERT_STAGE_REPLY);
-    assert!(proof["npc_stage_tick"].as_u64().is_some());
-    assert_eq!(
-        proof["dialogue_options_at_need"],
-        json!(DESERT_CAPTAIN_OPENING_OPTIONS)
-    );
-    assert_eq!(
-        proof["profile_change_options"],
-        json!(DESERT_CAPTAIN_OPENING_OPTIONS)
-    );
-    assert_eq!(
-        proof["dialogue_options_after_resume"],
-        json!(DESERT_CAPTAIN_OPENING_OPTIONS)
-    );
-    assert_eq!(proof["resumed_step_id"], "survival-talk");
-    assert!(proof["profile_change_chat_modal"]
-        .as_i64()
-        .is_some_and(|modal| modal != -1));
-    assert!(!proof["profile_change_options"]
-        .as_array()
-        .unwrap()
-        .is_empty());
-    assert!(
-        proof["dialogue_closed_tick"].as_u64().unwrap()
-            > proof["profile_change_tick"].as_u64().unwrap()
-    );
-    assert!(
-        proof["dialogue_reopened_tick"].as_u64().unwrap()
-            > proof["antipoison_settled_tick"].as_u64().unwrap()
-    );
-    assert_common_cure(proof, 150);
-    let transitions = receipt["transitions"]
-        .as_array()
-        .expect("transition receipt");
-    let change = transitions
-        .iter()
-        .find(|transition| {
-            transition["event"] == "profile-command"
-                && transition["command"] == "SetSurvival"
-                && transition["setting"] == "cure_poison"
-        })
-        .expect("profile command transition");
-    assert_eq!(change["before"], "never");
-    assert_eq!(change["after"], "when_needed");
-    assert_eq!(change["slot_mirror_policy"], "when_needed");
-    assert_eq!(change["slot_mirror_tick"], change["tick"]);
-    assert_eq!(change["slot_mirror_updated"], true);
-    assert_eq!(change["tick"], proof["profile_change_tick"]);
-    assert_eq!(change["chat_options"], proof["profile_change_options"]);
-    assert!(change["chat_modal"]
-        .as_i64()
-        .is_some_and(|modal| modal != -1));
-    assert!(!change["chat_options"].as_array().unwrap().is_empty());
-}
-
 /// Lobster reference heal of the park's food alternative (design A7,
 /// `survival/math.rs` `survival_need` with no food held).
 const PARK_REF_HEAL: i32 = 12;
@@ -4364,20 +3973,6 @@ fn live_l_cure_bite_after_drink_waits_for_the_drink_and_the_next_food_clock() {
     let proof = &receipt["family_receipt"];
     assert_eq!(proof["cell"], "L-CURE-BITE-AFTER-DRINK");
     assert!(proof["bite_ticks"].as_array().unwrap().len() >= 2);
-}
-
-struct SourceRestore(FolderSource);
-
-impl Drop for SourceRestore {
-    fn drop(&mut self) {
-        registry::set_source(std::mem::replace(
-            &mut self.0,
-            FolderSource {
-                enabled: false,
-                folder: PathBuf::new(),
-            },
-        ));
-    }
 }
 
 mod oracle_tests {

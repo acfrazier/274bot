@@ -203,14 +203,6 @@ impl<M: NativeMachine> Drop for ActionHandle<M> {
 }
 
 impl<M: NativeMachine> ActionHandle<M> {
-    pub(crate) fn machine_prayer_cleanup(&self) -> crate::combat::RaisedPrayers {
-        let machine = self.machine.borrow();
-        match machine.as_ref() {
-            Some(machine) => machine.prayer_cleanup(),
-            None => crate::combat::RaisedPrayers::empty(),
-        }
-    }
-
     /// Read the live machine without polling it; `None` once it completed. A
     /// live proof reads a machine's own state with it (the PvP V2 switch trace).
     pub fn inspect<R>(&self, read: impl FnOnce(&M) -> R) -> Option<R> {
@@ -237,14 +229,6 @@ impl<M: NativeMachine> ActionHandle<M> {
 }
 
 impl ActionHandle<crate::combat::Combat> {
-    /// Give this attempt the stand-approach walks its quest step already spent.
-    /// The step owns the count: a kill-budget end rebegins the fight inside it.
-    pub(crate) fn seed_stand_walk_failures(&self, failures: u8) {
-        if let Some(machine) = self.machine.borrow_mut().as_mut() {
-            machine.seed_stand_walk_failures(failures);
-        }
-    }
-
     /// Price the Guardian event fight's escape for the next poll: the full
     /// walking-tick bound, `0` for unknown.
     pub fn set_escape_walk(&self, ticks: u16) {

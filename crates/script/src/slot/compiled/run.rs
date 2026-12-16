@@ -97,7 +97,7 @@ impl CompiledRun {
         ctx: &'tick mut ScriptCtx<'_>,
         retained: &'tick mut RetainedMemory,
         runtime: &'tick mut crate::native::ledger::Runtime,
-        pairs: Option<&'tick dyn crate::quester::pair::QuestPairPort>,
+        pairs: Option<&'tick dyn crate::pair::QuestPairPort>,
         state: Option<&'tick crate::local_state::SlotState>,
         seat_ports: SeatTickPorts<'tick>,
     ) -> (
@@ -125,13 +125,13 @@ impl CompiledRun {
             let inventory = binding
                 .and_then(|_| api::snapshot::SnapshotView::new(ctx.snapshot, evidence).inventory());
             port.observe(
-                crate::quester::pair::PairRegistration {
+                crate::pair::PairRegistration {
                     run: self.run,
                     settings: self.script.pair_settings(),
                     ready,
                     evidence,
                 },
-                crate::quester::pair::PairFrame { binding, inventory },
+                crate::pair::PairFrame { binding, inventory },
             );
         }
         let interacts = ctx.compiled.interacts.take();

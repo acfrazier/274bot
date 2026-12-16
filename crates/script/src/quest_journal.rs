@@ -4,7 +4,9 @@
 pub mod dragon_stage;
 #[path = "quest_journal/native.rs"]
 mod native;
-pub(crate) use native::passive_modal_closeable;
+#[path = "quest_journal/normalize.rs"]
+mod normalize;
 pub use native::ROOT_289;
 pub use native::{title_matches, TITLE_289};
 pub use native::{JournalMachine, JournalRequest};
+pub use normalize::{normalize_journal, normalize_text};

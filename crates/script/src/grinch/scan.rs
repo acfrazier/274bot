@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::gatherer::WorkArea;
-use crate::quester::families::reach::{choose_ground, Avoid, GroundIds, ReachArgs, ReachKind};
-use crate::quester::prereq::reach::PrereqGroundTake;
+use crate::prereq::reach::PrereqGroundTake;
+use crate::reach::{choose_ground, Avoid, GroundIds, ReachArgs, ReachKind};
 
 impl Grinch {
     pub(super) fn scan(

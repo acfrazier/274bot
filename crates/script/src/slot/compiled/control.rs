@@ -259,7 +259,6 @@ impl SlotScript {
                 (),
             ),
             pending: None,
-            pending_registry: None,
             run: RunKey {
                 slot: self.incarnation,
                 run: self.control_generation,

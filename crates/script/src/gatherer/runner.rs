@@ -14,7 +14,7 @@ use crate::native::{
     ActionError, ActionHandle, NativeTick, PreparedConfig, ScriptFailure, WalkAttempt,
     WalkRecovery, WalkRequest,
 };
-use crate::quester::prereq::walk::PrereqWalk;
+use crate::prereq::walk::PrereqWalk;
 use api::selected::RunKey;
 use api::snapshot::{StatView, WorldTile};
 use std::sync::Arc;

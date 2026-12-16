@@ -4,12 +4,9 @@ pub use crate::api_progress::{JournalEvidence, ProgressPage, QuestProgressRow};
 pub use crate::native::{ActionError, ActionHandle, NativeActions};
 pub use crate::preparation::{self, PreparationInput, PreparationKind, PreparedTask};
 pub use crate::quest_journal::{
-    title_matches, JournalMachine, JournalRequest, ROOT_289, TITLE_289,
+    normalize_journal, title_matches, JournalMachine, JournalRequest, ROOT_289, TITLE_289,
 };
-pub use crate::quester::{
-    compile::CompiledPath,
-    progress::{quest_colour, resolve_colour, resolve_journal},
-};
+pub use crate::quester_v2::schema::QuestDoc;
 pub use api::identity::{Cancellation, Scope, SlotKey};
 pub use api::quest_facts::QuestCatalog;
 pub use api::selected::Knowledge;
@@ -21,7 +18,7 @@ pub(super) type ProgressJob = PreparedTask<Result<PreparedProgress, Arc<str>>>;
 pub(super) struct PreparedProgress {
     selected: Arc<api::game_data::SelectedGameData>,
     revision: api::selected::ClientRevision,
-    path: Option<Arc<CompiledPath>>,
+    doc: Option<Arc<QuestDoc>>,
     requested_name: Option<Arc<str>>,
     quests: Arc<QuestCatalog>,
 }
@@ -34,7 +31,7 @@ pub(super) enum ProgressSeat {
         token: u64,
         run: RunKey,
         selected: Arc<api::game_data::SelectedGameData>,
-        bytes: Option<&'static [u8]>,
+        doc: Option<Arc<QuestDoc>>,
         requested_name: Option<Arc<str>>,
         input: PreparationInput,
     },

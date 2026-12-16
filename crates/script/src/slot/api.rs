@@ -8,7 +8,7 @@ use crate::native::{
     ActionError, NativeActions, OuterIdentity, Script, ScriptStatus, SettingsBag, StartError,
     StatusValue, WalkHandover, WalkReceipt,
 };
-use crate::quester::prereq::walk::PrereqWalk;
+use crate::prereq::walk::PrereqWalk;
 use api::selected::{ClientRevision, RunKey};
 use std::sync::Mutex;
 

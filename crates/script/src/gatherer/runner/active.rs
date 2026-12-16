@@ -9,7 +9,7 @@ use crate::gatherer::oneop::OneOp;
 use crate::gatherer::RecoveryState;
 use crate::native::walk::Walk;
 use crate::native::{ActionError, ActionHandle, NativeTick};
-use crate::quester::prereq::walk::PrereqWalk;
+use crate::prereq::walk::PrereqWalk;
 use api::snapshot::WorldTile;
 use std::sync::Arc;
 use std::task::Poll;

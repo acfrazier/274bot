@@ -469,7 +469,7 @@ impl Play {
     }
 
     /// Immutable sorted identities for the per-account partner picker.
-    pub fn quest_accounts(&self) -> Arc<[script::quester::pair::AccountKey]> {
+    pub fn quest_accounts(&self) -> Arc<[script::pair::AccountKey]> {
         self.harness.quest_pairs.accounts()
     }
 
@@ -534,14 +534,6 @@ mod memory_startup;
 #[cfg(test)]
 mod combat_proof;
 
-#[cfg(test)]
-#[path = "combat_live_proof_tests.rs"]
-mod combat_live_proof_tests;
-
-#[cfg(test)]
-#[path = "walk_guard_live_tests.rs"]
-mod walk_guard_live_tests;
-
 #[cfg(all(test, feature = "live-harness", feature = "test-support"))]
 mod walk_net_live_tests;
 
@@ -578,9 +570,6 @@ mod gather_held_live;
 mod gather_return_live;
 #[cfg(all(test, feature = "live-harness", feature = "test-support"))]
 mod gather_tool_buy_live;
-#[cfg(test)]
-#[path = "quester_journal_live_tests.rs"]
-mod quester_journal_live_tests;
 
 #[cfg(test)]
 #[path = "quest_watch_live_tests.rs"]

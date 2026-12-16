@@ -67,10 +67,9 @@ fn quester_bulk_start_blocked<Io>(
         Targets::Marked => scripts.browse_selection(),
         _ => None,
     };
-    let (registry, _) = script::quester::registry::snapshot_with_revision();
     names
         .iter()
-        .any(|name| quester_zones_unknown(core, scripts, name, card, &registry))
+        .any(|name| quester_zones_unknown(core, scripts, name, card))
 }
 
 /// Whether one bot's Quester danger zones are unknown without a plan.
@@ -79,10 +78,9 @@ fn quester_zones_unknown<Io>(
     scripts: &Scripts,
     name: &str,
     card: Option<&ScriptChoice>,
-    registry: &script::quester::registry::PathRegistry,
 ) -> bool {
     scripts
-        .quester_start_zones_for_card(core, name, card, registry)
+        .quester_start_zones_for_card(core, name, card)
         .map_or(true, |zones| zones.is_some())
 }
 

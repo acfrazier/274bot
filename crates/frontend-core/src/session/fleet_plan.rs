@@ -119,10 +119,10 @@ impl<Io> OperatorSession<Io> {
         let Some(planned_revision) = plan.quester_registry_revision else {
             return;
         };
-        let (registry, revision) = script::quester::registry::snapshot_with_revision();
+        let revision = crate::quester_paths::quester_registry_revision();
         let models = surface.models();
         let stale = if let Some(scripts) = models.scripts.as_deref() {
-            stale_disclosures(self, plan, scripts, &registry, revision, planned_revision)
+            stale_disclosures(self, plan, scripts, revision, planned_revision)
         } else {
             plan.quester_start_zones
                 .iter()
@@ -143,15 +143,13 @@ fn stale_disclosures<Io>(
     core: &OperatorSession<Io>,
     plan: &FleetPlan,
     scripts: &Scripts,
-    registry: &script::quester::registry::PathRegistry,
     revision: u64,
     planned_revision: u64,
 ) -> Vec<ProfileIdentity> {
     let mut stale = Vec::new();
     for disclosure in &plan.quester_start_zones {
         let profile = core.name_for_identity(disclosure.profile);
-        let current =
-            scripts.quester_start_zones_for_card(core, &profile, plan.card.as_ref(), registry);
+        let current = scripts.quester_start_zones_for_card(core, &profile, plan.card.as_ref());
         let current_has_quester = current.as_ref().map_or(true, Option::is_some);
         let changed = !current
             .as_ref()

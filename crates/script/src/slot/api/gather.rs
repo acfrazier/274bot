@@ -152,7 +152,6 @@ impl SlotScript {
             banks: Arc::clone(banks),
             retained: Arc::clone(retained),
             account: String::new(),
-            nav: None,
         }) {
             Ok(job) => {
                 seat.gather = GatherSeat::Preparing { token: *token, job };
@@ -335,7 +334,6 @@ impl SlotScript {
             banks: Arc::clone(&banks),
             retained: Arc::clone(&retained),
             account: String::new(),
-            nav: None,
         }) {
             Ok(job) => {
                 self.control_generation = generation;

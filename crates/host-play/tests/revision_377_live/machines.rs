@@ -13,7 +13,7 @@ use script::native::walk::Walk;
 use script::native::{
     ActionHandle, NativeTick, Script, ScriptFailure, ScriptFlow, WalkReceipt, WalkRequest,
 };
-use script::quester::families::reach::{Reach, ReachArgs, ReachKind};
+use script::reach::{Reach, ReachArgs, ReachKind};
 use std::sync::Mutex;
 use std::task::Poll;
 use vault::{Profile, ProfileSettings};

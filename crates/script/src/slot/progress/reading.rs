@@ -1,104 +1,144 @@
-//! The `Reading` phase of a progress attempt: poll a started journal read, or
-//! resolve a compiled path or a requested name into the terminal progress page.
+//! The `Reading` phase of a progress attempt backed by Quester v2 `QuestDoc`.
 
 use super::failure::error_reason;
 use super::*;
+use api::quest_progress::{EvidenceStamp, JournalRead};
+use api::selected::{Gap, Truth};
 
-/// One frame's read outcome: keep the `Reading` state, or publish a terminal
-/// page and go idle.
 enum ProgressRead {
     Continue,
     Done(ProgressPage),
-    /// Go idle without publishing a page (the name read found no request).
     Idle,
 }
 
-/// The mutable `Reading` state a terminal read may update.
 struct ProgressReadState<'a> {
     since: &'a mut Option<Duration>,
     journal: &'a mut Option<Box<ActionHandle<JournalMachine>>>,
 }
 
-/// Flatten a `Knowledge` value to the row's stage/rule fact. A `Partial`
-/// reports its first gap, or a synthetic one when empty.
-fn knowledge(value: Knowledge<api::selected::FactKey>) -> Knowledge<Arc<str>> {
-    match value {
-        Knowledge::Known(value) => Knowledge::Known(value.0),
-        Knowledge::Unknown(gap) => Knowledge::Unknown(gap),
-        Knowledge::Partial { gaps, .. } => {
-            Knowledge::Unknown(gaps.first().cloned().unwrap_or_else(|| api::selected::Gap {
-                code: "partial-progress".into(),
-                sources: Arc::from([]),
-            }))
-        }
-    }
+fn quest_colour(
+    doc: &QuestDoc,
+    quests: &QuestCatalog,
+    snapshot: api::snapshot::SnapshotView<'_>,
+) -> Option<QuestListStatus> {
+    let facts = quests.quest(&doc.id).ok()?;
+    let rows = snapshot.quest_statuses()?;
+    rows.value
+        .iter()
+        .find(|row| row.name.eq_ignore_ascii_case(&facts.display))
+        .map(|row| row.status())
 }
 
-fn row(
-    path: &CompiledPath,
-    progress: api::quest_progress::QuestProgress,
+fn has_journal_markers(doc: &QuestDoc) -> bool {
+    doc.sequences
+        .iter()
+        .any(|seq| !seq.journal_markers.is_empty())
+}
+
+fn resolve_colour_row(
+    doc: &QuestDoc,
     colour: QuestListStatus,
-    journal_read: bool,
+    evidence: EvidenceStamp,
 ) -> Arc<QuestProgressRow> {
+    let (stage, complete) = match colour {
+        QuestListStatus::NotStarted => (Knowledge::Known(Arc::from("0")), Truth::False),
+        QuestListStatus::Complete => (Knowledge::Known(Arc::from("complete")), Truth::True),
+        QuestListStatus::InProgress => (Knowledge::Known(Arc::from("in_progress")), Truth::False),
+        QuestListStatus::Unknown => (
+            Knowledge::Unknown(Gap {
+                code: "quest-colour-unknown".into(),
+                sources: Arc::from([]),
+            }),
+            Truth::Unknown,
+        ),
+    };
     Arc::new(QuestProgressRow {
-        quest: progress.quest.0,
-        display: Arc::clone(&path.display_name),
+        quest: Arc::from(doc.id.as_str()),
+        display: Arc::from(doc.display.as_str()),
         colour,
-        stage: knowledge(progress.stage),
-        complete: progress.complete,
-        rule: knowledge(progress.rule),
-        flags: progress.flags,
-        evidence: progress.evidence,
-        journal_read,
-        binding: progress.binding.0,
-        role: progress.role.map(|role| role.0),
+        stage,
+        complete,
+        rule: Knowledge::Known(Arc::from("colour")),
+        flags: Arc::from([]),
+        evidence,
+        journal_read: false,
+        binding: Arc::from("default"),
+        role: None,
     })
 }
 
-/// Whether the quest journal title for `expected` is open on the journal tab.
+fn seq_matches_journal(seq: &crate::quester_v2::schema::QuestSequence, normalized: &str) -> bool {
+    !seq.journal_markers.is_empty()
+        && seq
+            .journal_markers
+            .iter()
+            .any(|m| normalized.contains(&crate::quest_journal::normalize_text(m)))
+}
+
+fn resolve_journal_row(doc: &QuestDoc, read: &JournalRead) -> Arc<QuestProgressRow> {
+    let normalized = normalize_journal(&read.lines);
+    let matched = doc
+        .sequences
+        .iter()
+        .rev()
+        .find(|seq| seq_matches_journal(seq, &normalized))
+        .map(|seq| Arc::<str>::from(seq.stage.to_string()));
+    let stage = match matched {
+        Some(stage) => Knowledge::Known(stage),
+        None => Knowledge::Unknown(Gap {
+            code: "journal-no-match".into(),
+            sources: Arc::from([]),
+        }),
+    };
+    Arc::new(QuestProgressRow {
+        quest: Arc::from(doc.id.as_str()),
+        display: Arc::from(doc.display.as_str()),
+        colour: QuestListStatus::InProgress,
+        stage,
+        complete: Truth::False,
+        rule: Knowledge::Known(Arc::from("journal")),
+        flags: Arc::from([]),
+        evidence: read.acquired,
+        journal_read: true,
+        binding: Arc::from("default"),
+        role: None,
+    })
+}
+
 fn progress_journal_title_open(snapshot: &api::snapshot::SnapshotView<'_>, expected: &str) -> bool {
     snapshot
         .journal_widgets(ROOT_289, TITLE_289)
         .is_some_and(|page| title_matches(page.value.title, expected))
 }
 
-/// One observed main modal's occupancy. The `ROOT_289` journal counts as free
-/// only when its title page is open; a path-closable root is free; any other
-/// visible main modal blocks the read.
 fn progress_main_modal_occupied(
     modal: api::snapshot::JournalModalView<'_>,
     snapshot: &api::snapshot::SnapshotView<'_>,
     prepared: &PreparedProgress,
-    path: &CompiledPath,
-    modal_close: &crate::interact::ModalCloseCapability,
+    doc: &QuestDoc,
 ) -> bool {
     if modal.root == ROOT_289 {
         let expected = prepared
             .quests
-            .quest(path.id.0.as_ref())
+            .quest(&doc.id)
             .ok()
             .and_then(|facts| facts.journal_title.as_deref());
         return !expected.is_some_and(|expected| progress_journal_title_open(snapshot, expected));
     }
-    if modal_close.allows(modal.root) {
-        return false;
-    }
     modal.root != -1 || !modal.texts.is_empty()
 }
 
-/// Foreground occupancy of a modal owned by another quest: the main modal (as
-/// above) or a visible chat modal blocks the journal read.
 fn progress_modal_occupied(
     snapshot: &api::snapshot::SnapshotView<'_>,
     prepared: &PreparedProgress,
-    path: &CompiledPath,
-    modal_close: &crate::interact::ModalCloseCapability,
+    doc: &QuestDoc,
 ) -> bool {
-    snapshot.main_modal().is_some_and(|modal| {
-        progress_main_modal_occupied(modal.value, snapshot, prepared, path, modal_close)
-    }) || snapshot
-        .chat_modal()
-        .is_some_and(|modal| modal.value.root != -1 || !modal.value.texts.is_empty())
+    snapshot
+        .main_modal()
+        .is_some_and(|modal| progress_main_modal_occupied(modal.value, snapshot, prepared, doc))
+        || snapshot
+            .chat_modal()
+            .is_some_and(|modal| modal.value.root != -1 || !modal.value.texts.is_empty())
 }
 
 impl SlotScript {
@@ -134,15 +174,15 @@ impl SlotScript {
         let (read, evidence) = if journal.is_some() {
             let handle = journal.as_deref().expect("journal handle present");
             progress_journal_terminal(*token, prepared, handle, &mut actions, &mut cx)
-        } else if let Some(path) = prepared.path.as_deref() {
-            progress_path_terminal(
+        } else if let Some(doc) = prepared.doc.as_deref() {
+            progress_doc_terminal(
                 *token,
                 prepared,
                 ProgressReadState {
                     since: &mut *since,
                     journal: &mut *journal,
                 },
-                path,
+                doc,
                 &mut actions,
                 &mut cx,
             )
@@ -168,22 +208,13 @@ impl SlotScript {
     }
 }
 
-/// The started journal read settles the attempt: a pending poll keeps the
-/// `Reading` state, an error refuses, and a finished read resolves the
-/// compiled path or reports the journal evidence.
 fn progress_journal_terminal(
     token: u64,
     prepared: &PreparedProgress,
     handle: &ActionHandle<JournalMachine>,
     actions: &mut NativeActions,
     cx: &mut crate::native::ActionContext<'_>,
-) -> (
-    ProgressRead,
-    Option<(
-        api::quest_progress::EvidenceStamp,
-        api::quest_progress::EvidenceStamp,
-    )>,
-) {
+) -> (ProgressRead, Option<(EvidenceStamp, EvidenceStamp)>) {
     match actions.poll(handle, cx) {
         Poll::Pending => (ProgressRead::Continue, None),
         Poll::Ready(Err(error)) => (
@@ -195,15 +226,10 @@ fn progress_journal_terminal(
         ),
         Poll::Ready(Ok(read)) => {
             let evidence = Some((read.acquired, read.closed));
-            let read = if let Some(path) = prepared.path.as_deref() {
+            let read = if let Some(doc) = prepared.doc.as_deref() {
                 ProgressRead::Done(ProgressPage::Done {
                     token,
-                    row: row(
-                        path,
-                        resolve_journal(path, &read, None),
-                        QuestListStatus::InProgress,
-                        true,
-                    ),
+                    row: resolve_journal_row(doc, &read),
                 })
             } else {
                 ProgressRead::Done(ProgressPage::JournalDone {
@@ -216,24 +242,15 @@ fn progress_journal_terminal(
     }
 }
 
-/// A compiled path read: an unknown colour waits eight seconds before it
-/// refuses; an in-progress quest with rules checks modal occupancy and then
-/// starts the journal read; otherwise the row resolves now.
-fn progress_path_terminal(
+fn progress_doc_terminal(
     token: u64,
     prepared: &PreparedProgress,
     state: ProgressReadState<'_>,
-    path: &CompiledPath,
+    doc: &QuestDoc,
     actions: &mut NativeActions,
     cx: &mut crate::native::ActionContext<'_>,
-) -> (
-    ProgressRead,
-    Option<(
-        api::quest_progress::EvidenceStamp,
-        api::quest_progress::EvidenceStamp,
-    )>,
-) {
-    let colour = quest_colour(path, &prepared.quests, cx.snapshot());
+) -> (ProgressRead, Option<(EvidenceStamp, EvidenceStamp)>) {
+    let colour = quest_colour(doc, &prepared.quests, cx.snapshot());
     let Some(colour) = colour.filter(|colour| *colour != QuestListStatus::Unknown) else {
         let since = state.since.get_or_insert(cx.active_now());
         if cx.active_now().saturating_sub(*since) < Duration::from_secs(8) {
@@ -247,8 +264,8 @@ fn progress_path_terminal(
             None,
         );
     };
-    if colour == QuestListStatus::InProgress && !path.progress.rules.is_empty() {
-        if progress_modal_occupied(&cx.snapshot(), prepared, path, &path.modal_close) {
+    if colour == QuestListStatus::InProgress && has_journal_markers(doc) {
+        if progress_modal_occupied(&cx.snapshot(), prepared, doc) {
             return (
                 ProgressRead::Done(ProgressPage::Refused {
                     token,
@@ -259,9 +276,9 @@ fn progress_path_terminal(
         }
         return match actions.begin::<JournalMachine>(
             JournalRequest {
-                quest: path.id.clone(),
+                quest: api::selected::FactKey::new(doc.id.as_str()),
                 facts: Arc::clone(&prepared.quests),
-                modal_close: path.modal_close.clone(),
+                modal_close: crate::interact::ModalCloseCapability::none(),
             },
             cx,
         ) {
@@ -281,32 +298,19 @@ fn progress_path_terminal(
     (
         ProgressRead::Done(ProgressPage::Done {
             token,
-            row: row(
-                path,
-                resolve_colour(path, colour, cx.evidence()),
-                colour,
-                false,
-            ),
+            row: resolve_colour_row(doc, colour, cx.evidence()),
         }),
         None,
     )
 }
 
-/// The name-only read (no compiled path): find the requested quest, then
-/// either report it journal-done or start its journal read.
 fn progress_name_terminal(
     token: u64,
     prepared: &PreparedProgress,
     journal: &mut Option<Box<ActionHandle<JournalMachine>>>,
     actions: &mut NativeActions,
     cx: &mut crate::native::ActionContext<'_>,
-) -> (
-    ProgressRead,
-    Option<(
-        api::quest_progress::EvidenceStamp,
-        api::quest_progress::EvidenceStamp,
-    )>,
-) {
+) -> (ProgressRead, Option<(EvidenceStamp, EvidenceStamp)>) {
     let Some(requested_name) = prepared.requested_name.as_deref() else {
         return (ProgressRead::Idle, None);
     };

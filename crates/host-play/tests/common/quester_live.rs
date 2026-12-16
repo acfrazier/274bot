@@ -1494,9 +1494,9 @@ fn run_cells(
         return Err("QUESTER_TICK_MS requires a single-account Quester live cell".into());
     }
     let fast_settings = if apply_fast_settings {
-        scenario::quester::QuesterFastSettings::from_env()?
+        QuesterFastSettings::from_env()?
     } else {
-        scenario::quester::QuesterFastSettings {
+        QuesterFastSettings {
             tick_ms: None,
             sustain_run: false,
         }
@@ -1554,7 +1554,7 @@ fn run_cells(
         .iter()
         .any(|cell| cell.scenario.settings.nav.allow_danger_zones);
     if apply_fast_settings {
-        scenario::quester::apply_quester_fast_settings(&mut cells[0].scenario, fast_settings);
+        apply_quester_fast_settings(&mut cells[0].scenario, fast_settings);
     }
     let scenario_deadline = cells
         .iter()
@@ -3816,58 +3816,139 @@ fn macro_event_plan_from_env() -> Option<MacroEventPlan> {
     })
 }
 
+struct QuesterFastSettings {
+    tick_ms: Option<u32>,
+    sustain_run: bool,
+}
+
+impl QuesterFastSettings {
+    fn from_env() -> Result<Self, String> {
+        let tick_ms = match std::env::var_os("QUESTER_TICK_MS") {
+            None => None,
+            Some(raw) => {
+                let text = raw
+                    .into_string()
+                    .map_err(|_| "QUESTER_TICK_MS must be UTF-8".to_owned())?;
+                let value = text
+                    .trim()
+                    .parse::<u32>()
+                    .map_err(|err| format!("QUESTER_TICK_MS invalid: {err}"))?;
+                if value < 300 {
+                    return Err(format!("QUESTER_TICK_MS must be >= 300, got {value}"));
+                }
+                Some(value)
+            }
+        };
+        let sustain_run = match std::env::var_os("QUESTER_SUSTAIN_RUN") {
+            None => tick_ms.is_some(),
+            Some(raw) => match raw.to_string_lossy().trim() {
+                "0" => false,
+                "1" => true,
+                other => return Err(format!("QUESTER_SUSTAIN_RUN must be 0 or 1, got {other:?}")),
+            },
+        };
+        Ok(Self {
+            tick_ms,
+            sustain_run,
+        })
+    }
+}
+
+fn apply_quester_fast_settings(scenario: &mut scenario::Scenario, settings: QuesterFastSettings) {
+    if let Some(ms) = settings.tick_ms {
+        scenario.settings.nav.engine_speed_ms = Some(ms);
+        scenario.settings.teardown_world_speed_ms = Some(600);
+        scenario.steps.insert(
+            0,
+            scenario::Step {
+                name: "confirm quest world tick speed",
+                kind: scenario::StepKind::Perform {
+                    send: Box::new(|_, _| true),
+                },
+                wait: scenario::Wait {
+                    arm: scenario::Proof::WorldSpeedChanged { ms },
+                    budget_ticks: 80,
+                },
+            },
+        );
+    }
+    if settings.sustain_run {
+        scenario
+            .settings
+            .sustains
+            .extend(scenario::nav_energy_sustains());
+    }
+}
+
 pub struct PathCell<'a> {
-    /// Content quest id; the Path body comes from the release index, or from
-    /// the folder the `FolderSource` registry currently serves.
     pub quest: &'static str,
-    /// Selected quest-tab display (checked against the identity row).
     pub display: &'static str,
     pub label: String,
-    /// Optional authored stage; `None` starts from clean quest state.
     pub stage: Option<&'a str>,
-    pub loadout: Option<scenario::quester::FixtureLoadout<'a>>,
     pub extra_items: &'a [(&'a str, i32)],
-    /// Skill levels from a Path seed file; they replace the profile level.
     pub skills: &'a [(&'a str, i32)],
-    /// Explicit operator seeds for hint-less stages (released Cook: the stage
-    /// varp and value, recorded like every other cheat). See
-    /// `scenario::quester::quester_stage_with_seeds`.
     pub seed_vars: &'a [(&'a str, i32)],
-    /// Selected starting tile; may be a bank instead of the Path anchor.
     pub stand: WorldTile,
     pub mode: Mode,
-    /// Auxiliary pre-Start setup (bank stock, prerequisite quest flags),
-    /// inserted before the fixture's final relog. Never gameplay.
     pub before_relog: Vec<scenario::Step>,
 }
 
 pub fn path_cell(spec: PathCell<'_>) -> Result<Cell, String> {
-    let (path, _) = scenario::quester::load_quester_path_document(spec.quest)?;
-    let selected = api::game_data::for_revision(api::selected::ClientRevision::R289)
-        .map_err(|error| error.to_string())?;
-    let fixture =
-        scenario::quester::build_quester_path_fixture(scenario::quester::QuesterPathFixture {
-            name: spec.quest,
-            quest_display: spec.display,
-            path: &path,
-            selected: &selected,
-            stage: spec.stage,
-            loadout: spec.loadout,
-            extra_items: spec.extra_items,
-            skills: spec.skills,
-            seed_vars: spec.seed_vars,
-            stand: spec.stand,
-            before_relog: spec.before_relog,
-        })?;
-    let seed = fixture.seed;
+    let items: &'static [(&'static str, i32)] = Box::leak(
+        spec.extra_items
+            .iter()
+            .map(|&(name, qty)| (&*Box::leak(name.to_owned().into_boxed_str()), qty))
+            .collect::<Vec<_>>()
+            .into_boxed_slice(),
+    );
+    let mut scen =
+        scenario::quester_stage(spec.quest, spec.display, "cookquest", 0, items, spec.stand);
+    let seed_vars: Vec<(String, i32)> = spec
+        .seed_vars
+        .iter()
+        .map(|&(k, v)| (k.to_owned(), v))
+        .collect();
+    let skills: Vec<(String, i32)> = spec
+        .skills
+        .iter()
+        .map(|&(k, v)| (k.to_owned(), v))
+        .collect();
+    let start_pos = scen
+        .steps
+        .iter()
+        .position(|step| matches!(step.kind, scenario::StepKind::StartScript))
+        .unwrap_or(scen.steps.len());
+    let mut injected = Vec::new();
+    if !seed_vars.is_empty() || !skills.is_empty() {
+        injected.push(scenario::Step {
+            name: "seed custom vars and skills",
+            kind: scenario::StepKind::Perform {
+                send: Box::new(move |c, _| {
+                    for (varp, val) in &seed_vars {
+                        let _ = api::interact::cheat(c, &format!("setvar {varp} {val}"));
+                    }
+                    for (skill, lvl) in &skills {
+                        let _ = api::interact::cheat(c, &format!("setstat {skill} {lvl}"));
+                    }
+                    true
+                }),
+            },
+            wait: scenario::Wait {
+                arm: scenario::Proof::Stat { id: 16, min: 0 },
+                budget_ticks: 40,
+            },
+        });
+    }
+    injected.extend(spec.before_relog);
+    scen.steps.splice(start_pos..start_pos, injected);
     Ok(Cell {
         quest: spec.quest,
         display: spec.display,
         label: spec.label,
-        scenario: fixture.scenario,
-        start_settings: fixture.start_settings,
+        scenario: scen,
+        start_settings: Map::new(),
         mode: spec.mode,
-        observe_start: Some(Box::new(move |snapshot| seed.observe_start(snapshot))),
+        observe_start: None,
     })
 }
 #[cfg(test)]

@@ -2,7 +2,7 @@ use crate::native::{
     CompiledCard, ConfigError, NativeTick, PrepareContext, PreparedConfig, RetainedMemory, Script,
     ScriptFailure, ScriptFlow, SettingsBag, StartError,
 };
-use crate::quester::prereq::walk::PrereqWalk;
+use crate::prereq::walk::PrereqWalk;
 use crate::{CompiledId, SettingDef};
 use api::selected::RunKey;
 use std::sync::Arc;

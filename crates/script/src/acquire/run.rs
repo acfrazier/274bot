@@ -9,8 +9,8 @@ use crate::native::{
     WalkRecoveryFailure, WalkRecoveryFrame, WalkRequest,
 };
 use crate::native_bank::{BankMachine, BankRequest};
-use crate::quester::prereq::reach::{PrereqSelect, PrereqSelectOther};
-use crate::quester::prereq::walk::PrereqWalk;
+use crate::prereq::reach::{PrereqSelect, PrereqSelectOther};
+use crate::prereq::walk::PrereqWalk;
 use api::named_banks::{BankPreferences, NamedBankFacts};
 use api::selected::RunKey;
 use api::snapshot::ItemView;
@@ -27,8 +27,6 @@ use self::steps::Flow;
 pub(crate) const MAX_OPEN_ATTEMPTS: u8 = 3;
 pub(crate) const MAX_CLOSE_ATTEMPTS: u8 = 3;
 pub(crate) const MAX_WEAR_ATTEMPTS: u8 = 4;
-const BANK_RETURN_POSITION_UNAVAILABLE: &str =
-    "player position unavailable for optional bank return check";
 const _: () = assert!(2 * MAX_MEMO <= u8::MAX as usize);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -78,16 +76,6 @@ enum WearStep {
     Skip,
 }
 
-#[derive(Clone, Copy)]
-enum BankReturnTarget {
-    NotRequired,
-    Required(WorldTile),
-    Unavailable,
-}
-
-const _: () =
-    assert!(std::mem::size_of::<BankReturnTarget>() <= std::mem::size_of::<Option<WorldTile>>());
-
 pub struct AcquireRun {
     request: AcquireRequest,
     banks: Arc<NamedBankFacts>,
@@ -102,7 +90,6 @@ pub struct AcquireRun {
     access: Option<Arc<BankStandAccess>>,
     target: Option<WorldTile>,
     walk_retry: Option<Box<WalkRecovery>>,
-    bank_return_to: BankReturnTarget,
     withdrawals: Option<Arc<[Withdrawal]>>,
     wears: Option<Box<[WearStep]>>,
     purchases: Option<Arc<[Purchase]>>,
@@ -180,7 +167,6 @@ impl AcquireRun {
             access: None,
             target: None,
             walk_retry: None,
-            bank_return_to: BankReturnTarget::NotRequired,
             withdrawals: None,
             wears: None,
             purchases: None,
@@ -228,12 +214,6 @@ impl AcquireRun {
             self.bank = None;
         }
         self
-    }
-
-    /// Optional supplies must not strand the owner away from its current stage.
-    pub(crate) fn require_bank_return(&mut self, target: Option<WorldTile>) {
-        self.bank_return_to =
-            target.map_or(BankReturnTarget::Unavailable, BankReturnTarget::Required);
     }
 
     pub fn poll(
@@ -285,9 +265,6 @@ impl AcquireRun {
             return Err(ActionError::Unavailable(Arc::from(
                 "required bank is not in the bank catalog",
             )));
-        }
-        if matches!(self.bank_return_to, BankReturnTarget::Unavailable) {
-            return Err(self.no_bank_candidate(Some(Arc::from(BANK_RETURN_POSITION_UNAVAILABLE))));
         }
         if let Some(block) = &self.block {
             return Err(block.action_error());
@@ -678,13 +655,7 @@ impl AcquireRun {
     fn no_bank_candidate(&mut self, detail: Option<Arc<str>>) -> ActionError {
         self.pick_kind = Some(PickKind::NoCandidate);
         let Some(state) = self.access_recovery.as_ref() else {
-            return ActionError::Unavailable(
-                if matches!(self.bank_return_to, BankReturnTarget::NotRequired) {
-                    Arc::from("no eligible bank")
-                } else {
-                    detail.unwrap_or_else(|| Arc::from("no eligible bank"))
-                },
-            );
+            return ActionError::Unavailable(Arc::from("no eligible bank"));
         };
         let mut message =
             detail.map_or_else(|| String::from("no eligible bank"), |d| d.to_string());
@@ -693,12 +664,6 @@ impl AcquireRun {
             message.push_str(reason);
         }
         ActionError::Blocked(Arc::from(message))
-    }
-
-    /// Only a settled, typed bank-pick refusal permits an optional owner to
-    /// continue without a bank. Other acquisition errors remain failures.
-    pub(crate) fn bank_unavailable(&self) -> bool {
-        self.pick_kind == Some(PickKind::NoCandidate)
     }
 
     /// The last access-walk failure's reason, kept by the owner across a

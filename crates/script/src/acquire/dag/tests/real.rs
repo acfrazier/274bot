@@ -24,12 +24,12 @@ pub(super) fn real() -> Option<Real> {
         return None;
     }
     let data = api::game_data::for_revision(ClientRevision::R289).expect("289 selected data");
-    let recipes = crate::quester::compile::prepare_for_test({
+    let recipes = crate::preparation::prepare_for_test({
         let data = Arc::clone(&data);
         move |worker| data.prepare_recipes(worker)
     })
     .expect("289 recipe catalog");
-    let gather = crate::quester::compile::prepare_for_test({
+    let gather = crate::preparation::prepare_for_test({
         let data = Arc::clone(&data);
         move |worker| data.prepare_gathering(worker)
     })

@@ -29,13 +29,9 @@ impl AcquireRun {
             return Poll::Pending;
         }
         let Some(from) = tick.cx.snapshot().here() else {
-            let error = if matches!(self.bank_return_to, BankReturnTarget::NotRequired) {
-                self.attach_last_access_reason(ActionError::Unavailable(Arc::from(
-                    "player position unavailable for bank selection",
-                )))
-            } else {
-                self.no_bank_candidate(Some(Arc::from(BANK_RETURN_POSITION_UNAVAILABLE)))
-            };
+            let error = self.attach_last_access_reason(ActionError::Unavailable(Arc::from(
+                "player position unavailable for bank selection",
+            )));
             return Poll::Ready(Err(error));
         };
         let args = bank::SelectArgs {
@@ -45,10 +41,7 @@ impl AcquireRun {
             options: self.request.walk,
             explicit: self.explicit.clone(),
             allow_air_fallback: false,
-            return_to: match self.bank_return_to {
-                BankReturnTarget::Required(target) => Some(target),
-                BankReturnTarget::NotRequired | BankReturnTarget::Unavailable => None,
-            },
+            return_to: None,
         };
         if let Some(avoid) = self.access_recovery.as_ref().and_then(|state| state.avoid) {
             self.active = Active::SelectOther(PrereqSelectOther::begin(

@@ -24,9 +24,13 @@ pub mod cast;
 pub mod channel;
 pub mod combat;
 mod combat_session;
+/// Quest records exposed to JS/catalog scripts from selected content and Quester v2 docs.
+pub mod compat_quests;
 /// Curated script site configuration and the hostile-attacker predicate.
 pub mod content;
 pub mod ctx;
+/// Shared native dialogue continuation driver.
+pub mod dialogue;
 
 pub mod duel_arena;
 pub mod economy;
@@ -37,6 +41,10 @@ pub mod escape_runes;
 pub mod fishing_gear;
 
 pub mod food_policy;
+/// Route-measured poison-clock ticks for food sizing.
+pub mod food_route;
+/// Shield of Arrav gang evidence resolution.
+pub mod gang;
 /// Borrowed preset-location helpers for compiled and compatibility callers.
 pub mod gather_locations;
 /// Native gather-tool selection over the posted `api::gather_tools` rows.
@@ -73,11 +81,18 @@ pub mod native_production;
 pub mod native_shop;
 #[cfg(feature = "neural-combat")]
 pub mod neural_combat;
+/// Compact per-scope NPC sighting pin shared by native reach.
+pub mod npc_pin;
 pub mod paint;
+/// Reciprocal two-account pair coordination contract.
+pub mod pair;
 pub mod preparation;
-pub mod quester;
+/// Content-witnessed navigation prerequisite runner and action wrappers.
+pub mod prereq;
 /// Pure ranged supply predicate (`rangeSupplyEmpty`).
 pub mod ranged;
+/// Native reach/door/ground-take machines and approach recovery.
+pub mod reach;
 /// The reach capability: whether a loc, NPC or ground item can be operated from
 /// here, where to stand, and the walk there; plus the posted-flood readers.
 pub mod reach_rules;

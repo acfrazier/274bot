@@ -89,32 +89,6 @@ fn melee_type(name: &str) -> &str {
     }
 }
 
-pub(crate) fn same_or_lower_melee_weapon(candidate: &str, wanted: &str) -> bool {
-    match (metal_tier_rank(candidate), metal_tier_rank(wanted)) {
-        (Some(candidate_rank), Some(wanted_rank)) => {
-            candidate_rank <= wanted_rank
-                && melee_type(candidate).eq_ignore_ascii_case(melee_type(wanted))
-        }
-        _ => false,
-    }
-}
-
-pub(crate) fn same_or_lower_metal_item(candidate: &str, wanted: &str) -> bool {
-    match (metal_tier_rank(candidate), metal_tier_rank(wanted)) {
-        (Some(candidate_rank), Some(wanted_rank)) => {
-            candidate_rank <= wanted_rank
-                && metal_suffix(candidate)
-                    .zip(metal_suffix(wanted))
-                    .is_some_and(|(candidate, wanted)| candidate.eq_ignore_ascii_case(wanted))
-        }
-        _ => false,
-    }
-}
-
-pub(crate) fn is_melee_weapon(family: &[EquipmentNameEntry], name: &str) -> bool {
-    weapon_names(family).any(|candidate| candidate.eq_ignore_ascii_case(name))
-}
-
 /// JS `indexOf`: -1 when absent.
 fn index_of(list: &[&str], key: &str) -> i32 {
     list.iter()
