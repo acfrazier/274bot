@@ -574,7 +574,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Sled",
+          "name": "slope",
           "action": "Slide",
           "tile": [
             2772,
@@ -644,7 +644,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Sled",
+          "name": "slope",
           "action": "Slide",
           "tile": [
             2785,
@@ -657,7 +657,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Tunnel entrance",
+          "name": "trollromance_piste_exit_tunnel_exit",
           "action": "Enter",
           "tile": [
             2795,
@@ -670,7 +670,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Tunnel entrance",
+          "name": "trollromance_piste_exit_tunnel_bottom",
           "action": "Enter",
           "tile": [
             2771,

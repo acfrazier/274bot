@@ -115,7 +115,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Leprechaun tree",
+          "name": "leprechauntree",
           "action": "Chop",
           "tile": [
             3138,
@@ -521,7 +521,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Zanaris door",
+          "name": "zanarisdoor",
           "action": "Open",
           "tile": [
             3202,

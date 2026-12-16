@@ -434,17 +434,17 @@
           "comment": "Add ground sulphur to the naphtha barrel"
         },
         {
-          "kind": "interact",
+          "kind": "use",
+          "item": "limestone",
           "target_kind": "loc",
-          "name": "Small furnace",
-          "action": "Use",
+          "target": "Small furnace",
           "tile": [
             2185,
             3145,
             0
           ],
           "radius": 3,
-          "comment": "Use the furnace to process limestone into quicklime"
+          "comment": "Put limestone into the furnace to make quicklime"
         },
         {
           "kind": "use",
@@ -478,19 +478,6 @@
           ],
           "radius": 3,
           "comment": "Load the barrel bomb onto the catapult"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Catapult-lever",
-          "action": "Pull",
-          "tile": [
-            2185,
-            3140,
-            0
-          ],
-          "radius": 3,
-          "comment": "Fire the barrel bomb into Tyras's tent"
         }
       ]
     },

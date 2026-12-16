@@ -61,23 +61,22 @@
           "comment": "Obtain shears (bank or Lumbridge General Store)"
         },
         {
-          "kind": "interact",
+          "kind": "use",
+          "item": "shears",
           "target_kind": "npc",
-          "name": "Sheep",
-          "action": "Shear",
+          "target": "sheepunsheered",
           "tile": [
             3197,
             3266,
             0
           ],
           "radius": 8,
-          "until_item": "wool",
-          "until_qty": 20,
+          "repeat": 0,
           "skip_if": {
             "has_item": "wool",
             "has_qty": 20
           },
-          "comment": "Shear unshorn sheep on Farmer Fred's farm until 20 wool are collected"
+          "comment": "Shear unshorn sheep with shears until 20 wool are collected"
         },
         {
           "kind": "interact",
