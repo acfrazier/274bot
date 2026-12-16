@@ -14,8 +14,8 @@ use std::sync::Arc;
 use api::game_data::SelectedGameData;
 use api::query::{pack_reach_query, ReachQueryView, SceneQuery};
 use api::snapshot::{CollisionFlags, SceneView, WorldTile};
-use client::dash3d::{CollisionMap, LocAngle, LocShape};
-use client::io::ClientRevision;
+use api::ClientRevision;
+use client_adapter::dash3d::{CollisionMap, LocAngle, LocShape};
 use nav_planner::grid::StepGrid;
 use nav_planner::router::{find_missing_item_reqs, FindOptions, MissingReq};
 use nav_planner::tile::Tile as NavTile;
@@ -145,7 +145,7 @@ fn luthas_house_scene() -> SceneView {
         level: 0,
         width: map.size_x,
         height: map.size_z,
-        collision_flags: CollisionFlags::Shared(Arc::new(map)),
+        collision_flags: CollisionFlags::Owned(map.flat_flags().to_vec()),
     }
 }
 
@@ -189,7 +189,7 @@ fn open_scene_at(center: TileInput) -> SceneView {
         level: center.level,
         width: map.size_x,
         height: map.size_z,
-        collision_flags: CollisionFlags::Shared(Arc::new(map)),
+        collision_flags: CollisionFlags::Owned(map.flat_flags().to_vec()),
     }
 }
 

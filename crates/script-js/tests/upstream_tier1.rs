@@ -315,8 +315,8 @@ fn upstream_tier1_runs_unmodified_sources_in_load() {
         }
     }
     let harness = include_str!("upstream/harness/bun_test.js");
-    let game_data = api::game_data::for_revision(client::io::ClientRevision::R289)
-        .expect("R289 selected game data");
+    let game_data =
+        api::game_data::for_revision(api::ClientRevision::R289).expect("R289 selected game data");
     let bank_facts = catalog_bank_facts();
     let results: Vec<_> = expected_files
         .iter()
@@ -863,8 +863,8 @@ await refuses('extraItemShop', () => extraItemShop('Rope'));
 await refuses('gateItemShop', () => gateItemShop('Shantay pass'));
 export default class RefreezeProbe extends LoopingBot { loop() {} }
 "#;
-    let game_data = api::game_data::for_revision(client::io::ClientRevision::R289)
-        .expect("R289 selected game data");
+    let game_data =
+        api::game_data::for_revision(api::ClientRevision::R289).expect("R289 selected game data");
     let untradeable_obj_id = game_data
         .items()
         .iter()

@@ -23,7 +23,7 @@ use api::selected::{FactKey, FamilyPreparation, InclusiveRange, QuestGate, Stage
 use api::snapshot::{GameSnapshot, QuestListStatus, QuestStatusView, WorldTile};
 use api::test_support::{embedded_game_data_available, local_asset_path};
 use api::work::{PreparationPhase, SharedCancellation, SliceBudget, StepContext, SystemClock};
-use client::io::ClientRevision;
+use api::ClientRevision;
 use script::native::{
     ActionHandle, HostAction, HostEffect, NativeTick, Script, ScriptFailure, ScriptFlow,
     WalkOptions,

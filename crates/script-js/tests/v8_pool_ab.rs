@@ -381,8 +381,7 @@ fn prepare_fleet(root: &Path, scratch: &Path, fleet: &str) -> (Vec<String>, Vec<
         .expect("register the rs2b0t catalog");
     let cache = JsCache::new(scratch.join("siblings"));
     let content = Content {
-        game: api::game_data::for_revision(client::io::ClientRevision::R289)
-            .expect("selected game data"),
+        game: api::game_data::for_revision(api::ClientRevision::R289).expect("selected game data"),
         banks: bank_facts(),
     };
     let names = fleet_names(fleet, &library);

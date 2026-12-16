@@ -34,8 +34,8 @@ libc = "0.2"
 [dev-dependencies]
 api = { path = "../api", features = ["test-support"] }
 allocation-counter = "0.8.1"
-# Native snapshot and selected-revision tests use the real client types.
-client = { workspace = true }
+# Snapshot and selected-revision tests use the real client types through the adapter.
+client-adapter = { workspace = true, features = ["test-support"] }
 script = { path = ".", default-features = false, features = ["test-hooks", "path-schema"] }
 
 [lints]

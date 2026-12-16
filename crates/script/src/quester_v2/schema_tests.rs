@@ -3,7 +3,7 @@ use crate::quester_v2::schema::QuestSequence;
 use crate::quester_v2::ui_state::{
     clear_ui_state, publish_ui_state, read_ui_state, QuesterUiSnapshot,
 };
-use client::io::ClientRevision;
+use api::ClientRevision;
 
 #[test]
 fn bundled_pilot_quests_parse_and_compile_preflight_cleanly() {

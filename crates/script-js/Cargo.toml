@@ -14,6 +14,8 @@ memory-profile = []
 
 [dependencies]
 api = { path = "../api" }
+# Live snapshot readers (item icon pixels) reach the published client cache.
+client-adapter = { workspace = true }
 # JavaScript parsing for import scans and TS -> JS lowering of catalog sources,
 # before V8 sees them. Not part of the embedder.
 deno_ast = { version = "=0.53.3", features = ["scopes", "transpiling"] }
@@ -43,7 +45,7 @@ libc = "0.2"
 [dev-dependencies]
 api = { path = "../api", features = ["test-support", "test-hooks"] }
 allocation-counter = "0.8.1"
-client = { workspace = true }
+client-adapter = { workspace = true, features = ["test-support"] }
 nav-planner = { path = "../nav-planner" }
 script = { path = "../script", default-features = false, features = ["test-hooks"] }
 script-js = { path = ".", default-features = false, features = ["test-hooks"] }

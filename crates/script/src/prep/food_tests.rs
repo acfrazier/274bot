@@ -2,7 +2,7 @@ use super::*;
 use api::bank_memory::{BankMemory, ObservedAt};
 use api::obj_names::ItemDefView;
 use api::snapshot::{ItemActionFamily, ItemContainer, ItemView};
-use client::io::ClientRevision;
+use api::ClientRevision;
 
 fn item_view(id: i32, slot: i32, count: i32) -> ItemView {
     ItemView {
