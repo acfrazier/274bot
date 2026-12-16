@@ -171,7 +171,7 @@ def assert_test_plan(test, parent: Path, login_update: str, test_update: str) ->
     test.assertEqual([cell.name for cell in test_plan.cells], ["panel.headed-render"])
     test.assertEqual(
         test_plan.not_live,
-        (f"{CLIENT_SUBMODULE_PATH}/crates/client/src/client/client_tests.rs",),
+        ("crates/client/src/client/client_tests.rs",),
     )
     test.assertEqual(test_plan.uncovered, ())
     test.assertEqual(test_plan.unclassified, ())
@@ -180,8 +180,8 @@ def assert_test_plan(test, parent: Path, login_update: str, test_update: str) ->
 def assert_moved_plan(test, parent: Path, test_update: str, moved_update: str) -> None:
     config = load_map()
     moved_paths = diff_paths(f"{test_update}..{moved_update}", parent)
-    old_path = f"{CLIENT_SUBMODULE_PATH}/crates/client/src/client/client.rs"
-    new_path = f"{CLIENT_SUBMODULE_PATH}/crates/client/tests/client.rs"
+    old_path = "crates/client/src/client/client.rs"
+    new_path = "crates/client/tests/client.rs"
     test.assertIn(old_path, moved_paths)
     test.assertIn(new_path, moved_paths)
     moved_plan = make_plan(moved_paths, config)

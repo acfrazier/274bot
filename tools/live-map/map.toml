@@ -212,8 +212,8 @@ globs = [
   "crates/script/tests/extension_dock.rs",
   "crates/script/tests/scenario_slot.rs",
   "crates/script/tests/surface_loading.rs",
-  "vendor/fr-client-rust/crates/client/src/client/scenario_observe.rs",
-  "vendor/fr-client-rust/crates/client/src/client/scenario_observe_tests.rs",
+  "crates/client/src/client/scenario_observe.rs",
+  "crates/client/src/client/scenario_observe_tests.rs",
 ]
 cells = [
   "scenario.file-ground-walk-live|LIVE=1 BOT_REVISION=289 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip SCENARIO_FILE=tests/scenarios/file_ground_walk.luau SCENARIO_CASE=ground-walk SCENARIO_EVIDENCE=${LIVE_EVIDENCE_DIR:?} WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p scenario --no-default-features --features scenario-luau --test scenario_file -- --ignored --exact scenario_file --nocapture --test-threads=1",
@@ -289,7 +289,7 @@ globs = [
   "crates/scenario/src/**",
   "crates/vault/src/**",
   "vendor/fr-client-rust",
-  "vendor/fr-client-rust/crates/client/src/**",
+  "crates/client/src/**",
 ]
 
 [not_live]
@@ -405,8 +405,8 @@ globs = [
   "vendor/fr-client-rust/tools/verify_revision_377_wire.py",
   # These 377-only client paths are never reached by 274/289. The
   # revision_377_rebuild and build.rs region_tests provide offline proof.
-  "vendor/fr-client-rust/crates/client/src/client/runtime_377.rs",
-  "vendor/fr-client-rust/crates/client/src/core/build.rs",
+  "crates/client/src/client/runtime_377.rs",
+  "crates/client/src/core/build.rs",
   "crates/script/paths/path.schema.json",
   "crates/scenario/tests/**",
   # The e2e crate merged into crates/scenario/tests; keep its removal classified as non-live.
@@ -614,8 +614,8 @@ globs = [
   "crates/vault/src/secret.rs",
   # These helper files are gated by cfg(test) declarations in client/mod.rs:33 and lib.rs:18.
   # The declarations stay live so future product changes remain visible.
-  "vendor/fr-client-rust/crates/client/src/client/test_support.rs",
-  "vendor/fr-client-rust/crates/client/src/test_support.rs",
+  "crates/client/src/client/test_support.rs",
+  "crates/client/src/test_support.rs",
   # Approved merge ancestry: workspace version/lint declarations.
   "Cargo.toml",
   "Cargo.lock",
@@ -847,10 +847,10 @@ globs = [
   "crates/script/src/api_progress.rs",
   "crates/script/src/fishing_gear.rs",
   "crates/script/src/identity.rs",
-  "vendor/fr-client-rust/crates/client/src/client/packet_377.rs",
-  "vendor/fr-client-rust/crates/client/src/lib.rs",
-  "vendor/fr-client-rust/crates/client/src/sound/midi.rs",
-  "vendor/fr-client-rust/crates/client/src/test_allocator.rs",
+  "crates/client/src/client/packet_377.rs",
+  "crates/client/src/lib.rs",
+  "crates/client/src/sound/midi.rs",
+  "crates/client/src/test_allocator.rs",
   # Doc-only edit (removed redaction comments); product changes in this file need live coverage.
   "crates/api/src/process_condition/conditions.rs",
   # Deleted the substring secret redactor (api::hostlog::redact). Importer
@@ -1014,17 +1014,17 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/frontend-core/src/frame_watch.rs", "crates/panel/src/frame_watch.rs", "crates/panel/src/game_view.rs", "crates/panel/src/nav_paint_cache.rs", "crates/panel/src/paint.rs", "crates/panel/src/theme.rs", "crates/panel/src/window.rs", "crates/panel/src/window/**", "crates/panel/assets/**", "vendor/fr-client-rust", "vendor/fr-client-rust/Cargo.toml", "vendor/fr-client-rust/crates/client/Cargo.toml", "vendor/fr-client-rust/crates/client/src/render/**", "vendor/fr-client-rust/crates/client/src/client/client.rs", "vendor/fr-client-rust/crates/client/src/client/actor_289.rs"]
+globs = ["crates/frontend-core/src/frame_watch.rs", "crates/panel/src/frame_watch.rs", "crates/panel/src/game_view.rs", "crates/panel/src/nav_paint_cache.rs", "crates/panel/src/paint.rs", "crates/panel/src/theme.rs", "crates/panel/src/window.rs", "crates/panel/src/window/**", "crates/panel/assets/**", "vendor/fr-client-rust", "vendor/fr-client-rust/Cargo.toml", "crates/client/Cargo.toml", "crates/client/src/render/**", "crates/client/src/client/client.rs", "crates/client/src/client/actor_289.rs"]
 cells = [
   "panel.headed-render|env -u BOT_CPU LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p panel --features live-harness --bin panel-harness -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_nav_routes|--locked -p panel --lib"
 ]
 
 [[cover]]
 globs = [
-  "vendor/fr-client-rust/crates/client/src/client/client.rs",
-  "vendor/fr-client-rust/crates/client/src/client/actor_289.rs",
-  "vendor/fr-client-rust/crates/client/src/render/draw.rs",
-  "vendor/fr-client-rust/crates/client/src/render/backend/cpu.rs",
+  "crates/client/src/client/client.rs",
+  "crates/client/src/client/actor_289.rs",
+  "crates/client/src/render/draw.rs",
+  "crates/client/src/render/backend/cpu.rs",
 ]
 cells = [
   "panel.headed-nav-script|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p panel --features live-harness --bin panel-harness -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_nav_routes|--locked -p panel --lib",
@@ -1055,7 +1055,7 @@ globs = [
   "crates/api/src/hostlog.rs",
   "crates/frontend-core/src/log.rs",
   "crates/frontend-core/src/log/**",
-  "vendor/fr-client-rust/crates/client/src/render/**",
+  "crates/client/src/render/**",
 ]
 cells = [
   "panel.headed-render|env -u BOT_CPU LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p panel --features live-harness --bin panel-harness -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_nav_routes|--locked -p panel --lib",
@@ -1089,35 +1089,35 @@ globs = [
   "crates/panel/src/window/**",
   "crates/panel/src/window_diagnostics.rs",
   "crates/panel/src/headed_record.rs",
-  "vendor/fr-client-rust/crates/client/src/render/budget.rs",
-  "vendor/fr-client-rust/crates/client/src/render/backend/mod.rs",
-  "vendor/fr-client-rust/crates/client/src/render/backend/present.rs",
-  "vendor/fr-client-rust/crates/client/src/client/present.rs",
-  "vendor/fr-client-rust/crates/client/src/client/title_flames.rs",
-  "vendor/fr-client-rust/crates/client/src/config/idk_type.rs",
-  "vendor/fr-client-rust/crates/client/src/config/if_type.rs",
-  "vendor/fr-client-rust/crates/client/src/config/loc_type.rs",
-  "vendor/fr-client-rust/crates/client/src/config/mod.rs",
-  "vendor/fr-client-rust/crates/client/src/config/npc_type.rs",
-  "vendor/fr-client-rust/crates/client/src/config/obj_type.rs",
-  "vendor/fr-client-rust/crates/client/src/config/spot_type.rs",
-  "vendor/fr-client-rust/crates/client/src/core/world.rs",
-  "vendor/fr-client-rust/crates/client/src/dash3d/anim_frame.rs",
-  "vendor/fr-client-rust/crates/client/src/dash3d/client_loc_anim.rs",
-  "vendor/fr-client-rust/crates/client/src/dash3d/client_npc.rs",
-  "vendor/fr-client-rust/crates/client/src/dash3d/client_obj.rs",
-  "vendor/fr-client-rust/crates/client/src/dash3d/client_player.rs",
-  "vendor/fr-client-rust/crates/client/src/dash3d/client_proj.rs",
-  "vendor/fr-client-rust/crates/client/src/dash3d/ground.rs",
-  "vendor/fr-client-rust/crates/client/src/dash3d/map_spot_anim.rs",
-  "vendor/fr-client-rust/crates/client/src/dash3d/model.rs",
-  "vendor/fr-client-rust/crates/client/src/dash3d/model_source.rs",
-  "vendor/fr-client-rust/crates/client/src/dash3d/store.rs",
-  "vendor/fr-client-rust/crates/client/src/datastruct/hash_table.rs",
-  "vendor/fr-client-rust/crates/client/src/datastruct/linkable.rs",
-  "vendor/fr-client-rust/crates/client/src/datastruct/lru_cache.rs",
-  "vendor/fr-client-rust/crates/client/src/graphics/pix32.rs",
-  "vendor/fr-client-rust/crates/client/src/graphics/pix3d.rs",
+  "crates/client/src/render/budget.rs",
+  "crates/client/src/render/backend/mod.rs",
+  "crates/client/src/render/backend/present.rs",
+  "crates/client/src/client/present.rs",
+  "crates/client/src/client/title_flames.rs",
+  "crates/client/src/config/idk_type.rs",
+  "crates/client/src/config/if_type.rs",
+  "crates/client/src/config/loc_type.rs",
+  "crates/client/src/config/mod.rs",
+  "crates/client/src/config/npc_type.rs",
+  "crates/client/src/config/obj_type.rs",
+  "crates/client/src/config/spot_type.rs",
+  "crates/client/src/core/world.rs",
+  "crates/client/src/dash3d/anim_frame.rs",
+  "crates/client/src/dash3d/client_loc_anim.rs",
+  "crates/client/src/dash3d/client_npc.rs",
+  "crates/client/src/dash3d/client_obj.rs",
+  "crates/client/src/dash3d/client_player.rs",
+  "crates/client/src/dash3d/client_proj.rs",
+  "crates/client/src/dash3d/ground.rs",
+  "crates/client/src/dash3d/map_spot_anim.rs",
+  "crates/client/src/dash3d/model.rs",
+  "crates/client/src/dash3d/model_source.rs",
+  "crates/client/src/dash3d/store.rs",
+  "crates/client/src/datastruct/hash_table.rs",
+  "crates/client/src/datastruct/linkable.rs",
+  "crates/client/src/datastruct/lru_cache.rs",
+  "crates/client/src/graphics/pix32.rs",
+  "crates/client/src/graphics/pix3d.rs",
 ]
 cells = [
   "panel.headed-render|env -u BOT_CPU LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p panel --features live-harness --bin panel-harness -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_nav_routes|--locked -p panel --lib",
@@ -1133,13 +1133,13 @@ cells = [
 # Update-server readers need real cold downloads and complete TCP/TLS response cases.
 [[cover]]
 globs = [
-  "vendor/fr-client-rust/crates/client/src/client/client.rs",
-  "vendor/fr-client-rust/crates/client/src/client/http_reply.rs",
-  "vendor/fr-client-rust/crates/client/src/client/mod.rs",
-  "vendor/fr-client-rust/crates/client/src/client/reply_server.rs",
-  "vendor/fr-client-rust/crates/client/src/unpack/http.rs",
-  "vendor/fr-client-rust/crates/client/src/unpack/mod.rs",
-  "vendor/fr-client-rust/crates/client/src/unpack/runtime.rs",
+  "crates/client/src/client/client.rs",
+  "crates/client/src/client/http_reply.rs",
+  "crates/client/src/client/mod.rs",
+  "crates/client/src/client/reply_server.rs",
+  "crates/client/src/unpack/http.rs",
+  "crates/client/src/unpack/mod.rs",
+  "crates/client/src/unpack/runtime.rs",
   "crates/host-play/tests/cache_live.rs",
   "crates/host-play/tests/update_server_public_live.rs",
 ]
@@ -1155,7 +1155,7 @@ cells = [
 globs = [
   "crates/host/src/slot_io/input.rs",
   "crates/panel/src/input_capture.rs",
-  "vendor/fr-client-rust/crates/client/src/client/game_shell.rs",
+  "crates/client/src/client/game_shell.rs",
 ]
 cells = [
   "panel.client-game-shell-user-move-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 MANUAL_LIVE_EVIDENCE=${LIVE_EVIDENCE_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} ISOHOME_DIR=${PANEL_LIVE_HOME:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p panel --lib -- --ignored --exact manual_click_live_tests::live_manual_click_panel_cpu --nocapture --test-threads=1",
@@ -1163,21 +1163,21 @@ cells = [
 
 # Click menus and scripted walks exercise real R289 action packets.
 [[cover]]
-globs = ["vendor/fr-client-rust/crates/client/src/client/outbound_289.rs"]
+globs = ["crates/client/src/client/outbound_289.rs"]
 cells = [
   "panel.headed-nav-script|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p panel --features live-harness --bin panel-harness -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_nav_routes|--locked -p panel --lib",
 ]
 
 # The live R377 Cook route logs in, traverses and interacts through the client.
 [[cover]]
-globs = ["vendor/fr-client-rust/crates/client/src/client/outbound_377.rs"]
+globs = ["crates/client/src/client/outbound_377.rs"]
 cells = [
   "host.receipt-377-cook-raster-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip ENGINE_DIR=${ENGINE_377_DIR:?} CLIENT_377_CACHE_DIR=${CLIENT_377_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_377_UNPACK_DIR:?} NAV_PACK=${NAV_PACK_377:?} NAV_FLAGS=${NAV_FLAGS_377:?} WORLD_GAME_PORT=${LIVE_377_GAME_PORT:-43595} WORLD_HTTP_PORT=${LIVE_377_HTTP_PORT:-81} ROUTE_A_RASTER=1 ROUTE_A_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --release --locked -p host-play --features test-support --test revision_377_live -- --ignored --exact cook::cook_377_route_a --nocapture --test-threads=1",
 ]
 
 # R289 script walks and host arrival checks traverse the decoded zone map.
 [[cover]]
-globs = ["vendor/fr-client-rust/crates/client/src/client/zone_289.rs"]
+globs = ["crates/client/src/client/zone_289.rs"]
 cells = [
   "panel.headed-nav-script|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p panel --features live-harness --bin panel-harness -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_nav_routes|--locked -p panel --lib",
   "host.nav-arrival-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 BOT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_ARRIVAL_PACK=${NAV_PACK_289:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact nav_arrival_live_tests::live_native_walk_arrival_retains_arrived_receipt --nocapture --test-threads=1",
@@ -1199,12 +1199,12 @@ cells = [
 # R289 and R377 render routes load real revisioned location, object and sequence configs.
 [[cover]]
 globs = [
-  "vendor/fr-client-rust/crates/client/src/config/loc_type.rs",
-  "vendor/fr-client-rust/crates/client/src/config/mod.rs",
-  "vendor/fr-client-rust/crates/client/src/config/obj_type.rs",
-  "vendor/fr-client-rust/crates/client/src/config/seq_type.rs",
-  "vendor/fr-client-rust/crates/client/src/config/varbit_type.rs",
-  "vendor/fr-client-rust/crates/client/src/config/varp_type.rs",
+  "crates/client/src/config/loc_type.rs",
+  "crates/client/src/config/mod.rs",
+  "crates/client/src/config/obj_type.rs",
+  "crates/client/src/config/seq_type.rs",
+  "crates/client/src/config/varbit_type.rs",
+  "crates/client/src/config/varp_type.rs",
 ]
 cells = [
   "panel.headed-render|env -u BOT_CPU LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p panel --features live-harness --bin panel-harness -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_nav_routes|--locked -p panel --lib",
@@ -1213,14 +1213,14 @@ cells = [
 
 # The 377 Cook cell exercises its revision-specific runtime decoder in a live session.
 [[cover]]
-globs = ["vendor/fr-client-rust/crates/client/src/config/runtime_377.rs"]
+globs = ["crates/client/src/config/runtime_377.rs"]
 cells = [
   "host.receipt-377-cook-raster-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip ENGINE_DIR=${ENGINE_377_DIR:?} CLIENT_377_CACHE_DIR=${CLIENT_377_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_377_UNPACK_DIR:?} NAV_PACK=${NAV_PACK_377:?} NAV_FLAGS=${NAV_FLAGS_377:?} WORLD_GAME_PORT=${LIVE_377_GAME_PORT:-43595} WORLD_HTTP_PORT=${LIVE_377_HTTP_PORT:-81} ROUTE_A_RASTER=1 ROUTE_A_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --release --locked -p host-play --features test-support --test revision_377_live -- --ignored --exact cook::cook_377_route_a --nocapture --test-threads=1",
 ]
 
 # The R289 bank and R377 Hans dialogue render live interface widgets from cache.
 [[cover]]
-globs = ["vendor/fr-client-rust/crates/client/src/config/if_type.rs"]
+globs = ["crates/client/src/config/if_type.rs"]
 cells = [
   "host.bank-mage-teller-native|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip GATHERER_GAME_PORT=47594 GATHERER_HTTP_PORT=3080 GATHERER_NAV_PACK=${NAV_PACK_289:?} GATHERER_NAV_FLAGS=${NAV_FLAGS_289:?} GATHERER_ENGINE_DIR=${ENGINE_A_DIR:?} GATHERER_CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact bank_npc_live::teller_live::live_mage_teller_native_real_play_receipt --nocapture --test-threads=1",
   "host.receipt-377-client-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release --locked -p tui --features live-harness --bin tui-harness -- --revision 377 --engine ${ENGINE_377_DIR:?} --cache ${CLIENT_377_CACHE_DIR:?} --unpack ${CLIENT_377_UNPACK_DIR:?} --nav-pack ${NAV_PACK_377:?} --nav-flags ${NAV_FLAGS_377:?} --live script_client_377|--locked -p tui --lib",
@@ -1229,7 +1229,7 @@ cells = [
 
 # Shared world assembly is used by real R289 arrival and R377 raster routes.
 [[cover]]
-globs = ["vendor/fr-client-rust/crates/client/src/core/world.rs"]
+globs = ["crates/client/src/core/world.rs"]
 cells = [
   "panel.headed-nav-script|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p panel --features live-harness --bin panel-harness -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_nav_routes|--locked -p panel --lib",
   "host.nav-arrival-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 BOT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_ARRIVAL_PACK=${NAV_PACK_289:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact nav_arrival_live_tests::live_native_walk_arrival_retains_arrived_receipt --nocapture --test-threads=1",
@@ -1239,9 +1239,9 @@ cells = [
 # Both live render routes build and draw real scene actors and geometry.
 [[cover]]
 globs = [
-  "vendor/fr-client-rust/crates/client/src/dash3d/client_loc_anim.rs",
-  "vendor/fr-client-rust/crates/client/src/dash3d/client_player.rs",
-  "vendor/fr-client-rust/crates/client/src/dash3d/wall.rs",
+  "crates/client/src/dash3d/client_loc_anim.rs",
+  "crates/client/src/dash3d/client_player.rs",
+  "crates/client/src/dash3d/wall.rs",
 ]
 cells = [
   "panel.headed-render|env -u BOT_CPU LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p panel --features live-harness --bin panel-harness -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_nav_routes|--locked -p panel --lib",
@@ -2095,7 +2095,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/host/src/slot_io.rs", "crates/host/src/slot_io/**", "crates/host/src/login_queue.rs", "crates/host-play/src/play_login.rs", "crates/host-play/src/play_login/**", "vendor/fr-client-rust/crates/client/src/io/**", "vendor/fr-client-rust/crates/client/src/client/client.rs"]
+globs = ["crates/host/src/slot_io.rs", "crates/host/src/slot_io/**", "crates/host/src/login_queue.rs", "crates/host-play/src/play_login.rs", "crates/host-play/src/play_login/**", "crates/client/src/io/**", "crates/client/src/client/client.rs"]
 cells = [
   "host.transport-relog|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip RELOG_GAME_PORT=44594 RELOG_HTTP_PORT=1080 RELOG_ENGINE_DIR=${ENGINE_A_DIR:?} RELOG_CACHE_DIR=${BOT_CACHE_DIR:?} RELOG_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} RELOG_NAV_PACK=${NAV_PACK_289:?} BOT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact relog_live_tests::live_protocol_error_relogs_fresh_into_a_world --nocapture --test-threads=1",
   "host.transport-dead-server|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip RELOG_GAME_PORT=44594 RELOG_HTTP_PORT=1080 RELOG_ENGINE_DIR=${ENGINE_A_DIR:?} RELOG_CACHE_DIR=${BOT_CACHE_DIR:?} RELOG_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} RELOG_NAV_PACK=${NAV_PACK_289:?} BOT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact relog_live_tests::live_dead_server_deadline_reconnects_into_a_world --nocapture --test-threads=1",
@@ -2963,7 +2963,7 @@ cells = [
 
 # On-demand runtime changes also select the 377 client receipt.
 [[cover]]
-globs = ["vendor/fr-client-rust/crates/client/src/io/ondemand.rs"]
+globs = ["crates/client/src/io/ondemand.rs"]
 cells = [
   "host.receipt-377-client-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release --locked -p tui --features live-harness --bin tui-harness -- --revision 377 --engine ${ENGINE_377_DIR:?} --cache ${CLIENT_377_CACHE_DIR:?} --unpack ${CLIENT_377_UNPACK_DIR:?} --nav-pack ${NAV_PACK_377:?} --nav-flags ${NAV_FLAGS_377:?} --live script_client_377|--locked -p tui --lib",
 ]
@@ -2971,8 +2971,8 @@ cells = [
 # Revision-specific protocol changes select the wire fixture and both 377 live cells.
 [[cover]]
 globs = [
-  "vendor/fr-client-rust/crates/client/src/client/outbound_377.rs",
-  "vendor/fr-client-rust/crates/client/src/io/client_prot_377.rs",
+  "crates/client/src/client/outbound_377.rs",
+  "crates/client/src/io/client_prot_377.rs",
 ]
 cells = [
   "host.receipt-377-client-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release --locked -p tui --features live-harness --bin tui-harness -- --revision 377 --engine ${ENGINE_377_DIR:?} --cache ${CLIENT_377_CACHE_DIR:?} --unpack ${CLIENT_377_UNPACK_DIR:?} --nav-pack ${NAV_PACK_377:?} --nav-flags ${NAV_FLAGS_377:?} --live script_client_377|--locked -p tui --lib",
@@ -2996,7 +2996,7 @@ globs = [
   "crates/host-play/tests/revision_377_live.rs",
   "crates/host-play/tests/revision_377_live/menu.rs",
   "crates/host-play/tests/revision_377_live/actor.rs",
-  "vendor/fr-client-rust/crates/client/src/wordfilter/word_pack.rs",
+  "crates/client/src/wordfilter/word_pack.rs",
 ]
 cells = [
   "host.actor-377-public-chat-lifetime-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip ENGINE_DIR=${ENGINE_377_DIR:?} CLIENT_377_CACHE_DIR=${CLIENT_377_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_377_UNPACK_DIR:?} NAV_PACK=${NAV_PACK_377:?} NAV_FLAGS=${NAV_FLAGS_377:?} WORLD_GAME_PORT=${LIVE_377_GAME_PORT:-43595} WORLD_HTTP_PORT=${LIVE_377_HTTP_PORT:-81} PARITY_2A_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} PARITY_2A_SERVED_IDENTITY=${PARITY_2A_SERVED_IDENTITY:?} ${ISOHOME:?} nice -n 10 cargo test --release --locked -p host-play --features test-support --test revision_377_live -- --ignored --exact actor::public_chat_style_and_lifetime_377 --nocapture --test-threads=1",

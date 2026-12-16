@@ -106,14 +106,26 @@ def _fmt_lanes(tree: Path, pattern: str, prefix: str) -> list[dict]:
 
 
 def lanes(tree: Path) -> list[dict]:
+    has_vendor = (tree / "vendor" / "fr-client-rust" / "Cargo.toml").is_file()
+    client_build = ["build", "--locked", *VENDOR, "--workspace"] if has_vendor else ["build", "--locked", "-p", "client"]
+    client_clippy = (
+        ["clippy", "--locked", *VENDOR, "--workspace", "--all-targets", "--", "-D", "warnings"]
+        if has_vendor
+        else ["clippy", "--locked", "-p", "client", "--all-targets", "--", "-D", "warnings"]
+    )
+    client_test = (
+        ["test", "--locked", *VENDOR, "--workspace", "--no-fail-fast"]
+        if has_vendor
+        else ["test", "--locked", "-p", "client", "--no-fail-fast"]
+    )
     specs = [
         ("build", ["build", "--locked", "--workspace", "--all-targets", "--features", GATE_FEATURES]),
-        ("build-vendor", ["build", "--locked", *VENDOR, "--workspace"]),
+        ("build-vendor", client_build),
         ("clippy", ["clippy", "--locked", "--workspace", "--all-targets", "--features", GATE_FEATURES,
                     "--", "-D", "warnings"]),
-        ("clippy-vendor", ["clippy", "--locked", *VENDOR, "--workspace", "--all-targets", "--", "-D", "warnings"]),
+        ("clippy-vendor", client_clippy),
         ("test-workspace", ["test", "--locked", "--workspace", "--no-fail-fast"]),
-        ("test-vendor", ["test", "--locked", *VENDOR, "--workspace", "--no-fail-fast"]),
+        ("test-vendor", client_test),
         ("test-script-load", _script_load_lane(tree)),
         ("test-script-no-default", ["test", "--locked", "-p", "script", "--no-default-features",
                                     "--no-fail-fast"]),
@@ -131,7 +143,8 @@ def lanes(tree: Path) -> list[dict]:
     ]
     result = [{"name": name, "args": args} for name, args in specs]
     result += _fmt_lanes(tree, "crates/*/Cargo.toml", "fmt")
-    result += _fmt_lanes(tree, "vendor/fr-client-rust/crates/*/Cargo.toml", "fmt-vendor")
+    if has_vendor:
+        result += _fmt_lanes(tree, "vendor/fr-client-rust/crates/*/Cargo.toml", "fmt-vendor")
     return result
 
 

@@ -58,6 +58,7 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DIRS = ("crates", "tools")
 SKIPPED_COMPONENTS = frozenset({"vendor", "target", ".git"})
 SKIPPED_PREFIXES = (
+    "crates/client/",
     "crates/script-js/schema/generated/",
     "crates/script-js/tests/upstream/",
 )
@@ -72,6 +73,7 @@ PROVENANCE_RE = re.compile(
     r"|(?<![A-Za-z0-9_])content/"
     r"|src/lostcity"
     r"|vendor/fr-client-rust"
+    r"|crates/client/"
 )
 RS2B0T_RE = re.compile(r"\brs2b0t\b")
 

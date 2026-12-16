@@ -104,13 +104,16 @@ def local_data_identity(tree: Path, environment: dict[str, str]) -> str:
             "crates": run_nightly._tree_sha256(
                 tree / "crates", excluded=("api/data/game-data", "api/data/shops")
             ),
-            "vendor/fr-client-rust": run_nightly._tree_sha256(tree / "vendor/fr-client-rust"),
             "Cargo.toml": run_nightly._tree_sha256(tree / "Cargo.toml"),
             "Cargo.lock": run_nightly._tree_sha256(tree / "Cargo.lock"),
             "rust-toolchain.toml": run_nightly._tree_sha256(tree / "rust-toolchain.toml"),
             ".cargo": run_nightly._tree_sha256(tree / ".cargo"),
         },
     }
+    if (tree / "vendor/fr-client-rust").exists():
+        identity["generator_sources"]["vendor/fr-client-rust"] = run_nightly._tree_sha256(
+            tree / "vendor/fr-client-rust"
+        )
     if "RS2B0T" in environment:
         identity["catalog"] = run_nightly._tree_sha256(run_nightly.Path(environment["RS2B0T"]))
     encoded = run_nightly.json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")

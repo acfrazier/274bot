@@ -168,10 +168,15 @@ fn kiss_targets_check_each_crate_and_tool_package_on_its_own() {
         assert!(names.contains(package), "missing tool package {package}");
     }
     for entry in std::fs::read_dir(root.join("crates")).expect("crates dir") {
-        let target = format!(
-            "crates/{}",
-            entry.expect("crate entry").file_name().to_string_lossy()
-        );
+        let name = entry
+            .expect("crate entry")
+            .file_name()
+            .to_string_lossy()
+            .into_owned();
+        if name == "client" {
+            continue;
+        }
+        let target = format!("crates/{name}");
         assert!(names.contains(&target.as_str()), "missing crate {target}");
     }
     for target in &targets {

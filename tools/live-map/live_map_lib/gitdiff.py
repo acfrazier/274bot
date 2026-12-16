@@ -74,7 +74,7 @@ def _submodule_changed_paths(repo: Path, submodule: Path, old: str | None, new: 
             old or new or "",
         )
     return [
-        f"{CLIENT_SUBMODULE_PATH}/{path}"
+        path if path.startswith("crates/client/") else f"{CLIENT_SUBMODULE_PATH}/{path}"
         for path in changed.splitlines()
         if path
     ]

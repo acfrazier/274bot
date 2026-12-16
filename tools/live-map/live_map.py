@@ -378,9 +378,9 @@ class LiveMapTests(unittest.TestCase):
     def test_shared_protocol_paths_select_no_377_cells(self) -> None:
         config = load_map()
         for path in (
-            "vendor/fr-client-rust/crates/client/src/client/client.rs",
-            "vendor/fr-client-rust/crates/client/src/io/client_stream.rs",
-            "vendor/fr-client-rust/crates/client/src/io/packet.rs",
+            "crates/client/src/client/client.rs",
+            "crates/client/src/io/client_stream.rs",
+            "crates/client/src/io/packet.rs",
         ):
             with self.subTest(path=path):
                 plan = make_plan([path], config)
@@ -391,7 +391,7 @@ class LiveMapTests(unittest.TestCase):
     def test_ondemand_path_selects_377_live_receipt(self) -> None:
         config = load_map()
         plan = make_plan(
-            ["vendor/fr-client-rust/crates/client/src/io/ondemand.rs"], config
+            ["crates/client/src/io/ondemand.rs"], config
         )
         self.assertEqual(
             {cell.name for cell in plan.cells if "377" in cell.name},
@@ -404,8 +404,8 @@ class LiveMapTests(unittest.TestCase):
         config = load_map()
         required = {"host.receipt-377-client-live", "host.menu-377-hans-live"}
         for path in (
-            "vendor/fr-client-rust/crates/client/src/client/outbound_377.rs",
-            "vendor/fr-client-rust/crates/client/src/io/client_prot_377.rs",
+            "crates/client/src/client/outbound_377.rs",
+            "crates/client/src/io/client_prot_377.rs",
         ):
             with self.subTest(path=path):
                 plan = make_plan([path], config)

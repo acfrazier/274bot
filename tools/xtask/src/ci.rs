@@ -24,7 +24,7 @@ const CLIPPY_COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "clippy-2",
-        "cargo clippy --manifest-path vendor/fr-client-rust/Cargo.toml --workspace --all-targets --no-deps -- -D warnings",
+        "cargo clippy -p client --all-targets --no-deps -- -D warnings",
     ),
     (
         "clippy-3",
@@ -64,7 +64,7 @@ const CLIPPY_COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "clippy-12",
-        "cargo clippy --manifest-path vendor/fr-client-rust/Cargo.toml --workspace --all-targets --no-deps --features render-test-hooks -- -D warnings",
+        "cargo clippy -p client --all-targets --no-deps --features render-test-hooks -- -D warnings",
     ),
     (
         "clippy-13",
@@ -123,10 +123,7 @@ const PYTHON_STEPS: &[(&str, &str)] = &[
 
 const TEST_LANES: &[(&str, &str)] = &[
     ("workspace", "cargo test --workspace"),
-    (
-        "vendor",
-        "cargo test --manifest-path vendor/fr-client-rust/Cargo.toml --workspace",
-    ),
+    ("vendor", "cargo test -p client"),
     ("script-load", "cargo test -p script-js --tests"),
     (
         "script-no-default",
@@ -175,7 +172,7 @@ const TEST_LANES: &[(&str, &str)] = &[
     ),
     (
         "vendor-render-test-hooks",
-        "cargo test --manifest-path vendor/fr-client-rust/Cargo.toml --workspace --features render-test-hooks",
+        "cargo test -p client --features render-test-hooks",
     ),
     (
         "host-render-test-hooks",
@@ -309,10 +306,6 @@ fn run_one_step(step: &Step, root: &Path, options: &Options) -> (i32, PathBuf) {
 fn steps() -> Vec<Step> {
     let mut result = vec![
         shell("fmt", "cargo fmt --all -- --check"),
-        shell(
-            "fmt-client",
-            "cargo fmt --all --manifest-path vendor/fr-client-rust/Cargo.toml -- --check",
-        ),
         shell(
             "ratchet-selftest",
             "python3 -B tools/lint-ratchet/lint_ratchet.py --self-test",

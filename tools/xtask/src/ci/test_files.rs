@@ -9,7 +9,7 @@ use std::path::Path;
 use super::env::io_error;
 
 const SCANNED_ROOTS: &[&str] = &["crates", "tools"];
-const SKIPPED_PREFIXES: &[&str] = &["crates/script-js/schema/generated"];
+const SKIPPED_PREFIXES: &[&str] = &["crates/client", "crates/script-js/schema/generated"];
 const SKIPPED_DIRS: &[&str] = &["target", "node_modules"];
 
 /// Lists every inline test in a production source file under `crates/` or `tools/`.

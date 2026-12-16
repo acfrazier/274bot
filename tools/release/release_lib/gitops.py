@@ -77,9 +77,12 @@ def client_commit_at(repo, commit):
     require_commit(commit)
     line = run_git(repo, "ls-tree", commit, "vendor/fr-client-rust")
     fields = line.split()
-    if len(fields) != 4 or fields[0] != "160000" or fields[3] != "vendor/fr-client-rust":
-        raise ReleaseError(f"{commit} has no vendor/fr-client-rust gitlink")
-    return require_commit(fields[2], "client gitlink")
+    if len(fields) == 4 and fields[0] == "160000" and fields[3] == "vendor/fr-client-rust":
+        return require_commit(fields[2], "client gitlink")
+    in_repo = run_git(repo, "ls-tree", commit, "crates/client/Cargo.toml")
+    if in_repo.strip():
+        return commit
+    raise ReleaseError(f"{commit} has no vendor/fr-client-rust gitlink or in-repo crates/client")
 
 
 def version_at(repo, commit):

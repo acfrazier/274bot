@@ -36,7 +36,7 @@ KEY_DIR_INPUTS = (
     "crates/api-read/src",
     "crates/nav-planner/src",
     "crates/rs2vm/src",
-    "vendor/fr-client-rust/crates/client/src",
+    "crates/client/src",
 )
 # Repo-relative files whose contents decide the cache key.
 KEY_FILE_INPUTS = (
@@ -47,7 +47,7 @@ KEY_FILE_INPUTS = (
     "crates/nav-planner/Cargo.toml",
     "crates/nav-planner/build.rs",
     "crates/rs2vm/Cargo.toml",
-    "vendor/fr-client-rust/crates/client/Cargo.toml",
+    "crates/client/Cargo.toml",
     "Cargo.lock",
 )
 

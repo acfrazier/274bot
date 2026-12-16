@@ -10,6 +10,7 @@ use super::{KISS_VERSION, Options, Step};
 
 const KISS_IGNORE_PREFIXES: &[&str] = &[
     "vendor",
+    "crates/client",
     "crates/script-js/schema/generated",
     "crates/script-js/tests/upstream",
 ];
@@ -132,7 +133,10 @@ fn crate_targets(root: &Path) -> Result<Vec<KissTarget>, String> {
     for entry in fs::read_dir(root.join("crates")).map_err(io_error)? {
         let entry = entry.map_err(io_error)?;
         if entry.file_type().map_err(io_error)?.is_dir() {
-            names.push(entry.file_name().to_string_lossy().into_owned());
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name != "client" {
+                names.push(name);
+            }
         }
     }
     names.sort();
