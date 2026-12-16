@@ -263,8 +263,8 @@ impl DeltaMask {
             withdraw_x_result: next.withdraw_x_result != last.withdraw_x_result,
             bank_op_result_seq: next.bank_op_result_seq != last.bank_op_result_seq,
             bank_op_result: next.bank_op_result != last.bank_op_result,
-            // SEC-004: re-post hold every tick so JS cannot clear
-            // `__rs2b0t_host.hold` in onPaint and unfreeze loop().
+            // SAFETY: re-post hold every tick (SEC-004) so JS cannot clear
+            // the host hold in onPaint and unfreeze loop().
             hold: true,
             ours: next.ours != last.ours,
             npcs: next.npcs != last.npcs,

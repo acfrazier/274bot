@@ -146,7 +146,6 @@ pub enum OperatorCommand {
     /// Queue `setvar tutorial 1000` on the slot, then save `tutorial_skipped`.
     /// Refuses the member, saving nothing, if the cheat cannot be queued.
     SkipTutorial,
-    // --- rs2b0t profile import ---
     /// Edit the shared export path held by the importer.
     EditProfileImportPath,
     /// Read and map the rs2b0t export into the preview without writing.

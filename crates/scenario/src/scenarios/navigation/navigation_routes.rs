@@ -82,7 +82,6 @@ pub(crate) const NAV_ROUTES: &[(&str, WorldTile, WorldTile)] = &[
             level: 0,
         },
     ),
-    // rs2b0t two-route smoke: Yanille bank → chaos-druid field (web + stairs + ledge).
     (
         "Yanille bank → dungeon warriors",
         WorldTile {

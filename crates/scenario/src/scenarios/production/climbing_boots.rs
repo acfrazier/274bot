@@ -1,8 +1,4 @@
 use super::*;
-/// ClimbingBoots option cells. `useTeleport` and `runeStock` are typed on
-/// purpose: the frozen script's defaults are true/50, and the walking cell
-/// must be the explicit false branch, the teleport cell the explicit true
-/// branch with the smallest non-zero rune stock.
 const CLIMBING_BOOTS_WALK_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
         id: "useTeleport",
@@ -101,36 +97,6 @@ pub(crate) fn climbing_boots_teleport_scenario() -> Scenario {
     )
 }
 
-/// Clean pack at Tenzing's hut: Death Plateau completed through the authentic
-/// primary `setvar death_equiproom 80` **and** retained map progress
-/// `setvar death_map 8`, each with its own native `getvar` Chat receipt, a
-/// relog so the journal repaints, then the exact carried trip money (plus the
-/// rune stack for the teleport cell) and a bank stock for later withdrawals.
-///
-/// Authentic completion keeps map progress: the commander path reaches
-/// `denulth_has_map` only when primary is 70 and `death_get_map >= 8`
-/// (`death_scouted_area`); the completion queue then sets primary 80 and
-/// leaves `death_map` unchanged. Tenzing door gates read bits 0..3 of that
-/// same varp. Seeding primary alone leaves map 0 and is not a completed state.
-///
-/// Both `getvar` readbacks (`get death_equiproom: 80` and `get death_map: 8`),
-/// the `Death Plateau` journal row and the framed `Tenzing` NPC are the
-/// fixture's fail-closed prerequisite: they are exact server Chat replies to
-/// the cheat path, not a client varp snapshot (default published 315 stays 0
-/// and does not prove transmission). A pack that does not provide them times
-/// this cell out before Start instead of seeding a shortcut. There is no
-/// revision switch in this runner and none is invented here; the guard is the
-/// authenticated content those steps resolve.
-///
-/// The pack itself carries zero boots. The bank stock is a real booth session
-/// (the ordinary window, the inventory's bulk deposit op, a real close) — not
-/// `givebank` and not a bank-side cheat — and it is not a purchase claim.
-/// The open seed session also acknowledges `BankItemIdAtMost` boots 3105 = 0
-/// before close, so leftover banked boots cannot hide behind a closed-bank
-/// Start snapshot. Start is the real frozen script; nothing intervenes after
-/// it, and the purchase, return, deposit and further stages are watched
-/// separately. No boots, extra cash, reward XP, or unrelated progress is
-/// granted in preparation.
 fn climbing_boots_variant(
     name: &'static str,
     inject: &'static [ScriptSettingInject],
@@ -362,7 +328,6 @@ fn climbing_watch_steps(pack_coins: i32, returned: Proof, use_teleport: bool) ->
 fn climbing_plateau_steps() -> Vec<Step> {
     vec![climbing_plateau_primary_step(), climbing_plateau_map_step()]
 }
-/// Complete the Death Plateau primary by the authentic setvar and read it back.
 fn climbing_plateau_primary_step() -> Step {
     Step {
         name: "complete Death Plateau primary by the authentic setvar and read it back",
@@ -382,7 +347,6 @@ fn climbing_plateau_primary_step() -> Step {
     }
 }
 
-/// Retain the Death Plateau map progress by the authentic setvar and read it back.
 fn climbing_plateau_map_step() -> Step {
     Step {
         name: "retain Death Plateau map progress by the authentic setvar and read it back",
@@ -402,7 +366,6 @@ fn climbing_plateau_map_step() -> Step {
     }
 }
 
-/// Seed the bank-bound stack and stand at the Falador West booth.
 fn climbing_bank_seed_step(bank_coins: i32, use_teleport: bool, booth: WorldTile) -> Step {
     Step {
         name: "seed the bank-bound stack and stand at the Falador West booth",
@@ -431,7 +394,6 @@ fn climbing_bank_seed_step(bank_coins: i32, use_teleport: bool, booth: WorldTile
     }
 }
 
-/// Deposit the seeded coins and runes through the bank window.
 fn climbing_deposit_step(bank_coins: i32) -> Step {
     Step {
         name: "deposit the seeded coins and runes through the bank window",
@@ -468,7 +430,6 @@ fn climbing_deposit_step(bank_coins: i32) -> Step {
     }
 }
 
-/// Seed the exact trip stack and stand at Tenzing's hut.
 fn climbing_trip_seed_step(door: Proof, pack_coins: i32, use_teleport: bool) -> Step {
     Step {
         name: "seed the exact trip stack and stand at Tenzing's hut",

@@ -83,7 +83,6 @@ pub use scenarios::{duel_arena_completed_duel_step, thiever_sustained_scenario};
 pub use scenarios::{quester_stage, quester_stage_with_watch, QuesterStageSpec};
 pub use step_kind::StepKind;
 
-/// Verbose scenario/closer dumps (`BOT_DEBUG=1`). Cached once per process.
 fn bot_debug_enabled_value(value: String) -> bool {
     value == "1"
 }
@@ -189,9 +188,7 @@ pub struct ScenarioSettings {
 /// Harness-owned multi-slot catalog launch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FleetStart {
-    /// Slot 0 runs ClueSolver; slot 1 runs the clue-mode Duel helper.
     ClueDuel,
-    /// Every profile runs JiveKQ with one shared minted roster.
     JiveKq,
 }
 
@@ -386,10 +383,7 @@ pub struct Sustain {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SustainWhen {
-    /// Fire once when a nav step begins.
     EachNavStep,
-    /// Fire every running client cycle while `proof` holds (e.g. energy ≤ 25).
-    /// Client-observation proofs are refused at construction, at any depth.
     Poll(Proof),
 }
 
@@ -533,16 +527,10 @@ pub struct Companion {
     pub per_frame: Box<dyn FnMut(&mut Client) -> bool + Send>,
 }
 
-/// Gold script cells run on the engine's documented 600 ms default game tick
-/// (`World.TICKRATE`) and request no speed change. `::speed` is world-wide,
-/// so the runner sends it only for a non-default game-tick duration a caller
-/// explicitly asks for (`ScenarioNav::with_tick_ms`, `QUESTER_TICK_MS` on Engine Q).
 fn gold_script_nav() -> ScenarioNav {
     ScenarioNav::default()
 }
 
-/// Ordinary post-Start watch budget in **observed game ticks** (one per
-/// `PLAYER_INFO`; see [`Wait`]).
 const SCRIPT_GOLD_WATCH_TICKS: u32 = 150;
 /// Brimhaven agility-arena watch for the first ticket after the first
 /// Tag, in observed game ticks (one per `PLAYER_INFO`; see [`Wait`]).
@@ -555,95 +543,20 @@ const SCRIPT_GOLD_WATCH_TICKS: u32 = 150;
 /// observed-tick alignment. Only the `brimhaven_agility` ticket step uses
 /// this budget.
 const BRIMHAVEN_TICKET_WATCH_TICKS: u32 = 220;
-/// Seed + tele + drain + the short watch. Not a 6-minute soak. Wall-clock
-/// whole-scenario cap (independent of game-tick budgets).
 const SCRIPT_GOLD_DEADLINE: Duration = Duration::from_secs(180);
-/// FlaxRunner pair cell whole-run cap: about 1.4× the worst measured
-/// passing run (170.6 s: 155.5 s script + 15.1 s setup), only 9.4 s under
-/// the shared 180 s [`SCRIPT_GOLD_DEADLINE`]. Only `flax_runner` uses this
-/// cap; the other pair cells keep [`SCRIPT_GOLD_DEADLINE`].
 const FLAX_RUNNER_DEADLINE: Duration = Duration::from_secs(240);
-/// BrimhavenAgility whole-run cap. A valid run can need about 318 counted
-/// game ticks: up to 122 outside the ticket watch plus the 196-tick content
-/// bound on a late second tag ([`BRIMHAVEN_TICKET_WATCH_TICKS`]) — about
-/// 207 s at 600 ms with measured overhead, so the shared 180 s
-/// [`SCRIPT_GOLD_DEADLINE`] would end such a run. 240 s allows about 372
-/// ticks. Only `brimhaven_agility` uses this cap.
 const BRIMHAVEN_AGILITY_DEADLINE: Duration = Duration::from_secs(240);
-/// SmithingBot product→fresh-bank watch after the first pack item appears,
-/// in observed game ticks (one per `PLAYER_INFO`; see [`Wait`]), not wall
-/// time.
-///
-/// Content lower bound (selected289 `smithing_anvil`): `p_delay(1)` + work +
-/// `p_delay(2)` is 5 game ticks/bar; `makeFromPanelMax` makes ≤27
-/// bars/trip and deposit arms on the first product, so ≤26 forge bars ≈ 130
-/// game ticks, plus ~4 level-up interrupt sequences (~15 game ticks each)
-/// and the anvil→bank walk (~30) ≈ 220 game ticks. 240 observed game ticks
-/// (144 s at 600 ms) bound the watch; the 180 s [`SCRIPT_GOLD_DEADLINE`]
-/// can still end the run first.
 const SMITHING_PRODUCT_DEPOSIT_WATCH_TICKS: u32 = 240;
-/// HerbloreSecondaries eggs: first-Take → fresh bank 223, then dungeon
-/// return. `budget_ticks` are observed game ticks (one per `PLAYER_INFO`;
-/// see [`Wait`]), not wall seconds.
-///
-/// Content: `red_spiders_eggs.obj` has no `respawnrate`, so the
-/// `ObjType.respawnrate` 100 ("1-minute") default applies and
-/// `OBJ_TAKEITEM` on `EntityLifeCycle.RESPAWN` schedules the respawn 99
-/// game ticks after a take at 1 player — the bound the first-respawn wait
-/// must cover. The fresh-account seed was replaced by a level-40 account
-/// whose full measured cycle took 627 game ticks (longest wall 403 s), one
-/// run stalled short of the terminal egg at 656 ticks, and the per-watch
-/// budgets can still sum past 600 s (deposit 360 s, empty and close 90 s
-/// each, return 144 s), so a stalled run ends on the whole-run deadline.
 const HERBLORE_EGG_DEPOSIT_WATCH_TICKS: u32 = 600;
 const HERBLORE_EGG_RETURN_WATCH_TICKS: u32 = 240;
 const HERBLORE_EGG_DEADLINE: Duration = Duration::from_secs(600);
-/// HerbloreSecondaries newt branch: the completed cycle measured 412
-/// observed game ticks; 412 ticks × 600 ms plus 50% headroom for
-/// preparation and scene settling. Per-step newt watches remain 150 game
-/// ticks.
 const HERBLORE_NEWT_DEADLINE: Duration = Duration::from_millis(412 * 600 * 3 / 2);
-/// ArdyCakes first cake → Ardougne bank arrival: the Baker stall fill of
-/// the 6 free slots (22 Knife ballast) plus the bank walk.
-///
-/// The Baker (npc 571) spawns on the stall's alternate stand, has the
-/// default `wanderrange` 5 (NpcType.ts), and `stealing_check_for_owner`
-/// (stealing.rs2) refuses a steal when he is within 5 tiles with line of
-/// sight — both frozen stands lie inside his wander box. A 20k-run
-/// simulation of that wander and the stall loop (`respawn_ticks` 8 per
-/// stealing.dbrow, refusal ~4 game ticks, guard catch ~32, bank walk ~25)
-/// puts the 95th-percentile first-cake fill and bank arrival at 305 game
-/// ticks (p99 395); the watch allows 320. Other ArdyCakes waits remain 150
-/// game ticks; the 300 s whole-run deadline can pre-empt this watch.
 const ARDY_CAKES_DEADLINE: Duration = Duration::from_secs(300);
-/// ArdyThiever Fight whole-run cap. After Start the cell runs an opening
-/// Baker stall session until a Guard catches, the FightBack kill, another
-/// stall visit if the catch came before any food, then pickpockets until
-/// coins, the bank deposit and return, and further pickpockets. A Monte
-/// Carlo of that chain gives a 95th percentile of 240-256 game ticks and a
-/// 99th of 278-330; with ~25 s of seed and Start at 0.6 s per game tick
-/// that is a 95th percentile at the 180 s gold cap and a 99th of 192-223 s,
-/// so the cap is 240 s.
 const ARDY_THIEVER_FIGHT_DEADLINE: Duration = Duration::from_secs(240);
 
-/// GnomeMagicChopper fletch cells: the first Magic-tree Woodcutting XP arm
-/// and the further Magic logs arm after the deposit return. `budget_ticks`
-/// are observed game ticks (one per `PLAYER_INFO`; see [`Wait`]).
-///
-/// Content odds (selected289 `skill_woodcutting`): a Magic tree with a Rune
-/// axe at Woodcutting 75 succeeds with p = 17/256 (about 6.6%), the first
-/// roll 3 game ticks after the op and then one every 4 game ticks, so the
-/// mean first-log wait is about 59 game ticks and the 99th percentile about
-/// 271. The 450-game-tick watch also covers the card's own gear bank trip
-/// (~50 game ticks), leaving enough rolls that P(no log) stays about 0.5%.
-/// The further-log arm covers the stair walk (or a walk to another Magic
-/// tree after the 1/8 depletion) plus the same roll tail; other arms keep
-/// 150. The 420 s deadline leaves about 140 rolls for two logs, so
-/// P(fewer than 2) < 0.1%; the per-arm budgets are the binding limit.
 const MAGIC_TREE_CHOP_WATCH_GAME_TICKS: u32 = 450;
 const MAGIC_TREE_CHOP_DEADLINE: Duration = Duration::from_secs(420);
 
-/// Janitor after `advancestat`: click the level-up continue until the chat IF is gone.
 fn drain_advancestat() -> Step {
     Step {
         name: "drain advancestat level-up dialogs",
@@ -655,10 +568,6 @@ fn drain_advancestat() -> Step {
     }
 }
 
-/// Janitor after combat `setstat` 1→40: click level-up continues until the
-/// published continue/chat tree is gone. Uses [`Proof::NoActiveContinue`]
-/// rather than [`Proof::ChatClosed`] alone — FireGiant baselines can keep
-/// open-root continue widgets while `main_modal` is already -1.
 fn drain_setstat_levelups_before_hostile_tele() -> Step {
     Step {
         name: "drain setstat level-up dialogs before the hostile-field teleport",
@@ -670,8 +579,6 @@ fn drain_setstat_levelups_before_hostile_tele() -> Step {
     }
 }
 
-/// Insert the setstat level-up drain immediately before the hostile-field
-/// teleport step (and therefore before Start/baseline).
 fn insert_setstat_drain_before_hostile_tele(scenario: &mut Scenario) {
     let tele = scenario
         .steps
@@ -694,8 +601,6 @@ pub(crate) const MAINLAND_LANDING: WorldTile = WorldTile {
     level: 0,
 };
 
-/// Catalog Start after the last seed wait: live pumps call `script_start_load`
-/// once, then this one-game-tick arm (run energy, not XP) succeeds.
 fn start_catalog_step() -> Step {
     Step {
         name: "start the catalog card",
@@ -707,14 +612,8 @@ fn start_catalog_step() -> Step {
     }
 }
 
-/// Game-tick budget for a compiled Start to reach Running. Preparation is
-/// off-pump and usually settles in milliseconds. This is a miss detector,
-/// not a soak.
 const COMPILED_START_GAME_TICKS: u32 = 50;
 
-/// Compiled registry Start after the last seed wait: live pumps call
-/// `start_compiled` once, then this arm waits until Running. A Rejected
-/// or Failed Start fails the step with that reason instead of waiting.
 fn start_compiled_step() -> Step {
     Step {
         name: "start the compiled card",

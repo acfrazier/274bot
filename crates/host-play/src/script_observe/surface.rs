@@ -179,15 +179,6 @@ pub(super) fn post_surface_page(
     tick_input: &SlotTickInput<'_>,
     delivery: SurfacePageDelivery<'_, '_>,
 ) -> bool {
-    // Post the FlatBuffer snapshot blob on every tick edge — held or not — so
-    // the isolate's Game/Inventory/Skills/Bank/Banking/EventSignal read what
-    // this observe saw (only these fields — no World clone). The blob's `hold`
-    // mirrors onto `__rs2b0t_host.hold` so a posted hold freezes the isolate
-    // without a probe poke. The post is a delta — `tick` always, other fields
-    // only when changed vs the slot's last post (a 50+ isolate wall never
-    // resends unchanged tables). The packed banks are re-posted when the
-    // NavWorld identity changed (identity = the shared Arc's pointer), not
-    // when the stand list merely rebuilds identical.
     #[cfg(feature = "js")]
     let world_id = frame.world.as_ref().map(|w| Arc::as_ptr(w) as usize);
     #[cfg(feature = "js")]
