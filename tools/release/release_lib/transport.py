@@ -24,24 +24,22 @@ __all__ = [
 _WINDOWS_SSH = Path(__file__).resolve().parents[1] / "windows-ssh.py"
 
 
-def ssh_base(identity=None, known_hosts=None):
-    command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
+def _ssh_like_base(binary, identity=None, known_hosts=None):
+    command = [binary, "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
                "-o", "StrictHostKeyChecking=yes", "-o", "IdentitiesOnly=yes"]
     if known_hosts:
         command += ["-o", f"UserKnownHostsFile={known_hosts}"]
     if identity:
         command += ["-i", str(identity)]
     return command
+
+
+def ssh_base(identity=None, known_hosts=None):
+    return _ssh_like_base("ssh", identity, known_hosts)
 
 
 def scp_base(identity=None, known_hosts=None):
-    command = ["scp", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
-               "-o", "StrictHostKeyChecking=yes", "-o", "IdentitiesOnly=yes"]
-    if known_hosts:
-        command += ["-o", f"UserKnownHostsFile={known_hosts}"]
-    if identity:
-        command += ["-i", str(identity)]
-    return command
+    return _ssh_like_base("scp", identity, known_hosts)
 
 
 def linux_root(args, commit):

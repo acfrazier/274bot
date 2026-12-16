@@ -1,9 +1,8 @@
 //! Wire format for the `prereq_steps.json` family.
 
 use super::{PrereqCatalog, PrereqJournal, PrereqStep};
-use crate::selected::{FactError, SourceSpan};
+use crate::selected::{invalid_family, FactError};
 use serde::Deserialize;
-use std::sync::Arc;
 
 pub(super) const SCHEMA: u16 = 3;
 
@@ -22,14 +21,7 @@ struct Facts {
 }
 
 fn invalid(reason: impl Into<String>) -> FactError {
-    FactError::Invalid {
-        source: SourceSpan {
-            file: Arc::from("prereq_steps.json"),
-            first: 0,
-            last: 0,
-        },
-        reason: Arc::from(reason.into()),
-    }
+    invalid_family("prereq_steps.json", reason)
 }
 
 pub(super) fn decode(bytes: &[u8]) -> Result<PrereqCatalog, FactError> {

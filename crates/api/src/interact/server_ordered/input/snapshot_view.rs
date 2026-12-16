@@ -82,10 +82,8 @@ impl ServerOrderedInputSnapshot {
 
     /// Whether a page is already consumed by the active contract fence.
     pub fn continue_page_excluded(self, page: ServerOrderedPageStamp) -> bool {
-        self.continue_exclusion.is_some_and(|fence| {
-            fence.start_fingerprint == page.fingerprint
-                || fence.consumed_phase_mask & (1u16 << page.phase) != 0
-        })
+        self.continue_exclusion
+            .is_some_and(|fence| fence.page_excluded(page))
     }
 
     /// Return the active continuation's selected content contract.

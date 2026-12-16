@@ -12,7 +12,9 @@ use super::fixtures;
 use super::gpu::{
     flush_pending_unregister, make_room_for_visible, retain_context, upload_tile, TerrainSlot,
 };
-use super::visibility::{has_missing_visible, prefetch_contains, select_visible, vis_contains};
+use super::visibility::{
+    has_missing_visible, prefetch_contains, select_visible, slot_covers, vis_contains,
+};
 use super::{MapPhase, WalkMapRenderer, MAX_UPLOADS_PER_FRAME};
 use crate::game_view::FrameGpu;
 
@@ -461,12 +463,6 @@ impl WalkMapRenderer {
             gpu,
         )
     }
-}
-
-fn slot_covers(slots: &[super::gpu::TerrainSlot], identity: ImageIdentity, key: TileKey) -> bool {
-    slots
-        .iter()
-        .any(|slot| slot.identity == identity && slot.key == key)
 }
 
 fn stale_request(

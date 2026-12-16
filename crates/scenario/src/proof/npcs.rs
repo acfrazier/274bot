@@ -3,6 +3,7 @@
 use api::snapshot::{ActorKind, GameSnapshot, WorldTile};
 
 use super::Proof;
+use crate::npc_unengaged_in_sight;
 
 impl Proof {
     pub(super) fn check_npcs(&self, snap: &GameSnapshot) -> bool {
@@ -120,50 +121,4 @@ fn local_targeting_npc_name(snap: &GameSnapshot, name: &str) -> bool {
             .npcs()
             .iter()
             .any(|npc| npc.index == target.index && npc.name.as_deref() == Some(name))
-}
-
-fn npc_unengaged_in_sight(snap: &GameSnapshot, name: &str, radius: i32) -> bool {
-    use api::line_of_sight::{has_line_of_sight_local, Footprint};
-
-    let Some((x, z, level)) = snap.tile() else {
-        return false;
-    };
-    let scene = snap.scene();
-    if !snap.ingame() || snap.scene_state() != 2 || !scene.available || scene.level != level {
-        return false;
-    }
-    let flags = |lx: i32, lz: i32| {
-        if lx < 0 || lz < 0 || lx >= scene.width || lz >= scene.height {
-            return None;
-        }
-        scene
-            .collision_flags
-            .get((lx * scene.height + lz) as usize)
-            .copied()
-    };
-    let player_tile = WorldTile { x, z, level };
-    let player = Footprint {
-        lx: x - scene.base_x,
-        lz: z - scene.base_z,
-        size: 1,
-    };
-    if flags(player.lx, player.lz).is_none() {
-        return false;
-    }
-    snap.npcs().iter().any(|npc| {
-        let tile = npc.network;
-        let source = Footprint {
-            lx: tile.x - scene.base_x,
-            lz: tile.z - scene.base_z,
-            size: npc.size,
-        };
-        npc.name.as_deref() == Some(name)
-            && tile.level == level
-            && api::query::chebyshev_to(tile, player_tile) <= radius
-            && !npc.in_combat
-            && npc.target.is_none()
-            && (npc.total_health == 0 || npc.health > 0)
-            && flags(source.lx, source.lz).is_some()
-            && has_line_of_sight_local(&flags, source, player)
-    })
 }

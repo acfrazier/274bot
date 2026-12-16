@@ -284,20 +284,13 @@ impl AirSlotRecord {
     }
 
     fn bind_episode(&mut self, observation: &AirObservation) {
-        let mine_stale = self.latest.as_ref().is_some_and(|prev| {
-            !prev.trade_offer_open
-                && prev.trade_mine_essence == observation.trade_mine_essence
-                && observation.trade_mine_essence > 0
-        });
-        let authoritative_mine = observation.trade_offer_open && !mine_stale;
-        self.episode_qty = observation.essence_unnoted
-            + if authoritative_mine {
-                observation.trade_mine_essence
-            } else {
-                0
-            };
-        self.confirm_gap_tick = None;
-        self.transfer_close_tick = None;
+        bind_episode_common(
+            self.latest.as_ref(),
+            observation,
+            &mut self.episode_qty,
+            &mut self.confirm_gap_tick,
+            &mut self.transfer_close_tick,
+        );
         self.saw_offer_with_partner = true;
         self.exchange_stage = AirExchangeStage::Confirm;
     }
@@ -518,28 +511,7 @@ fn debug_trade_edge_air(
     stage_before: AirExchangeStage,
     stage_after: AirExchangeStage,
 ) {
-    if std::env::var_os("BOT_DEBUG").is_none() {
-        return;
-    }
-    let changed = previous.as_ref().is_none_or(|prev| {
-        prev.trade_offer_open != observation.trade_offer_open
-            || prev.trade_confirm_open != observation.trade_confirm_open
-            || prev.trade_partner != observation.trade_partner
-            || prev.trade_accept_id != observation.trade_accept_id
-            || stage_before != stage_after
-    });
-    if changed {
-        eprintln!(
-            "PAIR_TRADE_EDGE actor={actor} tick={} offer={} confirm={} partner={} accept_id={} held_ess={} held_air={} stage={stage_before:?}->{stage_after:?}",
-            observation.tick,
-            observation.trade_offer_open,
-            observation.trade_confirm_open,
-            observation.trade_partner.as_deref().unwrap_or("<none>"),
-            observation.trade_accept_id,
-            observation.essence_unnoted,
-            observation.air_runes,
-        );
-    }
+    debug_trade_edge(actor, previous, observation, stage_before, stage_after)
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct AirPairWitness {

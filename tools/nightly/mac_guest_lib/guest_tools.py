@@ -20,6 +20,8 @@ from typing import Tuple
 
 import nightly_mac_guest
 
+from mac_guest_lib import extract
+
 def download(url: str, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     request = urllib.request.Request(url, headers={"User-Agent": "274bot-nightly"})
@@ -61,13 +63,7 @@ def _extract_node_member(bundle: tarfile.TarFile, member: tarfile.TarInfo,
 
 
 def _extract_node_file(bundle: tarfile.TarFile, member: tarfile.TarInfo, target: Path) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
-    source = bundle.extractfile(member)
-    if source is None:
-        raise nightly_mac_guest.NightlyError(f"Node archive member has no data: {member.name}")
-    with source, target.open("wb") as output:
-        shutil.copyfileobj(source, output, length=1024 * 1024)
-    os.chmod(str(target), member.mode & 0o777)
+    extract.extract_file_member(bundle, member, target, "Node archive member")
 
 
 def _extract_node_link(member: tarfile.TarInfo, target: Path, destination: Path,

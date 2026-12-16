@@ -8,7 +8,7 @@
 //! `walk-hops` send it). JavaScript passes the vendor and the caller's `log` and `sustain`.
 
 use super::hook::LOG;
-use super::walk::{here, set_last_outcome, WalkExecutorOutcome, WalkResilient};
+use super::walk::{here, poll_interrupted, WalkResilient};
 use super::{Host, Poll, TileArg};
 use crate::hunt::scene::{with_scene, LocRef, Scene};
 use api::snapshot::WorldTile;
@@ -290,16 +290,8 @@ impl ToolVendorWalk {
     /// One family step; `threw` is whether the hook this row last called
     /// rejected.
     pub fn poll(&mut self, host: &mut dyn Host, threw: bool) -> Poll<bool> {
-        if host.user_move_intent_interrupted() {
-            set_last_outcome(Some(WalkExecutorOutcome::Interrupted));
-            if let Some(stop) = self.release() {
-                host.emit(stop);
-            }
-            return Poll::Done(false);
-        }
-        if threw {
-            set_last_outcome(Some(WalkExecutorOutcome::Failed));
-            return Poll::Fail;
+        if let Some(poll) = poll_interrupted(host, threw, || self.release()) {
+            return poll;
         }
         loop {
             if let Some(poll) = self.next_step(host) {

@@ -1,5 +1,18 @@
 //! File-scenario admission and checks. This layer has no script runtime authority.
 
+macro_rules! matcher_kind {
+    ($vis:vis) => {
+        $vis fn kind(&self) -> RecordKind {
+            match self {
+                Self::Stat(_) => RecordKind::Stat,
+                Self::Inventory(_) => RecordKind::Inventory,
+                Self::Message(_) => RecordKind::Message,
+                Self::Var(_) => RecordKind::Varp,
+            }
+        }
+    };
+}
+
 mod args;
 mod check;
 mod check_dispatch;

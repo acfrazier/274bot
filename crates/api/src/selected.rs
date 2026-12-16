@@ -181,6 +181,19 @@ pub(crate) fn local_game_data_unavailable() -> FactError {
     FactError::FamilyUnavailable((*LOCAL_GAME_DATA_FAMILY).clone())
 }
 
+/// An invalid fact in `file`, located at span zero because the family file
+/// itself carries no row span.
+pub(crate) fn invalid_family(file: &str, reason: impl Into<String>) -> FactError {
+    FactError::Invalid {
+        source: SourceSpan {
+            file: Arc::from(file),
+            first: 0,
+            last: 0,
+        },
+        reason: Arc::from(reason.into()),
+    }
+}
+
 /// Process-local identity of one operator run, stamped with the session it
 /// currently executes in; `slot` comes from Play's worker lifetime owner only.
 /// Intentionally not deserializable or persistable. The typed projections

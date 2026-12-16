@@ -1,4 +1,5 @@
 use super::*;
+use crate::script_runtime::arc_slice_heap_bytes;
 use api::identity::PublishSequence;
 use api::identity::WorkIdentity;
 use api::work::InputRevision;

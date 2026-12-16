@@ -194,13 +194,6 @@ pub(super) struct ShopSeat {
     values: Vec<(RequestId, Vec<u8>)>,
 }
 
-/// Whether `results` holds a successful terminal for the request `id`.
-fn done_result(results: &[crate::native::seat::SeatResult], id: RequestId) -> bool {
-    results.iter().any(|result| {
-        result.id == id && matches!(result.outcome, crate::native::seat::SeatTerminal::Done)
-    })
-}
-
 impl ShopSeat {
     fn retain_live(&mut self, seat: &GameplaySeat<SeatEffect>) {
         if self
@@ -211,31 +204,18 @@ impl ShopSeat {
             self.active = None;
         }
         self.values
-            .retain(|(id, _)| done_result(seat.results(), *id));
+            .retain(|(id, _)| done_seat_result(seat.results(), *id));
     }
 
     fn clear_work(&mut self) {
         self.active = None;
         self.values.clear();
     }
+}
 
-    pub(super) fn result_values<'a>(
-        &'a self,
-        results: &[crate::native::seat::SeatResult],
-        output: &mut [crate::native::seat_rows::SeatResultValue<'a>],
-    ) -> usize {
-        let mut written = 0;
-        for (id, value) in &self.values {
-            if !done_result(results, *id) {
-                continue;
-            }
-            let Some(out) = output.get_mut(written) else {
-                break;
-            };
-            *out = crate::native::seat_rows::SeatResultValue { id: *id, value };
-            written += 1;
-        }
-        written
+impl DoneSeatValues for ShopSeat {
+    fn values(&self) -> &[(RequestId, Vec<u8>)] {
+        &self.values
     }
 }
 

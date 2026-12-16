@@ -1,14 +1,14 @@
 use super::burst_types::{
     BankPickBurstGuest, BankPickBurstTrace, BANK_PICK_BURST_BANK, BANK_PICK_BURST_ORIGIN,
 };
-use super::teller_script::{observed_item_count, tile_tuple};
+use super::teller_script::{begin_native_open, observed_item_count, tile_tuple};
 use super::teller_types::{TellerTrace, LAW_RUNE_ID};
 use api::named_banks::BankPreferences;
 use api::snapshot::WorldTile;
 use parking_lot::Mutex;
 use script::bank::{
-    BankStandAccess, Close, Deposit, DepositArgs, Open, OpenArgs, PickKind, Select, SelectArgs,
-    Withdraw, WithdrawArgs, Withdrawal,
+    BankStandAccess, Close, Deposit, DepositArgs, Open, PickKind, Select, SelectArgs, Withdraw,
+    WithdrawArgs, Withdrawal,
 };
 use script::native::walk::Walk;
 use script::native::{ActionHandle, NativeTick, Script, ScriptFailure, ScriptFlow};
@@ -345,29 +345,19 @@ impl BankPickBurstScript {
     }
 
     fn begin_open(&mut self, tick: &mut NativeTick<'_>) -> ScriptFlow {
-        let snapshot = tick.cx.snapshot();
-        let inventory = observed_item_count(
-            snapshot.inventory().map(|observed| observed.value),
-            LAW_RUNE_ID,
-        );
-        if inventory != Some(1) {
-            return self.blocked(format!(
-                "selected bank interaction lacks its one seeded law rune: inventory={inventory:?}"
-            ));
-        }
-        self.guest.lock().trace.inventory_law_before = inventory;
-        let Some(access) = self.access.as_ref().cloned() else {
-            return self.blocked("native Open has no selected bank access");
-        };
-        match tick
-            .actions
-            .begin::<Open>(OpenArgs { access }, &mut tick.cx)
-        {
+        let guest = self.guest.clone();
+        match begin_native_open(
+            tick,
+            &|message| self.blocked(message),
+            &|value| guest.lock().trace.inventory_law_before = value,
+            &self.access,
+            "native Open has no selected bank access",
+        ) {
             Ok(handle) => {
                 self.open = Some(handle);
                 ScriptFlow::Continue
             }
-            Err(error) => self.blocked(format!("native Open begin failed: {error:?}")),
+            Err(flow) => flow,
         }
     }
 

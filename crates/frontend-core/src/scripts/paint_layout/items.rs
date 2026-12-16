@@ -57,23 +57,23 @@ impl TabItem {
         self.band_index
     }
 
-    /// The index into the band's `names()`.
+    /// The wrapped entry's index into the band's `names()`.
     pub fn name_index(&self) -> usize {
         self.entry.name_index()
     }
 
-    /// The entry's rectangle, and its click target.
+    /// The wrapped entry's rectangle, and its click target.
     pub fn rect(&self) -> PaintRect {
         self.entry.rect()
     }
 
-    /// The cells the name may use, the ellipsis included when the
+    /// The wrapped entry's cell count, the ellipsis included when the
     /// name is clipped.
     pub fn cells(&self) -> usize {
         self.entry.cells()
     }
 
-    /// The name's text origin, in applet pixels.
+    /// The wrapped entry's text origin, in applet pixels.
     pub fn text_origin(&self) -> [f32; 2] {
         self.entry.text_origin()
     }

@@ -272,10 +272,21 @@ impl PackedMinMaxHeap {
         }
     }
 
-    fn bubble_up_min(&mut self, mut position: usize, table: &mut PackedSearchTable) {
+    fn bubble_up_level(
+        &mut self,
+        mut position: usize,
+        table: &mut PackedSearchTable,
+        min_heap: bool,
+    ) {
         while position >= 3 {
             let grandparent = (position - 3) / 4;
-            if self.compare_positions(position, grandparent, table).is_lt() {
+            let ordering = self.compare_positions(position, grandparent, table);
+            let better = if min_heap {
+                ordering.is_lt()
+            } else {
+                ordering.is_gt()
+            };
+            if better {
                 self.swap(position, grandparent, table);
                 position = grandparent;
             } else {
@@ -284,16 +295,12 @@ impl PackedMinMaxHeap {
         }
     }
 
-    fn bubble_up_max(&mut self, mut position: usize, table: &mut PackedSearchTable) {
-        while position >= 3 {
-            let grandparent = (position - 3) / 4;
-            if self.compare_positions(position, grandparent, table).is_gt() {
-                self.swap(position, grandparent, table);
-                position = grandparent;
-            } else {
-                break;
-            }
-        }
+    fn bubble_up_min(&mut self, position: usize, table: &mut PackedSearchTable) {
+        self.bubble_up_level(position, table, true);
+    }
+
+    fn bubble_up_max(&mut self, position: usize, table: &mut PackedSearchTable) {
+        self.bubble_up_level(position, table, false);
     }
 
     fn trickle_down_min(&mut self, mut position: usize, table: &mut PackedSearchTable) {

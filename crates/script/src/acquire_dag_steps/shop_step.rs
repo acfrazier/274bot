@@ -16,9 +16,7 @@ use crate::acquire::{
     vendor, AcquireRequest, BankChoice, BankStage, CloseBank, FetchOptions, Need, NeedKind,
     OpenGate, Presence, Purchase, SourceSet, VendorChoice,
 };
-use crate::native::{
-    ActionContext, ActionError, ActionHandle, NativeActions, NativeTick, WalkEnd, WalkRequest,
-};
+use crate::native::{ActionContext, ActionError, ActionHandle, NativeActions, NativeTick, WalkEnd};
 use crate::prereq::walk::PrereqWalk;
 
 pub(crate) struct DagShopStep {
@@ -238,7 +236,7 @@ impl DagShopStep {
         let in_scene = keeper_in_scene(tick.cx.snapshot(), chosen.npc_id, here);
         if !in_scene && stations::tile_dist_sq(here, chosen.tile) > 25 {
             self.walk = Some(PrereqWalk::begin(
-                shop_walk_request(request, chosen.tile, tick),
+                stations::walk_request(request, chosen.tile, tick),
                 tick.actions,
                 &mut tick.cx,
             )?);
@@ -323,28 +321,4 @@ fn try_curated_shop_run(
     };
     let run = ShopRun::new(&sub_req, purchase, cx).ok()?;
     Some(Box::new((run, sub_req)))
-}
-
-fn shop_walk_request(
-    request: &AcquireRequest,
-    target: WorldTile,
-    tick: &NativeTick<'_>,
-) -> WalkRequest {
-    WalkRequest {
-        dialogue_prefer: None,
-        target,
-        candidate_goals: None,
-        loc_id: None,
-        radius: 4,
-        arrival: nav_planner::contract::ArrivalKind::Area,
-        options: request.walk,
-        required_after: tick.cx.evidence(),
-        evidence: None,
-        cross: Box::default(),
-        avoid: Box::new([]),
-        protect: false,
-        food_guard: false,
-        cure_guard: false,
-        allow: Default::default(),
-    }
 }

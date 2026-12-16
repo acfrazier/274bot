@@ -176,14 +176,7 @@ pub enum RecordMatcher {
 }
 
 impl RecordMatcher {
-    pub(super) fn kind(&self) -> RecordKind {
-        match self {
-            Self::Stat(_) => RecordKind::Stat,
-            Self::Inventory(_) => RecordKind::Inventory,
-            Self::Message(_) => RecordKind::Message,
-            Self::Var(_) => RecordKind::Varp,
-        }
-    }
+    matcher_kind!(pub(super));
 }
 
 #[derive(Clone, Debug)]

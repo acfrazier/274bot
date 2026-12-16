@@ -113,6 +113,13 @@ fn ops_contain(ops: &[String], op: &str) -> bool {
     ops.iter().any(|name| name.eq_ignore_ascii_case(op))
 }
 
+/// The approach mode of an item used on a target with these triggers.
+pub(super) fn approach_use<T: std::ops::Deref<Target = ApTriggers>>(
+    ap: Option<&T>,
+) -> ApproachMode {
+    ap.map_or(ApproachMode::Never, |ap| ap.mode_for_use())
+}
+
 impl LocNameRow {
     /// The approach mode of `op`.
     pub fn approach_op(&self, op: &str) -> ApproachMode {
@@ -124,9 +131,7 @@ impl LocNameRow {
 
     /// The approach mode of an item used on this loc.
     pub fn approach_use(&self) -> ApproachMode {
-        self.ap_triggers
-            .as_ref()
-            .map_or(ApproachMode::Never, |ap| ap.mode_for_use())
+        approach_use(self.ap_triggers.as_ref())
     }
 }
 

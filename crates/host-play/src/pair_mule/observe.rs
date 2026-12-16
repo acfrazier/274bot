@@ -76,13 +76,12 @@ impl MuleSlotRecord {
 
     /// A named trade partner other than the expected counterpart marks the slot.
     fn note_wrong_partner(&mut self, observation: &AirObservation) {
-        if crate::paired_core::flax::names_wrong_partner(
+        crate::paired_core::note_wrong_partner_common(
             observation.trade_active(),
             observation.trade_partner.as_deref(),
             &self.partner,
-        ) {
-            self.saw_wrong_partner = true;
-        }
+            &mut self.saw_wrong_partner,
+        );
     }
 
     /// A new offer ends the old episode even before its partner is known.

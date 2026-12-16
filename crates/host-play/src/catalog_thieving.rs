@@ -147,43 +147,30 @@ impl ArdyCakesFightCycle {
         self.observe_despawn(now);
     }
 
-    /// The guard the thief engages, and the guard's death once style XP landed.
+    /// The cakes cycle's engaged guard, and its death once style XP landed.
     fn observe_guard_fight(&mut self, now: &Observation) {
-        for npc in &now.npc_facts {
-            let Some(name) = npc.name.as_deref().map(str::trim) else {
-                continue;
-            };
-            if name != "Guard" {
-                continue;
-            }
-            let selected = npc.targeting_local
-                || (now.local_target_npc == Some(npc.index) && now.local_in_combat);
-            if selected {
-                self.engaged_guard = Some(npc.index);
-            }
-            if self.stolen.is_some()
-                && self.killed.is_none()
-                && self.engaged_guard == Some(npc.index)
-                && npc.total_health > 0
-                && npc.health == 0
-                && self.style_xp
-            {
-                self.killed = Some(now.clone());
-            }
-        }
+        note_guard_fight(
+            now,
+            GuardDeathGate {
+                style_xp: self.style_xp,
+                ready: self.stolen.is_some(),
+            },
+            &mut self.engaged_guard,
+            &mut self.killed,
+        );
     }
 
-    /// The guard leaving the scene after engagement also counts once style XP landed.
+    /// The engaged guard leaving the cakes scene also counts once style XP landed.
     fn observe_despawn(&mut self, now: &Observation) {
-        if self.stolen.is_some()
-            && self.killed.is_none()
-            && self.style_xp
-            && self
-                .engaged_guard
-                .is_some_and(|index| guard_gone(now, index))
-        {
-            self.killed = Some(now.clone());
-        }
+        note_guard_despawn(
+            now,
+            GuardDeathGate {
+                style_xp: self.style_xp,
+                ready: self.stolen.is_some(),
+            },
+            &self.engaged_guard,
+            &mut self.killed,
+        );
     }
 
     pub fn qualified(&self) -> bool {
@@ -199,6 +186,61 @@ impl ArdyCakesFightCycle {
 /// Whether no NPC with `index` remains in the scene.
 fn guard_gone(now: &Observation, index: usize) -> bool {
     !now.npc_facts.iter().any(|npc| npc.index == index)
+}
+
+/// The gate a guard's death must pass: style XP landed and the cycle is
+/// ready (`ready` is the cake cycle's stolen record).
+#[derive(Clone, Copy)]
+struct GuardDeathGate {
+    style_xp: bool,
+    ready: bool,
+}
+
+/// The guard the thief engages, and the guard's death once style XP landed.
+fn note_guard_fight(
+    now: &Observation,
+    gate: GuardDeathGate,
+    engaged: &mut Option<usize>,
+    killed: &mut Option<Observation>,
+) {
+    for npc in &now.npc_facts {
+        let Some(name) = npc.name.as_deref().map(str::trim) else {
+            continue;
+        };
+        if name != "Guard" {
+            continue;
+        }
+        let selected =
+            npc.targeting_local || (now.local_target_npc == Some(npc.index) && now.local_in_combat);
+        if selected {
+            *engaged = Some(npc.index);
+        }
+        if gate.ready
+            && killed.is_none()
+            && *engaged == Some(npc.index)
+            && npc.total_health > 0
+            && npc.health == 0
+            && gate.style_xp
+        {
+            *killed = Some(now.clone());
+        }
+    }
+}
+
+/// The guard leaving the scene after engagement also counts once style XP landed.
+fn note_guard_despawn(
+    now: &Observation,
+    gate: GuardDeathGate,
+    engaged: &Option<usize>,
+    killed: &mut Option<Observation>,
+) {
+    if gate.ready
+        && killed.is_none()
+        && gate.style_xp
+        && engaged.is_some_and(|index| guard_gone(now, index))
+    {
+        *killed = Some(now.clone());
+    }
 }
 
 /// Pickpocket coins with Thieving XP, deposit coins at loot-count 1, return
@@ -316,41 +358,30 @@ impl ArdyThieverFightCycle {
         }
     }
 
-    /// The guard the thief engages, and the guard's death once style XP landed.
+    /// The pickpocket cycle's engaged guard, and its death once style XP landed.
     fn observe_guard_fight(&mut self, now: &Observation) {
-        for npc in &now.npc_facts {
-            let Some(name) = npc.name.as_deref().map(str::trim) else {
-                continue;
-            };
-            if name != "Guard" {
-                continue;
-            }
-            let selected = npc.targeting_local
-                || (now.local_target_npc == Some(npc.index) && now.local_in_combat);
-            if selected {
-                self.engaged_guard = Some(npc.index);
-            }
-            if self.killed.is_none()
-                && self.engaged_guard == Some(npc.index)
-                && npc.total_health > 0
-                && npc.health == 0
-                && self.style_xp
-            {
-                self.killed = Some(now.clone());
-            }
-        }
+        note_guard_fight(
+            now,
+            GuardDeathGate {
+                style_xp: self.style_xp,
+                ready: true,
+            },
+            &mut self.engaged_guard,
+            &mut self.killed,
+        );
     }
 
-    /// The guard leaving the scene after engagement also counts once style XP landed.
+    /// The engaged guard leaving the pickpocket scene also counts once style XP landed.
     fn observe_despawn(&mut self, now: &Observation) {
-        if self.killed.is_none()
-            && self.style_xp
-            && self
-                .engaged_guard
-                .is_some_and(|index| guard_gone(now, index))
-        {
-            self.killed = Some(now.clone());
-        }
+        note_guard_despawn(
+            now,
+            GuardDeathGate {
+                style_xp: self.style_xp,
+                ready: true,
+            },
+            &self.engaged_guard,
+            &mut self.killed,
+        );
     }
 
     pub fn qualified(&self) -> bool {

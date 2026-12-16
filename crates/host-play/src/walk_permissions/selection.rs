@@ -282,6 +282,22 @@ fn existing_tiles(
     existing.as_slice().iter().copied()
 }
 
+macro_rules! delegate_safe_access_goals {
+    ($inner:tt) => {
+        fn safe_access_goals(
+            &self,
+            target: api::WorldTile,
+            loc_id: Option<i32>,
+            radius: u16,
+            arrival: nav_planner::contract::ArrivalKind,
+            existing: Option<&script::native::WalkGoals>,
+        ) -> Result<Option<script::native::WalkGoals>, script::native::WalkGoalsError> {
+            self.$inner
+                .safe_access_goals(target, loc_id, radius, arrival, existing)
+        }
+    };
+}
+
 impl script::native::WalkDangerQuery for SelectionDangerQuery<'_> {
     fn check(
         &self,
@@ -293,17 +309,7 @@ impl script::native::WalkDangerQuery for SelectionDangerQuery<'_> {
         self.plain.check(target, loc_id, radius, arrival)
     }
 
-    fn safe_access_goals(
-        &self,
-        target: api::WorldTile,
-        loc_id: Option<i32>,
-        radius: u16,
-        arrival: nav_planner::contract::ArrivalKind,
-        existing: Option<&script::native::WalkGoals>,
-    ) -> Result<Option<script::native::WalkGoals>, script::native::WalkGoalsError> {
-        self.plain
-            .safe_access_goals(target, loc_id, radius, arrival, existing)
-    }
+    delegate_safe_access_goals!(plain);
 
     fn crossing(&self) -> &dyn script::native::WalkDangerQuery {
         &self.crossing
@@ -321,17 +327,7 @@ impl script::native::WalkDangerQuery for CrossingDangerQuery<'_> {
         self.0.check(target, loc_id, radius, arrival)
     }
 
-    fn safe_access_goals(
-        &self,
-        target: api::WorldTile,
-        loc_id: Option<i32>,
-        radius: u16,
-        arrival: nav_planner::contract::ArrivalKind,
-        existing: Option<&script::native::WalkGoals>,
-    ) -> Result<Option<script::native::WalkGoals>, script::native::WalkGoalsError> {
-        self.0
-            .safe_access_goals(target, loc_id, radius, arrival, existing)
-    }
+    delegate_safe_access_goals!(0);
 
     fn crossing(&self) -> &dyn script::native::WalkDangerQuery {
         self

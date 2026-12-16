@@ -264,10 +264,10 @@ fn op_next(input: &Value) -> Value {
     }
 }
 
-fn op_reset(input: &Value) -> Value {
+fn op_ok_action(input: &Value, action: impl FnOnce(&mut FightRuntime)) -> Value {
     let token = token_of(input);
     match with_runtime(token, |rt| {
-        rt.reset_task();
+        action(rt);
         json!({ "kind": "ok", "token": token })
     }) {
         Some(v) => v,
@@ -275,15 +275,12 @@ fn op_reset(input: &Value) -> Value {
     }
 }
 
+fn op_reset(input: &Value) -> Value {
+    op_ok_action(input, FightRuntime::reset_task)
+}
+
 fn op_interrupt_watch(input: &Value) -> Value {
-    let token = token_of(input);
-    match with_runtime(token, |rt| {
-        rt.interrupt_watch();
-        json!({ "kind": "ok", "token": token })
-    }) {
-        Some(v) => v,
-        None => json!({ "kind": "aborted", "reason": "unknown token" }),
-    }
+    op_ok_action(input, FightRuntime::interrupt_watch)
 }
 
 fn op_blocks_loot(input: &Value) -> Value {

@@ -99,6 +99,7 @@ impl GnomeChopCycle {
         }
     }
 
+    /// Magic logs were chopped, deposited, and the cycle repeated once more.
     pub fn qualified(&self) -> bool {
         self.further
             && self.chopped.is_some()
@@ -202,6 +203,8 @@ impl GnomeFletchCycle {
         }
     }
 
+    /// Logs were chopped, fletched into the exact unstrung product, deposited,
+    /// and the cycle repeated once more.
     pub fn qualified(&self) -> bool {
         self.further
             && self.chopped.is_some()

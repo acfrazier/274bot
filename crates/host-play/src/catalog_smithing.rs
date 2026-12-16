@@ -119,6 +119,8 @@ impl SmithingBotCycle {
         }
     }
 
+    /// The smithing panel was opened, the product made, deposited, and the
+    /// stall restocked.
     pub fn qualified(&self) -> bool {
         self.further
             && self.panel.is_some()

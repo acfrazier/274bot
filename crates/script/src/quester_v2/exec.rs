@@ -8,7 +8,7 @@ use super::custom_upass::UpassGridExec;
 use super::dialogue::DialogueDrive;
 use super::emit::PendingEmit;
 use super::exec_equip::{start_equip, EquipExec};
-use super::exec_interact::{poll_approach, InteractExec, TalkExec, UseExec};
+use super::exec_interact::{poll_approach, BusyEmit, InteractExec, TalkExec, UseExec};
 use super::exec_widget::{WaitExec, WidgetExec};
 use super::schema::{resolve_item_id, tile_from_array, QuestItemReq, QuestStep, SkipCondition};
 use crate::acquire::run::AcquireRun;
@@ -335,17 +335,19 @@ fn start_interact(step: &QuestStep) -> StepExec {
         id: *id,
         action: action.clone(),
         tile: tile.map(tile_from_array),
-        radius: *radius,
         walk: None,
-        dialogue: None,
-        choices: choices.clone(),
         until_item: until_item.clone(),
         until_qty: (*until_qty).max(1),
-        accepted_tick: None,
-        last_tile: None,
         arrived_tick: None,
         retries: 0,
-        emit: PendingEmit::new(),
+        busy: BusyEmit {
+            emit: PendingEmit::new(),
+            accepted_tick: None,
+            last_tile: None,
+            choices: choices.clone(),
+            dialogue: None,
+            radius: *radius,
+        },
     })
 }
 
@@ -370,17 +372,19 @@ fn start_use(step: &QuestStep) -> StepExec {
         target: target.clone(),
         target_id: *target_id,
         tile: tile.map(tile_from_array),
-        radius: *radius,
         walk: None,
-        dialogue: None,
-        choices: choices.clone(),
-        accepted_tick: None,
-        last_tile: None,
         arrived_tick: None,
         retries: 0,
         repeat: *repeat,
         uses_done: 0,
-        emit: PendingEmit::new(),
+        busy: BusyEmit {
+            emit: PendingEmit::new(),
+            accepted_tick: None,
+            last_tile: None,
+            choices: choices.clone(),
+            dialogue: None,
+            radius: *radius,
+        },
     })
 }
 

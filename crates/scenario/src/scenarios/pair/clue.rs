@@ -558,43 +558,18 @@ fn clue_duel_prep_gate_step(prep_barrier: &PairPrepBarrier) -> Step {
     }
 }
 
-/// One clue-witness gate bind plus its Await step, shared by the
-/// identities, handshake, trail and reward-banked gates.
-struct ClueWitnessGateSpec {
-    gate_name: &'static str,
-    step_name: &'static str,
-    evidence: &'static str,
-    budget_ticks: u32,
-    expect_msg: &'static str,
-}
+type ClueWitnessGateSpec = super::WitnessGateSpec;
 
 fn clue_witness_await_step(
     handle: &crate::named_predicates::ClueFleetWitnessHandle,
     spec: ClueWitnessGateSpec,
     summary: Option<Box<dyn Fn() -> String + Send + Sync>>,
 ) -> Step {
-    let gate = crate::named_predicates::NamedPredicateGate::bind(
-        spec.gate_name,
+    super::witness_await_step(
         crate::named_predicates::NamedPredicateParams::ClueWitness(handle.clone()),
-        crate::named_predicates::PredicateAuthority::Table,
+        spec,
+        summary,
     )
-    .expect(spec.expect_msg);
-    Step {
-        name: spec.step_name,
-        kind: StepKind::Await {
-            evidence: spec.evidence,
-            ready: Box::new(move |snap| {
-                gate.check(crate::named_predicates::PredicateContext::snapshot_only(
-                    snap,
-                ))
-            }),
-            summary,
-        },
-        wait: Wait {
-            arm: Proof::Stat { id: 16, min: 0 },
-            budget_ticks: spec.budget_ticks,
-        },
-    }
 }
 
 fn clue_witness_companion(

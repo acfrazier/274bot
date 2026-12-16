@@ -26,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import latency_proxy as lp
+from nightly_testutils import accept_loop, echo_socket
 
 GAME = bytes([lp.GAME_FIRST_BYTE])
 ONDEMAND = bytes([lp.ONDEMAND_FIRST_BYTE])
@@ -76,27 +77,15 @@ class EchoServer:
         self._thread.join(timeout=5)
 
     def _accept(self) -> None:
-        while not self._stopping.is_set():
-            try:
-                conn, _ = self._listener.accept()
-            except socket.timeout:
-                continue
-            except OSError:
-                return
-            threading.Thread(target=self._echo, args=(conn,), daemon=True).start()
+        accept_loop(
+            self._listener,
+            self._stopping,
+            lambda conn: threading.Thread(target=self._echo, args=(conn,), daemon=True).start(),
+        )
 
     @staticmethod
     def _echo(conn: socket.socket) -> None:
-        try:
-            while True:
-                data = conn.recv(65536)
-                if not data:
-                    return
-                conn.sendall(data)
-        except OSError:
-            return
-        finally:
-            conn.close()
+        echo_socket(conn)
 
 
 class SinkServer:
@@ -124,14 +113,7 @@ class SinkServer:
         self._thread.join(timeout=5)
 
     def _accept(self) -> None:
-        while not self._stopping.is_set():
-            try:
-                conn, _ = self._listener.accept()
-            except socket.timeout:
-                continue
-            except OSError:
-                return
-            self._held.append(conn)
+        accept_loop(self._listener, self._stopping, self._held.append)
 
 
 @contextlib.contextmanager

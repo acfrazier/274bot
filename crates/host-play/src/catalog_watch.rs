@@ -1,4 +1,17 @@
 use super::*;
+
+#[macro_export]
+macro_rules! watch_failure_method {
+    ($state:ident) => {
+        pub fn failure(&self) -> Option<String> {
+            match &*self.inner.lock().expect("inner mutex poisoned") {
+                $state::Failed { error, .. } => Some(error.clone()),
+                _ => None,
+            }
+        }
+    };
+}
+
 /// Opt-in bridge from the production slot snapshot publisher to the catalog
 /// core witness. Disabled by default; ordinary Play/panel runs pay one mutex
 /// check and never build an [`Observation`].
@@ -362,12 +375,7 @@ impl CoreWatch {
         }
     }
 
-    pub fn failure(&self) -> Option<String> {
-        match &*self.inner.lock().expect("inner mutex poisoned") {
-            CoreWatchState::Failed { error, .. } => Some(error.clone()),
-            _ => None,
-        }
-    }
+    watch_failure_method!(CoreWatchState);
 
     /// Return full core evidence only after the unchanged witness qualifies.
     pub fn qualify(&self) -> Result<Arc<Value>, String> {

@@ -365,12 +365,7 @@ impl PairWatch {
         }
     }
 
-    pub fn failure(&self) -> Option<String> {
-        match &*self.inner.lock().expect("inner mutex poisoned") {
-            PairWatchState::Failed { error, .. } => Some(error.clone()),
-            _ => None,
-        }
-    }
+    crate::watch_failure_method!(PairWatchState);
 
     pub fn qualify(&self) -> Result<Arc<Value>, String> {
         let mut state = self.inner.lock().expect("inner mutex poisoned");

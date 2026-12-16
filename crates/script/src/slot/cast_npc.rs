@@ -23,13 +23,6 @@ pub(super) struct CastNpcSeat {
     values: Vec<(RequestId, Vec<u8>)>,
 }
 
-/// Whether `results` carries a Done terminal for request `id`.
-fn is_done_result(results: &[crate::native::seat::SeatResult], id: RequestId) -> bool {
-    results.iter().any(|result| {
-        result.id == id && matches!(result.outcome, crate::native::seat::SeatTerminal::Done)
-    })
-}
-
 /// What one frame of a CastNpc drive decided.
 enum CastStep {
     /// Keep the run and try the next phase.
@@ -169,26 +162,13 @@ impl CastNpcSeat {
     }
 
     pub(super) fn retain_results(&mut self, results: &[crate::native::seat::SeatResult]) {
-        self.values.retain(|(id, _)| is_done_result(results, *id));
+        self.values.retain(|(id, _)| done_seat_result(results, *id));
     }
+}
 
-    pub(super) fn result_values<'a>(
-        &'a self,
-        results: &[crate::native::seat::SeatResult],
-        output: &mut [crate::native::seat_rows::SeatResultValue<'a>],
-    ) -> usize {
-        let mut written = 0;
-        for (id, value) in &self.values {
-            if !is_done_result(results, *id) {
-                continue;
-            }
-            let Some(out) = output.get_mut(written) else {
-                break;
-            };
-            *out = crate::native::seat_rows::SeatResultValue { id: *id, value };
-            written += 1;
-        }
-        written
+impl DoneSeatValues for CastNpcSeat {
+    fn values(&self) -> &[(RequestId, Vec<u8>)] {
+        &self.values
     }
 }
 

@@ -87,6 +87,41 @@ macro_rules! freeze_hold {
     };
 }
 
+/// The `dispatch` arm every hunt runtime map's op table shares: `begin`
+/// allocates and inserts a runtime, `next` drives the effect, `end` removes.
+macro_rules! hunt_dispatch {
+    ($runtimes:ident, $runtime:ty, $with:ident) => {
+        pub fn dispatch(input: &Value) -> Value {
+            match input.get("op").and_then(Value::as_str).unwrap_or("") {
+                "begin" => {
+                    let token = alloc_token();
+                    $runtimes.with(|map| {
+                        map.borrow_mut().insert(token, <$runtime>::new(token));
+                    });
+                    json!({ "kind": "started", "token": token })
+                }
+                "next" => {
+                    let token = token_of(input);
+                    let proj = parse_proj(input);
+                    let reply = input.get("reply");
+                    match $with(token, |rt| next_effect(rt, &proj, reply)) {
+                        Some(value) => value,
+                        None => {
+                            json!({ "kind": "aborted", "reason": "unknown token", "token": token })
+                        }
+                    }
+                }
+                "end" => {
+                    let token = token_of(input);
+                    let _ = $runtimes.with(|map| map.borrow_mut().remove(&token));
+                    json!({ "kind": "ok", "token": token })
+                }
+                _ => json!({ "kind": "notImpl", "reason": "unknown op" }),
+            }
+        }
+    };
+}
+
 /// Whether the scene's walk wait for `token` has settled.
 pub(super) fn walk_wait_settled(token: u64) -> bool {
     scene::walk_wait(&json!({ "op": "settled", "token": token }))

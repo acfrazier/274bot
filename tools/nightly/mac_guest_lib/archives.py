@@ -19,6 +19,8 @@ from typing import Callable, Dict, List, Sequence
 
 import nightly_mac_guest
 
+from mac_guest_lib import extract
+
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -125,13 +127,7 @@ def _check_member_path(member: tarfile.TarInfo, destination: Path, root_real: Pa
 
 
 def _extract_member_file(bundle: tarfile.TarFile, member: tarfile.TarInfo, target: Path) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
-    source = bundle.extractfile(member)
-    if source is None:
-        raise nightly_mac_guest.NightlyError(f"archive member has no data: {member.name}")
-    with source, target.open("wb") as output:
-        shutil.copyfileobj(source, output, length=1024 * 1024)
-    os.chmod(str(target), member.mode & 0o777)
+    extract.extract_file_member(bundle, member, target, "archive member")
 
 
 def _extract_member_link(member: tarfile.TarInfo, target: Path, destination: Path,

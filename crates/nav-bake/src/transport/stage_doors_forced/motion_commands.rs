@@ -137,14 +137,19 @@ impl Motion<'_> {
         }
     }
 
-    fn coord_move(&mut self, args: &[Expr], env: &Env) -> Option<()> {
+    fn coord_dest(&mut self, args: &[Expr], env: &Env) -> Option<WorldTile> {
         let [dest] = args else {
             return None;
         };
         self.value(dest, env).and_then(|value| match value {
-            Val::Coord(to) => self.price_and_relocate_chebyshev(to),
+            Val::Coord(to) => Some(to),
             _ => None,
         })
+    }
+
+    fn coord_move(&mut self, args: &[Expr], env: &Env) -> Option<()> {
+        self.coord_dest(args, env)
+            .and_then(|to| self.price_and_relocate_chebyshev(to))
     }
 
     fn xp_anim_move(&mut self, args: &[Expr], env: &Env) -> Option<()> {
@@ -239,13 +244,8 @@ impl Motion<'_> {
     }
 
     fn teleport(&mut self, args: &[Expr], env: &Env) -> Option<()> {
-        let [dest] = args else {
-            return None;
-        };
-        self.value(dest, env).and_then(|value| match value {
-            Val::Coord(to) => self.relocate_moved(to),
-            _ => None,
-        })
+        self.coord_dest(args, env)
+            .and_then(|to| self.relocate_moved(to))
     }
 
     fn relocate_moved(&mut self, to: WorldTile) -> Option<()> {

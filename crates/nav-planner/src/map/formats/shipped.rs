@@ -7,7 +7,18 @@ use super::{
 };
 use crate::map::identity::{CatalogueIdentity, CatalogueKey, Digest, ImageIdentity, ImageKey};
 use crate::map::{json, version, MapError};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+
+fn decode_shipped<T: DeserializeOwned>(
+    bytes: &[u8],
+    limit: usize,
+    validate: impl FnOnce(&T) -> Result<(), MapError>,
+) -> Result<T, MapError> {
+    let shipped: T = json(bytes, limit)?;
+    validate(&shipped)?;
+    Ok(shipped)
+}
 
 /// `274bot.mapimages.json`: terrain a release package ships for one image
 /// identity. It pins the shipped image directory's `manifest.json` (the
@@ -44,9 +55,7 @@ impl ShippedImages {
     }
     /// Decode the release's own asset description, not the current game input.
     pub fn decode(bytes: &[u8]) -> Result<Self, MapError> {
-        let shipped: Self = json(bytes, MAX_SHIPPED_IMAGES_BYTES)?;
-        shipped.validate()?;
-        Ok(shipped)
+        decode_shipped(bytes, MAX_SHIPPED_IMAGES_BYTES, Self::validate)
     }
     pub fn validate(&self) -> Result<(), MapError> {
         version("shipped images", self.schema, SHIPPED_IMAGES_SCHEMA)?;
@@ -126,9 +135,7 @@ impl ShippedCatalogue {
     }
     /// Decode the release's own asset description, not the current game input.
     pub fn decode(bytes: &[u8]) -> Result<Self, MapError> {
-        let shipped: Self = json(bytes, MAX_SHIPPED_CATALOGUE_BYTES)?;
-        shipped.validate()?;
-        Ok(shipped)
+        decode_shipped(bytes, MAX_SHIPPED_CATALOGUE_BYTES, Self::validate)
     }
     pub fn validate(&self) -> Result<(), MapError> {
         version("shipped catalogue", self.schema, SHIPPED_CATALOGUE_SCHEMA)?;

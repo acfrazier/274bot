@@ -17,7 +17,7 @@ use super::stations::{self, PlacementQuery};
 use super::StepOutcome;
 use crate::acquire::AcquireRequest;
 use crate::interact::InteractReq;
-use crate::native::{ActionError, ActionHandle, NativeActions, NativeTick, WalkEnd, WalkRequest};
+use crate::native::{ActionError, ActionHandle, NativeActions, NativeTick, WalkEnd};
 use crate::native_production::{MakeMachine, MakeRequest};
 use crate::prereq::reach::PrereqReach;
 use crate::prereq::walk::PrereqWalk;
@@ -356,7 +356,7 @@ impl DagCraftStep {
         if stations::tile_dist_sq(here, anchor) > 36 {
             self.station_wait_deadline = None;
             self.walk = Some(PrereqWalk::begin(
-                station_walk(request, anchor, tick),
+                stations::walk_request(request, anchor, tick),
                 tick.actions,
                 &mut tick.cx,
             )?);
@@ -484,7 +484,7 @@ impl DagCraftStep {
         if here.level != hopper_tile.level || stations::tile_dist_sq(here, hopper_tile) > 36 {
             self.station_wait_deadline = None;
             self.walk = Some(PrereqWalk::begin(
-                station_walk(request, hopper_tile, tick),
+                stations::walk_request(request, hopper_tile, tick),
                 tick.actions,
                 &mut tick.cx,
             )?);
@@ -512,7 +512,7 @@ impl DagCraftStep {
         let controls_tile = mill.controls.to_world_tile();
         if here.level != controls_tile.level || stations::tile_dist_sq(here, controls_tile) > 36 {
             self.walk = Some(PrereqWalk::begin(
-                station_walk(request, controls_tile, tick),
+                stations::walk_request(request, controls_tile, tick),
                 tick.actions,
                 &mut tick.cx,
             )?);
@@ -557,7 +557,7 @@ impl DagCraftStep {
         self.active_station = Some(bin_tile);
         if here.level != bin_tile.level || stations::tile_dist_sq(here, bin_tile) > 36 {
             self.walk = Some(PrereqWalk::begin(
-                station_walk(request, bin_tile, tick),
+                stations::walk_request(request, bin_tile, tick),
                 tick.actions,
                 &mut tick.cx,
             )?);
@@ -730,24 +730,4 @@ fn held_on_loc_req(
         target_item_id: Some(loc.id),
         target_item_slot: None,
     })
-}
-
-fn station_walk(request: &AcquireRequest, target: WorldTile, tick: &NativeTick<'_>) -> WalkRequest {
-    WalkRequest {
-        dialogue_prefer: None,
-        target,
-        candidate_goals: None,
-        loc_id: None,
-        radius: 4,
-        arrival: nav_planner::contract::ArrivalKind::Area,
-        options: request.walk,
-        required_after: tick.cx.evidence(),
-        evidence: None,
-        cross: Box::default(),
-        avoid: Box::new([]),
-        protect: false,
-        food_guard: false,
-        cure_guard: false,
-        allow: Default::default(),
-    }
 }

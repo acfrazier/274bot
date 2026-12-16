@@ -5,7 +5,7 @@
 //! immutable and process-shared; lookups borrow from it and never allocate.
 
 use crate::game_data::SelectedGameData;
-use crate::selected::{FactError, SourceSpan};
+use crate::selected::{invalid_family, FactError};
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -498,14 +498,7 @@ pub fn decode_fixture(bytes: &[u8]) -> Result<RecipeCatalog, FactError> {
 }
 
 fn invalid(reason: impl Into<String>) -> FactError {
-    FactError::Invalid {
-        source: SourceSpan {
-            file: Arc::from("recipes.json"),
-            first: 0,
-            last: 0,
-        },
-        reason: Arc::from(reason.into()),
-    }
+    invalid_family("recipes.json", reason)
 }
 
 #[cfg(test)]
