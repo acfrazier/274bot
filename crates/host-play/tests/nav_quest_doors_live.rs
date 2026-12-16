@@ -21,6 +21,7 @@ use api::selected::{ClientRevision, Truth};
 use api::snapshot::{GameSnapshot, ReadContext, SnapshotView, WorldTile};
 use client::client::Client;
 use host::Pump;
+use host_play::live_env::LiveEnv;
 use host_play::{mint_live_entries, mint_live_names, ProfileOptions, SharedClientTemplate};
 use nav_executor::{TravelEvent, TravelOptions, TravelOutcome, Traveller};
 use nav_planner::quest_gates::QuestEvidence;
@@ -92,17 +93,21 @@ fn required_path(name: &str) -> PathBuf {
 }
 
 fn live_profile_options() -> ProfileOptions {
+    let env = LiveEnv::from_env();
     ProfileOptions {
         profile: Some("local-289".into()),
         revision: Some("289".into()),
         host: Some("127.0.0.1".into()),
         asset_host: Some("127.0.0.1".into()),
-        port: Some(host_play::live_ports::game_port()),
-        http_port: Some(host_play::live_ports::http_port()),
-        cache_dir: Some(required_path("BOT_CACHE_DIR")),
+        port: Some(env.game_port),
+        http_port: Some(env.http_port),
+        cache_dir: Some(env.cache_dir.expect("BOT_CACHE_DIR is required")),
         unpack_dir: Some(required_path("BOT_NAV_SNAPSHOT_ROOT")),
-        engine_dir: Some(required_path("WORLD_ENGINE_DIR")),
-        nav_pack: Some(required_path("WORLD_NAV_PACK")),
+        engine_dir: Some(
+            env.engine_dir
+                .expect("BOT_ENGINE_DIR or WORLD_ENGINE_DIR is required"),
+        ),
+        nav_pack: Some(env.nav_pack),
         ..ProfileOptions::default()
     }
 }
@@ -198,7 +203,7 @@ fn save_frame(
     let output = renderer.mainredraw(client);
     let client::render::backend::FrameOutput::PixMap(pixels) = output else {
         client.draw = false;
-        return Err("BOT_CPU=1 did not produce a CPU pixmap".into());
+        return Err("the CPU renderer did not produce a pixmap".into());
     };
     let mut rgb = Vec::with_capacity(pixels.pixels.len() * 3);
     for pixel in pixels.pixels {
@@ -301,7 +306,6 @@ fn live_fortress_disguise_and_secret_wall_use_content_navigation() {
         return;
     }
     assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"));
-    assert_eq!(std::env::var("BOT_CPU").as_deref(), Ok("1"));
     assert!(std::env::var_os("HOME").is_some(), "set a disposable HOME");
     let prefix = std::env::var("BOT_LIVE_NAME_PREFIX").expect("BOT_LIVE_NAME_PREFIX");
     assert!(

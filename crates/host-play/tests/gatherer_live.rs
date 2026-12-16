@@ -54,6 +54,7 @@ use host::Pump;
 use host_play::evidence_writer::{
     EvidenceJob, EvidenceRequest, EvidenceSidecar, EvidenceWriter, PngColor,
 };
+use host_play::live_env::LiveEnv;
 use host_play::{ProfileOptions, ScriptStartHandle, SharedClientTemplate, SlotArm};
 #[cfg(feature = "live-harness")]
 use scenario::{RunnerStatus, ScenarioRunner};
@@ -6791,18 +6792,16 @@ fn selected_profile(
         revision: Some("289".into()),
         host: Some("127.0.0.1".into()),
         asset_host: Some("127.0.0.1".into()),
-        port: Some(port_overrides.game_port.unwrap_or_else(|| {
-            std::env::var("GATHERER_GAME_PORT")
-                .ok()
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(47594)
-        })),
-        http_port: Some(port_overrides.http_port.unwrap_or_else(|| {
-            std::env::var("GATHERER_HTTP_PORT")
-                .ok()
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(3080)
-        })),
+        port: Some(
+            port_overrides
+                .game_port
+                .unwrap_or_else(|| LiveEnv::from_env().game_port),
+        ),
+        http_port: Some(
+            port_overrides
+                .http_port
+                .unwrap_or_else(|| LiveEnv::from_env().http_port),
+        ),
         cache_dir,
         nav_pack: Some(nav_pack),
         nav_flags,
@@ -6992,10 +6991,7 @@ fn run_cell_with_fixture(
     let (target, mut plan, fixture_task) = fixture_builder(cell, case)?;
     let temp = TempRoot::new(cell_name)?;
     let relog = relog_plan()?;
-    let upstream_port = std::env::var("GATHERER_GAME_PORT")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(45594);
+    let upstream_port = LiveEnv::from_env().game_port;
     let relay = (case == LiveCase::BankTripRelog && relog.dead_server)
         .then(|| relog_relay::Relay::start(upstream_port));
     if matches!(case, LiveCase::BankTripRelog | LiveCase::GasHazard)

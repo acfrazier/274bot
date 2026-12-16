@@ -28,8 +28,7 @@ fn require_live_env() -> bool {
     if !api::test_support::game_data_available() {
         return false;
     }
-    assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"));
-    true
+    std::env::var("LIVE").as_deref() == Ok("1")
 }
 
 fn start_v2(quest: &'static str) -> quester_live::StartFamily {
@@ -948,8 +947,9 @@ fn live_v2_quest_by_env() {
     if !require_live_env() {
         return;
     }
-    let quest_id =
-        std::env::var("QUESTER_V2_QUEST").expect("set QUESTER_V2_QUEST=<bundled quest id>");
+    let quest_id = std::env::var("QUESTER_V2_QUEST")
+        .or_else(|_| std::env::var("QUEST"))
+        .expect("set QUESTER_V2_QUEST=<bundled quest id> (or QUEST=<id>)");
     let doc = script::quester_v2::registry::bundled_quest(&quest_id)
         .unwrap_or_else(|| panic!("unknown bundled Quester v2 quest `{quest_id}`"));
     let deadline_secs = std::env::var("QUESTER_V2_DEADLINE_SECS")

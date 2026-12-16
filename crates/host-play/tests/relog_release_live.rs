@@ -21,6 +21,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use host_play::live_env::LiveEnv;
 use host_play::ProfileOptions;
 use serde::Serialize;
 use serde_json::json;
@@ -312,29 +313,19 @@ fn write_evidence(
 }
 
 fn engine_a_dir() -> PathBuf {
-    std::env::var_os("WORLD_ENGINE_DIR")
-        .or_else(|| std::env::var_os("ENGINE_DIR"))
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
-        .expect("set WORLD_ENGINE_DIR or ENGINE_DIR to local Engine A content")
+    LiveEnv::from_env()
+        .engine_dir
+        .expect("set BOT_ENGINE_DIR or WORLD_ENGINE_DIR to local Engine A content")
 }
 
 fn engine_a_nav_pack() -> PathBuf {
-    std::env::var_os("NAV_PACK")
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
-        .expect("set NAV_PACK to the reviewed real 289 nav pack")
+    LiveEnv::from_env().nav_pack
 }
 
 #[test]
 #[ignore = "requires LIVE=1, BOT_CPU=1, BOT_NAV_BUILD=skip and the shared Engine A"]
 fn relog_release_fixed_eight_account_cohort() {
     assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"), "requires LIVE=1");
-    assert_eq!(
-        std::env::var("BOT_CPU").as_deref(),
-        Ok("1"),
-        "the live cohort must use CpuPix3D"
-    );
     assert_eq!(
         std::env::var("BOT_NAV_BUILD").as_deref(),
         Ok("skip"),
@@ -694,11 +685,6 @@ fn relog_release_fixed_eight_account_cohort() {
 #[ignore = "requires LIVE=1, BOT_CPU=1, BOT_NAV_BUILD=skip and the shared Engine A"]
 fn relog_release_concurrent_bot_is_not_stalled() {
     assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"), "requires LIVE=1");
-    assert_eq!(
-        std::env::var("BOT_CPU").as_deref(),
-        Ok("1"),
-        "the live regression must use CpuPix3D"
-    );
     assert_eq!(
         std::env::var("BOT_NAV_BUILD").as_deref(),
         Ok("skip"),

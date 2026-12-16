@@ -18,6 +18,7 @@ use host::Pump;
 use host_play::evidence_writer::{
     EvidenceJob, EvidenceRequest, EvidenceSidecar, EvidenceWriter, PngColor,
 };
+use host_play::live_env::LiveEnv;
 use host_play::{ProfileOptions, ScriptStartHandle, SharedClientTemplate};
 use scenario::{Proof, RunnerStatus, Scenario, ScenarioRunner, Step, StepKind, Wait};
 use script::native::{NativePhase, ScriptStatus, StatusValue};
@@ -94,25 +95,10 @@ impl Drop for TempRoot {
     }
 }
 
-fn required(name: &str) -> Result<String, String> {
-    std::env::var(name).map_err(|_| format!("{name} is required for {CELL} live"))
-}
-
-fn required_path(name: &str) -> Result<PathBuf, String> {
-    let path = PathBuf::from(required(name)?);
-    if !path.is_absolute() {
-        return Err(format!(
-            "{name} must be an absolute path: {}",
-            path.display()
-        ));
-    }
-    Ok(path)
-}
-
 fn validate_inputs(
     nav_pack: &Path,
     engine_dir: &Path,
-    catalog_root: &Path,
+    catalog_root: Option<&Path>,
     cache_dir: &Path,
     evidence_root: &Path,
     isolated_home: &Path,
@@ -120,7 +106,6 @@ fn validate_inputs(
     for (name, path, is_file) in [
         ("WORLD_NAV_PACK", nav_pack, true),
         ("WORLD_ENGINE_DIR", engine_dir, false),
-        ("RS2B0T", catalog_root, false),
         ("BOT_CACHE_DIR", cache_dir, false),
     ] {
         if is_file && !path.is_file() {
@@ -128,6 +113,14 @@ fn validate_inputs(
         }
         if !is_file && !path.is_dir() {
             return Err(format!("{name} is not a directory: {}", path.display()));
+        }
+    }
+    if let Some(catalog_root) = catalog_root {
+        if !catalog_root.is_dir() {
+            return Err(format!(
+                "RS2B0T is not a directory: {}",
+                catalog_root.display()
+            ));
         }
     }
     if evidence_root.starts_with(isolated_home) {
@@ -140,33 +133,24 @@ fn validate_inputs(
 fn selected_profile(
     nav_pack: PathBuf,
     engine_dir: PathBuf,
-    catalog_root: PathBuf,
+    catalog_root: Option<PathBuf>,
     cache_dir: PathBuf,
     temp: &Path,
 ) -> Result<(Arc<host_play::ServerProfile>, Arc<SharedClientTemplate>), String> {
+    let env = LiveEnv::from_env();
     let options = ProfileOptions {
-        profile: Some("local-289".into()),
+        profile: Some(env.server_profile),
         revision: Some("289".into()),
         host: Some("127.0.0.1".into()),
         asset_host: Some("127.0.0.1".into()),
-        port: Some(
-            std::env::var("WORLD_GAME_PORT")
-                .ok()
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(45594),
-        ),
-        http_port: Some(
-            std::env::var("WORLD_HTTP_PORT")
-                .ok()
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(2080),
-        ),
+        port: Some(env.game_port),
+        http_port: Some(env.http_port),
         cache_dir: Some(cache_dir),
         nav_pack: Some(nav_pack),
         engine_dir: Some(engine_dir),
         unpack_dir: Some(temp.join("unpack")),
         vault_path: Some(temp.join("vault")),
-        catalog_root: Some(catalog_root),
+        catalog_root,
         ..ProfileOptions::default()
     };
     let profile = options.resolve_preset(None)?.bind_runtime()?;
@@ -1077,36 +1061,42 @@ fn run_bank_choice_live() -> Result<(), String> {
     if std::env::var("LIVE").as_deref() != Ok("1") {
         return Ok(());
     }
-    required("BOT_LIVE_NAME_PREFIX")?;
-    if std::env::var("BOT_CPU").as_deref() != Ok("1") {
-        return Err(format!("{CELL} requires BOT_CPU=1 for scene2 PNG evidence"));
-    }
     if std::env::var("BOT_NAV_BUILD").as_deref() != Ok("skip") {
         return Err(format!(
             "{CELL} requires BOT_NAV_BUILD=skip and an explicit WORLD_NAV_PACK"
         ));
     }
 
+    let env = LiveEnv::from_env();
     let isolated = script::IsolatedEnv::enter(CELL);
-    let nav_pack = required_path("WORLD_NAV_PACK")?;
-    let engine_dir = required_path("WORLD_ENGINE_DIR")?;
-    let catalog_root = required_path("RS2B0T")?;
-    let cache_dir = required_path("BOT_CACHE_DIR")?;
-    let evidence_root = required_path("LIVE_EVIDENCE_DIR")?;
+    let nav_pack = env.nav_pack.clone();
+    let engine_dir = env
+        .engine_dir
+        .clone()
+        .ok_or("BOT_ENGINE_DIR or WORLD_ENGINE_DIR is required")?;
+    let cache_dir = env.cache_dir.clone().ok_or("BOT_CACHE_DIR is required")?;
+    let evidence_root = env.evidence_dir.clone();
     validate_inputs(
         &nav_pack,
         &engine_dir,
-        &catalog_root,
+        env.catalog_root.as_deref(),
         &cache_dir,
         &evidence_root,
         &isolated.home,
     )?;
-    isolated.set_rs2b0t(&catalog_root);
+    if let Some(catalog_root) = env.catalog_root.as_ref() {
+        isolated.set_rs2b0t(catalog_root);
+    }
     api::hostlog::set_debug(true);
 
     let temp = TempRoot::new(CELL)?;
-    let (profile, template) =
-        selected_profile(nav_pack, engine_dir, catalog_root, cache_dir, temp.path())?;
+    let (profile, template) = selected_profile(
+        nav_pack,
+        engine_dir,
+        env.catalog_root,
+        cache_dir,
+        temp.path(),
+    )?;
     let names = host_play::mint_live_names(ORIGINS.len());
     if names.len() != ORIGINS.len() {
         return Err(format!("failed to mint {} bc live accounts", ORIGINS.len()));
@@ -1264,29 +1254,38 @@ fn run_quester_recovery_live() -> Result<(), String> {
         return Ok(());
     }
     if std::env::var("BOT_LIVE_NAME_PREFIX").as_deref() != Ok("r2")
-        || std::env::var("BOT_CPU").as_deref() != Ok("1")
         || std::env::var("BOT_NAV_BUILD").as_deref() != Ok("skip")
     {
-        return Err("Quester recovery requires prefix r2, BOT_CPU=1 and BOT_NAV_BUILD=skip".into());
+        return Err("Quester recovery requires prefix r2 and BOT_NAV_BUILD=skip".into());
     }
+    let env = LiveEnv::from_env();
     let isolated = script::IsolatedEnv::enter("quester-recovery-r2");
-    let nav_pack = required_path("WORLD_NAV_PACK")?;
-    let engine_dir = required_path("WORLD_ENGINE_DIR")?;
-    let catalog_root = required_path("RS2B0T")?;
-    let cache_dir = required_path("BOT_CACHE_DIR")?;
-    let evidence_root = required_path("LIVE_EVIDENCE_DIR")?;
+    let nav_pack = env.nav_pack.clone();
+    let engine_dir = env
+        .engine_dir
+        .clone()
+        .ok_or("BOT_ENGINE_DIR or WORLD_ENGINE_DIR is required")?;
+    let cache_dir = env.cache_dir.clone().ok_or("BOT_CACHE_DIR is required")?;
+    let evidence_root = env.evidence_dir.clone();
     validate_inputs(
         &nav_pack,
         &engine_dir,
-        &catalog_root,
+        env.catalog_root.as_deref(),
         &cache_dir,
         &evidence_root,
         &isolated.home,
     )?;
-    isolated.set_rs2b0t(&catalog_root);
+    if let Some(catalog_root) = env.catalog_root.as_ref() {
+        isolated.set_rs2b0t(catalog_root);
+    }
     let temp = TempRoot::new("quester-recovery-r2")?;
-    let (profile, template) =
-        selected_profile(nav_pack, engine_dir, catalog_root, cache_dir, temp.path())?;
+    let (profile, template) = selected_profile(
+        nav_pack,
+        engine_dir,
+        env.catalog_root,
+        cache_dir,
+        temp.path(),
+    )?;
     let names = host_play::mint_live_names(1);
     let account = names.first().ok_or("no recovery account")?.clone();
     let entries = host_play::mint_live_entries(&names);
