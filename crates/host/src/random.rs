@@ -14,9 +14,9 @@ mod solvers;
 pub mod maze;
 
 pub use act::{
-    binned, cheb, has_lost_tool, hazard_flee_candidates, is_hazard_loc_name, is_tool_handle,
-    is_trapped, item_named, outside_chase_range, pack_full, sacrificial_item, tool_part, GearLoss,
-    PlantActor, LOST_GEAR_RADIUS,
+    binned, cheb, has_lost_tool, hazard_flee_candidates_in_scene, is_hazard_loc_name,
+    is_tool_handle, is_trapped, item_named, outside_chase_range, pack_full, sacrificial_item,
+    tool_part, GearLoss, PlantActor, LOST_GEAR_RADIUS,
 };
 pub use detect::{
     detect, detect_ignoring_plants, event_npc_targets_player, featureless_pickable_plant,

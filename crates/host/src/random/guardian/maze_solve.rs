@@ -53,7 +53,7 @@ impl Guardian {
             return;
         }
         if visit.solve.is_none() {
-            self.select_maze_route((px, pz));
+            self.select_maze_route(snap, (px, pz));
             return;
         }
         if chat_is_open(snap) {
@@ -85,11 +85,12 @@ impl Guardian {
         api::random::trapped_area(px, pz, level) == Some(RandomKind::Maze)
     }
 
-    /// Pick the door route from the current tile, logging the spawn and the
+    /// Pick the door route from the live scene locs, logging the spawn and the
     /// unreachable-layout cases.
-    fn select_maze_route(&mut self, me: (i32, i32)) {
+    fn select_maze_route(&mut self, snap: &GameSnapshot, me: (i32, i32)) {
         let (px, pz) = me;
-        match maze::select_route(maze::graph(), me) {
+        let graph = maze::MazeGraph::from_snapshot(snap);
+        match maze::select_route(&graph, me) {
             Some(doors) => {
                 api::host_log!(
                     Category::RandomEvent,
@@ -99,13 +100,14 @@ impl Guardian {
                     doors[0].0,
                     doors[0].1
                 );
-                self.maze_mut().solve = Some(maze::MazeSolve::new(doors));
+                self.maze_mut().solve =
+                    Some(maze::MazeSolve::new(doors, graph.door_id, graph.shrine));
             }
             None => {
                 api::host_log!(
                     Category::RandomEvent,
                     Level::Warn,
-                    "maze: no route solvable from ({px},{pz}); the layout does not reach the shrine from here"
+                    "maze: no route solvable from ({px},{pz}); the observed scene does not reach the shrine from here"
                 );
             }
         }
@@ -166,7 +168,7 @@ fn maze_walk_door_phase<D: Driver>(
         return true;
     };
     if cheb(me, door) <= 1 {
-        maze_send_open(driver, door);
+        maze_send_open(st, driver, door);
         st.phase = maze::MazePhase::OpenDoor { from: me };
         return true;
     }
@@ -210,7 +212,7 @@ fn maze_resync_phase<D: Driver>(st: &mut maze::MazeSolve, driver: &mut D, me: (i
         return false;
     };
     if cheb(me, prev_door) <= 1 {
-        maze_send_open(driver, prev_door);
+        maze_send_open(st, driver, prev_door);
         st.phase = maze::MazePhase::OpenResync { from: me };
         return true;
     }
@@ -236,7 +238,7 @@ fn maze_shrine_door_phase<D: Driver>(
     me: (i32, i32),
 ) -> bool {
     if cheb(me, maze::MAZE_SHRINE_DOOR) <= 1 {
-        maze_send_open(driver, maze::MAZE_SHRINE_DOOR);
+        maze_send_open(st, driver, maze::MAZE_SHRINE_DOOR);
         st.phase = maze::MazePhase::OpenShrine { from: me };
         return true;
     }
@@ -324,24 +326,15 @@ fn maze_walk_step<D: Driver>(
     true
 }
 
-/// `oploc` Open on a route door (ids 3628–3632 at that tile).
-fn maze_send_open<D: Driver>(driver: &mut D, tile: (i32, i32)) {
-    let loc_id = maze::graph()
-        .door_id
-        .get(&tile)
-        .copied()
-        .unwrap_or(maze::MAZE_DOOR_IDS[0]);
+/// `oploc` Open on a route door (ids 3628–3632 observed at that tile).
+fn maze_send_open<D: Driver>(st: &maze::MazeSolve, driver: &mut D, tile: (i32, i32)) {
+    let loc_id = st.door_loc_id(tile);
     op_loc(driver, tile.0, tile.1, loc_id);
 }
 
 /// `oploc` Touch on the shrine (loc 3634) and wait to leave the square.
 fn maze_send_touch<D: Driver>(st: &mut maze::MazeSolve, driver: &mut D, pass: u32) {
-    op_loc(
-        driver,
-        maze::MAZE_SHRINE.0,
-        maze::MAZE_SHRINE.1,
-        maze::MAZE_SHRINE_LOC,
-    );
+    op_loc(driver, st.shrine.0, st.shrine.1, maze::MAZE_SHRINE_LOC);
     st.phase = maze::MazePhase::TouchWait;
     st.touch_pass = pass;
     st.wait_ticks = 0;

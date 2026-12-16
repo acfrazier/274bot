@@ -3,9 +3,10 @@
 //! handle and the wrong-talk cooldown bin (guardian spec
 //! `2026-09-01-random-event-guardian-design.md`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use super::{CooldownMap, PICK_NAME};
+use api::query::SceneQuery;
 use api::random::RandomKind;
 use api::snapshot::{GameSnapshot, ItemView, NpcView, WorldTile};
 
@@ -121,10 +122,7 @@ pub fn outside_chase_range(player: (i32, i32), start: (i32, i32), maxrange: i32)
     dx.max(dz) > stop || (dx == stop && dz == stop)
 }
 
-/// Hazard escape candidates are exactly one frozen four-tile ring around
-/// the player, ordered farthest from the hazard's tile. Using the player
-/// as both points leaves the compass order unsorted and can step beside the
-/// hazard (`RandomEvents.ts:607-614`).
+/// Fallback four-tile hazard escape ring ordered farthest from the hazard.
 pub fn hazard_flee_candidates(
     from: (i32, i32),
     hazard: (i32, i32),
@@ -142,6 +140,68 @@ pub fn hazard_flee_candidates(
         tiles[j] = tile;
     }
     tiles
+}
+
+/// Collision-aware hazard escape candidates using the live scene's walkable
+/// collision grid when available, falling back to the compass ring otherwise.
+pub fn hazard_flee_candidates_in_scene(
+    snap: &GameSnapshot,
+    from: (i32, i32),
+    hazard: (i32, i32),
+) -> Vec<(i32, i32)> {
+    let scene_view = snap.scene();
+    if !scene_view.available || scene_view.collision_flags.is_empty() {
+        return hazard_flee_candidates(from, hazard).to_vec();
+    }
+    let level = snap.tile().map_or(scene_view.level, |(_, _, l)| l);
+    let origin = WorldTile::new(from.0, from.1, level);
+    let scene = SceneQuery::new(scene_view, Some(origin));
+    if !scene.contains(origin) {
+        return hazard_flee_candidates(from, hazard).to_vec();
+    }
+    let reachable = bfs_hazard_escape(&scene, origin, hazard);
+    if reachable.is_empty() {
+        return hazard_flee_candidates(from, hazard).to_vec();
+    }
+    reachable
+}
+
+fn bfs_hazard_escape(
+    scene: &SceneQuery<'_>,
+    origin: WorldTile,
+    hazard: (i32, i32),
+) -> Vec<(i32, i32)> {
+    let origin_dist = cheb((origin.x, origin.z), hazard);
+    let mut visited: HashMap<(i32, i32), u8> = HashMap::new();
+    let mut queue = VecDeque::new();
+    visited.insert((origin.x, origin.z), 0);
+    queue.push_back((origin.x, origin.z, 0u8));
+    let mut candidates: Vec<((i32, i32), i32, u8)> = Vec::new();
+    while let Some((cx, cz, depth)) = queue.pop_front() {
+        if depth > 0 {
+            let dist = cheb((cx, cz), hazard);
+            if dist > origin_dist && dist >= 2 {
+                candidates.push(((cx, cz), dist, depth));
+            }
+        }
+        if i32::from(depth) >= HAZARD_STEP {
+            continue;
+        }
+        let cur = WorldTile::new(cx, cz, origin.level);
+        for (dx, dz) in HAZARD_COMPASS {
+            let next = (cx + dx, cz + dz);
+            if next == hazard || visited.contains_key(&next) {
+                continue;
+            }
+            let next_tile = WorldTile::new(next.0, next.1, origin.level);
+            if scene.can_step(cur, next_tile) {
+                visited.insert(next, depth + 1);
+                queue.push_back((next.0, next.1, depth + 1));
+            }
+        }
+    }
+    candidates.sort_by_key(|&(tile, dist, depth)| (std::cmp::Reverse(dist), depth, tile));
+    candidates.into_iter().map(|(tile, _, _)| tile).collect()
 }
 
 /// Whether the backpack has no free slot (the pack-full gate for the
@@ -329,3 +389,7 @@ impl PlantActor {
 pub fn binned(index: usize, now_ms: u64, cooldown: &CooldownMap) -> bool {
     cooldown.get(&index).is_some_and(|until| now_ms < *until)
 }
+
+#[cfg(test)]
+#[path = "act_tests.rs"]
+mod tests;

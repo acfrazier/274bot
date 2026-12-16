@@ -264,7 +264,9 @@ impl Guardian {
             self.end_solver();
             return;
         };
-        for (x, z) in hazard_flee_candidates((px, pz), (hazard.tile.x, hazard.tile.z)) {
+        for (x, z) in
+            hazard_flee_candidates_in_scene(snap, (px, pz), (hazard.tile.x, hazard.tile.z))
+        {
             if walk(driver, x, z) {
                 break;
             }
