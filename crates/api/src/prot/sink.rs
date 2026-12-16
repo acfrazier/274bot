@@ -10,7 +10,10 @@ pub trait Out {
     fn p4(&mut self, value: i32);
     /// Append a client string with its newline terminator.
     #[cfg(any(test, feature = "test-support"))]
-    fn pjstr(&mut self, s: &str);
+    fn pjstr(&mut self, s: &str) {
+        self.pbytes(s.as_bytes());
+        self.p1(10);
+    }
     /// Complete a validated packet for an optional real-sink observer.
     fn finish_packet(&mut self) {}
     /// Append an already validated body without a second buffer.

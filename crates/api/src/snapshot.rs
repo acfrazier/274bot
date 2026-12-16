@@ -50,6 +50,7 @@ const FIXTURE_BANK_SIZE: i32 = 64;
 pub const MAX_PROJECTILES_PER_SNAPSHOT: usize = 32;
 
 const REPLAY_ZONE_SIDE: usize = 13;
+#[cfg(any(test, feature = "test-support"))]
 const REPLAY_ZONE_WORDS: usize = 3;
 
 #[doc(hidden)]
