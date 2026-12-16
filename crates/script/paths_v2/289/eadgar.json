@@ -412,7 +412,7 @@
           "kind": "use",
           "item": "eadgar_alco_chunks",
           "target_kind": "loc",
-          "target": "Wall hatch",
+          "target": "eadgar_aviary_wall_hatch",
           "tile": [
             2611,
             3287,
@@ -695,7 +695,7 @@
         {
           "kind": "interact",
           "target_kind": "item",
-          "name": "Unidentified ranarr",
+          "name": "unidentified_ranarr",
           "action": "Identify",
           "skip_if": {
             "any": [
@@ -825,14 +825,8 @@
         {
           "kind": "use",
           "item": "tinderbox",
-          "target_kind": "loc",
-          "target": "Logs",
-          "tile": [
-            2891,
-            3676,
-            0
-          ],
-          "radius": 6,
+          "target_kind": "item",
+          "target": "logs",
           "skip_if": {
             "any": [
               {

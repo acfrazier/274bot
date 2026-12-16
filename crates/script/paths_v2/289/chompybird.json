@@ -114,7 +114,7 @@
           ],
           "radius": 4,
           "skip_if": {
-            "on_level": 146
+            "in_area": [2600, 9350, 2700, 9420, 0]
           },
           "comment": "Enter Rantz's cave to reach Fycie and Bugs"
         },
@@ -154,7 +154,7 @@
               9350,
               2700,
               9420,
-              146
+              0
             ]
           },
           "comment": "Leave Rantz's cave back into the ogre area"
@@ -313,14 +313,14 @@
           ],
           "radius": 4,
           "skip_if": {
-            "on_level": 146
+            "in_area": [2600, 9350, 2700, 9420, 0]
           },
           "comment": "Enter Rantz's cave for the ogre chest"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Chest",
+          "name": "Locked Ogre chest",
           "action": "Unlock",
           "tile": [
             2637,
@@ -336,7 +336,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Chest",
+          "name": "Unlocked Ogre chest",
           "action": "Search",
           "tile": [
             2637,
@@ -366,7 +366,7 @@
               9350,
               2700,
               9420,
-              146
+              0
             ]
           },
           "comment": "Leave the cave with the bellows"

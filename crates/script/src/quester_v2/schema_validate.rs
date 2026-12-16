@@ -82,13 +82,7 @@ fn validate_step(data: &SelectedGameData, step: &QuestStep, ctx: &str, errs: &mu
     }
     match step {
         QuestStep::Acquire { item, comment, .. } => {
-            check_item(data, item, ctx, errs);
-            if comment
-                .as_deref()
-                .is_some_and(|c| c.to_ascii_lowercase().contains("placeholder"))
-            {
-                errs.push(format!("{ctx}: placeholder acquire step for `{item}`"));
-            }
+            check_acquire_step(data, item, comment.as_deref(), ctx, errs);
         }
         QuestStep::Interact {
             target_kind,
@@ -130,6 +124,22 @@ fn validate_step(data: &SelectedGameData, step: &QuestStep, ctx: &str, errs: &mu
             forbid_slots,
             ..
         } => check_slots(data, locked_slots, forbid_slots, ctx, errs),
+        QuestStep::Combat { .. }
+        | QuestStep::Talk { .. }
+        | QuestStep::Walk { .. }
+        | QuestStep::Widget { .. }
+        | QuestStep::Custom { .. }
+        | QuestStep::Wait { .. } => validate_other_step(data, step, ctx, errs),
+    }
+}
+
+fn validate_other_step(
+    data: &SelectedGameData,
+    step: &QuestStep,
+    ctx: &str,
+    errs: &mut Vec<String>,
+) {
+    match step {
         QuestStep::Combat {
             npc,
             npc_id,
@@ -149,8 +159,14 @@ fn validate_step(data: &SelectedGameData, step: &QuestStep, ctx: &str, errs: &mu
             ..
         } => {
             check_opt_tile(*tile, ctx, errs);
-            let want_op = action.as_deref().unwrap_or("Talk-to");
-            check_npc_ref(data, npc.as_deref(), *npc_id, Some(want_op), ctx, errs);
+            check_npc_ref(
+                data,
+                npc.as_deref(),
+                *npc_id,
+                Some(action.as_deref().unwrap_or("Talk-to")),
+                ctx,
+                errs,
+            );
         }
         QuestStep::Walk { tile, .. } => check_opt_tile(Some(*tile), ctx, errs),
         QuestStep::Widget {
@@ -165,12 +181,23 @@ fn validate_step(data: &SelectedGameData, step: &QuestStep, ctx: &str, errs: &mu
                 check_use_target(data, *kind, target.as_deref(), *target_id, ctx, errs);
             }
         }
-        QuestStep::Custom { handler, .. } => {
-            if !VALID_CUSTOM_HANDLERS.contains(&handler.as_str()) {
-                errs.push(format!("{ctx}: unknown custom handler `{handler}`"));
-            }
+        QuestStep::Custom { handler, .. } if !VALID_CUSTOM_HANDLERS.contains(&handler.as_str()) => {
+            errs.push(format!("{ctx}: unknown custom handler `{handler}`"));
         }
-        QuestStep::Wait { .. } => {}
+        _ => {}
+    }
+}
+
+fn check_acquire_step(
+    data: &SelectedGameData,
+    item: &str,
+    comment: Option<&str>,
+    ctx: &str,
+    errs: &mut Vec<String>,
+) {
+    check_item(data, item, ctx, errs);
+    if comment.is_some_and(|c| c.to_ascii_lowercase().contains("placeholder")) {
+        errs.push(format!("{ctx}: placeholder acquire step for `{item}`"));
     }
 }
 
@@ -239,6 +266,24 @@ fn check_use_target(
     }
 }
 
+fn row_name_matches(config: &str, display: Option<&str>, name: &str) -> bool {
+    config.eq_ignore_ascii_case(name) || display.is_some_and(|d| d.eq_ignore_ascii_case(name))
+}
+
+fn ops_contain(ops: &[String], want: &str) -> bool {
+    ops.iter().any(|o| o.eq_ignore_ascii_case(want))
+}
+
+fn loc_row_has_op(ops: &[String], want: &str) -> bool {
+    ops_contain(ops, want) || (want.eq_ignore_ascii_case("Search") && ops_contain(ops, "Open"))
+}
+
+fn npc_row_has_op(ops: &[String], want: &str) -> bool {
+    ops_contain(ops, want)
+        || (want.eq_ignore_ascii_case("Talk-to")
+            && (ops_contain(ops, "Talk") || ops_contain(ops, "Talk to")))
+}
+
 fn check_loc_ref(
     data: &SelectedGameData,
     raw: Option<&str>,
@@ -251,23 +296,15 @@ fn check_loc_ref(
         return;
     };
     let trimmed = raw.map(str::trim).filter(|s| !s.is_empty());
-    let mut matched = Vec::new();
-    for row in &facts.rows {
-        let hit = if let Some(want_id) = id {
-            row.id == want_id
-        } else if let Some(name) = trimmed {
-            row.config.eq_ignore_ascii_case(name)
-                || row
-                    .display
-                    .as_deref()
-                    .is_some_and(|d| d.eq_ignore_ascii_case(name))
-        } else {
-            false
-        };
-        if hit {
-            matched.push(row);
-        }
-    }
+    let matched: Vec<_> = facts
+        .rows
+        .iter()
+        .filter(|row| match (id, trimmed) {
+            (Some(want_id), _) => row.id == want_id,
+            (None, Some(name)) => row_name_matches(&row.config, row.display.as_deref(), name),
+            (None, None) => false,
+        })
+        .collect();
     if matched.is_empty() {
         errs.push(format!(
             "{ctx}: unknown rev-289 loc (name={raw:?}, id={id:?})"
@@ -275,14 +312,10 @@ fn check_loc_ref(
         return;
     }
     if let (Some(want_id), Some(name)) = (id, trimmed) {
-        let name_matches = matched.iter().any(|row| {
-            row.config.eq_ignore_ascii_case(name)
-                || row
-                    .display
-                    .as_deref()
-                    .is_some_and(|d| d.eq_ignore_ascii_case(name))
-        });
-        if !name_matches {
+        if !matched
+            .iter()
+            .any(|r| row_name_matches(&r.config, r.display.as_deref(), name))
+        {
             errs.push(format!(
                 "{ctx}: loc id={want_id} does not match name `{name}` (actual: {:?}/{:?})",
                 matched[0].config, matched[0].display
@@ -290,19 +323,14 @@ fn check_loc_ref(
         }
     }
     if let Some(op) = want_op.filter(|s| !s.is_empty()) {
-        let has_op = matched.iter().any(|row| {
-            row.ops.iter().any(|o| o.eq_ignore_ascii_case(op))
-                || (op.eq_ignore_ascii_case("Search")
-                    && row.ops.iter().any(|o| o.eq_ignore_ascii_case("Open")))
-        });
-        if !has_op {
-            let sample_ops: Vec<&str> = matched
+        if !matched.iter().any(|r| loc_row_has_op(&r.ops, op)) {
+            let sample: Vec<&str> = matched
                 .iter()
                 .flat_map(|r| r.ops.iter().map(String::as_str))
                 .take(8)
                 .collect();
             errs.push(format!(
-                "{ctx}: loc {raw:?} (id={id:?}) has no op `{op}` (known ops: {sample_ops:?})"
+                "{ctx}: loc {raw:?} (id={id:?}) has no op `{op}` (known ops: {sample:?})"
             ));
         }
     }
@@ -323,23 +351,15 @@ fn check_npc_ref(
     if id.is_none() && trimmed.is_none() {
         return;
     }
-    let mut matched = Vec::new();
-    for row in &facts.rows {
-        let hit = if let Some(want_id) = id {
-            row.id == want_id
-        } else if let Some(name) = trimmed {
-            row.config.eq_ignore_ascii_case(name)
-                || row
-                    .display
-                    .as_deref()
-                    .is_some_and(|d| d.eq_ignore_ascii_case(name))
-        } else {
-            false
-        };
-        if hit {
-            matched.push(row);
-        }
-    }
+    let matched: Vec<_> = facts
+        .rows
+        .iter()
+        .filter(|row| match (id, trimmed) {
+            (Some(want_id), _) => row.id == want_id,
+            (None, Some(name)) => row_name_matches(&row.config, row.display.as_deref(), name),
+            (None, None) => false,
+        })
+        .collect();
     if matched.is_empty() {
         errs.push(format!(
             "{ctx}: unknown rev-289 NPC (name={raw:?}, id={id:?})"
@@ -347,14 +367,10 @@ fn check_npc_ref(
         return;
     }
     if let (Some(want_id), Some(name)) = (id, trimmed) {
-        let name_matches = matched.iter().any(|row| {
-            row.config.eq_ignore_ascii_case(name)
-                || row
-                    .display
-                    .as_deref()
-                    .is_some_and(|d| d.eq_ignore_ascii_case(name))
-        });
-        if !name_matches {
+        if !matched
+            .iter()
+            .any(|r| row_name_matches(&r.config, r.display.as_deref(), name))
+        {
             errs.push(format!(
                 "{ctx}: NPC id={want_id} does not match name `{name}` (actual: {:?}/{:?})",
                 matched[0].config, matched[0].display
@@ -362,21 +378,14 @@ fn check_npc_ref(
         }
     }
     if let Some(op) = want_op.filter(|s| !s.is_empty()) {
-        let has_op = matched.iter().any(|row| {
-            row.ops.iter().any(|o| o.eq_ignore_ascii_case(op))
-                || (op.eq_ignore_ascii_case("Talk-to")
-                    && row.ops.iter().any(|o| {
-                        o.eq_ignore_ascii_case("Talk") || o.eq_ignore_ascii_case("Talk to")
-                    }))
-        });
-        if !has_op {
-            let sample_ops: Vec<&str> = matched
+        if !matched.iter().any(|r| npc_row_has_op(&r.ops, op)) {
+            let sample: Vec<&str> = matched
                 .iter()
                 .flat_map(|r| r.ops.iter().map(String::as_str))
                 .take(6)
                 .collect();
             errs.push(format!(
-                "{ctx}: NPC {raw:?} (id={id:?}) has no op `{op}` (known ops: {sample_ops:?})"
+                "{ctx}: NPC {raw:?} (id={id:?}) has no op `{op}` (known ops: {sample:?})"
             ));
         }
     }

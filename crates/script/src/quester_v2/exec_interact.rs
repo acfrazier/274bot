@@ -306,13 +306,15 @@ impl InteractExec {
             }
         };
         if now.saturating_sub(accepted) >= settle {
-            if self.opening_container {
+            let poll = if self.opening_container {
                 self.opening_container = false;
                 self.accepted_tick = None;
                 self.arrived_tick = None;
-                return Ok(Some(idle_working()));
-            }
-            return Ok(Some(self.after_interact_cycle(selected, &snapshot)));
+                idle_working()
+            } else {
+                self.after_interact_cycle(selected, &snapshot)
+            };
+            return Ok(Some(poll));
         }
         Ok(Some(idle_working()))
     }

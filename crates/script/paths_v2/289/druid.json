@@ -274,7 +274,13 @@
           ],
           "radius": 1,
           "skip_if": {
-            "on_level": -1
+            "in_area": [
+              2870,
+              9750,
+              2960,
+              9880,
+              0
+            ]
           },
           "comment": "Walk to the Taverley Dungeon ladder entrance"
         },
@@ -290,12 +296,11 @@
           ],
           "radius": 2,
           "skip_if": {
-            "on_level": 0,
-            "not_in_area": [
-              2875,
-              978,
-              2950,
-              986,
+            "in_area": [
+              2870,
+              9750,
+              2960,
+              9880,
               0
             ]
           },

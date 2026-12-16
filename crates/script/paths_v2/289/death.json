@@ -122,11 +122,11 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Cave Exit",
+          "name": "death_hermitcave_exit",
           "action": "Exit",
           "tile": [
-            2269,
-            4752,
+            2268,
+            4750,
             0
           ],
           "radius": 4,

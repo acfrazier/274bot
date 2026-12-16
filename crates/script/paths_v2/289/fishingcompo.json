@@ -224,7 +224,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Red worm vine",
+          "name": "red_worm_vine",
           "action": "Check",
           "tile": [
             2631,

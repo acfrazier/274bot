@@ -26,12 +26,16 @@
           "kind": "talk",
           "npc": "Barbarian guard",
           "tile": [
-            3219,
-            3396,
+            2544,
+            3567,
             0
           ],
           "radius": 4,
-          "comment": "Start Alfred Grimhand's Barcrawl and receive the barcrawl card"
+          "comment": "Start Alfred Grimhand's Barcrawl at the Barbarian Outpost gate and receive the barcrawl card",
+          "choices": [
+            "I want to come through this gate.",
+            "Looks can be deceiving, I am in fact a barbarian."
+          ]
         }
       ]
     },
@@ -56,143 +60,168 @@
         },
         {
           "kind": "talk",
-          "npc": "Blurberry",
+          "npc": "blurberry",
           "tile": [
-            2445,
-            3487,
-            0
+            2480,
+            3490,
+            1
           ],
           "radius": 4,
           "skip_if": {
             "varp_bit_set": 4
           },
-          "comment": "Get the Blurberry's Bar stamp in the Grand Tree"
+          "comment": "Get the Blurberry's Bar stamp in the Grand Tree",
+          "choices": []
         },
         {
           "kind": "talk",
-          "npc": "Barman",
+          "npc": "deadmans_bartender",
           "tile": [
-            3020,
-            3268,
+            2797,
+            3155,
             0
           ],
           "radius": 4,
           "skip_if": {
             "varp_bit_set": 5
           },
-          "comment": "Get the Dead Man's Drop stamp in Port Sarim"
+          "comment": "Get the Dead Man's Drop stamp in Brimhaven",
+          "choices": [
+            "I'm doing Alfred Grimhand's barcrawl."
+          ]
         },
         {
           "kind": "talk",
-          "npc": "Barman",
+          "npc": "dragon_bartender",
           "tile": [
-            2810,
-            3442,
+            2556,
+            3078,
             0
           ],
           "radius": 4,
           "skip_if": {
             "varp_bit_set": 6
           },
-          "comment": "Get the Dragon Inn stamp in Catherby"
+          "comment": "Get the Dragon Inn stamp in Catherby",
+          "choices": [
+            "I'm doing Alfred Grimhand's Barcrawl."
+          ]
         },
         {
           "kind": "talk",
-          "npc": "Barman",
+          "npc": "flyinghorse_bartender",
           "tile": [
-            2605,
-            3315,
+            2575,
+            3320,
             0
           ],
           "radius": 4,
           "skip_if": {
             "varp_bit_set": 7
           },
-          "comment": "Get the Flying Horse Inn stamp in East Ardougne"
+          "comment": "Get the Flying Horse Inn stamp in East Ardougne",
+          "choices": [
+            "I'm doing Alfred Grimhand's Barcrawl."
+          ]
         },
         {
           "kind": "talk",
-          "npc": "Barman",
+          "npc": "foresters_bartender",
           "tile": [
-            2896,
-            3437,
+            2690,
+            3493,
             0
           ],
           "radius": 4,
           "skip_if": {
             "varp_bit_set": 8
           },
-          "comment": "Get the Forester's Arms stamp in Taverley"
+          "comment": "Get the Forester's Arms stamp in Taverley",
+          "choices": [
+            "I'm doing Alfred Grimhand's Barcrawl."
+          ]
         },
         {
           "kind": "talk",
-          "npc": "Barman",
+          "npc": "jollyboar_bartender",
           "tile": [
-            2965,
-            3369,
+            3277,
+            3488,
             0
           ],
           "radius": 4,
           "skip_if": {
             "varp_bit_set": 9
           },
-          "comment": "Get the Jolly Boar Inn stamp north of Varrock"
+          "comment": "Get the Jolly Boar Inn stamp north of Varrock",
+          "choices": [
+            "I'm doing Alfred Grimhands Barcrawl."
+          ]
         },
         {
           "kind": "talk",
-          "npc": "Barmaid",
+          "npc": "zambo",
           "tile": [
-            2855,
-            2975,
+            2925,
+            3143,
             0
           ],
           "radius": 4,
           "skip_if": {
             "varp_bit_set": 10
           },
-          "comment": "Get the Karamja Spirits Bar stamp in Shilo Village"
+          "comment": "Get the Karamja Spirits Bar stamp in Shilo Village",
+          "choices": [
+            "I'm doing Alfred Grimhand's barcrawl."
+          ]
         },
         {
           "kind": "talk",
-          "npc": "Barman",
+          "npc": "risingsun_barmaid",
           "tile": [
-            2955,
-            3385,
+            2957,
+            3370,
             0
           ],
           "radius": 4,
           "skip_if": {
             "varp_bit_set": 11
           },
-          "comment": "Get the Rising Sun Inn stamp in Falador"
+          "comment": "Get the Rising Sun Inn stamp in Falador",
+          "choices": [
+            "I'm doing Alfred Grimhand's Barcrawl."
+          ]
         },
         {
           "kind": "talk",
-          "npc": "Barman",
+          "npc": "rustyanchor_bartender",
           "tile": [
-            3030,
-            3245,
+            3045,
+            3257,
             0
           ],
           "radius": 4,
           "skip_if": {
             "varp_bit_set": 12
           },
-          "comment": "Get the Rusty Anchor Inn stamp in Port Sarim"
+          "comment": "Get the Rusty Anchor Inn stamp in Port Sarim",
+          "choices": [
+            "I'm doing Alfred Grimhand's barcrawl."
+          ]
         },
         {
           "kind": "talk",
           "npc": "Barbarian guard",
           "tile": [
-            3219,
-            3396,
+            2544,
+            3567,
             0
           ],
           "radius": 4,
           "skip_if": {
             "varp_bit_set": 2
           },
-          "comment": "Return to Alfred Grimhand with the fully stamped card"
+          "comment": "Return to the Barbarian guard at the outpost gate with the fully stamped card"
         },
         {
           "kind": "interact",

@@ -114,7 +114,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Rockslide",
+          "name": "herorockslide",
           "action": "Mine",
           "tile": [
             2838,
@@ -332,7 +332,7 @@
         {
           "kind": "interact",
           "target_kind": "item",
-          "name": "Unidentified harralander",
+          "name": "unidentified_harralander",
           "action": "Identify",
           "skip_if": {
             "any": [
@@ -443,9 +443,9 @@
         },
         {
           "kind": "interact",
-          "target_kind": "loc",
-          "name": "Lava fishing spot",
-          "action": "Fish",
+          "target_kind": "npc",
+          "name": "0_45_152_lavafish",
+          "action": "Bait",
           "tile": [
             2889,
             9766,

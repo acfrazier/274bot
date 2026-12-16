@@ -311,7 +311,13 @@
                 "has_item": "oil_can"
               },
               {
-                "on_level": 152
+                "in_area": [
+                  3085,
+                  9740,
+                  3125,
+                  9775,
+                  0
+                ]
               }
             ]
           },
@@ -320,7 +326,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Door",
+          "name": "puzzle_ladder_top",
           "action": "Climb-down",
           "tile": [
             3092,
@@ -334,7 +340,13 @@
                 "has_item": "oil_can"
               },
               {
-                "on_level": 152
+                "in_area": [
+                  3085,
+                  9740,
+                  3125,
+                  9775,
+                  0
+                ]
               }
             ]
           },
@@ -932,7 +944,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Door",
+          "name": "puzzle_ladder",
           "action": "Climb-up",
           "tile": [
             3117,

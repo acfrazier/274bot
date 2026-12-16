@@ -68,28 +68,32 @@ fn npc_matches(npc: &NpcView, name: &str, explicit_id: Option<i32>, alias_id: Op
         .is_some_and(|n| n.eq_ignore_ascii_case(name))
 }
 
+fn find_npc_op<'a>(ops: &'a [String], want: &str) -> Option<&'a str> {
+    ops.iter()
+        .find(|o| o.eq_ignore_ascii_case(want))
+        .map(String::as_str)
+}
+
 fn resolve_npc_action(selected: &SelectedGameData, npc: &NpcView, action: &str) -> String {
     if !action.eq_ignore_ascii_case("Talk-to") {
         return action.to_owned();
     }
-    let Some(npc_type) = npc.r#type.and_then(|t| i32::try_from(t).ok()) else {
+    let Some(tid) = npc.r#type.and_then(|t| i32::try_from(t).ok()) else {
         return action.to_owned();
     };
     let Some(facts) = selected.npc_names() else {
         return action.to_owned();
     };
-    let Some(row) = facts.rows.iter().find(|r| r.id == npc_type) else {
+    let Some(row) = facts.rows.iter().find(|r| r.id == tid) else {
         return action.to_owned();
     };
-    if row.ops.iter().any(|o| o.eq_ignore_ascii_case(action)) {
+    if find_npc_op(&row.ops, action).is_some() {
         return action.to_owned();
     }
-    for alt in ["Talk", "Talk to"] {
-        if let Some(found) = row.ops.iter().find(|o| o.eq_ignore_ascii_case(alt)) {
-            return found.clone();
-        }
-    }
-    action.to_owned()
+    find_npc_op(&row.ops, "Talk")
+        .or_else(|| find_npc_op(&row.ops, "Talk to"))
+        .unwrap_or(action)
+        .to_owned()
 }
 
 pub(super) fn build_talk_req(
@@ -214,11 +218,11 @@ fn build_interact_item(
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
     let rows = snapshot.inventory()?;
-    let resolved_id = exec.id.or_else(|| {
-        exec.name
-            .as_deref()
-            .and_then(|n| resolve_item_id(selected, n))
-    });
+    let resolved_id = match (exec.id, exec.name.as_deref()) {
+        (Some(id), _) => Some(id),
+        (None, Some(n)) => resolve_item_id(selected, n),
+        (None, None) => None,
+    };
     let item = rows.value.iter().find(|r| {
         r.count > 0
             && matches_id_or_name(

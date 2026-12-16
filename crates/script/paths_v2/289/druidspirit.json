@@ -45,6 +45,50 @@
       "comment": "Start Nature Spirit with Drezel in the Mausoleum beneath Paterdomus",
       "steps": [
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "pipeastsidetrapdoor",
+          "action": "Open",
+          "tile": [
+            3422,
+            3485,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              3395,
+              9875,
+              3455,
+              9920,
+              0
+            ]
+          },
+          "comment": "Open the east Paterdomus trapdoor to reach Drezel underground"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "pipeastsidetrapdoor_open",
+          "action": "Climb-down",
+          "tile": [
+            3422,
+            3485,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              3395,
+              9875,
+              3455,
+              9920,
+              0
+            ]
+          },
+          "comment": "Climb down into the Paterdomus dungeon to reach Drezel"
+        },
+        {
           "kind": "talk",
           "npc": "Drezel",
           "tile": [
@@ -68,6 +112,28 @@
         "I need to look for Filliman Tarlock"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "ladder_from_cellar",
+          "action": "Climb-up",
+          "tile": [
+            3405,
+            9907,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3395,
+              9875,
+              3455,
+              9920,
+              0
+            ]
+          },
+          "comment": "Climb back up out of Paterdomus dungeon before walking to Father Urhney"
+        },
         {
           "kind": "talk",
           "npc": "Father Urhney",

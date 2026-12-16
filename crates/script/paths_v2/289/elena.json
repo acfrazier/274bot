@@ -177,8 +177,7 @@
           "kind": "use",
           "item": "bucket_water",
           "target_kind": "loc",
-          "target": "Mud patch",
-          "target_id": 0,
+          "target": "plaguemudpatch1",
           "tile": [
             2566,
             3331,
@@ -1223,7 +1222,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Spooky stairs",
+          "name": "plaguehousestairsdown",
           "action": "Walk-Down",
           "tile": [
             2536,
@@ -1232,7 +1231,13 @@
           ],
           "radius": 3,
           "skip_if": {
-            "on_level": 151
+            "in_area": [
+              2520,
+              9650,
+              2560,
+              9720,
+              0
+            ]
           },
           "comment": "Go down to the basement cell"
         },
@@ -1277,16 +1282,22 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Spooky stairs",
+          "name": "plaguehousestairsup",
           "action": "Walk-Up",
           "tile": [
-            2536,
-            3270,
-            151
+            2537,
+            9670,
+            0
           ],
           "radius": 3,
           "skip_if": {
-            "on_level": 0
+            "not_in_area": [
+              2520,
+              9650,
+              2560,
+              9720,
+              0
+            ]
           }
         },
         {
