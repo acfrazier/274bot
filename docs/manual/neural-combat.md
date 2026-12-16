@@ -46,10 +46,33 @@ ordinary monsters without a script running. It does not play fights against
 players that a script starts, fights against NPCs named by name, or fights with
 an area, radius or spell option. Those use the legacy machine.
 
-The Luau script **Kalphite Queen team** fights through the policy. See
-[Kalphite Queen team](built-in-scripts.md#kalphite-queen-team). For script
-authors calling `api.combat.neural`, see
+The Luau script **Kalphite Queen team** fights through the PvE policy. See
+[Kalphite Queen team](built-in-scripts.md#kalphite-queen-team). For a Wilderness
+PvP script built on the bundled `pvp` policy, see
+[`docs/examples/wildy_pvp_duel.luau`](../examples/wildy_pvp_duel.luau). For
+script authors calling `api.combat.neural`, see
 [Tuning scripts for `api.combat.neural`](../scripting/neural-combat.md).
+
+## Running PvP fights with the bundled `pvp` policy
+
+The bundled `pvp` policy is trained for hybrid Wilderness combat (overhead
+prayer reads, melee/ranged/magic weapon switches, combo eating, and special
+attacks) in 1v1 duels and 2v2 / 4v4 squad fights.
+
+Because the global **Combat engine** setting only delegates Guardian and
+single-NPC fights, PvP fights run from a Luau script calling
+`api.combat.neural({ policy = "pvp", ... })` (for example
+[`wildy_pvp_duel.luau`](../examples/wildy_pvp_duel.luau)):
+
+1. **1v1 sparring between your own accounts:** open **General config → Combat**
+   and untick **Treat vault profiles as friendly**. Leave **Team** blank so
+   each account sees the other as an enemy.
+2. **2v2 or 4v4 team fights:** keep **Treat vault profiles as friendly** on (or
+   list your squad in the script's **Team** setting). Team members are
+   protected automatically, while non-allied players remain valid targets.
+3. **Allow Wilderness walks:** scripts walking into the Wilderness pass
+   `allow_wilderness = true` in `WalkOptions` (and operators can leave global
+   Wilderness routing off for non-PvP scripts).
 
 ## Friendly players
 

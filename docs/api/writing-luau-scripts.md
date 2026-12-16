@@ -417,9 +417,11 @@ A combat session works the same way: `api.combat.fight` takes a request table
 and returns an outcome table. For neural combat, call `api.combat.neural` with
 `policy = "pve"`, `"pvp"`, or a custom `.rlg` file path — see
 [Tuning scripts for `api.combat.neural`](../scripting/neural-combat.md) for a
-minimal PvE starter and ripcord/escape patterns, and
+minimal PvE starter, PvP tuning, and ripcord/escape patterns,
 [`docs/examples/kalphite_queen.luau`](../examples/kalphite_queen.luau) for a
-full four-account boss script. The [reference](luau-api-v2.md#sessions) lists
+full four-account boss script, and
+[`docs/examples/wildy_pvp_duel.luau`](../examples/wildy_pvp_duel.luau) for a
+Wilderness PvP duel / squad script. The [reference](luau-api-v2.md#sessions) lists
 every field.
 
 ## The sandbox

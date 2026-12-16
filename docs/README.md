@@ -38,6 +38,7 @@ headings to jump to the part you need.
 | --- | --- |
 | Write a native Luau script and look up its API | [Writing Luau scripts](api/writing-luau-scripts.md), [Luau API v2](api/luau-api-v2.md), and [type definitions](api/luau-api-v2.d.luau) |
 | Study a complete multi-bot Luau boss script | [Kalphite Queen team (`kalphite_queen.luau`)](examples/kalphite_queen.luau) |
+| Study a Wilderness neural PvP duel / squad script | [Wilderness PvP Duel (`wildy_pvp_duel.luau`)](examples/wildy_pvp_duel.luau) |
 | See which rs2b0t scripts and calls run | [Scripts](api/script.md) |
 | Write or load a quest guide for the Quester | [Quest guides](scripting/quest-guides.md) |
 | Wrap and tune `api.combat.neural` in a Luau script | [Tuning neural combat scripts](scripting/neural-combat.md) |

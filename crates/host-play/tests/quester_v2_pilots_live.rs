@@ -476,3 +476,187 @@ fn live_v2_wave1_queue_runemysteries_doric() {
     assert_eq!(receipt["family_receipt"]["runemysteries"], json!(true));
     assert_eq!(receipt["family_receipt"]["doric"], json!(true));
 }
+
+fn leak_str(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn collect_prereq_cheats(
+    quest_id: &str,
+    visited: &mut std::collections::HashSet<String>,
+    out: &mut Vec<String>,
+) {
+    let Some(doc) = script::quester_v2::registry::bundled_quest(quest_id) else {
+        return;
+    };
+    for prereq in &doc.prereqs {
+        if visited.insert(prereq.clone()) {
+            collect_prereq_cheats(prereq, visited, out);
+            if let Some(pdoc) = script::quester_v2::registry::bundled_quest(prereq) {
+                let val = pdoc.complete_bit.map_or(pdoc.complete, |bit| 1i32 << bit);
+                out.push(format!("setvar {} {val}", pdoc.varp));
+            }
+        }
+    }
+}
+
+fn doc_has_fight(doc: &script::quester_v2::schema::QuestDoc) -> bool {
+    for seq in &doc.sequences {
+        if seq
+            .steps
+            .iter()
+            .any(|step| matches!(step, script::quester_v2::schema::QuestStep::Combat { .. }))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn build_sweep_cheats(doc: &script::quester_v2::schema::QuestDoc) -> Vec<String> {
+    let mut cheats = Vec::new();
+    let mut visited = std::collections::HashSet::new();
+    collect_prereq_cheats(&doc.id, &mut visited, &mut cheats);
+    let mut levels: std::collections::BTreeMap<String, i32> = std::collections::BTreeMap::new();
+    if doc_has_fight(doc) {
+        for (skill, lvl) in [
+            ("attack", 40),
+            ("strength", 40),
+            ("defence", 40),
+            ("hitpoints", 40),
+            ("prayer", 43),
+            ("ranged", 40),
+            ("magic", 40),
+        ] {
+            levels.insert(skill.to_owned(), lvl);
+        }
+    }
+    for req in &doc.skills {
+        let key = req.skill.to_ascii_lowercase();
+        let entry = levels.entry(key).or_insert(1);
+        *entry = (*entry).max(req.level);
+    }
+    for (skill, lvl) in levels {
+        cheats.push(format!("setstat {skill} {lvl}"));
+    }
+    cheats
+}
+
+fn splice_post_relog_cheats(scenario: &mut scenario::Scenario, cheats: Vec<String>) {
+    if cheats.is_empty() {
+        return;
+    }
+    let idx = scenario
+        .steps
+        .iter()
+        .position(|step| matches!(step.kind, scenario::StepKind::StartScript))
+        .expect("quester_stage has StartScript step");
+    scenario.steps.insert(
+        idx,
+        scenario::Step {
+            name: "seed post-relog quest points",
+            kind: scenario::StepKind::Perform {
+                send: Box::new(move |client, _| {
+                    for cmd in &cheats {
+                        let _ = api::interact::cheat(client, cmd);
+                    }
+                    true
+                }),
+            },
+            wait: scenario::Wait {
+                arm: scenario::Proof::Stat { id: 16, min: 0 },
+                budget_ticks: 40,
+            },
+        },
+    );
+}
+
+fn build_sweep_items(doc: &script::quester_v2::schema::QuestDoc) -> &'static [(&'static str, i32)] {
+    let coins_override = std::env::var("QUESTER_V2_COINS")
+        .ok()
+        .and_then(|s| s.parse::<i32>().ok());
+    let coins = coins_override
+        .unwrap_or_else(|| i32::try_from(doc.extra_coins.max(500)).unwrap_or(i32::MAX));
+    let mut items: Vec<(&'static str, i32)> = vec![("coins", coins)];
+    if doc_has_fight(doc) {
+        items.extend_from_slice(&[
+            ("rune_scimitar", 1),
+            ("rune_chainbody", 1),
+            ("adamant_platelegs", 1),
+            ("swordfish", 12),
+        ]);
+    }
+    Box::leak(items.into_boxed_slice())
+}
+
+#[test]
+#[ignore = "requires LIVE=1, QUESTER_V2_QUEST=<id>, and Engine Q (44694/1180)"]
+fn live_v2_quest_by_env() {
+    if !require_live_env() {
+        return;
+    }
+    let quest_id =
+        std::env::var("QUESTER_V2_QUEST").expect("set QUESTER_V2_QUEST=<bundled quest id>");
+    let doc = script::quester_v2::registry::bundled_quest(&quest_id)
+        .unwrap_or_else(|| panic!("unknown bundled Quester v2 quest `{quest_id}`"));
+    let deadline_secs = std::env::var("QUESTER_V2_DEADLINE_SECS")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(900);
+    let allow_wilderness = std::env::var("QUESTER_V2_ALLOW_WILDY").as_deref() == Ok("1");
+    let display_static = leak_str(&doc.display);
+    let quest_static = leak_str(&doc.id);
+    let mut scenario = scenario::quester_stage_with_watch(
+        scenario::QuesterStageSpec {
+            name: leak_str(&format!("qv2-sweep-{quest_id}")),
+            quest_display: display_static,
+            varp: leak_str(&doc.varp),
+            value: 0,
+            items: build_sweep_items(&doc),
+            stand: WorldTile {
+                x: 3222,
+                z: 3218,
+                level: 0,
+            },
+        },
+        5400,
+    );
+    splice_pre_start_cheats(&mut scenario, build_sweep_cheats(&doc));
+    if doc.min_qp > 0 {
+        splice_post_relog_cheats(&mut scenario, vec![format!("setvar qp {}", doc.min_qp)]);
+    }
+    scenario.settings.deadline = Duration::from_secs(deadline_secs);
+    let start_fn: quester_live::StartFamily = Box::new(move |handle, account, _| {
+        handle.start_compiled(
+            account,
+            script::CompiledId("Quester"),
+            serde_json::from_value(json!({
+                "quests": [quest_static],
+                "allow_wilderness": allow_wilderness,
+                "allow_teleports": true,
+                "allow_bank_fetch": true
+            }))
+            .expect("valid v2 settings"),
+        )
+    });
+    let receipt = quester_live::run_family(
+        Cell {
+            quest: quest_static,
+            display: display_static,
+            label: format!("v2-sweep-{quest_id}"),
+            scenario,
+            start_settings: serde_json::from_value(json!({"quests": [quest_static]})).unwrap(),
+            mode: Mode::Clean,
+            observe_start: None,
+        },
+        start_fn,
+        Box::new(move |snapshot, _status, _lifecycle| {
+            if is_quest_complete(snapshot, display_static) {
+                return Ok(Some(json!({"quest": quest_static, "complete": true})));
+            }
+            Ok(None)
+        }),
+    )
+    .unwrap_or_else(|err| panic!("Quester v2 `{quest_id}` failed: {err}"));
+    assert_eq!(receipt["family_receipt"]["complete"], json!(true));
+}

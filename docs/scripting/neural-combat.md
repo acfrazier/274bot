@@ -125,5 +125,39 @@ The network reads backpack items by combat role: standard food, combo food
 and ranged weapons, ammunition and special-attack weapons. Verify every stat and
 quest requirement for your gear before entering the room.
 
-See [`docs/examples/kalphite_queen.luau`](../examples/kalphite_queen.luau) for a
-complete four-account reference implementation.
+## Writing Wilderness PvP scripts (`policy = "pvp"`)
+
+The bundled `pvp` policy expects hybrid Wilderness engagements (1v1 sparring,
+2v2, or 4v4) and handles overhead prayer switching, weapon swaps, combo eating,
+and special attacks inside `api.combat.neural`. Your Luau script owns banking,
+Wilderness staging, squad readiness, and escape after a ripcord or round end.
+
+Key PvP differences from PvE:
+
+- **Sampling:** keep `stochastic = true` with `temperature` around `0.7`–`1.0`
+  so fighters vary their switches and prayers instead of repeating one
+  predictable pattern.
+- **No `stopOnNpcDead`:** omit `stopOnNpcDead` and bound each round with
+  `maxTicks` (e.g. `200`) plus `fleeHpPct`, `fleeOutOfPrayer`, and
+  `emergencyHp`.
+- **Friendly filtering:** `Play` builds a `FriendlySet` from your unlocked
+  vault profiles (when **Treat vault profiles as friendly** is ticked), **Extra
+  friendly players**, and your active `api.team` roster. To spar two of your
+  own vault accounts 1v1, untick **Treat vault profiles as friendly** and leave
+  `api.team` unjoined; for 2v2/4v4, call `api.team.join(roster)` so teammates
+  are never targeted.
+- **Wilderness walks:** pass `{ allow_wilderness = true, allowDangerZones = true }`
+  to `api.walk.to` / `api.walk.near` when staging at your arena tile (e.g.
+  Edgeville Wilderness `(3128, 3558, 0)`, level 4–5 and clear of NPC spawns).
+- **Trained hybrid kit:** the bundled `pvp` model trained on a Level-81 Pure
+  Hybrid kit. Carry Magic shortbow with Rune arrows, Dragon dagger, Rune
+  scimitar, Staff of fire with combat runes, Sharks, Cooked karambwans, and
+  Prayer potion(4). Matching those item classes gives the tightest switches.
+- **Escape south of the ditch:** when `outcome == "flee"` returns, walk south
+  of `z <= 3520` or cast a one-click teleport below level 20 Wilderness. Drop
+  active overheads once in the safe zone before banking.
+
+## Complete reference scripts
+
+- **PvE 4-account boss team:** [`docs/examples/kalphite_queen.luau`](../examples/kalphite_queen.luau)
+- **PvP Wilderness duel / squad:** [`docs/examples/wildy_pvp_duel.luau`](../examples/wildy_pvp_duel.luau)

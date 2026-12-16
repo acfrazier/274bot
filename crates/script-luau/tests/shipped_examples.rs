@@ -18,6 +18,7 @@ use script_luau::read_manifest;
 use support::{snapshot, spawn_with, tick};
 
 const KALPHITE_QUEEN: &str = include_str!("../../../docs/examples/kalphite_queen.luau");
+const WILDY_PVP_DUEL: &str = include_str!("../../../docs/examples/wildy_pvp_duel.luau");
 
 fn settings(values: &[(&str, serde_json::Value)]) -> SettingsBag {
     let mut bag = SettingsBag::new();
@@ -118,5 +119,82 @@ fn the_kalphite_queen_example_joins_the_team_and_reaches_its_first_bank_request(
             batches.is_empty(),
             "no team or bank work emitted: {batches:?}"
         );
+    }
+}
+
+#[test]
+fn the_wildy_pvp_duel_example_has_a_valid_manifest_and_no_operator_paths() {
+    let read = read_manifest(WILDY_PVP_DUEL).expect("the manifest is accepted");
+    let manifest = read.manifest();
+    assert_eq!(manifest.api_version(), 2);
+    assert_eq!(manifest.name(), "Wilderness PvP Duel");
+    assert_eq!(manifest.capabilities(), DeclaredHostCapabilities::EMPTY);
+    for operator_path in ["/Volumes/", "/Users/", "/home/", ".274bot", "dev-scratch"] {
+        assert!(
+            !WILDY_PVP_DUEL.contains(operator_path),
+            "the example names {operator_path}: a script takes its policy path from a setting"
+        );
+    }
+}
+
+#[test]
+fn the_wildy_pvp_duel_example_reaches_its_first_bank_request() {
+    let bag = settings(&[("policy_path", serde_json::json!("pvp"))]);
+    let mut run = spawn_with(WILDY_PVP_DUEL, Some(bag)).expect("the script loads in the sandbox");
+    let stats = [
+        StatInput {
+            index: 5,
+            name: "Prayer",
+            xp: 0,
+            base: 52,
+            effective: 52,
+        },
+        StatInput {
+            index: 3,
+            name: "Hitpoints",
+            xp: 0,
+            base: 88,
+            effective: 88,
+        },
+    ];
+    let mut input = snapshot(1);
+    input.my_name = Some("alice");
+    input.stats = &stats;
+    input.here = Some(TileInput {
+        x: 3094,
+        z: 3493,
+        level: 0,
+    });
+    let outcome = tick(&mut *run, &input);
+    let batches = run.drain_seat_batches();
+
+    #[cfg(feature = "neural-combat")]
+    {
+        assert_eq!(outcome, LentOutcome::Accepted);
+        assert_eq!(run.drain_logs(), Vec::<String>::new(), "a clean first tick");
+        let starts: Vec<_> = batches
+            .iter()
+            .flat_map(|batch| batch.batch.starts.iter().map(|start| start.kind))
+            .collect();
+        assert_eq!(
+            starts,
+            [NativeKind::BankPlan],
+            "the script opens Edgeville bank on its first tick"
+        );
+    }
+
+    #[cfg(not(feature = "neural-combat"))]
+    {
+        assert_eq!(outcome, LentOutcome::Accepted);
+        assert!(run.stopped(), "non-neural build stops on first tick");
+        let receipt = run
+            .script_stop_receipt()
+            .expect("non-neural build records a stop receipt");
+        assert!(
+            receipt.reason.contains("neural-combat"),
+            "unexpected stop reason: {}",
+            receipt.reason
+        );
+        assert!(batches.is_empty(), "no bank work emitted: {batches:?}");
     }
 }
