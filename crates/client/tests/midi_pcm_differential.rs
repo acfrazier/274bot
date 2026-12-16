@@ -7,9 +7,9 @@
 //! required environment variable or corpus asset is absent):
 //!
 //! ```text
-//! DEPS_BATCH_025_PCM_CORPUS=/Volumes/dev-scratch/274bot-evidence/DEPS-BATCH-025/impl/corpus/audio/289 \
-//! DEPS_BATCH_025_PCM_CAPTURE_DIR=/Volumes/dev-scratch/274bot-evidence/DEPS-BATCH-025/impl/pcm/1.3.6 \
-//! DEPS_BATCH_025_PCM_FIXTURE_DIR=/Volumes/dev-scratch/274bot-evidence/DEPS-BATCH-025/impl/pcm-fixtures \
+//! DEPS_BATCH_025_PCM_CORPUS=/path/to/evidence/DEPS-BATCH-025/impl/corpus/audio/289 \
+//! DEPS_BATCH_025_PCM_CAPTURE_DIR=/path/to/evidence/DEPS-BATCH-025/impl/pcm/1.3.6 \
+//! DEPS_BATCH_025_PCM_FIXTURE_DIR=/path/to/evidence/DEPS-BATCH-025/impl/pcm-fixtures \
 //! cargo test -p client --features audio,test-support --test midi_pcm_differential captures_production_pcm_and_compares_optional_baseline -- --ignored --nocapture
 //! ```
 //!

@@ -27,7 +27,7 @@ use crate::client::client_draw::get_av_h;
 use crate::client::config::ClientConfig;
 use crate::client::game_shell::GameShell;
 use crate::client::http_reply::{
-    reply_body, tls_connector, BodyProof, ReplyEnd, LOGIN_MODULUS_DIGITS,
+    reply_body, tls_client_config, BodyProof, ReplyEnd, LOGIN_MODULUS_DIGITS,
 };
 use crate::client::login_error::{LoginError, LoginStage, LoginTransportError};
 use crate::client::mini_menu_action::MiniMenuAction;
@@ -2861,7 +2861,7 @@ impl Client {
         proof: BodyProof,
     ) -> Result<Vec<u8>, AssetFetchError> {
         use std::io::Write;
-        let connect = || -> Option<native_tls::TlsStream<std::net::TcpStream>> {
+        let connect = || -> Option<crate::tls::TlsStream<std::net::TcpStream>> {
             let tcp = if let Some(timeout) = login_key_timeout {
                 target
                     .to_socket_addrs()
@@ -2875,7 +2875,8 @@ impl Client {
             if let Some(timeout) = login_key_timeout {
                 tcp.set_write_timeout(Some(timeout)).ok()?;
             }
-            let mut stream = tls_connector().ok()?.connect(host, tcp).ok()?;
+            let config = tls_client_config().ok()?;
+            let mut stream = crate::tls::connect_with(config, host, tcp).ok()?;
             write!(
                 stream,
                 "GET {path} HTTP/1.0\r\nHost: {host}\r\nConnection: close\r\n\r\n"

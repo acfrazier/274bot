@@ -131,10 +131,7 @@ fn get(origin: &Origin, path: &str) -> io::Result<Vec<u8>> {
     let started = Instant::now();
     let tcp = connect(&origin.host, origin.port)?;
     if origin.transport.uses_tls() {
-        let connector = native_tls::TlsConnector::new().map_err(io::Error::other)?;
-        let mut stream = connector
-            .connect(&origin.host, tcp)
-            .map_err(io::Error::other)?;
+        let mut stream = client_adapter::tls::connect(&origin.host, tcp)?;
         exchange(&mut stream, &origin.host, path, started)
     } else {
         let mut stream = tcp;

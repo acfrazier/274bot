@@ -1,6 +1,6 @@
 [package]
 name = "client"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 
 [features]
@@ -36,13 +36,15 @@ sha2 = "0.10"
 # Non-blocking TCP connect for the bot-host cold cache fill (stepped HTTP,
 # cancellable OnDemand handshake); 274bot already links it through tokio.
 socket2 = "0.6"
-native-tls = "0.2"
-tungstenite = { version = "0.24", features = ["native-tls"] }
+rustls = { version = "0.23.45", default-features = false, features = ["std", "ring", "tls12"] }
+rustls-platform-verifier = "0.7.0"
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 softbuffer = { version = "0.4", optional = true }
 wgpu = "29"
 winit = { version = "0.30", optional = true }
 
 [dev-dependencies]
+rcgen = "0.13"
 serde_json = "1.0"
 
 [target.'cfg(unix)'.dependencies]

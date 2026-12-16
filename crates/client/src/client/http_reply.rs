@@ -55,21 +55,17 @@ impl BodyProof {
     }
 }
 
-/// The TLS connector of the update-server fetches. A test build also trusts
+/// The TLS client config of the update-server fetches. A test build trusts
 /// the CA of the test fixtures, so that a test can serve TLS from a local
 /// server with no change to the machine's trust.
-pub(crate) fn tls_connector() -> Result<native_tls::TlsConnector, native_tls::Error> {
+pub(crate) fn tls_client_config() -> std::io::Result<std::sync::Arc<rustls::ClientConfig>> {
     #[cfg(test)]
     {
-        let ca =
-            native_tls::Certificate::from_pem(include_bytes!("../../tests/fixtures/tls/ca.pem"))?;
-        native_tls::TlsConnector::builder()
-            .add_root_certificate(ca)
-            .build()
+        Ok(crate::tls::test_tls::fixture_client_config())
     }
     #[cfg(not(test))]
     {
-        native_tls::TlsConnector::new()
+        crate::tls::platform_client_config()
     }
 }
 

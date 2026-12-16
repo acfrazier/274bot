@@ -86,12 +86,9 @@ impl ReplyServer {
     pub(crate) fn start(transport: Transport, bytes: Vec<u8>, end: End) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let tls = transport.uses_tls().then(|| {
-            let cert = include_bytes!("../../tests/fixtures/tls/localhost.pem");
-            let key = include_bytes!("../../tests/fixtures/tls/localhost.key");
-            let identity = native_tls::Identity::from_pkcs8(cert, key).unwrap();
-            native_tls::TlsAcceptor::new(identity).unwrap()
-        });
+        let tls = transport
+            .uses_tls()
+            .then(crate::tls::test_tls::fixture_server_config);
         let thread = thread::spawn(move || {
             let (tcp, _) = listener.accept().unwrap();
             let muted = Arc::new(AtomicBool::new(false));
@@ -100,14 +97,15 @@ impl ReplyServer {
                 muted: Arc::clone(&muted),
             };
             let head = match tls {
-                Some(acceptor) => {
-                    let mut stream = acceptor.accept(wire).unwrap();
+                Some(server_config) => {
+                    let mut stream = crate::tls::test_tls::accept(&server_config, wire).unwrap();
                     let head = read_head(&mut stream);
                     stream.write_all(&bytes).unwrap();
                     stream.flush().unwrap();
                     thread::sleep(PAUSE);
                     if end == End::Clean {
-                        stream.shutdown().unwrap();
+                        stream.conn.send_close_notify();
+                        let _ = stream.flush();
                     } else {
                         muted.store(true, Ordering::SeqCst);
                     }
@@ -249,10 +247,8 @@ pub(crate) fn end_cases<T: Clone>(good: &[u8], cut: &[u8], payload: T) -> Vec<Ca
 fn tls_reports(end: End) -> bool {
     let server = ReplyServer::start(Transport::Wss, framed(b"x", 1), end);
     let tcp = TcpStream::connect(("127.0.0.1", server.port())).unwrap();
-    let mut stream = super::http_reply::tls_connector()
-        .unwrap()
-        .connect("localhost", tcp)
-        .unwrap();
+    let config = super::http_reply::tls_client_config().unwrap();
+    let mut stream = crate::tls::connect_with(config, "localhost", tcp).unwrap();
     stream.write_all(b"GET / HTTP/1.0\r\n\r\n").unwrap();
     let ended = stream.read_to_end(&mut Vec::new());
     server.finish();

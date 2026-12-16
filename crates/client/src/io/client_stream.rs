@@ -35,7 +35,7 @@ use std::os::unix::io::{AsRawFd, RawFd};
 #[cfg(windows)]
 use std::os::windows::io::{AsRawSocket, RawSocket};
 
-use native_tls::TlsStream;
+use crate::tls::TlsStream;
 use tungstenite::protocol::WebSocket;
 use tungstenite::Message;
 
@@ -811,11 +811,9 @@ impl ClientStream {
             cancel.attach(&socket)?;
         }
         let opened = if transport.uses_tls() {
-            native_tls::TlsConnector::new()
-                .map_err(io_other)
-                .and_then(|connector| {
-                    Self::wss_over(&connector, socket, host, port, deadline, cancel.cloned())
-                })
+            crate::tls::platform_client_config().and_then(|config| {
+                Self::wss_over(&config, socket, host, port, deadline, cancel.cloned())
+            })
         } else {
             Self::tcp_over(socket, deadline)
         };
@@ -902,12 +900,12 @@ impl ClientStream {
 
     fn connect_wss(host: &str, port: u16) -> io::Result<ClientStream> {
         let tcp = TcpStream::connect((host, port))?;
-        let connector = native_tls::TlsConnector::new().map_err(io_other)?;
-        Self::wss_over(&connector, tcp, host, port, None, None)
+        let config = crate::tls::platform_client_config()?;
+        Self::wss_over(&config, tcp, host, port, None, None)
     }
 
     fn wss_over(
-        connector: &native_tls::TlsConnector,
+        config: &Arc<rustls::ClientConfig>,
         tcp: TcpStream,
         host: &str,
         port: u16,
@@ -922,9 +920,8 @@ impl ClientStream {
         #[cfg(windows)]
         let socket = tcp.as_raw_socket();
         let tcp = DeadlineSocket::new(tcp, deadline, cancel);
-        let tls = connector
-            .connect(host, tcp)
-            .map_err(|error| setup_error(deadline, io_other(error)))?;
+        let tls = crate::tls::connect_with(Arc::clone(config), host, tcp)
+            .map_err(|error| setup_error(deadline, error))?;
         let authority = if port == 443 {
             host.to_string()
         } else {
@@ -3064,19 +3061,8 @@ mod tests {
     /// the server to finish, so a hung fixture fails the test.
     #[test]
     fn a_tls_handshake_reaches_a_local_tls_server() {
-        let ca =
-            native_tls::Certificate::from_pem(include_bytes!("../../tests/fixtures/tls/ca.pem"))
-                .unwrap();
-        let identity = native_tls::Identity::from_pkcs8(
-            include_bytes!("../../tests/fixtures/tls/localhost.pem"),
-            include_bytes!("../../tests/fixtures/tls/localhost.key"),
-        )
-        .unwrap();
-        let acceptor = native_tls::TlsAcceptor::new(identity).unwrap();
-        let connector = native_tls::TlsConnector::builder()
-            .add_root_certificate(ca)
-            .build()
-            .unwrap();
+        let server_config = crate::tls::test_tls::fixture_server_config();
+        let client_config = crate::tls::test_tls::fixture_client_config();
         // The client asks for the `binary` subprotocol. Answer it, as a
         // production server does.
         // tungstenite's callback type fixes the large error response.
@@ -3097,7 +3083,7 @@ mod tests {
         for cancel in [None, Some(LoginCancel::new())] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let addr = listener.local_addr().unwrap();
-            let acceptor = acceptor.clone();
+            let server_config = Arc::clone(&server_config);
             let (done_tx, done_rx) = mpsc::channel();
             let server = thread::spawn(move || {
                 let (socket, _) = listener.accept().unwrap();
@@ -3107,7 +3093,7 @@ mod tests {
                 socket
                     .set_write_timeout(Some(Duration::from_secs(10)))
                     .unwrap();
-                let tls = acceptor.accept(socket).unwrap();
+                let tls = crate::tls::test_tls::accept(&server_config, socket).unwrap();
                 let mut ws = tungstenite::accept_hdr(tls, answer_binary_subprotocol).unwrap();
                 let hello = ws.read().unwrap();
                 ws.send(Message::Binary(vec![4, 5, 6])).unwrap();
@@ -3118,7 +3104,7 @@ mod tests {
             let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).unwrap();
             let deadline = Instant::now() + Duration::from_secs(30);
             let mut stream = ClientStream::wss_over(
-                &connector,
+                &client_config,
                 tcp,
                 "localhost",
                 addr.port(),

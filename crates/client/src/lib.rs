@@ -19,6 +19,7 @@ pub mod sound;
 mod test_allocator;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub mod tls;
 pub mod transport;
 pub mod unpack;
 pub mod util;

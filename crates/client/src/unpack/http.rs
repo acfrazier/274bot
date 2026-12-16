@@ -17,11 +17,13 @@
 
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::client::client::AssetFetchError;
-use crate::client::http_reply::{reply_body, tls_connector, BodyProof, ReplyEnd};
+use crate::client::http_reply::{reply_body, tls_client_config, BodyProof, ReplyEnd};
 use crate::io::client_stream::{park_until_ready, PendingConnect, Readiness};
+use crate::tls::TlsStream;
 use crate::Transport;
 
 /// Read timeout of `Client::http_get_plain`.
@@ -34,8 +36,8 @@ pub(super) struct HttpFetch {
     request: Vec<u8>,
     /// What shows a body with no `Content-Length` whole after a broken end.
     proof: BodyProof,
-    /// The TLS connector for a fetch over TLS; `None` over plain TCP.
-    tls: Option<native_tls::TlsConnector>,
+    /// The TLS client config for a fetch over TLS; `None` over plain TCP.
+    tls: Option<Arc<rustls::ClientConfig>>,
     quiet_limit: Duration,
     /// When the connection last made progress; `None` while connecting,
     /// which waits as long as the system's connect does.
@@ -45,7 +47,7 @@ pub(super) struct HttpFetch {
 
 enum State {
     Connecting(PendingConnect),
-    Handshaking(native_tls::MidHandshakeTlsStream<TcpStream>),
+    Handshaking(Box<TlsStream<TcpStream>>),
     Sending { conn: Conn, sent: usize },
     Receiving { conn: Conn, response: Vec<u8> },
     Failed,
@@ -53,7 +55,7 @@ enum State {
 
 enum Conn {
     Tcp(TcpStream),
-    Tls(Box<native_tls::TlsStream<TcpStream>>),
+    Tls(Box<TlsStream<TcpStream>>),
 }
 
 impl Conn {
@@ -101,7 +103,7 @@ impl HttpFetch {
         proof: BodyProof,
     ) -> Result<Self, AssetFetchError> {
         let tls = if transport.uses_tls() {
-            Some(tls_connector().map_err(|_| FAILED)?)
+            Some(tls_client_config().map_err(|_| FAILED)?)
         } else {
             None
         };
@@ -109,7 +111,7 @@ impl HttpFetch {
     }
 
     fn start_with(
-        tls: Option<native_tls::TlsConnector>,
+        tls: Option<Arc<rustls::ClientConfig>>,
         host: &str,
         addrs: &[SocketAddr],
         path: &str,
@@ -198,29 +200,16 @@ impl HttpFetch {
             return Err(self.fail());
         }
         self.progress_at = Some(Instant::now());
-        let Some(connector) = &self.tls else {
+        let Some(config) = &self.tls else {
             self.state = State::Sending {
                 conn: Conn::Tcp(socket),
                 sent: 0,
             };
             return Ok(());
         };
-        let handshake = connector.connect(&self.host, socket);
-        self.handshake(handshake)
-    }
-
-    fn handshake(
-        &mut self,
-        result: Result<native_tls::TlsStream<TcpStream>, native_tls::HandshakeError<TcpStream>>,
-    ) -> Result<(), AssetFetchError> {
-        self.state = match result {
-            Ok(stream) => State::Sending {
-                conn: Conn::Tls(Box::new(stream)),
-                sent: 0,
-            },
-            Err(native_tls::HandshakeError::WouldBlock(mid)) => State::Handshaking(mid),
-            Err(native_tls::HandshakeError::Failure(_)) => return Err(self.fail()),
-        };
+        let tls = crate::tls::start_stream(Arc::clone(config), &self.host, socket)
+            .map_err(|_| self.fail())?;
+        self.state = State::Handshaking(Box::new(tls));
         Ok(())
     }
 
@@ -228,12 +217,36 @@ impl HttpFetch {
     fn advance(&mut self) -> Result<Advance, AssetFetchError> {
         loop {
             match std::mem::replace(&mut self.state, State::Failed) {
-                State::Handshaking(mid) => {
-                    self.handshake(mid.handshake())?;
-                    if matches!(self.state, State::Handshaking(_)) {
-                        return Ok(Advance::Blocked(Readiness::Read));
+                State::Handshaking(mut tls) => match tls.conn.complete_io(&mut tls.sock) {
+                    Ok(_) if !tls.conn.is_handshaking() => {
+                        self.state = State::Sending {
+                            conn: Conn::Tls(tls),
+                            sent: 0,
+                        };
                     }
-                }
+                    Ok(_) => {
+                        let ready = if tls.conn.wants_write() {
+                            Readiness::Write
+                        } else {
+                            Readiness::Read
+                        };
+                        self.state = State::Handshaking(tls);
+                        return Ok(Advance::Blocked(ready));
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                        self.state = State::Handshaking(tls);
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                        let ready = if tls.conn.wants_write() {
+                            Readiness::Write
+                        } else {
+                            Readiness::Read
+                        };
+                        self.state = State::Handshaking(tls);
+                        return Ok(Advance::Blocked(ready));
+                    }
+                    Err(_) => return Err(FAILED),
+                },
                 State::Sending { mut conn, mut sent } => match conn.write(&self.request[sent..]) {
                     Ok(0) => return Err(FAILED),
                     Ok(n) => {
@@ -414,10 +427,7 @@ mod tests {
     /// certificate. This test adds the CA to its TLS connector.
     #[test]
     fn tls_fetch_waits_in_steps_and_returns_the_body() {
-        let cert = include_bytes!("../../tests/fixtures/tls/localhost.pem");
-        let key = include_bytes!("../../tests/fixtures/tls/localhost.key");
-        let identity = native_tls::Identity::from_pkcs8(cert, key).unwrap();
-        let acceptor = native_tls::TlsAcceptor::new(identity).unwrap();
+        let server_config = crate::tls::test_tls::fixture_server_config();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let body: Vec<u8> = (0..40_000u32).map(|n| (n % 251) as u8).collect();
@@ -427,19 +437,16 @@ mod tests {
             let (socket, _) = listener.accept().unwrap();
             // Hold the TLS handshake, then the response.
             thread::sleep(Duration::from_millis(100));
-            let mut tls = acceptor.accept(socket).unwrap();
+            let mut tls = crate::tls::test_tls::accept(&server_config, socket).unwrap();
             head_tx.send(read_head(&mut tls)).unwrap();
             thread::sleep(Duration::from_millis(100));
             tls.write_all(&response(&served)).unwrap();
-            tls.shutdown().unwrap();
+            tls.conn.send_close_notify();
+            let _ = tls.flush();
         });
-        let ca = include_bytes!("../../tests/fixtures/tls/ca.pem");
-        let connector = native_tls::TlsConnector::builder()
-            .add_root_certificate(native_tls::Certificate::from_pem(ca).unwrap())
-            .build()
-            .unwrap();
+        let client_config = crate::tls::test_tls::fixture_client_config();
         let mut fetch = HttpFetch::start_with(
-            Some(connector),
+            Some(client_config),
             "localhost",
             &loopback(port),
             "/config1234",
