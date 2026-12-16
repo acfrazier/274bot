@@ -91,18 +91,22 @@ def build_env(target: Path, **extra: str) -> dict:
     return env
 
 
-def frontend_bins() -> list[str]:
-    return ["tui-play", "panel-play"] if "panel" in run_nightly.STEPS else ["tui-play"]
+def frontend_packages() -> list[str]:
+    return ["tui", "panel"] if "panel" in run_nightly.STEPS else ["tui"]
 
 
-def cargo_frontends(tree: Path, env: dict, build_log: Path, bins: list[str], timeout: float | None) -> None:
-    pkgs = ["tui" if name == "tui-play" else "panel" for name in bins]
+def cargo_frontends(tree: Path, env: dict, build_log: Path, pkgs: list[str],
+                    timeout: float | None) -> dict[str, str]:
+    """Build each frontend package's cell binary and return its name per package."""
+    builds = run_nightly.frontend_builds(tree, pkgs)
     cmd = ["cargo", "build", "--locked", "--release"]
-    if pkgs and run_nightly.frontends_have_luau(tree, pkgs):
-        cmd += ["--features", "scenario-luau"]
-    for pkg, name in zip(pkgs, bins):
-        cmd += ["-p", pkg, "--bin", name]
+    features = [f"{pkg}/{feature}" for pkg in pkgs for feature in builds[pkg][1]]
+    if features:
+        cmd += ["--features", ",".join(features)]
+    for pkg in pkgs:
+        cmd += ["-p", pkg, "--bin", builds[pkg][0]]
     run_nightly.run(cmd, cwd=tree, env=env, log_to=build_log, timeout=timeout)
+    return {pkg: builds[pkg][0] for pkg in pkgs}
 
 
 def snapshot_ready() -> bool:
@@ -139,12 +143,13 @@ def bootstrap_nav_snapshot(tree: Path, run_dir: Path, build_log: Path, timeout: 
     """Create the decoded client-cache snapshot the navigation bake reads.
 
     The snapshot is what the client itself decodes from the engine's cache on
-    first login. Build a tui-play without bundled navigation, let one cell log
-    in against a fresh engine, and keep the snapshot it decoded.
+    first login. Build the tui cell binary without bundled navigation, let one
+    cell log in against a fresh engine, and keep the snapshot it decoded.
     """
     run_nightly.log("nav snapshot missing or stale: bootstrapping it from a navigation-free build")
     skip_target = run_nightly.ROOT / "target" / "navskip"
-    run_nightly.cargo_frontends(tree, run_nightly.build_env(skip_target, BOT_NAV_BUILD="skip"), build_log, ["tui-play"], timeout)
+    tui_bin = run_nightly.cargo_frontends(tree, run_nightly.build_env(skip_target, BOT_NAV_BUILD="skip"),
+                                          build_log, ["tui"], timeout)["tui"]
     work = run_nightly.ROOT / "work" / "nav-snapshot"
     run_nightly.rmtree(work)
     home, tmp = work / "home", work / "tmp"
@@ -154,7 +159,7 @@ def bootstrap_nav_snapshot(tree: Path, run_dir: Path, build_log: Path, timeout: 
     if not ok:
         raise RuntimeError(f"nav snapshot bootstrap: engine unavailable: {detail}")
     try:
-        run_nightly.run_tui(run_nightly.isolated_command(run_nightly.tui_cmd(skip_target / "release" / f"tui-play{run_nightly.EXE}", "walk")),
+        run_nightly.run_tui(run_nightly.isolated_command(run_nightly.tui_cmd(skip_target / "release" / f"{tui_bin}{run_nightly.EXE}", "walk")),
                 run_nightly.cell_env(home, tmp, work / "evidence", "walk", run_nightly.NAME_PREFIX), work, work / "stderr.log", 600)
     finally:
         run_nightly.engine_stop(None)

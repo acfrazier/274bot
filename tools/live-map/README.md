@@ -33,8 +33,10 @@ python3 -B tools/live-map/live_map.py --self-test
 ## What a map cell is
 
 Every cell in `map.toml` is a real live run. Either its command sets `LIVE=1`
-and drives a real game engine, or it runs a shipped front-end binary with
-`cargo run --bin panel-play` or `--bin tui-play`. `live_map.py` rejects any
+and drives a real game engine, or it runs a front-end binary with
+`cargo run --bin panel-harness` or `--bin tui-harness` (harness flags such as
+`--live`, built with `--features live-harness`), or `--bin panel-play` or
+`--bin tui-play` (operator commands such as `state recover`). `live_map.py` rejects any
 other cell when it loads the map: a cell whose name ends in `-headless`, a
 command that unsets `LIVE`, and a command with neither marker. Offline proofs
 (allocation, ABI, thinness, path schema, vendor client and compatibility
@@ -225,7 +227,7 @@ a proxy: verification does not validate the live command, wrapper arguments,
 The combat-summary cell uses a `harness = false` executable, which cannot list
 libtest tests. Its explicit proxy lists the cached-summary heap unit test.
 The actual cell still runs the full summary-shape executable.
-Cells that run `tui-play` or `panel-play` with `--live`, and the `harness = false`
+Cells that run `tui-harness` or `panel-harness` with `--live`, and the `harness = false`
 headed panel render cells, list the surviving `-p tui --lib` or `-p panel --lib`
 unit tests as their proxy: the mock tests that once paired with them are gone.
 No proxy listing proves a headed frame or a live game result.
@@ -525,7 +527,7 @@ planning and execution. They do not replace that window with a completion
 predicate or read the server's quest variable as product evidence.
 ## Headed render and draw-memory cells
 
-`panel.headed-render` runs the live GPU `panel-play` path against a real local
+`panel.headed-render` runs the live GPU `panel-harness` path against a real local
 revision-289 engine and content pack. Each visible slot renders directly on
 the shared `wgpu` device (`SceneAdmission::Standalone`) or its clean CPU
 retained scene under the thirteen `RenderBudgetLimits`, while the panel loop
@@ -667,7 +669,7 @@ does not replace or gate the 289 cell.
 
 | Cell | Router call path |
 |---|---|
-| `nav.essence-289-engine-a` | `tui-play --live script_nav_essence` runs the registered scenario. It follows Aubury's wizard entry into the mine, sets an `EssenceSession`, then routes back through the exit portal (`crates/scenario/src/catalog.rs:81`, `crates/scenario/src/scenarios/navigation.rs:616-714`). |
+| `nav.essence-289-engine-a` | `tui-harness --live script_nav_essence` runs the registered scenario. It follows Aubury's wizard entry into the mine, sets an `EssenceSession`, then routes back through the exit portal (`crates/scenario/src/catalog.rs:81`, `crates/scenario/src/scenarios/navigation.rs:616-714`). |
 | `nav.essence-follow` | The scenario-crate test runs the same scenario in `nav_essence_follow` and needs a local 274 engine (`crates/scenario/tests/nav_essence.rs:233-255,271-298`). |
 
 ## Navigation generator inputs

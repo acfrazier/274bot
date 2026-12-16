@@ -273,8 +273,8 @@ class LiveMapTests(unittest.TestCase):
             "live": {"globs": ["src/**"]},
             "not_live": {"globs": ["docs/**"]},
             "cover": [
-                {"globs": ["src/a.rs"], "cells": ["nav.a|LIVE=1 panel-play --live nav_a|--locked -p nav --lib router::tests::route"]},
-                {"globs": ["src/b.rs"], "cells": ["nav.b|LIVE=1 panel-play --live nav_a|--locked -p nav --lib router::tests::search"]},
+                {"globs": ["src/a.rs"], "cells": ["nav.a|LIVE=1 panel-harness --live nav_a|--locked -p nav --lib router::tests::route"]},
+                {"globs": ["src/b.rs"], "cells": ["nav.b|LIVE=1 panel-harness --live nav_a|--locked -p nav --lib router::tests::search"]},
             ],
         }
         with self.assertRaises(MapError):
@@ -296,7 +296,7 @@ class LiveMapTests(unittest.TestCase):
         raw = {
             "live": {"globs": ["src/**"]},
             "not_live": {"globs": ["docs/**"]},
-            "cover": [{"globs": ["src/**"], "cells": ["panel.nav|LIVE=1 panel-play --live nav_full"]}],
+            "cover": [{"globs": ["src/**"], "cells": ["panel.nav|LIVE=1 panel-harness --live nav_full"]}],
         }
         with self.assertRaises(MapError):
             validate_map(raw)
@@ -433,7 +433,15 @@ class LiveMapTests(unittest.TestCase):
             ("LIVE unset", "compat.bank|env -u LIVE " + offline),
             ("python tool", "script.release|python3 -B tools/live-map/release_refusal.py|--locked -p script --lib"),
             ("other binary", "tool.run|cargo run --locked -p seed-calc --bin seed-calc|--locked -p seed-calc --lib"),
-            ("binary test only", "panel.test|cargo test --locked -p panel --bin panel-play"),
+            ("binary test only", "panel.test|cargo test --locked -p panel --features live-harness --bin panel-harness"),
+            (
+                "operator binary given a harness flag",
+                "tui.live|LIVE=1 cargo run --locked -p tui --bin tui-play -- --live script_walk|--locked -p tui --lib",
+            ),
+            (
+                "operator binary given an attached harness flag",
+                "panel.paints|cargo run --locked -p panel --bin panel-play -- --nav-paints=on|--locked -p panel --lib",
+            ),
         )
         for label, spec in refused:
             with self.subTest(label=label):
@@ -445,9 +453,11 @@ class LiveMapTests(unittest.TestCase):
                 with self.assertRaisesRegex(MapError, "not a live run"):
                     validate_map(raw)
 
-    def test_live_engine_and_shipped_binary_cells_are_accepted(self) -> None:
+    def test_live_engine_and_frontend_binary_cells_are_accepted(self) -> None:
         accepted = (
             "nav.door|LIVE=1 ISOHOME nice -n 10 cargo test --locked -p scenario --test nav_door -- --ignored",
+            "tui.walk|ISOHOME nice -n 10 cargo run --locked -p tui --features live-harness --bin tui-harness -- --live script_walk|--locked -p tui --lib",
+            "panel.smoke|cargo run --locked -p panel --features scenario-luau,live-harness --bin panel-harness -- --smoke|--locked -p panel --lib",
             "tui.recover|ISOHOME nice -n 10 cargo run --locked -p tui --bin tui-play -- state recover|--locked -p tui --lib",
             "nav.include|LIVE=1 cargo test --locked -p scenario --test nav_door -- --include-ignored",
             "panel.recover|cargo run --locked -p panel --bin panel-play -- state recover|--locked -p panel --lib",

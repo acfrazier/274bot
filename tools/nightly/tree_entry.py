@@ -17,7 +17,8 @@ import sys
 from pathlib import Path
 
 CONTRACT = 1
-FRONTENDS = (("tui", "tui-play"), ("panel", "panel-play"))
+FRONTENDS = (("tui", "tui-harness"), ("panel", "panel-harness"))
+FRONTEND_FEATURES = ("scenario-luau", "live-harness")
 CELL_CAPS_S = {"jive_kbd": 3600, "quester_queue": 7500}
 GATE_FEATURES = "host-play/live-harness,host-play/test-support,script/path-schema"
 VENDOR = ["--manifest-path", "vendor/fr-client-rust/Cargo.toml"]
@@ -34,16 +35,17 @@ def emit(payload: dict) -> None:
     print(json.dumps({"contract": CONTRACT, **payload}))
 
 
-def _has_luau_feature(tree: Path, package: str) -> bool:
+def _declared_features(tree: Path, package: str) -> list[str]:
     manifest = tree / "crates" / package / "Cargo.toml"
     if not manifest.is_file():
-        return False
-    return re.search(r"(?m)^scenario-luau\s*=", manifest.read_text(encoding="utf-8")) is not None
+        return []
+    text = manifest.read_text(encoding="utf-8")
+    return [feature for feature in FRONTEND_FEATURES
+            if re.search(rf"(?m)^{re.escape(feature)}\s*=", text) is not None]
 
 
 def describe(tree: Path) -> dict:
-    frontends = {name: {"package": name, "bin": binary,
-                        "features": ["scenario-luau"] if _has_luau_feature(tree, name) else []}
+    frontends = {name: {"package": name, "bin": binary, "features": _declared_features(tree, name)}
                  for name, binary in FRONTENDS}
     # build_uses_catalog is additive: trees whose tree_entry.py predates the
     # field omit it and the runner defaults to True (their generator still

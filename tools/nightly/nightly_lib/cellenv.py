@@ -114,7 +114,7 @@ def panel_cmd(binary: Path, cell: str, game_port: int | None = None,
 
 def run_tui(cmd: list[str], env: dict, cwd: Path, stderr_path: Path, cap_s: float
             ) -> tuple[int, bool, str, bool]:
-    """Run tui-play on a pseudo-terminal and keep stderr apart.
+    """Run the tui cell binary on a pseudo-terminal and keep stderr apart.
 
     Returns the exit code, cap status, cleaned terminal transcript, and quiet-lock status.
     """
@@ -255,7 +255,7 @@ def _pump_conpty(console: object, pid: int, started: float, cap_s: float, chunks
 
 def run_panel(cmd: list[str], env: dict, cwd: Path, stdout_path: Path, stderr_path: Path,
               cap_s: float) -> tuple[int, bool, bool]:
-    """Run panel-play and return the exit code, cap status, and quiet-lock status."""
+    """Run the panel cell binary and return the exit code, cap status, and quiet-lock status."""
     started = run_nightly.time.monotonic()
     with stdout_path.open("wb") as stdout, stderr_path.open("wb") as stderr:
         proc = run_nightly.popen_group(cmd, env=env, cwd=cwd, stdin=run_nightly.subprocess.DEVNULL, stdout=stdout, stderr=stderr)

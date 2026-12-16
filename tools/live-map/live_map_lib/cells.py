@@ -118,15 +118,27 @@ def _cell_registry(config: dict[str, Any]) -> dict[str, Cell]:
     return cells
 
 
-# Shipped binaries whose `cargo run` is a real end-to-end run without LIVE=1.
-LIVE_BINARIES = frozenset({"panel-play", "tui-play"})
+# Front-end binaries whose `cargo run` is a real end-to-end run without LIVE=1:
+# the harness binaries for proof flags, the operator binaries for state commands.
+LIVE_BINARIES = frozenset({"panel-harness", "tui-harness", "panel-play", "tui-play"})
+
+# Each operator binary and the harness binary that owns its proof flags.
+HARNESS_OF_OPERATOR = {"panel-play": "panel-harness", "tui-play": "tui-harness"}
+
+# Flags only the harness binaries parse; the operator binaries refuse them.
+HARNESS_FLAGS = frozenset({
+    "--live", "--live-file", "--smoke", "--qualify", "--qualify-hold", "--qualify-receipt",
+    "--prepare-fixture", "--run-prepared", "--fixture-path", "--server-root", "--case",
+    "--evidence", "--expect", "--seed-pack", "--seed-pack-grant", "--catalog-core",
+    "--pair-core", "--nav-paints",
+})
 
 
 def _not_live_reason(cell: Cell) -> str | None:
     """Why `cell` is not a real engine-backed or shipped-binary run, else None.
 
     The map selects only cells that drive a real game engine (`LIVE=1`) or run
-    a shipped front-end binary. Offline, allocation, ABI, thinness, vendor and
+    a front-end binary. Offline, allocation, ABI, thinness, vendor and
     other headless proofs run in `xtask ci`; they never belong in this map.
     """
     if cell.name.endswith("-headless"):
@@ -185,15 +197,37 @@ def _runs_shipped_binary(tokens: list[str]) -> bool:
     )
 
 
+def _operator_harness_flag_reason(tokens: list[str]) -> str | None:
+    for position in range(len(tokens) - 1):
+        binary = tokens[position + 1]
+        if tokens[position] != "--bin" or binary not in HARNESS_OF_OPERATOR:
+            continue
+        rest = tokens[position + 2 :]
+        if "--" not in rest:
+            continue
+        for token in _strip_shell_tail(rest[rest.index("--") + 1 :]):
+            flag = token.split("=", 1)[0]
+            if flag in HARNESS_FLAGS:
+                return (
+                    f"{binary} takes operator flags only; run {flag} through "
+                    f"--bin {HARNESS_OF_OPERATOR[binary]} with --features live-harness"
+                )
+    return None
+
+
 def _token_not_live_reason(tokens: list[str]) -> str | None:
     if _unsets_live(tokens):
         return "the command unsets LIVE"
+    operator_reason = _operator_harness_flag_reason(tokens)
+    if operator_reason is not None:
+        return operator_reason
     cargo_reason = _cargo_test_not_live_reason(tokens)
     if cargo_reason is not None:
         return cargo_reason
     if "LIVE=1" in tokens or _runs_shipped_binary(tokens):
         return None
-    return "the command neither sets LIVE=1 nor runs --bin panel-play or --bin tui-play"
+    return ("the command neither sets LIVE=1 nor runs --bin panel-harness, --bin tui-harness, "
+            "--bin panel-play or --bin tui-play")
 
 
 def _check_isohome() -> Path | None:

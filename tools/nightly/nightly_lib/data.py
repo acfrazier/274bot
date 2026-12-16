@@ -394,19 +394,19 @@ def build(tree: Path, target: Path, run_dir: Path, build_log: Path, *,
     remaining = lambda: max(60.0, deadline - run_nightly.time.monotonic())  # noqa: E731
     if not data_prepared:
         run_nightly.prepare_nightly_data(tree, target, build_log, remaining())
-    bins = run_nightly.frontend_bins()
+    pkgs = run_nightly.frontend_packages()
     if not run_nightly.snapshot_ready():
         if run_nightly.os.environ.get("NIGHTLY_NAV_SNAPSHOT"):
             raise RuntimeError(f"missing configured input NIGHTLY_NAV_SNAPSHOT: {run_nightly.NAV_SNAPSHOT} "
                                "(no decoded versionlist)")
         run_nightly.bootstrap_nav_snapshot(tree, run_dir, build_log, remaining())
     try:
-        run_nightly.cargo_frontends(tree, run_nightly.build_env(target), build_log, bins, remaining())
+        bins = run_nightly.cargo_frontends(tree, run_nightly.build_env(target), build_log, pkgs, remaining())
     except run_nightly.subprocess.CalledProcessError:
         # A changed engine cache invalidates the snapshot; refresh it once and retry.
         if (run_nightly.os.environ.get("NIGHTLY_NAV_SNAPSHOT")
                 or "decoded navigation cache" not in run_nightly.rtext(build_log)[-20000:]):
             raise
         run_nightly.bootstrap_nav_snapshot(tree, run_dir, build_log, remaining())
-        run_nightly.cargo_frontends(tree, run_nightly.build_env(target), build_log, bins, remaining())
-    return {name: target / "release" / f"{name}{run_nightly.EXE}" for name in bins}
+        bins = run_nightly.cargo_frontends(tree, run_nightly.build_env(target), build_log, pkgs, remaining())
+    return {pkg: target / "release" / f"{name}{run_nightly.EXE}" for pkg, name in bins.items()}

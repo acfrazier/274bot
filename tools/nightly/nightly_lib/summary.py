@@ -143,9 +143,9 @@ def _summary_md_body(meta: dict, lanes: list[LaneResult], panel: list[CellResult
     if "lanes" in meta["steps"]:
         _summary_md_lanes(lanes, md)
     if "panel" in meta["steps"]:
-        md += ["## panel-play cells", ""] + run_nightly.md_cell_table(panel) + [""]
+        md += ["## panel cells", ""] + run_nightly.md_cell_table(panel) + [""]
     if len(meta["steps"]) > 1:
-        md += ["## tui-play cells", ""]
+        md += ["## tui cells", ""]
     md += run_nightly.md_cell_table(results)
     if latency_rows:
         proxy_sha = (meta.get("latency") or {}).get("proxy", {}).get("sha256")

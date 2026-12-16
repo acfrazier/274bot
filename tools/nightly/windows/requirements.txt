@@ -1,4 +1,4 @@
-# Windows nightly host only: ConPTY for tui-play cells. Installed into the
+# Windows nightly host only: ConPTY for tui-harness cells. Installed into the
 # nightly venv (C:\274bot-nightly\venv) with
 #   python -m pip install --require-hashes --only-binary :all: --no-deps -r requirements.txt
 # pywinpty has no Python dependencies. The hash is the cp314 win_amd64 wheel
