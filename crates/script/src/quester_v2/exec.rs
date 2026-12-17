@@ -2,9 +2,7 @@
 //! `acquire`, `equip`, `combat`, `walk`, `custom`).
 
 use super::combat::{CombatStepArgs, CombatStepPoll, CombatStepRunner};
-use super::custom_lock::ComboLockExec;
-use super::custom_mm::MmPuzzleExec;
-use super::custom_upass::UpassGridExec;
+use super::custom::CustomExec;
 use super::dialogue::DialogueDrive;
 use super::emit::PendingEmit;
 use super::exec_equip::{start_equip, EquipExec};
@@ -58,9 +56,7 @@ pub enum StepExec {
     Combat(Box<CombatStepRunner>),
     Widget(WidgetExec),
     Wait(WaitExec),
-    UpassGrid(Box<UpassGridExec>),
-    ComboLock(Box<ComboLockExec>),
-    MmPuzzle(Box<MmPuzzleExec>),
+    Custom(Box<CustomExec>),
 }
 
 impl StepExec {
@@ -79,9 +75,7 @@ impl StepExec {
             | Self::Equip(_)
             | Self::Combat(_)
             | Self::Wait(_)
-            | Self::UpassGrid(_)
-            | Self::ComboLock(_)
-            | Self::MmPuzzle(_) => true,
+            | Self::Custom(_) => true,
         }
     }
 }
@@ -306,23 +300,9 @@ fn start_custom(
     args: &serde_json::Value,
     ctx: StepCtx<'_>,
 ) -> Result<StepExec, ActionError> {
-    match handler {
-        "upass_grid" => Ok(StepExec::UpassGrid(Box::new(UpassGridExec::new(
-            ctx.selected,
-            ctx.walk_opts,
-        )))),
-        "combination_lock" => Ok(StepExec::ComboLock(Box::new(ComboLockExec::from_args(
-            args,
-            ctx.selected,
-        )?))),
-        "mm_puzzle" => Ok(StepExec::MmPuzzle(Box::new(MmPuzzleExec::from_args(
-            args,
-            ctx.selected,
-        )?))),
-        _ => Err(ActionError::Blocked(Arc::from(format!(
-            "custom handler `{handler}` is not yet bound in quester_v2"
-        )))),
-    }
+    Ok(StepExec::Custom(Box::new(CustomExec::start(
+        handler, args, ctx,
+    )?)))
 }
 
 fn start_walk(
@@ -382,6 +362,7 @@ fn start_interact(step: &QuestStep) -> StepExec {
         choices,
         until_item,
         until_qty,
+        until_chat,
         ..
     } = step
     else {
@@ -399,6 +380,9 @@ fn start_interact(step: &QuestStep) -> StepExec {
         choices: choices.clone(),
         until_item: until_item.clone(),
         until_qty: (*until_qty).max(1),
+        until_chat: until_chat.clone(),
+        start_chat_seq: None,
+        chat_attempts: 0,
         accepted_tick: None,
         accepted_chat_seq: 0,
         last_tile: None,
@@ -498,6 +482,7 @@ fn start_wait(step: &QuestStep) -> StepExec {
         close_modal: *close_modal,
         start_tick: None,
         start_chat_seq: None,
+        dialogue: None,
         emit: PendingEmit::new(),
     })
 }
@@ -658,9 +643,7 @@ impl StepExec {
                 exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts)
             }
             Self::Wait(exec) => exec.poll(tick.actions, &mut tick.cx),
-            Self::UpassGrid(exec) => exec.poll(tick),
-            Self::ComboLock(exec) => exec.poll(tick, ctx.walk_opts),
-            Self::MmPuzzle(exec) => exec.poll(tick),
+            Self::Custom(exec) => exec.poll(tick, ctx),
             _ => Ok(StepPoll::Done),
         }
     }

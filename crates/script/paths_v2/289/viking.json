@@ -210,13 +210,13 @@
           "comment": "Equip melee gear and food for the Draugen"
         },
         {
-          "kind": "combat",
-          "npc": "The Draugen",
-          "npc_id": 1279,
-          "neural": true,
-          "kill_count": 1,
-          "budget_ticks": 200,
-          "comment": "Defeat the Draugen, which is immune to stab/slash/crush and magic/ranged"
+          "kind": "custom",
+          "handler": "viking_draugen",
+          "args": {},
+          "skip_if": {
+            "has_item": "viking_draugen_talisman"
+          },
+          "comment": "Track the Draugen with the uncharged talisman and defeat it to charge the talisman"
         },
         {
           "kind": "talk",

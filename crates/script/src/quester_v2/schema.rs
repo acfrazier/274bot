@@ -211,6 +211,9 @@ pub enum QuestStep {
         until_item: Option<String>,
         #[serde(default = "default_one")]
         until_qty: i32,
+        /// Optional repeat-until chat substring (e.g. railing repair / web slash retries).
+        #[serde(default)]
+        until_chat: Option<String>,
         #[serde(default)]
         allow_wilderness: Option<bool>,
         #[serde(default)]

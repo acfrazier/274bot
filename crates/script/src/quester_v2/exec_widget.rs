@@ -41,6 +41,7 @@ pub struct WaitExec {
     pub close_modal: bool,
     pub start_tick: Option<u64>,
     pub start_chat_seq: Option<i32>,
+    pub dialogue: Option<DialogueDrive>,
     pub(super) emit: PendingEmit,
 }
 
@@ -207,6 +208,15 @@ impl WaitExec {
         let since_seq = *self
             .start_chat_seq
             .get_or_insert_with(|| latest_chat_seq(&snapshot));
+        if self.dialogue.is_some() || chat_is_open(&snapshot) {
+            let drive = self
+                .dialogue
+                .get_or_insert_with(|| DialogueDrive::new(Vec::new()));
+            if !matches!(drive.poll(actions, cx), DialoguePoll::Working) {
+                self.dialogue = None;
+            }
+            return Ok(idle());
+        }
         if let Some(needle) = self.until_chat.as_deref() {
             if chat_seen_since(&snapshot, needle, since_seq) {
                 return Ok(StepPoll::Done);

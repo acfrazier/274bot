@@ -35,7 +35,15 @@ const VALID_SKILLS: &[&str] = &[
     "runecrafting",
 ];
 
-const VALID_CUSTOM_HANDLERS: &[&str] = &["upass_grid", "combination_lock", "mm_puzzle"];
+const VALID_CUSTOM_HANDLERS: &[&str] = &[
+    "upass_grid",
+    "combination_lock",
+    "mm_puzzle",
+    "death_harold_dice",
+    "ball_garden_stealth",
+    "sheep_herd",
+    "viking_draugen",
+];
 
 impl QuestDoc {
     /// Validate every item, loc, NPC, action, tile level, worn slot, and skill against `data`.

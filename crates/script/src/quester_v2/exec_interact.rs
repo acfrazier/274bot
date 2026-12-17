@@ -51,6 +51,9 @@ pub struct InteractExec {
     pub choices: Vec<String>,
     pub until_item: Option<String>,
     pub until_qty: i32,
+    pub until_chat: Option<String>,
+    pub start_chat_seq: Option<i32>,
+    pub chat_attempts: u8,
     pub accepted_tick: Option<u64>,
     pub accepted_chat_seq: i32,
     pub last_tile: Option<WorldTile>,
@@ -426,6 +429,9 @@ impl InteractExec {
         let now = cx.evidence().tick;
         let arrived = *self.arrived_tick.get_or_insert(now);
         let snapshot = cx.snapshot();
+        if self.start_chat_seq.is_none() {
+            self.start_chat_seq = Some(latest_chat_seq(&snapshot));
+        }
         let (req, opening) = match build_interact_req(self, selected, &snapshot) {
             Some(req) => (req, false),
             None => match build_closed_container_open_req(self, selected, &snapshot) {
@@ -457,6 +463,16 @@ impl InteractExec {
         selected: &SelectedGameData,
         snapshot: &SnapshotView<'_>,
     ) -> StepPoll {
+        if let Some(needle) = self.until_chat.as_deref() {
+            let since = self.start_chat_seq.unwrap_or(self.accepted_chat_seq);
+            let matched = chat_matches_since(snapshot, needle, since);
+            if !matched && self.chat_attempts < 24 {
+                self.chat_attempts = self.chat_attempts.saturating_add(1);
+                self.accepted_tick = None;
+                self.arrived_tick = None;
+                return idle_working();
+            }
+        }
         let Some(item) = self.until_item.as_deref() else {
             return StepPoll::Done;
         };
@@ -718,4 +734,16 @@ impl UseExec {
 
 const fn idle_working() -> StepPoll {
     idle()
+}
+
+fn chat_matches_since(snapshot: &SnapshotView<'_>, needle: &str, since_seq: i32) -> bool {
+    let Some(lines) = snapshot.chat_lines(since_seq) else {
+        return false;
+    };
+    let lower = needle.to_ascii_lowercase();
+    let matched = lines
+        .value
+        .iter()
+        .any(|row| row.text.to_ascii_lowercase().contains(&lower));
+    matched
 }

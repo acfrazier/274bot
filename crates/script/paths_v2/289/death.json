@@ -36,7 +36,7 @@
     },
     {
       "item": "coins",
-      "qty": 300
+      "qty": 500
     }
   ],
   "gear": {
@@ -554,18 +554,17 @@
           "comment": "Knock on Harold's bedroom door"
         },
         {
-          "kind": "talk",
-          "npc": "Harold",
-          "npc_id": 1078,
-          "tile": [
-            2905,
-            3539,
-            1
-          ],
-          "radius": 3,
-          "choices": [
-            "Would you like to gamble?"
-          ],
+          "kind": "custom",
+          "handler": "death_harold_dice",
+          "args": {
+            "npc_id": 1078,
+            "tile": [
+              2905,
+              3539,
+              1
+            ],
+            "bet": 101
+          },
           "skip_if": {
             "any": [
               {
@@ -576,60 +575,7 @@
               }
             ]
           },
-          "comment": "Open the dice game with Harold"
-        },
-        {
-          "kind": "widget",
-          "component_id": 8421,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "death_iou"
-              },
-              {
-                "has_item": "death_combination"
-              }
-            ]
-          },
-          "comment": "Press 'Roll Dice!' on the dice interface"
-        },
-        {
-          "kind": "widget",
-          "component_id": 8423,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "death_iou"
-              },
-              {
-                "has_item": "death_combination"
-              }
-            ]
-          },
-          "comment": "Press Continue on the dice interface"
-        },
-        {
-          "kind": "talk",
-          "npc": "Harold",
-          "npc_id": 1078,
-          "tile": [
-            2905,
-            3539,
-            1
-          ],
-          "radius": 3,
-          "continue_only": true,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "death_iou"
-              },
-              {
-                "has_item": "death_combination"
-              }
-            ]
-          },
-          "comment": "Harold cannot pay his stake and writes an IOU"
+          "comment": "Play Harold's dice game betting 101 coins until winning the IOU"
         }
       ]
     },

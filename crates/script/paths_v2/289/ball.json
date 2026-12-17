@@ -237,7 +237,7 @@
           "radius": 5,
           "repeat": 0,
           "skip_if": {
-            "varp_bit_set": 3
+            "lacks_item": "cheese"
           },
           "comment": "Put cheese by the mouse hole to lure the mouse out"
         },
@@ -254,7 +254,7 @@
           "radius": 5,
           "repeat": 0,
           "skip_if": {
-            "varp_bit_set": 3
+            "lacks_item": "magnet"
           },
           "comment": "Attach the magnet to the mouse's harness to unlock the back door"
         }
@@ -377,210 +377,31 @@
           "comment": "Open the back door into the garden"
         },
         {
-          "kind": "walk",
-          "tile": [
-            2903,
-            3460,
-            0
-          ],
-          "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2903,
-              3460,
-              2933,
-              3466,
-              0
+          "kind": "custom",
+          "handler": "ball_garden_stealth",
+          "args": {
+            "waypoints": [
+              [2903, 3460, 0],
+              [2910, 3460, 0],
+              [2919, 3460, 0],
+              [2928, 3460, 0],
+              [2933, 3466, 0],
+              [2926, 3466, 0],
+              [2919, 3466, 0],
+              [2914, 3466, 0]
             ]
           },
-          "comment": "Cross the first exposed stretch of the garden hedge row"
-        },
-        {
-          "kind": "wait",
-          "ticks": 20,
-          "comment": "Wait for Nora T. Hagg to patrol away"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2907,
-            3460,
-            0
-          ],
-          "radius": 1,
           "skip_if": {
-            "in_area": [
-              2907,
-              3460,
-              2933,
-              3466,
-              0
+            "any": [
+              {
+                "has_item": "witches_shedkey"
+              },
+              {
+                "in_area": [2908, 3467, 2914, 3475, 0]
+              }
             ]
           },
-          "comment": "Continue along the north hedge row"
-        },
-        {
-          "kind": "wait",
-          "ticks": 20,
-          "comment": "Wait for Nora T. Hagg to patrol away"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2915,
-            3460,
-            0
-          ],
-          "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2915,
-              3460,
-              2933,
-              3466,
-              0
-            ]
-          },
-          "comment": "Continue along the north hedge row"
-        },
-        {
-          "kind": "wait",
-          "ticks": 20,
-          "comment": "Wait for Nora T. Hagg to patrol away"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2923,
-            3460,
-            0
-          ],
-          "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2923,
-              3460,
-              2933,
-              3466,
-              0
-            ]
-          },
-          "comment": "Continue along the north hedge row"
-        },
-        {
-          "kind": "wait",
-          "ticks": 20,
-          "comment": "Wait for Nora T. Hagg to patrol away"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2931,
-            3460,
-            0
-          ],
-          "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2931,
-              3460,
-              2933,
-              3466,
-              0
-            ]
-          },
-          "comment": "Reach the east corridor"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2933,
-            3466,
-            0
-          ],
-          "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2928,
-              3466,
-              2933,
-              3466,
-              0
-            ]
-          },
-          "comment": "Head south down the east corridor"
-        },
-        {
-          "kind": "wait",
-          "ticks": 20,
-          "comment": "Wait for Nora T. Hagg to patrol away"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2926,
-            3466,
-            0
-          ],
-          "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2921,
-              3466,
-              2933,
-              3466,
-              0
-            ]
-          },
-          "comment": "Head west along the south hedge row"
-        },
-        {
-          "kind": "wait",
-          "ticks": 20,
-          "comment": "Wait for Nora T. Hagg to patrol away"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2919,
-            3466,
-            0
-          ],
-          "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2914,
-              3466,
-              2933,
-              3466,
-              0
-            ]
-          },
-          "comment": "Head west along the south hedge row"
-        },
-        {
-          "kind": "wait",
-          "ticks": 20,
-          "comment": "Wait for Nora T. Hagg to patrol away"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2914,
-            3466,
-            0
-          ],
-          "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2908,
-              3467,
-              2914,
-              3475,
-              0
-            ]
-          },
-          "comment": "Step into the fountain nook"
+          "comment": "Sneak past Nora T. Hagg to the fountain nook"
         },
         {
           "kind": "interact",
@@ -601,59 +422,20 @@
           "comment": "Search the secret compartment of the fountain for the shed key"
         },
         {
-          "kind": "walk",
-          "tile": [
-            2914,
-            3466,
-            0
-          ],
-          "radius": 1,
-          "comment": "Return to the south hedge row"
-        },
-        {
-          "kind": "wait",
-          "ticks": 20,
-          "comment": "Wait for Nora T. Hagg to patrol away"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2921,
-            3466,
-            0
-          ],
-          "radius": 1,
-          "comment": "Head east along the south hedge row"
-        },
-        {
-          "kind": "wait",
-          "ticks": 20,
-          "comment": "Wait for Nora T. Hagg to patrol away"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2928,
-            3466,
-            0
-          ],
-          "radius": 1,
-          "comment": "Head east along the south hedge row"
-        },
-        {
-          "kind": "wait",
-          "ticks": 20,
-          "comment": "Wait for Nora T. Hagg to patrol away"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2933,
-            3463,
-            0
-          ],
-          "radius": 1,
-          "comment": "Approach the garden shed door"
+          "kind": "custom",
+          "handler": "ball_garden_stealth",
+          "args": {
+            "waypoints": [
+              [2914, 3466, 0],
+              [2921, 3466, 0],
+              [2928, 3466, 0],
+              [2933, 3463, 0]
+            ]
+          },
+          "skip_if": {
+            "in_area": [2933, 3459, 2937, 3467, 0]
+          },
+          "comment": "Sneak past Nora T. Hagg back to the garden shed door"
         },
         {
           "kind": "use",
@@ -690,9 +472,9 @@
           "radius": 8,
           "neural": true,
           "kill_count": 1,
-          "budget_ticks": 200,
+          "budget_ticks": 600,
           "skip_if": {
-            "varp_bit_set": 6
+            "has_item": "ball"
           },
           "comment": "Defeat the first form of the shapeshifter"
         },
@@ -708,9 +490,9 @@
           "radius": 8,
           "neural": true,
           "kill_count": 1,
-          "budget_ticks": 200,
+          "budget_ticks": 600,
           "skip_if": {
-            "varp_bit_set": 6
+            "has_item": "ball"
           },
           "comment": "Defeat the spider form of the shapeshifter"
         },
@@ -726,9 +508,9 @@
           "radius": 8,
           "neural": true,
           "kill_count": 1,
-          "budget_ticks": 200,
+          "budget_ticks": 600,
           "skip_if": {
-            "varp_bit_set": 6
+            "has_item": "ball"
           },
           "comment": "Defeat the bear form of the shapeshifter"
         },
@@ -744,9 +526,9 @@
           "radius": 8,
           "neural": true,
           "kill_count": 1,
-          "budget_ticks": 240,
+          "budget_ticks": 600,
           "skip_if": {
-            "varp_bit_set": 6
+            "has_item": "ball"
           },
           "comment": "Defeat the wolf form of the shapeshifter"
         },

@@ -5,9 +5,14 @@
 mod bank_scan;
 mod card;
 pub mod combat;
+mod custom;
+mod custom_ball;
+mod custom_death;
 mod custom_lock;
 mod custom_mm;
+mod custom_sheep;
 mod custom_upass;
+mod custom_viking;
 pub mod dialogue;
 mod emit;
 pub mod exec;
