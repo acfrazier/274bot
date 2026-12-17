@@ -198,6 +198,23 @@
       ],
       "steps": [
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1746,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2677,
+            3087,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Climb down from Hazelmere's hut before returning to King Narnode"
+        },
+        {
           "kind": "talk",
           "npc": "King Narnode Shareen",
           "tile": [

@@ -97,6 +97,13 @@
       "comment": "Start the quest with Larrissa in Rellekka",
       "steps": [
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 160,
+          "reserved_slots": 12,
+          "comment": "Carry sharks before crossing Lighthouse basalt rocks to Larrissa"
+        },
+        {
           "kind": "acquire",
           "item": "woodplank",
           "qty": 2,

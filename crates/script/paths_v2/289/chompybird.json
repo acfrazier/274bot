@@ -555,9 +555,11 @@
           ],
           "radius": 8,
           "skip_if": {
-            "has_item": "bloated_toad"
+            "has_item": "bloated_toad",
+            "has_qty": 3
           },
-          "comment": "Inflate a swamp toad into a bloated toad"
+          "comment": "Inflate a swamp toad into a bloated toad",
+          "repeat": 3
         },
         {
           "kind": "talk",
@@ -596,7 +598,56 @@
           "target_kind": "item",
           "name": "Bloated toad",
           "action": "Drop",
-          "comment": "Place the bloated toad bait on the ground"
+          "skip_if": {
+            "lacks_item": "bloated_toad"
+          },
+          "comment": "Place bloated toad 1 on the bait clearing"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2635,
+            2966,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "lacks_item": "bloated_toad"
+          },
+          "comment": "Step to tile 2 in bait clearing"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Bloated toad",
+          "action": "Drop",
+          "skip_if": {
+            "lacks_item": "bloated_toad"
+          },
+          "comment": "Place bloated toad 2 on the bait clearing"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2637,
+            2966,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "lacks_item": "bloated_toad"
+          },
+          "comment": "Step to tile 3 in bait clearing"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Bloated toad",
+          "action": "Drop",
+          "skip_if": {
+            "lacks_item": "bloated_toad"
+          },
+          "comment": "Place bloated toad 3 on the bait clearing"
         }
       ]
     },
@@ -629,8 +680,8 @@
         },
         {
           "kind": "wait",
-          "ticks": 140,
-          "comment": "Wait for the chompy bird to spawn at the bloated toad"
+          "ticks": 45,
+          "comment": "Wait 45 ticks for a chompy bird to spawn at the 3 bloated toads"
         },
         {
           "kind": "talk",
@@ -646,7 +697,7 @@
         },
         {
           "kind": "wait",
-          "ticks": 60,
+          "ticks": 45,
           "comment": "Wait for Rantz to shoot and miss the chompy bird (stage -> 40)"
         }
       ]

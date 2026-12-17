@@ -194,9 +194,7 @@ impl NeuralCombatDriver {
         let boss_pve = wild == 0 && self.config.stop_on_npc_dead.is_some();
         let wildy_pvp = wild > 0 && self.config.stop_on_npc_dead.is_none();
         if boss_pve {
-            mask[27] = false;
-            mask[31..=34].fill(false);
-            mask[41..=45].fill(false);
+            sanitize_boss_pve_mask(tables, target_npc_id, &mut mask);
         } else if wildy_pvp {
             sanitize_pvp_duel_mask(&obs, &mut mask);
         }
@@ -365,14 +363,32 @@ fn apply_boss_pve_guards(
     } else if action.consume_op == 0 && prayer <= 15 && mask[21] {
         action.consume_op = 3;
     }
-    if action.pray_op == 0 && prayer > 0 && !any_protect_active(snapshot) {
-        let use_magic = target_is_magic_only(tables, target_npc_id);
+    let use_magic = target_is_magic_only(tables, target_npc_id);
+    let want_varp = if use_magic { 95 } else { 97 };
+    if prayer > 0 && !varp_is_one(snapshot, want_varp) {
         if use_magic && mask[26] {
             action.pray_op = 3;
-        } else if mask[24] {
+        } else if !use_magic && mask[24] {
             action.pray_op = 1;
         }
     }
+}
+
+fn sanitize_boss_pve_mask(
+    tables: &CombatTables,
+    target_npc_id: Option<i32>,
+    mask: &mut [bool; 51],
+) {
+    if target_is_magic_only(tables, target_npc_id) {
+        mask[24] = false;
+        mask[25] = false;
+    } else {
+        mask[25] = false;
+        mask[26] = false;
+    }
+    mask[27] = false;
+    mask[31..=34].fill(false);
+    mask[41..=45].fill(false);
 }
 
 fn stat_pair(snapshot: &GameSnapshot, index: i32) -> (i32, i32) {
@@ -383,11 +399,11 @@ fn stat_pair(snapshot: &GameSnapshot, index: i32) -> (i32, i32) {
         .map_or((40, 40), |s| (s.effective, s.base.max(1)))
 }
 
-fn any_protect_active(snapshot: &GameSnapshot) -> bool {
+fn varp_is_one(snapshot: &GameSnapshot, index: i32) -> bool {
     snapshot
         .varps()
         .iter()
-        .any(|v| matches!(v.index, 95..=97) && v.value == 1)
+        .any(|v| v.index == index && v.value == 1)
 }
 
 fn target_is_magic_only(tables: &CombatTables, target_npc_id: Option<i32>) -> bool {

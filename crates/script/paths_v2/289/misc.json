@@ -28,7 +28,7 @@
     "gold_ring",
     "shortbow",
     "cake",
-    "flowers"
+    "flowers_waterfall_quest_mixed"
   ],
   "items": [
     {
@@ -74,11 +74,11 @@
       "steps": [
         {
           "kind": "acquire",
-          "item": "flowers",
+          "item": "flowers_waterfall_quest_mixed",
           "qty": 1,
           "method": "bank",
           "skip_if": {
-            "has_item": "flowers"
+            "has_item": "flowers_waterfall_quest_mixed"
           },
           "comment": "Withdraw flowers from bank before sailing to Miscellania"
         },

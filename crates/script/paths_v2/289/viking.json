@@ -34,7 +34,14 @@
     "viking_musical_tree_branch",
     "viking_unstrung_lyre",
     "viking_strung_lyre",
-    "viking_enchanted_strung_lyre"
+    "viking_enchanted_strung_lyre",
+    "airrune",
+    "firerune",
+    "chaosrune",
+    "4doseprayerrestore",
+    "3doseprayerrestore",
+    "2doseprayerrestore",
+    "1doseprayerrestore"
   ],
   "items": [
     {
@@ -60,6 +67,22 @@
     {
       "item": "raw_shark",
       "qty": 1
+    },
+    {
+      "item": "airrune",
+      "qty": 180
+    },
+    {
+      "item": "firerune",
+      "qty": 240
+    },
+    {
+      "item": "chaosrune",
+      "qty": 60
+    },
+    {
+      "item": "4doseprayerrestore",
+      "qty": 2
     }
   ],
   "gear": {
@@ -301,30 +324,157 @@
           "comment": "Begin Thorvald's combat trial"
         },
         {
+          "kind": "acquire",
+          "item": "airrune",
+          "qty": 180,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "airrune",
+            "has_qty": 120
+          },
+          "comment": "Withdraw air runes for Koschei forms 1-3"
+        },
+        {
+          "kind": "acquire",
+          "item": "firerune",
+          "qty": 240,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "firerune",
+            "has_qty": 160
+          },
+          "comment": "Withdraw fire runes for Koschei forms 1-3"
+        },
+        {
+          "kind": "acquire",
+          "item": "chaosrune",
+          "qty": 60,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "chaosrune",
+            "has_qty": 40
+          },
+          "comment": "Withdraw chaos runes for Koschei forms 1-3"
+        },
+        {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 2,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "4doseprayerrestore",
+            "has_qty": 2
+          },
+          "comment": "Withdraw prayer potions for Koschei forms 1-3"
+        },
+        {
           "kind": "equip",
-          "style": "melee",
-          "food_hp": 260,
+          "forbid_slots": [
+            "hat",
+            "cape",
+            "neck",
+            "righthand",
+            "torso",
+            "lefthand",
+            "legs",
+            "hands",
+            "feet",
+            "ring",
+            "quiver"
+          ],
+          "food_hp": 80,
           "reserved_slots": 8,
-          "comment": "Equip melee gear and food for Thorvald's challenge",
-          "min_free_slots": 20
+          "comment": "Strip all weapons and armour for Thorvald's arena (carry runes, prayer pots, 4 sharks)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4187,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2667,
+            3694,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Climb down Thorvald's ladder into Koschei's arena"
         },
         {
           "kind": "wait",
-          "ticks": 160,
-          "until_chat": "passed the warrior's trial",
-          "comment": "Let Koschei form 4 trigger Thorvald's scripted honour-death KO to pass the warrior trial"
+          "ticks": 75,
+          "comment": "Wait 20-70 ticks for Koschei form 1 to spawn"
         },
         {
-          "kind": "talk",
-          "npc": "Thorvald the Warrior",
-          "npc_id": 1289,
+          "kind": "combat",
+          "npc": "Koschei the deathless",
+          "npc_id": 1290,
           "tile": [
-            2666,
-            3693,
-            0
+            2660,
+            10084,
+            2
+          ],
+          "radius": 24,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 300,
+          "comment": "Defeat Koschei form 1 with Fire Bolt + Protect from Melee"
+        },
+        {
+          "kind": "combat",
+          "npc": "Koschei the deathless",
+          "npc_id": 1291,
+          "tile": [
+            2660,
+            10084,
+            2
+          ],
+          "radius": 24,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 300,
+          "comment": "Defeat Koschei form 2 with Fire Bolt + Protect from Melee"
+        },
+        {
+          "kind": "combat",
+          "npc": "Koschei the deathless",
+          "npc_id": 1292,
+          "tile": [
+            2660,
+            10084,
+            2
+          ],
+          "radius": 24,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 300,
+          "comment": "Defeat Koschei form 3 with Fire Bolt + Protect from Melee"
+        },
+        {
+          "kind": "wait",
+          "ticks": 120,
+          "until_chat": "passed the warrior's trial",
+          "comment": "Let Koschei form 4 trigger Thorvald's honour-death KO to pass the warrior trial"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4189,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2667,
+            3694,
+            1
           ],
           "radius": 4,
-          "comment": "Report back to Thorvald after the fight"
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Climb down from Thorvald's viewing balcony after winning his vote"
         }
       ]
     },

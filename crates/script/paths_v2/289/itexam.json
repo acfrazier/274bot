@@ -628,7 +628,8 @@
             "hands": "leather_gloves",
             "feet": "leather_boots"
           },
-          "comment": "Wear leather gloves and boots required for level 3 digging"
+          "comment": "Wear leather gloves and boots required for level 3 digging",
+          "min_free_slots": 20
         },
         {
           "kind": "walk",

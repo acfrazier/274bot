@@ -143,7 +143,7 @@
           "action": "Jump",
           "tile": [
             3440,
-            3330,
+            3331,
             0
           ],
           "radius": 4,
@@ -156,7 +156,8 @@
               0
             ]
           },
-          "comment": "Jump south off Filliman's grotto island back into Mort Myre Swamp"
+          "comment": "Jump south off Filliman's grotto island back into Mort Myre Swamp",
+          "id": 3522
         },
         {
           "kind": "interact",
@@ -635,7 +636,7 @@
           "action": "Jump",
           "tile": [
             3440,
-            3330,
+            3331,
             0
           ],
           "radius": 4,
@@ -648,7 +649,8 @@
               0
             ]
           },
-          "comment": "Jump south off Filliman's grotto island back into Mort Myre Swamp"
+          "comment": "Jump south off Filliman's grotto island back into Mort Myre Swamp",
+          "id": 3522
         },
         {
           "kind": "interact",
