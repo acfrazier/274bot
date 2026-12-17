@@ -3920,8 +3920,12 @@
       ]
     },
     "tui": {
-      "count": 37,
+      "count": 38,
       "entries": [
+        [
+          "crates/tui/src/app/actions.rs",
+          "nav_planner::tile::Tile"
+        ],
         [
           "crates/tui/src/app/draw.rs",
           "nav_planner::world::NavWorld"
