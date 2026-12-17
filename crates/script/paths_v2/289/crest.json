@@ -632,7 +632,7 @@
         },
         {
           "kind": "widget",
-          "component_id": 0,
+          "component_id": 1172,
           "target_kind": "npc",
           "target": "Chronozon",
           "tile": [
@@ -645,7 +645,7 @@
         },
         {
           "kind": "widget",
-          "component_id": 0,
+          "component_id": 1175,
           "target_kind": "npc",
           "target": "Chronozon",
           "tile": [
@@ -658,7 +658,7 @@
         },
         {
           "kind": "widget",
-          "component_id": 0,
+          "component_id": 1177,
           "target_kind": "npc",
           "target": "Chronozon",
           "tile": [
@@ -671,7 +671,7 @@
         },
         {
           "kind": "widget",
-          "component_id": 0,
+          "component_id": 1181,
           "target_kind": "npc",
           "target": "Chronozon",
           "tile": [

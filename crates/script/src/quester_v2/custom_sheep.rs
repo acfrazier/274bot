@@ -46,6 +46,7 @@ pub struct SheepHerdExec {
     emit: PendingEmit,
     start_chat_seq: Option<i32>,
     last_prod_tick: Option<u64>,
+    push_mode: u8,
 }
 
 impl SheepHerdExec {
@@ -66,6 +67,7 @@ impl SheepHerdExec {
             emit: PendingEmit::new(),
             start_chat_seq: None,
             last_prod_tick: None,
+            push_mode: 0,
         })
     }
 
@@ -118,10 +120,14 @@ impl SheepHerdExec {
             self.wp_index += 1;
             goal_wp = self.waypoints[self.wp_index];
         }
-        let stand = push_tile(sheep.tile, goal_wp);
+        let stand = push_tile(sheep.tile, goal_wp, self.push_mode);
         let here = tick.cx.snapshot().here().map(|h| h.value);
         if here != Some(stand) {
-            return self.walk_to(stand, 0, tick, walk_opts);
+            if self.walk_to(stand, 0, tick, walk_opts).is_err() {
+                self.push_mode = (self.push_mode + 1) % 3;
+                self.approach.reset();
+            }
+            return Ok(idle());
         }
         let now = tick.cx.evidence().tick;
         if self
@@ -137,6 +143,7 @@ impl SheepHerdExec {
         };
         if self.emit.send(tick.actions, &mut tick.cx, req) {
             self.last_prod_tick = Some(now);
+            self.push_mode = 0;
             self.approach.reset();
         }
         Ok(idle())
@@ -166,11 +173,14 @@ impl SheepHerdExec {
     }
 }
 
-fn push_tile(sheep: WorldTile, gate: WorldTile) -> WorldTile {
+fn push_tile(sheep: WorldTile, gate: WorldTile, mode: u8) -> WorldTile {
     let dx = (gate.x - sheep.x).signum();
     let dz = (gate.z - sheep.z).signum();
-    let step_x = if dx != 0 { -dx } else { 0 };
-    let step_z = if dz != 0 { -dz } else { 0 };
+    let (step_x, step_z) = match mode {
+        1 if dx != 0 => (-dx, 0),
+        2 if dz != 0 => (0, -dz),
+        _ => (-dx, -dz),
+    };
     WorldTile {
         x: sheep.x + step_x,
         z: sheep.z + step_z,

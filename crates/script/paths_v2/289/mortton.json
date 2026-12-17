@@ -40,7 +40,8 @@
     "oak_logs_pyre",
     "limestonebrick",
     "logs",
-    "tinderbox"
+    "tinderbox",
+    "tarrominvial"
   ],
   "items": [
     {
@@ -357,6 +358,26 @@
           "comment": "Identify the tarromin herb (Herblore 11)"
         },
         {
+          "kind": "acquire",
+          "item": "vial_empty",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "vial_empty"
+              },
+              {
+                "has_item": "vial_water"
+              },
+              {
+                "has_item": "tarrominvial"
+              }
+            ]
+          },
+          "comment": "Withdraw empty vial from bank before filling"
+        },
+        {
           "kind": "use",
           "item": "vial_empty",
           "target_kind": "loc",
@@ -401,69 +422,13 @@
         },
         {
           "kind": "acquire",
-          "item": "logs",
-          "qty": 1,
-          "method": "gather",
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "logs"
-              },
-              {
-                "has_item": "ashes"
-              }
-            ]
-          },
-          "comment": "Chop a normal tree near Mort'ton for logs"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            3483,
-            3284,
-            0
-          ],
-          "radius": 2,
-          "skip_if": {
-            "has_item": "ashes"
-          },
-          "comment": "Stand at the fire site in Mort'ton"
-        },
-        {
-          "kind": "acquire",
-          "item": "tinderbox",
+          "item": "ashes",
           "qty": 1,
           "method": "bank",
           "skip_if": {
-            "has_item": "tinderbox"
-          },
-          "comment": "Withdraw tinderbox from bank before use"
-        },
-        {
-          "kind": "use",
-          "item": "tinderbox",
-          "target_kind": "item",
-          "target": "logs",
-          "skip_if": {
             "has_item": "ashes"
           },
-          "comment": "Burn the logs into ashes"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "ground",
-          "name": "ashes",
-          "action": "Take",
-          "tile": [
-            3483,
-            3284,
-            0
-          ],
-          "radius": 2,
-          "skip_if": {
-            "has_item": "ashes"
-          },
-          "comment": "Collect the ashes (fyrneght)"
+          "comment": "Withdraw ashes from bank before brewing Serum 207"
         },
         {
           "kind": "use",

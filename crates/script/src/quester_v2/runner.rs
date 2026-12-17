@@ -741,6 +741,7 @@ fn step_walk_opts(mut base: WalkOptions, step: &QuestStep) -> WalkOptions {
 
 fn is_transient_action_err(err: &ActionError) -> bool {
     matches!(err, ActionError::BudgetExhausted | ActionError::Held)
+        || err.to_string().contains("moved the player")
 }
 
 fn action_to_failure(err: ActionError) -> ScriptFailure {

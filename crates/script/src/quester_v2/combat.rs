@@ -130,7 +130,7 @@ impl CombatStepRunner {
                 Some(crate::neural_combat::NativeCombatNeuralOffer {
                     token,
                     target_npc_id: npc_id,
-                    budget_ticks: self.budget_ticks,
+                    budget_ticks: self.budget_ticks.max(600),
                 })
             }
             _ => None,
@@ -197,7 +197,7 @@ impl CombatStepRunner {
             NeuralOutcome::MaxTicks => {
                 self.phase = None;
                 self.timeout_retries = self.timeout_retries.saturating_add(1);
-                if self.timeout_retries >= 2 {
+                if self.timeout_retries >= 4 {
                     self.neural_declined = true;
                     self.timeout_retries = 0;
                 }

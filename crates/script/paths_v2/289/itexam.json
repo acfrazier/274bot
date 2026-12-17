@@ -744,7 +744,7 @@
           "target_kind": "loc",
           "target": "Soil",
           "tile": [
-            3354,
+            3350,
             3409,
             0
           ],
@@ -753,7 +753,8 @@
           "skip_if": {
             "has_item": "digtalisman"
           },
-          "comment": "Dig at the level 3 site until the Talisman of Zaros is found (1 in 20)"
+          "comment": "Dig at the level 3 site until the Talisman of Zaros is found (1 in 20)",
+          "target_id": 2376
         },
         {
           "kind": "use",

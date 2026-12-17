@@ -13,12 +13,14 @@ pub struct ApproachState {
     pub walk: Option<ActionHandle<Walk>>,
     pub approached: bool,
     pub reach_failed: bool,
+    pub consecutive_fails: u8,
 }
 
 impl ApproachState {
     pub(super) fn reset(&mut self) {
         self.approached = false;
         self.reach_failed = false;
+        self.consecutive_fails = 0;
     }
 }
 
@@ -87,19 +89,35 @@ fn poll_active_walk(
             state.walk = None;
             if receipt.end == crate::native::WalkEnd::Arrived {
                 state.approached = true;
+                state.consecutive_fails = 0;
                 return Ok(true);
             }
             if goal.require_reach && !state.reach_failed {
                 state.reach_failed = true;
                 return Ok(false);
             }
-            let in_radius = goal
+            let snap = cx.snapshot();
+            if goal
                 .tile
-                .is_some_and(|dest| within_radius(&cx.snapshot(), dest, goal.radius));
-            if in_radius {
+                .is_some_and(|dest| within_radius(&snap, dest, goal.radius.max(5)))
+            {
                 state.approached = true;
+                state.consecutive_fails = 0;
+                return Ok(true);
             }
-            Ok(in_radius)
+            state.consecutive_fails = state.consecutive_fails.saturating_add(1);
+            if state.consecutive_fails >= 4 {
+                let dest = goal.tile.unwrap_or(WorldTile {
+                    x: 0,
+                    z: 0,
+                    level: 0,
+                });
+                return Err(ActionError::Blocked(std::sync::Arc::from(format!(
+                    "walk to [{},{},{}] failed after {} tries: {:?}",
+                    dest.x, dest.z, dest.level, state.consecutive_fails, receipt.end
+                ))));
+            }
+            Ok(false)
         }
         Poll::Ready(Err(err)) => {
             state.walk = None;

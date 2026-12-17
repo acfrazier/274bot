@@ -271,6 +271,16 @@
           "comment": "Ignore the Fortress Guard's warning and enter the Black Knights' meeting room"
         },
         {
+          "kind": "walk",
+          "tile": [
+            3030,
+            3510,
+            1
+          ],
+          "radius": 0,
+          "comment": "Walk onto the east walkway on level 1 beside the upper secret wall"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Wall",
@@ -280,8 +290,9 @@
             3510,
             1
           ],
-          "radius": 2,
-          "comment": "Push the upper secret wall to reach the cauldron room"
+          "radius": 0,
+          "comment": "Push the upper secret wall to reach the cauldron room",
+          "id": 2341
         },
         {
           "kind": "use",

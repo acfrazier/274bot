@@ -111,8 +111,8 @@
             "hat": "khazard_helmet",
             "torso": "khazard_platemail"
           },
-          "food_hp": 280,
-          "reserved_slots": 6,
+          "food_hp": 440,
+          "reserved_slots": 2,
           "comment": "Wear the Khazard disguise plus melee weapon, legs, and food for the Fight Arena bosses"
         },
         {

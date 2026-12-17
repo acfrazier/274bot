@@ -297,17 +297,17 @@
         {
           "kind": "equip",
           "forbid_slots": [
-            "head",
-            "back",
-            "front",
-            "weapon",
-            "body",
-            "shield",
+            "hat",
+            "cape",
+            "neck",
+            "righthand",
+            "torso",
+            "lefthand",
             "legs",
             "hands",
             "feet",
             "ring",
-            "ammo"
+            "quiver"
           ],
           "min_free_slots": 20,
           "comment": "Unequip all worn gear and bank non-essential items before entering Glarial's tomb"
@@ -846,7 +846,7 @@
       ]
     },
     {
-      "stage": 7,
+      "stage": 8,
       "comment": "Pour Glarial's ashes into the chalice to claim Baxtorian's treasure",
       "journal_markers": [
         "worked out how to raise the floor",

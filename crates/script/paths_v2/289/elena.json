@@ -188,7 +188,7 @@
       ]
     },
     {
-      "stage": 4,
+      "stage": 7,
       "comment": "Take the picture and spade, then dig into the softened mud",
       "journal_markers": [
         "I've softened the ground in Edmond's garden enough to dig"
@@ -250,7 +250,7 @@
       ]
     },
     {
-      "stage": 5,
+      "stage": 8,
       "comment": "Tie the rope to the sewer grill in the sewers",
       "journal_markers": [
         "I need to find a way out of the sewers and into West"
@@ -332,7 +332,7 @@
       ]
     },
     {
-      "stage": 6,
+      "stage": 9,
       "comment": "Pull the grill off with Edmond",
       "journal_markers": [
         "I've tied a rope to the sewer grill but I need help to pull it off"
@@ -353,7 +353,7 @@
       ]
     },
     {
-      "stage": 7,
+      "stage": 10,
       "comment": "Wear the gas mask, squeeze through the pipe into West Ardougne and show Jethick the picture",
       "journal_markers": [
         "I've managed to clear the way into West Ardougne",
@@ -410,7 +410,7 @@
       ]
     },
     {
-      "stage": 8,
+      "stage": 20,
       "comment": "Return the book to the Rehnisons and ask about Elena",
       "journal_markers": [
         "I've spoken to Jethick, he thinks Elena was staying with"
@@ -448,7 +448,7 @@
       ]
     },
     {
-      "stage": 9,
+      "stage": 21,
       "comment": "Speak to Milli upstairs about what happened",
       "journal_markers": [
         "The Rehnisons' daughter Milli may have seen Elena"
@@ -484,7 +484,7 @@
       ]
     },
     {
-      "stage": 10,
+      "stage": 23,
       "comment": "Leave the Rehnison house and ask the mourner at the plague house about clearance",
       "journal_markers": [
         "I need to get access to the Plague House"
@@ -546,7 +546,7 @@
       ]
     },
     {
-      "stage": 11,
+      "stage": 24,
       "comment": "Get past the clerk into Bravek's office and ask for the hangover cure recipe",
       "journal_markers": [
         "I need clearance from either the Head Mourner or Bravek"
@@ -618,7 +618,7 @@
       ]
     },
     {
-      "stage": 12,
+      "stage": 26,
       "comment": "Leave West Ardougne, make the hangover cure and return to Bravek",
       "journal_markers": [
         "I need to bring Bravek the Hangover Cure"
@@ -995,7 +995,7 @@
       ]
     },
     {
-      "stage": 13,
+      "stage": 27,
       "comment": "Enter the plague house, find the key in the barrel and free Elena",
       "journal_markers": [
         "I need to get into the Plague House and find Elena"
@@ -1142,7 +1142,7 @@
       ]
     },
     {
-      "stage": 14,
+      "stage": 28,
       "comment": "Return to Edmond to complete the quest",
       "journal_markers": [
         "I should go and talk to Edmond again"

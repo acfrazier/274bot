@@ -354,9 +354,25 @@
           ],
           "radius": 8,
           "skip_if": {
-            "has_item": "slave_shirt"
+            "any": [
+              {
+                "has_item": "slave_shirt"
+              },
+              {
+                "worn_item": "slave_shirt"
+              }
+            ]
           },
-          "comment": "Trade the desert robes for the slaves' used clothes"
+          "comment": "Trade the desert robes for the slaves' used clothes",
+          "choices": [
+            "I've just arrived.",
+            "Oh yes, that sounds interesting.",
+            "What's that then?",
+            "I can try to undo them for you.",
+            "Yeah, okay, let's give it a go.",
+            "Yeah I'll give it another go.",
+            "Yes, I'll trade."
+          ]
         },
         {
           "kind": "equip",

@@ -210,7 +210,7 @@
           "kind": "use",
           "item": "jail_key",
           "target_kind": "loc",
-          "target": "Jail door",
+          "target": "Door",
           "tile": [
             2931,
             9690,
@@ -237,7 +237,8 @@
               }
             ]
           },
-          "comment": "Unlock Vellrak's cell"
+          "comment": "Unlock Vellrak's cell",
+          "target_id": 2631
         },
         {
           "kind": "talk",

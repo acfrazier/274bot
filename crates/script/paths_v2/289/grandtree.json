@@ -140,7 +140,7 @@
       ]
     },
     {
-      "stage": 1,
+      "stage": 10,
       "comment": "Carry the bark sample to Hazelmere on the island east of Yanille",
       "journal_markers": [
         "has asked me to take a",
@@ -161,7 +161,7 @@
       ]
     },
     {
-      "stage": 2,
+      "stage": 20,
       "comment": "Translate Hazelmere's message with the translation book and relay it to the King",
       "journal_markers": [
         "took the bark sample and gave me a"
@@ -189,7 +189,7 @@
       ]
     },
     {
-      "stage": 3,
+      "stage": 30,
       "comment": "Tell Glough about the stolen Daconia rocks",
       "journal_markers": [
         "The King wants me to tell"
@@ -209,7 +209,7 @@
       ]
     },
     {
-      "stage": 4,
+      "stage": 40,
       "comment": "Report back to the King and get permission to speak to the prisoner",
       "journal_markers": [
         "I told",
@@ -234,7 +234,7 @@
       ]
     },
     {
-      "stage": 5,
+      "stage": 50,
       "comment": "Climb to the top of the Grand Tree and question Charlie",
       "journal_markers": [
         "said I can speak to",
@@ -255,7 +255,7 @@
       ]
     },
     {
-      "stage": 6,
+      "stage": 60,
       "comment": "Search Glough's cupboard in his tree house for the journal",
       "journal_markers": [
         "agreed to",
@@ -292,7 +292,7 @@
       ]
     },
     {
-      "stage": 7,
+      "stage": 70,
       "comment": "Accuse Glough; he jails you and King Narnode frees you",
       "journal_markers": [
         "I found",
@@ -334,7 +334,7 @@
       ]
     },
     {
-      "stage": 8,
+      "stage": 80,
       "comment": "Flee the stronghold by glider to Karamja and pass the shipyard gate with the password",
       "journal_markers": [
         "has told me to use the",
@@ -411,7 +411,7 @@
       ]
     },
     {
-      "stage": 9,
+      "stage": 90,
       "comment": "Leave the shipyard, return to the stronghold and ask Charlie for more proof",
       "journal_markers": [
         "I have an",
@@ -446,7 +446,7 @@
       ]
     },
     {
-      "stage": 10,
+      "stage": 100,
       "comment": "Get Glough's key from Anita and open his locked chest",
       "journal_markers": [
         "has suggested I ask",
@@ -484,7 +484,7 @@
       ]
     },
     {
-      "stage": 11,
+      "stage": 110,
       "comment": "Give the invasion plans to the King and receive the twigs",
       "journal_markers": [
         "I should talk to the king and see what he says"
@@ -504,7 +504,7 @@
       ]
     },
     {
-      "stage": 12,
+      "stage": 120,
       "comment": "Climb the tree to the pillar room and place the twigs to unlock the trapdoor",
       "journal_markers": [
         "isn't convinced but gave me some"
@@ -600,7 +600,7 @@
       ]
     },
     {
-      "stage": 13,
+      "stage": 130,
       "comment": "Descend through the trapdoor, survive Glough's cutscene and kill the Black Demon",
       "journal_markers": [
         "I should investigate what's behind the"
@@ -698,7 +698,7 @@
       ]
     },
     {
-      "stage": 14,
+      "stage": 140,
       "comment": "Tell King Narnode underground what happened",
       "journal_markers": [
         "I defeated the Black Demon"
@@ -718,7 +718,7 @@
       ]
     },
     {
-      "stage": 15,
+      "stage": 150,
       "comment": "Search the Grand Tree roots for the hidden Daconia rock and return it to the King",
       "journal_markers": [
         "has seen the light"

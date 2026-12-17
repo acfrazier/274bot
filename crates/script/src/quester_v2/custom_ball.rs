@@ -21,7 +21,7 @@ struct GardenStealthArgs {
 }
 
 const fn default_clearance() -> i32 {
-    5
+    10
 }
 
 pub struct BallGardenExec {
@@ -63,6 +63,9 @@ impl BallGardenExec {
         let Some(here) = snapshot.here().map(|h| h.value) else {
             return Ok(idle());
         };
+        if here.level == 0 && here.z < 3459 {
+            return Ok(StepPoll::Done);
+        }
         if at_tile(here, target) {
             self.index += 1;
             self.approach.reset();

@@ -830,7 +830,7 @@ fn build_sweep_seed_plan(
         .max(equip_food_sum)
         .max(if has_fight { 168 } else { 0 });
     let mut shark_qty = if need_hp > 0 {
-        ((need_hp + 19) / 20).max(10)
+        ((need_hp + 19) / 20).max(28)
     } else {
         0
     };

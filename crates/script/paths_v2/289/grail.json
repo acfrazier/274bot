@@ -304,8 +304,8 @@
           "locked_slots": {
             "righthand": "excalibur"
           },
-          "food_hp": 320,
-          "reserved_slots": 8,
+          "food_hp": 400,
+          "reserved_slots": 4,
           "skip_if": {
             "on_level": 0,
             "in_area": [
@@ -401,7 +401,7 @@
           "radius": 6,
           "neural": true,
           "kill_count": 1,
-          "budget_ticks": 400,
+          "budget_ticks": 800,
           "skip_if": {
             "on_level": 0,
             "in_area": [
@@ -646,8 +646,8 @@
           "locked_slots": {
             "righthand": "excalibur"
           },
-          "food_hp": 320,
-          "reserved_slots": 8,
+          "food_hp": 400,
+          "reserved_slots": 4,
           "skip_if": {
             "on_level": 0,
             "in_area": [
@@ -743,7 +743,7 @@
           "radius": 6,
           "neural": true,
           "kill_count": 1,
-          "budget_ticks": 400,
+          "budget_ticks": 800,
           "skip_if": {
             "on_level": 0,
             "in_area": [

@@ -138,7 +138,7 @@
       ]
     },
     {
-      "stage": 1,
+      "stage": 10,
       "comment": "Ask Mad Eadgar about goutweed, then Burntmeat the Troll Cook, then return to Eadgar for the plan",
       "journal_markers": [
         "mad eadgar may",
@@ -276,7 +276,7 @@
       ]
     },
     {
-      "stage": 2,
+      "stage": 30,
       "comment": "Buy vodka and pineapple, dice the pineapple, make alco-chunks and catch the parrot at Ardougne Zoo",
       "journal_markers": [
         "i need to bring eadgar a parrot"
@@ -423,7 +423,7 @@
       ]
     },
     {
-      "stage": 3,
+      "stage": 60,
       "comment": "Gather 10 sheaves of grain, show the parrot to Eadgar, then hide it under the torture rack",
       "journal_markers": [
         "i got the parrot eadgar wanted",
@@ -532,7 +532,7 @@
       ]
     },
     {
-      "stage": 4,
+      "stage": 70,
       "comment": "Report the hidden parrot, get the dirty druid robe from Tegid, and deliver the scarecrow materials",
       "journal_markers": [
         "i should go and find out the rest",
@@ -781,7 +781,7 @@
       ]
     },
     {
-      "stage": 5,
+      "stage": 80,
       "comment": "Pick troll thistle, dry it on a fire, grind it, mix the troll truth potion and give it to Eadgar",
       "journal_markers": [
         "i need to make a troll truth potion"
@@ -969,7 +969,7 @@
       ]
     },
     {
-      "stage": 6,
+      "stage": 85,
       "comment": "Fetch the parrot back from the rack, receive the fake man, and give it to Burntmeat",
       "journal_markers": [
         "i need to fetch the parrot back",
@@ -1078,7 +1078,7 @@
       ]
     },
     {
-      "stage": 7,
+      "stage": 90,
       "comment": "Search the kitchen drawers for the storeroom key, unlock the door, take goutweed and return to Sanfew",
       "journal_markers": [
         "i should get the key to the storeroom",

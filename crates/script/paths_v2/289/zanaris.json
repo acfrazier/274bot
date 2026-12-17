@@ -409,13 +409,6 @@
           "comment": "Kill Entrana zombies until a bronze axe drops"
         },
         {
-          "kind": "equip",
-          "style": "magic",
-          "food_hp": 120,
-          "reserved_slots": 10,
-          "comment": "Magic-only loadout with food for the Tree spirit"
-        },
-        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Dramen tree",

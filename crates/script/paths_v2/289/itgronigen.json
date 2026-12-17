@@ -249,7 +249,7 @@
           "kind": "acquire",
           "item": "bucket_empty",
           "qty": 1,
-          "method": "ground",
+          "method": "shop",
           "skip_if": {
             "any": [
               {
@@ -272,8 +272,8 @@
           "target": "Sand pit",
           "target_id": 2645,
           "tile": [
-            2816,
-            3341,
+            2542,
+            3103,
             0
           ],
           "radius": 3,

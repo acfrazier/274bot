@@ -220,6 +220,39 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2397,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3247,
+            9779,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "arravshield1"
+              },
+              {
+                "has_item": "arravcertificate"
+              },
+              {
+                "in_area": [
+                  3230,
+                  9755,
+                  3255,
+                  9778,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the Phoenix Gang hideout door behind Straven"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Chest",
           "action": "Search",
           "tile": [

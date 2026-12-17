@@ -278,23 +278,12 @@
             0
           ],
           "radius": 5,
-          "comment": "Search the crate and untie the captured dwarf child"
-        },
-        {
-          "kind": "talk",
-          "npc": "Dwarf youngster",
-          "npc_id": 207,
-          "tile": [
-            2571,
-            9850,
-            0
-          ],
-          "radius": 8,
+          "comment": "Search the crate and untie the captured dwarf child",
+          "id": 1,
           "choices": [
             "Are you okay?",
             "That's right, you get going. I'll catch up."
-          ],
-          "comment": "Talk to the rescued child so he runs back to the camp"
+          ]
         }
       ]
     },

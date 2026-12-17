@@ -116,7 +116,7 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 120,
+          "food_hp": 340,
           "skip_if": {
             "any": [
               {
@@ -130,7 +130,8 @@
               }
             ]
           },
-          "comment": "Gear up for the Ice Queen before climbing White Wolf Mountain"
+          "comment": "Gear up for the Ice Queen before climbing White Wolf Mountain",
+          "reserved_slots": 6
         },
         {
           "kind": "interact",
@@ -215,7 +216,7 @@
           "neural": true,
           "loot": "ice_gloves",
           "kill_count": 1,
-          "budget_ticks": 200,
+          "budget_ticks": 600,
           "skip_if": {
             "any": [
               {
@@ -274,7 +275,7 @@
         {
           "kind": "equip",
           "locked_slots": {
-            "lefthand": "ice_gloves"
+            "hands": "ice_gloves"
           },
           "skip_if": {
             "any": [

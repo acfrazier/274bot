@@ -211,6 +211,32 @@
           "comment": "Fill the bucket at the palace kitchen sink"
         },
         {
+          "kind": "walk",
+          "tile": [
+            3225,
+            3496,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silverlight_key_3"
+              },
+              {
+                "in_area": [
+                  3200,
+                  9856,
+                  3263,
+                  9919,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Walk outside the north palace wall to reach the drain"
+        },
+        {
           "kind": "use",
           "item": "bucket_water",
           "target_kind": "loc",
@@ -220,7 +246,7 @@
             3495,
             0
           ],
-          "radius": 3,
+          "radius": 1,
           "skip_if": {
             "any": [
               {

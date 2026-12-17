@@ -159,6 +159,7 @@ fn use_exec_repeat_zero_stops_when_unconsumed_without_skip_if() {
             walk: None,
             approached: true,
             reach_failed: false,
+            consecutive_fails: 0,
         },
         dialogue: None,
         choices: Vec::new(),
