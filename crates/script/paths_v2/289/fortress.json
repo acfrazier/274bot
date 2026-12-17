@@ -158,30 +158,6 @@
           "comment": "Push the ground floor wall to reveal the secret passage"
         },
         {
-          "kind": "combat",
-          "npc": "Black Knight",
-          "npc_id": 179,
-          "tile": [
-            3016,
-            3517,
-            0
-          ],
-          "radius": 8,
-          "neural": true,
-          "kill_count": 1,
-          "budget_ticks": 120,
-          "skip_if": {
-            "not_in_area": [
-              3010,
-              3500,
-              3035,
-              3520,
-              0
-            ]
-          },
-          "comment": "Clear any aggressive Black Knight guarding the entrance hall"
-        },
-        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Door",
@@ -202,30 +178,6 @@
             ]
           },
           "comment": "Open the grill room door on the first floor; Black Knights near the ladder aggro"
-        },
-        {
-          "kind": "combat",
-          "npc": "Black Knight",
-          "npc_id": 179,
-          "tile": [
-            3025,
-            3511,
-            1
-          ],
-          "radius": 8,
-          "neural": true,
-          "kill_count": 1,
-          "budget_ticks": 120,
-          "skip_if": {
-            "not_in_area": [
-              3010,
-              3500,
-              3035,
-              3520,
-              0
-            ]
-          },
-          "comment": "Fight off the Black Knights alerted by the grill door"
         },
         {
           "kind": "interact",
@@ -284,30 +236,6 @@
             ]
           },
           "comment": "Ignore the Fortress Guard's warning and enter the Black Knights' meeting room"
-        },
-        {
-          "kind": "combat",
-          "npc": "Black Knight",
-          "npc_id": 179,
-          "tile": [
-            3020,
-            3515,
-            0
-          ],
-          "radius": 8,
-          "neural": true,
-          "kill_count": 1,
-          "budget_ticks": 120,
-          "skip_if": {
-            "not_in_area": [
-              3010,
-              3500,
-              3035,
-              3520,
-              0
-            ]
-          },
-          "comment": "Fight off the Black Knights that aggro when you barge into the meeting"
         },
         {
           "kind": "interact",

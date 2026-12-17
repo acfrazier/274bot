@@ -221,7 +221,7 @@
         },
         {
           "kind": "combat",
-          "npc": "Bat",
+          "npc": "Giant bat",
           "tile": [
             2752,
             3409,
@@ -235,7 +235,8 @@
           "skip_if": {
             "has_item": "bat_bones"
           },
-          "comment": "Kill bats for bat bones"
+          "comment": "Kill bats for bat bones",
+          "npc_id": 78
         },
         {
           "kind": "acquire",

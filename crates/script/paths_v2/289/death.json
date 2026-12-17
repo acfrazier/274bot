@@ -532,29 +532,6 @@
       "comment": "Optional Blurberry Special to make Harold very drunk, then gamble his purse away for an IOU",
       "steps": [
         {
-          "kind": "acquire",
-          "item": "premade_blurberry_special",
-          "qty": 1,
-          "method": "shop",
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "premade_blurberry_special"
-              },
-              {
-                "has_item": "blurberry_special"
-              },
-              {
-                "has_item": "death_iou"
-              },
-              {
-                "has_item": "death_combination"
-              }
-            ]
-          },
-          "comment": "Optional: buy a Blurberry Special at Blurberry Bar so Harold always loses the dice game"
-        },
-        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Door",

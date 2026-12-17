@@ -8,6 +8,7 @@
 
 use super::emit::PendingEmit;
 use super::exec::walk_near;
+use super::exec_approach::is_recoverable_walk_err;
 use super::exec_lookup::find_nearest_ground;
 use super::schema::{resolve_item_id, tile_from_array};
 use crate::combat::{Combat, CombatEnd, CombatRequest, CombatTables, Pick, Target};
@@ -65,8 +66,7 @@ enum CombatPhase {
     },
 }
 
-#[cfg(feature = "neural-combat")]
-const MAX_COMBAT_RETRIES: u8 = 2;
+const MAX_COMBAT_RETRIES: u8 = 5;
 const MAX_LOOT_REKILLS: u8 = 3;
 
 pub struct CombatStepRunner {
@@ -82,7 +82,6 @@ pub struct CombatStepRunner {
     #[cfg(feature = "neural-combat")]
     neural_declined: bool,
     pre_kill_held: i32,
-    #[cfg(feature = "neural-combat")]
     timeout_retries: u8,
     loot_rekills: u8,
     pending_failure: Option<&'static str>,
@@ -106,7 +105,6 @@ impl CombatStepRunner {
             #[cfg(feature = "neural-combat")]
             neural_declined: false,
             pre_kill_held: 0,
-            #[cfg(feature = "neural-combat")]
             timeout_retries: 0,
             loot_rekills: 0,
             pending_failure: None,
@@ -194,8 +192,9 @@ impl CombatStepRunner {
             NeuralOutcome::MaxTicks => {
                 self.phase = None;
                 self.timeout_retries = self.timeout_retries.saturating_add(1);
-                if self.timeout_retries > MAX_COMBAT_RETRIES {
-                    self.pending_failure = Some("quest combat exceeded retry budget");
+                if self.timeout_retries >= 2 {
+                    self.neural_declined = true;
+                    self.timeout_retries = 0;
                 }
             }
             NeuralOutcome::Stopped | NeuralOutcome::LoggedOut => {
@@ -227,6 +226,10 @@ impl CombatStepRunner {
         selected: &Arc<SelectedGameData>,
         walk_opts: WalkOptions,
     ) -> Result<CombatStepPoll, ActionError> {
+        if self.emit.busy() {
+            self.emit.poll(actions, cx);
+            return Ok(POLL_IDLE);
+        }
         if let Some(reason) = self.pending_failure.take() {
             return Ok(CombatStepPoll::Failed(reason));
         }
@@ -330,6 +333,7 @@ impl CombatStepRunner {
                 Ok(POLL_IDLE)
             }
             Poll::Ready(Ok(_)) => Ok(POLL_IDLE),
+            Poll::Ready(Err(err)) if is_recoverable_walk_err(&err) => Ok(POLL_IDLE),
             Poll::Ready(Err(err)) => Err(err),
         }
     }
@@ -347,6 +351,7 @@ impl CombatStepRunner {
                 Ok(POLL_LEGACY)
             }
             Poll::Ready(Ok(report)) if report.end == CombatEnd::Killed => {
+                self.timeout_retries = 0;
                 self.on_kill_complete(selected);
                 Ok(if self.kills_left == 0 && self.phase.is_none() {
                     CombatStepPoll::Done
@@ -354,7 +359,14 @@ impl CombatStepRunner {
                     POLL_IDLE
                 })
             }
-            Poll::Ready(Ok(_)) => Ok(CombatStepPoll::Failed("combat did not defeat target")),
+            Poll::Ready(Ok(_)) => {
+                self.timeout_retries = self.timeout_retries.saturating_add(1);
+                if self.timeout_retries > MAX_COMBAT_RETRIES {
+                    Ok(CombatStepPoll::Failed("combat did not defeat target"))
+                } else {
+                    Ok(POLL_IDLE)
+                }
+            }
             Poll::Ready(Err(err)) => Err(err),
         }
     }
@@ -388,11 +400,6 @@ impl CombatStepRunner {
         if held > pre_held {
             return Ok(self.loot_finished());
         }
-        if let Some(req) = req {
-            if self.last_loot_tick != Some(tick) && self.emit.send(actions, cx, req) {
-                self.last_loot_tick = Some(tick);
-            }
-        }
         if tick.saturating_sub(started) >= LOOT_WAIT_GAME_TICKS {
             self.loot_rekills = self.loot_rekills.saturating_add(1);
             if self.loot_rekills > MAX_LOOT_REKILLS {
@@ -402,6 +409,11 @@ impl CombatStepRunner {
             }
             self.kills_left = self.kills_left.saturating_add(1);
             return Ok(POLL_IDLE);
+        }
+        if let Some(req) = req {
+            if self.last_loot_tick != Some(tick) && self.emit.send(actions, cx, req) {
+                self.last_loot_tick = Some(tick);
+            }
         }
         self.phase = Some(CombatPhase::Loot {
             item_id,

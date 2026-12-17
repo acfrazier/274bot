@@ -493,7 +493,10 @@ fn collect_prereq_cheats(
         if visited.insert(prereq.clone()) {
             collect_prereq_cheats(prereq, visited, out);
             if let Some(pdoc) = script::quester_v2::registry::bundled_quest(prereq) {
-                let val = pdoc.complete_bit.map_or(pdoc.complete, |bit| 1i32 << bit);
+                let mut val = pdoc.complete_bit.map_or(pdoc.complete, |bit| 1i32 << bit);
+                if pdoc.id == "priestperil" {
+                    val = val.max(61);
+                }
                 out.push(format!("setvar {} {val}", pdoc.varp));
             }
         }
@@ -796,9 +799,20 @@ fn build_sweep_seed_plan(
             bank_items.push((alias.to_owned(), qty));
         }
     }
+    let equip_food_sum: i32 = doc
+        .sequences
+        .iter()
+        .flat_map(|seq| seq.steps.iter())
+        .filter_map(|step| match step {
+            script::quester_v2::schema::QuestStep::Equip { food_hp, .. } => *food_hp,
+            _ => None,
+        })
+        .fold(0i32, i32::saturating_add)
+        .min(800);
     let need_hp = doc
         .food_hp
         .unwrap_or(0)
+        .max(equip_food_sum)
         .max(if has_fight { 168 } else { 0 });
     let mut shark_qty = if need_hp > 0 {
         ((need_hp + 19) / 20).max(10)
@@ -806,6 +820,19 @@ fn build_sweep_seed_plan(
         0
     };
     if let Ok(data) = api::game_data::for_revision(client::io::ClientRevision::R289) {
+        for req in &doc.items {
+            if req.item.eq_ignore_ascii_case("coins") {
+                continue;
+            }
+            if let Some(alias) = resolve_sweep_alias(&data, doc, &req.item, &bank_items) {
+                let want = req.qty.max(1);
+                if let Some(existing) = bank_items.iter_mut().find(|(a, _)| a == &alias) {
+                    existing.1 = existing.1.max(want);
+                } else {
+                    bank_items.push((alias, want));
+                }
+            }
+        }
         let stats = build_sweep_stats(doc);
         let spec = doc.to_preflight_spec(&data);
         let mut bank_refs: Vec<(&str, i32)> =
@@ -876,6 +903,9 @@ fn build_sweep_seed_plan(
                 }
             }
         }
+    }
+    if coins_override.is_none() {
+        coins = coins.saturating_add(500);
     }
     if shark_qty > 0 {
         bank_items.push(("shark".to_owned(), shark_qty));

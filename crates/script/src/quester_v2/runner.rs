@@ -242,13 +242,18 @@ impl QuesterV2 {
         let Some(mut scan) = self.bank_scan.take() else {
             return Ok(false);
         };
-        match scan.poll(self.walk_opts, tick).map_err(action_to_failure)? {
-            ScanPoll::Working(msg) => {
+        match scan.poll(self.walk_opts, tick) {
+            Ok(ScanPoll::Working(msg)) => {
                 self.bank_scan = Some(scan);
                 self.publish_ui(msg, UI_RUNNING);
                 Ok(true)
             }
-            ScanPoll::Done => Ok(false),
+            Ok(ScanPoll::Done) => Ok(false),
+            Err(err) if is_transient_action_err(&err) => {
+                self.bank_scan = Some(scan);
+                Ok(true)
+            }
+            Err(err) => Err(action_to_failure(err)),
         }
     }
 
@@ -263,7 +268,7 @@ impl QuesterV2 {
                 self.publish_ui("Selecting nearest reachable bank...", UI_RUNNING);
                 Ok(())
             }
-            Err(ActionError::BudgetExhausted) => Ok(()),
+            Err(err) if is_transient_action_err(&err) => Ok(()),
             Err(err) => Err(action_to_failure(err)),
         }
     }
@@ -475,7 +480,7 @@ impl QuesterV2 {
         if self.active_step.is_none() {
             match start_step(step, tick, ctx) {
                 Ok(exec) => self.active_step = Some(exec),
-                Err(ActionError::BudgetExhausted) => return Ok(ScriptFlow::Continue),
+                Err(err) if is_transient_action_err(&err) => return Ok(ScriptFlow::Continue),
                 Err(err) => return Err(action_to_failure(err)),
             }
         }
@@ -487,7 +492,7 @@ impl QuesterV2 {
             .poll(tick, ctx)
         {
             Ok(poll) => poll,
-            Err(ActionError::BudgetExhausted) => return Ok(ScriptFlow::Continue),
+            Err(err) if is_transient_action_err(&err) => return Ok(ScriptFlow::Continue),
             Err(err) => return Err(action_to_failure(err)),
         };
         match poll {
@@ -721,6 +726,10 @@ fn missing_stage_error(display: &str, stage: i32) -> ScriptFailure {
         code: "missing-stage".into(),
         message: Arc::from(format!("{display}: no sequence for stage {stage}")),
     }
+}
+
+fn is_transient_action_err(err: &ActionError) -> bool {
+    matches!(err, ActionError::BudgetExhausted | ActionError::Held)
 }
 
 fn action_to_failure(err: ActionError) -> ScriptFailure {

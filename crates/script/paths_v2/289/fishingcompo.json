@@ -311,14 +311,15 @@
           "kind": "use",
           "item": "garlic",
           "target_kind": "loc",
-          "target": "Pipe",
+          "target": "Wall Pipe",
           "tile": [
             2637,
             3446,
             0
           ],
           "radius": 5,
-          "comment": "Use garlic on the wall pipe to move the vampire away"
+          "comment": "Use garlic on the wall pipe to move the vampire away",
+          "target_id": 41
         },
         {
           "kind": "wait",

@@ -48,7 +48,7 @@
           "kind": "equip",
           "style": "melee",
           "food_hp": 120,
-          "reserved_slots": 10,
+          "reserved_slots": 22,
           "comment": "Wear melee gear and carry food for the hobgoblin root farm"
         },
         {

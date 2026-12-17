@@ -8,8 +8,8 @@ pub(super) use super::exec_approach::{
 };
 use super::exec_lookup::{
     build_closed_container_open_req, build_interact_req, build_talk_req, build_use_on_req,
-    chat_is_open, container_already_open, find_nearest_loc, find_npc, has_source_item,
-    source_item_count,
+    chat_is_open, container_already_closed, container_already_open, find_nearest_loc, find_npc,
+    has_source_item, source_item_count,
 };
 use super::schema::{resolve_item_id, TargetKind};
 use crate::native::{ActionContext, ActionError, NativeActions, WalkOptions};
@@ -325,7 +325,7 @@ impl InteractExec {
         let Some(accepted) = self.accepted_tick else {
             return Ok(None);
         };
-        if saw_cant_reach(cx, self.accepted_chat_seq) {
+        if self.kind != TargetKind::Item && saw_cant_reach(cx, self.accepted_chat_seq) {
             self.reset_for_reapproach();
             self.bump_retry("interact target unreachable")?;
             return Ok(Some(idle_working()));
@@ -434,7 +434,9 @@ impl InteractExec {
             None => match build_closed_container_open_req(self, selected, &snapshot) {
                 Some(open_req) => (open_req, true),
                 None => {
-                    if container_already_open(self, selected, &snapshot) {
+                    if container_already_open(self, selected, &snapshot)
+                        || container_already_closed(self, selected, &snapshot)
+                    {
                         return Ok(StepPoll::Done);
                     }
                     if now.saturating_sub(arrived) >= MISSING_TARGET_TICKS {
@@ -570,7 +572,7 @@ impl UseExec {
         let Some(accepted) = self.accepted_tick else {
             return Ok(None);
         };
-        if saw_cant_reach(cx, self.accepted_chat_seq) {
+        if self.target_kind != TargetKind::Item && saw_cant_reach(cx, self.accepted_chat_seq) {
             self.reset_for_reapproach();
             self.bump_retry("use target unreachable")?;
             return Ok(Some(idle_working()));

@@ -40,7 +40,7 @@ pub(super) fn close_open_modal(
         .main_modal()
         .is_some_and(|m| m.value.root >= 0);
     if open {
-        emit.send(actions, cx, InteractReq::CloseModal);
+        emit.send_swallowed(actions, cx, InteractReq::CloseModal);
     }
     open
 }
@@ -103,9 +103,17 @@ fn poll_active_walk(
         }
         Poll::Ready(Err(err)) => {
             state.walk = None;
+            if is_recoverable_walk_err(&err) {
+                return Ok(false);
+            }
             Err(err)
         }
     }
+}
+
+pub(super) fn is_recoverable_walk_err(err: &ActionError) -> bool {
+    matches!(err, ActionError::Held | ActionError::BudgetExhausted)
+        || err.to_string().contains("moved the player")
 }
 
 fn within_radius(snapshot: &SnapshotView<'_>, dest: WorldTile, radius: i32) -> bool {

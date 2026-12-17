@@ -84,11 +84,6 @@
         {
           "kind": "equip",
           "style": "melee",
-          "locked_slots": {
-            "hat": "rune_full_helm",
-            "torso": "rune_chainbody",
-            "legs": "rune_platelegs"
-          },
           "food_hp": 120,
           "reserved_slots": 14,
           "comment": "Wear armour for the Stronghold and the ice troll caves; keep both hands free for the sled"
@@ -297,8 +292,8 @@
           ],
           "radius": 4,
           "choices": [
-            "I need a sled!!",
-            "Yes."
+            "Where can I get wax from?",
+            "See you!"
           ],
           "comment": "Hand over the sled materials"
         },

@@ -211,6 +211,29 @@
       ],
       "steps": [
         {
+          "kind": "talk",
+          "npc": "Omart",
+          "tile": [
+            2559,
+            3266,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Ok, lets do it."
+          ],
+          "skip_if": {
+            "in_area": [
+              2500,
+              3250,
+              2557,
+              3340,
+              0
+            ]
+          },
+          "comment": "Have Omart put up the rope ladder and climb into West Ardougne"
+        },
+        {
           "kind": "acquire",
           "item": "rottenapples",
           "qty": 1,

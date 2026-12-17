@@ -21,7 +21,7 @@
       "qty": 1
     },
     {
-      "item": "bucket_empty",
+      "item": "bucket_milk",
       "qty": 1
     },
     {
@@ -131,18 +131,9 @@
         },
         {
           "kind": "acquire",
-          "item": "bucket_empty",
-          "qty": 1,
-          "skip_if": {
-            "has_item": "bucket_milk"
-          },
-          "comment": "Grab an empty bucket in Lumbridge"
-        },
-        {
-          "kind": "acquire",
           "item": "bucket_milk",
           "qty": 1,
-          "method": "craft",
+          "method": "auto",
           "skip_if": {
             "has_item": "bucket_milk"
           },
@@ -168,7 +159,13 @@
                 ]
               },
               {
-                "on_level": 1
+                "in_area": [
+                  3288,
+                  3493,
+                  3327,
+                  3527,
+                  1
+                ]
               }
             ]
           },
@@ -197,7 +194,13 @@
                 ]
               },
               {
-                "on_level": 1
+                "in_area": [
+                  3288,
+                  3493,
+                  3327,
+                  3527,
+                  1
+                ]
               }
             ]
           },
@@ -212,7 +215,13 @@
           ],
           "radius": 1,
           "skip_if": {
-            "on_level": 1
+            "in_area": [
+              3288,
+              3493,
+              3327,
+              3527,
+              1
+            ]
           },
           "comment": "Walk to the base of the ladder"
         },
@@ -228,7 +237,13 @@
           ],
           "radius": 4,
           "skip_if": {
-            "on_level": 1
+            "in_area": [
+              3288,
+              3493,
+              3327,
+              3527,
+              1
+            ]
           },
           "comment": "Climb up to the mill floor"
         },

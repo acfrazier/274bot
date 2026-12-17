@@ -58,15 +58,6 @@
       ],
       "steps": [
         {
-          "kind": "acquire",
-          "item": "garlic",
-          "qty": 1,
-          "skip_if": {
-            "has_item": "garlic"
-          },
-          "comment": "Take garlic from the cupboard in Morgan's upstairs room"
-        },
-        {
           "kind": "walk",
           "tile": [
             3098,

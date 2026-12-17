@@ -6,7 +6,9 @@
   "complete_bit": null,
   "members": true,
   "min_qp": 0,
-  "prereqs": [],
+  "prereqs": [
+    "priestperil"
+  ],
   "skills": [
     {
       "skill": "herblore",

@@ -128,6 +128,23 @@ pub(super) fn build_interact_req(
 /// When an interact step asks to `Search` a loc (cupboard, chest, drawer, etc.)
 /// and no open variant offering `Search` is visible yet, look for a closed
 /// variant offering `Open` so the executor can open it first.
+fn resolve_loc_display_name<'a>(
+    selected: &'a SelectedGameData,
+    want: Option<&'a str>,
+) -> Option<&'a str> {
+    let raw = want?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let facts = selected.loc_names()?;
+    facts
+        .rows
+        .iter()
+        .find(|row| row.config.eq_ignore_ascii_case(raw))
+        .and_then(|row| row.display.as_deref())
+        .or(Some(raw))
+}
+
 pub(super) fn container_already_open(
     exec: &InteractExec,
     selected: &SelectedGameData,
@@ -136,25 +153,22 @@ pub(super) fn container_already_open(
     if exec.kind != TargetKind::Loc || !exec.action.eq_ignore_ascii_case("Open") {
         return false;
     }
-    find_nearest_loc(
-        snapshot,
-        Some(selected),
-        None,
-        exec.name.as_deref(),
-        Some("Search"),
-        exec.tile,
-    )
-    .or_else(|| {
-        find_nearest_loc(
-            snapshot,
-            Some(selected),
-            None,
-            exec.name.as_deref(),
-            Some("Close"),
-            exec.tile,
-        )
-    })
-    .is_some()
+    let display = resolve_loc_display_name(selected, exec.name.as_deref());
+    find_nearest_loc(snapshot, None, None, display, Some("Search"), exec.tile)
+        .or_else(|| find_nearest_loc(snapshot, None, None, display, Some("Close"), exec.tile))
+        .is_some()
+}
+
+pub(super) fn container_already_closed(
+    exec: &InteractExec,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> bool {
+    if exec.kind != TargetKind::Loc || !exec.action.eq_ignore_ascii_case("Close") {
+        return false;
+    }
+    let display = resolve_loc_display_name(selected, exec.name.as_deref());
+    find_nearest_loc(snapshot, None, None, display, Some("Open"), exec.tile).is_some()
 }
 
 pub(super) fn build_closed_container_open_req(
@@ -162,9 +176,12 @@ pub(super) fn build_closed_container_open_req(
     selected: &SelectedGameData,
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
-    if exec.kind != TargetKind::Loc || !exec.action.eq_ignore_ascii_case("Search") {
+    let needs_open = exec.action.eq_ignore_ascii_case("Search")
+        || exec.action.eq_ignore_ascii_case("Climb-down");
+    if exec.kind != TargetKind::Loc || !needs_open {
         return None;
     }
+    let display = resolve_loc_display_name(selected, exec.name.as_deref());
     let loc = find_nearest_loc(
         snapshot,
         Some(selected),
@@ -172,7 +189,8 @@ pub(super) fn build_closed_container_open_req(
         exec.name.as_deref(),
         Some("Open"),
         exec.tile,
-    )?;
+    )
+    .or_else(|| find_nearest_loc(snapshot, None, None, display, Some("Open"), exec.tile))?;
     Some(InteractReq::Loc {
         x: loc.tile.x,
         z: loc.tile.z,

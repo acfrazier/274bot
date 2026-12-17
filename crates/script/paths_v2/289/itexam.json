@@ -164,19 +164,19 @@
           "comment": "Withdraw a green rock sample if already banked"
         },
         {
-          "kind": "combat",
-          "npc": "Digsite workman",
-          "npc_id": 613,
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Digsite workman",
+          "id": 613,
+          "action": "Steal-from",
           "tile": [
             3359,
             3401,
             0
           ],
           "radius": 6,
-          "neural": false,
-          "loot": "rock_sample1",
-          "kill_count": 1,
-          "budget_ticks": 200,
+          "until_item": "rock_sample1",
+          "until_qty": 1,
           "skip_if": {
             "has_item": "rock_sample1"
           },
@@ -682,19 +682,19 @@
           "comment": "Withdraw a specimen brush if already banked"
         },
         {
-          "kind": "combat",
-          "npc": "Digsite workman",
-          "npc_id": 613,
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Digsite workman",
+          "id": 613,
+          "action": "Steal-from",
           "tile": [
             3359,
             3401,
             0
           ],
           "radius": 6,
-          "neural": false,
-          "loot": "specimen_brush",
-          "kill_count": 1,
-          "budget_ticks": 240,
+          "until_item": "specimen_brush",
+          "until_qty": 1,
           "skip_if": {
             "has_item": "specimen_brush"
           },

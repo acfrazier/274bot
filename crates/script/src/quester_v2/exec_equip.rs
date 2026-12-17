@@ -2,6 +2,7 @@
 
 use super::emit::PendingEmit;
 use super::exec::{idle, poll_acquire, start_acquire_run, StepCtx, StepExec, StepPoll};
+use super::exec_approach::close_open_modal;
 use super::schema::{build_gear_request, resolve_item_id, QuestItemReq, QuestStep};
 use crate::acquire::run::AcquireRun;
 use crate::acquire::seat::AcquireSeatArgs;
@@ -22,6 +23,7 @@ use api::stock::Stock;
 use std::sync::Arc;
 
 const MAX_EQUIP_EMIT_RETRIES: u8 = 4;
+const MAX_EQUIP_BANK_RETRIES: u8 = 3;
 
 enum InFlightEquip {
     Wear(i32),
@@ -37,6 +39,7 @@ pub struct EquipExec {
     active_acquire: Option<Box<AcquireRun>>,
     in_flight: Option<InFlightEquip>,
     emit_retries: u8,
+    bank_retries: u8,
     emit: PendingEmit,
     last_send_tick: Option<u64>,
 }
@@ -90,6 +93,7 @@ pub(super) fn start_equip(
         active_acquire: None,
         in_flight: None,
         emit_retries: 0,
+        bank_retries: 0,
         emit: PendingEmit::new(),
         last_send_tick: None,
     }))
@@ -209,13 +213,22 @@ impl EquipExec {
             return Ok(idle());
         }
         let now = tick.cx.evidence().tick;
-        if self.try_local_equipment_step(tick, now) {
+        let busy_local = self.has_local_equipment_step(&tick.cx.snapshot())
+            && (close_open_modal(&mut self.emit, tick.actions, &mut tick.cx)
+                || self.try_local_equipment_step(tick, now));
+        let settling_for_bank = self
+            .last_send_tick
+            .is_some_and(|sent| now.saturating_sub(sent) < 2);
+        if busy_local
+            || settling_for_bank
+            || self.begin_next_bank_step(tick, selected, banks, walk_opts)?
+        {
             return Ok(idle());
         }
-        if self.begin_next_bank_step(tick, selected, banks, walk_opts)? {
-            return Ok(idle());
-        }
-        if self.last_send_tick == Some(now) {
+        if self
+            .last_send_tick
+            .is_some_and(|sent| now.saturating_sub(sent) < 4)
+        {
             return Ok(idle());
         }
         self.finish_or_block(&tick.cx.snapshot(), selected)
@@ -229,8 +242,16 @@ impl EquipExec {
             return Ok(true);
         }
         if let Some(run) = self.active_acquire.as_mut() {
-            if matches!(poll_acquire(run, tick)?, StepPoll::Done) {
-                self.active_acquire = None;
+            match poll_acquire(run, tick) {
+                Ok(StepPoll::Done) => {
+                    self.active_acquire = None;
+                    self.bank_retries = 0;
+                }
+                Ok(StepPoll::Working { .. }) => {}
+                Err(err) => {
+                    self.active_acquire = None;
+                    self.handle_bank_error(err, &tick.cx.snapshot())?;
+                }
             }
             return Ok(true);
         }
@@ -282,6 +303,37 @@ impl EquipExec {
         false
     }
 
+    fn has_local_equipment_step(&self, snapshot: &SnapshotView<'_>) -> bool {
+        !self.pending_unequip.is_empty() || self.has_carried_wear(snapshot)
+    }
+
+    fn handle_bank_error(
+        &mut self,
+        err: ActionError,
+        snapshot: &SnapshotView<'_>,
+    ) -> Result<(), ActionError> {
+        let msg = err.to_string();
+        if msg.contains("no eligible bank") && self.all_locked_available(snapshot) {
+            self.deposit_capacity = None;
+            self.withdraw_queue.clear();
+            return Ok(());
+        }
+        if msg.contains("bank item table unavailable") {
+            self.bank_retries = self.bank_retries.saturating_add(1);
+            if self.bank_retries <= MAX_EQUIP_BANK_RETRIES {
+                return Ok(());
+            }
+        }
+        Err(err)
+    }
+
+    fn all_locked_available(&self, snapshot: &SnapshotView<'_>) -> bool {
+        let stock = snapshot.stock();
+        self.locked_ids
+            .iter()
+            .all(|&id| stock.held(id).unwrap_or(0) > 0)
+    }
+
     fn begin_next_bank_step(
         &mut self,
         tick: &NativeTick<'_>,
@@ -290,11 +342,19 @@ impl EquipExec {
         walk_opts: WalkOptions,
     ) -> Result<bool, ActionError> {
         if let Some((keep, slots)) = self.deposit_capacity.take() {
-            self.begin_deposit_capacity(keep, slots, tick, selected, banks, walk_opts)?;
+            if let Err(err) =
+                self.begin_deposit_capacity(keep, slots, tick, selected, banks, walk_opts)
+            {
+                self.handle_bank_error(err, &tick.cx.snapshot())?;
+                return Ok(false);
+            }
             return Ok(true);
         }
         if let Some((id, qty)) = self.withdraw_queue.pop() {
-            self.begin_withdraw(id, qty, tick, selected, banks, walk_opts)?;
+            if let Err(err) = self.begin_withdraw(id, qty, tick, selected, banks, walk_opts) {
+                self.handle_bank_error(err, &tick.cx.snapshot())?;
+                return Ok(false);
+            }
             return Ok(true);
         }
         Ok(false)

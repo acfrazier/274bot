@@ -289,9 +289,7 @@ pub fn start_step(
 ) -> Result<StepExec, ActionError> {
     match step {
         QuestStep::Walk { tile, radius, .. } => start_walk(*tile, *radius, tick, ctx.walk_opts),
-        QuestStep::Acquire { .. } => {
-            start_acquire(step, tick, ctx.selected, ctx.banks, ctx.walk_opts)
-        }
+        QuestStep::Acquire { .. } => start_acquire(step, tick, ctx),
         QuestStep::Talk { .. } => Ok(start_talk(step)),
         QuestStep::Interact { .. } => Ok(start_interact(step)),
         QuestStep::Use { .. } => Ok(start_use(step)),
@@ -534,9 +532,7 @@ fn start_combat(step: &QuestStep) -> StepExec {
 fn start_acquire(
     step: &QuestStep,
     tick: &NativeTick<'_>,
-    selected: &Arc<SelectedGameData>,
-    banks: &Arc<NamedBankFacts>,
-    mut walk_opts: WalkOptions,
+    ctx: StepCtx<'_>,
 ) -> Result<StepExec, ActionError> {
     let QuestStep::Acquire {
         item,
@@ -548,6 +544,7 @@ fn start_acquire(
     else {
         return Ok(StepExec::Done);
     };
+    let mut walk_opts = ctx.walk_opts;
     if let Some(allow) = *allow_wilderness {
         walk_opts.allow_wilderness = if allow {
             WalkBit::Allow
@@ -555,17 +552,55 @@ fn start_acquire(
             WalkBit::Forbid
         };
     }
+    let want_qty = (*qty).max(1);
+    let effective_method = resolve_acquire_method(item, want_qty, *method, tick, ctx);
+    let Some(effective_method) = effective_method else {
+        return Ok(StepExec::Done);
+    };
     let args = AcquireSeatArgs {
         item: item.clone(),
-        qty: (*qty).max(1),
-        method: *method,
+        qty: want_qty,
+        method: effective_method,
         walk: walk_opts,
         dry_run: false,
     };
-    match start_acquire_run(&args, selected, banks, &tick.cx)? {
+    match start_acquire_run(&args, ctx.selected, ctx.banks, &tick.cx)? {
         Some(run) => Ok(StepExec::Acquire(Box::new(run))),
         None => Ok(StepExec::Done),
     }
+}
+
+fn resolve_acquire_method(
+    item: &str,
+    want_qty: i32,
+    method: crate::acquire::AcquireMethod,
+    tick: &NativeTick<'_>,
+    ctx: StepCtx<'_>,
+) -> Option<crate::acquire::AcquireMethod> {
+    let Some(id) = resolve_item_id(ctx.selected, item) else {
+        return Some(method);
+    };
+    let snapshot = tick.cx.snapshot();
+    let stock = snapshot.stock();
+    let carried = stock.carried(id).unwrap_or(0);
+    if carried >= want_qty {
+        return None;
+    }
+    let bank = stock.banked(id);
+    if method == crate::acquire::AcquireMethod::Bank {
+        let in_manifest = ctx
+            .quest_items
+            .iter()
+            .any(|req| resolve_item_id(ctx.selected, &req.item) == Some(id));
+        if !in_manifest && bank == Some(0) {
+            return None;
+        }
+        return Some(method);
+    }
+    if bank.is_some_and(|b| carried.saturating_add(b) >= want_qty) {
+        return Some(crate::acquire::AcquireMethod::Bank);
+    }
+    Some(method)
 }
 
 pub(super) fn start_acquire_run(
@@ -684,8 +719,7 @@ pub(super) fn latest_chat_seq(snapshot: &SnapshotView<'_>) -> i32 {
     let Some(lines) = snapshot.chat_lines(0) else {
         return 0;
     };
-    let seq = lines.value.iter().last().map_or(0, |r| r.sequence);
-    seq
+    lines.value.iter().map(|r| r.sequence).max().unwrap_or(0)
 }
 
 pub(super) const fn idle() -> StepPoll {

@@ -295,15 +295,16 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Stairs",
+          "name": "Staircase",
           "action": "Climb-up",
           "tile": [
-            3416,
+            3417,
             3484,
             0
           ],
-          "radius": 2,
-          "comment": "Climb to the temple's upper floor"
+          "radius": 3,
+          "comment": "Climb to the temple's upper floor",
+          "id": 1738
         },
         {
           "kind": "walk",
@@ -630,15 +631,16 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Stairs",
+          "name": "Staircase",
           "action": "Climb-up",
           "tile": [
-            3416,
+            3417,
             3484,
             0
           ],
-          "radius": 2,
-          "comment": "Climb the south stairs"
+          "radius": 3,
+          "comment": "Climb the south stairs",
+          "id": 1738
         },
         {
           "kind": "interact",
@@ -844,15 +846,16 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Stairs",
+          "name": "Staircase",
           "action": "Climb-up",
           "tile": [
-            3416,
+            3417,
             3484,
             0
           ],
-          "radius": 2,
-          "comment": "Climb the south stairs"
+          "radius": 3,
+          "comment": "Climb the south stairs",
+          "id": 1738
         },
         {
           "kind": "interact",

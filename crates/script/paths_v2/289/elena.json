@@ -46,6 +46,10 @@
     {
       "item": "coins",
       "qty": 50
+    },
+    {
+      "item": "dwellberries",
+      "qty": 1
     }
   ],
   "gear": {
@@ -89,7 +93,7 @@
           "kind": "acquire",
           "item": "dwellberries",
           "qty": 1,
-          "method": "gather",
+          "method": "auto",
           "skip_if": {
             "has_item": "dwellberries"
           }

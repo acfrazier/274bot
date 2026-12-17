@@ -44,12 +44,13 @@
           "kind": "talk",
           "npc": "Hassan",
           "tile": [
-            3286,
-            3177,
+            3302,
+            3163,
             0
           ],
-          "radius": 4,
-          "comment": "Start Prince Ali Rescue with Hassan in Al-Kharid Palace"
+          "radius": 6,
+          "comment": "Start Prince Ali Rescue with Hassan in Al-Kharid Palace",
+          "npc_id": 923
         },
         {
           "kind": "talk",
@@ -272,12 +273,13 @@
           "kind": "talk",
           "npc": "Hassan",
           "tile": [
-            3286,
-            3177,
+            3302,
+            3163,
             0
           ],
-          "radius": 4,
-          "comment": "Report Prince Ali's rescue to Hassan and claim reward"
+          "radius": 6,
+          "comment": "Report Prince Ali's rescue to Hassan and claim reward",
+          "npc_id": 923
         }
       ]
     }

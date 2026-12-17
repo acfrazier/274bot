@@ -114,7 +114,13 @@
           ],
           "radius": 4,
           "skip_if": {
-            "in_area": [2600, 9350, 2700, 9420, 0]
+            "in_area": [
+              2600,
+              9350,
+              2700,
+              9420,
+              0
+            ]
           },
           "comment": "Enter Rantz's cave to reach Fycie and Bugs"
         },
@@ -160,15 +166,24 @@
           "comment": "Leave Rantz's cave back into the ogre area"
         },
         {
-          "kind": "acquire",
-          "item": "achey_tree_logs",
-          "qty": 3,
-          "method": "gather",
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2023,
+          "name": "Achey Tree",
+          "action": "Chop",
+          "tile": [
+            2626,
+            2986,
+            0
+          ],
+          "radius": 10,
+          "until_item": "achey_tree_logs",
+          "until_qty": 3,
           "skip_if": {
             "has_item": "achey_tree_logs",
             "has_qty": 3
           },
-          "comment": "Chop achey trees near the ogre area for arrow shafts"
+          "comment": "Chop achey trees near Rantz for arrow shafts"
         },
         {
           "kind": "equip",
@@ -313,7 +328,13 @@
           ],
           "radius": 4,
           "skip_if": {
-            "in_area": [2600, 9350, 2700, 9420, 0]
+            "in_area": [
+              2600,
+              9350,
+              2700,
+              9420,
+              0
+            ]
           },
           "comment": "Enter Rantz's cave for the ogre chest"
         },
