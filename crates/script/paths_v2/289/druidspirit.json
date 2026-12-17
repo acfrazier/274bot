@@ -385,7 +385,11 @@
             0
           ],
           "radius": 4,
-          "comment": "Enter the grotto to meet the spirit of Filliman Tarlock"
+          "comment": "Enter the grotto to meet the spirit of Filliman Tarlock",
+          "choices": [
+            "How long have you been a ghost?",
+            "Ok, thanks."
+          ]
         },
         {
           "kind": "talk",

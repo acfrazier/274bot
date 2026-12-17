@@ -319,20 +319,6 @@
           ],
           "radius": 2,
           "comment": "Pull the lever to unlock the ice arrow room door"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 92,
-          "name": "Door",
-          "action": "Open",
-          "tile": [
-            2648,
-            9857,
-            0
-          ],
-          "radius": 3,
-          "comment": "Open the east door into the ice arrow chest wing"
         }
       ]
     },
@@ -343,6 +329,86 @@
         "I killed it using arrows made of ice and my trusty bow"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 94,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2662,
+            9815,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ice_arrow",
+                "has_qty": 20
+              },
+              {
+                "in_area": [
+                  2655,
+                  9790,
+                  2760,
+                  9814,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2700,
+                  9815,
+                  2760,
+                  9865,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Exit north wing south through the Door of Fear"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 89,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2662,
+            9803,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ice_arrow",
+                "has_qty": 20
+              },
+              {
+                "in_area": [
+                  2660,
+                  9780,
+                  2760,
+                  9802,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2700,
+                  9803,
+                  2760,
+                  9865,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Enter the ice arrow wing through the mended-lever door"
+        },
         {
           "kind": "interact",
           "target_kind": "loc",
@@ -964,6 +1030,89 @@
           },
           "food_hp": 120,
           "comment": "Equip yew shortbow and ice arrows for the Fire Warrior"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 89,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2662,
+            9803,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2630,
+              9804,
+              2685,
+              9890,
+              0
+            ]
+          },
+          "comment": "Leave the ice arrow wing north through the mended-lever door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 94,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2662,
+            9815,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2630,
+              9816,
+              2685,
+              9890,
+              0
+            ]
+          },
+          "comment": "Re-enter the north wing through the Door of Fear"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 92,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2648,
+            9857,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2635,
+              9858,
+              2670,
+              9890,
+              0
+            ]
+          },
+          "comment": "Open the trap-lever door north to the Fire Warrior chamber"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 93,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2646,
+            9870,
+            0
+          ],
+          "radius": 3,
+          "comment": "Open the Fire Warrior door to summon the Fire Warrior of Lesarkus"
         },
         {
           "kind": "combat",

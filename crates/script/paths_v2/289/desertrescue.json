@@ -110,22 +110,22 @@
         {
           "kind": "acquire",
           "item": "shantay_pass",
-          "qty": 4,
+          "qty": 2,
           "method": "shop",
           "skip_if": {
-            "has_qty": 3,
-            "has_item": "shantay_pass"
+            "has_item": "shantay_pass",
+            "has_qty": 2
           },
           "comment": "Buy 4 Shantay passes from Shantay for desert crossings"
         },
         {
           "kind": "acquire",
           "item": "water_skin4",
-          "qty": 4,
+          "qty": 2,
           "method": "shop",
           "skip_if": {
             "has_item": "water_skin4",
-            "has_qty": 4
+            "has_qty": 2
           },
           "comment": "Buy 4 waterskins for desert travel"
         },
@@ -181,38 +181,6 @@
           "comment": "Buy desert boots from Shantay"
         },
         {
-          "kind": "acquire",
-          "item": "bronze_bar",
-          "qty": 4,
-          "method": "shop",
-          "skip_if": {
-            "has_item": "bronze_bar",
-            "has_qty": 4
-          },
-          "comment": "Buy 4 bronze bars for the experimental anvil (failed rolls waste bars)"
-        },
-        {
-          "kind": "acquire",
-          "item": "feather",
-          "qty": 50,
-          "method": "shop",
-          "skip_if": {
-            "has_item": "feather",
-            "has_qty": 50
-          },
-          "comment": "Buy 50 feathers for dart tips (failed rolls waste 10 each)"
-        },
-        {
-          "kind": "acquire",
-          "item": "hammer",
-          "qty": 1,
-          "method": "shop",
-          "skip_if": {
-            "has_item": "hammer"
-          },
-          "comment": "Buy a hammer; the experimental anvil refuses without one"
-        },
-        {
           "kind": "equip",
           "style": "melee",
           "locked_slots": {
@@ -222,7 +190,7 @@
             "feet": "desert_boots"
           },
           "food_hp": 320,
-          "reserved_slots": 10,
+          "reserved_slots": 6,
           "comment": "Wear full rune helm/shield/amulet with desert clothes for the Mercenary Captain fight"
         },
         {
@@ -1064,6 +1032,38 @@
         "If i make him a prototype of the new secret throwing weapon"
       ],
       "steps": [
+        {
+          "kind": "acquire",
+          "item": "bronze_bar",
+          "qty": 4,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "bronze_bar",
+            "has_qty": 4
+          },
+          "comment": "Buy 4 bronze bars for the experimental anvil (failed rolls waste bars)"
+        },
+        {
+          "kind": "acquire",
+          "item": "feather",
+          "qty": 50,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "feather",
+            "has_qty": 50
+          },
+          "comment": "Buy 50 feathers for dart tips (failed rolls waste 10 each)"
+        },
+        {
+          "kind": "acquire",
+          "item": "hammer",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "hammer"
+          },
+          "comment": "Buy a hammer; the experimental anvil refuses without one"
+        },
         {
           "kind": "talk",
           "npc": "Bedabin Nomad Guard",

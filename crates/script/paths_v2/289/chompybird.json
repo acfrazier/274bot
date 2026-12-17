@@ -225,38 +225,10 @@
           "comment": "Leave Rantz's cave back into the ogre area"
         },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2023,
-          "name": "Achey Tree",
-          "action": "Chop",
-          "tile": [
-            2625,
-            2974,
-            0
-          ],
-          "radius": 6,
-          "until_item": "achey_tree_logs",
-          "until_qty": 6,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "achey_tree_logs",
-                "has_qty": 6
-              },
-              {
-                "has_item": "ogre_arrow",
-                "has_qty": 18
-              }
-            ]
-          },
-          "comment": "Chop achey trees near Rantz for arrow shafts"
-        },
-        {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 240,
-          "reserved_slots": 8,
+          "food_hp": 120,
+          "reserved_slots": 12,
           "comment": "Equip melee gear for the Feldip wolves"
         },
         {
@@ -285,6 +257,34 @@
             ]
           },
           "comment": "Kill wolves for wolf bones to chisel into arrowheads"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2023,
+          "name": "Achey Tree",
+          "action": "Chop",
+          "tile": [
+            2625,
+            2974,
+            0
+          ],
+          "radius": 6,
+          "until_item": "achey_tree_logs",
+          "until_qty": 6,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "achey_tree_logs",
+                "has_qty": 6
+              },
+              {
+                "has_item": "ogre_arrow",
+                "has_qty": 18
+              }
+            ]
+          },
+          "comment": "Chop achey trees near Rantz for arrow shafts"
         },
         {
           "kind": "use",

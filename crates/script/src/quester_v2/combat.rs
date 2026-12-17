@@ -312,7 +312,7 @@ impl CombatStepRunner {
                 item_id,
                 pre_held,
                 start_tick,
-            }) => self.poll_loot(actions, cx, item_id, pre_held, start_tick),
+            }) => self.poll_loot(actions, cx, selected, item_id, pre_held, start_tick),
             None => Ok(CombatStepPoll::Done),
         }
     }
@@ -355,6 +355,7 @@ impl CombatStepRunner {
         &mut self,
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
+        selected: &SelectedGameData,
         item_id: i32,
         pre_held: i32,
         start_tick: Option<u64>,
@@ -373,9 +374,10 @@ impl CombatStepRunner {
         }
         let (held, req) = {
             let snapshot = cx.snapshot();
-            let held = snapshot.stock().held(item_id).unwrap_or(0);
-            let req = find_ground_take_req(&snapshot, item_id);
-            (held, req)
+            (
+                snapshot.stock().held(item_id).unwrap_or(0),
+                next_loot_req(selected, &snapshot, item_id),
+            )
         };
         if held > pre_held {
             return Ok(self.loot_finished());
@@ -501,6 +503,43 @@ fn current_hitpoints(snapshot: &SnapshotView<'_>) -> i32 {
         .iter()
         .find(|r| r.index == 3)
         .map_or(1, |r| r.effective)
+}
+
+fn next_loot_req(
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+    item_id: i32,
+) -> Option<InteractReq> {
+    if snapshot.stock().free_slots() == Some(0) {
+        if let Some(eat) = find_eat_for_slot_req(selected, snapshot) {
+            return Some(eat);
+        }
+    }
+    find_ground_take_req(snapshot, item_id)
+}
+
+fn find_eat_for_slot_req(
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
+    let inv = snapshot.inventory()?.value;
+    let food = inv
+        .iter()
+        .filter(|r| r.count > 0)
+        .filter_map(|r| {
+            Some((
+                crate::prep::food::food_hp_per_slot(selected, r.def.id, true)?,
+                r,
+            ))
+        })
+        .min_by_key(|(heal, _)| *heal)?
+        .1;
+    Some(InteractReq::Held {
+        name: food.def.name.clone().unwrap_or_default(),
+        action: "Eat".to_owned(),
+        target_item_id: Some(food.def.id),
+        slot: Some(food.slot),
+    })
 }
 
 fn find_ground_take_req(snapshot: &SnapshotView<'_>, item_id: i32) -> Option<InteractReq> {

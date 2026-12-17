@@ -99,6 +99,16 @@
       "comment": "Deliver Trufitus's news to Timfraku, Chief of Tai Bwo Wannai",
       "steps": [
         {
+          "kind": "acquire",
+          "item": "net",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "net"
+          },
+          "comment": "Withdraw small fishing net before sailing to Karamja"
+        },
+        {
           "kind": "equip",
           "style": "melee",
           "food_hp": 120,

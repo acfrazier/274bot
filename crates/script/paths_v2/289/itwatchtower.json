@@ -390,7 +390,7 @@
           "kind": "use",
           "item": "rope",
           "target_kind": "loc",
-          "target": "Rope swing",
+          "target": "Branch",
           "tile": [
             2499,
             3087,
@@ -406,7 +406,8 @@
               0
             ]
           },
-          "comment": "Swing across the chasm to reach Grew"
+          "comment": "Swing across the chasm to reach Grew",
+          "target_id": 2326
         },
         {
           "kind": "talk",

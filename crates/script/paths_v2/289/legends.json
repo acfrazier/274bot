@@ -224,6 +224,29 @@
           "comment": "Open Legends' Guild gate 2391 so the Guard admits you through into the courtyard"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2391,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2728,
+            3348,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2715,
+              3350,
+              2742,
+              3385,
+              0
+            ]
+          },
+          "comment": "Open Legends' Guild gate 2391 again to pass through into the courtyard"
+        },
+        {
           "kind": "talk",
           "npc": "Radimus Erkle",
           "tile": [

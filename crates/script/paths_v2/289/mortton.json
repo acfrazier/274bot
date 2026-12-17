@@ -531,7 +531,7 @@
           "kind": "equip",
           "style": "melee",
           "food_hp": 500,
-          "reserved_slots": 6,
+          "reserved_slots": 8,
           "comment": "Equip melee gear and food for the shades"
         },
         {

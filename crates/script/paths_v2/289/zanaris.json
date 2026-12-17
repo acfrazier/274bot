@@ -320,6 +320,32 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2408,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2820,
+            3374,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Well that is a risk I will have to take."
+          ],
+          "skip_if": {
+            "in_area": [
+              2816,
+              9728,
+              2879,
+              9791,
+              0
+            ]
+          },
+          "comment": "Climb down the Entrana dungeon ladder past the cave monk"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Gangplank",
           "action": "Cross",
           "tile": [

@@ -483,7 +483,9 @@
           "skip_if": {
             "has_item": "zqberviriusscroll"
           },
-          "comment": "Search the loose rocks for the tattered scroll"
+          "comment": "Search the loose rocks for the tattered scroll",
+          "until_item": "zqberviriusscroll",
+          "until_qty": 1
         },
         {
           "kind": "interact",
@@ -509,7 +511,9 @@
           "skip_if": {
             "has_item": "zqrashiliyiascroll"
           },
-          "comment": "Search the old sacks for the crumpled scroll"
+          "comment": "Search the old sacks for the crumpled scroll",
+          "until_item": "zqrashiliyiascroll",
+          "until_qty": 1
         },
         {
           "kind": "interact",

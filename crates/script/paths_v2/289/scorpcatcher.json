@@ -113,7 +113,7 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 120,
+          "food_hp": 200,
           "reserved_slots": 12,
           "skip_if": {
             "any": [
@@ -137,7 +137,10 @@
               }
             ]
           },
-          "comment": "The Jailer is combat 47 with 47 hitpoints"
+          "comment": "The Jailer is combat 47 with 47 hitpoints",
+          "locked_slots": {
+            "lefthand": "antidragonbreathshield"
+          }
         },
         {
           "kind": "interact",

@@ -582,6 +582,17 @@
             "has_item": "misc_giant_pen"
           },
           "comment": "Use the nib on a log to make the giant pen"
+        },
+        {
+          "kind": "talk",
+          "npc": "King Vargas",
+          "tile": [
+            2501,
+            3859,
+            1
+          ],
+          "radius": 3,
+          "comment": "Deliver the giant pen to King Vargas so he signs the peace treaty"
         }
       ]
     },

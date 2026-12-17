@@ -6,7 +6,20 @@
   "members": true,
   "min_qp": 0,
   "prereqs": [],
-  "skills": [],
+  "skills": [
+    {
+      "skill": "woodcutting",
+      "level": 40
+    },
+    {
+      "skill": "crafting",
+      "level": 40
+    },
+    {
+      "skill": "fletching",
+      "level": 25
+    }
+  ],
   "extra_coins": 0,
   "must_keep": [
     "vt_useless_rock",

@@ -61,6 +61,29 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 3507,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3443,
+            3458,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3392,
+              3200,
+              3519,
+              3457,
+              0
+            ]
+          },
+          "comment": "Open the Mort Myre gate south of Canifis to reach the Haunted Mine"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Trapdoor",
           "action": "Climb-down",
           "tile": [

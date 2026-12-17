@@ -472,18 +472,103 @@
           "action": "Ring",
           "tile": [
             2762,
-            4694,
+            4693,
             0
           ],
-          "radius": 2,
+          "radius": 0,
           "skip_if": {
-            "on_level": 1,
-            "in_area": [
-              2624,
-              4672,
-              2687,
-              4735,
-              1
+            "any": [
+              {
+                "in_area": [
+                  2755,
+                  4678,
+                  2778,
+                  4692,
+                  0
+                ]
+              },
+              {
+                "on_level": 1,
+                "in_area": [
+                  2755,
+                  4678,
+                  2778,
+                  4692,
+                  1
+                ]
+              }
+            ]
+          },
+          "comment": "Ring the bell near the Grail Maiden to be teleported inside the castle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Grail bell",
+          "action": "Ring",
+          "tile": [
+            2762,
+            4693,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2755,
+                  4678,
+                  2778,
+                  4692,
+                  0
+                ]
+              },
+              {
+                "on_level": 1,
+                "in_area": [
+                  2755,
+                  4678,
+                  2778,
+                  4692,
+                  1
+                ]
+              }
+            ]
+          },
+          "comment": "Ring the bell near the Grail Maiden to be teleported inside the castle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Grail bell",
+          "action": "Ring",
+          "tile": [
+            2762,
+            4693,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2755,
+                  4678,
+                  2778,
+                  4692,
+                  0
+                ]
+              },
+              {
+                "on_level": 1,
+                "in_area": [
+                  2755,
+                  4678,
+                  2778,
+                  4692,
+                  1
+                ]
+              }
             ]
           },
           "comment": "Ring the bell near the Grail Maiden to be teleported inside the castle"
