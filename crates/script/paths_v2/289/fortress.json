@@ -224,7 +224,22 @@
           "skip_if": {
             "any": [
               {
-                "on_level": 1
+                "in_area": [
+                  3022,
+                  3516,
+                  3032,
+                  3519,
+                  1
+                ]
+              },
+              {
+                "in_area": [
+                  3029,
+                  3505,
+                  3032,
+                  3519,
+                  1
+                ]
               },
               {
                 "in_area": [
@@ -256,7 +271,22 @@
           "skip_if": {
             "any": [
               {
-                "on_level": 1
+                "in_area": [
+                  3022,
+                  3516,
+                  3032,
+                  3519,
+                  1
+                ]
+              },
+              {
+                "in_area": [
+                  3029,
+                  3505,
+                  3032,
+                  3519,
+                  1
+                ]
               },
               {
                 "in_area": [
@@ -284,7 +314,26 @@
           ],
           "radius": 2,
           "skip_if": {
-            "on_level": 1
+            "any": [
+              {
+                "in_area": [
+                  3022,
+                  3516,
+                  3032,
+                  3519,
+                  1
+                ]
+              },
+              {
+                "in_area": [
+                  3029,
+                  3505,
+                  3032,
+                  3519,
+                  1
+                ]
+              }
+            ]
           },
           "comment": "Climb the north meeting-room ladder onto the unobstructed L1 north-east walkway"
         },

@@ -427,7 +427,7 @@
                 0
               ]
             ],
-            "clearance": 12
+            "clearance": 6
           },
           "skip_if": {
             "any": [
@@ -491,7 +491,7 @@
                 0
               ]
             ],
-            "clearance": 12
+            "clearance": 6
           },
           "skip_if": {
             "in_area": [

@@ -306,7 +306,21 @@
               }
             ]
           },
-          "comment": "Wear ice gloves so the fire feather can be picked up"
+          "comment": "Wear ice gloves so the fire feather can be picked up",
+          "forbid_slots": [
+            "hat",
+            "cape",
+            "neck",
+            "righthand",
+            "torso",
+            "lefthand",
+            "legs",
+            "feet",
+            "ring",
+            "quiver"
+          ],
+          "food_hp": 100,
+          "reserved_slots": 6
         },
         {
           "kind": "combat",

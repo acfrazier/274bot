@@ -39,7 +39,8 @@
     "arcenia_root",
     "zarosstonetablet",
     "leather_gloves",
-    "leather_boots"
+    "leather_boots",
+    "opal"
   ],
   "items": [
     {
@@ -76,6 +77,10 @@
     },
     {
       "item": "cup_of_tea",
+      "qty": 1
+    },
+    {
+      "item": "opal",
       "qty": 1
     }
   ],

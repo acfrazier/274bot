@@ -295,41 +295,44 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 91,
           "name": "Lever",
           "action": "Search for traps",
           "tile": [
             2665,
-            9850,
+            9855,
             0
           ],
           "radius": 2,
-          "comment": "Search the lever for traps (requires 42 thieving)"
+          "comment": "Disable the trap on the lever"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 91,
           "name": "Lever",
           "action": "Pull",
           "tile": [
             2665,
-            9850,
+            9855,
             0
           ],
           "radius": 2,
-          "comment": "Pull the lever to open the door"
+          "comment": "Pull the lever to unlock the ice arrow room door"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 92,
           "name": "Door",
           "action": "Open",
           "tile": [
-            2648,
-            9857,
+            2688,
+            9850,
             0
           ],
           "radius": 2,
-          "comment": "Open the door beyond the lever"
+          "comment": "Open the east door into the ice arrow chest wing"
         }
       ]
     },

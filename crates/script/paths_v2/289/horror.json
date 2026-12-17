@@ -240,33 +240,6 @@
           }
         },
         {
-          "kind": "talk",
-          "npc": "Larrissa",
-          "tile": [
-            2508,
-            3635,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "With what?",
-            "But how can I help?",
-            "Okay, I'll help!",
-            "I'll see what I can do"
-          ],
-          "comment": "Larrissa is worried about her boyfriend Jossik at the lighthouse"
-        }
-      ]
-    },
-    {
-      "stage": 1,
-      "comment": "Gather lamp materials, get the lighthouse key from Gunnjorn, repair the broken bridge and enter the lighthouse",
-      "journal_markers": [
-        "larrissa is very worried about her boyfriend jossik",
-        "lighthouse lamp"
-      ],
-      "steps": [
-        {
           "kind": "acquire",
           "item": "seaweed",
           "qty": 1,
@@ -335,6 +308,33 @@
           },
           "comment": "Smelt sand and soda ash into molten glass at the furnace"
         },
+        {
+          "kind": "talk",
+          "npc": "Larrissa",
+          "tile": [
+            2508,
+            3635,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "With what?",
+            "But how can I help?",
+            "Okay, I'll help!",
+            "I'll see what I can do"
+          ],
+          "comment": "Larrissa is worried about her boyfriend Jossik at the lighthouse"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Gather lamp materials, get the lighthouse key from Gunnjorn, repair the broken bridge and enter the lighthouse",
+      "journal_markers": [
+        "larrissa is very worried about her boyfriend jossik",
+        "lighthouse lamp"
+      ],
+      "steps": [
         {
           "kind": "interact",
           "target_kind": "loc",

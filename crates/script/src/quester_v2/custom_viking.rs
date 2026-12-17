@@ -121,19 +121,22 @@ impl VikingDraugenExec {
     ) -> Result<StepPoll, ActionError> {
         let goal = ApproachGoal {
             tile: Some(target),
-            radius: 3,
+            radius: 6,
             require_reach: false,
             loc_id: None,
         };
-        if poll_approach(
+        match poll_approach(
             &mut self.approach,
             goal,
             tick.actions,
             &mut tick.cx,
             walk_opts,
-        )? {
-            self.walk_target = None;
-            self.approach.reset();
+        ) {
+            Ok(true) | Err(_) => {
+                self.walk_target = None;
+                self.approach.reset();
+            }
+            Ok(false) => {}
         }
         Ok(idle())
     }

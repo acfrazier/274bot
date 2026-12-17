@@ -448,7 +448,8 @@
           "skip_if": {
             "has_item": "empty_ogre_bellows"
           },
-          "comment": "Lift the rock off the ogre chest"
+          "comment": "Lift the rock off the ogre chest",
+          "until_chat": "manage to lift the huge rock"
         },
         {
           "kind": "interact",

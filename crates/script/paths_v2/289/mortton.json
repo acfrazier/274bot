@@ -529,8 +529,8 @@
         },
         {
           "kind": "combat",
-          "npc": "Loar Shadow",
-          "npc_id": 1240,
+          "npc": "Loar Shade",
+          "npc_id": 1241,
           "tile": [
             3483,
             3295,

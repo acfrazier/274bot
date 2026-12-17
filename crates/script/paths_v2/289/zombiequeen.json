@@ -89,6 +89,13 @@
       ],
       "steps": [
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "comment": "Equip armour and food before crossing Karamja jungle to Mosol Rei"
+        },
+        {
           "kind": "talk",
           "npc": "Mosol Rei",
           "tile": [

@@ -116,7 +116,7 @@ fn hop_is_safe(
     };
     let same_side = (here.z < 3463 && target.z < 3463) || (here.z > 3463 && target.z > 3463);
     let in_cover = |z: i32| z <= 3460 || z >= 3466;
-    if same_side && in_cover(target.z) {
+    if same_side && !in_cover(here.z) && in_cover(target.z) {
         return true;
     }
     let min_x = here.x.min(target.x) - clear;

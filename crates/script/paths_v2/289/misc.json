@@ -29,7 +29,7 @@
     },
     {
       "item": "cake",
-      "qty": 1
+      "qty": 2
     },
     {
       "item": "logs",
@@ -238,6 +238,29 @@
       ],
       "steps": [
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1512,
+          "name": "Large door",
+          "action": "Open",
+          "tile": [
+            2609,
+            3875,
+            1
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2602,
+              3872,
+              2609,
+              3879,
+              1
+            ]
+          },
+          "comment": "Open the Etceteria castle door into Queen Sigrid's throne room"
+        },
+        {
           "kind": "talk",
           "npc": "Queen Sigrid",
           "tile": [
@@ -280,6 +303,29 @@
         "King Vargas will recognise Etceteria if it changes its"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1512,
+          "name": "Large door",
+          "action": "Open",
+          "tile": [
+            2609,
+            3875,
+            1
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2602,
+              3872,
+              2609,
+              3879,
+              1
+            ]
+          },
+          "comment": "Open the Etceteria castle door into Queen Sigrid's throne room"
+        },
         {
           "kind": "talk",
           "npc": "Queen Sigrid",
@@ -401,6 +447,29 @@
           "comment": "Recover the corrected anthem if lost"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1512,
+          "name": "Large door",
+          "action": "Open",
+          "tile": [
+            2609,
+            3875,
+            1
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2602,
+              3872,
+              2609,
+              3879,
+              1
+            ]
+          },
+          "comment": "Open the Etceteria castle door into Queen Sigrid's throne room"
+        },
+        {
           "kind": "talk",
           "npc": "Queen Sigrid",
           "tile": [
@@ -422,6 +491,29 @@
         "King Vargas"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1512,
+          "name": "Large door",
+          "action": "Open",
+          "tile": [
+            2609,
+            3875,
+            1
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2602,
+              3872,
+              2609,
+              3879,
+              1
+            ]
+          },
+          "comment": "Open the Etceteria castle door into Queen Sigrid's throne room"
+        },
         {
           "kind": "talk",
           "npc": "Queen Sigrid",
