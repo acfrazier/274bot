@@ -9,6 +9,7 @@
 //! [`frontend_core::OperatorSession::fleet_result`]; nothing here copies it.
 //! A pick in the world picker takes the same path ([`Session::plan_world_switch`]).
 
+use frontend_core::command::FleetCommand;
 use frontend_core::{FleetAction, OperatorCommand, Targets};
 
 use crate::session::{ErrorNeed, PanelWindow, Session};
@@ -30,7 +31,9 @@ impl Session {
                 }
             }
         }
-        self.submit_fleet_plan(OperatorCommand::PlanFleetAction(action));
+        self.submit_fleet_plan(OperatorCommand::Fleet(FleetCommand::PlanFleetAction(
+            action,
+        )));
     }
 
     /// Plan moving `target` (a world marker's bot; `None`: the marks, or
@@ -46,8 +49,8 @@ impl Session {
         if let Some(name) = target {
             self.core.stage_plan_target(name);
         }
-        self.submit_fleet_plan(OperatorCommand::PlanFleetAction(FleetAction::SwitchWorld(
-            world,
+        self.submit_fleet_plan(OperatorCommand::Fleet(FleetCommand::PlanFleetAction(
+            FleetAction::SwitchWorld(world),
         )));
         if self.core.fleet_plan().is_some() && !self.fleet_toolbar_shown() {
             self.open_window(PanelWindow::Fleet);
@@ -109,7 +112,10 @@ impl Session {
 
     /// Drop the waiting plan; nothing is written.
     pub(crate) fn cancel_fleet_plan(&mut self) {
-        self.submit(OperatorCommand::CancelFleetPlan, Targets::Application);
+        self.submit(
+            OperatorCommand::Fleet(FleetCommand::CancelFleetPlan),
+            Targets::Application,
+        );
     }
 
     /// The Scripts window's copy entry: copy the focused bot's settings for
@@ -117,7 +123,8 @@ impl Session {
     /// loaded shown rows), through the same plan flow with the plan row's
     /// confirmation.
     pub(crate) fn copy_focused_settings_to_same_card(&mut self) {
-        let command = OperatorCommand::PlanFleetAction(FleetAction::CopySettings);
+        let command =
+            OperatorCommand::Fleet(FleetCommand::PlanFleetAction(FleetAction::CopySettings));
         let Some(focused) = self.focused_name() else {
             self.refuse_command(
                 command,

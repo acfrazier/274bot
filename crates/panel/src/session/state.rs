@@ -6,6 +6,7 @@ use super::*;
 
 use std::collections::{HashMap, HashSet};
 use std::env;
+#[cfg(any(feature = "js", feature = "luau", feature = "live-harness"))]
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};

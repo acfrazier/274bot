@@ -3,6 +3,7 @@
 //! focused bot's card, then every Browse card under its category in the
 //! Browse window's category order.
 
+use frontend_core::command::FleetCommand;
 #[cfg(feature = "js")]
 use std::path::PathBuf;
 
@@ -23,7 +24,10 @@ use crate::session::Session;
 /// Browse pick, no assignment, no profile form, no Start.
 fn pick_card(session: &mut Session, card: FleetCard) {
     session.fleet_model.stage_card(card);
-    session.submit(OperatorCommand::SetFleetCard, Targets::Application);
+    session.submit(
+        OperatorCommand::Fleet(FleetCommand::SetFleetCard),
+        Targets::Application,
+    );
 }
 
 /// "Card:" and its drop-down to the edge: the card the Start, Assign,

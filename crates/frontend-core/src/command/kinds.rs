@@ -13,6 +13,19 @@ use crate::walk_permissions::DangerLevel;
 /// One operator command. Parameters are scalars; subjects are supplied per member to [`CommandBook::open`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperatorCommand {
+    Session(SessionCommand),
+    Vault(VaultCommand),
+    Fleet(FleetCommand),
+    Scripts(ScriptsCommand),
+    Profile(ProfileCommand),
+    Loadout(LoadoutCommand),
+    Map(MapCommand),
+    Preferences(PreferencesCommand),
+    Server(ServerCommand),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionCommand {
     /// Add a profile to the fleet and spawn its slot. The mailbox starts from the
     /// saved auto-login preference; no intent is posted.
     Load,
@@ -28,34 +41,63 @@ pub enum OperatorCommand {
     /// Switch a logged-in bot to a public world: save it, then a turnover that relogs
     /// it through the login queue. Settled by the relog, not by the post.
     SwitchWorld(u16),
-    /// Persist the auto-login preference.
-    SetAutoLogin(bool),
-    /// Persist the world preference for the next handshake.
-    SetWorld(WorldChoice),
-    /// Persist the memory mode for the next fresh handshake.
-    SetMemoryMode(MemoryMode),
-    /// Persist the random-event guardian fields staged in the profile form, or one
-    /// hostile random's policy.
-    SetGuardian,
-    /// Persist the Cure poison setting staged for the profile; mirrored to a running
-    /// slot once durable.
-    SetSurvival,
     /// Quit the application; one member per loaded slot, each completed by its retirement.
     Quit,
+    /// Select the focused member.
+    Select,
+}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultCommand {
     /// Unlock the vault with the staged password.
     UnlockVault,
     /// Create a new vault (panel `Create vault`).
     CreateVault,
     /// Reset the vault after confirmation (panel `Reset vault`).
     ResetVault,
+}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FleetCommand {
     /// Apply the fleet filter text staged in the core-owned fleet model. The text is
     /// owned state both surfaces share, not presentation.
     SetFleetFilter,
     /// Order the fleet rows (panel `Sort:` drop-down, `fleet.rs:400-416`).
     SetFleetSort(FleetOrder),
+    /// Mark or unmark a member.
+    SetMark(bool),
+    /// Mark every shown member.
+    MarkAll,
+    /// Clear the marks.
+    ClearMarks,
+    /// Reorder the saved Load order with the staged [`crate::profile_order::ReorderOp`].
+    /// A Fleet-list reorder is refused unless the fleet view shows Load order; a
+    /// Profiles-list move is not. Settles `Done` once the order is durable.
+    ReorderProfiles,
+    /// Commit the fleet card staged on the fleet model ([`crate::FleetModel::stage_card`]).
+    /// Changes no assignment, Browse pick, form or run.
+    SetFleetCard,
+    /// Mark, unmark or invert the shown fleet rows, or mark rows by status
+    /// ([`crate::MarkOp`]).
+    MarkFleet(crate::fleet::MarkOp),
+    /// Freeze a fleet action into a plan ([`crate::fleet_plan`]): the marked
+    /// profiles, or the shown loaded rows when none are marked. Runs with
+    /// [`crate::Targets::Plan`].
+    PlanFleetAction(crate::fleet_plan::FleetAction),
+    /// Drop the pending fleet plan without running it. A settings copy's start
+    /// hold is released; nothing is written.
+    CancelFleetPlan,
+}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScriptsCommand {
+    Run(RunCommand),
+    Parameters(ParametersCommand),
+    Catalog(CatalogCommand),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunCommand {
     /// Start the assigned script.
     StartScript,
     /// Pause the running script.
@@ -74,12 +116,16 @@ pub enum OperatorCommand {
     /// persist the assignment ([`Self::AssignScript`]) or start a run.
     SelectScriptCard,
     /// Queue worker preparation (transpilation) of one staged loaded card, with its own
-    /// admission and terminal. Unlike [`Self::TranspileAll`], it prepares only that card.
+    /// admission and terminal. Unlike [`CatalogCommand::TranspileAll`], it prepares only that card.
     PrepareScriptCard,
     /// Assign the staged script selection.
     AssignScript,
     /// Assign, then restart running members.
     AssignAndRestart,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParametersCommand {
     /// Save the member's staged parameters of one card. A loaded JS card's value is
     /// coerced and written at once; a native card's bag is first prepared by a background
     /// job, then written ([`Stage::Prepared`], [`CommandBook::prepared`]).
@@ -101,6 +147,10 @@ pub enum OperatorCommand {
     RestartForSettings,
     /// Keep the restart prompt for later.
     DeferSettingsRestart,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogCommand {
     /// Load a JS script file chosen in the browser (panel `Load`, TUI `f`).
     LoadScriptFile,
     /// Begin a script reload.
@@ -118,7 +168,29 @@ pub enum OperatorCommand {
     DeferCatalogImport,
     /// Answer a running script's paint or modal prompt.
     ScriptPaintInput,
+}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileCommand {
+    Account(AccountCommand),
+    Form(FormCommand),
+    Import(ImportCommand),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountCommand {
+    /// Persist the auto-login preference.
+    SetAutoLogin(bool),
+    /// Persist the world preference for the next handshake.
+    SetWorld(WorldChoice),
+    /// Persist the memory mode for the next fresh handshake.
+    SetMemoryMode(MemoryMode),
+    /// Persist the random-event guardian fields staged in the profile form, or one
+    /// hostile random's policy.
+    SetGuardian,
+    /// Persist the Cure poison setting staged for the profile; mirrored to a running
+    /// slot once durable.
+    SetSurvival,
     /// Save the profile form.
     SaveProfile,
     /// Create or rename a profile from the form; rename has no row of its own.
@@ -126,6 +198,16 @@ pub enum OperatorCommand {
     /// Delete a profile. With unsaved edits to it, the Discard / Keep editing decision is
     /// staged first.
     DeleteProfile,
+    /// Queue `setvar tutorial 1000` on the slot, then save `tutorial_skipped`.
+    /// Refuses the member, saving nothing, if the cheat cannot be queued.
+    SkipTutorial,
+    /// The focused member's raster mode. The renderer switches at once; the
+    /// profile preference is written durably, and the member settles on that write.
+    SetRaster(RasterMode),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormCommand {
     /// Point the profile form at the member's profile. With unsaved edits on another
     /// target, or a save still being written, the target and draft are kept and the
     /// Discard / Keep editing decision is staged instead. Focus never retargets the form.
@@ -133,7 +215,7 @@ pub enum OperatorCommand {
     /// Point the profile form at a blank new-profile row; same staging rule.
     OpenNewProfileForm,
     /// Stage an edit of the profile form's draft. It changes the draft only;
-    /// [`Self::SaveProfile`] writes it.
+    /// [`AccountCommand::SaveProfile`] writes it.
     EditProfileDraft(ProfileDraftField),
     /// Discard the draft and carry out the staged decision (open the target, close the
     /// form or Profiles, delete the target, or turn MultiBox off).
@@ -143,9 +225,10 @@ pub enum OperatorCommand {
     /// Close the profile form, or Profiles with it. While the form's save is still being
     /// written nothing closes; the Discard / Keep editing decision is staged instead.
     CloseProfileForm(FormClose),
-    /// Queue `setvar tutorial 1000` on the slot, then save `tutorial_skipped`.
-    /// Refuses the member, saving nothing, if the cheat cannot be queued.
-    SkipTutorial,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportCommand {
     /// Edit the shared export path held by the importer.
     EditProfileImportPath,
     /// Read and map the rs2b0t export into the preview without writing.
@@ -160,7 +243,10 @@ pub enum OperatorCommand {
     SetProfileImportDeletePrompt(bool),
     /// Delete the plaintext export after explicit confirmation.
     DeleteProfileImportExport,
+}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadoutCommand {
     /// Make the selected loadout the editing draft. Unsaved draft edits of the
     /// previous selection are dropped; `Skipped(NothingSelected)` with no loadout
     /// at the index.
@@ -186,33 +272,10 @@ pub enum OperatorCommand {
     /// Delete the selected loadout, written at once. `Skipped(NothingSelected)`
     /// without a selection; a failed write is rolled back.
     DeleteLoadout,
+}
 
-    /// Select the focused member.
-    Select,
-    /// Mark or unmark a member.
-    SetMark(bool),
-    /// Mark every shown member.
-    MarkAll,
-    /// Clear the marks.
-    ClearMarks,
-    /// Reorder the saved Load order with the staged [`crate::profile_order::ReorderOp`].
-    /// A Fleet-list reorder is refused unless the fleet view shows Load order; a
-    /// Profiles-list move is not. Settles `Done` once the order is durable.
-    ReorderProfiles,
-    /// Commit the fleet card staged on the fleet model ([`crate::FleetModel::stage_card`]).
-    /// Changes no assignment, Browse pick, form or run.
-    SetFleetCard,
-    /// Mark, unmark or invert the shown fleet rows, or mark rows by status
-    /// ([`crate::MarkOp`]).
-    MarkFleet(crate::fleet::MarkOp),
-    /// Freeze a fleet action into a plan ([`crate::fleet_plan`]): the marked
-    /// profiles, or the shown loaded rows when none are marked. Runs with
-    /// [`crate::Targets::Plan`].
-    PlanFleetAction(crate::fleet_plan::FleetAction),
-    /// Drop the pending fleet plan without running it. A settings copy's start
-    /// hold is released; nothing is written.
-    CancelFleetPlan,
-
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MapCommand {
     /// Walk the focused member to the staged map destination.
     WalkTo,
     /// Walk the marked members.
@@ -224,38 +287,6 @@ pub enum OperatorCommand {
     /// Game input for the focused member: captured keys, a manual WASD step, or a
     /// dialogue answer.
     GameInput,
-
-    /// MultiBox on or off: whether the fleet adopts every running slot, and whether
-    /// Load all focuses like MultiBox-on.
-    SetMultiBox(bool),
-    /// The focused member's raster mode. The renderer switches at once; the
-    /// profile preference is written durably, and the member settles on that write.
-    SetRaster(RasterMode),
-    /// One draw-policy switch. Applies at once; a saved switch settles on the
-    /// preference writer's receipt.
-    SetDraw(DrawSwitch, bool),
-    /// Set how 3D viewport worlds and render heads stay resident across slots.
-    SetViewportResidency(ViewportResidency),
-
-    /// Set one shared navigation preference.
-    SetNavPreference(NavPreference, bool),
-    /// Set the global danger-routing level.
-    SetDangerLevel(DangerLevel),
-    /// Turn the session log file on or off.
-    SetSessionLog(bool),
-    /// Allow or forbid every script to start a fight with a player. Fighting back
-    /// against a player is never affected.
-    SetPvpStartFights(bool),
-    /// Toggle whether unlocked vault character names are hard-locked out as friendly targets.
-    SetTreatVaultProfilesAsFriendly(bool),
-    /// Add the staged external friendly player name to `friendly_targets.extra_friendly_names`.
-    AddExtraFriendlyName,
-    /// Remove the staged external friendly player name from `friendly_targets.extra_friendly_names`.
-    RemoveExtraFriendlyName,
-    /// Persist the staged combat-engine choice (`combat_engine`).
-    SetCombatEngine,
-    /// Persist the map-bake choice.
-    SetMapBakeChoice(MapBakeChoice),
     /// Open the map demand for the bound profile. It stays catalogue-only until bake
     /// consent is given; a held demand is custody, not presentation. Distinct from
     /// [`Self::WalkTo`] and [`Self::BakeMapNow`].
@@ -267,17 +298,72 @@ pub enum OperatorCommand {
     BakeMapNow,
     /// Decline the map-bake prompt; the open demand stays catalogue-only.
     DeclineMapBake,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreferencesCommand {
+    Display(DisplayCommand),
+    Navigation(NavigationCommand),
+    Combat(CombatCommand),
+    Notices(NoticesCommand),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisplayCommand {
+    /// MultiBox on or off: whether the fleet adopts every running slot, and whether
+    /// Load all focuses like MultiBox-on.
+    SetMultiBox(bool),
+    /// One draw-policy switch. Applies at once; a saved switch settles on the
+    /// preference writer's receipt.
+    SetDraw(DrawSwitch, bool),
+    /// Set how 3D viewport worlds and render heads stay resident across slots.
+    SetViewportResidency(ViewportResidency),
+    /// Render every member, or only the selected one.
+    SetRenderAll(bool),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavigationCommand {
+    /// Set one shared navigation preference.
+    SetNavPreference(NavPreference, bool),
+    /// Set the global danger-routing level.
+    SetDangerLevel(DangerLevel),
+    /// Persist the map-bake choice.
+    SetMapBakeChoice(MapBakeChoice),
     /// Persist the staged Quester paths settings.
     SetQuesterPaths,
     /// Reload Quester paths.
     ReloadQuesterPaths,
-    /// Render every member, or only the selected one.
-    SetRenderAll(bool),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CombatCommand {
+    /// Allow or forbid every script to start a fight with a player. Fighting back
+    /// against a player is never affected.
+    SetPvpStartFights(bool),
+    /// Toggle whether unlocked vault character names are hard-locked out as friendly targets.
+    SetTreatVaultProfilesAsFriendly(bool),
+    /// Add the staged external friendly player name to `friendly_targets.extra_friendly_names`.
+    AddExtraFriendlyName,
+    /// Remove the staged external friendly player name from `friendly_targets.extra_friendly_names`.
+    RemoveExtraFriendlyName,
+    /// Persist the staged combat-engine choice (`combat_engine`).
+    SetCombatEngine,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticesCommand {
+    /// Turn the session log file on or off.
+    SetSessionLog(bool),
     /// Acknowledge a one-time notice. A saved acknowledgement settles on the
     /// preference writer's receipt.
     AcknowledgeNotice,
     /// Save the log view to a file (panel log `Save`, TUI log `w`).
     SaveLog,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerCommand {
     /// Add a custom server profile to the durable server roster.
     AddServer,
     /// Add a shipped preset from the catalog to the durable server roster.

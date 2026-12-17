@@ -1,6 +1,7 @@
 //! Live clean-logout through the duel arena: account control and the logout entry points.
 
 use super::*;
+use frontend_core::command::{RunCommand, ScriptsCommand, SessionCommand};
 
 pub(super) struct LiveLogoutAccount {
     pub(super) name: String,
@@ -50,7 +51,10 @@ impl TuiSession {
             control.accounts = accounts;
             control.duel = None;
         }
-        match self.submit_raw(OperatorCommand::Logout, Targets::Everyone) {
+        match self.submit_raw(
+            OperatorCommand::Session(SessionCommand::Logout),
+            Targets::Everyone,
+        ) {
             Ok(_) | Err(SubmitError::NoTarget(_)) => {}
             Err(error) => return Err(format!("logout command failed: {error}")),
         }
@@ -63,7 +67,10 @@ impl TuiSession {
         app: &mut TuiApp,
         deadline: Instant,
     ) -> Result<(), String> {
-        match self.submit_raw(OperatorCommand::StopScript, Targets::Everyone) {
+        match self.submit_raw(
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::StopScript)),
+            Targets::Everyone,
+        ) {
             Ok(_) | Err(SubmitError::NoTarget(_)) => {}
             Err(error) => return Err(format!("script stop command failed: {error}")),
         }
@@ -208,7 +215,10 @@ impl TuiSession {
         }
         let account = account.to_string();
         eprintln!("[tui-play] live logout retry account={account} tick={tick:?}");
-        match self.submit_raw(OperatorCommand::Logout, Targets::Profile(&account)) {
+        match self.submit_raw(
+            OperatorCommand::Session(SessionCommand::Logout),
+            Targets::Profile(&account),
+        ) {
             Ok(_) | Err(SubmitError::NoTarget(_)) => {}
             Err(error) => return Err(format!("logout retry failed: {error}")),
         }

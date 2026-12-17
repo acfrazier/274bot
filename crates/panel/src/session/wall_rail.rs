@@ -1,6 +1,9 @@
 //! Wall focus, multibox, grid and rail membership.
 
 use super::*;
+use frontend_core::command::{
+    DisplayCommand, PreferencesCommand, RunCommand, ScriptsCommand, SessionCommand,
+};
 
 impl Session {
     /// Mirror `wall.members` into `Focus.wall` so `draw_for_slot` can paint unfocused tiles.
@@ -26,7 +29,11 @@ impl Session {
     pub fn login_all(&mut self) {
         let submitted = {
             let (core, mut surface) = self.core_and_surface();
-            core.submit(OperatorCommand::Login, Targets::Everyone, &mut surface)
+            core.submit(
+                OperatorCommand::Session(SessionCommand::Login),
+                Targets::Everyone,
+                &mut surface,
+            )
         };
         match submitted {
             Ok(submitted) => {
@@ -44,7 +51,11 @@ impl Session {
     /// handshake back in.
     pub fn logout_all(&mut self) {
         let (core, mut surface) = self.core_and_surface();
-        let _ = core.submit(OperatorCommand::Logout, Targets::Everyone, &mut surface);
+        let _ = core.submit(
+            OperatorCommand::Session(SessionCommand::Logout),
+            Targets::Everyone,
+            &mut surface,
+        );
     }
 
     /// MultiBox toggle. On seeds the wall with every running slot and opens the wall draw
@@ -53,8 +64,12 @@ impl Session {
     /// the Discard / Keep editing prompt is shown and MultiBox stays on.
     /// Returns whether the toggle was applied.
     pub fn set_multibox(&mut self, on: bool) -> bool {
-        let Some(submitted) = self.submit(OperatorCommand::SetMultiBox(on), Targets::Application)
-        else {
+        let Some(submitted) = self.submit(
+            OperatorCommand::Preferences(PreferencesCommand::Display(DisplayCommand::SetMultiBox(
+                on,
+            ))),
+            Targets::Application,
+        ) else {
             return false;
         };
         let staged = self
@@ -141,7 +156,10 @@ impl Session {
 
     fn rail_remove_at(&mut self, name: &str, now: Instant) {
         self.scripts.stage_cancel_queued("removed");
-        self.submit(OperatorCommand::CancelQueuedStart, Targets::Profile(name));
+        self.submit(
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::CancelQueuedStart)),
+            Targets::Profile(name),
+        );
         self.apply_script_notice();
         if self.mem_relog_armed.as_deref() == Some(name) {
             self.mem_relog_armed = None;
@@ -149,7 +167,7 @@ impl Session {
         let submitted = {
             let (core, mut surface) = self.core_and_surface();
             core.submit_at(
-                OperatorCommand::Remove,
+                OperatorCommand::Session(SessionCommand::Remove),
                 Targets::Profile(name),
                 now,
                 &mut surface,

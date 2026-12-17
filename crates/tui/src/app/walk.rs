@@ -1,3 +1,4 @@
+use crate::app::{MarkAction, TerminalAction};
 use frontend_core::walk_map::WalkSlotStatus;
 
 use super::types::{AppAction, TuiApp, WalkSendMode, WalkSendRow};
@@ -74,24 +75,24 @@ impl TuiApp {
                 .map(|row| row.identity)
                 .collect::<Vec<_>>();
             if !eligible_ids.is_empty() {
-                return AppAction::MarkAll(eligible_ids);
+                return AppAction::Marks(MarkAction::MarkAll(eligible_ids));
             }
         }
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 
     /// Space on the map: mark / unmark the selected bot for the group: the
     /// returned `SetMark` marks or unmarks it.
     pub(crate) fn toggle_walk_send_focused(&mut self) -> AppAction {
         let Some(focused) = self.focused_name() else {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         };
         match self.walk_send.rows.iter().find(|row| row.name() == focused) {
             Some(row) if row.status.is_eligible() => {
                 let on = !self.fleet_model.marks().contains(row.identity);
-                AppAction::SetMark(focused, on)
+                AppAction::Marks(MarkAction::SetMark(focused, on))
             }
-            _ => AppAction::None,
+            _ => AppAction::Terminal(TerminalAction::None),
         }
     }
 }

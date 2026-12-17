@@ -1,6 +1,7 @@
 //! Render, capture and global configuration sections of the side panel.
 
 use super::*;
+use frontend_core::command::{AccountCommand, FormCommand, ProfileCommand};
 
 /// Selected picker button: amber fill, dark text (illuminated invert).
 fn inverted_button(ui: &Ui, label: &str, selected: bool, size: [f32; 2]) -> bool {
@@ -691,7 +692,9 @@ fn auto_login_row(ui: &Ui, session: &mut Session) {
         .map(str::to_owned)
     {
         if let Some(submitted) = session.submit(
-            OperatorCommand::SetAutoLogin(auto_cur),
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetAutoLogin(
+                auto_cur,
+            ))),
             Targets::Profile(&name),
         ) {
             session.error = session
@@ -701,7 +704,9 @@ fn auto_login_row(ui: &Ui, session: &mut Session) {
         }
     }
     let _ = session.submit(
-        OperatorCommand::EditProfileDraft(frontend_core::command::ProfileDraftField::Settings),
+        OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(
+            frontend_core::command::ProfileDraftField::Settings,
+        ))),
         Targets::Application,
     );
 }
@@ -750,7 +755,9 @@ fn world_combo(ui: &Ui, session: &mut Session) {
     }
     if world_changed {
         let _ = session.submit(
-            OperatorCommand::EditProfileDraft(frontend_core::command::ProfileDraftField::Settings),
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(
+                frontend_core::command::ProfileDraftField::Settings,
+            ))),
             Targets::Application,
         );
     }

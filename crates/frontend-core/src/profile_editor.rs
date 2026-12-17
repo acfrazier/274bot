@@ -3,14 +3,15 @@
 //! Discard / Keep editing prompt, and the save feedback.
 //!
 //! The form only stages. Its Save commits the draft through the command
-//! seam: [`OperatorCommand::SaveProfile`] (an existing profile, or a rename
-//! of it) or [`OperatorCommand::CreateProfile`] (the blank new-profile row),
+//! seam: [`crate::command::AccountCommand::SaveProfile`] (an existing profile, or a rename
+//! of it) or [`crate::command::AccountCommand::CreateProfile`] (the blank new-profile row),
 //! with the profile staged on the session first
 //! ([`OperatorSession::stage_profile_write`]). The front end supplies only
 //! its own effects of leaving the form ([`FormLeave`]: closing its window,
 //! turning MultiBox off, opening the import).
 
 use crate::command::OperatorCommand;
+use crate::command::{AccountCommand, ProfileCommand};
 use crate::profile_draft::ProfileDraft;
 use crate::profile_form::{FormSettled, ProfileFormSave};
 use crate::scripts::Scripts;
@@ -242,7 +243,7 @@ impl ProfileEditor {
     /// (open the pending target, or close the form). Returns the prompt so
     /// the front end does its own part ([`FormLeave`]); a
     /// [`FormLeave::DeleteTarget`] still needs its
-    /// [`OperatorCommand::DeleteProfile`]. `None` when no prompt waited.
+    /// [`crate::command::AccountCommand::DeleteProfile`]. `None` when no prompt waited.
     pub(crate) fn discard<Io>(&mut self, core: &OperatorSession<Io>) -> Option<LeavePrompt> {
         let prompt = self.pending.take()?;
         match prompt.leave {
@@ -368,7 +369,10 @@ impl ProfileEditor {
         let rename_from = (!form_target.is_empty() && form_target.trim() != username)
             .then(|| form_target.to_string());
         let creating = form_target.is_empty();
-        if creating != (command == OperatorCommand::CreateProfile) {
+        if creating
+            != (command
+                == OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::CreateProfile)))
+        {
             return Err(self.refuse("credentials: wrong save row for this form"));
         }
         if creating && self.draft.password_is_empty() {

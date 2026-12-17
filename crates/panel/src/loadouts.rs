@@ -10,6 +10,7 @@
 //! supply quantity text.
 
 use dear_imgui_rs::{Condition, StyleVar, Ui, WindowFlags};
+use frontend_core::command::LoadoutCommand;
 
 use crate::session::Session;
 use crate::theme::{scale_px, scale_size, ui_scale};
@@ -71,20 +72,24 @@ pub fn select(session: &mut Session, index: usize) {
     session.loadouts.stage_selection(index);
     submit_row(
         session,
-        OperatorCommand::SelectLoadout,
+        OperatorCommand::Loadout(LoadoutCommand::SelectLoadout),
         Targets::Application,
     );
 }
 
 /// Save the draft over the selected row.
 pub fn save_draft(session: &mut Session) -> bool {
-    submit_row(session, OperatorCommand::SaveLoadout, Targets::Application)
+    submit_row(
+        session,
+        OperatorCommand::Loadout(LoadoutCommand::SaveLoadout),
+        Targets::Application,
+    )
 }
 
 fn add_loadout(session: &mut Session) {
     submit_row(
         session,
-        OperatorCommand::CreateLoadout,
+        OperatorCommand::Loadout(LoadoutCommand::CreateLoadout),
         Targets::Application,
     );
 }
@@ -92,7 +97,7 @@ fn add_loadout(session: &mut Session) {
 fn duplicate_loadout(session: &mut Session) {
     submit_row(
         session,
-        OperatorCommand::DuplicateLoadout,
+        OperatorCommand::Loadout(LoadoutCommand::DuplicateLoadout),
         Targets::Application,
     );
 }
@@ -100,7 +105,7 @@ fn duplicate_loadout(session: &mut Session) {
 fn delete_loadout(session: &mut Session) {
     submit_row(
         session,
-        OperatorCommand::DeleteLoadout,
+        OperatorCommand::Loadout(LoadoutCommand::DeleteLoadout),
         Targets::Application,
     );
 }
@@ -109,7 +114,7 @@ fn delete_loadout(session: &mut Session) {
 fn copy_equipment(session: &mut Session) {
     submit_row(
         session,
-        OperatorCommand::CopyEquipmentToLoadout,
+        OperatorCommand::Loadout(LoadoutCommand::CopyEquipmentToLoadout),
         Targets::Selected,
     );
 }
@@ -144,7 +149,7 @@ fn assign_slot(session: &mut Session, slot: WornSlot, item: Option<String>) {
     draft.set_slot(slot.id(), item);
     submit_row(
         session,
-        OperatorCommand::EditLoadoutDraft(LoadoutField::Equipment),
+        OperatorCommand::Loadout(LoadoutCommand::EditLoadoutDraft(LoadoutField::Equipment)),
         Targets::Application,
     );
 }
@@ -178,7 +183,7 @@ fn set_supply_item(session: &mut Session, index: usize, item: String) -> bool {
     entry.item = item;
     submit_row(
         session,
-        OperatorCommand::EditLoadoutDraft(LoadoutField::Supplies),
+        OperatorCommand::Loadout(LoadoutCommand::EditLoadoutDraft(LoadoutField::Supplies)),
         Targets::Application,
     );
     true
@@ -319,7 +324,7 @@ fn name_field(ui: &Ui, session: &mut Session) {
     if name_edited {
         submit_row(
             session,
-            OperatorCommand::EditLoadoutDraft(LoadoutField::Name),
+            OperatorCommand::Loadout(LoadoutCommand::EditLoadoutDraft(LoadoutField::Name)),
             Targets::Application,
         );
     }
@@ -431,7 +436,7 @@ fn draw_supplies(ui: &Ui, session: &mut Session) {
     if edited {
         submit_row(
             session,
-            OperatorCommand::EditLoadoutDraft(LoadoutField::Supplies),
+            OperatorCommand::Loadout(LoadoutCommand::EditLoadoutDraft(LoadoutField::Supplies)),
             Targets::Application,
         );
     }

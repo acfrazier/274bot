@@ -4,6 +4,7 @@
 //! when cancelled; nothing is kept per bot beside the command record. A
 //! 100-bot world switch keeps one record per bot only while it runs, and
 //! frames while its relogs wait allocate nothing new.
+use frontend_core::command::{FleetCommand, SessionCommand};
 use std::path::PathBuf;
 
 use api::test_support::CountingAllocator;
@@ -132,11 +133,14 @@ fn driver(label: &str) -> FleetDriver {
         &PlayConfig::direct("127.0.0.1", 43594, "/tmp", true),
     )
     .expect("unlock");
-    d.submit(OperatorCommand::Load, Targets::Profiles(&names))
-        .expect("load");
+    d.submit(
+        OperatorCommand::Session(SessionCommand::Load),
+        Targets::Profiles(&names),
+    )
+    .expect("load");
     d.poll();
     d.submit(
-        OperatorCommand::MarkFleet(MarkOp::Shown),
+        OperatorCommand::Fleet(FleetCommand::MarkFleet(MarkOp::Shown)),
         Targets::Application,
     )
     .expect("mark");
@@ -168,23 +172,29 @@ fn a_100_target_plan_and_copy_hold_one_bounded_snapshot() {
     d.models_mut()
         .fleet_mut()
         .stage_card(FleetCard::pinned(gatherer));
-    d.submit(OperatorCommand::SetFleetCard, Targets::Application)
-        .expect("card");
     d.submit(
-        OperatorCommand::PlanFleetAction(FleetAction::Assign),
+        OperatorCommand::Fleet(FleetCommand::SetFleetCard),
+        Targets::Application,
+    )
+    .expect("card");
+    d.submit(
+        OperatorCommand::Fleet(FleetCommand::PlanFleetAction(FleetAction::Assign)),
         Targets::Application,
     )
     .expect("plan assign");
     let command = d.session().fleet_plan().expect("plan").command();
     d.submit(command, Targets::Plan).expect("assign");
     settle_writes(&mut d);
-    d.submit(OperatorCommand::Select, Targets::Profile("bot0000"))
-        .expect("select");
+    d.submit(
+        OperatorCommand::Session(SessionCommand::Select),
+        Targets::Profile("bot0000"),
+    )
+    .expect("select");
     d.poll();
 
     let before = live();
     d.submit(
-        OperatorCommand::PlanFleetAction(FleetAction::Login),
+        OperatorCommand::Fleet(FleetCommand::PlanFleetAction(FleetAction::Login)),
         Targets::Application,
     )
     .expect("plan");
@@ -197,13 +207,16 @@ fn a_100_target_plan_and_copy_hold_one_bounded_snapshot() {
             .count(),
         BOTS
     );
-    d.submit(OperatorCommand::CancelFleetPlan, Targets::Application)
-        .expect("cancel");
+    d.submit(
+        OperatorCommand::Fleet(FleetCommand::CancelFleetPlan),
+        Targets::Application,
+    )
+    .expect("cancel");
     let after_cancel = live() - before;
 
     let before = live();
     d.submit(
-        OperatorCommand::PlanFleetAction(FleetAction::CopySettings),
+        OperatorCommand::Fleet(FleetCommand::PlanFleetAction(FleetAction::CopySettings)),
         Targets::Application,
     )
     .expect("plan copy");
@@ -215,8 +228,11 @@ fn a_100_target_plan_and_copy_hold_one_bounded_snapshot() {
         BOTS - 1,
         "every bot but the source"
     );
-    d.submit(OperatorCommand::CancelFleetPlan, Targets::Application)
-        .expect("cancel copy");
+    d.submit(
+        OperatorCommand::Fleet(FleetCommand::CancelFleetPlan),
+        Targets::Application,
+    )
+    .expect("cancel copy");
     let copy_after_cancel = live() - before;
 
     eprintln!(
@@ -289,7 +305,7 @@ fn a_100_bot_world_switch_holds_bounded_state_and_quiet_frames_grow_nothing() {
 
     let before = live();
     d.submit(
-        OperatorCommand::PlanFleetAction(FleetAction::SwitchWorld(2)),
+        OperatorCommand::Fleet(FleetCommand::PlanFleetAction(FleetAction::SwitchWorld(2))),
         Targets::Application,
     )
     .expect("plan");
@@ -374,24 +390,30 @@ fn a_full_copy_queue_allocates_nothing_while_it_waits() {
     d.models_mut()
         .fleet_mut()
         .stage_card(FleetCard::pinned(gatherer));
-    d.submit(OperatorCommand::SetFleetCard, Targets::Application)
-        .expect("card");
     d.submit(
-        OperatorCommand::PlanFleetAction(FleetAction::Assign),
+        OperatorCommand::Fleet(FleetCommand::SetFleetCard),
+        Targets::Application,
+    )
+    .expect("card");
+    d.submit(
+        OperatorCommand::Fleet(FleetCommand::PlanFleetAction(FleetAction::Assign)),
         Targets::Application,
     )
     .expect("plan assign");
     let command = d.session().fleet_plan().expect("plan").command();
     d.submit(command, Targets::Plan).expect("assign");
     settle_writes(&mut d);
-    d.submit(OperatorCommand::Select, Targets::Profile("bot0000"))
-        .expect("select");
+    d.submit(
+        OperatorCommand::Session(SessionCommand::Select),
+        Targets::Profile("bot0000"),
+    )
+    .expect("select");
     d.poll();
     d.poll();
     let baseline_events = poll_events(&mut d, 20);
 
     d.submit(
-        OperatorCommand::PlanFleetAction(FleetAction::CopySettings),
+        OperatorCommand::Fleet(FleetCommand::PlanFleetAction(FleetAction::CopySettings)),
         Targets::Application,
     )
     .expect("plan copy");

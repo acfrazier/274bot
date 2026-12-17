@@ -1,6 +1,7 @@
 //! Pointing at the 3D viewport and acting through it: hover, selection,
 //! WATCH and CONTROL, the minimenu, walk-click and camera-relative steps.
 
+use crate::app::TerminalAction;
 use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use frontend_core::scripts::ScriptRunState;
 use frontend_core::OpRef;
@@ -30,14 +31,16 @@ fn click(app: &mut TuiApp, (col, row): (u16, u16)) -> AppAction {
 }
 
 fn is_game(action: &AppAction) -> bool {
-    match action {
-        AppAction::Op(..)
-        | AppAction::WalkNearest(_)
-        | AppAction::WalkTile(_)
-        | AppAction::ArmWalk(_) => true,
-        AppAction::Batch(actions) => actions.iter().any(is_game),
-        _ => false,
+    if let AppAction::Terminal(TerminalAction::Batch(actions)) = action {
+        return actions.iter().any(is_game);
     }
+    matches!(
+        action,
+        AppAction::Map(crate::app::MapAction::Op(..))
+            | AppAction::Map(crate::app::MapAction::WalkNearest(_))
+            | AppAction::Map(crate::app::MapAction::WalkTile(_))
+            | AppAction::Map(crate::app::MapAction::ArmWalk(_))
+    )
 }
 
 fn hans() -> OpRef {
@@ -209,7 +212,7 @@ fn the_pointer_leaving_the_viewport_clears_the_hover() {
 fn a_left_click_in_watch_selects_and_the_bot_tab_shows_the_target() {
     let mut app = viewport();
     let action = click_on(&mut app, hans());
-    assert_eq!(action, AppAction::None);
+    assert_eq!(action, AppAction::Terminal(TerminalAction::None));
     assert_eq!(app.selected(), Some(Target::Entity(hans())));
     press(&mut app, KeyCode::F(4));
     let screen = screen_text(&draw(&mut app, 120, 40));
@@ -230,14 +233,17 @@ fn a_press_that_turns_the_view_is_not_a_click() {
         col + 2,
         row,
     );
-    assert!(matches!(turned, AppAction::Camera { .. }));
+    assert!(matches!(
+        turned,
+        AppAction::Map(crate::app::MapAction::Camera { .. })
+    ));
     let released = mouse(
         &mut app,
         MouseEventKind::Up(MouseButton::Left),
         col + 2,
         row,
     );
-    assert_eq!(released, AppAction::None);
+    assert_eq!(released, AppAction::Terminal(TerminalAction::None));
     assert_eq!(app.selected(), None);
 }
 
@@ -293,7 +299,7 @@ fn a_right_click_opens_the_minimenu_at_the_pointer_and_never_acts() {
     press(&mut app, KeyCode::Char('g'));
     let (col, row) = cell_of(&app, hans());
     let action = mouse(&mut app, MouseEventKind::Down(MouseButton::Right), col, row);
-    assert_eq!(action, AppAction::None);
+    assert_eq!(action, AppAction::Terminal(TerminalAction::None));
     let Some(Modal::Context(menu)) = &app.modal else {
         panic!("a minimenu opened");
     };
@@ -325,7 +331,7 @@ fn examine_and_camera_rows_run_in_watch_without_a_prompt() {
         press(&mut app, KeyCode::Down);
     }
     let action = press(&mut app, KeyCode::Enter);
-    assert_eq!(action, AppAction::None);
+    assert_eq!(action, AppAction::Terminal(TerminalAction::None));
     assert!(app.modal.is_none(), "Examine needs no prompt");
     let said = app.error.clone().unwrap_or_default();
     assert!(said.starts_with("Examine Hans"), "{said}");
@@ -333,7 +339,10 @@ fn examine_and_camera_rows_run_in_watch_without_a_prompt() {
     for _ in 0..5 {
         press(&mut app, KeyCode::Down);
     }
-    assert_eq!(press(&mut app, KeyCode::Enter), AppAction::None);
+    assert_eq!(
+        press(&mut app, KeyCode::Enter),
+        AppAction::Terminal(TerminalAction::None)
+    );
     assert!(app.modal.is_none(), "Follow with camera needs no prompt");
     assert_eq!(app.scene.following(), Some(hans()));
     press(&mut app, KeyCode::Char('0'));
@@ -346,7 +355,11 @@ fn a_game_row_in_watch_asks_once_then_takes_control_and_runs() {
     move_onto(&mut app, hans());
     press(&mut app, KeyCode::Enter);
     let asked = press(&mut app, KeyCode::Enter);
-    assert_eq!(asked, AppAction::None, "nothing is sent before the answer");
+    assert_eq!(
+        asked,
+        AppAction::Terminal(TerminalAction::None),
+        "nothing is sent before the answer"
+    );
     let Some(Modal::Confirm(confirm)) = &app.modal else {
         panic!("asks first: {:?}", app.modal);
     };
@@ -359,11 +372,15 @@ fn a_game_row_in_watch_asks_once_then_takes_control_and_runs() {
     assert_eq!(app.control(), Control::Watch);
     assert_eq!(
         press(&mut app, KeyCode::Char('y')),
-        AppAction::Op(hans(), 1)
+        AppAction::Map(crate::app::MapAction::Op(hans(), 1))
     );
     assert_eq!(app.control(), Control::Control);
     let again = click_on(&mut app, hans());
-    assert_eq!(again, AppAction::Op(hans(), 1), "no second prompt");
+    assert_eq!(
+        again,
+        AppAction::Map(crate::app::MapAction::Op(hans(), 1)),
+        "no second prompt"
+    );
     assert!(app.modal.is_none());
 }
 
@@ -373,7 +390,10 @@ fn declining_the_prompt_sends_nothing_and_stays_in_watch() {
     move_onto(&mut app, hans());
     press(&mut app, KeyCode::Char('W'));
     assert!(matches!(app.modal, Some(Modal::Confirm(_))));
-    assert_eq!(press(&mut app, KeyCode::Char('n')), AppAction::None);
+    assert_eq!(
+        press(&mut app, KeyCode::Char('n')),
+        AppAction::Terminal(TerminalAction::None)
+    );
     assert_eq!(app.control(), Control::Watch);
 }
 
@@ -382,15 +402,24 @@ fn control_runs_the_first_action_on_click_and_enter() {
     let mut app = viewport();
     press(&mut app, KeyCode::Char('g'));
     let cell = cell_of(&app, hans());
-    assert_eq!(click(&mut app, cell), AppAction::Op(hans(), 1));
+    assert_eq!(
+        click(&mut app, cell),
+        AppAction::Map(crate::app::MapAction::Op(hans(), 1))
+    );
     move_to(&mut app, cell);
-    assert_eq!(press(&mut app, KeyCode::Enter), AppAction::Op(hans(), 1));
+    assert_eq!(
+        press(&mut app, KeyCode::Enter),
+        AppAction::Map(crate::app::MapAction::Op(hans(), 1))
+    );
     let gate = OpRef::Loc {
         typecode: 77,
         x: fixture::BASE.0 + 50,
         z: fixture::BASE.1 + 49,
     };
-    assert_eq!(click_on(&mut app, gate), AppAction::Op(gate, 1));
+    assert_eq!(
+        click_on(&mut app, gate),
+        AppAction::Map(crate::app::MapAction::Op(gate, 1))
+    );
 }
 
 #[test]
@@ -400,11 +429,11 @@ fn control_walks_to_a_clicked_ground_tile_with_the_clients_scene_walk() {
     let (cell, tile) = ground_cell(&app);
     assert_eq!(
         click(&mut app, cell),
-        AppAction::WalkNearest(Tile {
+        AppAction::Map(crate::app::MapAction::WalkNearest(Tile {
             x: tile.x,
             z: tile.z,
             level: tile.level
-        })
+        }))
     );
 }
 
@@ -416,11 +445,11 @@ fn w_arms_a_routed_walk_to_the_target_after_clearing_the_maps_pending_pick() {
     let action = press(&mut app, KeyCode::Char('W'));
     assert_eq!(
         action,
-        AppAction::ArmWalk(Tile {
+        AppAction::Map(crate::app::MapAction::ArmWalk(Tile {
             x: fixture::BASE.0 + 49,
             z: fixture::BASE.1 + 53,
             level: 0
-        })
+        }))
     );
     assert!(app.map_model.pending().is_none());
 }
@@ -436,7 +465,7 @@ fn the_minimenus_routed_row_arms_the_same_walk() {
     }
     assert!(matches!(
         press(&mut app, KeyCode::Enter),
-        AppAction::ArmWalk(_)
+        AppAction::Map(crate::app::MapAction::ArmWalk(_))
     ));
 }
 
@@ -446,7 +475,10 @@ fn a_running_script_asks_once_for_its_run_and_names_what_it_interrupts() {
     press(&mut app, KeyCode::Char('g'));
     app.script_state = ScriptRunState::Running;
     let cell = cell_of(&app, hans());
-    assert_eq!(click(&mut app, cell), AppAction::None);
+    assert_eq!(
+        click(&mut app, cell),
+        AppAction::Terminal(TerminalAction::None)
+    );
     let Some(Modal::Confirm(confirm)) = &app.modal else {
         panic!("asks first");
     };
@@ -459,16 +491,16 @@ fn a_running_script_asks_once_for_its_run_and_names_what_it_interrupts() {
     press(&mut app, KeyCode::Char('n'));
     assert_eq!(
         click(&mut app, cell),
-        AppAction::None,
+        AppAction::Terminal(TerminalAction::None),
         "declined: asks again"
     );
     assert_eq!(
         press(&mut app, KeyCode::Char('y')),
-        AppAction::Op(hans(), 1)
+        AppAction::Map(crate::app::MapAction::Op(hans(), 1))
     );
     assert_eq!(
         click(&mut app, cell),
-        AppAction::Op(hans(), 1),
+        AppAction::Map(crate::app::MapAction::Op(hans(), 1)),
         "once for the run"
     );
     app.script_state = ScriptRunState::Idle;
@@ -476,7 +508,7 @@ fn a_running_script_asks_once_for_its_run_and_names_what_it_interrupts() {
     app.script_state = ScriptRunState::Running;
     assert_eq!(
         click(&mut app, cell),
-        AppAction::None,
+        AppAction::Terminal(TerminalAction::None),
         "a new run asks again"
     );
     assert!(matches!(app.modal, Some(Modal::Confirm(_))));
@@ -566,15 +598,18 @@ fn dot_and_comma_step_the_target_nearest_first_and_wrap() {
 fn w_a_s_d_step_one_tile_relative_to_the_camera_in_control_only() {
     let mut app = viewport();
     assert_eq!(app.scene.camera.angles().yaw, 512, "looking west");
-    assert_eq!(press(&mut app, KeyCode::Char('w')), AppAction::None);
+    assert_eq!(
+        press(&mut app, KeyCode::Char('w')),
+        AppAction::Terminal(TerminalAction::None)
+    );
     assert!(app.error.clone().unwrap_or_default().starts_with("WATCH"));
     press(&mut app, KeyCode::Char('g'));
     let step = |dx, dz| {
-        AppAction::WalkTile(Tile {
+        AppAction::Map(crate::app::MapAction::WalkTile(Tile {
             x: HERE.x + dx,
             z: HERE.z + dz,
             level: 0,
-        })
+        }))
     };
     assert_eq!(
         press(&mut app, KeyCode::Char('w')),

@@ -1,3 +1,4 @@
+use crate::app::{MarkAction, TerminalAction};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
 use crate::app::{AppAction, TuiApp};
@@ -25,19 +26,19 @@ impl TuiApp {
                 if self.end_scene_drag() {
                     self.scene_click(event.column, event.row)
                 } else {
-                    AppAction::None
+                    AppAction::Terminal(TerminalAction::None)
                 }
             }
             MouseEventKind::Moved => {
                 self.pointer_moved(event.column, event.row);
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             MouseEventKind::Down(MouseButton::Right) => {
                 self.on_right_click(event.column, event.row)
             }
             MouseEventKind::ScrollUp => self.on_scroll(event.column, event.row, -1),
             MouseEventKind::ScrollDown => self.on_scroll(event.column, event.row, 1),
-            _ => AppAction::None,
+            _ => AppAction::Terminal(TerminalAction::None),
         }
     }
 
@@ -65,13 +66,13 @@ impl TuiApp {
 
     fn fleet_click(&mut self, col: u16, row: u16) -> AppAction {
         let Some((position, index)) = self.fleet_row_at(row) else {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         };
         self.table.cursor_to(position, &self.fleet_model);
         if col < self.regions.fleet_rows.x + MARK_COLUMNS {
             return match toggled_mark(&self.fleet_model, index) {
-                Some((name, on)) => AppAction::SetMark(name, on),
-                None => AppAction::None,
+                Some((name, on)) => AppAction::Marks(MarkAction::SetMark(name, on)),
+                None => AppAction::Terminal(TerminalAction::None),
             };
         }
         self.focus_row(index)
@@ -82,37 +83,37 @@ impl TuiApp {
             self.settings_state.row = setting;
             return self.settings_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         }
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 
     /// A right click opens the context menu of the row or pane under the
     /// pointer. It never acts like a left click.
     pub fn on_right_click(&mut self, col: u16, row: u16) -> AppAction {
         if right_click_blocked(self, col, row) {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         if self.scene_right_click(col, row) {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         if let Some(menu) = context_menu_at(self, col, row) {
             self.modal = Some(Modal::Context(menu));
         }
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 
     /// The wheel scrolls the list, log or map under the pointer (`delta`
     /// is -1 for up, 1 for down).
     pub fn on_scroll(&mut self, col: u16, row: u16, delta: isize) -> AppAction {
         if self.params_state.open || self.loadouts_state.open || self.settings_state.open {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         if self.modal.is_some() {
             self.modal_scroll(delta as i32);
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         if self.script_popup_open() {
             self.script_popup_scroll(delta);
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         if contains(self.regions.fleet_rows, col, row) {
             self.table.sync(&self.fleet_model);
@@ -124,13 +125,13 @@ impl TuiApp {
         } else {
             self.scene_wheel(col, row, delta);
         }
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 }
 
 fn click_overlay(app: &mut TuiApp, col: u16, row: u16) -> Option<AppAction> {
     if app.quit || app.params_state.open || app.loadouts_state.open {
-        return Some(AppAction::None);
+        return Some(AppAction::Terminal(TerminalAction::None));
     }
     if app.settings_state.open {
         return Some(app.settings_click(col, row));
@@ -205,7 +206,7 @@ fn click_content_region(app: &mut TuiApp, col: u16, row: u16) -> AppAction {
     }
     if contains(app.regions.map, col, row) {
         app.map_click(col, row);
-        return AppAction::None;
+        return AppAction::Terminal(TerminalAction::None);
     }
     if contains(app.script_area, col, row) {
         return app.script_click(col, row);
@@ -213,7 +214,7 @@ fn click_content_region(app: &mut TuiApp, col: u16, row: u16) -> AppAction {
     if contains(app.chat_area, col, row) {
         return app.chat_click(col, row);
     }
-    AppAction::None
+    AppAction::Terminal(TerminalAction::None)
 }
 
 fn right_click_blocked(app: &mut TuiApp, col: u16, row: u16) -> bool {

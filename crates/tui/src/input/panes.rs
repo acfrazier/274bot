@@ -1,4 +1,7 @@
+use crate::app::{MarkAction, PathAction, SessionAction, SettingsAction, TerminalAction};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use frontend_core::command::SessionCommand;
+use frontend_core::nav_prefs::NavWalk;
 use frontend_core::{MemoryNotice, NavPreference, OperatorCommand};
 
 use crate::app::{AppAction, ErrorNeed, Refusal, TuiApp, ZoneScroll};
@@ -42,16 +45,16 @@ impl TuiApp {
     fn log_action(&mut self, key: KeyEvent) -> Option<AppAction> {
         match self.log.on_key(key) {
             LogKey::Ignored => None,
-            LogKey::Used => Some(AppAction::None),
-            LogKey::Save => Some(AppAction::SaveLog),
-            LogKey::ToggleSessionFile => Some(AppAction::SetSessionLog(
+            LogKey::Used => Some(AppAction::Terminal(TerminalAction::None)),
+            LogKey::Save => Some(AppAction::Terminal(TerminalAction::SaveLog)),
+            LogKey::ToggleSessionFile => Some(AppAction::Terminal(TerminalAction::SetSessionLog(
                 LogPaneState::session_file_toggled(),
-            )),
+            ))),
         }
     }
 
     /// Typing into the fleet filter. The field reports each edit
-    /// ([`AppAction::FleetFilter`]); the dispatcher stages it on the filter
+    /// ([`crate::app::FleetAction::FleetFilter`]); the dispatcher stages it on the filter
     /// text and commits it before the next key, so the rows follow the text
     /// as it is typed.
     fn fleet_filter_key(&mut self, key: KeyEvent) -> Option<AppAction> {
@@ -82,21 +85,21 @@ impl TuiApp {
             _ => return None,
         };
         if let Some(edit) = edit {
-            return Some(AppAction::FleetFilter(edit));
+            return Some(AppAction::Fleet(crate::app::FleetAction::FleetFilter(edit)));
         }
         self.table.sync(&self.fleet_model);
-        Some(AppAction::None)
+        Some(AppAction::Terminal(TerminalAction::None))
     }
 
     /// Enter or a click on universe row `index`: focus a loaded bot, or
     /// say why an unloaded profile cannot be focused.
     pub(crate) fn focus_row(&mut self, index: usize) -> AppAction {
         let Some(row) = self.fleet_model.rows().get(index) else {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         };
         if !row.loaded() {
-            return AppAction::Refused(Refusal {
-                command: Some(OperatorCommand::Select),
+            return AppAction::Session(SessionAction::Refused(Refusal {
+                command: Some(OperatorCommand::Session(SessionCommand::Select)),
                 bot: Some(row.name().to_owned()),
                 reason: format!(
                     "{} is not loaded: mark it and press m to log in",
@@ -104,7 +107,7 @@ impl TuiApp {
                 )
                 .into(),
                 need: Some(ErrorNeed::Loaded(row.name().to_owned())),
-            });
+            }));
         }
         let name = row.name().to_owned();
         let action = self.select_bot(&name);
@@ -122,7 +125,7 @@ impl TuiApp {
             }
         }
         if fleet_move_key(self, &key) {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         fleet_action_key(self, key)
     }
@@ -137,10 +140,14 @@ impl TuiApp {
                     && self.memory.is_some_and(MemoryNotice::can_relog) =>
             {
                 self.focused_name()
-                    .map_or(AppAction::None, AppAction::MemoryRelog)
+                    .map_or(AppAction::Terminal(TerminalAction::None), |name| {
+                        AppAction::Session(SessionAction::MemoryRelog(name))
+                    })
             }
             Screen::Bot => table_command(BOT_KEYS, &key)
-                .map_or(AppAction::None, |command| self.run_command(command)),
+                .map_or(AppAction::Terminal(TerminalAction::None), |command| {
+                    self.run_command(command)
+                }),
             Screen::Map => detail_map_key(self, key),
             Screen::Script => self.script_pane_key(key),
             Screen::Chat => detail_chat_key(self, key),
@@ -156,23 +163,24 @@ impl TuiApp {
             KeyCode::Char('j')
                 if is_text(&key) && self.scroll_quester_start_zones(ZoneScroll::Rows(1)) =>
             {
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             KeyCode::Char('k')
                 if is_text(&key) && self.scroll_quester_start_zones(ZoneScroll::Rows(-1)) =>
             {
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             KeyCode::PageDown if self.scroll_quester_start_zones(ZoneScroll::Page(1)) => {
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             KeyCode::PageUp if self.scroll_quester_start_zones(ZoneScroll::Page(-1)) => {
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
-            KeyCode::Char(c) if is_text(&key) => {
-                script_key_command(c).map_or(AppAction::None, |command| self.run_command(command))
-            }
-            _ => AppAction::None,
+            KeyCode::Char(c) if is_text(&key) => script_key_command(c)
+                .map_or(AppAction::Terminal(TerminalAction::None), |command| {
+                    self.run_command(command)
+                }),
+            _ => AppAction::Terminal(TerminalAction::None),
         }
     }
 
@@ -183,7 +191,7 @@ impl TuiApp {
                 if key.code == KeyCode::Esc {
                     self.focus_main();
                 }
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
         }
     }
@@ -256,7 +264,7 @@ fn fleet_action_key(app: &mut TuiApp, key: KeyEvent) -> AppAction {
     match key.code {
         KeyCode::Enter => {
             let Some(index) = app.table.cursor_row(&app.fleet_model) else {
-                return AppAction::None;
+                return AppAction::Terminal(TerminalAction::None);
             };
             app.focus_row(index)
         }
@@ -266,13 +274,13 @@ fn fleet_action_key(app: &mut TuiApp, key: KeyEvent) -> AppAction {
                 .cursor_row(&app.fleet_model)
                 .and_then(|index| toggled_mark(&app.fleet_model, index))
             {
-                return AppAction::SetMark(name, on);
+                return AppAction::Marks(MarkAction::SetMark(name, on));
             }
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         KeyCode::Char('/') => {
             app.table.editing = true;
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         KeyCode::Esc => fleet_esc_key(app),
         _ => fleet_table_command_key(app, &key),
@@ -281,19 +289,19 @@ fn fleet_action_key(app: &mut TuiApp, key: KeyEvent) -> AppAction {
 
 fn fleet_esc_key(app: &mut TuiApp) -> AppAction {
     if !app.fleet_model.filter().text().is_empty() {
-        return AppAction::FleetFilter(FilterEdit::Clear);
+        return AppAction::Fleet(crate::app::FleetAction::FleetFilter(FilterEdit::Clear));
     }
     if app.regions.class == SizeClass::Compact {
         app.focus_main();
     }
-    AppAction::None
+    AppAction::Terminal(TerminalAction::None)
 }
 
 fn fleet_table_command_key(app: &mut TuiApp, key: &KeyEvent) -> AppAction {
     if let Some(command) = table_command(FLEET_KEYS, key) {
         return app.run_command(command);
     }
-    AppAction::None
+    AppAction::Terminal(TerminalAction::None)
 }
 
 fn detail_map_key(app: &mut TuiApp, key: KeyEvent) -> AppAction {
@@ -309,7 +317,9 @@ fn detail_map_key(app: &mut TuiApp, key: KeyEvent) -> AppAction {
 fn detail_chat_key(app: &mut TuiApp, key: KeyEvent) -> AppAction {
     match table_command(CHAT_KEYS, &key) {
         Some(command) => app.run_command(command),
-        None => app.chat_on_key(key).unwrap_or(AppAction::None),
+        None => app
+            .chat_on_key(key)
+            .unwrap_or(AppAction::Terminal(TerminalAction::None)),
     }
 }
 
@@ -320,14 +330,14 @@ fn detail_config_key(app: &mut TuiApp, key: KeyEvent) -> AppAction {
     if key.code == KeyCode::Esc {
         return app.show_screen(Screen::Bot);
     }
-    AppAction::None
+    AppAction::Terminal(TerminalAction::None)
 }
 
 fn detail_logs_key(app: &mut TuiApp, key: KeyEvent) -> AppAction {
     match app.log_action(key) {
         Some(action) => action,
         None if key.code == KeyCode::Esc => app.show_screen(Screen::Bot),
-        None => AppAction::None,
+        None => AppAction::Terminal(TerminalAction::None),
     }
 }
 
@@ -335,22 +345,22 @@ fn apply_settings_outcome(app: &mut TuiApp, outcome: SettingsKey) -> AppAction {
     match outcome {
         SettingsKey::Changed(edit) => {
             app.settings_dirty = true;
-            AppAction::SettingsDraftEdited(edit)
+            AppAction::Settings(SettingsAction::SettingsDraftEdited(edit))
         }
         SettingsKey::ChangedWithNotice(edit, reason) => {
             app.settings_dirty = true;
             app.error = Some(reason.into());
-            AppAction::SettingsDraftEdited(edit)
+            AppAction::Settings(SettingsAction::SettingsDraftEdited(edit))
         }
         SettingsKey::WalkGlobal(preference) => settings_walk_global(app, preference),
         SettingsKey::MemoryRelog => settings_memory_relog(app),
         SettingsKey::MapBake => {
             app.map_bake_dirty = true;
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         SettingsKey::PauseScriptOnManualWalkAbort => {
             app.pause_script_on_manual_walk_abort_dirty = true;
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         _ => settings_other_outcome(app, outcome),
     }
@@ -358,28 +368,30 @@ fn apply_settings_outcome(app: &mut TuiApp, outcome: SettingsKey) -> AppAction {
 
 fn settings_walk_global(app: &mut TuiApp, preference: NavPreference) -> AppAction {
     let pending = frontend_core::WalkGlobalsView::new(app.nav);
-    if preference == NavPreference::AllowDangerZones && !pending.danger_this_walk(true) {
+    if preference == NavPreference::Walk(NavWalk::AllowDangerZones)
+        && !pending.danger_this_walk(true)
+    {
         app.map_route_through_zones = false;
     }
     app.queue_nav_preference(preference);
     if app.shared_preferences().is_none() {
         app.refresh_walk_permissions();
     }
-    AppAction::None
+    AppAction::Terminal(TerminalAction::None)
 }
 
 fn settings_memory_relog(app: &mut TuiApp) -> AppAction {
     if let Some(name) = app.settings_profile.clone() {
-        return AppAction::MemoryRelog(name);
+        return AppAction::Session(SessionAction::MemoryRelog(name));
     }
-    AppAction::None
+    AppAction::Terminal(TerminalAction::None)
 }
 
 fn settings_other_outcome(app: &mut TuiApp, outcome: SettingsKey) -> AppAction {
     match outcome {
         SettingsKey::ViewportResidency => {
             app.viewport_residency_dirty = true;
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         SettingsKey::PvpStartFights(_)
         | SettingsKey::TreatVaultFriendly(_)
@@ -387,15 +399,15 @@ fn settings_other_outcome(app: &mut TuiApp, outcome: SettingsKey) -> AppAction {
         | SettingsKey::RemoveLastExtraFriendly => settings_combat_outcome(app, outcome),
         SettingsKey::CombatEngine => {
             app.combat_engine_dirty = true;
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         SettingsKey::QuesterPathsChanged => {
             app.quester_paths_dirty = true;
-            AppAction::DismissPathsNotice
+            AppAction::Paths(PathAction::DismissPathsNotice)
         }
-        SettingsKey::ReloadPaths => AppAction::ReloadPaths,
-        SettingsKey::Consumed | SettingsKey::Ignored => AppAction::None,
-        _ => AppAction::None,
+        SettingsKey::ReloadPaths => AppAction::Paths(PathAction::ReloadPaths),
+        SettingsKey::Consumed | SettingsKey::Ignored => AppAction::Terminal(TerminalAction::None),
+        _ => AppAction::Terminal(TerminalAction::None),
     }
 }
 
@@ -418,5 +430,5 @@ fn settings_combat_outcome(app: &mut TuiApp, outcome: SettingsKey) -> AppAction 
         }
         _ => {}
     }
-    AppAction::None
+    AppAction::Terminal(TerminalAction::None)
 }

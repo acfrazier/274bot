@@ -1,6 +1,7 @@
 //! Status pumping, error expiry and focused-slot status queries.
 
 use super::*;
+use frontend_core::command::MapCommand;
 
 impl Session {
     /// Clear the banner message once it has stood for
@@ -230,6 +231,9 @@ impl Session {
             return;
         };
         self.map_desk.stage_internal_debug_command(cmd);
-        self.submit(OperatorCommand::DebugCommand, Targets::Profile(&name));
+        self.submit(
+            OperatorCommand::Map(MapCommand::DebugCommand),
+            Targets::Profile(&name),
+        );
     }
 }

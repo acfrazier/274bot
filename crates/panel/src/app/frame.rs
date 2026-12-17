@@ -1,6 +1,7 @@
 //! Per-frame pumps and the top-level UI frame.
 
 use super::*;
+use frontend_core::command::MapCommand;
 
 /// Non-drawing front of the per-frame UI body: theme, shots, recording, pumps, live tick.
 /// Returns `true` when the live harness ends the run. Call order is the frame's contract:
@@ -268,10 +269,10 @@ fn walk_map_frame(state: &mut PanelState, gpu: &mut Gpu) {
 /// command latched as the panel error.
 fn submit_staged_game_input(state: &mut PanelState) {
     if state.session.map_desk.has_staged_game_input() {
-        if let Some(submitted) = state
-            .session
-            .submit(OperatorCommand::GameInput, Targets::Selected)
-        {
+        if let Some(submitted) = state.session.submit(
+            OperatorCommand::Map(MapCommand::GameInput),
+            Targets::Selected,
+        ) {
             if let Some(error) = state.session.core.command_failure(submitted.request()) {
                 state.session.error = Some(error.to_owned());
             }

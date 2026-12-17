@@ -1,6 +1,7 @@
 //! The rs2b0t profile import controls of the Profiles window.
 
 use super::*;
+use frontend_core::command::{AccountCommand, CatalogCommand, ProfileCommand, ScriptsCommand};
 
 #[cfg(feature = "js")]
 const IMPORT_DELETE_POPUP: &str = "Delete the rs2b0t export file?";
@@ -54,7 +55,12 @@ fn import_path_stage(ui: &Ui, session: &mut Session) -> bool {
         .enter_returns_true(true)
         .build();
     if path_changed {
-        let _ = session.submit(OperatorCommand::EditProfileImportPath, Targets::Application);
+        let _ = session.submit(
+            OperatorCommand::Profile(ProfileCommand::Import(
+                frontend_core::command::ImportCommand::EditProfileImportPath,
+            )),
+            Targets::Application,
+        );
     }
     path_changed
 }
@@ -84,7 +90,9 @@ fn import_preview_stage(ui: &Ui, session: &mut Session) {
     }
     if next != policy {
         let _ = session.submit(
-            OperatorCommand::SetProfileImportPolicy(next),
+            OperatorCommand::Profile(ProfileCommand::Import(
+                frontend_core::command::ImportCommand::SetProfileImportPolicy(next),
+            )),
             Targets::Application,
         );
     }
@@ -96,7 +104,9 @@ fn import_preview_stage(ui: &Ui, session: &mut Session) {
         let mut include = session.profile_import.include_unusable();
         if ui.checkbox("Import unusable accounts", &mut include) {
             let _ = session.submit(
-                OperatorCommand::SetProfileImportIncludeUnusable(include),
+                OperatorCommand::Profile(ProfileCommand::Import(
+                    frontend_core::command::ImportCommand::SetProfileImportIncludeUnusable(include),
+                )),
                 Targets::Application,
             );
         }
@@ -140,8 +150,16 @@ struct PathBarState {
 fn import_path_bar(ui: &Ui, session: &mut Session, bw: f32, state: PathBarState) -> (bool, bool) {
     let mut changed = false;
     if ui.button_with_size("Preview", [bw, 0.0]) || state.entered {
-        let _ = session.submit(OperatorCommand::ImportCatalog, Targets::Application);
-        let _ = session.submit(OperatorCommand::PreviewProfileImport, Targets::Application);
+        let _ = session.submit(
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ImportCatalog)),
+            Targets::Application,
+        );
+        let _ = session.submit(
+            OperatorCommand::Profile(ProfileCommand::Import(
+                frontend_core::command::ImportCommand::PreviewProfileImport,
+            )),
+            Targets::Application,
+        );
         changed = true;
     }
     if !state.stack {
@@ -167,7 +185,9 @@ fn import_preview_bar(ui: &Ui, session: &mut Session, bw: f32, stack: bool) -> (
     }
     if ui.button_with_size("Back##rs2b0t-import", [bw, 0.0]) {
         let _ = session.submit(
-            OperatorCommand::ReturnToProfileImportPath,
+            OperatorCommand::Profile(ProfileCommand::Import(
+                frontend_core::command::ImportCommand::ReturnToProfileImportPath,
+            )),
             Targets::Application,
         );
         changed = true;
@@ -191,28 +211,34 @@ fn import_preview_action(session: &mut Session) {
                 .map(|(index, name, command)| (index, name.to_owned(), command))
                 .collect::<Vec<_>>();
             for (index, name, planned_command) in planned {
-                let staged = match planned_command {
-                    OperatorCommand::CreateProfile => {
-                        session.profile_import.stage_create_account(index)
-                    }
-                    OperatorCommand::SaveProfile => {
-                        session.profile_import.stage_save_account(index)
-                    }
-                    _ => {
-                        session.refuse_command(
-                            planned_command,
-                            &[&name],
-                            None,
-                            &format!("Profile import account {name} has an unsupported writer."),
-                        );
-                        break;
-                    }
+                let staged = if planned_command
+                    == OperatorCommand::Profile(ProfileCommand::Account(
+                        AccountCommand::CreateProfile,
+                    )) {
+                    session.profile_import.stage_create_account(index)
+                } else if planned_command
+                    == OperatorCommand::Profile(ProfileCommand::Account(
+                        AccountCommand::SaveProfile,
+                    ))
+                {
+                    session.profile_import.stage_save_account(index)
+                } else {
+                    session.refuse_command(
+                        planned_command,
+                        &[&name],
+                        None,
+                        &format!("Profile import account {name} has an unsupported writer."),
+                    );
+                    break;
                 };
                 if let Err(error) = staged {
                     session.refuse_command(planned_command, &[&name], None, &error.to_string());
                     break;
                 }
-                let targets = if planned_command == OperatorCommand::CreateProfile {
+                let targets = if planned_command
+                    == OperatorCommand::Profile(ProfileCommand::Account(
+                        AccountCommand::CreateProfile,
+                    )) {
                     Targets::Application
                 } else {
                     Targets::Profile(&name)
@@ -222,7 +248,9 @@ fn import_preview_action(session: &mut Session) {
             }
         }
         Err(error) => session.refuse_command(
-            OperatorCommand::PreviewProfileImport,
+            OperatorCommand::Profile(ProfileCommand::Import(
+                frontend_core::command::ImportCommand::PreviewProfileImport,
+            )),
             &[],
             None,
             &error.to_string(),
@@ -239,7 +267,9 @@ fn import_report_bar(ui: &Ui, session: &mut Session, bw: f32, stack: bool) -> (b
         if ui.button_with_size("Delete export file…", [bw, 0.0]) {
             session.import_delete_understood = false;
             let _ = session.submit(
-                OperatorCommand::SetProfileImportDeletePrompt(true),
+                OperatorCommand::Profile(ProfileCommand::Import(
+                    frontend_core::command::ImportCommand::SetProfileImportDeletePrompt(true),
+                )),
                 Targets::Application,
             );
             if session.profile_import.delete_asked() {
@@ -273,13 +303,17 @@ fn import_report_bar(ui: &Ui, session: &mut Session, bw: f32, stack: bool) -> (b
         &mut session.import_delete_understood,
     ) {
         let _ = session.submit(
-            OperatorCommand::DeleteProfileImportExport,
+            OperatorCommand::Profile(ProfileCommand::Import(
+                frontend_core::command::ImportCommand::DeleteProfileImportExport,
+            )),
             Targets::Application,
         );
         changed = true;
     } else if delete_prompt_asked && !ui.is_popup_open(IMPORT_DELETE_POPUP) {
         let _ = session.submit(
-            OperatorCommand::SetProfileImportDeletePrompt(false),
+            OperatorCommand::Profile(ProfileCommand::Import(
+                frontend_core::command::ImportCommand::SetProfileImportDeletePrompt(false),
+            )),
             Targets::Application,
         );
     }

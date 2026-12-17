@@ -7,6 +7,7 @@
 //! never blocks a panel frame.
 
 use dear_imgui_rs::{Condition, Ui};
+use frontend_core::command::ServerCommand;
 use frontend_core::server_roster::{
     find_profile, LaunchProfile, LaunchTransport, ServerRoster, StoreVersion,
 };
@@ -56,7 +57,10 @@ pub fn add_custom(session: &mut Session, profile: LaunchProfile) -> bool {
     };
     session.core.stage_add_server(expected, profile);
     session
-        .submit(OperatorCommand::AddServer, Targets::Application)
+        .submit(
+            OperatorCommand::Server(ServerCommand::AddServer),
+            Targets::Application,
+        )
         .is_some()
 }
 
@@ -67,7 +71,10 @@ pub fn add_preset(session: &mut Session, preset: &str) -> bool {
     };
     session.core.stage_add_server_preset(expected, preset);
     session
-        .submit(OperatorCommand::AddServerPreset, Targets::Application)
+        .submit(
+            OperatorCommand::Server(ServerCommand::AddServerPreset),
+            Targets::Application,
+        )
         .is_some()
 }
 
@@ -78,7 +85,10 @@ pub fn edit_server(session: &mut Session, target: &str, profile: LaunchProfile) 
     };
     session.core.stage_edit_server(expected, target, profile);
     session
-        .submit(OperatorCommand::EditServer, Targets::Application)
+        .submit(
+            OperatorCommand::Server(ServerCommand::EditServer),
+            Targets::Application,
+        )
         .is_some()
 }
 
@@ -89,7 +99,10 @@ pub fn remove_server(session: &mut Session, target: &str) -> bool {
     };
     session.core.stage_remove_server(expected, target);
     session
-        .submit(OperatorCommand::RemoveServer, Targets::Application)
+        .submit(
+            OperatorCommand::Server(ServerCommand::RemoveServer),
+            Targets::Application,
+        )
         .is_some()
 }
 

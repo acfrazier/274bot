@@ -6,6 +6,7 @@
 //! model, and Esc clears or closes the map. The optional wilderness layer is
 //! toggled from the command palette.
 
+use frontend_core::nav_prefs::NavInterface;
 mod render;
 
 use crossterm::event::{KeyCode, KeyEvent};
@@ -31,8 +32,11 @@ pub const DEFAULT_CENTRE: (i32, i32) = (3220, 3220);
 /// service's preferences. `MapView::new` does not touch the operator's home.
 /// (Changing it is the `SetNavPreference` command.)
 fn persisted_wilderness(preferences: &Preferences) -> bool {
-    frontend_core::nav_preference(preferences, frontend_core::NavPreference::ShowSpecialAreas)
-        .unwrap_or(false)
+    frontend_core::nav_preference(
+        preferences,
+        frontend_core::NavPreference::Interface(NavInterface::ShowSpecialAreas),
+    )
+    .unwrap_or(false)
 }
 
 /// Optional map layers. Reach consumes the bound verified paint bitset,

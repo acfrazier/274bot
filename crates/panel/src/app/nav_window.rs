@@ -1,6 +1,8 @@
 //! Navigation settings window and routing feedback.
 
 use super::*;
+use frontend_core::command::{NavigationCommand, PreferencesCommand};
+use frontend_core::nav_prefs::{NavInterface, NavWalk};
 
 /// The pending or failed state of the routing permissions, one line per
 /// setting that has one, named by its label (the group's checkboxes and the
@@ -10,23 +12,23 @@ fn routing_feedback(ui: &Ui, session: &mut Session) {
     let rows = [
         (
             frontend_core::GLOBAL_PERMISSION_LABELS[0].1,
-            Setting::Nav(N::AllowTeleports),
+            Setting::Nav(N::Walk(NavWalk::AllowTeleports)),
         ),
         (
             frontend_core::GLOBAL_PERMISSION_LABELS[1].1,
-            Setting::Nav(N::AllowWilderness),
+            Setting::Nav(N::Walk(NavWalk::AllowWilderness)),
         ),
         (
             frontend_core::GLOBAL_PERMISSION_LABELS[2].1,
-            Setting::Nav(N::AllowBankFetch),
+            Setting::Nav(N::Walk(NavWalk::AllowBankFetch)),
         ),
         (
             frontend_core::PREREQ_PERMISSION_LABELS[0].1,
-            Setting::Nav(N::AllowPrereqDialogue),
+            Setting::Nav(N::Walk(NavWalk::AllowPrereqDialogue)),
         ),
         (
             frontend_core::PREREQ_PERMISSION_LABELS[1].1,
-            Setting::Nav(N::AllowQuestStart),
+            Setting::Nav(N::Walk(NavWalk::AllowQuestStart)),
         ),
         (
             frontend_core::GLOBAL_PERMISSION_LABELS[3].1,
@@ -220,7 +222,9 @@ fn nav_pause_row(
     setting_feedback_line(
         ui,
         session,
-        Setting::Nav(frontend_core::NavPreference::PauseScriptOnManualWalkAbort),
+        Setting::Nav(frontend_core::NavPreference::Interface(
+            NavInterface::PauseScriptOnManualWalkAbort,
+        )),
     );
     changed
 }
@@ -338,43 +342,43 @@ fn commit_nav_settings(
     };
     let flags = [
         (
-            P::AllowTeleports,
+            P::Walk(NavWalk::AllowTeleports),
             "allow_teleports",
             before.allow_teleports,
             after.allow_teleports,
         ),
         (
-            P::AllowWilderness,
+            P::Walk(NavWalk::AllowWilderness),
             "allow_wilderness",
             before.allow_wilderness,
             after.allow_wilderness,
         ),
         (
-            P::AllowBankFetch,
+            P::Walk(NavWalk::AllowBankFetch),
             "allow_bank_fetch",
             before.allow_bank_fetch,
             after.allow_bank_fetch,
         ),
         (
-            P::AllowPrereqDialogue,
+            P::Walk(NavWalk::AllowPrereqDialogue),
             "allow_prereq_dialogue",
             before.allow_prereq_dialogue,
             after.allow_prereq_dialogue,
         ),
         (
-            P::AllowQuestStart,
+            P::Walk(NavWalk::AllowQuestStart),
             "allow_quest_start",
             before.allow_quest_start,
             after.allow_quest_start,
         ),
         (
-            P::PauseScriptOnManualWalkAbort,
+            P::Interface(NavInterface::PauseScriptOnManualWalkAbort),
             "pause_script_on_manual_walk_abort",
             before.pause_script_on_manual_walk_abort,
             after.pause_script_on_manual_walk_abort,
         ),
         (
-            P::ShowSpecialAreas,
+            P::Interface(NavInterface::ShowSpecialAreas),
             "show_special_areas",
             before.show_special_areas,
             after.show_special_areas,
@@ -383,14 +387,21 @@ fn commit_nav_settings(
     for (preference, key, was, now) in flags {
         if was != now {
             session.remember_nav_preference(key, now);
-            submit(session, OperatorCommand::SetNavPreference(preference, now));
+            submit(
+                session,
+                OperatorCommand::Preferences(PreferencesCommand::Navigation(
+                    NavigationCommand::SetNavPreference(preference, now),
+                )),
+            );
         }
     }
     if before.danger_level() != after.danger_level() {
         session.remember_nav_preference("allow_danger_zones", after.allow_danger_zones);
         submit(
             session,
-            OperatorCommand::SetDangerLevel(after.danger_level()),
+            OperatorCommand::Preferences(PreferencesCommand::Navigation(
+                NavigationCommand::SetDangerLevel(after.danger_level()),
+            )),
         );
     }
 

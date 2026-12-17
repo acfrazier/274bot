@@ -51,7 +51,7 @@ pub struct FleetModel {
     /// changed), never for a filter, order or mark change.
     pub(super) rows_generation: u64,
     /// The card the fleet buttons use, and the one staged for the next
-    /// [`crate::OperatorCommand::SetFleetCard`].
+    /// [`crate::command::FleetCommand::SetFleetCard`].
     pub(super) card: FleetCard,
     pub(super) staged_card: Option<FleetCard>,
     /// The card label and the inputs it was built from
@@ -163,7 +163,7 @@ impl FleetModel {
     }
 
     /// The staged filter text, for a text field to edit; the shown rows
-    /// follow it only when [`crate::OperatorCommand::SetFleetFilter`]
+    /// follow it only when [`crate::command::FleetCommand::SetFleetFilter`]
     /// commits it.
     pub fn staged_filter_mut(&mut self) -> &mut String {
         self.filter.staged_mut()

@@ -4,6 +4,12 @@
 //! missing check and the wait target of every [`Unavailable`] gate. Kept
 //! apart from the command vocabulary in [`super::Command`].
 
+#[cfg(feature = "js")]
+use frontend_core::command::CatalogCommand;
+use frontend_core::command::{
+    AccountCommand, FleetCommand, MapCommand, NoticesCommand, PreferencesCommand, ProfileCommand,
+    RunCommand, ScriptsCommand, SessionCommand,
+};
 use frontend_core::scripts::ScriptRunState;
 use frontend_core::{MarkOp, OperatorCommand};
 
@@ -150,12 +156,18 @@ fn layout_preconditions(command: Command) -> Option<&'static [Unavailable]> {
 /// The operator commands of the fleet-table mark and picker commands.
 fn fleet_operator_command(command: Command) -> Option<OperatorCommand> {
     Some(match command {
-        Command::Fleet(action) => OperatorCommand::PlanFleetAction(action),
-        Command::MarkAllShown => OperatorCommand::MarkFleet(MarkOp::Shown),
-        Command::UnmarkShown => OperatorCommand::MarkFleet(MarkOp::UnmarkShown),
-        Command::InvertShown => OperatorCommand::MarkFleet(MarkOp::InvertShown),
-        Command::MarkWhere(predicate) => OperatorCommand::MarkFleet(MarkOp::Where(predicate)),
-        Command::ClearMarks => OperatorCommand::ClearMarks,
+        Command::Fleet(action) => OperatorCommand::Fleet(FleetCommand::PlanFleetAction(action)),
+        Command::MarkAllShown => OperatorCommand::Fleet(FleetCommand::MarkFleet(MarkOp::Shown)),
+        Command::UnmarkShown => {
+            OperatorCommand::Fleet(FleetCommand::MarkFleet(MarkOp::UnmarkShown))
+        }
+        Command::InvertShown => {
+            OperatorCommand::Fleet(FleetCommand::MarkFleet(MarkOp::InvertShown))
+        }
+        Command::MarkWhere(predicate) => {
+            OperatorCommand::Fleet(FleetCommand::MarkFleet(MarkOp::Where(predicate)))
+        }
+        Command::ClearMarks => OperatorCommand::Fleet(FleetCommand::ClearMarks),
         _ => return None,
     })
 }
@@ -164,10 +176,10 @@ fn fleet_operator_command(command: Command) -> Option<OperatorCommand> {
 fn reorder_operator_command(command: Command, app: &TuiApp) -> Option<OperatorCommand> {
     match command {
         Command::MoveProfileUp | Command::MoveProfileDown | Command::MoveMarkedToTop => {
-            Some(OperatorCommand::ReorderProfiles)
+            Some(OperatorCommand::Fleet(FleetCommand::ReorderProfiles))
         }
-        Command::CycleFleetSort => Some(OperatorCommand::SetFleetSort(crate::fleet::next_order(
-            app.fleet_model.order(),
+        Command::CycleFleetSort => Some(OperatorCommand::Fleet(FleetCommand::SetFleetSort(
+            crate::fleet::next_order(app.fleet_model.order()),
         ))),
         _ => None,
     }
@@ -176,11 +188,15 @@ fn reorder_operator_command(command: Command, app: &TuiApp) -> Option<OperatorCo
 /// The operator commands of the session and Bot-tab commands.
 fn session_operator_command(command: Command) -> Option<OperatorCommand> {
     Some(match command {
-        Command::Login => OperatorCommand::Login,
-        Command::Logout => OperatorCommand::Logout,
-        Command::Remove => OperatorCommand::Remove,
-        Command::DismissNotice => OperatorCommand::AcknowledgeNotice,
-        Command::SkipTutorial => OperatorCommand::SkipTutorial,
+        Command::Login => OperatorCommand::Session(SessionCommand::Login),
+        Command::Logout => OperatorCommand::Session(SessionCommand::Logout),
+        Command::Remove => OperatorCommand::Session(SessionCommand::Remove),
+        Command::DismissNotice => OperatorCommand::Preferences(PreferencesCommand::Notices(
+            NoticesCommand::AcknowledgeNotice,
+        )),
+        Command::SkipTutorial => {
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SkipTutorial))
+        }
         _ => return None,
     })
 }
@@ -188,10 +204,14 @@ fn session_operator_command(command: Command) -> Option<OperatorCommand> {
 /// The operator commands of the map and log commands.
 fn map_log_operator_command(command: Command, app: &TuiApp) -> Option<OperatorCommand> {
     Some(match command {
-        Command::MapWalk if app.walk_send.mode == WalkSendMode::Group => OperatorCommand::GroupWalk,
-        Command::MapWalk => OperatorCommand::WalkTo,
-        Command::MapTeleport => OperatorCommand::Teleport,
-        Command::LogSave => OperatorCommand::SaveLog,
+        Command::MapWalk if app.walk_send.mode == WalkSendMode::Group => {
+            OperatorCommand::Map(MapCommand::GroupWalk)
+        }
+        Command::MapWalk => OperatorCommand::Map(MapCommand::WalkTo),
+        Command::MapTeleport => OperatorCommand::Map(MapCommand::Teleport),
+        Command::LogSave => {
+            OperatorCommand::Preferences(PreferencesCommand::Notices(NoticesCommand::SaveLog))
+        }
         _ => return None,
     })
 }
@@ -199,18 +219,30 @@ fn map_log_operator_command(command: Command, app: &TuiApp) -> Option<OperatorCo
 /// The operator commands of the script commands.
 fn script_operator_command(command: Command, app: &TuiApp) -> Option<OperatorCommand> {
     Some(match command {
-        Command::ScriptStart => OperatorCommand::StartScript,
-        Command::ScriptPause if app.script_state == ScriptRunState::Paused => {
-            OperatorCommand::ResumeScript
+        Command::ScriptStart => {
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::StartScript))
         }
-        Command::ScriptPause => OperatorCommand::PauseScript,
-        Command::ScriptStop => OperatorCommand::StopScript,
+        Command::ScriptPause if app.script_state == ScriptRunState::Paused => {
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::ResumeScript))
+        }
+        Command::ScriptPause => {
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::PauseScript))
+        }
+        Command::ScriptStop => {
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::StopScript))
+        }
         #[cfg(feature = "js")]
-        Command::ScriptReload if app.reload_confirm => OperatorCommand::ConfirmReload,
+        Command::ScriptReload if app.reload_confirm => {
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ConfirmReload))
+        }
         #[cfg(feature = "js")]
-        Command::ScriptReload => OperatorCommand::ReloadScripts,
+        Command::ScriptReload => {
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ReloadScripts))
+        }
         #[cfg(feature = "js")]
-        Command::ScriptReloadCancel => OperatorCommand::CancelReload,
+        Command::ScriptReloadCancel => {
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::CancelReload))
+        }
         _ => return None,
     })
 }

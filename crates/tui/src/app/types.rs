@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crossterm::event::KeyEvent;
+use super::actions::*;
 use ratatui::layout::Rect;
 
 use api::snapshot::{ChatLineView, ChatOptionView, WorldTile};
@@ -14,7 +14,7 @@ use nav_planner::tile::Tile;
 use nav_planner::world::NavWorld;
 
 use crate::arrange::Arrangement;
-use crate::chat::{chat_modal_open, ChatAction, ChatState, ChatView};
+use crate::chat::{chat_modal_open, ChatState, ChatView};
 use crate::commands::Unavailable;
 use crate::fleet::FleetState;
 use crate::layout::{Pane, Regions, Screen};
@@ -24,7 +24,7 @@ use crate::overlay::Modal;
 use crate::script_params::ParamsState;
 use crate::script_shape::BrowseCard;
 use crate::servers::ServersState;
-use crate::settings::{SettingsEdit, SettingsState};
+use crate::settings::SettingsState;
 use crate::vector::radar::RadarState;
 
 /// What the WalkTo pane shows.
@@ -201,177 +201,25 @@ pub struct Refusal {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AppAction {
-    /// Quit the app.
-    Quit,
-    /// The app refuses a command before any submission; the session shows
-    /// the reason and logs it at the command boundary.
-    Refused(Refusal),
-    /// Select `name` (mirrored onto the core `select`); never a spawn or
-    /// login. Only fleet rows, context menus and the palette produce it.
-    Focus(String),
-    /// Activate the focused Map pane and request catalogue-only demand.
-    MapOpen,
-    /// Leave the Map pane and release map-owned resident state.
-    MapClose,
-    /// Map Walk-confirm: route `from` → tile and arm via `arm_walk_on`.
-    ArmWalk(Tile),
-    /// Group Walk-confirm: consume one destination plan for checked bots.
-    MapWalkGroup,
-    /// WASD one-tile walk: a direct one-step move on the focused slot.
-    WalkTile(Tile),
-    /// The client's ground click on the focused slot: a scene walk to the
-    /// nearest reachable tile.
-    WalkNearest(Tile),
-    /// Run the 1-based menu slot of an entity on the focused slot; the slot
-    /// resolves it against its own snapshot and says why it refuses.
-    Op(frontend_core::OpRef, u8),
-    /// The operator orbited the 3D viewport: write this orbit yaw (0-2047)
-    /// and pitch (128-383) to the focused slot's client, whose camera the
-    /// viewport follows.
-    Camera { yaw: i32, pitch: i32 },
-    /// Local debug teleport is intentionally a separate named action. The
-    /// binary/host must authorize it; the TUI never treats a pin as proof.
-    MapTeleport(Tile),
-    /// Reload the shared Quester Path registry without starting a Path.
-    ReloadPaths,
-    /// Dismiss the Quester Paths status line (`AcknowledgeNotice`).
-    DismissPathsNotice,
-    /// Mark or unmark `name`'s fleet row (`SetMark`): the row selection and
-    /// the Walk-send group checklist.
-    SetMark(String, bool),
-    /// Mark these members' fleet rows (`MarkAll`): the eligible Walk-send
-    /// rows.
-    MarkAll(Vec<frontend_core::ProfileIdentity>),
-    /// Clear every row mark (`ClearMarks`).
-    ClearMarks,
-    /// Mark, unmark or invert the shown rows, or mark the shown rows in a
-    /// status (`MarkFleet`).
-    MarkFleet(frontend_core::MarkOp),
-    /// Make this the card the fleet actions use (`SetFleetCard`). Changes
-    /// no Browse pick, form or run.
-    PickFleetCard(frontend_core::FleetCard),
-    /// Show this fleet order (`SetFleetSort`). The shown rows follow it and
-    /// the cursor stays on its profile.
-    SetFleetSort(frontend_core::FleetOrder),
-    /// Open the world picker: `Some(name)` moves that profile, `None` the
-    /// marked rows; the dispatcher reads the worlds from the core.
-    PickWorld(Option<String>),
-    /// Plan moving `profile` (`None`: the marked rows) to this public world
-    /// through the fleet plan flow.
-    PlanSwitchWorld(Option<String>, u16),
-    /// Move profiles in the saved Load order (`ReorderProfiles`): the
-    /// dispatcher stages the op and submits it with the fleet model lent.
-    ReorderProfiles(frontend_core::ReorderOp),
-    /// Edit the fleet filter text and commit it (`SetFleetFilter`).
-    FleetFilter(crate::fleet::FilterEdit),
-    /// Save the rows the log view shows (`SaveLog`).
-    SaveLog,
-    /// Turn the session log file on or off (`SetSessionLog`).
-    SetSessionLog(bool),
-    /// Save the map's special-areas overlay choice (`SetNavPreference`).
-    MapWilderness(bool),
-    /// Chat modal advance: Continue / Answer on the focused slot.
-    Chat(ChatAction),
-    /// Log in the selected member (explicit handshake).
-    Login,
-    /// Log out the selected member (it stays loaded, latched).
-    Logout,
-    /// Relog the settings-bound member for a memory-mode switch (the
-    /// settings popup's `r` key): the binary confirms first when a
-    /// running script would be interrupted.
-    MemoryRelog(String),
-    /// Confirmed memory Relog-now: log out and back in through the FIFO.
-    MemoryRelogNow(String),
-    /// Remove this member from the fleet (clean logout, then stop). The
-    /// name was frozen when the operator confirmed.
-    Remove(String),
-    /// Start the Browse-selected script on the focused slot.
-    ScriptStart(frontend_core::scripts::ScriptChoice),
-    /// Toggle pause/resume on the focused slot's script (`Play::script_pause`
-    /// / [`Play::script_resume`], like the panel's `script_toggle_pause`).
-    ScriptPause,
-    /// Stop the focused slot's script (`Play::script_stop`).
-    ScriptStop,
-    /// Open the script Browse picker (registry cards).
-    ScriptBrowse,
-    /// Open the script params popup for the selected card.
-    ScriptParams,
-    /// Freeze a fleet action into a core plan (`PlanFleetAction`): it runs
-    /// at once when it needs no confirmation, otherwise the confirm
-    /// overlay shows the plan's prompt.
-    PlanFleet(frontend_core::FleetAction),
-    /// Confirm: run the waiting fleet plan for this action (`Targets::Plan`).
-    RunFleetPlan(frontend_core::FleetAction),
-    /// Cancel: drop the waiting fleet plan (`CancelFleetPlan`).
-    CancelFleetPlan,
-    /// Reload the focused heading's card, or confirm a shown warning.
-    #[cfg(feature = "js")]
-    ScriptReload,
-    /// Discard a prepared reload without touching any run.
-    #[cfg(feature = "js")]
-    ScriptReloadCancel,
-    /// Prepare Apply to all for the params popup's card.
-    ScriptSyncPrepare,
-    /// Apply the prepared Apply to all.
-    ScriptSyncApply,
-    /// Drop the prepared Apply to all.
-    ScriptSyncCancel,
-    /// Restart only profiles whose saved settings need a new script run.
-    ScriptRestartSettings,
-    /// Leave the current runs active and defer these settings.
-    ScriptRestartLater,
-    /// Open the first-run rs2b0t catalog folder browser.
-    #[cfg(feature = "js")]
-    ScriptImportCatalog,
-    /// Hide the catalog popup; a running import continues.
-    #[cfg(feature = "js")]
-    ScriptHideCatalog,
-    /// Defer the rs2b0t catalog import (Not now).
-    #[cfg(feature = "js")]
-    ScriptDeferCatalog,
-    /// Import catalog from the chosen clone root.
-    #[cfg(feature = "js")]
-    ScriptUseCatalog,
-    /// Load a local script file into the library and select it.
-    #[cfg(any(feature = "js", feature = "luau"))]
-    ScriptLoad(std::path::PathBuf),
-    /// Persist the background-bots notice ("Got it, don't show again").
-    AckBackground,
-    /// Skip the focused bot's tutorial (`OperatorSession::skip_tutorial`).
-    SkipTutorial,
-    /// Commit a changed TUI settings draft to the shared form-save model.
-    SettingsDraftEdited(SettingsEdit),
-    /// One step of the rs2b0t profile import; the binary owns the flow.
-    #[cfg(feature = "js")]
-    ProfileImport(crate::profile_import::ImportAction),
-    /// Open the shared New profile form (`OpenNewProfileForm`); the
-    /// overlay is already open, the binary opens the editor behind it.
-    OpenNewProfile,
-    /// A key for the New profile overlay: the binary owns the editor.
-    NewProfileKey(KeyEvent),
-    /// A key for the parameters popup: the binary owns the commit path.
-    ParamsKey(KeyEvent),
-    /// A key for the loadouts popup: the binary owns the form.
-    LoadoutsKey(KeyEvent),
-    /// A key for the servers popup: the binary submits to frontend-core.
-    ServersKey(KeyEvent),
-    /// Turn terminal mouse capture on or off (off lets the terminal
-    /// select and copy text).
-    MouseCapture(bool),
-    /// Two actions from one input, in order (for example leaving the Map
-    /// and opening Browse).
-    Batch(Vec<AppAction>),
-    /// Nothing to dispatch.
-    None,
+    Session(SessionAction),
+    Map(MapAction),
+    Paths(PathAction),
+    Marks(MarkAction),
+    Fleet(FleetAction),
+    Scripts(ScriptsAction),
+    Settings(SettingsAction),
+    Profile(ProfileAction),
+    Params(ParamsAction),
+    Terminal(TerminalAction),
 }
 
 impl AppAction {
     /// `first` then `second`, dropping `None`s.
     pub fn batch(first: AppAction, second: AppAction) -> AppAction {
         match (first, second) {
-            (AppAction::None, second) => second,
-            (first, AppAction::None) => first,
-            (first, second) => AppAction::Batch(vec![first, second]),
+            (AppAction::Terminal(TerminalAction::None), second) => second,
+            (first, AppAction::Terminal(TerminalAction::None)) => first,
+            (first, second) => AppAction::Terminal(TerminalAction::Batch(vec![first, second])),
         }
     }
 }

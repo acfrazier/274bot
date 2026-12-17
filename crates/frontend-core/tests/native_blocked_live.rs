@@ -1,5 +1,6 @@
 //! Real-content Running+Blocked Gatherer through the shared panel/TUI projection.
 //! Only the minted account's tutorial state, pack, skill and position are seeded.
+use frontend_core::command::{RunCommand, ScriptsCommand, SessionCommand};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -282,14 +283,14 @@ fn gatherer_parked_status_is_shared_and_controllable() {
         submit_and_wait(
             &mut session,
             &mut surface,
-            OperatorCommand::Load,
+            OperatorCommand::Session(SessionCommand::Load),
             &account,
             deadline,
         )?;
         submit_and_wait(
             &mut session,
             &mut surface,
-            OperatorCommand::Select,
+            OperatorCommand::Session(SessionCommand::Select),
             &account,
             deadline,
         )?;
@@ -424,7 +425,7 @@ fn gatherer_parked_status_is_shared_and_controllable() {
         submit_and_wait(
             &mut session,
             &mut surface,
-            OperatorCommand::PauseScript,
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::PauseScript)),
             &account,
             deadline,
         )?;
@@ -455,7 +456,7 @@ fn gatherer_parked_status_is_shared_and_controllable() {
         submit_and_wait(
             &mut session,
             &mut surface,
-            OperatorCommand::ResumeScript,
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::ResumeScript)),
             &account,
             deadline,
         )?;
@@ -486,7 +487,7 @@ fn gatherer_parked_status_is_shared_and_controllable() {
         submit_and_wait(
             &mut session,
             &mut surface,
-            OperatorCommand::StopScript,
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::StopScript)),
             &account,
             deadline,
         )?;

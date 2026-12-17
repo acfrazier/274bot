@@ -17,6 +17,7 @@
 //! play launch and submits `UnlockVault` (or `CreateVault` for a new vault
 //! file), which opens the vault and starts a real `Play`.
 
+use crate::command::VaultCommand;
 use std::path::{Path, PathBuf};
 
 use api::identity::RequestId;
@@ -226,10 +227,10 @@ impl HeadlessDriver {
         let launch = PlayLaunch::direct(play);
         let row = if vault.is_file() {
             self.session.stage_vault_unlock(vault, passphrase, launch);
-            OperatorCommand::UnlockVault
+            OperatorCommand::Vault(VaultCommand::UnlockVault)
         } else {
             self.session.stage_vault_create(vault, passphrase, launch);
-            OperatorCommand::CreateVault
+            OperatorCommand::Vault(VaultCommand::CreateVault)
         };
         self.submit(row, Targets::Application)
     }

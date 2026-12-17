@@ -1,4 +1,6 @@
+use crate::app::{PathAction, SessionAction, TerminalAction};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use frontend_core::command::MapCommand;
 
 use frontend_core::walk_map::display_walk_name_into;
 use frontend_core::OperatorCommand;
@@ -17,7 +19,7 @@ impl TuiApp {
     /// confirms a walk, Esc clears the selection.
     fn map_on_key(&mut self, key: KeyEvent) -> AppAction {
         let Some(world) = self.world.clone() else {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         };
         let mut map = Map::new(&world, &mut self.map, |_| {})
             .pois(&self.map_pois)
@@ -33,8 +35,8 @@ impl TuiApp {
             self.map_model.clear_selection();
         }
         match outcome {
-            MapAction::Walk(tile) => AppAction::ArmWalk(tile),
-            MapAction::Moved | MapAction::Ignored => AppAction::None,
+            MapAction::Walk(tile) => AppAction::Map(crate::app::MapAction::ArmWalk(tile)),
+            MapAction::Moved | MapAction::Ignored => AppAction::Terminal(TerminalAction::None),
         }
     }
 
@@ -152,7 +154,7 @@ impl TuiApp {
             }
             _ => {}
         }
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 
     pub(crate) fn select_requested(&mut self, requested: Tile) {
@@ -173,19 +175,19 @@ impl TuiApp {
             if self.walk_send.mode == WalkSendMode::Group {
                 let reason = Unavailable::NoCheckedBots;
                 if reason.missing(self) {
-                    return AppAction::Refused(Refusal {
-                        command: Some(OperatorCommand::GroupWalk),
+                    return AppAction::Session(SessionAction::Refused(Refusal {
+                        command: Some(OperatorCommand::Map(MapCommand::GroupWalk)),
                         bot: None,
                         reason: reason.text().into(),
                         need: reason.need(),
-                    });
+                    }));
                 }
-                return AppAction::MapWalkGroup;
+                return AppAction::Paths(PathAction::MapWalkGroup);
             }
-            return AppAction::ArmWalk(pending.requested());
+            return AppAction::Map(crate::app::MapAction::ArmWalk(pending.requested()));
         }
         self.select_view_centre();
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 
     fn select_view_centre(&mut self) {
@@ -245,7 +247,9 @@ impl TuiApp {
     /// the panel) is the `SetNavPreference` the returned action submits.
     pub(crate) fn toggle_map_wilderness(&mut self) -> AppAction {
         self.map.layers.wilderness = !self.map.layers.wilderness;
-        AppAction::MapWilderness(self.map.layers.wilderness)
+        AppAction::Map(crate::app::MapAction::MapWilderness(
+            self.map.layers.wilderness,
+        ))
     }
 
     pub(crate) fn map_open(&mut self) -> AppAction {
@@ -257,7 +261,7 @@ impl TuiApp {
                 "coverage: catalogue unavailable: cache demand manager is not bound; terrain imagery unavailable"
                     .into();
         }
-        AppAction::MapOpen
+        AppAction::Map(crate::app::MapAction::MapOpen)
     }
 
     pub(crate) fn map_close(&mut self) -> AppAction {
@@ -276,7 +280,7 @@ impl TuiApp {
         self.walk_send = WalkSendState::default();
         self.map_catalogue_status = MapCatalogueStatus::Inactive;
         self.map_coverage = "coverage: unavailable until Map is opened".into();
-        AppAction::MapClose
+        AppAction::Map(crate::app::MapAction::MapClose)
     }
 
     /// Whether an animated radar (the Map pane's or the Large minimap) was
@@ -303,7 +307,7 @@ impl TuiApp {
     pub(crate) fn map_pane_key(&mut self, key: KeyEvent) -> AppAction {
         if matches!(key.code, KeyCode::Char('v') | KeyCode::Char('V')) {
             self.map_mode = self.map_mode.next();
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         if matches!(key.code, KeyCode::Char(' ') | KeyCode::Enter) {
             return if key.code == KeyCode::Enter {
@@ -313,7 +317,7 @@ impl TuiApp {
             };
         }
         if map_overlay_key(self, key.code) {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         self.map_on_key(key)
     }

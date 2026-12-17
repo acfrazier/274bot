@@ -124,7 +124,7 @@ pub use marked::{
     ASSIGN_NO_CARD, ASSIGN_RESTART_NO_CARD, PROMPT_NAMES_SHOWN,
 };
 pub use models::Models;
-pub use nav_prefs::{nav_preference, NavPreference};
+pub use nav_prefs::{nav_preference, NavInterface, NavPreference, NavWalk};
 pub use operations::{ActionKind, MemberOutcome, OperationId, OperationReport, Outcome};
 pub use prefs::{
     load_viewport_residency, UiPreferences, ViewportResidency, VIEWPORT_RESIDENCY_KEY,

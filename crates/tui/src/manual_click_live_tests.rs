@@ -377,7 +377,10 @@ fn run_manual_click(cols: u16, rows: u16, pause_owner: bool, recovery: bool) -> 
     let open_manual = app.on_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
     dispatch(&mut session, &mut app, open_manual);
     let step = app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
-    if !matches!(step, super::AppAction::WalkTile(_)) {
+    if !matches!(
+        step,
+        super::AppAction::Map(crate::app::MapAction::WalkTile(_))
+    ) {
         return Err(format!(
             "production TUI Manual Up did not produce WalkTile: {step:?}"
         ));

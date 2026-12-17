@@ -28,7 +28,7 @@ impl<Io> OperatorSession<Io> {
         self.commands.fleet_result.as_ref()
     }
 
-    /// Stage the card the next [`crate::OperatorCommand::PlanFleetAction`]
+    /// Stage the card the next [`crate::command::FleetCommand::PlanFleetAction`]
     /// uses instead of the fleet card: an entry such as the Scripts
     /// window's copy shortcut, which copies the focused bot's own card.
     pub fn stage_plan_card(&mut self, card: ScriptChoice) {
@@ -36,7 +36,7 @@ impl<Io> OperatorSession<Io> {
     }
 
     /// Stage the one profile the next
-    /// [`crate::OperatorCommand::PlanFleetAction`] acts on instead of the
+    /// [`crate::command::FleetCommand::PlanFleetAction`] acts on instead of the
     /// marks or the shown rows: a world bubble's bot, the TUI's cursor row.
     pub fn stage_plan_target(&mut self, name: &str) {
         self.commands.plan_target = Some(self.profile_identity_or_synthetic(name));

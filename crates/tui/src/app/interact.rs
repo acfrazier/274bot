@@ -7,6 +7,7 @@
 //! the session: it returns to WATCH when the BOT changes. The minimenu's rows
 //! and what each sends are in `interact_menu`.
 
+use crate::app::TerminalAction;
 use api::snapshot::WorldTile;
 use crossterm::event::KeyCode;
 
@@ -169,13 +170,13 @@ impl TuiApp {
     pub(crate) fn scene_click(&mut self, col: u16, row: u16) -> AppAction {
         self.sync_interaction();
         if !self.scene_pointable() {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         let Some(target) = self
             .scope_cell(col, row)
             .and_then(|cell| self.top_target(cell))
         else {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         };
         self.pick_target(target)
     }
@@ -185,7 +186,7 @@ impl TuiApp {
         match self.interact.mode {
             Control::Watch => {
                 self.interact.selected = Some(target);
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             Control::Control => self.first_action(target),
         }
@@ -200,7 +201,7 @@ impl TuiApp {
         match self.interact.mode {
             Control::Watch => {
                 self.open_minimenu(target, None);
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             Control::Control => self.first_action(target),
         }
@@ -213,7 +214,7 @@ impl TuiApp {
             Some(target) => self.open_minimenu(target, None),
             None => return self.no_target(),
         }
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 
     /// Right click: the minimenu of what is under the pointer. `false` when
@@ -244,7 +245,7 @@ impl TuiApp {
                 kind: ActKind::Routed(tile),
                 label: "WalkTo (routed)".to_owned(),
             }),
-            None => AppAction::None,
+            None => AppAction::Terminal(TerminalAction::None),
         }
     }
 
@@ -253,14 +254,14 @@ impl TuiApp {
         self.sync_interaction();
         if self.interact.mode == Control::Watch {
             self.error = Some("WATCH: w a s d are off; g takes control".to_owned());
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         let Some(here) = self.here else {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         };
         let yaw = self.camera_yaw();
         let Some(delta) = compass_step(code, yaw) else {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         };
         let tile = WorldTile {
             x: here.x + delta.0,
@@ -290,6 +291,6 @@ impl TuiApp {
 
     fn no_target(&mut self) -> AppAction {
         self.error = Some("No target: point at something, or press . to step to one".to_owned());
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 }

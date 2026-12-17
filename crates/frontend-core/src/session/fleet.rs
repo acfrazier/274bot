@@ -1,6 +1,7 @@
 //! Fleet-view rows of the command seam: the filter text and order, the
 //! marks, the saved Load order and MultiBox.
 
+use crate::command::{DisplayCommand, FleetCommand, PreferencesCommand};
 use api::identity::RequestId;
 
 use super::commands::{no_model, Applied, Submitted};
@@ -28,15 +29,17 @@ pub(crate) enum FleetRow {
 impl FleetRow {
     fn command(self) -> OperatorCommand {
         match self {
-            Self::Filter => OperatorCommand::SetFleetFilter,
-            Self::Sort(order) => OperatorCommand::SetFleetSort(order),
-            Self::Mark(on) => OperatorCommand::SetMark(on),
-            Self::MarkAll => OperatorCommand::MarkAll,
-            Self::ClearMarks => OperatorCommand::ClearMarks,
-            Self::Reorder => OperatorCommand::ReorderProfiles,
-            Self::MultiBox(on) => OperatorCommand::SetMultiBox(on),
-            Self::Card => OperatorCommand::SetFleetCard,
-            Self::MarkOp(op) => OperatorCommand::MarkFleet(op),
+            Self::Filter => OperatorCommand::Fleet(FleetCommand::SetFleetFilter),
+            Self::Sort(order) => OperatorCommand::Fleet(FleetCommand::SetFleetSort(order)),
+            Self::Mark(on) => OperatorCommand::Fleet(FleetCommand::SetMark(on)),
+            Self::MarkAll => OperatorCommand::Fleet(FleetCommand::MarkAll),
+            Self::ClearMarks => OperatorCommand::Fleet(FleetCommand::ClearMarks),
+            Self::Reorder => OperatorCommand::Fleet(FleetCommand::ReorderProfiles),
+            Self::MultiBox(on) => OperatorCommand::Preferences(PreferencesCommand::Display(
+                DisplayCommand::SetMultiBox(on),
+            )),
+            Self::Card => OperatorCommand::Fleet(FleetCommand::SetFleetCard),
+            Self::MarkOp(op) => OperatorCommand::Fleet(FleetCommand::MarkFleet(op)),
             rest => rest.plan_command(),
         }
     }
@@ -44,15 +47,15 @@ impl FleetRow {
     /// The command the plan-seam rows carry.
     fn plan_command(self) -> OperatorCommand {
         match self {
-            Self::Plan(action) => OperatorCommand::PlanFleetAction(action),
-            Self::CancelPlan => OperatorCommand::CancelFleetPlan,
+            Self::Plan(action) => OperatorCommand::Fleet(FleetCommand::PlanFleetAction(action)),
+            Self::CancelPlan => OperatorCommand::Fleet(FleetCommand::CancelFleetPlan),
             _ => unreachable!("the other rows settle before the plan seam"),
         }
     }
 }
 
 impl<Io> OperatorSession<Io> {
-    /// Stage the rows the next [`OperatorCommand::MarkAll`] marks (the
+    /// Stage the rows the next [`crate::command::FleetCommand::MarkAll`] marks (the
     /// rows the front end shows, or the eligible Walk-send rows).
     pub fn stage_mark_all(&mut self, identities: impl IntoIterator<Item = ProfileIdentity>) {
         let staged = self.commands.mark_all_staging();
@@ -60,7 +63,7 @@ impl<Io> OperatorSession<Io> {
         staged.extend(identities);
     }
 
-    /// Stage the reorder the next [`OperatorCommand::ReorderProfiles`]
+    /// Stage the reorder the next [`crate::command::FleetCommand::ReorderProfiles`]
     /// applies to the saved Load order, from the list `surface` names.
     pub fn stage_reorder(
         &mut self,
@@ -336,7 +339,7 @@ impl<Io> OperatorSession<Io> {
         surface: &mut S,
         submitted: &mut Submitted,
     ) {
-        let command = OperatorCommand::SetMark(on);
+        let command = OperatorCommand::Fleet(FleetCommand::SetMark(on));
         let names = self.admitted_names(request);
         for name in &names {
             let identity = self.profile_identity_or_synthetic(name);

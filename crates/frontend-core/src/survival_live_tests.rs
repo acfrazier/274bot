@@ -6,6 +6,7 @@
 //! mirror and cure must all arrive before the first fire. The 30-tick content
 //! phase is justified by `host-play/src/slot_condition.rs:26-29`.
 
+use crate::command::{AccountCommand, ProfileCommand, SessionCommand};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::task::Poll;
@@ -978,7 +979,7 @@ fn run_guard_cure_live(
     let mut surface = HeadlessSurface::new();
     let load = session
         .submit(
-            OperatorCommand::Load,
+            OperatorCommand::Session(SessionCommand::Load),
             Targets::Profile(account),
             &mut surface,
         )
@@ -1141,7 +1142,9 @@ fn run_guard_cure_live(
                 session.stage_survival(SurvivalEdit::cure_poison(DraftCurePoison::WhenNeeded));
                 let submitted = session
                     .submit(
-                        OperatorCommand::SetSurvival,
+                        OperatorCommand::Profile(ProfileCommand::Account(
+                            AccountCommand::SetSurvival,
+                        )),
                         Targets::Profile(account),
                         &mut surface,
                     )

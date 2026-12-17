@@ -10,6 +10,7 @@
 //! 2. Log in again without logging out: the host retries after its backoff
 //!    and each refused retry renews the notice, so it never lapses.
 
+use frontend_core::command::SessionCommand;
 use std::time::{Duration, Instant};
 
 use frontend_core::launch::PlayConfig;
@@ -105,10 +106,16 @@ fn a_refused_login_notice_outlives_log_out_and_renews_on_real_retries() {
         )
         .unwrap();
     driver
-        .submit(OperatorCommand::Load, Targets::Everyone)
+        .submit(
+            OperatorCommand::Session(SessionCommand::Load),
+            Targets::Everyone,
+        )
         .unwrap();
     driver
-        .submit(OperatorCommand::Select, Targets::Profile("bob"))
+        .submit(
+            OperatorCommand::Session(SessionCommand::Select),
+            Targets::Profile("bob"),
+        )
         .unwrap();
     let ready = Instant::now();
     loop {
@@ -124,7 +131,10 @@ fn a_refused_login_notice_outlives_log_out_and_renews_on_real_retries() {
     }
 
     driver
-        .submit(OperatorCommand::Login, Targets::Profile("bob"))
+        .submit(
+            OperatorCommand::Session(SessionCommand::Login),
+            Targets::Profile("bob"),
+        )
         .unwrap();
     let seen = await_notice(&mut driver, Duration::from_secs(10));
     let text = notice(&driver).unwrap();
@@ -134,7 +144,10 @@ fn a_refused_login_notice_outlives_log_out_and_renews_on_real_retries() {
         "{text}"
     );
     driver
-        .submit(OperatorCommand::Logout, Targets::Profile("bob"))
+        .submit(
+            OperatorCommand::Session(SessionCommand::Logout),
+            Targets::Profile("bob"),
+        )
         .unwrap();
     let mut frames = 0;
     let mut logged_out_frames = 0;
@@ -183,7 +196,10 @@ fn a_refused_login_notice_outlives_log_out_and_renews_on_real_retries() {
     );
 
     driver
-        .submit(OperatorCommand::Login, Targets::Profile("bob"))
+        .submit(
+            OperatorCommand::Session(SessionCommand::Login),
+            Targets::Profile("bob"),
+        )
         .unwrap();
     let seen = await_notice(&mut driver, Duration::from_secs(10));
     let mut failures = vec![];
@@ -221,7 +237,10 @@ fn a_refused_login_notice_outlives_log_out_and_renews_on_real_retries() {
     );
 
     driver
-        .submit(OperatorCommand::Logout, Targets::Profile("bob"))
+        .submit(
+            OperatorCommand::Session(SessionCommand::Logout),
+            Targets::Profile("bob"),
+        )
         .unwrap();
     for name in ["alice", "bob"] {
         if let Some(play) = driver.session_mut().play_mut_for_test() {

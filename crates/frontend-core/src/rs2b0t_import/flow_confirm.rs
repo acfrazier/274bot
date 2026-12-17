@@ -1,6 +1,7 @@
 //! The shared front-end flow, part two: confirmation, the report, and the
 //! optional deletion of the export file.
 
+use crate::command::{AccountCommand, ProfileCommand};
 use std::path::Path;
 
 use api::host_log;
@@ -78,9 +79,9 @@ impl ProfileImport {
             if let Some(profile) = profile {
                 let summary = change_summary(account.old.as_ref(), &profile);
                 let command = if status == AccountStatus::New {
-                    OperatorCommand::CreateProfile
+                    OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::CreateProfile))
                 } else {
-                    OperatorCommand::SaveProfile
+                    OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SaveProfile))
                 };
                 writes.push(ImportWrite {
                     index,
@@ -123,12 +124,18 @@ impl ProfileImport {
 
     /// Stage a planned new account for `CreateProfile`.
     pub fn stage_create_account(&mut self, index: usize) -> Result<(), ImportError> {
-        self.stage_account_for(index, OperatorCommand::CreateProfile)
+        self.stage_account_for(
+            index,
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::CreateProfile)),
+        )
     }
 
     /// Stage a planned existing account for `SaveProfile`.
     pub fn stage_save_account(&mut self, index: usize) -> Result<(), ImportError> {
-        self.stage_account_for(index, OperatorCommand::SaveProfile)
+        self.stage_account_for(
+            index,
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SaveProfile)),
+        )
     }
 
     pub(crate) fn stage_account_for(
@@ -199,7 +206,10 @@ impl ProfileImport {
             write: StagedProfileWrite::new(
                 profile,
                 None,
-                command == OperatorCommand::CreateProfile,
+                command
+                    == OperatorCommand::Profile(ProfileCommand::Account(
+                        AccountCommand::CreateProfile,
+                    )),
                 ArmMirror::remember(None),
                 LABEL,
             ),
@@ -218,7 +228,10 @@ impl ProfileImport {
             Ok(op) => {
                 entry.op = Some(op);
                 if let Some(write) = self.writes.iter().find(|write| write.index == index) {
-                    let action = if write.command == OperatorCommand::CreateProfile {
+                    let action = if write.command
+                        == OperatorCommand::Profile(ProfileCommand::Account(
+                            AccountCommand::CreateProfile,
+                        )) {
                         "create"
                     } else {
                         "overwrite"

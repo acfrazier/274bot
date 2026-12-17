@@ -2,6 +2,7 @@
 //! rejection of a write the vault will not take.
 
 use super::*;
+use crate::command::{AccountCommand, ProfileCommand};
 
 impl<Io> OperatorSession<Io> {
     pub(super) fn settle_profile_write_rejected(
@@ -13,7 +14,9 @@ impl<Io> OperatorSession<Io> {
         detail: String,
         submitted: &mut Submitted,
     ) {
-        if command == OperatorCommand::CreateProfile {
+        if command
+            == OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::CreateProfile))
+        {
             self.settle_app(
                 request,
                 command,
@@ -156,7 +159,9 @@ impl<Io> OperatorSession<Io> {
         else {
             return false;
         };
-        let matches_target = if command == OperatorCommand::CreateProfile {
+        let matches_target = if command
+            == OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::CreateProfile))
+        {
             write.profile.username.as_str() == username
         } else {
             names.len() == 1 && names[0].as_str() == username
@@ -242,7 +247,8 @@ impl<Io> OperatorSession<Io> {
 
     /// The admitted writer names a `SaveProfile` row carries.
     fn write_names(&mut self, request: RequestId, command: OperatorCommand) -> Vec<String> {
-        if command == OperatorCommand::SaveProfile {
+        if command == OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SaveProfile))
+        {
             self.admitted_names(request)
         } else {
             Vec::new()
@@ -257,7 +263,9 @@ impl<Io> OperatorSession<Io> {
         application_admitted: bool,
         names: &[String],
     ) -> bool {
-        if command == OperatorCommand::CreateProfile {
+        if command
+            == OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::CreateProfile))
+        {
             application_admitted
         } else {
             !names.is_empty()
@@ -325,7 +333,9 @@ impl<Io> OperatorSession<Io> {
             Ok(op) => Applied::Operation(*op),
             Err(reason) => Applied::Rejected(rejection(reason), Some(reason.clone())),
         };
-        if command == OperatorCommand::CreateProfile {
+        if command
+            == OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::CreateProfile))
+        {
             self.settle_app(request, command, applied, submitted);
         } else {
             self.settle_member(request, command, username, applied, submitted);

@@ -2,6 +2,7 @@
 //! their meaning, the fixed button ids, and the run/activation tokens the
 //! command seam checks a click against.
 
+use crate::command::{RunCommand, ScriptsCommand};
 use script::paint::{is_reserved_host_control_id, HostControl, ScriptPaint, ScriptPaintButton};
 
 use super::super::ScriptRunState;
@@ -48,9 +49,9 @@ impl PaintControl {
     /// The existing row the control issues.
     pub(crate) const fn command(self) -> OperatorCommand {
         match self {
-            Self::Pause => OperatorCommand::PauseScript,
-            Self::Resume => OperatorCommand::ResumeScript,
-            Self::Stop => OperatorCommand::StopScript,
+            Self::Pause => OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::PauseScript)),
+            Self::Resume => OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::ResumeScript)),
+            Self::Stop => OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::StopScript)),
         }
     }
 }

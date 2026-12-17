@@ -21,6 +21,7 @@
 //! allocates nothing in any state the toolbar shows.
 
 use dear_imgui_rs::{ItemHoveredFlags, StyleColor, TreeNodeFlags, Ui};
+use frontend_core::command::FleetCommand;
 use frontend_core::{
     FleetAction, FleetModel, FleetOrder, MarkOp, MarkPredicate, OperatorCommand, ReorderOp,
     ShownMarks, Targets,
@@ -385,7 +386,10 @@ fn marks_row(ui: &Ui, session: &mut Session) {
     ui.same_line();
     ui.text_wrapped(&session.fleet_labels.marks);
     if let Some(op) = op {
-        session.submit(OperatorCommand::MarkFleet(op), Targets::Application);
+        session.submit(
+            OperatorCommand::Fleet(FleetCommand::MarkFleet(op)),
+            Targets::Application,
+        );
     }
     if move_to_top {
         session.reorder_profiles(ReorderOp::MarkedToTop, frontend_core::ReorderSurface::Fleet);
@@ -455,7 +459,10 @@ fn filter_row(ui: &Ui, session: &mut Session) {
         let staged = session.fleet_model.staged_filter_mut();
         staged.clear();
         staged.push_str(session.fleet_filter_edit.to_str());
-        session.submit(OperatorCommand::SetFleetFilter, Targets::Application);
+        session.submit(
+            OperatorCommand::Fleet(FleetCommand::SetFleetFilter),
+            Targets::Application,
+        );
     }
     if one_row {
         ui.same_line();
@@ -511,7 +518,10 @@ fn sort_combo(ui: &Ui, session: &mut Session) {
                 .selected(selected)
                 .build();
             if picked {
-                session.submit(OperatorCommand::SetFleetSort(sort), Targets::Application);
+                session.submit(
+                    OperatorCommand::Fleet(FleetCommand::SetFleetSort(sort)),
+                    Targets::Application,
+                );
             }
             if selected {
                 ui.set_item_default_focus();

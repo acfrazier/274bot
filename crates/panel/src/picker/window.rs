@@ -2,6 +2,8 @@
 //! (toolbar, canvas, footer) and its status/search/banner pieces.
 
 use dear_imgui_rs::{Condition, Ui, WindowFlags};
+use frontend_core::command::{NavigationCommand, PreferencesCommand};
+use frontend_core::nav_prefs::NavInterface;
 use frontend_core::walk_map::WalkMap;
 use frontend_core::{
     MapBakePrompt, DANGER_THIS_WALK_LABEL, GLOBAL_DANGER_WARNING, MAP_BAKE_TITLE, MAP_BAKE_WARNING,
@@ -116,10 +118,12 @@ fn persist_special_area_toggle(session: &mut Session, map: &mut WalkMapRenderer)
     if session.persist_ui {
         session.remember_nav_preference("show_special_areas", map.show_special_areas);
         session.submit(
-            frontend_core::OperatorCommand::SetNavPreference(
-                frontend_core::NavPreference::ShowSpecialAreas,
-                map.show_special_areas,
-            ),
+            frontend_core::OperatorCommand::Preferences(PreferencesCommand::Navigation(
+                NavigationCommand::SetNavPreference(
+                    frontend_core::NavPreference::Interface(NavInterface::ShowSpecialAreas),
+                    map.show_special_areas,
+                ),
+            )),
             frontend_core::Targets::Application,
         );
     }

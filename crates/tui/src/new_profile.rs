@@ -3,7 +3,7 @@
 //! rendered for the terminal. The editor is owned by the binary; this
 //! view only holds what the overlay shows (the typed username, the
 //! password's length and the form's save notice) and which field takes
-//! typing. Keys go to the binary as `AppAction::NewProfileKey`, which
+//! typing. Keys go to the binary as `crate::app::ProfileAction::NewProfileKey`, which
 //! edits the editor's draft and saves it through `CreateProfile`, so
 //! the profile logic stays in frontend-core, shared with the panel.
 

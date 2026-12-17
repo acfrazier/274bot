@@ -1,6 +1,7 @@
 //! Script parameter editors in the side panel.
 
 use super::*;
+use frontend_core::command::{ParametersCommand, ScriptsCommand};
 
 mod rows;
 
@@ -67,7 +68,9 @@ pub(super) fn persist_profile_setting(
     if selection.compiled_id().is_some() {
         let Some(profile) = session.focused_name() else {
             session.refuse_command(
-                OperatorCommand::SaveScriptSettings(frontend_core::command::CardKind::Native),
+                OperatorCommand::Scripts(ScriptsCommand::Parameters(
+                    ParametersCommand::SaveScriptSettings(frontend_core::command::CardKind::Native),
+                )),
                 &[],
                 Some(crate::session::ErrorNeed::FocusedBot),
                 "parameters: select a profile first",
@@ -135,7 +138,9 @@ fn stage_profile_setting(
         .scripts
         .stage_setting(Some(profile), selection, id, value);
     session.submit_script_command(
-        OperatorCommand::SaveScriptSettings(kind),
+        OperatorCommand::Scripts(ScriptsCommand::Parameters(
+            ParametersCommand::SaveScriptSettings(kind),
+        )),
         Targets::Profile(profile),
     );
 }
@@ -149,7 +154,9 @@ fn stage_operator_setting(
 ) {
     session.scripts.stage_setting(None, selection, id, value);
     session.submit_script_command(
-        OperatorCommand::SaveOperatorScriptSettings,
+        OperatorCommand::Scripts(ScriptsCommand::Parameters(
+            ParametersCommand::SaveOperatorScriptSettings,
+        )),
         Targets::Application,
     );
 }
@@ -259,14 +266,20 @@ fn script_parameter_discard(req: ParamTextReq<'_>) {
     let key =
         frontend_core::scripts::ParameterEditKey::new(req.profile, req.selection, req.def.id());
     req.session.scripts.stage_parameter_discard(key);
-    req.session
-        .submit_script_command(OperatorCommand::DiscardParameterText, Targets::Application);
+    req.session.submit_script_command(
+        OperatorCommand::Scripts(ScriptsCommand::Parameters(
+            ParametersCommand::DiscardParameterText,
+        )),
+        Targets::Application,
+    );
 }
 
 fn script_parameter_commit(req: ParamTextReq<'_>, initial_text: &str, commit: bool) {
     if commit && req.profile.is_none() && req.selection.compiled_id().is_some() {
         req.session.refuse_command(
-            OperatorCommand::SaveScriptSettings(frontend_core::command::CardKind::Native),
+            OperatorCommand::Scripts(ScriptsCommand::Parameters(
+                ParametersCommand::SaveScriptSettings(frontend_core::command::CardKind::Native),
+            )),
             &[],
             Some(crate::session::ErrorNeed::FocusedBot),
             "parameters: select a profile first",
@@ -285,8 +298,12 @@ fn script_parameter_commit(req: ParamTextReq<'_>, initial_text: &str, commit: bo
         req.options,
     );
     if !commit {
-        req.session
-            .submit_script_command(OperatorCommand::EditParameterText, Targets::Application);
+        req.session.submit_script_command(
+            OperatorCommand::Scripts(ScriptsCommand::Parameters(
+                ParametersCommand::EditParameterText,
+            )),
+            Targets::Application,
+        );
     } else if let Some(profile) = req.profile {
         let kind = if req.selection.compiled_id().is_some() {
             frontend_core::command::CardKind::Native
@@ -294,12 +311,16 @@ fn script_parameter_commit(req: ParamTextReq<'_>, initial_text: &str, commit: bo
             frontend_core::command::CardKind::Script
         };
         req.session.submit_script_command(
-            OperatorCommand::SaveScriptSettings(kind),
+            OperatorCommand::Scripts(ScriptsCommand::Parameters(
+                ParametersCommand::SaveScriptSettings(kind),
+            )),
             Targets::Profile(profile),
         );
     } else {
         req.session.submit_script_command(
-            OperatorCommand::SaveOperatorScriptSettings,
+            OperatorCommand::Scripts(ScriptsCommand::Parameters(
+                ParametersCommand::SaveOperatorScriptSettings,
+            )),
             Targets::Application,
         );
     }
@@ -355,7 +376,12 @@ pub(super) fn script_parameter_draft_recovery(ui: &Ui, session: &mut Session) {
     }
     if ui.button("Discard unsaved settings") {
         session.scripts.stage_profile_parameter_discard(&profile);
-        session.submit_script_command(OperatorCommand::DiscardParameterText, Targets::Application);
+        session.submit_script_command(
+            OperatorCommand::Scripts(ScriptsCommand::Parameters(
+                ParametersCommand::DiscardParameterText,
+            )),
+            Targets::Application,
+        );
     }
 }
 

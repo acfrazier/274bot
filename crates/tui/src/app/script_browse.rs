@@ -1,4 +1,6 @@
 #[cfg(any(feature = "js", feature = "luau"))]
+use crate::app::{ScriptsAction, TerminalAction};
+#[cfg(any(feature = "js", feature = "luau"))]
 use crate::picker::{ListCursor, Row};
 #[cfg(feature = "js")]
 use crossterm::event::KeyModifiers;
@@ -66,26 +68,28 @@ impl TuiApp {
         match entries.get(cursor) {
             None if cursor == entries.len() => {
                 self.script_load_open = false;
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             Some(LoadBrowseEntry::Up) => {
                 if let Some(parent) = self.script_load_dir.parent() {
                     self.script_load_dir = parent.to_path_buf();
                     self.load_list = ListCursor::default();
                 }
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             Some(LoadBrowseEntry::Subdir(name)) => {
                 self.script_load_dir.push(name.clone());
                 self.load_list = ListCursor::default();
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             Some(LoadBrowseEntry::File(name)) => {
                 let path = self.script_load_dir.join(name);
                 self.script_load_open = false;
-                AppAction::ScriptLoad(path)
+                AppAction::Scripts(ScriptsAction::Catalog(
+                    crate::app::ScriptCatalogAction::ScriptLoad(path),
+                ))
             }
-            _ => AppAction::None,
+            _ => AppAction::Terminal(TerminalAction::None),
         }
     }
 
@@ -96,12 +100,12 @@ impl TuiApp {
         match key.code {
             KeyCode::Esc => {
                 self.script_load_open = false;
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             KeyCode::Enter => self.load_enter(&entries),
             code => {
                 move_list(&mut self.load_list, &rows, code);
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
         }
     }
@@ -120,7 +124,7 @@ impl TuiApp {
             KeyCode::Esc | KeyCode::Enter => self.script_failures_open = false,
             _ => {}
         }
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 
     /// The inner rectangle of the script pane, where the list draws.
@@ -196,7 +200,7 @@ impl TuiApp {
                 self.failure_scroll = 0;
             }
         }
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 
     /// Open the out-of-tree Load file browser.
@@ -223,19 +227,23 @@ impl TuiApp {
     pub(crate) fn catalog_on_key(&mut self, key: KeyEvent) -> AppAction {
         if self.catalog_importing() {
             return if key.code == KeyCode::Esc {
-                AppAction::ScriptHideCatalog
+                AppAction::Scripts(ScriptsAction::Catalog(
+                    crate::app::ScriptCatalogAction::ScriptHideCatalog,
+                ))
             } else {
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             };
         }
         let entries = self.catalog_entries();
         let rows = Self::catalog_rows(&entries);
         match key.code {
-            KeyCode::Esc => AppAction::ScriptDeferCatalog,
+            KeyCode::Esc => AppAction::Scripts(ScriptsAction::Catalog(
+                crate::app::ScriptCatalogAction::ScriptDeferCatalog,
+            )),
             KeyCode::Enter => self.catalog_activate(&entries),
             code => {
                 move_list(&mut self.catalog_list, &rows, code);
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
         }
     }
@@ -266,17 +274,19 @@ impl TuiApp {
                     self.catalog_list = ListCursor::default();
                     self.catalog_error = None;
                 }
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             Some(CatalogEntry::Subdir(name)) => {
                 self.rs2b0t_catalog_dir.push(name.clone());
                 self.catalog_list = ListCursor::default();
                 self.catalog_error = None;
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             Some(CatalogEntry::UseFolder) => self.begin_catalog_import(),
-            Some(CatalogEntry::NotNow) => AppAction::ScriptDeferCatalog,
-            None => AppAction::None,
+            Some(CatalogEntry::NotNow) => AppAction::Scripts(ScriptsAction::Catalog(
+                crate::app::ScriptCatalogAction::ScriptDeferCatalog,
+            )),
+            None => AppAction::Terminal(TerminalAction::None),
         }
     }
 
@@ -293,7 +303,9 @@ impl TuiApp {
             .iter()
             .map(|card| card.identity().to_owned())
             .collect();
-        AppAction::ScriptUseCatalog
+        AppAction::Scripts(ScriptsAction::Catalog(
+            crate::app::ScriptCatalogAction::ScriptUseCatalog,
+        ))
     }
 
     /// The import could not start or failed: the popup shows the reason
@@ -373,7 +385,7 @@ impl TuiApp {
     #[cfg(any(feature = "js", feature = "luau"))]
     pub(crate) fn load_click(&mut self, col: u16, row: u16) -> AppAction {
         let Some(index) = self.picker_row_at(col, row) else {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         };
         if index == self.load_list.cursor {
             let entries = self.load_entries();
@@ -381,7 +393,7 @@ impl TuiApp {
         }
         let rows = Self::load_rows(&self.load_entries());
         self.load_list.put_on(&rows, index);
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 
     /// A click on a catalog row moves the cursor; a click on the cursor
@@ -389,17 +401,17 @@ impl TuiApp {
     #[cfg(feature = "js")]
     pub(crate) fn catalog_click(&mut self, col: u16, row: u16) -> AppAction {
         let Some(index) = self.picker_row_at(col, row) else {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         };
         if self.catalog_importing() {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         if index == self.catalog_list.cursor {
             return self.catalog_on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         }
         let rows = Self::catalog_rows(&self.catalog_entries());
         self.catalog_list.put_on(&rows, index);
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 }
 

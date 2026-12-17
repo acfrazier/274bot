@@ -2,6 +2,9 @@
 //! Quester Paths settings and reload, the one-time notices, the Save log and
 //! the saved Load order.
 
+use crate::command::{
+    CombatCommand, DisplayCommand, NavigationCommand, NoticesCommand, PreferencesCommand,
+};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -23,18 +26,28 @@ fn pref_row_command(row: PrefRow) -> OperatorCommand {
     use OperatorCommand as C;
     match row {
         PrefRow::Draw(..) | PrefRow::ViewportResidency(_) => draw_row_command(row),
-        PrefRow::Nav(pref, on) => C::SetNavPreference(pref, on),
-        PrefRow::Danger(level) => C::SetDangerLevel(level),
-        PrefRow::SessionLog(on) => C::SetSessionLog(on),
+        PrefRow::Nav(pref, on) => C::Preferences(PreferencesCommand::Navigation(
+            NavigationCommand::SetNavPreference(pref, on),
+        )),
+        PrefRow::Danger(level) => C::Preferences(PreferencesCommand::Navigation(
+            NavigationCommand::SetDangerLevel(level),
+        )),
+        PrefRow::SessionLog(on) => C::Preferences(PreferencesCommand::Notices(
+            NoticesCommand::SetSessionLog(on),
+        )),
         PrefRow::PvpStartFights(_)
         | PrefRow::TreatVaultFriendly(_)
         | PrefRow::AddExtraFriendly
         | PrefRow::RemoveExtraFriendly
         | PrefRow::CombatEngine => combat_pref_row_command(row),
-        PrefRow::MapBake(choice) => C::SetMapBakeChoice(choice),
+        PrefRow::MapBake(choice) => C::Preferences(PreferencesCommand::Navigation(
+            NavigationCommand::SetMapBakeChoice(choice),
+        )),
         PrefRow::QuesterPaths | PrefRow::ReloadQuesterPaths => quester_row_command(row),
-        PrefRow::AcknowledgeNotice => C::AcknowledgeNotice,
-        PrefRow::SaveLog => C::SaveLog,
+        PrefRow::AcknowledgeNotice => C::Preferences(PreferencesCommand::Notices(
+            NoticesCommand::AcknowledgeNotice,
+        )),
+        PrefRow::SaveLog => C::Preferences(PreferencesCommand::Notices(NoticesCommand::SaveLog)),
     }
 }
 
@@ -42,8 +55,12 @@ fn pref_row_command(row: PrefRow) -> OperatorCommand {
 fn draw_row_command(row: PrefRow) -> OperatorCommand {
     use OperatorCommand as C;
     match row {
-        PrefRow::Draw(switch, on) => C::SetDraw(switch, on),
-        PrefRow::ViewportResidency(residency) => C::SetViewportResidency(residency),
+        PrefRow::Draw(switch, on) => C::Preferences(PreferencesCommand::Display(
+            DisplayCommand::SetDraw(switch, on),
+        )),
+        PrefRow::ViewportResidency(residency) => C::Preferences(PreferencesCommand::Display(
+            DisplayCommand::SetViewportResidency(residency),
+        )),
         _ => unreachable!("only draw and viewport-residency rows reach draw_row_command"),
     }
 }
@@ -53,8 +70,12 @@ fn draw_row_command(row: PrefRow) -> OperatorCommand {
 fn quester_row_command(row: PrefRow) -> OperatorCommand {
     use OperatorCommand as C;
     match row {
-        PrefRow::QuesterPaths => C::SetQuesterPaths,
-        PrefRow::ReloadQuesterPaths => C::ReloadQuesterPaths,
+        PrefRow::QuesterPaths => C::Preferences(PreferencesCommand::Navigation(
+            NavigationCommand::SetQuesterPaths,
+        )),
+        PrefRow::ReloadQuesterPaths => C::Preferences(PreferencesCommand::Navigation(
+            NavigationCommand::ReloadQuesterPaths,
+        )),
         _ => unreachable!("only Quester Paths rows reach quester_row_command"),
     }
 }
@@ -62,11 +83,21 @@ fn quester_row_command(row: PrefRow) -> OperatorCommand {
 fn combat_pref_row_command(row: PrefRow) -> OperatorCommand {
     use OperatorCommand as C;
     match row {
-        PrefRow::PvpStartFights(on) => C::SetPvpStartFights(on),
-        PrefRow::TreatVaultFriendly(on) => C::SetTreatVaultProfilesAsFriendly(on),
-        PrefRow::AddExtraFriendly => C::AddExtraFriendlyName,
-        PrefRow::RemoveExtraFriendly => C::RemoveExtraFriendlyName,
-        PrefRow::CombatEngine => C::SetCombatEngine,
+        PrefRow::PvpStartFights(on) => C::Preferences(PreferencesCommand::Combat(
+            CombatCommand::SetPvpStartFights(on),
+        )),
+        PrefRow::TreatVaultFriendly(on) => C::Preferences(PreferencesCommand::Combat(
+            CombatCommand::SetTreatVaultProfilesAsFriendly(on),
+        )),
+        PrefRow::AddExtraFriendly => C::Preferences(PreferencesCommand::Combat(
+            CombatCommand::AddExtraFriendlyName,
+        )),
+        PrefRow::RemoveExtraFriendly => C::Preferences(PreferencesCommand::Combat(
+            CombatCommand::RemoveExtraFriendlyName,
+        )),
+        PrefRow::CombatEngine => {
+            C::Preferences(PreferencesCommand::Combat(CombatCommand::SetCombatEngine))
+        }
         _ => unreachable!("only combat preference rows reach combat_pref_row_command"),
     }
 }
@@ -83,14 +114,14 @@ fn quester_active_view<S: SlotSurface>(surface: &mut S) -> Option<QuesterPathsVi
 }
 
 impl<Io> OperatorSession<Io> {
-    /// Stage the next [`OperatorCommand::SaveLog`]: write `text` (the
+    /// Stage the next [`crate::command::NoticesCommand::SaveLog`]: write `text` (the
     /// rows a log view shows) to `path`.
     pub fn stage_log_save(&mut self, path: PathBuf, text: String) {
         self.commands.stage_log_save(path, text);
     }
 
     /// Stage the Quester Paths settings the next
-    /// [`OperatorCommand::SetQuesterPaths`] applies, with the bound
+    /// [`crate::command::NavigationCommand::SetQuesterPaths`] applies, with the bound
     /// profile's game data a changed source reloads with; with `persist`
     /// false (a live harness run) they are applied and not written.
     pub fn stage_quester_paths(
@@ -103,7 +134,7 @@ impl<Io> OperatorSession<Io> {
     }
 
     /// Stage the bound profile's game data the next
-    /// [`OperatorCommand::ReloadQuesterPaths`] reloads with.
+    /// [`crate::command::NavigationCommand::ReloadQuesterPaths`] reloads with.
     pub fn stage_quester_reload(
         &mut self,
         selected: Option<Arc<api::game_data::SelectedGameData>>,
@@ -119,7 +150,7 @@ impl<Io> OperatorSession<Io> {
 
     /// Advance the Quester Paths reload `paths` owns with `selected` game
     /// data (once per front-end frame) and settle the
-    /// [`OperatorCommand::ReloadQuesterPaths`] it finished.
+    /// [`crate::command::NavigationCommand::ReloadQuesterPaths`] it finished.
     pub fn advance_quester_paths(
         &mut self,
         paths: &mut crate::QuesterPathsController,

@@ -13,6 +13,7 @@
 //! pointer, which also takes keyboard focus. A right click opens a context
 //! menu and never acts as a left click.
 
+use crate::app::{ParamsAction, SessionAction, TerminalAction};
 mod dispatch;
 mod mouse;
 mod panes;
@@ -113,7 +114,7 @@ impl TuiApp {
     /// One key press.
     pub fn on_key(&mut self, key: KeyEvent) -> AppAction {
         if self.quit {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         if is_ctrl(&key, 'q') {
             return self.run_command(Command::Quit);
@@ -125,7 +126,7 @@ impl TuiApp {
             return action;
         }
         if self.esc_home(&key) {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         match self.key_focus {
             Pane::Fleet => self.fleet_key(key),
@@ -150,13 +151,13 @@ impl TuiApp {
 
     fn data_overlay_action(&mut self, key: KeyEvent) -> Option<AppAction> {
         if self.params_state.open {
-            return Some(AppAction::ParamsKey(key));
+            return Some(AppAction::Params(ParamsAction::ParamsKey(key)));
         }
         if self.loadouts_state.open {
-            return Some(AppAction::LoadoutsKey(key));
+            return Some(AppAction::Params(ParamsAction::LoadoutsKey(key)));
         }
         if self.servers_state.open {
-            return Some(AppAction::ServersKey(key));
+            return Some(AppAction::Params(ParamsAction::ServersKey(key)));
         }
         None
     }
@@ -175,10 +176,10 @@ impl TuiApp {
     /// fleet cursor and the row selection stay as they are.
     pub fn select_bot(&mut self, name: &str) -> AppAction {
         let Some(index) = self.names.iter().position(|n| n == name) else {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         };
         self.focused = Some(index);
-        AppAction::Focus(name.to_string())
+        AppAction::Session(SessionAction::Focus(name.to_string()))
     }
 
     /// The profile under the fleet cursor (a shown row, loaded or not).
@@ -189,7 +190,7 @@ impl TuiApp {
 
     pub(crate) fn select_step(&mut self, step: isize) -> AppAction {
         if self.names.is_empty() {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         let len = self.names.len() as isize;
         let next = match self.focused {
@@ -225,7 +226,7 @@ impl TuiApp {
         if screen == Screen::Map && !self.map_active {
             return self.map_open();
         }
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 
     pub(crate) fn drawer_focusable(&self) -> bool {
@@ -281,10 +282,10 @@ impl TuiApp {
     }
 
     /// `command` is unavailable for `reason`: it is refused
-    /// ([`AppAction::Refused`]: the reason on the message line until its
+    /// ([`crate::app::SessionAction::Refused`]: the reason on the message line until its
     /// precondition holds, and one log line at the shared command boundary
     /// when it runs an operator command).
     pub(crate) fn unavailable(&mut self, command: Command, reason: Unavailable) -> AppAction {
-        AppAction::Refused(command.refusal(self, reason))
+        AppAction::Session(SessionAction::Refused(command.refusal(self, reason)))
     }
 }

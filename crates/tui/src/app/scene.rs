@@ -6,6 +6,7 @@
 //! with View set to Map or Off, with no bot selected, or in a pane too small
 //! to draw it, nothing is asked and nothing is allocated.
 
+use crate::app::TerminalAction;
 use std::time::Instant;
 
 use ratatui::layout::Rect;
@@ -107,26 +108,26 @@ impl TuiApp {
     /// the new angles go to the client and show at once.
     pub(crate) fn orbit_view(&mut self, yaw: i32, pitch: i32) -> AppAction {
         if !self.scene.input.ready {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         let target = self.scene.camera.orbit(yaw, pitch, Instant::now());
-        AppAction::Camera {
+        AppAction::Map(crate::app::MapAction::Camera {
             yaw: target.yaw,
             pitch: target.pitch,
-        }
+        })
     }
 
     /// `0`: the client's initial camera and the default zoom.
     pub(crate) fn reset_view(&mut self) -> AppAction {
         self.scene.follow(None);
         if !self.scene.input.ready {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         let home = self.scene.camera.reset(Instant::now());
-        AppAction::Camera {
+        AppAction::Map(crate::app::MapAction::Camera {
             yaw: home.yaw,
             pitch: home.pitch,
-        }
+        })
     }
 
     /// A left press in the viewport starts a drag; moving the pointer with
@@ -142,7 +143,7 @@ impl TuiApp {
     /// The pointer moved to `(col, row)` with the left button down.
     pub(crate) fn on_scene_drag(&mut self, col: u16, row: u16) -> AppAction {
         let Some((last_col, last_row)) = self.scene.drag else {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         };
         self.scene.drag = Some((col, row));
         let (dx, dy) = (
@@ -150,7 +151,7 @@ impl TuiApp {
             i32::from(row) - i32::from(last_row),
         );
         if dx == 0 && dy == 0 {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         self.scene.dragged = true;
         self.orbit_view(-dx * DRAG_YAW, dy * DRAG_PITCH)

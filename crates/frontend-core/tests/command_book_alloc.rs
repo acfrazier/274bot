@@ -2,6 +2,7 @@
 //! [`CommandBook`] allocates nothing once the settled history is full (the
 //! evicted reports' member lists are reused), so input-rate rows such as
 //! `GameInput` can go through the book every frame.
+use frontend_core::command::{MapCommand, NoticesCommand, PreferencesCommand, SessionCommand};
 use std::num::NonZeroU64;
 
 use api::identity::{ProcessIncarnation, RequestIdMinter, Scope, Settlement};
@@ -31,7 +32,9 @@ fn single_member_commands_allocate_nothing_after_warm_up() {
         let request = requests.mint().expect("request id");
         book.open(
             request,
-            OperatorCommand::AcknowledgeNotice,
+            OperatorCommand::Preferences(PreferencesCommand::Notices(
+                NoticesCommand::AcknowledgeNotice,
+            )),
             &targets,
             &conditions,
         )
@@ -186,14 +189,14 @@ fn game_input_submitted_through_the_session_allocates_nothing_after_warm_up() {
     };
     session
         .submit(
-            OperatorCommand::Load,
+            OperatorCommand::Session(SessionCommand::Load),
             Targets::Profile("alice"),
             &mut surface,
         )
         .expect("load");
     session
         .submit(
-            OperatorCommand::Select,
+            OperatorCommand::Session(SessionCommand::Select),
             Targets::Profile("alice"),
             &mut surface,
         )
@@ -206,7 +209,11 @@ fn game_input_submitted_through_the_session_allocates_nothing_after_warm_up() {
             .desk
             .stage_game_input(GameInputEvent::Captured(InputEv::Up)));
         let request = session
-            .submit(OperatorCommand::GameInput, Targets::Selected, surface)
+            .submit(
+                OperatorCommand::Map(MapCommand::GameInput),
+                Targets::Selected,
+                surface,
+            )
             .expect("submit")
             .request();
         assert!(

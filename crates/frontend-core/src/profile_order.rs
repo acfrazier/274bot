@@ -41,7 +41,7 @@ pub enum Placement {
     After(ProfileIdentity),
 }
 
-/// One reorder of the saved Load order ([`crate::OperatorCommand::ReorderProfiles`],
+/// One reorder of the saved Load order ([`crate::command::FleetCommand::ReorderProfiles`],
 /// staged with [`crate::OperatorSession::stage_reorder`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReorderOp {

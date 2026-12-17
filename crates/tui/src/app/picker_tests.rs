@@ -2,6 +2,7 @@
 //! from the pick (`✓`), every actionable row is a cursor stop, the list
 //! scrolls with the cursor, and a catalog import shows its three states.
 
+use crate::app::{ScriptRunAction, ScriptsAction, TerminalAction};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -81,7 +82,7 @@ fn browse_reaches_import_catalog_with_the_keys_alone_and_moving_changes_no_pick(
     let mut app = browse_app();
     assert_eq!(
         app.run_command(Command::ScriptBrowse),
-        AppAction::ScriptBrowse
+        AppAction::Scripts(ScriptsAction::Runs(ScriptRunAction::ScriptBrowse))
     );
     assert_eq!(
         app.browse_cursor,
@@ -106,7 +107,12 @@ fn browse_reaches_import_catalog_with_the_keys_alone_and_moving_changes_no_pick(
         "the far end wraps onto it: Down from the last card"
     );
     let action = press(&mut app, KeyCode::Enter);
-    assert_eq!(action, AppAction::ScriptImportCatalog);
+    assert_eq!(
+        action,
+        AppAction::Scripts(ScriptsAction::Catalog(
+            crate::app::ScriptCatalogAction::ScriptImportCatalog
+        ))
+    );
     assert_eq!(app.script_sel, pick);
 }
 
@@ -120,7 +126,10 @@ fn enter_picks_the_cursor_card_and_esc_keeps_the_pick() {
     assert_eq!(app.script_sel, card_selection(&app.script_cards[0]));
     app.run_command(Command::ScriptBrowse);
     press(&mut app, KeyCode::Down);
-    assert_eq!(press(&mut app, KeyCode::Enter), AppAction::None);
+    assert_eq!(
+        press(&mut app, KeyCode::Enter),
+        AppAction::Terminal(TerminalAction::None)
+    );
     assert!(!app.script_browse_open);
     assert_eq!(app.script_sel, card_selection(&app.script_cards[1]));
     assert!(app.browse_changed);
@@ -222,16 +231,26 @@ fn the_catalog_popup_lists_use_this_folder_first_and_keeps_the_cursor_on_screen(
 fn the_catalog_import_shows_importing_ignores_a_second_enter_and_hides_on_esc() {
     let (mut app, root) = catalog_app(3);
     draw(&mut app, 80, 24);
-    assert_eq!(press(&mut app, KeyCode::Enter), AppAction::ScriptUseCatalog);
+    assert_eq!(
+        press(&mut app, KeyCode::Enter),
+        AppAction::Scripts(ScriptsAction::Catalog(
+            crate::app::ScriptCatalogAction::ScriptUseCatalog
+        ))
+    );
     assert!(matches!(app.catalog_import, CatalogImport::Importing(_)));
     assert_eq!(
         press(&mut app, KeyCode::Enter),
-        AppAction::None,
+        AppAction::Terminal(TerminalAction::None),
         "a second Enter cannot stage a second import"
     );
     let screen = rows(&draw(&mut app, 80, 24)).join("\n");
     assert!(screen.contains("Importing rs2b0t catalog"), "{screen}");
-    assert_eq!(press(&mut app, KeyCode::Esc), AppAction::ScriptHideCatalog);
+    assert_eq!(
+        press(&mut app, KeyCode::Esc),
+        AppAction::Scripts(ScriptsAction::Catalog(
+            crate::app::ScriptCatalogAction::ScriptHideCatalog
+        ))
+    );
     assert!(matches!(app.catalog_import, CatalogImport::Importing(_)));
     let _ = std::fs::remove_dir_all(root);
 }
@@ -248,7 +267,12 @@ fn a_failed_import_stays_open_with_the_reason_and_can_be_retried() {
         screen.contains("[Use this folder]"),
         "the folder list is back"
     );
-    assert_eq!(press(&mut app, KeyCode::Enter), AppAction::ScriptUseCatalog);
+    assert_eq!(
+        press(&mut app, KeyCode::Enter),
+        AppAction::Scripts(ScriptsAction::Catalog(
+            crate::app::ScriptCatalogAction::ScriptUseCatalog
+        ))
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -297,11 +321,19 @@ fn the_load_picker_scrolls_to_the_cursor_and_a_second_click_runs_the_row() {
         .iter()
         .position(|row| row.contains("f01.js"))
         .expect("f01 row") as u16;
-    assert_eq!(app.on_click(6, y), AppAction::None);
+    assert_eq!(
+        app.on_click(6, y),
+        AppAction::Terminal(TerminalAction::None)
+    );
     assert!(app.script_load_open, "the first click moves the cursor");
     draw(&mut app, 80, 24);
     let action = app.on_click(6, y);
-    assert_eq!(action, AppAction::ScriptLoad(dir.join("f01.js")));
+    assert_eq!(
+        action,
+        AppAction::Scripts(ScriptsAction::Catalog(
+            crate::app::ScriptCatalogAction::ScriptLoad(dir.join("f01.js"))
+        ))
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -311,13 +343,16 @@ fn the_world_picker_keeps_the_cursor_apart_from_the_world_the_bot_is_on() {
     assert_eq!(picker.cursor(), 1, "starts on the current world");
     assert_eq!(
         picker.pick(picker.cursor()),
-        AppAction::None,
+        AppAction::Terminal(TerminalAction::None),
         "it is already there"
     );
     picker.step(2);
     assert_eq!(
         picker.pick(picker.cursor()),
-        AppAction::PlanSwitchWorld(Some("alice".to_owned()), 4)
+        AppAction::Fleet(crate::app::FleetAction::PlanSwitchWorld(
+            Some("alice".to_owned()),
+            4
+        ))
     );
     let area = ratatui::layout::Rect::new(0, 0, 80, 24);
     let mut buf = Buffer::empty(area);

@@ -10,6 +10,7 @@
 //! world list (nothing is fetched or read from disk), so drawing it
 //! allocates nothing per frame.
 
+use crate::app::TerminalAction;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -114,10 +115,10 @@ impl WorldPicker {
     /// there).
     pub fn pick(&self, index: usize) -> AppAction {
         match self.worlds.get(index) {
-            Some(&world) if !is_current_world(self.current, world) => {
-                AppAction::PlanSwitchWorld(self.profile.clone(), world)
-            }
-            _ => AppAction::None,
+            Some(&world) if !is_current_world(self.current, world) => AppAction::Fleet(
+                crate::app::FleetAction::PlanSwitchWorld(self.profile.clone(), world),
+            ),
+            _ => AppAction::Terminal(TerminalAction::None),
         }
     }
 

@@ -8,6 +8,7 @@ use super::present::pending_file_request;
 use super::present::{
     build_actor_sidecar, present_actor_frame, record_presented_upload, ActorFrameDelivery,
 };
+use frontend_core::command::FleetCommand;
 
 /// The Game pane window chrome: never collapsed, scrolled or resized.
 fn game_window_flags() -> WindowFlags {
@@ -768,7 +769,10 @@ pub(crate) fn apply_tile_click(session: &mut Session, clicked: Option<TileClick>
     };
     match clicked {
         TileClick::Mark(_, marked) => {
-            session.submit(OperatorCommand::SetMark(marked), Targets::Profile(&name));
+            session.submit(
+                OperatorCommand::Fleet(FleetCommand::SetMark(marked)),
+                Targets::Profile(&name),
+            );
         }
         TileClick::Remove(_) => session.rail_remove(&name),
         TileClick::Select(_) => session.select(&name),

@@ -1,6 +1,11 @@
 //! Persisting and projecting settings, preferences feedback and error display.
 
 use super::*;
+use frontend_core::command::{
+    AccountCommand, CombatCommand, DisplayCommand, NavigationCommand, PreferencesCommand,
+    ProfileCommand,
+};
+use frontend_core::nav_prefs::{NavInterface, NavWalk};
 
 fn changed_guardian_policies(
     core: &OperatorSession<()>,
@@ -24,64 +29,27 @@ fn walk_setting_command(
     after: &frontend_core::WalkGlobalsView,
     app: &TuiApp,
 ) -> OperatorCommand {
-    if let Some(command) = first_walk_command(preference, after) {
-        return command;
-    }
-    second_walk_command(preference, after, app).expect("every walk preference maps to a command")
-}
-
-fn first_walk_command(
-    preference: &frontend_core::NavPreference,
-    after: &frontend_core::WalkGlobalsView,
-) -> Option<OperatorCommand> {
     use frontend_core::NavPreference;
     let now = after.globals();
-    match preference {
-        NavPreference::AllowTeleports => Some(OperatorCommand::SetNavPreference(
-            *preference,
-            now.allow_teleports(),
-        )),
-        NavPreference::AllowWilderness => Some(OperatorCommand::SetNavPreference(
-            *preference,
-            now.allow_wilderness(),
-        )),
-        NavPreference::AllowBankFetch => Some(OperatorCommand::SetNavPreference(
-            *preference,
-            now.allow_bank_fetch(),
-        )),
-        NavPreference::AllowPrereqDialogue => Some(OperatorCommand::SetNavPreference(
-            *preference,
-            now.allow_prereq_dialogue(),
-        )),
-        NavPreference::AllowQuestStart => Some(OperatorCommand::SetNavPreference(
-            *preference,
-            now.allow_quest_start(),
-        )),
-        _ => None,
-    }
-}
-
-fn second_walk_command(
-    preference: &frontend_core::NavPreference,
-    after: &frontend_core::WalkGlobalsView,
-    app: &TuiApp,
-) -> Option<OperatorCommand> {
-    use frontend_core::NavPreference;
-    let now = after.globals();
-    match preference {
-        NavPreference::AllowDangerZones => {
-            Some(OperatorCommand::SetDangerLevel(now.danger_level()))
+    let enabled = match preference {
+        NavPreference::Walk(NavWalk::AllowTeleports) => now.allow_teleports(),
+        NavPreference::Walk(NavWalk::AllowWilderness) => now.allow_wilderness(),
+        NavPreference::Walk(NavWalk::AllowBankFetch) => now.allow_bank_fetch(),
+        NavPreference::Walk(NavWalk::AllowPrereqDialogue) => now.allow_prereq_dialogue(),
+        NavPreference::Walk(NavWalk::AllowQuestStart) => now.allow_quest_start(),
+        NavPreference::Walk(NavWalk::AllowDangerZones) => {
+            return OperatorCommand::Preferences(PreferencesCommand::Navigation(
+                NavigationCommand::SetDangerLevel(now.danger_level()),
+            ))
         }
-        NavPreference::PauseScriptOnManualWalkAbort => Some(OperatorCommand::SetNavPreference(
-            *preference,
-            app.pause_script_on_manual_walk_abort,
-        )),
-        NavPreference::ShowSpecialAreas => Some(OperatorCommand::SetNavPreference(
-            *preference,
-            app.map.layers.wilderness,
-        )),
-        _ => None,
-    }
+        NavPreference::Interface(NavInterface::PauseScriptOnManualWalkAbort) => {
+            app.pause_script_on_manual_walk_abort
+        }
+        NavPreference::Interface(NavInterface::ShowSpecialAreas) => app.map.layers.wilderness,
+    };
+    OperatorCommand::Preferences(PreferencesCommand::Navigation(
+        NavigationCommand::SetNavPreference(*preference, enabled),
+    ))
 }
 
 fn project_pending_settings(core: &OperatorSession<()>, persist_ui: bool, app: &mut TuiApp) {
@@ -89,14 +57,16 @@ fn project_pending_settings(core: &OperatorSession<()>, persist_ui: bool, app: &
     let pending = |setting| matches!(core.setting_status(setting), SettingStatus::Pending);
     app.set_pending_settings(crate::app::PendingSettings {
         all: !persist_ui,
-        teleports: pending(S::Nav(N::AllowTeleports)),
-        wilderness: pending(S::Nav(N::AllowWilderness)),
-        bank_fetch: pending(S::Nav(N::AllowBankFetch)),
-        prereq_dialogue: pending(S::Nav(N::AllowPrereqDialogue)),
-        quest_start: pending(S::Nav(N::AllowQuestStart)),
+        teleports: pending(S::Nav(N::Walk(NavWalk::AllowTeleports))),
+        wilderness: pending(S::Nav(N::Walk(NavWalk::AllowWilderness))),
+        bank_fetch: pending(S::Nav(N::Walk(NavWalk::AllowBankFetch))),
+        prereq_dialogue: pending(S::Nav(N::Walk(NavWalk::AllowPrereqDialogue))),
+        quest_start: pending(S::Nav(N::Walk(NavWalk::AllowQuestStart))),
         danger: pending(S::DangerRouting),
-        pause: pending(S::Nav(N::PauseScriptOnManualWalkAbort)),
-        special_areas: pending(S::Nav(N::ShowSpecialAreas)),
+        pause: pending(S::Nav(N::Interface(
+            NavInterface::PauseScriptOnManualWalkAbort,
+        ))),
+        special_areas: pending(S::Nav(N::Interface(NavInterface::ShowSpecialAreas))),
         map_bake: pending(S::MapBake),
         viewport_residency: pending(S::ViewportResidency),
         quester: pending(S::QuesterPaths),
@@ -116,7 +86,7 @@ impl TuiSession {
             let missing = Unavailable::NoFocusedBot;
             self.refuse_command(
                 app,
-                OperatorCommand::SetGuardian,
+                OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetGuardian)),
                 &[],
                 missing.need(),
                 &format!("settings: {}", missing.text()),
@@ -145,7 +115,7 @@ impl TuiSession {
         };
         if let Err(error) = self.submit_with(
             app,
-            OperatorCommand::SetMemoryMode(mode),
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetMemoryMode(mode))),
             Targets::Profile(name),
         ) {
             app.error = Some(format!("settings: {error}"));
@@ -167,17 +137,21 @@ impl TuiSession {
                 lamp_skill,
                 lamp_auto,
             }));
-        if let Err(error) =
-            self.submit_with(app, OperatorCommand::SetGuardian, Targets::Profile(name))
-        {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetGuardian)),
+            Targets::Profile(name),
+        ) {
             app.error = Some(format!("settings: {error}"));
         }
         for (event, policy) in changed_policies {
             self.core
                 .stage_guardian(GuardianEdit::policy(event, policy));
-            if let Err(error) =
-                self.submit_with(app, OperatorCommand::SetGuardian, Targets::Profile(name))
-            {
+            if let Err(error) = self.submit_with(
+                app,
+                OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetGuardian)),
+                Targets::Profile(name),
+            ) {
                 app.error = Some(format!("settings: {error}"));
             }
         }
@@ -194,9 +168,11 @@ impl TuiSession {
         }
         self.core
             .stage_survival(SurvivalEdit::cure_poison(cure_poison));
-        if let Err(error) =
-            self.submit_with(app, OperatorCommand::SetSurvival, Targets::Profile(name))
-        {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetSurvival)),
+            Targets::Profile(name),
+        ) {
             app.error = Some(format!("settings: {error}"));
         }
     }
@@ -248,14 +224,21 @@ impl TuiSession {
         if let Some(on) = app.pvp_start_fights_request.take() {
             if !self.persist_ui {
                 const REASON: &str = "settings are not saved in a --live run";
-                self.core
-                    .refuse_unsubmitted(OperatorCommand::SetPvpStartFights(on), &[], REASON);
+                self.core.refuse_unsubmitted(
+                    OperatorCommand::Preferences(PreferencesCommand::Combat(
+                        CombatCommand::SetPvpStartFights(on),
+                    )),
+                    &[],
+                    REASON,
+                );
                 app.error = Some(format!("settings: start fights with players: {REASON}"));
                 app.pvp_start_fights.refuse();
             } else {
                 match self.submit_raw_with(
                     app,
-                    OperatorCommand::SetPvpStartFights(on),
+                    OperatorCommand::Preferences(PreferencesCommand::Combat(
+                        CombatCommand::SetPvpStartFights(on),
+                    )),
                     Targets::Application,
                 ) {
                     Ok(submitted) => app.pvp_start_fights.submitted(submitted.request()),
@@ -295,10 +278,12 @@ impl TuiSession {
             return;
         }
         let pause = app.pause_script_on_manual_walk_abort;
-        let command = OperatorCommand::SetNavPreference(
-            frontend_core::NavPreference::PauseScriptOnManualWalkAbort,
-            pause,
-        );
+        let command = OperatorCommand::Preferences(PreferencesCommand::Navigation(
+            NavigationCommand::SetNavPreference(
+                frontend_core::NavPreference::Interface(NavInterface::PauseScriptOnManualWalkAbort),
+                pause,
+            ),
+        ));
         match self.submit_with(app, command, Targets::Application) {
             Ok(_) => {
                 if app.error.as_deref().is_some_and(|error| {
@@ -313,7 +298,9 @@ impl TuiSession {
                 ));
                 app.pause_script_on_manual_walk_abort = self
                     .core
-                    .nav_preference(frontend_core::NavPreference::PauseScriptOnManualWalkAbort)
+                    .nav_preference(frontend_core::NavPreference::Interface(
+                        NavInterface::PauseScriptOnManualWalkAbort,
+                    ))
                     .unwrap_or(true);
             }
         }
@@ -327,10 +314,12 @@ impl TuiSession {
         &mut self,
         enabled: bool,
     ) -> Result<(), String> {
-        let command = OperatorCommand::SetNavPreference(
-            frontend_core::NavPreference::PauseScriptOnManualWalkAbort,
-            enabled,
-        );
+        let command = OperatorCommand::Preferences(PreferencesCommand::Navigation(
+            NavigationCommand::SetNavPreference(
+                frontend_core::NavPreference::Interface(NavInterface::PauseScriptOnManualWalkAbort),
+                enabled,
+            ),
+        ));
         self.submit(command, Targets::Application).map(|_| ())
     }
 
@@ -395,7 +384,9 @@ impl TuiSession {
         let choice = app.map_bake;
         if let Err(error) = self.submit_with(
             app,
-            OperatorCommand::SetMapBakeChoice(choice),
+            OperatorCommand::Preferences(PreferencesCommand::Navigation(
+                NavigationCommand::SetMapBakeChoice(choice),
+            )),
             Targets::Application,
         ) {
             app.error = Some(format!("settings: {error}"));
@@ -411,7 +402,9 @@ impl TuiSession {
         let residency = app.viewport_residency;
         if let Err(error) = self.submit_with(
             app,
-            OperatorCommand::SetViewportResidency(residency),
+            OperatorCommand::Preferences(PreferencesCommand::Display(
+                DisplayCommand::SetViewportResidency(residency),
+            )),
             Targets::Application,
         ) {
             app.error = Some(format!("settings: {error}"));
@@ -428,14 +421,20 @@ impl TuiSession {
             return;
         }
         let cmd = match req {
-            Req::TreatVault(on) => OperatorCommand::SetTreatVaultProfilesAsFriendly(on),
+            Req::TreatVault(on) => OperatorCommand::Preferences(PreferencesCommand::Combat(
+                CombatCommand::SetTreatVaultProfilesAsFriendly(on),
+            )),
             Req::AddExtra(name) => {
                 self.core.stage_extra_friendly_name(name);
-                OperatorCommand::AddExtraFriendlyName
+                OperatorCommand::Preferences(PreferencesCommand::Combat(
+                    CombatCommand::AddExtraFriendlyName,
+                ))
             }
             Req::RemoveExtra(name) => {
                 self.core.stage_extra_friendly_name(name);
-                OperatorCommand::RemoveExtraFriendlyName
+                OperatorCommand::Preferences(PreferencesCommand::Combat(
+                    CombatCommand::RemoveExtraFriendlyName,
+                ))
             }
         };
         if let Err(error) = self.submit_with(app, cmd, Targets::Application) {
@@ -451,9 +450,13 @@ impl TuiSession {
             return;
         }
         self.core.stage_combat_engine(app.combat_engine.clone());
-        if let Err(error) =
-            self.submit_with(app, OperatorCommand::SetCombatEngine, Targets::Application)
-        {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Preferences(PreferencesCommand::Combat(
+                CombatCommand::SetCombatEngine,
+            )),
+            Targets::Application,
+        ) {
             app.error = Some(format!("settings: combat engine: {error}"));
             app.combat_engine = self.core.combat_engine_preference();
         }
@@ -481,7 +484,13 @@ impl TuiSession {
                 selected.clone(),
             );
             let failed = self
-                .submit_with(app, OperatorCommand::SetQuesterPaths, Targets::Application)
+                .submit_with(
+                    app,
+                    OperatorCommand::Preferences(PreferencesCommand::Navigation(
+                        NavigationCommand::SetQuesterPaths,
+                    )),
+                    Targets::Application,
+                )
                 .is_err();
             if failed {
                 let enabled = app.quester_paths_controller.settings().enabled();
@@ -507,7 +516,9 @@ impl TuiSession {
         self.core.stage_quester_reload(selected);
         match self.submit_with(
             app,
-            OperatorCommand::ReloadQuesterPaths,
+            OperatorCommand::Preferences(PreferencesCommand::Navigation(
+                NavigationCommand::ReloadQuesterPaths,
+            )),
             Targets::Application,
         ) {
             Ok(_) => {}
@@ -562,14 +573,14 @@ impl TuiSession {
     pub(super) fn project_setting_feedback(&mut self, app: &mut TuiApp) {
         use frontend_core::{NavPreference as N, Setting as S};
         const SHOWN: [frontend_core::Setting; 14] = [
-            S::Nav(N::AllowTeleports),
-            S::Nav(N::AllowWilderness),
-            S::Nav(N::AllowBankFetch),
-            S::Nav(N::AllowPrereqDialogue),
-            S::Nav(N::AllowQuestStart),
+            S::Nav(N::Walk(NavWalk::AllowTeleports)),
+            S::Nav(N::Walk(NavWalk::AllowWilderness)),
+            S::Nav(N::Walk(NavWalk::AllowBankFetch)),
+            S::Nav(N::Walk(NavWalk::AllowPrereqDialogue)),
+            S::Nav(N::Walk(NavWalk::AllowQuestStart)),
             S::DangerRouting,
-            S::Nav(N::PauseScriptOnManualWalkAbort),
-            S::Nav(N::ShowSpecialAreas),
+            S::Nav(N::Interface(NavInterface::PauseScriptOnManualWalkAbort)),
+            S::Nav(N::Interface(NavInterface::ShowSpecialAreas)),
             S::MapBake,
             S::ViewportResidency,
             S::QuesterPaths,

@@ -7,6 +7,7 @@
 //! draft that cannot be saved) or `Failed(WriteFailed)` when a write was
 //! rolled back. A front end that lends no form gets `Rejected(NoModel)`.
 
+use crate::command::LoadoutCommand;
 use api::identity::RequestId;
 
 use super::commands::{Applied, Submitted};
@@ -30,13 +31,13 @@ pub(crate) enum LoadoutRow {
 impl LoadoutRow {
     fn command(self) -> OperatorCommand {
         match self {
-            Self::Select => OperatorCommand::SelectLoadout,
-            Self::Edit(field) => OperatorCommand::EditLoadoutDraft(field),
-            Self::CopyEquipment => OperatorCommand::CopyEquipmentToLoadout,
-            Self::Create => OperatorCommand::CreateLoadout,
-            Self::Duplicate => OperatorCommand::DuplicateLoadout,
-            Self::Save => OperatorCommand::SaveLoadout,
-            Self::Delete => OperatorCommand::DeleteLoadout,
+            Self::Select => OperatorCommand::Loadout(LoadoutCommand::SelectLoadout),
+            Self::Edit(field) => OperatorCommand::Loadout(LoadoutCommand::EditLoadoutDraft(field)),
+            Self::CopyEquipment => OperatorCommand::Loadout(LoadoutCommand::CopyEquipmentToLoadout),
+            Self::Create => OperatorCommand::Loadout(LoadoutCommand::CreateLoadout),
+            Self::Duplicate => OperatorCommand::Loadout(LoadoutCommand::DuplicateLoadout),
+            Self::Save => OperatorCommand::Loadout(LoadoutCommand::SaveLoadout),
+            Self::Delete => OperatorCommand::Loadout(LoadoutCommand::DeleteLoadout),
         }
     }
 }
@@ -126,7 +127,7 @@ impl<Io> OperatorSession<Io> {
         form_applied(
             form.copy_equipment(&items, data.as_deref()),
             form,
-            OperatorCommand::CopyEquipmentToLoadout,
+            OperatorCommand::Loadout(LoadoutCommand::CopyEquipmentToLoadout),
         )
     }
 
@@ -162,7 +163,9 @@ fn form_applied(
 ) -> Applied {
     match result {
         Ok(()) => Applied::Done,
-        Err(Refused::NoDraft) if command == OperatorCommand::CopyEquipmentToLoadout => {
+        Err(Refused::NoDraft)
+            if command == OperatorCommand::Loadout(LoadoutCommand::CopyEquipmentToLoadout) =>
+        {
             Applied::Skipped(SkipReason::NothingSelected)
         }
         Err(Refused::NoDraft) => {

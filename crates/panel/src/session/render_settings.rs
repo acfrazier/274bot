@@ -1,6 +1,10 @@
 //! Renderer, draw, capture, raster and low-memory settings.
 
 use super::*;
+use frontend_core::command::{
+    AccountCommand, DisplayCommand, NoticesCommand, PreferencesCommand, ProfileCommand, RunCommand,
+    ScriptsCommand, SessionCommand,
+};
 
 /// The Game-pane raster switch a confirmation would guard: the mode being
 /// switched to, the client's current CPU preference and whether its slot is
@@ -16,7 +20,10 @@ impl Session {
     /// `Focus.renderer`, read by the slot's frame hook.
     pub fn set_renderer(&mut self, on: bool) {
         self.submit(
-            OperatorCommand::SetDraw(DrawSwitch::GameRenderer, on),
+            OperatorCommand::Preferences(PreferencesCommand::Display(DisplayCommand::SetDraw(
+                DrawSwitch::GameRenderer,
+                on,
+            ))),
             Targets::Application,
         );
     }
@@ -37,7 +44,9 @@ impl Session {
     pub fn set_viewport_residency(&mut self, residency: frontend_core::ViewportResidency) {
         self.setting_drafts.viewport_residency = Some(residency);
         self.submit(
-            OperatorCommand::SetViewportResidency(residency),
+            OperatorCommand::Preferences(PreferencesCommand::Display(
+                DisplayCommand::SetViewportResidency(residency),
+            )),
             Targets::Application,
         );
         self.settle_setting_drafts();
@@ -62,7 +71,12 @@ impl Session {
             DrawSwitch::FocusedFullRate => self.setting_drafts.focused_50 = Some(on),
             DrawSwitch::GameRenderer | DrawSwitch::LiveFullRate => {}
         }
-        self.submit(OperatorCommand::SetDraw(switch, on), Targets::Application);
+        self.submit(
+            OperatorCommand::Preferences(PreferencesCommand::Display(DisplayCommand::SetDraw(
+                switch, on,
+            ))),
+            Targets::Application,
+        );
         self.settle_setting_drafts();
     }
 
@@ -90,7 +104,12 @@ impl Session {
         if remember && self.persist_ui {
             self.core
                 .stage_notice(frontend_core::OperatorNotice::RenderAllWarning);
-            self.submit(OperatorCommand::AcknowledgeNotice, Targets::Application);
+            self.submit(
+                OperatorCommand::Preferences(PreferencesCommand::Notices(
+                    NoticesCommand::AcknowledgeNotice,
+                )),
+                Targets::Application,
+            );
             self.wall.render_all_confirming = true;
             self.settle_notice_windows();
         } else {
@@ -112,7 +131,12 @@ impl Session {
         if all && self.viewport_residency_shown() == frontend_core::ViewportResidency::ActiveOnly {
             self.set_viewport_residency(frontend_core::ViewportResidency::Pinned);
         }
-        self.submit(OperatorCommand::SetRenderAll(all), Targets::Application);
+        self.submit(
+            OperatorCommand::Preferences(PreferencesCommand::Display(
+                DisplayCommand::SetRenderAll(all),
+            )),
+            Targets::Application,
+        );
         self.focus
             .lock()
             .expect("focus lock is never poisoned")
@@ -266,8 +290,12 @@ impl Session {
             self.ui.raster = raster;
         }
         if let Some(name) = &profile {
-            if let Err(error) = self.submit_profile_write(OperatorCommand::SetRaster(raster), name)
-            {
+            if let Err(error) = self.submit_profile_write(
+                OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetRaster(
+                    raster,
+                ))),
+                name,
+            ) {
                 self.error = Some(error);
             }
         }
@@ -311,7 +339,10 @@ impl Session {
         } else {
             api::lifecycle::MemoryMode::High
         };
-        if let Err(error) = self.submit_profile_write(OperatorCommand::SetMemoryMode(mode), &name) {
+        if let Err(error) = self.submit_profile_write(
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetMemoryMode(mode))),
+            &name,
+        ) {
             self.error = Some(error);
         }
     }
@@ -347,9 +378,15 @@ impl Session {
         }
         self.mem_relog_armed = None;
         self.scripts.stage_cancel_queued("logged out");
-        self.submit(OperatorCommand::CancelQueuedStart, Targets::Profile(&name));
+        self.submit(
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::CancelQueuedStart)),
+            Targets::Profile(&name),
+        );
         self.apply_script_notice();
-        self.submit_reporting(OperatorCommand::RelogNow, Targets::Profile(&name));
+        self.submit_reporting(
+            OperatorCommand::Session(SessionCommand::RelogNow),
+            Targets::Profile(&name),
+        );
         true
     }
 

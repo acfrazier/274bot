@@ -141,8 +141,8 @@ impl Submitted {
     }
 }
 
-/// A profile form's Save, staged for [`OperatorCommand::SaveProfile`] /
-/// [`OperatorCommand::CreateProfile`] (`ProfileEditor::save`).
+/// A profile form's Save, staged for [`crate::command::AccountCommand::SaveProfile`] /
+/// [`crate::command::AccountCommand::CreateProfile`] (`ProfileEditor::save`).
 pub(crate) struct StagedProfileWrite {
     pub(super) profile: vault::Profile,
     pub(super) rename_from: Option<String>,
@@ -169,7 +169,7 @@ impl StagedProfileWrite {
     }
 }
 
-/// A guardian edit staged for [`OperatorCommand::SetGuardian`]: the
+/// A guardian edit staged for [`crate::command::AccountCommand::SetGuardian`]: the
 /// random-event fields, or one hostile random's response.
 #[derive(Debug, PartialEq, Eq)]
 pub struct GuardianEdit(pub(super) GuardianEditKind);
@@ -199,7 +199,7 @@ impl GuardianEdit {
     }
 }
 
-/// A survival edit staged for [`OperatorCommand::SetSurvival`]: the
+/// A survival edit staged for [`crate::command::AccountCommand::SetSurvival`]: the
 /// profile's Cure poison setting.
 #[derive(Debug, PartialEq, Eq)]
 pub struct SurvivalEdit {

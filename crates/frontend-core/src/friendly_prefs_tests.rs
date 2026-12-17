@@ -1,5 +1,6 @@
 use super::*;
 use crate::command::OperatorCommand;
+use crate::command::{CombatCommand, PreferencesCommand};
 use crate::pref_test_session::{open_ready_session, scratch_root, submit_and_wait};
 use crate::Setting;
 
@@ -31,25 +32,47 @@ fn operator_commands_toggle_vault_lockout_and_add_remove_normalized_extra_friend
 
     submit_and_wait_friendly(
         &mut session,
-        OperatorCommand::SetTreatVaultProfilesAsFriendly(false),
+        OperatorCommand::Preferences(PreferencesCommand::Combat(
+            CombatCommand::SetTreatVaultProfilesAsFriendly(false),
+        )),
     );
     assert!(!session
         .friendly_target_config()
         .treat_vault_profiles_as_friendly());
 
     session.stage_extra_friendly_name("  Wildy_Ally  ");
-    submit_and_wait_friendly(&mut session, OperatorCommand::AddExtraFriendlyName);
+    submit_and_wait_friendly(
+        &mut session,
+        OperatorCommand::Preferences(PreferencesCommand::Combat(
+            CombatCommand::AddExtraFriendlyName,
+        )),
+    );
     session.stage_extra_friendly_name("wildy ally");
-    submit_and_wait_friendly(&mut session, OperatorCommand::AddExtraFriendlyName);
+    submit_and_wait_friendly(
+        &mut session,
+        OperatorCommand::Preferences(PreferencesCommand::Combat(
+            CombatCommand::AddExtraFriendlyName,
+        )),
+    );
     session.stage_extra_friendly_name("Second Friend");
-    submit_and_wait_friendly(&mut session, OperatorCommand::AddExtraFriendlyName);
+    submit_and_wait_friendly(
+        &mut session,
+        OperatorCommand::Preferences(PreferencesCommand::Combat(
+            CombatCommand::AddExtraFriendlyName,
+        )),
+    );
     assert_eq!(
         session.friendly_target_config().extra_friendly_names(),
         &["wildy_ally", "second friend"]
     );
 
     session.stage_extra_friendly_name("WILDY ALLY");
-    submit_and_wait_friendly(&mut session, OperatorCommand::RemoveExtraFriendlyName);
+    submit_and_wait_friendly(
+        &mut session,
+        OperatorCommand::Preferences(PreferencesCommand::Combat(
+            CombatCommand::RemoveExtraFriendlyName,
+        )),
+    );
     assert_eq!(
         session.friendly_target_config().extra_friendly_names(),
         &["second friend"]

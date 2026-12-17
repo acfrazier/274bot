@@ -1,6 +1,11 @@
 //! Tutorial skip, background acknowledgement, session log, special areas and quit.
 
 use super::*;
+use frontend_core::command::{
+    AccountCommand, NavigationCommand, NoticesCommand, PreferencesCommand, ProfileCommand,
+    SessionCommand,
+};
+use frontend_core::nav_prefs::NavInterface;
 
 impl TuiSession {
     /// The core's per-pump tutorial work, then its skip enablement for the
@@ -27,7 +32,7 @@ impl TuiSession {
                 let bot = app.focused_name();
                 self.refuse_command(
                     app,
-                    OperatorCommand::SkipTutorial,
+                    OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SkipTutorial)),
                     bot.as_deref().as_slice(),
                     crate::commands::Unavailable::TutorialSkip(refusal).need(),
                     refusal.line(),
@@ -35,7 +40,10 @@ impl TuiSession {
                 return;
             }
         };
-        let submitted = self.submit_raw(OperatorCommand::SkipTutorial, Targets::Profile(&name));
+        let submitted = self.submit_raw(
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SkipTutorial)),
+            Targets::Profile(&name),
+        );
         if let Err(error) = self.core.tutorial_skip_outcome(&submitted) {
             self.show_refusal(app, None, &error);
         }
@@ -50,9 +58,12 @@ impl TuiSession {
         if self.persist_ui {
             self.core
                 .stage_notice(frontend_core::OperatorNotice::BackgroundBots);
-            if let Err(error) =
-                self.submit_raw(OperatorCommand::AcknowledgeNotice, Targets::Application)
-            {
+            if let Err(error) = self.submit_raw(
+                OperatorCommand::Preferences(PreferencesCommand::Notices(
+                    NoticesCommand::AcknowledgeNotice,
+                )),
+                Targets::Application,
+            ) {
                 app.error = Some(error.to_string());
             }
             frontend_core::resources::clear_background_bots_ack_error(&mut app.error);
@@ -162,7 +173,11 @@ impl TuiSession {
         let focused = app.focused_name();
         let (path, text) = app.log.save_request(focused.as_deref());
         self.core.stage_log_save(path, text);
-        match self.submit_with(app, OperatorCommand::SaveLog, Targets::Application) {
+        match self.submit_with(
+            app,
+            OperatorCommand::Preferences(PreferencesCommand::Notices(NoticesCommand::SaveLog)),
+            Targets::Application,
+        ) {
             Ok(submitted) => match self.core.log_save(submitted.request()) {
                 Some(ticket) => app.log.saving(ticket),
                 None => app.log.status = Some("save log: the write did not start".into()),
@@ -177,7 +192,9 @@ impl TuiSession {
     pub(super) fn set_session_log(&mut self, app: &mut TuiApp, on: bool) {
         match self.submit_with(
             app,
-            OperatorCommand::SetSessionLog(on),
+            OperatorCommand::Preferences(PreferencesCommand::Notices(
+                NoticesCommand::SetSessionLog(on),
+            )),
             Targets::Application,
         ) {
             Ok(_) => {
@@ -228,8 +245,12 @@ impl TuiSession {
     /// Save the map's special-areas overlay choice (`SetNavPreference`),
     /// which the panel shares; a refused save shows its reason.
     pub(super) fn set_special_areas(&mut self, app: &mut TuiApp, on: bool) {
-        let command =
-            OperatorCommand::SetNavPreference(frontend_core::NavPreference::ShowSpecialAreas, on);
+        let command = OperatorCommand::Preferences(PreferencesCommand::Navigation(
+            NavigationCommand::SetNavPreference(
+                frontend_core::NavPreference::Interface(NavInterface::ShowSpecialAreas),
+                on,
+            ),
+        ));
         match self.submit_with(app, command, Targets::Application) {
             Ok(_) => {
                 if app
@@ -251,7 +272,9 @@ impl TuiSession {
             .stage_notice(frontend_core::OperatorNotice::QuesterPaths);
         if let Err(error) = self.submit_with(
             app,
-            OperatorCommand::AcknowledgeNotice,
+            OperatorCommand::Preferences(PreferencesCommand::Notices(
+                NoticesCommand::AcknowledgeNotice,
+            )),
             Targets::Application,
         ) {
             app.error = Some(error);
@@ -261,7 +284,10 @@ impl TuiSession {
     /// Quit (`Quit`): every member's slot shuts down and the play closes
     /// before the terminal is torn down. Nothing loaded is not an error.
     pub(super) fn quit(&mut self, app: &mut TuiApp) {
-        match self.submit_raw(OperatorCommand::Quit, Targets::Everyone) {
+        match self.submit_raw(
+            OperatorCommand::Session(SessionCommand::Quit),
+            Targets::Everyone,
+        ) {
             Ok(_) | Err(SubmitError::NoTarget(_)) => {}
             Err(error) => app.error = Some(error.to_string()),
         }

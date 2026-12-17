@@ -1,6 +1,7 @@
 //! Walk map binding, picker selection and picker walk/teleport confirmation.
 
 use super::*;
+use frontend_core::command::{MapCommand, NavigationCommand, PreferencesCommand};
 
 impl Session {
     pub fn sync_walk_map(&mut self, world: Option<Arc<NavWorld>>) {
@@ -10,7 +11,10 @@ impl Session {
         if self.map_desk.map_demand().is_none() {
             self.map_desk
                 .stage_open_demand(profile.share(), WalkMapDemand::Images);
-            self.submit(OperatorCommand::OpenMapDemand, Targets::Application);
+            self.submit(
+                OperatorCommand::Map(MapCommand::OpenMapDemand),
+                Targets::Application,
+            );
         }
         self.core.poll_map_demand(&mut self.map_desk);
         let demand = self.map_desk.map_demand().map(|handle| {
@@ -57,7 +61,10 @@ impl Session {
             return;
         };
         self.map_desk.stage_bake_now(profile);
-        if let Some(submitted) = self.submit(OperatorCommand::BakeMapNow, Targets::Application) {
+        if let Some(submitted) = self.submit(
+            OperatorCommand::Map(MapCommand::BakeMapNow),
+            Targets::Application,
+        ) {
             if let Some(error) = self.core.command_failure(submitted.request()) {
                 self.error = Some(error.to_string());
             }
@@ -66,7 +73,10 @@ impl Session {
 
     /// Not now: retain the catalogue-only demand through the command seam.
     pub fn decline_map_bake(&mut self) {
-        self.submit(OperatorCommand::DeclineMapBake, Targets::Application);
+        self.submit(
+            OperatorCommand::Map(MapCommand::DeclineMapBake),
+            Targets::Application,
+        );
     }
 
     /// Remembered bake choice, durable-only: the bake gate reads the saved value, and a failed
@@ -74,7 +84,9 @@ impl Session {
     pub fn set_map_bake_choice(&mut self, choice: MapBakeChoice) {
         self.setting_drafts.map_bake = Some(choice);
         self.submit(
-            OperatorCommand::SetMapBakeChoice(choice),
+            OperatorCommand::Preferences(PreferencesCommand::Navigation(
+                NavigationCommand::SetMapBakeChoice(choice),
+            )),
             Targets::Application,
         );
         self.settle_setting_drafts();
@@ -89,7 +101,10 @@ impl Session {
 
     pub fn release_walk_map(&mut self) {
         if self.map_desk.needs_release() {
-            self.submit(OperatorCommand::ReleaseMapDemand, Targets::Application);
+            self.submit(
+                OperatorCommand::Map(MapCommand::ReleaseMapDemand),
+                Targets::Application,
+            );
         }
         self.map_catalogue_probe = None;
         self.map_images = None;
@@ -395,7 +410,7 @@ impl Session {
         let targets = name
             .as_deref()
             .map_or(Targets::Application, Targets::Profile);
-        let Some(submitted) = self.submit(OperatorCommand::WalkTo, targets) else {
+        let Some(submitted) = self.submit(OperatorCommand::Map(MapCommand::WalkTo), targets) else {
             return false;
         };
         if let Some(error) = self.core.command_failure(submitted.request()) {
@@ -443,7 +458,9 @@ impl Session {
             options,
             self.route_through_zones,
         );
-        let Some(mut submitted) = self.submit(OperatorCommand::GroupWalk, Targets::Marked) else {
+        let Some(mut submitted) =
+            self.submit(OperatorCommand::Map(MapCommand::GroupWalk), Targets::Marked)
+        else {
             return false;
         };
         let Some(report) = submitted.take_bulk() else {
@@ -471,7 +488,8 @@ impl Session {
         self.map_desk
             .stage_teleport(&mut self.map_model, context, origin, FindOptions::default());
         let targets = name.as_deref().map_or(Targets::Selected, Targets::Profile);
-        let Some(submitted) = self.submit(OperatorCommand::Teleport, targets) else {
+        let Some(submitted) = self.submit(OperatorCommand::Map(MapCommand::Teleport), targets)
+        else {
             return false;
         };
         if let Some(error) = self.core.command_failure(submitted.request()) {

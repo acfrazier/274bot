@@ -380,7 +380,7 @@ impl<Io> OperatorSession<Io> {
     }
 
     /// Persist the cached tutorial state of `name` (an engine `getvar`
-    /// reading, or the operator's [`crate::OperatorCommand::SkipTutorial`]).
+    /// reading, or the operator's [`crate::command::AccountCommand::SkipTutorial`]).
     /// Unchanged state writes nothing.
     pub(crate) fn record_tutorial_state(
         &mut self,

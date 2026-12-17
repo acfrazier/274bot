@@ -1,6 +1,7 @@
 //! Walk-map catalogue binding, map walk/teleport actions and WASD walking.
 
 use super::*;
+use frontend_core::command::MapCommand;
 
 /// TUI retry cadence after a failed map-catalogue bind.
 const MAP_CATALOGUE_RETRY: Duration = Duration::from_secs(1);
@@ -49,7 +50,10 @@ impl TuiSession {
         if self.map_desk.map_demand().is_none() {
             self.map_desk
                 .stage_open_demand(profile, WalkMapDemand::CatalogueOnly);
-            if let Err(error) = self.submit(OperatorCommand::OpenMapDemand, Targets::Application) {
+            if let Err(error) = self.submit(
+                OperatorCommand::Map(MapCommand::OpenMapDemand),
+                Targets::Application,
+            ) {
                 app.set_map_unavailable(format!(
                     "coverage: catalogue unavailable: {error}; terrain imagery unavailable"
                 ));
@@ -324,8 +328,10 @@ impl TuiSession {
 
     pub(super) fn release_map_catalogue(&mut self) {
         if self.map_desk.needs_release() {
-            if let Err(error) = self.submit(OperatorCommand::ReleaseMapDemand, Targets::Application)
-            {
+            if let Err(error) = self.submit(
+                OperatorCommand::Map(MapCommand::ReleaseMapDemand),
+                Targets::Application,
+            ) {
                 self.error = Some(error);
             }
         }
@@ -353,7 +359,7 @@ impl TuiSession {
             );
         }
         let targets = name.as_deref().map_or(Targets::Selected, Targets::Profile);
-        let result = self.submit(OperatorCommand::WalkTo, targets);
+        let result = self.submit(OperatorCommand::Map(MapCommand::WalkTo), targets);
         app.clear_consumed_map_selection();
         match result {
             Ok(submitted) => {
@@ -386,7 +392,7 @@ impl TuiSession {
                 .stage_teleport(&mut app.map_model, context, origin, options);
         }
         let targets = name.as_deref().map_or(Targets::Selected, Targets::Profile);
-        let result = self.submit(OperatorCommand::Teleport, targets);
+        let result = self.submit(OperatorCommand::Map(MapCommand::Teleport), targets);
         app.clear_consumed_map_selection();
         match result {
             Err(error) => app.error = Some(error),
@@ -426,7 +432,11 @@ impl TuiSession {
             );
         }
         app.clear_consumed_map_selection();
-        let result = self.submit_with(app, OperatorCommand::GroupWalk, Targets::Marked);
+        let result = self.submit_with(
+            app,
+            OperatorCommand::Map(MapCommand::GroupWalk),
+            Targets::Marked,
+        );
         match result {
             Err(error) => app.error = Some(error),
             Ok(mut submitted) => match submitted.take_bulk() {

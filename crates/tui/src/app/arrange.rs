@@ -3,6 +3,7 @@
 //! screen. The state is [`crate::arrange::Arrangement`]; the rectangles come
 //! from [`crate::layout::shell_rects`].
 
+use crate::app::TerminalAction;
 use crate::arrange::ViewMode;
 use crate::layout::{inspector_default, LayoutSpec, Pane, Screen, ShellRects, SizeClass, Zoom};
 
@@ -75,7 +76,7 @@ impl TuiApp {
             && self.regions.class != SizeClass::Compact;
         if again {
             self.arrange.toggle_zoom(Zoom::Inspector);
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         self.show_screen(screen)
     }
@@ -100,7 +101,7 @@ impl TuiApp {
         let next = self.arrange.view_mode.next();
         if next != ViewMode::Map {
             self.arrange.view_mode = next;
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         let action = self.show_screen(Screen::Map);
         self.arrange.view_mode = ViewMode::Map;

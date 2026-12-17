@@ -281,7 +281,7 @@ impl FleetModel {
         changed
     }
 
-    /// Stage the card the next [`crate::OperatorCommand::SetFleetCard`]
+    /// Stage the card the next [`crate::command::FleetCommand::SetFleetCard`]
     /// commits.
     pub fn stage_card(&mut self, card: FleetCard) {
         self.staged_card = Some(card);

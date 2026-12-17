@@ -1,3 +1,4 @@
+use crate::app::TerminalAction;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::app::{AppAction, TuiApp};
@@ -13,7 +14,7 @@ impl TuiApp {
         let inside = contains(self.regions.modal, col, row);
         let item = self.regions.modal_item_at(col, row);
         let Some(modal) = self.modal.take() else {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         };
         let (keep, action) = match modal {
             Modal::Palette(state) => self.palette_click(state, inside, item),
@@ -31,13 +32,27 @@ impl TuiApp {
 
     fn modal_click_rest(&mut self, modal: Modal, inside: bool) -> (Option<Modal>, AppAction) {
         match modal {
-            Modal::Help(state) if inside => (Some(Modal::Help(state)), AppAction::None),
-            Modal::Help(_) | Modal::Message { .. } => (None, AppAction::None),
-            Modal::Manual => (Some(Modal::Manual), AppAction::None),
+            Modal::Help(state) if inside => (
+                Some(Modal::Help(state)),
+                AppAction::Terminal(TerminalAction::None),
+            ),
+            Modal::Help(_) | Modal::Message { .. } => {
+                (None, AppAction::Terminal(TerminalAction::None))
+            }
+            Modal::Manual => (
+                Some(Modal::Manual),
+                AppAction::Terminal(TerminalAction::None),
+            ),
             #[cfg(feature = "js")]
-            Modal::ProfileImport(view) => (Some(Modal::ProfileImport(view)), AppAction::None),
-            Modal::NewProfile(view) => (Some(Modal::NewProfile(view)), AppAction::None),
-            _ => (None, AppAction::None),
+            Modal::ProfileImport(view) => (
+                Some(Modal::ProfileImport(view)),
+                AppAction::Terminal(TerminalAction::None),
+            ),
+            Modal::NewProfile(view) => (
+                Some(Modal::NewProfile(view)),
+                AppAction::Terminal(TerminalAction::None),
+            ),
+            _ => (None, AppAction::Terminal(TerminalAction::None)),
         }
     }
 
@@ -52,8 +67,11 @@ impl TuiApp {
                 state.cursor = index;
                 self.palette_key(state, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             }
-            None if inside => (Some(Modal::Palette(state)), AppAction::None),
-            None => (None, AppAction::None),
+            None if inside => (
+                Some(Modal::Palette(state)),
+                AppAction::Terminal(TerminalAction::None),
+            ),
+            None => (None, AppAction::Terminal(TerminalAction::None)),
         }
     }
 
@@ -65,8 +83,11 @@ impl TuiApp {
     ) -> (Option<Modal>, AppAction) {
         match item.and_then(|i| menu.items.get(i).cloned()) {
             Some(entry) => (None, self.run_context_item(entry)),
-            None if inside => (Some(Modal::Context(menu)), AppAction::None),
-            None => (None, AppAction::None),
+            None if inside => (
+                Some(Modal::Context(menu)),
+                AppAction::Terminal(TerminalAction::None),
+            ),
+            None => (None, AppAction::Terminal(TerminalAction::None)),
         }
     }
 
@@ -78,7 +99,10 @@ impl TuiApp {
         match item {
             Some(0) => self.run_confirm(confirm),
             Some(_) => self.cancel_confirm(confirm),
-            None => (Some(Modal::Confirm(confirm)), AppAction::None),
+            None => (
+                Some(Modal::Confirm(confirm)),
+                AppAction::Terminal(TerminalAction::None),
+            ),
         }
     }
 
@@ -90,15 +114,27 @@ impl TuiApp {
     ) -> (Option<Modal>, AppAction) {
         match item {
             Some(index) if index == picker.cursor() => match picker.card_at(index) {
-                Some(card) => (None, AppAction::PickFleetCard(card)),
-                None => (Some(Modal::FleetCard(picker)), AppAction::None),
+                Some(card) => (
+                    None,
+                    AppAction::Fleet(crate::app::FleetAction::PickFleetCard(card)),
+                ),
+                None => (
+                    Some(Modal::FleetCard(picker)),
+                    AppAction::Terminal(TerminalAction::None),
+                ),
             },
             Some(index) => {
                 picker.select(index);
-                (Some(Modal::FleetCard(picker)), AppAction::None)
+                (
+                    Some(Modal::FleetCard(picker)),
+                    AppAction::Terminal(TerminalAction::None),
+                )
             }
-            None if inside => (Some(Modal::FleetCard(picker)), AppAction::None),
-            None => (None, AppAction::None),
+            None if inside => (
+                Some(Modal::FleetCard(picker)),
+                AppAction::Terminal(TerminalAction::None),
+            ),
+            None => (None, AppAction::Terminal(TerminalAction::None)),
         }
     }
 
@@ -112,10 +148,16 @@ impl TuiApp {
             Some(index) if index == picker.cursor() => (None, picker.pick(index)),
             Some(index) => {
                 picker.put_on(index);
-                (Some(Modal::WorldPicker(picker)), AppAction::None)
+                (
+                    Some(Modal::WorldPicker(picker)),
+                    AppAction::Terminal(TerminalAction::None),
+                )
             }
-            None if inside => (Some(Modal::WorldPicker(picker)), AppAction::None),
-            None => (None, AppAction::None),
+            None if inside => (
+                Some(Modal::WorldPicker(picker)),
+                AppAction::Terminal(TerminalAction::None),
+            ),
+            None => (None, AppAction::Terminal(TerminalAction::None)),
         }
     }
 

@@ -3,6 +3,8 @@
 //! steady `poll_preferences` (nothing pending, nothing new durable) and the
 //! per-frame status reads allocate nothing, and a retained failure's text is
 //! replaced, never accumulated.
+use frontend_core::command::{NavigationCommand, PreferencesCommand};
+use frontend_core::nav_prefs::NavWalk;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -65,7 +67,7 @@ fn scratch(label: &str) -> PathBuf {
 
 const SETTINGS: [Setting; 8] = [
     Setting::Draw(DrawSwitch::CaptureInput),
-    Setting::Nav(NavPreference::AllowTeleports),
+    Setting::Nav(NavPreference::Walk(NavWalk::AllowTeleports)),
     Setting::DangerRouting,
     Setting::SessionLog,
     Setting::MapBake,
@@ -126,7 +128,9 @@ fn repeated_failures_keep_one_bounded_entry_and_replace_their_text() {
     let mut fail_once = |session: &mut OperatorSession<()>| {
         session
             .submit(
-                OperatorCommand::SetMapBakeChoice(frontend_core::MapBakeChoice::Always),
+                OperatorCommand::Preferences(PreferencesCommand::Navigation(
+                    NavigationCommand::SetMapBakeChoice(frontend_core::MapBakeChoice::Always),
+                )),
                 Targets::Application,
                 &mut Bare,
             )

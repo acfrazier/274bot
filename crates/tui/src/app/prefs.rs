@@ -1,3 +1,4 @@
+use frontend_core::nav_prefs::{NavInterface, NavWalk};
 use frontend_core::{NavPreference, WalkGlobalsView};
 
 use super::types::{PendingSettings, SettingFeedback, TuiApp};
@@ -37,31 +38,19 @@ impl TuiApp {
     /// is pending.
     pub(crate) fn holds(&self, preference: NavPreference) -> bool {
         let pending = match preference {
-            NavPreference::AllowTeleports
-            | NavPreference::AllowWilderness
-            | NavPreference::AllowBankFetch
-            | NavPreference::AllowPrereqDialogue
-            | NavPreference::AllowQuestStart
-            | NavPreference::AllowDangerZones => self.walk_pending(preference),
-            NavPreference::ShowSpecialAreas => self.pending.special_areas,
-            NavPreference::PauseScriptOnManualWalkAbort => {
+            NavPreference::Walk(NavWalk::AllowTeleports) => self.pending.teleports,
+            NavPreference::Walk(NavWalk::AllowWilderness) => self.pending.wilderness,
+            NavPreference::Walk(NavWalk::AllowBankFetch) => self.pending.bank_fetch,
+            NavPreference::Walk(NavWalk::AllowPrereqDialogue) => self.pending.prereq_dialogue,
+            NavPreference::Walk(NavWalk::AllowQuestStart) => self.pending.quest_start,
+            NavPreference::Walk(NavWalk::AllowDangerZones) => self.pending.danger,
+            NavPreference::Interface(NavInterface::ShowSpecialAreas) => self.pending.special_areas,
+            NavPreference::Interface(NavInterface::PauseScriptOnManualWalkAbort) => {
                 self.pending.pause || self.pause_script_on_manual_walk_abort_dirty
             }
         };
         let dirty = self.nav_preferences_dirty.contains(&preference);
         self.pending.all || pending || dirty
-    }
-
-    fn walk_pending(&self, preference: NavPreference) -> bool {
-        match preference {
-            NavPreference::AllowTeleports => self.pending.teleports,
-            NavPreference::AllowWilderness => self.pending.wilderness,
-            NavPreference::AllowBankFetch => self.pending.bank_fetch,
-            NavPreference::AllowPrereqDialogue => self.pending.prereq_dialogue,
-            NavPreference::AllowQuestStart => self.pending.quest_start,
-            NavPreference::AllowDangerZones => self.pending.danger,
-            _ => false,
-        }
     }
 
     /// Drafts of the saved settings that are not walk permissions follow
@@ -81,10 +70,12 @@ impl TuiApp {
                 self.quester_paths.set_folder(folder);
             }
         }
-        if !self.holds(NavPreference::PauseScriptOnManualWalkAbort) {
+        if !self.holds(NavPreference::Interface(
+            NavInterface::PauseScriptOnManualWalkAbort,
+        )) {
             self.pause_script_on_manual_walk_abort = frontend_core::nav_preference(
                 preferences,
-                NavPreference::PauseScriptOnManualWalkAbort,
+                NavPreference::Interface(NavInterface::PauseScriptOnManualWalkAbort),
             )
             .unwrap_or(true);
         }
@@ -108,7 +99,7 @@ impl TuiApp {
             frontend_core::load_tui_theme(preferences),
             frontend_core::load_tui_simple_mode(preferences),
         );
-        if !self.holds(NavPreference::ShowSpecialAreas) {
+        if !self.holds(NavPreference::Interface(NavInterface::ShowSpecialAreas)) {
             self.map.restore_persisted_wilderness(preferences);
         }
     }
@@ -174,32 +165,32 @@ impl TuiApp {
         };
         frontend_core::WalkGlobals {
             allow_teleports: keep(
-                NavPreference::AllowTeleports,
+                NavPreference::Walk(NavWalk::AllowTeleports),
                 self.nav.allow_teleports(),
                 next.allow_teleports(),
             ),
             allow_wilderness: keep(
-                NavPreference::AllowWilderness,
+                NavPreference::Walk(NavWalk::AllowWilderness),
                 self.nav.allow_wilderness(),
                 next.allow_wilderness(),
             ),
             allow_bank_fetch: keep(
-                NavPreference::AllowBankFetch,
+                NavPreference::Walk(NavWalk::AllowBankFetch),
                 self.nav.allow_bank_fetch(),
                 next.allow_bank_fetch(),
             ),
             allow_danger_zones: keep(
-                NavPreference::AllowDangerZones,
+                NavPreference::Walk(NavWalk::AllowDangerZones),
                 self.nav.allow_danger_zones(),
                 next.allow_danger_zones(),
             ),
             allow_prereq_dialogue: keep(
-                NavPreference::AllowPrereqDialogue,
+                NavPreference::Walk(NavWalk::AllowPrereqDialogue),
                 self.nav.allow_prereq_dialogue(),
                 next.allow_prereq_dialogue(),
             ),
             allow_quest_start: keep(
-                NavPreference::AllowQuestStart,
+                NavPreference::Walk(NavWalk::AllowQuestStart),
                 self.nav.allow_quest_start(),
                 next.allow_quest_start(),
             ),

@@ -3,6 +3,7 @@
 //! Tern's keys and pointer actions in place of the terminal's.
 
 use super::*;
+use crate::app::{SessionAction, TerminalAction};
 
 use tern_sdk::{Event, Font, Input, Options, Session, Surface, SurfaceOptions};
 
@@ -87,11 +88,13 @@ impl Driver {
             };
             match self.tern.next(Some(wait)) {
                 Ok(input) => self.handle(session, app, input),
-                Err(tern_sdk::Error::InputClosed) => dispatch(session, app, AppAction::Quit),
+                Err(tern_sdk::Error::InputClosed) => {
+                    dispatch(session, app, AppAction::Session(SessionAction::Quit))
+                }
                 Err(error) => return Err(error.to_string()),
             }
             if !self.tern.is_open(self.surface) {
-                dispatch(session, app, AppAction::Quit);
+                dispatch(session, app, AppAction::Session(SessionAction::Quit));
             }
         }
     }
@@ -106,15 +109,16 @@ impl Driver {
     fn handle(&mut self, session: &mut TuiSession, app: &mut TuiApp, input: Option<Input<Intent>>) {
         let action = match input {
             Some(Input::Key(key)) if key.is("ctrl+c") => apply(app, Intent::Quit),
-            Some(Input::Key(key)) => {
-                crossterm_key(&key).map_or(AppAction::None, |key| app.on_key(key))
-            }
+            Some(Input::Key(key)) => crossterm_key(&key)
+                .map_or(AppAction::Terminal(TerminalAction::None), |key| {
+                    app.on_key(key)
+                }),
             Some(Input::Msg(intent, _)) => apply(app, intent),
             Some(Input::Event(Event::Error(error))) => {
                 app.error = Some(format!("tern: {}", error.msg));
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
-            _ => AppAction::None,
+            _ => AppAction::Terminal(TerminalAction::None),
         };
         dispatch(session, app, action);
     }

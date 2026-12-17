@@ -1,6 +1,7 @@
 //! The per-frame pump of the TUI session.
 
 use super::*;
+use frontend_core::command::{FormCommand, ProfileCommand, RunCommand, ScriptsCommand};
 
 impl TuiSession {
     /// Copy the focused slot's views into the app and poll the runner.
@@ -171,15 +172,17 @@ impl TuiSession {
             return;
         };
         self.scripts.stage_browse_pick(selection);
-        if let Err(error) =
-            self.submit_with(app, OperatorCommand::PickBrowseCard, Targets::Application)
-        {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::PickBrowseCard)),
+            Targets::Application,
+        ) {
             app.error = Some(error);
             return;
         }
         if let Err(error) = self.submit_with(
             app,
-            OperatorCommand::SelectScriptCard,
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::SelectScriptCard)),
             Targets::Profile(&name),
         ) {
             app.error = Some(error);
@@ -229,7 +232,7 @@ impl TuiSession {
             app.settings_dirty = false;
             if let Err(error) = self.submit_with(
                 app,
-                OperatorCommand::OpenProfileForm,
+                OperatorCommand::Profile(ProfileCommand::Form(FormCommand::OpenProfileForm)),
                 Targets::Profile(&name),
             ) {
                 app.error = Some(error);
@@ -501,7 +504,9 @@ impl TuiSession {
             app.settings_memory = None;
             if let Err(error) = self.submit_with(
                 app,
-                OperatorCommand::CloseProfileForm(frontend_core::command::FormClose::Form),
+                OperatorCommand::Profile(ProfileCommand::Form(FormCommand::CloseProfileForm(
+                    frontend_core::command::FormClose::Form,
+                ))),
                 Targets::Application,
             ) {
                 app.error = Some(error);

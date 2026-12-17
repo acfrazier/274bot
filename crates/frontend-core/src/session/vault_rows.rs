@@ -6,6 +6,7 @@
 //! deletes the vault and starts the play session with the submitting
 //! surface's per-frame client work ([`SlotSurface::frame_hook`]).
 
+use crate::command::VaultCommand;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -28,9 +29,9 @@ pub(crate) enum VaultRow {
 impl VaultRow {
     fn command(self) -> OperatorCommand {
         match self {
-            Self::Unlock => OperatorCommand::UnlockVault,
-            Self::Create => OperatorCommand::CreateVault,
-            Self::Reset => OperatorCommand::ResetVault,
+            Self::Unlock => OperatorCommand::Vault(VaultCommand::UnlockVault),
+            Self::Create => OperatorCommand::Vault(VaultCommand::CreateVault),
+            Self::Reset => OperatorCommand::Vault(VaultCommand::ResetVault),
         }
     }
 }
@@ -52,14 +53,14 @@ pub(crate) enum StagedVault {
 }
 
 impl<Io> OperatorSession<Io> {
-    /// Stage the next [`OperatorCommand::UnlockVault`]: open the existing
+    /// Stage the next [`crate::command::VaultCommand::UnlockVault`]: open the existing
     /// vault at `path` with `passphrase` (copied into a zeroed-on-drop
     /// buffer) and start `launch` with the submitting surface's frame hook.
     pub fn stage_vault_unlock(&mut self, path: PathBuf, passphrase: &str, launch: PlayLaunch) {
         self.stage_vault_open(path, passphrase, launch, false);
     }
 
-    /// Stage the next [`OperatorCommand::CreateVault`]: create the vault at
+    /// Stage the next [`crate::command::VaultCommand::CreateVault`]: create the vault at
     /// `path` with `passphrase` and start `launch` with the submitting
     /// surface's frame hook.
     pub fn stage_vault_create(&mut self, path: PathBuf, passphrase: &str, launch: PlayLaunch) {
@@ -81,7 +82,7 @@ impl<Io> OperatorSession<Io> {
         });
     }
 
-    /// Stage the next [`OperatorCommand::ResetVault`]: delete the locked
+    /// Stage the next [`crate::command::VaultCommand::ResetVault`]: delete the locked
     /// vault file at `path` of server profile `server` (forgotten-passphrase
     /// recovery) and retire its saved profile rows.
     pub fn stage_vault_reset(&mut self, path: PathBuf, server: &str) {

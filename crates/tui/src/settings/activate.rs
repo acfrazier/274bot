@@ -5,18 +5,19 @@
 //! rows, and the optional PvP and combat engine rows live here; the dispatcher in
 //! [`super`] routes a row to its helper.
 
+use frontend_core::nav_prefs::NavWalk;
 use frontend_core::{GuardianPolicy, GUARDIAN_EVENTS};
 
 use super::{SettingsEdit, SettingsKey, SettingsPane, LAMP_SKILLS};
 
 /// The global walk permission each of rows 5-10 toggles, in row order.
 const WALK_ROW_PERMISSIONS: [frontend_core::NavPreference; 6] = [
-    frontend_core::NavPreference::AllowTeleports,
-    frontend_core::NavPreference::AllowWilderness,
-    frontend_core::NavPreference::AllowBankFetch,
-    frontend_core::NavPreference::AllowDangerZones,
-    frontend_core::NavPreference::AllowPrereqDialogue,
-    frontend_core::NavPreference::AllowQuestStart,
+    frontend_core::NavPreference::Walk(NavWalk::AllowTeleports),
+    frontend_core::NavPreference::Walk(NavWalk::AllowWilderness),
+    frontend_core::NavPreference::Walk(NavWalk::AllowBankFetch),
+    frontend_core::NavPreference::Walk(NavWalk::AllowDangerZones),
+    frontend_core::NavPreference::Walk(NavWalk::AllowPrereqDialogue),
+    frontend_core::NavPreference::Walk(NavWalk::AllowQuestStart),
 ];
 
 impl SettingsPane<'_> {

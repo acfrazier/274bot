@@ -2,6 +2,7 @@
 //! column, level colours, level/source/scope filters, text search, follow,
 //! Copy and Save log…. The same body appears inline and in its dockable tab.
 
+use frontend_core::command::{NoticesCommand, PreferencesCommand};
 use std::path::PathBuf;
 
 use dear_imgui_rs::{ChildFlags, Ui};
@@ -373,7 +374,9 @@ impl Session {
         let text = self.log_pane.view.to_text();
         self.core.stage_log_save(path, text);
         if let Some(submitted) = self.submit(
-            frontend_core::OperatorCommand::SaveLog,
+            frontend_core::OperatorCommand::Preferences(PreferencesCommand::Notices(
+                NoticesCommand::SaveLog,
+            )),
             frontend_core::Targets::Application,
         ) {
             match self.core.command_failure(submitted.request()) {
@@ -394,7 +397,9 @@ impl Session {
     pub(crate) fn set_session_log(&mut self, on: bool) {
         self.setting_drafts.session_log = Some(on);
         self.submit(
-            frontend_core::OperatorCommand::SetSessionLog(on),
+            frontend_core::OperatorCommand::Preferences(PreferencesCommand::Notices(
+                NoticesCommand::SetSessionLog(on),
+            )),
             frontend_core::Targets::Application,
         );
         self.settle_setting_drafts();

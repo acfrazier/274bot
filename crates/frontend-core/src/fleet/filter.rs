@@ -127,9 +127,9 @@ pub fn fill_visible_row_indices(
 
 /// The fleet view's filter and row order, as the operator set them. The
 /// filter text is a staged input: a front end's text field edits
-/// [`Self::staged_mut`] and [`crate::OperatorCommand::SetFleetFilter`]
+/// [`Self::staged_mut`] and [`crate::command::FleetCommand::SetFleetFilter`]
 /// commits it to the filter the rows are shown with ([`Self::text`]);
-/// [`crate::OperatorCommand::SetFleetSort`] sets the order. Both buffers
+/// [`crate::command::FleetCommand::SetFleetSort`] sets the order. Both buffers
 /// keep their capacity, so a commit per keystroke allocates nothing once
 /// warm.
 #[derive(Debug)]

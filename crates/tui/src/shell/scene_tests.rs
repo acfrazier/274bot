@@ -2,6 +2,7 @@
 //! zero-cost guarantee), that it is the View pane's default mode, and the
 //! client-synced camera input.
 
+use crate::app::TerminalAction;
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -90,7 +91,10 @@ fn a_view_that_is_off_map_or_simple_demands_nothing_and_allocates_nothing() {
         assert!(!app.scene_visible() && !app.scene.allocated(), "{mode:?}");
     }
     let mut app = scene_app();
-    assert_eq!(app.run_command(Command::ToggleSimpleMode), AppAction::None);
+    assert_eq!(
+        app.run_command(Command::ToggleSimpleMode),
+        AppAction::Terminal(TerminalAction::None)
+    );
     draw(&mut app, 120, 40);
     assert_eq!(
         app.scene_demand(),
@@ -248,39 +252,39 @@ fn an_arrow_orbits_the_clients_camera_from_the_angles_it_reports() {
     let mut app = with_view_focus(scene_app());
     assert_eq!(
         press(&mut app, KeyCode::Left),
-        AppAction::Camera {
+        AppAction::Map(crate::app::MapAction::Camera {
             yaw: 512 - YAW_STEP,
             pitch: 200
-        }
+        })
     );
     assert_eq!(
         press(&mut app, KeyCode::Left),
-        AppAction::Camera {
+        AppAction::Map(crate::app::MapAction::Camera {
             yaw: 512 - 2 * YAW_STEP,
             pitch: 200
-        },
+        }),
         "a second press builds on the first before the client answers"
     );
     assert_eq!(
         press(&mut app, KeyCode::Up),
-        AppAction::Camera {
+        AppAction::Map(crate::app::MapAction::Camera {
             yaw: 512 - 2 * YAW_STEP,
             pitch: 200 + PITCH_STEP
-        }
+        })
     );
     assert_eq!(
         press(&mut app, KeyCode::Right),
-        AppAction::Camera {
+        AppAction::Map(crate::app::MapAction::Camera {
             yaw: 512 - YAW_STEP,
             pitch: 200 + PITCH_STEP
-        }
+        })
     );
     assert_eq!(
         press(&mut app, KeyCode::Char('0')),
-        AppAction::Camera {
+        AppAction::Map(crate::app::MapAction::Camera {
             yaw: HOME.yaw,
             pitch: HOME.pitch
-        }
+        })
     );
 }
 
@@ -295,10 +299,10 @@ fn with_no_input_the_view_only_mirrors_the_client_and_writes_nothing() {
     assert_eq!(app.scene.camera.angles(), Angles::new(900, 300));
     assert!(app.scene.camera.follows());
     for code in [KeyCode::Enter, KeyCode::Char('x'), KeyCode::Char('v')] {
-        assert_ne!(
-            std::mem::discriminant(&press(&mut app, code)),
-            std::mem::discriminant(&AppAction::Camera { yaw: 0, pitch: 0 })
-        );
+        assert!(!matches!(
+            press(&mut app, code),
+            AppAction::Map(crate::app::MapAction::Camera { .. })
+        ));
     }
 }
 
@@ -309,14 +313,14 @@ fn the_arrows_orbit_only_while_the_view_pane_has_the_keys_and_the_scene_is_ready
     assert_eq!(app.key_focus, Pane::Fleet);
     assert_eq!(
         press(&mut app, KeyCode::Left),
-        AppAction::None,
+        AppAction::Terminal(TerminalAction::None),
         "the Fleet moves its cursor"
     );
     let mut app = with_view_focus(scene_app());
     app.scene.input.release();
     assert_eq!(
         press(&mut app, KeyCode::Left),
-        AppAction::None,
+        AppAction::Terminal(TerminalAction::None),
         "no scene, no camera to write"
     );
 }
@@ -333,7 +337,7 @@ fn a_drag_orbits_and_the_wheel_zooms() {
             col + 3,
             row
         ),
-        AppAction::None,
+        AppAction::Terminal(TerminalAction::None),
         "a drag that began elsewhere does nothing"
     );
     mouse(&mut app, MouseEventKind::Down(MouseButton::Left), col, row);
@@ -344,7 +348,7 @@ fn a_drag_orbits_and_the_wheel_zooms() {
         row,
     );
     assert!(
-        matches!(action, AppAction::Camera { yaw, pitch } if yaw < 512 && pitch == 200),
+        matches!(action, AppAction::Map(crate::app::MapAction::Camera { yaw, pitch }) if yaw < 512 && pitch == 200),
         "dragging right turns the camera left: {action:?}"
     );
     mouse(
@@ -360,7 +364,7 @@ fn a_drag_orbits_and_the_wheel_zooms() {
             col + 5,
             row
         ),
-        AppAction::None,
+        AppAction::Terminal(TerminalAction::None),
         "the release ended the drag"
     );
     let zoom = app.scene.camera.zoom();
@@ -373,10 +377,19 @@ fn zoom_keys_change_the_viewports_own_zoom_and_write_nothing() {
     let mut app = with_view_focus(scene_app());
     let key =
         |app: &mut TuiApp, c: char| app.on_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
-    assert_eq!(key(&mut app, '+'), AppAction::None);
+    assert_eq!(
+        key(&mut app, '+'),
+        AppAction::Terminal(TerminalAction::None)
+    );
     assert!(app.scene.camera.zoom() > 1.0);
-    assert_eq!(key(&mut app, '-'), AppAction::None);
-    assert_eq!(key(&mut app, '-'), AppAction::None);
+    assert_eq!(
+        key(&mut app, '-'),
+        AppAction::Terminal(TerminalAction::None)
+    );
+    assert_eq!(
+        key(&mut app, '-'),
+        AppAction::Terminal(TerminalAction::None)
+    );
     assert!(app.scene.camera.zoom() < 1.0);
 }
 
@@ -385,7 +398,10 @@ fn x_toggles_the_x_ray_on_the_view_pane_and_the_hud_says_which() {
     let mut app = with_view_focus(scene_app());
     let screen = screen_text(&draw(&mut app, 120, 40));
     assert!(screen.contains("x-ray off"), "{screen}");
-    assert_eq!(press(&mut app, KeyCode::Char('x')), AppAction::None);
+    assert_eq!(
+        press(&mut app, KeyCode::Char('x')),
+        AppAction::Terminal(TerminalAction::None)
+    );
     assert!(app.scene.xray());
     let screen = screen_text(&draw(&mut app, 120, 40));
     assert!(screen.contains("x-ray on"), "{screen}");

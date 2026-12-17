@@ -1,6 +1,7 @@
 //! The new-profile form.
 
 use super::*;
+use frontend_core::command::{AccountCommand, FormCommand, ProfileCommand};
 
 impl TuiSession {
     /// Open the shared profile form on its blank new-profile row behind the
@@ -8,7 +9,7 @@ impl TuiSession {
     pub(super) fn open_new_profile(&mut self, app: &mut TuiApp) {
         if let Err(error) = self.submit_raw_editor(
             app,
-            OperatorCommand::OpenNewProfileForm,
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::OpenNewProfileForm)),
             Targets::Application,
         ) {
             app.error = Some(error);
@@ -63,7 +64,9 @@ impl TuiSession {
         }
         if let Err(error) = self.submit_raw_editor(
             app,
-            OperatorCommand::CloseProfileForm(frontend_core::command::FormClose::Form),
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::CloseProfileForm(
+                frontend_core::command::FormClose::Form,
+            ))),
             Targets::Application,
         ) {
             app.error = Some(error);
@@ -135,7 +138,9 @@ impl TuiSession {
     ) {
         if let Err(error) = self.submit_raw_editor(
             app,
-            OperatorCommand::EditProfileDraft(draft_field),
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(
+                draft_field,
+            ))),
             Targets::Application,
         ) {
             app.error = Some(error);
@@ -147,7 +152,11 @@ impl TuiSession {
     /// an accepted write settles in the pump, which closes the overlay.
     fn new_profile_save(&mut self, app: &mut TuiApp) {
         let username = self.profile_editor.draft().username().trim().to_string();
-        match self.submit_raw_editor(app, OperatorCommand::CreateProfile, Targets::Application) {
+        match self.submit_raw_editor(
+            app,
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::CreateProfile)),
+            Targets::Application,
+        ) {
             Ok(submitted) => {
                 if submitted.operation().is_some() {
                     self.new_profile_pending = Some(username);
@@ -198,7 +207,9 @@ impl TuiSession {
         }
         if let Err(error) = self.submit_raw_editor(
             app,
-            OperatorCommand::CloseProfileForm(frontend_core::command::FormClose::Form),
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::CloseProfileForm(
+                frontend_core::command::FormClose::Form,
+            ))),
             Targets::Application,
         ) {
             app.error = Some(error);
