@@ -2660,6 +2660,7 @@ dependencies = [
  "api",
  "client-adapter",
  "libc",
+ "nav-planner",
  "png",
  "proc-macro2",
  "serde",
