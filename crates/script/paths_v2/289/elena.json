@@ -700,41 +700,13 @@
           "kind": "interact",
           "target_kind": "loc",
           "name": "Manhole",
-          "action": "Open",
-          "tile": [
-            2529,
-            3303,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "hangover_cure"
-              },
-              {
-                "not_in_area": [
-                  2496,
-                  3264,
-                  2560,
-                  3328,
-                  0
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Manhole",
           "action": "Climb-down",
           "tile": [
             2529,
             3303,
             0
           ],
-          "radius": 4,
+          "radius": 3,
           "skip_if": {
             "any": [
               {
@@ -1236,34 +1208,13 @@
           "kind": "interact",
           "target_kind": "loc",
           "name": "Manhole",
-          "action": "Open",
-          "tile": [
-            2529,
-            3303,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "in_area": [
-              2560,
-              3328,
-              2624,
-              3392,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Manhole",
           "action": "Climb-down",
           "tile": [
             2529,
             3303,
             0
           ],
-          "radius": 4,
+          "radius": 3,
           "skip_if": {
             "in_area": [
               2560,

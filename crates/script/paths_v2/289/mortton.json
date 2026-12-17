@@ -299,6 +299,16 @@
           "comment": "Take the diary from the apothecary shelf"
         },
         {
+          "kind": "walk",
+          "tile": [
+            3474,
+            3282,
+            0
+          ],
+          "radius": 2,
+          "comment": "Step away from attacking Mort'ton shades before reading Diary of Herbi Flax"
+        },
+        {
           "kind": "interact",
           "target_kind": "item",
           "name": "Diary",

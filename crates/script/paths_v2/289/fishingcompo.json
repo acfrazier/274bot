@@ -346,7 +346,7 @@
         {
           "kind": "walk",
           "tile": [
-            2637,
+            2638,
             3446,
             0
           ],
@@ -354,7 +354,7 @@
           "skip_if": {
             "lacks_item": "garlic"
           },
-          "comment": "Stand directly on [2637, 3446, 0] in front of the shape-5 Wall Pipe"
+          "comment": "Stand directly on dry grass [2638, 3446, 0] in front of the shape-5 Wall Pipe"
         },
         {
           "kind": "use",
@@ -363,7 +363,7 @@
           "target": "Wall Pipe",
           "target_id": 41,
           "tile": [
-            2637,
+            2638,
             3446,
             0
           ],
@@ -392,7 +392,7 @@
         {
           "kind": "walk",
           "tile": [
-            2637,
+            2638,
             3446,
             0
           ],
@@ -400,7 +400,7 @@
           "skip_if": {
             "lacks_item": "garlic"
           },
-          "comment": "Stand directly on [2637, 3446, 0] in front of the shape-5 Wall Pipe"
+          "comment": "Stand directly on dry grass [2638, 3446, 0] in front of the shape-5 Wall Pipe"
         },
         {
           "kind": "use",
@@ -409,7 +409,7 @@
           "target": "Wall Pipe",
           "target_id": 41,
           "tile": [
-            2637,
+            2638,
             3446,
             0
           ],

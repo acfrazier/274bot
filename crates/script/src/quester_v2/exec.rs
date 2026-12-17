@@ -119,9 +119,10 @@ fn walk_with_arrival(
     radius: i32,
     loc_id: Option<i32>,
     arrival: nav_planner::contract::ArrivalKind,
-    options: WalkOptions,
+    mut options: WalkOptions,
     required_after: EvidenceStamp,
 ) -> WalkRequest {
+    options.allow_danger_zones = WalkBit::Allow;
     WalkRequest {
         target,
         candidate_goals: None,

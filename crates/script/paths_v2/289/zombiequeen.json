@@ -263,6 +263,19 @@
           "comment": "Walk to Varrock West Anvil so smithing bronze wire has an open reachable anvil"
         },
         {
+          "kind": "walk",
+          "tile": [
+            3187,
+            3426,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "bronzecraftwire"
+          },
+          "comment": "Step inside the Varrock West Anvil room next to the anvil"
+        },
+        {
           "kind": "acquire",
           "item": "bronzecraftwire",
           "qty": 1,

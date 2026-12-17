@@ -48,11 +48,11 @@
           "kind": "talk",
           "npc": "Father Urhney",
           "tile": [
-            3147,
-            3175,
+            3235,
+            3153,
             0
           ],
-          "radius": 4,
+          "radius": 6,
           "choices": [
             "I've lost the Amulet of Ghostspeak."
           ],

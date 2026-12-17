@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 const MAX_ACTION_RETRIES: u8 = 6;
 const MISSING_TARGET_TICKS: u64 = 45;
+const MISSING_GATHER_TARGET_TICKS: u64 = 120;
 
 pub struct TalkExec {
     pub npc: Option<String>,
@@ -238,7 +239,9 @@ impl InteractExec {
             let snap = cx.snapshot();
             let loc = self.preview_loc(selected, &snap);
             let is_door_op = self.kind == TargetKind::Loc
-                && (op_matches(&self.action, "Open") || op_matches(&self.action, "Knock-at"));
+                && (op_matches(&self.action, "Knock-at")
+                    || (op_matches(&self.action, "Open")
+                        && is_door_or_gate_name(self.name.as_deref())));
             if is_door_op && self.tile.is_some() {
                 ApproachGoal {
                     tile: self.tile,
@@ -452,7 +455,12 @@ impl InteractExec {
                     {
                         return Ok(StepPoll::Done);
                     }
-                    if now.saturating_sub(arrived) >= MISSING_TARGET_TICKS {
+                    let miss_budget = if self.until_item.is_some() {
+                        MISSING_GATHER_TARGET_TICKS
+                    } else {
+                        MISSING_TARGET_TICKS
+                    };
+                    if now.saturating_sub(arrived) >= miss_budget {
                         let label = self.name.as_deref().unwrap_or("target");
                         return Err(ActionError::Blocked(Arc::from(format!(
                             "interact target `{label}` ({}) not found",
@@ -523,7 +531,7 @@ impl UseExec {
             ApproachGoal {
                 tile: loc.map(|l| l.tile).or(self.tile),
                 radius: self.radius,
-                require_reach: self.target_kind == TargetKind::Loc,
+                require_reach: self.target_kind == TargetKind::Loc && self.radius <= 4,
                 loc_id: loc.map(|l| l.id).or(self.target_id),
             }
         };
@@ -758,6 +766,14 @@ impl UseExec {
 
 const fn idle_working() -> StepPoll {
     idle()
+}
+
+fn is_door_or_gate_name(name: Option<&str>) -> bool {
+    let Some(raw) = name else {
+        return false;
+    };
+    let lower = raw.to_ascii_lowercase();
+    lower.contains("door") || lower.contains("gate") || lower.contains("barrier")
 }
 
 fn chat_matches_since(snapshot: &SnapshotView<'_>, needle: &str, since_seq: i32) -> bool {

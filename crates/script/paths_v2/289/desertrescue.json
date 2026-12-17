@@ -380,11 +380,11 @@
           "npc": "Male slave",
           "npc_id": 825,
           "tile": [
-            3290,
-            3016,
+            3293,
+            3018,
             0
           ],
-          "radius": 8,
+          "radius": 15,
           "skip_if": {
             "any": [
               {
@@ -437,11 +437,11 @@
           "npc": "Male slave",
           "npc_id": 825,
           "tile": [
-            3290,
-            3016,
+            3293,
+            3018,
             0
           ],
-          "radius": 8,
+          "radius": 15,
           "skip_if": {
             "any": [
               {
@@ -494,11 +494,11 @@
           "npc": "Male slave",
           "npc_id": 825,
           "tile": [
-            3290,
-            3016,
+            3293,
+            3018,
             0
           ],
-          "radius": 8,
+          "radius": 15,
           "skip_if": {
             "any": [
               {

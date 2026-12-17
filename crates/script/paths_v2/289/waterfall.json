@@ -448,6 +448,38 @@
           "comment": "Ride the raft back down to the island"
         },
         {
+          "kind": "walk",
+          "tile": [
+            2512,
+            3476,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2510,
+                  3460,
+                  2516,
+                  3472,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2560,
+                  9860,
+                  2600,
+                  9900,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Walk to the south edge of the island before throwing the rope to the rock"
+        },
+        {
           "kind": "use",
           "item": "rope",
           "target_kind": "loc",
@@ -457,7 +489,7 @@
             3468,
             0
           ],
-          "radius": 2,
+          "radius": 10,
           "skip_if": {
             "in_area": [
               2510,
@@ -479,7 +511,7 @@
             3465,
             0
           ],
-          "radius": 2,
+          "radius": 10,
           "skip_if": {
             "in_area": [
               2509,

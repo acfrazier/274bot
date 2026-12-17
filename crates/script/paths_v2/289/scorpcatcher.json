@@ -416,14 +416,14 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Wall",
+          "name": "Old wall",
           "action": "Search",
           "tile": [
             2875,
             9798,
             0
           ],
-          "radius": 1,
+          "radius": 2,
           "skip_if": {
             "not_in_area": [
               2874,
@@ -433,7 +433,8 @@
               0
             ]
           },
-          "comment": "Open the secret wall again to leave the scorpion room"
+          "comment": "Open the secret wall again to leave the scorpion room",
+          "id": 2117
         },
         {
           "kind": "interact",

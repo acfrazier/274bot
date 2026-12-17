@@ -53,6 +53,7 @@ pub struct DeathDiceExec {
     approach: ApproachState,
     dialogue: Option<DialogueDrive>,
     emit: PendingEmit,
+    bet_sent_tick: Option<u64>,
     last_roll_tick: Option<u64>,
     last_cont_tick: Option<u64>,
 }
@@ -75,6 +76,7 @@ impl DeathDiceExec {
             approach: ApproachState::default(),
             dialogue: None,
             emit: PendingEmit::new(),
+            bet_sent_tick: None,
             last_roll_tick: None,
             last_cont_tick: None,
         })
@@ -96,20 +98,29 @@ impl DeathDiceExec {
         }
         if snapshot.count_dialog_open().is_some_and(|o| o.value) {
             self.dialogue = None;
-            self.emit.send(
+            let now = tick.cx.evidence().tick;
+            if self.emit.send(
                 tick.actions,
                 &mut tick.cx,
                 InteractReq::AnswerCount { value: self.bet },
-            );
-            return Ok(idle());
+            ) {
+                self.bet_sent_tick = Some(now);
+            }
+            Ok(idle())
+        } else if dice_modal_open(&snapshot) {
+            self.bet_sent_tick = None;
+            Ok(self.poll_dice_modal(tick, &snapshot))
+        } else if self.dialogue.is_some() || chat_is_open(&snapshot) {
+            self.bet_sent_tick = None;
+            Ok(self.poll_dialogue(tick))
+        } else if self
+            .bet_sent_tick
+            .is_some_and(|sent| tick.cx.evidence().tick.saturating_sub(sent) < 12)
+        {
+            Ok(idle())
+        } else {
+            self.approach_and_talk(tick, selected, walk_opts)
         }
-        if dice_modal_open(&snapshot) {
-            return Ok(self.poll_dice_modal(tick, &snapshot));
-        }
-        if self.dialogue.is_some() || chat_is_open(&snapshot) {
-            return Ok(self.poll_dialogue(tick));
-        }
-        self.approach_and_talk(tick, selected, walk_opts)
     }
 
     fn poll_dice_modal(

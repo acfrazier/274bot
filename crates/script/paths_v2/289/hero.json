@@ -116,7 +116,7 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 340,
+          "food_hp": 400,
           "skip_if": {
             "any": [
               {
@@ -674,11 +674,12 @@
         {
           "kind": "equip",
           "style": "ranged",
-          "food_hp": 120,
+          "food_hp": 400,
           "skip_if": {
             "has_item": "petecandlestick"
           },
-          "comment": "Gear up ranged for Grip"
+          "comment": "Gear up ranged for Grip",
+          "reserved_slots": 6
         },
         {
           "kind": "combat",

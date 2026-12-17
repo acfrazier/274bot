@@ -156,10 +156,8 @@ fn use_exec_repeat_zero_stops_when_unconsumed_without_skip_if() {
         tile: None,
         radius: 3,
         approach: ApproachState {
-            walk: None,
             approached: true,
-            reach_failed: false,
-            consecutive_fails: 0,
+            ..ApproachState::default()
         },
         dialogue: None,
         choices: Vec::new(),

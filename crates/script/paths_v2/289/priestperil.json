@@ -1077,15 +1077,16 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Stairs",
-          "action": "Use",
+          "name": "Staircase",
+          "action": "Climb-down",
           "tile": [
-            3416,
+            3417,
             3485,
             1
           ],
-          "radius": 2,
-          "comment": "Climb down to the temple ground floor"
+          "radius": 3,
+          "comment": "Climb down to the temple ground floor",
+          "id": 1740
         },
         {
           "kind": "interact",

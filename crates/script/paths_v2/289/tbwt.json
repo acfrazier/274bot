@@ -229,6 +229,7 @@
           ],
           "radius": 4,
           "choices": [
+            "Talk about him...",
             "How old are you?",
             "I could help collect the bait.",
             "You sound like you could do with the help."

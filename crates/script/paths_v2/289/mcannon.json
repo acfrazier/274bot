@@ -545,6 +545,29 @@
           "id": 3
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1530,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3015,
+            3453,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              3012,
+              3450,
+              3015,
+              3455,
+              0
+            ]
+          },
+          "comment": "Open Nulodion's hut door before speaking to him"
+        },
+        {
           "kind": "talk",
           "npc": "Nulodion",
           "npc_id": 209,

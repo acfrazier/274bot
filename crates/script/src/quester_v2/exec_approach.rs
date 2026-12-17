@@ -11,6 +11,7 @@ use std::task::Poll;
 #[derive(Default)]
 pub struct ApproachState {
     pub walk: Option<ActionHandle<Walk>>,
+    pub(super) modal_emit: PendingEmit,
     pub approached: bool,
     pub reach_failed: bool,
     pub consecutive_fails: u8,
@@ -54,6 +55,10 @@ pub(super) fn poll_approach(
     cx: &mut ActionContext<'_>,
     walk_opts: WalkOptions,
 ) -> Result<bool, ActionError> {
+    if state.modal_emit.busy() {
+        state.modal_emit.poll(actions, cx);
+        return Ok(false);
+    }
     if state.walk.is_some() {
         return poll_active_walk(state, goal, actions, cx);
     }
@@ -66,6 +71,9 @@ pub(super) fn poll_approach(
     let reachable = !use_reach || state.approached || scene_can_reach(&snapshot, dest);
     if in_radius && reachable {
         return Ok(true);
+    }
+    if close_open_modal(&mut state.modal_emit, actions, cx) {
+        return Ok(false);
     }
     let req = if use_reach {
         walk_reach(dest, goal.radius, goal.loc_id, walk_opts, cx.evidence())
