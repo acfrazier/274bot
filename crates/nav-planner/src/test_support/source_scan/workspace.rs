@@ -31,12 +31,15 @@ impl Visit<'_> for WorkspacePathCollector<'_> {
     fn visit_item_use(&mut self, node: &ItemUse) {
         let mut leaves = Vec::new();
         flatten_use_tree(&node.tree, &mut Vec::new(), &mut leaves);
-        for leaf in leaves {
+        for mut leaf in leaves {
             if leaf
                 .path
                 .first()
                 .is_some_and(|segment| self.matches_root(segment))
             {
+                if leaf.glob {
+                    leaf.path.push("*".to_owned());
+                }
                 self.record(&leaf.path);
             }
         }

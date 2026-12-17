@@ -171,7 +171,7 @@ pub fn scan_text(
     )
 }
 
-/// Collect paths rooted at `crate_root` from every Rust file under workspace `crates/`.
+/// Collect paths rooted at `crate_root` from every Rust file under workspace `crates/` and `tools/`.
 ///
 /// This scan reports only parsed paths. It does not apply the planner scanner's
 /// scope rules or reject syntax such as `cfg_attr` and `$crate`.
@@ -181,12 +181,14 @@ pub fn scan_workspace_paths(
 ) -> Result<Vec<WorkspacePath>, Vec<Finding>> {
     let mut files = SourceMap::new();
     let mut findings = Vec::new();
-    collect_rust_files(
-        workspace_root,
-        &workspace_root.join("crates"),
-        &mut files,
-        &mut findings,
-    );
+    for directory in ["crates", "tools"] {
+        collect_rust_files(
+            workspace_root,
+            &workspace_root.join(directory),
+            &mut files,
+            &mut findings,
+        );
+    }
     match scan_workspace_sources(&files, crate_root) {
         Ok(mut paths) => {
             if findings.is_empty() {

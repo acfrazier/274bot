@@ -1,7 +1,7 @@
 //! Navigation collision, transport graph, Dijkstra routing, arrival detection,
 //! and immutable map views. `nav-bake` owns release generation, and
 //! `nav-executor` drives routes.
-//! Pack magic `274V`, version byte 19.
+//! Pack magic `274V`, version byte [`pack::VERSION`].
 
 pub mod arrival;
 pub mod bank_fetch;
