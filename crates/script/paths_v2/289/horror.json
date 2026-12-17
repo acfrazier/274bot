@@ -605,8 +605,8 @@
           "name": "Staircase",
           "action": "Climb-up",
           "tile": [
-            2506,
-            3640,
+            2442,
+            4600,
             0
           ],
           "radius": 4,
@@ -622,8 +622,8 @@
           "name": "Staircase",
           "action": "Climb-up",
           "tile": [
-            2506,
-            3640,
+            2442,
+            4600,
             1
           ],
           "radius": 4,
@@ -694,8 +694,8 @@
           "name": "Staircase",
           "action": "Climb-down",
           "tile": [
-            2506,
-            3641,
+            2442,
+            4601,
             2
           ],
           "radius": 4,
@@ -710,8 +710,8 @@
           "name": "Staircase",
           "action": "Climb-down",
           "tile": [
-            2506,
-            3640,
+            2442,
+            4600,
             1
           ],
           "radius": 4,

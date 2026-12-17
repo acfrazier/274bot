@@ -147,6 +147,32 @@
       ],
       "steps": [
         {
+          "kind": "walk",
+          "tile": [
+            2879,
+            3594,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2840,
+                  3595,
+                  2930,
+                  3700,
+                  0
+                ]
+              },
+              {
+                "on_level": 2
+              }
+            ]
+          },
+          "comment": "Walk south of Death Plateau rocks 3723 before climbing"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "id": 3723,

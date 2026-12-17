@@ -40,7 +40,14 @@
     "tbwt_monkey_skin",
     "tbwt_seaweed_in_monkey_skin_sandwich",
     "tbwt_sliced_banana",
-    "tbwt_sliced_banana_in_karamja_rum"
+    "tbwt_sliced_banana_in_karamja_rum",
+    "airrune",
+    "mindrune",
+    "knife",
+    "pestle_and_mortar",
+    "iron_spear",
+    "4dose1agility",
+    "net"
   ],
   "items": [
     {
@@ -107,6 +114,28 @@
             "has_item": "net"
           },
           "comment": "Withdraw small fishing net before sailing to Karamja"
+        },
+        {
+          "kind": "acquire",
+          "item": "airrune",
+          "qty": 50,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "airrune",
+            "has_qty": 50
+          },
+          "comment": "Withdraw air runes before sailing to Karamja"
+        },
+        {
+          "kind": "acquire",
+          "item": "mindrune",
+          "qty": 50,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "mindrune",
+            "has_qty": 50
+          },
+          "comment": "Withdraw mind runes before sailing to Karamja"
         },
         {
           "kind": "equip",
@@ -674,12 +703,39 @@
           "comment": "Give Tinsay the banana in Karamja rum"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2231,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2792,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2752,
+              2960,
+              2792,
+              2995,
+              0
+            ]
+          },
+          "comment": "Climb back east off Cairn Isle after giving Tinsay banana rum"
+        },
+        {
           "kind": "acquire",
           "item": "airrune",
           "qty": 50,
-          "method": "shop",
+          "method": "bank",
           "skip_if": {
             "any": [
+              {
+                "has_item": "airrune",
+                "has_qty": 20
+              },
               {
                 "has_item": "tbwt_seaweed_in_monkey_skin_sandwich"
               },
@@ -694,9 +750,13 @@
           "kind": "acquire",
           "item": "mindrune",
           "qty": 50,
-          "method": "shop",
+          "method": "bank",
           "skip_if": {
             "any": [
+              {
+                "has_item": "mindrune",
+                "has_qty": 20
+              },
               {
                 "has_item": "tbwt_seaweed_in_monkey_skin_sandwich"
               },
@@ -810,6 +870,68 @@
           "comment": "Sandwich the seaweed into the monkey skin"
         },
         {
+          "kind": "walk",
+          "tile": [
+            2795,
+            2979,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2752,
+                  2960,
+                  2791,
+                  2995,
+                  0
+                ]
+              },
+              {
+                "chat_contains": "I have given him a seaweed in monkey skin sandwich"
+              },
+              {
+                "chat_contains": "I have given him a burnt Jogre bones marinated in"
+              }
+            ]
+          },
+          "comment": "Stand east of Cairn Isle rocks before climbing back to Tinsay"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2231,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2794,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2752,
+                  2960,
+                  2791,
+                  2995,
+                  0
+                ]
+              },
+              {
+                "chat_contains": "I have given him a seaweed in monkey skin sandwich"
+              },
+              {
+                "chat_contains": "I have given him a burnt Jogre bones marinated in"
+              }
+            ]
+          },
+          "comment": "Climb west onto Cairn Isle with the sandwich"
+        },
+        {
           "kind": "use",
           "item": "tbwt_seaweed_in_monkey_skin_sandwich",
           "target_kind": "npc",
@@ -831,6 +953,29 @@
             ]
           },
           "comment": "Give Tinsay the seaweed in monkey skin sandwich"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2231,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2792,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2752,
+              2960,
+              2792,
+              2995,
+              0
+            ]
+          },
+          "comment": "Climb east off Cairn Isle after giving Tinsay the sandwich"
         },
         {
           "kind": "equip",
@@ -993,6 +1138,62 @@
           "comment": "Marinate the bones on the Brimhaven range"
         },
         {
+          "kind": "walk",
+          "tile": [
+            2795,
+            2979,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2752,
+                  2960,
+                  2791,
+                  2995,
+                  0
+                ]
+              },
+              {
+                "chat_contains": "I have given him a burnt Jogre bones marinated in"
+              }
+            ]
+          },
+          "comment": "Stand east of Cairn Isle rocks before climbing to Tinsay with bones"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2231,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2794,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2752,
+                  2960,
+                  2791,
+                  2995,
+                  0
+                ]
+              },
+              {
+                "chat_contains": "I have given him a burnt Jogre bones marinated in"
+              }
+            ]
+          },
+          "comment": "Climb west onto Cairn Isle with marinated Jogre bones"
+        },
+        {
           "kind": "use",
           "item": "tbwt_burnt_jogre_bones_marinated_in_karambwanji",
           "target_kind": "npc",
@@ -1009,31 +1210,12 @@
           "comment": "Give Tinsay the marinated burnt Jogre bones"
         },
         {
-          "kind": "walk",
-          "tile": [
-            2795,
-            2979,
-            0
-          ],
-          "radius": 0,
-          "skip_if": {
-            "in_area": [
-              2752,
-              2960,
-              2791,
-              3007,
-              0
-            ]
-          },
-          "comment": "Stand adjacent to the Cairn Isle climbing rocks"
-        },
-        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Rocks",
           "action": "Climb",
           "tile": [
-            2794,
+            2792,
             2979,
             0
           ],

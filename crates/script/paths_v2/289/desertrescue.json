@@ -476,11 +476,11 @@
         {
           "kind": "walk",
           "tile": [
-            3274,
-            3015,
+            3279,
+            3020,
             0
           ],
-          "radius": 1,
+          "radius": 2,
           "skip_if": {
             "any": [
               {
@@ -515,10 +515,10 @@
           "kind": "walk",
           "tile": [
             3287,
-            3015,
+            3016,
             0
           ],
-          "radius": 1,
+          "radius": 2,
           "skip_if": {
             "any": [
               {

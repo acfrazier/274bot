@@ -20,7 +20,11 @@
     "trollromance_toboggon",
     "trollromance_toboggon_waxed",
     "trollromance_wax",
-    "trollromance_rare_flower"
+    "trollromance_rare_flower",
+    "4doseprayerrestore",
+    "3doseprayerrestore",
+    "2doseprayerrestore",
+    "1doseprayerrestore"
   ],
   "items": [
     {
@@ -66,6 +70,10 @@
     {
       "item": "firerune",
       "qty": 280
+    },
+    {
+      "item": "4doseprayerrestore",
+      "qty": 3
     }
   ],
   "gear": {
@@ -737,6 +745,46 @@
       ],
       "steps": [
         {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 3,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "4doseprayerrestore",
+                "has_qty": 3
+              },
+              {
+                "in_area": [
+                  2890,
+                  3595,
+                  2930,
+                  3630,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Withdraw prayer potions for Arrg"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 320,
+          "reserved_slots": 8,
+          "skip_if": {
+            "in_area": [
+              2890,
+              3595,
+              2930,
+              3630,
+              0
+            ]
+          },
+          "comment": "Equip melee gear and food for Arrg"
+        },
+        {
           "kind": "walk",
           "tile": [
             2828,
@@ -744,6 +792,15 @@
             1
           ],
           "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2890,
+              3595,
+              2930,
+              3630,
+              0
+            ]
+          },
           "comment": "Cross to Arrg's chamber"
         },
         {
@@ -754,6 +811,15 @@
             1
           ],
           "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2890,
+              3595,
+              2930,
+              3630,
+              0
+            ]
+          },
           "comment": "Stand clear of the hunting mountain troll before challenging"
         },
         {
@@ -768,22 +834,54 @@
           "choices": [
             "I am here to kill you!"
           ],
-          "comment": "Challenge Arrg to a fight outside the chamber"
+          "skip_if": {
+            "in_area": [
+              2890,
+              3595,
+              2930,
+              3630,
+              0
+            ]
+          },
+          "comment": "Challenge Arrg to a duel in the Troll Arena"
+        },
+        {
+          "kind": "talk",
+          "npc": "Arrg",
+          "tile": [
+            2827,
+            10096,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "I am here to kill you!"
+          ],
+          "skip_if": {
+            "in_area": [
+              2890,
+              3595,
+              2930,
+              3630,
+              0
+            ]
+          },
+          "comment": "Retry Arrg challenge if interrupted by a Mountain Troll"
         },
         {
           "kind": "combat",
           "npc": "Arrg",
           "npc_id": 1556,
           "tile": [
-            2824,
-            10096,
-            1
+            2910,
+            3611,
+            0
           ],
-          "radius": 10,
+          "radius": 14,
           "neural": true,
           "kill_count": 1,
           "budget_ticks": 800,
-          "comment": "Defeat Arrg the level 113 troll"
+          "comment": "Defeat Arrg in the Troll Arena"
         }
       ]
     },

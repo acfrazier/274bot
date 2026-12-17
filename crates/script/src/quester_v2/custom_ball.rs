@@ -122,6 +122,9 @@ fn hop_is_safe(
     if !crosses_patrol {
         return true;
     }
+    if nora_dir == 0 {
+        return false;
+    }
     let lo = here.x.min(target.x);
     let hi = here.x.max(target.x);
     let west_margin = if nora_dir > 0 { clear + 4 } else { clear - 2 };

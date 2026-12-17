@@ -416,6 +416,20 @@
           "comment": "Enter the ice arrow wing through the mended-lever door"
         },
         {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": {
+            "neck": "ikov_pendantoflucien"
+          },
+          "food_hp": 260,
+          "reserved_slots": 12,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Equip melee armour and food to survive the ice cavern warriors"
+        },
+        {
           "kind": "custom",
           "handler": "ikov_ice_arrows",
           "args": {},

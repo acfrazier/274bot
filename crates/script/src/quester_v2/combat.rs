@@ -335,6 +335,19 @@ impl CombatStepRunner {
         cx: &mut ActionContext<'_>,
         selected: &Arc<SelectedGameData>,
     ) -> Result<CombatStepPoll, ActionError> {
+        if self.loot_item.is_some()
+            && self.current_loot_held(selected, &cx.snapshot()) > self.pre_kill_held
+        {
+            actions.cancel(*handle);
+            self.timeout_retries = 0;
+            self.loot_rekills = 0;
+            self.kills_left = self.kills_left.saturating_sub(1);
+            return Ok(if self.kills_left == 0 {
+                CombatStepPoll::Done
+            } else {
+                POLL_IDLE
+            });
+        }
         match actions.poll(&handle, cx) {
             Poll::Pending => {
                 self.phase = Some(CombatPhase::Legacy(handle));

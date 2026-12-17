@@ -594,7 +594,34 @@
               0
             ]
           },
-          "comment": "Return to the upper cavern"
+          "comment": "Return to the upper cavern",
+          "id": 2220
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave in",
+          "action": "Search",
+          "tile": [
+            2886,
+            9283,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll wriggle through."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2880,
+              9280,
+              2943,
+              9343,
+              0
+            ]
+          },
+          "comment": "Return to the upper cavern",
+          "id": 2220
         },
         {
           "kind": "interact",

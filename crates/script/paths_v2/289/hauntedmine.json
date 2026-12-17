@@ -254,8 +254,8 @@
         {
           "kind": "walk",
           "tile": [
-            3439,
-            3232,
+            3449,
+            3241,
             0
           ],
           "radius": 2,
@@ -268,17 +268,74 @@
               0
             ]
           },
-          "comment": "Travel to the secondary cart tunnel on the surface west of Mort'ton"
+          "comment": "Walk south-east around the swamp ridge"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3447,
+            3219,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2680,
+              4380,
+              2820,
+              4550,
+              0
+            ]
+          },
+          "comment": "Walk south of the Haunted Mine cliffs"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3436,
+            3218,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2680,
+              4380,
+              2820,
+              4550,
+              0
+            ]
+          },
+          "comment": "Walk west along the southern clearing"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3430,
+            3225,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2680,
+              4380,
+              2820,
+              4550,
+              0
+            ]
+          },
+          "comment": "Stand east of the cart tunnel entrance (4915)"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "id": 4913,
+          "id": 4915,
           "name": "Cart tunnel",
           "action": "Crawl down",
           "tile": [
-            3440,
-            3232,
+            3429,
+            3225,
             0
           ],
           "radius": 3,
@@ -291,7 +348,7 @@
               0
             ]
           },
-          "comment": "Enter the surface cart tunnel into the Haunted Mine"
+          "comment": "Enter the surface cart tunnel (4915) into the Haunted Mine"
         }
       ]
     },

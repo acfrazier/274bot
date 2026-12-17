@@ -84,6 +84,10 @@
     {
       "item": "doogleleaves",
       "qty": 1
+    },
+    {
+      "item": "feather",
+      "qty": 150
     }
   ],
   "gear": {
@@ -325,6 +329,29 @@
             ]
           },
           "comment": "Chisel wolf bones into ogre arrowheads"
+        },
+        {
+          "kind": "acquire",
+          "item": "feather",
+          "qty": 150,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "feather",
+                "has_qty": 100
+              },
+              {
+                "has_item": "ogre_headless_arrow",
+                "has_qty": 24
+              },
+              {
+                "has_item": "ogre_arrow",
+                "has_qty": 18
+              }
+            ]
+          },
+          "comment": "Withdraw feathers from bank so all shafts can be feathered"
         },
         {
           "kind": "use",

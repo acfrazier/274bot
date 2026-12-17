@@ -40,7 +40,14 @@
     "zarosstonetablet",
     "leather_gloves",
     "leather_boots",
-    "opal"
+    "opal",
+    "unidentified_powder",
+    "ammonium_nitrate",
+    "ground_charcoal",
+    "charcoal",
+    "rope",
+    "tinderbox",
+    "vial_empty"
   ],
   "items": [
     {
@@ -705,6 +712,9 @@
                 "has_item": "ground_charcoal"
               },
               {
+                "has_item": "postcharcoalmixture"
+              },
+              {
                 "has_item": "digcompound"
               }
             ]
@@ -733,6 +743,9 @@
                 "has_item": "ground_charcoal"
               },
               {
+                "has_item": "postcharcoalmixture"
+              },
+              {
                 "has_item": "digcompound"
               }
             ]
@@ -745,7 +758,20 @@
           "qty": 1,
           "method": "bank",
           "skip_if": {
-            "has_item": "pestle_and_mortar"
+            "any": [
+              {
+                "has_item": "pestle_and_mortar"
+              },
+              {
+                "has_item": "ground_charcoal"
+              },
+              {
+                "has_item": "postcharcoalmixture"
+              },
+              {
+                "has_item": "digcompound"
+              }
+            ]
           },
           "comment": "Withdraw pestle_and_mortar from bank before use"
         },
@@ -760,6 +786,9 @@
                 "has_item": "ground_charcoal"
               },
               {
+                "has_item": "postcharcoalmixture"
+              },
+              {
                 "has_item": "digcompound"
               },
               {
@@ -772,18 +801,59 @@
         {
           "kind": "acquire",
           "item": "rope",
+          "qty": 2,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "rope",
+            "has_qty": 2
+          },
+          "comment": "Withdraw both ropes from bank before winch descent"
+        },
+        {
+          "kind": "acquire",
+          "item": "vial_empty",
           "qty": 1,
           "method": "bank",
           "skip_if": {
-            "has_item": "rope"
+            "any": [
+              {
+                "has_item": "vial_empty"
+              },
+              {
+                "has_item": "unidentified_liquid"
+              },
+              {
+                "has_item": "nitroglycerin"
+              },
+              {
+                "has_item": "precharcoalmixture"
+              },
+              {
+                "has_item": "postcharcoalmixture"
+              },
+              {
+                "has_item": "digcompound"
+              }
+            ]
           },
-          "comment": "Withdraw rope from bank before use"
+          "comment": "Withdraw empty vial from bank for nitroglycerin"
+        },
+        {
+          "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "tinderbox"
+          },
+          "comment": "Withdraw tinderbox from bank for igniting the bricks"
         },
         {
           "kind": "use",
           "item": "rope",
           "target_kind": "loc",
           "target": "Winch",
+          "target_id": 2351,
           "tile": [
             3370,
             3428,
@@ -798,26 +868,24 @@
                   3348,
                   9816,
                   3358,
-                  9824,
+                  9826,
                   0
                 ]
               },
               {
-                "in_area": [
-                  3364,
-                  9826,
-                  3390,
-                  9853,
-                  0
-                ]
+                "has_item": "arcenia_root"
+              },
+              {
+                "has_item": "digcompound"
               }
             ]
           },
-          "comment": "Tie rope to the private dig winch bucket"
+          "comment": "Tie rope to the private dig winch (digwinch2)"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2351,
           "name": "Winch",
           "action": "Operate",
           "tile": [
@@ -833,100 +901,43 @@
                   3348,
                   9816,
                   3358,
-                  9824,
-                  0
-                ]
-              },
-              {
-                "in_area": [
-                  3364,
                   9826,
-                  3390,
-                  9853,
                   0
                 ]
-              }
-            ]
-          },
-          "comment": "Climb down the private winch rope into the cave (10 Agility)"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Barrel",
-          "action": "Search",
-          "tile": [
-            3352,
-            9821,
-            0
-          ],
-          "radius": 3,
-          "comment": "Inspect the nitroglycerin barrel in the private cave"
-        },
-        {
-          "kind": "use",
-          "item": "trowel",
-          "target_kind": "loc",
-          "target": "Barrel",
-          "tile": [
-            3352,
-            9821,
-            0
-          ],
-          "radius": 2,
-          "repeat": 0,
-          "comment": "Lever the barrel lid open with the trowel"
-        },
-        {
-          "kind": "acquire",
-          "item": "vial_empty",
-          "qty": 1,
-          "method": "bank",
-          "skip_if": {
-            "has_item": "vial_empty"
-          },
-          "comment": "Withdraw vial_empty from bank before use"
-        },
-        {
-          "kind": "use",
-          "item": "vial_empty",
-          "target_kind": "loc",
-          "target": "Barrel",
-          "tile": [
-            3352,
-            9821,
-            0
-          ],
-          "radius": 2,
-          "repeat": 0,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "unidentified_liquid"
               },
               {
-                "has_item": "nitroglycerin"
+                "has_item": "arcenia_root"
               },
               {
                 "has_item": "digcompound"
               }
             ]
           },
-          "comment": "Fill the vial with nitroglycerin"
+          "comment": "Climb down the private dig winch into the private cave"
         },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Chest",
-          "action": "Open",
+          "kind": "talk",
+          "npc": "Digsite workman",
           "tile": [
-            3352,
-            9757,
+            3354,
+            9821,
             0
           ],
-          "radius": 3,
+          "radius": 6,
+          "choices": [
+            "I have been invited to research here.",
+            "Do you know where to find a chest key?",
+            "I don't suppose I could use it?",
+            "Please?",
+            "Aww... go on.",
+            "Pretty please!",
+            "Pretty please with sugar on top!"
+          ],
           "skip_if": {
             "any": [
+              {
+                "has_item": "digchestkey"
+              },
               {
                 "has_item": "unidentified_powder"
               },
@@ -934,66 +945,17 @@
                 "has_item": "ammonium_nitrate"
               },
               {
-                "has_item": "digcompound"
-              }
-            ]
-          },
-          "comment": "Open the locked chest in the private cave for the chemical powder"
-        },
-        {
-          "kind": "use",
-          "item": "digchestkey",
-          "target_kind": "loc",
-          "target": "Chest",
-          "tile": [
-            3352,
-            9757,
-            0
-          ],
-          "radius": 2,
-          "repeat": 0,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "unidentified_powder"
+                "has_item": "precharcoalmixture"
               },
               {
-                "has_item": "ammonium_nitrate"
+                "has_item": "postcharcoalmixture"
               },
               {
                 "has_item": "digcompound"
               }
             ]
           },
-          "comment": "Unlock the chest with the chest key"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Chest",
-          "action": "Search",
-          "tile": [
-            3352,
-            9757,
-            0
-          ],
-          "radius": 3,
-          "until_item": "unidentified_powder",
-          "until_qty": 1,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "unidentified_powder"
-              },
-              {
-                "has_item": "ammonium_nitrate"
-              },
-              {
-                "has_item": "digcompound"
-              }
-            ]
-          },
-          "comment": "Take the ammonium nitrate powder from the chest"
+          "comment": "Beg the private cave workman for the chest key"
         },
         {
           "kind": "interact",
@@ -1005,7 +967,7 @@
             9824,
             0
           ],
-          "radius": 3,
+          "radius": 4,
           "until_item": "arcenia_root",
           "until_qty": 1,
           "skip_if": {
@@ -1021,6 +983,169 @@
           "comment": "Pick an Arcenia root growing in the private cave"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2352,
+          "name": "Rope",
+          "action": "Climb-up",
+          "tile": [
+            3353,
+            9817,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3348,
+              9816,
+              3358,
+              9826,
+              0
+            ]
+          },
+          "comment": "Climb back up winchladder1 to the Digsite surface"
+        },
+        {
+          "kind": "use",
+          "item": "trowel",
+          "target_kind": "loc",
+          "target": "Barrel",
+          "target_id": 2359,
+          "tile": [
+            3363,
+            3379,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_liquid"
+              },
+              {
+                "has_item": "nitroglycerin"
+              },
+              {
+                "has_item": "precharcoalmixture"
+              },
+              {
+                "has_item": "postcharcoalmixture"
+              },
+              {
+                "has_item": "digcompound"
+              }
+            ]
+          },
+          "comment": "Lever the surface nitroglycerin barrel lid open with the trowel"
+        },
+        {
+          "kind": "use",
+          "item": "vial_empty",
+          "target_kind": "loc",
+          "target": "Barrel",
+          "target_id": 2359,
+          "tile": [
+            3363,
+            3379,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_liquid"
+              },
+              {
+                "has_item": "nitroglycerin"
+              },
+              {
+                "has_item": "precharcoalmixture"
+              },
+              {
+                "has_item": "postcharcoalmixture"
+              },
+              {
+                "has_item": "digcompound"
+              }
+            ]
+          },
+          "comment": "Fill the empty vial with nitroglycerin from the barrel"
+        },
+        {
+          "kind": "use",
+          "item": "digchestkey",
+          "target_kind": "loc",
+          "target": "Chest",
+          "target_id": 2361,
+          "tile": [
+            3374,
+            3378,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "digchestkey"
+              },
+              {
+                "has_item": "unidentified_powder"
+              },
+              {
+                "has_item": "ammonium_nitrate"
+              },
+              {
+                "has_item": "precharcoalmixture"
+              },
+              {
+                "has_item": "postcharcoalmixture"
+              },
+              {
+                "has_item": "digcompound"
+              }
+            ]
+          },
+          "comment": "Unlock the surface chemical chest with the chest key"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2360,
+          "name": "Chest",
+          "action": "Search",
+          "tile": [
+            3374,
+            3378,
+            0
+          ],
+          "radius": 3,
+          "until_item": "unidentified_powder",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_powder"
+              },
+              {
+                "has_item": "ammonium_nitrate"
+              },
+              {
+                "has_item": "precharcoalmixture"
+              },
+              {
+                "has_item": "postcharcoalmixture"
+              },
+              {
+                "has_item": "digcompound"
+              }
+            ]
+          },
+          "comment": "Take the ammonium nitrate powder from the opened chest"
+        },
+        {
           "kind": "use",
           "item": "unidentified_liquid",
           "target_kind": "npc",
@@ -1030,12 +1155,21 @@
             3333,
             0
           ],
-          "radius": 3,
+          "radius": 4,
           "repeat": 0,
           "skip_if": {
             "any": [
               {
+                "lacks_item": "unidentified_liquid"
+              },
+              {
                 "has_item": "nitroglycerin"
+              },
+              {
+                "has_item": "precharcoalmixture"
+              },
+              {
+                "has_item": "postcharcoalmixture"
               },
               {
                 "has_item": "digcompound"
@@ -1054,12 +1188,21 @@
             3333,
             0
           ],
-          "radius": 3,
+          "radius": 4,
           "repeat": 0,
           "skip_if": {
             "any": [
               {
+                "lacks_item": "unidentified_powder"
+              },
+              {
                 "has_item": "ammonium_nitrate"
+              },
+              {
+                "has_item": "precharcoalmixture"
+              },
+              {
+                "has_item": "postcharcoalmixture"
               },
               {
                 "has_item": "digcompound"
@@ -1072,27 +1215,30 @@
           "kind": "use",
           "item": "ammonium_nitrate",
           "target_kind": "item",
-          "target": "vial_empty",
+          "target": "nitroglycerin",
           "skip_if": {
             "any": [
               {
                 "has_item": "precharcoalmixture"
               },
               {
+                "has_item": "postcharcoalmixture"
+              },
+              {
                 "has_item": "digcompound"
               },
               {
-                "lacks_item": "vial_empty"
+                "lacks_item": "ammonium_nitrate"
               }
             ]
           },
-          "comment": "Add ammonium nitrate to the vial"
+          "comment": "Mix ammonium nitrate into nitroglycerin"
         },
         {
           "kind": "use",
-          "item": "nitroglycerin",
+          "item": "precharcoalmixture",
           "target_kind": "item",
-          "target": "precharcoalmixture",
+          "target": "ground_charcoal",
           "skip_if": {
             "any": [
               {
@@ -1106,13 +1252,13 @@
               }
             ]
           },
-          "comment": "Add nitroglycerin to the mixture"
+          "comment": "Add ground charcoal to the chemical mixture"
         },
         {
           "kind": "use",
-          "item": "ground_charcoal",
+          "item": "postcharcoalmixture",
           "target_kind": "item",
-          "target": "postcharcoalmixture",
+          "target": "arcenia_root",
           "skip_if": {
             "any": [
               {
@@ -1123,60 +1269,95 @@
               }
             ]
           },
-          "comment": "Add ground charcoal to the mixture"
+          "comment": "Add the Arcenia root to complete the explosive compound"
         },
         {
           "kind": "use",
-          "item": "arcenia_root",
-          "target_kind": "item",
-          "target": "postcharcoalmixture",
+          "item": "rope",
+          "target_kind": "loc",
+          "target": "Winch",
+          "target_id": 2350,
+          "tile": [
+            3352,
+            3417,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
           "skip_if": {
-            "any": [
-              {
-                "has_item": "digcompound"
-              },
-              {
-                "lacks_item": "postcharcoalmixture"
-              }
+            "in_area": [
+              3364,
+              9822,
+              3390,
+              9853,
+              0
             ]
           },
-          "comment": "Add the Arcenia root to complete the chemical compound"
+          "comment": "Tie the second rope to the west shaft winch (digwinch1)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2350,
+          "name": "Winch",
+          "action": "Operate",
+          "tile": [
+            3352,
+            3417,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3364,
+              9822,
+              3390,
+              9853,
+              0
+            ]
+          },
+          "comment": "Climb down digwinch1 into the blocked bricks cavern"
         },
         {
           "kind": "use",
           "item": "digcompound",
           "target_kind": "loc",
-          "target": "Bricks",
+          "target": "Brick",
+          "target_id": 2362,
           "tile": [
-            3370,
-            9828,
+            3379,
+            9825,
             0
           ],
           "radius": 3,
           "repeat": 0,
-          "comment": "Pour the compound over the blocked bricks in the shaft cave"
+          "skip_if": {
+            "lacks_item": "digcompound"
+          },
+          "comment": "Pour the compound over the blocked bricks"
         },
         {
-          "kind": "acquire",
-          "item": "tinderbox",
-          "qty": 1,
-          "method": "bank",
-          "skip_if": {
-            "has_item": "tinderbox"
-          },
-          "comment": "Withdraw tinderbox from bank before use"
+          "kind": "walk",
+          "tile": [
+            3379,
+            9826,
+            0
+          ],
+          "radius": 0,
+          "comment": "Stand on exact blast trigger tile north of the bricks (0_52_153_51_34)"
         },
         {
           "kind": "use",
           "item": "tinderbox",
           "target_kind": "loc",
-          "target": "Bricks",
+          "target": "Brick",
+          "target_id": 2362,
           "tile": [
-            3370,
-            9828,
+            3379,
+            9825,
             0
           ],
-          "radius": 3,
+          "radius": 2,
           "repeat": 0,
           "comment": "Ignite the compound and run clear of the blast"
         }
@@ -1190,43 +1371,14 @@
       ],
       "steps": [
         {
-          "kind": "use",
-          "item": "rope",
-          "target_kind": "loc",
-          "target": "Winch",
-          "tile": [
-            3370,
-            3428,
-            0
-          ],
-          "radius": 3,
-          "repeat": 0,
-          "skip_if": {
-            "any": [
-              {
-                "in_area": [
-                  3363,
-                  9740,
-                  3390,
-                  9789,
-                  0
-                ]
-              },
-              {
-                "has_item": "zarosstonetablet"
-              }
-            ]
-          },
-          "comment": "Tie a second rope to the winch for the altar cave"
-        },
-        {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2350,
           "name": "Winch",
           "action": "Operate",
           "tile": [
-            3370,
-            3428,
+            3352,
+            3417,
             0
           ],
           "radius": 3,
@@ -1246,7 +1398,7 @@
               }
             ]
           },
-          "comment": "Climb down into the post-blast altar cave"
+          "comment": "Climb down digwinch1 into the post-blast altar cave if outside"
         },
         {
           "kind": "interact",
@@ -1258,13 +1410,36 @@
             9747,
             0
           ],
-          "radius": 3,
+          "radius": 4,
           "until_item": "zarosstonetablet",
           "until_qty": 1,
           "skip_if": {
             "has_item": "zarosstonetablet"
           },
           "comment": "Take the Zaros stone tablet from the altar"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2353,
+          "name": "Rope",
+          "action": "Climb-up",
+          "tile": [
+            3370,
+            9763,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3363,
+              9740,
+              3390,
+              9789,
+              0
+            ]
+          },
+          "comment": "Climb winchladder2 back to the Digsite surface"
         },
         {
           "kind": "use",
@@ -1276,7 +1451,7 @@
             3333,
             0
           ],
-          "radius": 3,
+          "radius": 4,
           "repeat": 0,
           "comment": "Show the stone tablet to the expert to complete the quest"
         }

@@ -1053,6 +1053,11 @@
           "choices": [
             "Ask about becoming a Fremennik"
           ]
+        },
+        {
+          "kind": "wait",
+          "ticks": 10,
+          "comment": "Wait for queued viking_quest_complete script to fire"
         }
       ]
     }
