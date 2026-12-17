@@ -11,6 +11,7 @@ mod custom_death;
 mod custom_digsite;
 mod custom_ikov;
 mod custom_lock;
+mod custom_misc;
 mod custom_mm;
 mod custom_mortton;
 mod custom_sheep;

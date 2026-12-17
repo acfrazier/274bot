@@ -291,7 +291,7 @@
           "item": "knife",
           "target_kind": "item",
           "target": "achey_tree_logs",
-          "repeat": 8,
+          "repeat": 6,
           "skip_if": {
             "any": [
               {
@@ -331,12 +331,12 @@
           "item": "feather",
           "target_kind": "item",
           "target": "ogre_arrow_shaft",
-          "repeat": 18,
+          "repeat": 0,
           "skip_if": {
             "any": [
               {
                 "has_item": "ogre_headless_arrow",
-                "has_qty": 18
+                "has_qty": 24
               },
               {
                 "has_item": "ogre_arrow",
@@ -353,8 +353,18 @@
           "target": "ogre_headless_arrow",
           "repeat": 0,
           "skip_if": {
-            "has_item": "ogre_arrow",
-            "has_qty": 18
+            "any": [
+              {
+                "has_item": "ogre_arrow",
+                "has_qty": 18
+              },
+              {
+                "lacks_item": "wolfbone_arrowheads"
+              },
+              {
+                "lacks_item": "ogre_headless_arrow"
+              }
+            ]
           },
           "comment": "Fletch the ogre arrows (sets the made-arrows bit Rantz checks)"
         },

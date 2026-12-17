@@ -75,7 +75,7 @@
     },
     {
       "item": "4doseprayerrestore",
-      "qty": 4
+      "qty": 3
     }
   ],
   "gear": {
@@ -124,18 +124,18 @@
         {
           "kind": "acquire",
           "item": "4doseprayerrestore",
-          "qty": 4,
+          "qty": 3,
           "method": "bank",
           "skip_if": {
             "has_item": "4doseprayerrestore",
-            "has_qty": 4
+            "has_qty": 3
           },
           "comment": "Withdraw 2 prayer potions for Protect from Melee uptime against Ice Queen"
         },
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 400,
+          "food_hp": 480,
           "skip_if": {
             "any": [
               {
@@ -150,7 +150,7 @@
             ]
           },
           "comment": "Gear up for the Ice Queen before climbing White Wolf Mountain",
-          "reserved_slots": 6
+          "reserved_slots": 1
         },
         {
           "kind": "interact",

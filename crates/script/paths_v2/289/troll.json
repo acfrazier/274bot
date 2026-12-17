@@ -197,17 +197,7 @@
           ],
           "radius": 4,
           "comment": "Walk into the Troll Arena towards Dad"
-        }
-      ]
-    },
-    {
-      "stage": 20,
-      "comment": "Accept Dad's challenge and defeat the Troll Champion",
-      "journal_markers": [
-        "I have accepted the Troll Champion's challenge",
-        "I have defeated the Troll Champion"
-      ],
-      "steps": [
+        },
         {
           "kind": "talk",
           "npc": "Dad",
@@ -218,7 +208,6 @@
           ],
           "radius": 4,
           "choices": [
-            "Why are you called Dad?",
             "I accept your challenge!"
           ],
           "comment": "Accept the Troll Champion's challenge"
@@ -235,7 +224,7 @@
           "radius": 8,
           "neural": true,
           "kill_count": 1,
-          "budget_ticks": 240,
+          "budget_ticks": 400,
           "comment": "Defeat Dad in the arena"
         },
         {
@@ -255,8 +244,8 @@
       ]
     },
     {
-      "stage": 25,
-      "comment": "Leave the arena and enter the Troll Stronghold through the main door",
+      "stage": 20,
+      "comment": "Leave the arena, enter Troll Stronghold, defeat a Troll General for the prison key, and unlock the prison door",
       "journal_markers": [
         "I have to find a way to get into the Troll Stronghold",
         "I have found my way into the Troll Stronghold"
@@ -299,12 +288,45 @@
           "radius": 3,
           "comment": "Enter the Troll Stronghold",
           "id": 3771
+        },
+        {
+          "kind": "combat",
+          "npc": "Troll general",
+          "npc_id": 1115,
+          "tile": [
+            2831,
+            10086,
+            2
+          ],
+          "radius": 14,
+          "neural": true,
+          "loot": "troll_key_prison",
+          "kill_count": 1,
+          "budget_ticks": 400,
+          "skip_if": {
+            "has_item": "troll_key_prison"
+          },
+          "comment": "Defeat a Troll General inside Troll Stronghold for the prison key"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Prison Door",
+          "action": "Unlock",
+          "tile": [
+            2848,
+            10107,
+            1
+          ],
+          "radius": 3,
+          "comment": "Unlock the troll prison door with the prison key",
+          "id": 3780
         }
       ]
     },
     {
       "stage": 30,
-      "comment": "Find the prison key by pickpocketing the sleeping guards and unlock the prison door",
+      "comment": "Pickpocket Twig and Berry for the cell keys and free Godric and Mad Eadgar",
       "journal_markers": [
         "I have to find a way to get into the prison",
         "I have the prison key",
@@ -358,31 +380,6 @@
           "comment": "Pickpocket Berry for Mad Eadgar's cell key"
         },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Prison Door",
-          "action": "Unlock",
-          "tile": [
-            2848,
-            10107,
-            1
-          ],
-          "radius": 3,
-          "comment": "Unlock the troll prison door with the prison key",
-          "id": 3780
-        }
-      ]
-    },
-    {
-      "stage": 40,
-      "comment": "Free Godric and Mad Eadgar from their cells",
-      "journal_markers": [
-        "I have to rescue Godric",
-        "I've rescued Mad Eadgar",
-        "I've rescued Godric"
-      ],
-      "steps": [
-        {
           "kind": "use",
           "item": "troll_key_godric",
           "target_kind": "loc",
@@ -435,7 +432,7 @@
       ]
     },
     {
-      "stage": 50,
+      "stage": 40,
       "comment": "Return to Dunstan in Burthorpe to complete the quest",
       "journal_markers": [
         "I should return and tell Dunstan his son is safe",

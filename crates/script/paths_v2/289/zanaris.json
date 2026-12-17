@@ -366,6 +366,14 @@
         },
         {
           "kind": "interact",
+          "target_kind": "item",
+          "name": "Prayer potion(4)",
+          "id": 2434,
+          "action": "Drink",
+          "comment": "Restore prayer immediately after the Entrana cave monk drains it to 0"
+        },
+        {
+          "kind": "interact",
           "target_kind": "loc",
           "name": "Gangplank",
           "action": "Cross",

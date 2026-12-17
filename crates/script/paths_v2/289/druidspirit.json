@@ -504,21 +504,6 @@
             "How can I help?",
             "Ok thanks."
           ]
-        },
-        {
-          "kind": "talk",
-          "npc": "Filliman Tarlock",
-          "tile": [
-            3440,
-            3336,
-            0
-          ],
-          "radius": 6,
-          "choices": [
-            "How can I help?",
-            "Ok thanks."
-          ],
-          "comment": "Offer to help Filliman become a nature spirit and receive the bloom spell"
         }
       ]
     },

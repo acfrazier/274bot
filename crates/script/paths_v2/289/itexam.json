@@ -470,18 +470,6 @@
         {
           "kind": "talk",
           "npc": "Student",
-          "npc_id": 617,
-          "tile": [
-            3348,
-            3424,
-            0
-          ],
-          "radius": 3,
-          "comment": "Study with the purple-shirt student (student3)"
-        },
-        {
-          "kind": "talk",
-          "npc": "Student",
           "npc_id": 616,
           "tile": [
             3349,
@@ -489,7 +477,19 @@
             0
           ],
           "radius": 3,
-          "comment": "Ask the orange-top student (student2) what he needs (an opal)"
+          "comment": "Study with the orange-top student (student3, id 616)"
+        },
+        {
+          "kind": "talk",
+          "npc": "Student",
+          "npc_id": 617,
+          "tile": [
+            3348,
+            3424,
+            0
+          ],
+          "radius": 3,
+          "comment": "Ask the purple-shirt student (student2, id 617) what he needs (an opal)"
         },
         {
           "kind": "acquire",
@@ -504,14 +504,14 @@
         {
           "kind": "talk",
           "npc": "Student",
-          "npc_id": 616,
+          "npc_id": 617,
           "tile": [
-            3349,
-            3410,
+            3348,
+            3424,
             0
           ],
           "radius": 3,
-          "comment": "Give the opal to the orange-top student (student2)"
+          "comment": "Give the opal to the purple-shirt student (student2, id 617)"
         },
         {
           "kind": "talk",

@@ -284,7 +284,12 @@ impl UseExec {
             Some(0) => {
                 let held = source_item_count(selected, &self.item, snapshot);
                 let consumed = self.pre_use_count.is_some_and(|before| held < before);
-                held > 0 && (self.has_skip_if || consumed)
+                let target_ok = self.target_kind != TargetKind::Item
+                    || self
+                        .target
+                        .as_deref()
+                        .is_some_and(|t| has_source_item(selected, t, snapshot));
+                held > 0 && target_ok && (self.has_skip_if || consumed)
             }
             Some(n) => {
                 let target_ok = self.target_kind != TargetKind::Item

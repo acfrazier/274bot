@@ -449,6 +449,90 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2421,
+          "name": "Lever",
+          "action": "Pull",
+          "tile": [
+            2722,
+            9710,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2728,
+                  9680,
+                  2746,
+                  9705,
+                  0
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "has_item": "perfect_gold_ore",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_gold_bar",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_ruby_necklace"
+                  }
+                ]
+              }
+            ]
+          },
+          "comment": "1. Pull north corridor lever up (leverg: N=1,S=0)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2429,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2722,
+            9671,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2728,
+                  9680,
+                  2746,
+                  9705,
+                  0
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "has_item": "perfect_gold_ore",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_gold_bar",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_ruby_necklace"
+                  }
+                ]
+              }
+            ]
+          },
+          "comment": "2. Enter south lever room via door 2429 (N=1,S=0)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "id": 2423,
           "name": "Lever",
           "action": "Pull",
@@ -486,7 +570,91 @@
               }
             ]
           },
-          "comment": "1. Pull south lever down (leverh)"
+          "comment": "3. Pull south lever up (leverh: N=1,S=1)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2427,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2719,
+            9671,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2728,
+                  9680,
+                  2746,
+                  9705,
+                  0
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "has_item": "perfect_gold_ore",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_gold_bar",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_ruby_necklace"
+                  }
+                ]
+              }
+            ]
+          },
+          "comment": "4. Exit south lever room via door 2427 (N=1,S=1)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2422,
+          "name": "Lever",
+          "action": "Pull",
+          "tile": [
+            2722,
+            9710,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2728,
+                  9680,
+                  2746,
+                  9705,
+                  0
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "has_item": "perfect_gold_ore",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_gold_bar",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_ruby_necklace"
+                  }
+                ]
+              }
+            ]
+          },
+          "comment": "5. Pull north corridor lever down (leverg2: N=0,S=1)"
         },
         {
           "kind": "interact",
@@ -528,7 +696,7 @@
               }
             ]
           },
-          "comment": "2. Open north-room door (famcrest_doorh2g1)"
+          "comment": "6. Enter north room via door 2431 (N=0,S=1)"
         },
         {
           "kind": "interact",
@@ -570,7 +738,7 @@
               }
             ]
           },
-          "comment": "3. Pull north-room lever down (leveri)"
+          "comment": "7. Pull north room lever up (leveri: N=0,S=1,R=1)"
         },
         {
           "kind": "interact",
@@ -612,7 +780,7 @@
               }
             ]
           },
-          "comment": "4. Exit north room (famcrest_doorh2g1)"
+          "comment": "8. Exit north room via door 2431"
         },
         {
           "kind": "interact",
@@ -654,7 +822,49 @@
               }
             ]
           },
-          "comment": "5. Pull north corridor lever down (leverg)"
+          "comment": "9. Pull north corridor lever up (leverg: N=1,S=1,R=1)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2427,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2719,
+            9671,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2728,
+                  9680,
+                  2746,
+                  9705,
+                  0
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "has_item": "perfect_gold_ore",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_gold_bar",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_ruby_necklace"
+                  }
+                ]
+              }
+            ]
+          },
+          "comment": "10. Enter south lever room via door 2427 (N=1,S=1)"
         },
         {
           "kind": "interact",
@@ -696,7 +906,49 @@
               }
             ]
           },
-          "comment": "6. Pull south lever back up (leverh2)"
+          "comment": "11. Pull south lever down (leverh2: N=1,S=0,R=1)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2429,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2722,
+            9671,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2728,
+                  9680,
+                  2746,
+                  9705,
+                  0
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "has_item": "perfect_gold_ore",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_gold_bar",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_ruby_necklace"
+                  }
+                ]
+              }
+            ]
+          },
+          "comment": "12. Exit south lever room via door 2429 (N=1,S=0)"
         },
         {
           "kind": "interact",
@@ -738,7 +990,7 @@
               }
             ]
           },
-          "comment": "7. Open perfect gold chamber door (famcrest_doori2h1)"
+          "comment": "13. Open perfect gold chamber door 2430 (N=1,S=0,R=1)"
         },
         {
           "kind": "interact",

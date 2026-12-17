@@ -46,7 +46,7 @@ pub struct SheepHerdExec {
     emit: PendingEmit,
     start_chat_seq: Option<i32>,
     last_prod_tick: Option<u64>,
-    last_step_tick: Option<u64>,
+    last_stand: Option<WorldTile>,
     push_mode: u8,
 }
 
@@ -68,7 +68,7 @@ impl SheepHerdExec {
             emit: PendingEmit::new(),
             start_chat_seq: None,
             last_prod_tick: None,
-            last_step_tick: None,
+            last_stand: None,
             push_mode: 0,
         })
     }
@@ -118,7 +118,7 @@ impl SheepHerdExec {
         let now = tick.cx.evidence().tick;
         let ready = here.is_some_and(|h| h == stand || is_pushing_side(h, sheep.tile, goal_wp));
         if !ready {
-            return self.step_to_stand(here, stand, now, tick, walk_opts);
+            return self.step_to_stand(stand, tick, walk_opts);
         }
         if self
             .last_prod_tick
@@ -140,31 +140,17 @@ impl SheepHerdExec {
 
     fn step_to_stand(
         &mut self,
-        here: Option<WorldTile>,
         stand: WorldTile,
-        now: u64,
         tick: &mut NativeTick<'_>,
         walk_opts: WalkOptions,
     ) -> Result<StepPoll, ActionError> {
-        if here.is_some_and(|h| h.level == stand.level && cheb_dist(h, stand) <= 14) {
-            if self
-                .last_step_tick
-                .is_none_or(|t| now.saturating_sub(t) >= 2)
-            {
-                let req = InteractReq::WalkTo {
-                    x: stand.x,
-                    z: stand.z,
-                    level: stand.level,
-                };
-                if self.emit.send(tick.actions, &mut tick.cx, req) {
-                    self.last_step_tick = Some(now);
-                    self.push_mode = (self.push_mode + 1) % 3;
-                }
-            }
-            return Ok(idle());
+        if self.last_stand != Some(stand) {
+            self.last_stand = Some(stand);
+            self.approach.reset();
         }
         if self.walk_far(stand, 0, tick, walk_opts).is_err() {
             self.push_mode = (self.push_mode + 1) % 3;
+            self.last_stand = None;
             self.approach.reset();
         }
         Ok(idle())

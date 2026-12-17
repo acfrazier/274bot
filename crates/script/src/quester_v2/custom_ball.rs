@@ -29,6 +29,8 @@ pub struct BallGardenExec {
     index: usize,
     clearance: i32,
     approach: ApproachState,
+    prev_nora_x: Option<i32>,
+    nora_dir: i32,
 }
 
 impl BallGardenExec {
@@ -48,6 +50,8 @@ impl BallGardenExec {
             index: 0,
             clearance: parsed.clearance.max(4),
             approach: ApproachState::default(),
+            prev_nora_x: None,
+            nora_dir: 0,
         })
     }
 
@@ -63,6 +67,14 @@ impl BallGardenExec {
         let Some(here) = snapshot.here().map(|h| h.value) else {
             return Ok(idle());
         };
+        if let Some(nora) = find_nora(&snapshot) {
+            if let Some(prev) = self.prev_nora_x {
+                if nora.x != prev {
+                    self.nora_dir = (nora.x - prev).signum();
+                }
+            }
+            self.prev_nora_x = Some(nora.x);
+        }
         if here.level == 0 && here.z < 3459 {
             return Err(ActionError::Blocked(
                 "spotted by Nora T. Hagg during garden stealth".into(),
@@ -77,8 +89,9 @@ impl BallGardenExec {
                 idle()
             });
         }
-        if !hop_is_safe(&snapshot, here, target, self.clearance) {
-            self.approach.reset();
+        if self.approach.walk.is_none()
+            && !hop_is_safe(&snapshot, here, target, self.clearance, self.nora_dir)
+        {
             return Ok(idle());
         }
         let goal = ApproachGoal {
@@ -110,22 +123,20 @@ fn hop_is_safe(
     here: WorldTile,
     target: WorldTile,
     clear: i32,
+    nora_dir: i32,
 ) -> bool {
     let Some(nora) = find_nora(snapshot) else {
         return true;
     };
-    let same_side = (here.z < 3463 && target.z < 3463) || (here.z > 3463 && target.z > 3463);
-    let in_cover = |z: i32| z >= 3466;
-    if same_side && !in_cover(here.z) && in_cover(target.z) {
-        return true;
-    }
-    let min_x = here.x.min(target.x) - clear;
-    let max_x = here.x.max(target.x) + clear;
     let crosses_patrol = (here.z - 3463).abs() <= 4 || (target.z - 3463).abs() <= 4;
     if !crosses_patrol {
         return true;
     }
-    nora.x < min_x || nora.x > max_x
+    let lo = here.x.min(target.x);
+    let hi = here.x.max(target.x);
+    let west_margin = if nora_dir > 0 { clear + 4 } else { clear - 2 };
+    let east_margin = if nora_dir < 0 { clear + 4 } else { clear - 2 };
+    nora.x < lo - west_margin.max(6) || nora.x > hi + east_margin.max(6)
 }
 
 fn find_nora(snapshot: &SnapshotView<'_>) -> Option<WorldTile> {

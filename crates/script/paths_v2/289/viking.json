@@ -872,8 +872,13 @@
         {
           "kind": "talk",
           "npc": "Sailor",
-          "radius": 4,
-          "comment": "Ask the Sailor for a rumour"
+          "radius": 6,
+          "comment": "Ask the Sailor for a rumour",
+          "tile": [
+            2629,
+            3693,
+            0
+          ]
         },
         {
           "kind": "talk",
@@ -890,8 +895,13 @@
         {
           "kind": "talk",
           "npc": "Yrsa",
-          "radius": 4,
-          "comment": "Ask Yrsa for a rumour"
+          "radius": 6,
+          "comment": "Ask Yrsa for a rumour",
+          "tile": [
+            2625,
+            3675,
+            0
+          ]
         },
         {
           "kind": "talk",
@@ -920,14 +930,24 @@
         {
           "kind": "talk",
           "npc": "Skulgrimen",
-          "radius": 4,
-          "comment": "Ask Skulgrimen for a rumour"
+          "radius": 6,
+          "comment": "Ask Skulgrimen for a rumour",
+          "tile": [
+            2663,
+            3694,
+            0
+          ]
         },
         {
           "kind": "talk",
           "npc": "Fisherman",
-          "radius": 4,
-          "comment": "Ask the Fisherman for a rumour"
+          "radius": 6,
+          "comment": "Ask the Fisherman for a rumour",
+          "tile": [
+            2641,
+            3699,
+            0
+          ]
         },
         {
           "kind": "talk",

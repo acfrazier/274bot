@@ -5,6 +5,7 @@ use super::custom_death::DeathDiceExec;
 use super::custom_digsite::DigsitePanExec;
 use super::custom_ikov::IkovArrowsExec;
 use super::custom_lock::ComboLockExec;
+use super::custom_misc::MiscApprovalExec;
 use super::custom_mm::MmPuzzleExec;
 use super::custom_mortton::MorttonTempleExec;
 use super::custom_sheep::SheepHerdExec;
@@ -22,6 +23,7 @@ pub enum CustomExec {
     DeathDice(DeathDiceExec),
     DigsitePan(DigsitePanExec),
     IkovArrows(IkovArrowsExec),
+    MiscApproval(MiscApprovalExec),
     BallGarden(BallGardenExec),
     SheepHerd(SheepHerdExec),
     VikingDraugen(VikingDraugenExec),
@@ -53,14 +55,26 @@ impl CustomExec {
             Self::UpassGrid(exec) => exec.poll(tick),
             Self::ComboLock(exec) => exec.poll(tick, ctx.walk_opts),
             Self::MmPuzzle(exec) => exec.poll(tick),
-            Self::MorttonTemple(exec) => exec.poll(tick, ctx.walk_opts),
             Self::DeathDice(exec) => exec.poll(tick, ctx.selected, ctx.walk_opts),
-            Self::DigsitePan(exec) => exec.poll(tick, ctx.walk_opts),
-            Self::IkovArrows(exec) => exec.poll(tick, ctx.walk_opts),
-            Self::BallGarden(exec) => exec.poll(tick, ctx.walk_opts),
-            Self::SheepHerd(exec) => exec.poll(tick, ctx.walk_opts),
             Self::VikingDraugen(exec) => exec.poll(tick, ctx.selected, ctx.walk_opts),
+            other => poll_loop(other, tick, ctx),
         }
+    }
+}
+
+fn poll_loop(
+    exec: &mut CustomExec,
+    tick: &mut NativeTick<'_>,
+    ctx: StepCtx<'_>,
+) -> Result<StepPoll, ActionError> {
+    match exec {
+        CustomExec::MorttonTemple(e) => e.poll(tick, ctx.walk_opts),
+        CustomExec::DigsitePan(e) => e.poll(tick, ctx.walk_opts),
+        CustomExec::IkovArrows(e) => e.poll(tick, ctx.walk_opts),
+        CustomExec::MiscApproval(e) => e.poll(tick, ctx.walk_opts),
+        CustomExec::BallGarden(e) => e.poll(tick, ctx.walk_opts),
+        CustomExec::SheepHerd(e) => e.poll(tick, ctx.walk_opts),
+        _ => unreachable!(),
     }
 }
 
@@ -89,6 +103,7 @@ fn start_loop(
         "mortton_temple_repair" => CustomExec::MorttonTemple(MorttonTempleExec::new()),
         "digsite_pan" => CustomExec::DigsitePan(DigsitePanExec::new()),
         "ikov_ice_arrows" => CustomExec::IkovArrows(IkovArrowsExec::new()),
+        "misc_approval" => CustomExec::MiscApproval(MiscApprovalExec::default()),
         "ball_garden_stealth" => CustomExec::BallGarden(BallGardenExec::from_args(args)?),
         "sheep_herd" => CustomExec::SheepHerd(SheepHerdExec::from_args(args)?),
         _ => return Ok(None),

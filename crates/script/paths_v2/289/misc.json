@@ -832,19 +832,10 @@
           "comment": "Propose to Princess Astrid with a ring"
         },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "coalrock1",
-          "action": "Mine",
-          "tile": [
-            2526,
-            3895,
-            0
-          ],
-          "radius": 4,
-          "until_item": "coal",
-          "until_qty": 12,
-          "comment": "Mine coal to raise approval"
+          "kind": "custom",
+          "handler": "misc_approval",
+          "args": {},
+          "comment": "Mine coal on Miscellania until approval reaches 75% (varp 361 bits 18..=24 >= 96)"
         },
         {
           "kind": "interact",

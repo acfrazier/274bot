@@ -397,7 +397,12 @@
             "Hello there, I have some weapons for you to give to the 'Myreque'."
           ],
           "comment": "Offer the weapons to the boatman"
-        },
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "steps": [
         {
           "kind": "talk",
           "npc": "Cyreg Paddlehorn",
@@ -416,7 +421,12 @@
             "What kind of a man are you to say that you don't care?"
           ],
           "comment": "Work through Cyreg's interrogation pages until he agrees to help"
-        },
+        }
+      ]
+    },
+    {
+      "stage": 15,
+      "steps": [
         {
           "kind": "talk",
           "npc": "Cyreg Paddlehorn",

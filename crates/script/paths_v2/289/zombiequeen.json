@@ -642,7 +642,9 @@
           "skip_if": {
             "has_item": "zqboneshard"
           },
-          "comment": "Bury Zadimus' remains to receive the bone shard"
+          "comment": "Bury Zadimus' remains to receive the bone shard",
+          "until_item": "zqboneshard",
+          "until_qty": 1
         },
         {
           "kind": "walk",
@@ -656,7 +658,7 @@
             "in_area": [
               2752,
               2960,
-              2791,
+              2788,
               3007,
               0
             ]
@@ -678,7 +680,7 @@
             "in_area": [
               2752,
               2960,
-              2791,
+              2788,
               3007,
               0
             ]
@@ -1223,7 +1225,7 @@
             "in_area": [
               2752,
               2960,
-              2791,
+              2788,
               3007,
               0
             ]

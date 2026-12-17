@@ -114,7 +114,12 @@ fn poll_active_walk(
                 return Ok(true);
             }
             state.consecutive_fails = state.consecutive_fails.saturating_add(1);
-            if state.consecutive_fails >= 4 {
+            let max_tries = if matches!(receipt.end, crate::native::WalkEnd::Relocated(_)) {
+                12
+            } else {
+                4
+            };
+            if state.consecutive_fails >= max_tries {
                 let dest = goal.tile.unwrap_or(WorldTile {
                     x: 0,
                     z: 0,
