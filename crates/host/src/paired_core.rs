@@ -79,7 +79,10 @@ pub(crate) fn debug_trade_edge<S: PartialEq + std::fmt::Debug>(
             || stage_before != stage_after
     });
     if changed {
-        eprintln!(
+        api::host_log!(
+            stderr;
+            api::hostlog::Category::InteractTrace,
+            api::hostlog::Level::Info,
             "PAIR_TRADE_EDGE actor={actor} tick={} offer={} confirm={} partner={} accept_id={} held_ess={} held_air={} stage={stage_before:?}->{stage_after:?}",
             observation.tick,
             observation.trade_offer_open,

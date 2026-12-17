@@ -109,7 +109,7 @@ pub(crate) fn enqueue_queue_place(
                 s.login_refusal = None;
                 s.error = None;
                 if s.startup_phase == StartupPhase::Error {
-                    s.startup_phase = StartupPhase::Queueing;
+                    s.enter_startup_phase(StartupPhase::Queueing);
                 }
             }
         }
@@ -324,3 +324,7 @@ pub(crate) fn wait_for_permit(
         waiter.wait_slice(Instant::now() + wait, release_wait, frames);
     }
 }
+
+#[cfg(test)]
+#[path = "queue_tests.rs"]
+mod queue_tests;

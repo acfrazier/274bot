@@ -184,7 +184,12 @@ impl Run {
             }
         }
         if let Err(write_error) = write_row(&mut self.qualification_output, &value) {
-            eprintln!("memory benchmark: could not record slot outcomes: {write_error}");
+            api::host_log!(
+                stderr;
+                api::hostlog::Category::Lifecycle,
+                api::hostlog::Level::Error,
+                "memory benchmark: could not record slot outcomes: {write_error}"
+            );
         }
     }
 

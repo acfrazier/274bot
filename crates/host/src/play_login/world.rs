@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use client_adapter::client_types::LoginError;
 use client_adapter::Client;
@@ -41,8 +41,7 @@ pub(crate) fn publish_transfer_countdown(
 ) {
     let mut all = lock_statuses(statuses);
     if let Some(s) = all.iter_mut().find(|s| s.username == name) {
-        s.startup_phase = StartupPhase::Connecting;
-        s.startup_phase_started = Instant::now();
+        s.enter_startup_phase(StartupPhase::Connecting);
         s.error = None;
         s.startup_progress_percent = None;
         s.startup_progress_message = transfer_countdown_message(remaining);

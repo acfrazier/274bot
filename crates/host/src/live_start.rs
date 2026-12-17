@@ -300,7 +300,10 @@ fn start_stashed_catalog_card(
             .and_then(|bag| bag.get("loadout"))
             .and_then(Value::as_str)
             .unwrap_or("<unset>");
-        eprintln!(
+        api::host_log!(
+            stderr;
+            api::hostlog::Category::ScriptLifecycle,
+            api::hostlog::Level::Info,
             "[live] catalog start slot={} fixtures={} names={fixture_names:?} loadout={selected_loadout:?}",
             card.slot,
             card.loadouts.len()

@@ -43,7 +43,13 @@ pub(super) fn bind_with_cache(
     let (nav_pack, nav_flags) = nav_pack_paths(selection, resource_root);
     let loaded = load_nav(&nav_pack, observer)?;
     if runtime && loaded.world.is_some() {
-        eprintln!("host-play: navigation source: {}", nav_pack.display());
+        host_log!(
+            stderr;
+            Category::Lifecycle,
+            Level::Info,
+            "navigation source: {}",
+            nav_pack.display()
+        );
     }
     let availability = cache_availability(runtime_cache.as_deref(), cache_preparation);
     let binding = client_session(

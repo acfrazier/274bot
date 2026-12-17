@@ -544,24 +544,28 @@ pub(super) fn dispatch_duel_accept(
         validated_duel_accept(context.snapshot, &controls, offer, screen, partner, rules)
     });
     let Some(component_id) = accept else {
-        if crate::debug_enabled() {
-            eprintln!(
-                "[shim-duel-accept] refused screen={screen:?} partner={partner:?} rules={rules}"
-            );
-        }
+        host_log!(
+            Category::InteractTrace,
+            Level::Debug,
+            "[shim-duel-accept] refused screen={screen:?} partner={partner:?} rules={rules}"
+        );
         return false;
     };
     let ctx = api::snapshot::ReadContext::new(context.snapshot);
     let Some(widget) = ctx.component(component_id) else {
-        if crate::debug_enabled() {
-            eprintln!("[shim-duel-accept] screen={screen:?} component={component_id} missing");
-        }
+        host_log!(
+            Category::InteractTrace,
+            Level::Debug,
+            "[shim-duel-accept] screen={screen:?} component={component_id} missing"
+        );
         return false;
     };
     let sent = matches!(ix.if_button(widget), SendResult::Sent { .. });
-    if crate::debug_enabled() {
-        eprintln!("[shim-duel-accept] screen={screen:?} component={component_id} sent={sent}");
-    }
+    host_log!(
+        Category::InteractTrace,
+        Level::Debug,
+        "[shim-duel-accept] screen={screen:?} component={component_id} sent={sent}"
+    );
     if sent && screen == "confirm" {
         if let Some(bot) = context
             .navs

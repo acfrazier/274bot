@@ -421,14 +421,18 @@ pub(super) fn dispatch_if_button(
     let ctx = api::snapshot::ReadContext::new(snapshot);
     if let Some(widget) = ctx.component(component_id) {
         let sent = matches!(ix.if_button(widget), api::interact::SendResult::Sent { .. });
-        if crate::debug_enabled() {
-            eprintln!("[shim-if-button] {component_id} sent={sent}");
-        }
+        host_log!(
+            Category::InteractTrace,
+            Level::Debug,
+            "[shim-if-button] {component_id} sent={sent}"
+        );
         sent
     } else {
-        if crate::debug_enabled() {
-            eprintln!("[shim-if-button] {component_id} missing");
-        }
+        host_log!(
+            Category::InteractTrace,
+            Level::Debug,
+            "[shim-if-button] {component_id} missing"
+        );
         false
     }
 }

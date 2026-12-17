@@ -223,6 +223,25 @@ impl SlotStatus {
         self.retire_script_walk();
     }
 
+    /// Enter `phase` and restart its clock, even when the row already shows
+    /// it: every startup-phase write goes through here or
+    /// [`Self::change_startup_phase`], so the phase and its start never
+    /// disagree.
+    pub(crate) fn enter_startup_phase(&mut self, phase: StartupPhase) {
+        self.startup_phase = phase;
+        self.startup_phase_started = Instant::now();
+    }
+
+    /// Enter `phase` only when the row shows another one; true when it
+    /// changed. A repeated phase keeps its original start.
+    pub(crate) fn change_startup_phase(&mut self, phase: StartupPhase) -> bool {
+        if self.startup_phase == phase {
+            return false;
+        }
+        self.enter_startup_phase(phase);
+        true
+    }
+
     /// A preparation failure that is terminal for the current slot lifetime.
     /// Login errors also use `StartupPhase::Error`, but are retryable and do
     /// not carry this producer-owned asset-initialization fact.
@@ -358,8 +377,7 @@ pub(super) fn mark_login_started(statuses: &Arc<Mutex<Vec<SlotStatus>>>, name: &
         if s.login_started.is_none() {
             s.login_started = Some(Instant::now());
         }
-        s.startup_phase = StartupPhase::Connecting;
-        s.startup_phase_started = Instant::now();
+        s.enter_startup_phase(StartupPhase::Connecting);
         s.error = None;
         s.login_refusal = None;
     }
@@ -372,8 +390,7 @@ pub(super) fn publish_startup_phase(
 ) {
     let mut all = lock_statuses(statuses);
     if let Some(s) = all.iter_mut().find(|s| s.username == name) {
-        s.startup_phase = StartupPhase::Preparing;
-        s.startup_phase_started = Instant::now();
+        s.enter_startup_phase(StartupPhase::Preparing);
         s.startup_progress_percent = None;
         s.startup_progress_message.clear();
         s.startup_progress_message.push_str(message);
@@ -423,9 +440,7 @@ pub(super) fn set_startup_phase(
     let mut all = lock_statuses(statuses);
     if let Some(s) = all.iter_mut().find(|s| s.username == name) {
         s.connected = matches!(phase, StartupPhase::LoadingScene | StartupPhase::Ready);
-        if s.startup_phase != phase {
-            s.startup_phase = phase;
-            s.startup_phase_started = Instant::now();
+        if s.change_startup_phase(phase) {
             host_log!(
                 phase_category(phase),
                 phase_level(phase),
@@ -505,9 +520,7 @@ pub(super) fn apply_startup_phase(s: &mut SlotStatus, name: &str, sample: Startu
         (true, false) => ClientObservation::Loading,
     };
     if let Some(next_phase) = startup_phase_after_observation(s.startup_phase, observed) {
-        if s.startup_phase != next_phase {
-            s.startup_phase = next_phase;
-            s.startup_phase_started = Instant::now();
+        if s.change_startup_phase(next_phase) {
             host_log!(
                 phase_category(next_phase),
                 phase_level(next_phase),
@@ -564,8 +577,7 @@ pub(super) fn record_login_error(
     }
     let mut all = lock_statuses(statuses);
     if let Some(s) = all.iter_mut().find(|s| s.username == name) {
-        s.startup_phase = StartupPhase::Error;
-        s.startup_phase_started = Instant::now();
+        s.enter_startup_phase(StartupPhase::Error);
         s.error = Some(msg);
         s.login_refusal = refusal;
     }
@@ -619,8 +631,7 @@ pub(super) fn publish_slot_disconnected(statuses: &Arc<Mutex<Vec<SlotStatus>>>, 
         reset_slot_observation(s);
         s.login_started = None;
         if s.startup_phase != StartupPhase::Error && s.startup_phase != StartupPhase::Queueing {
-            s.startup_phase = StartupPhase::Queueing;
-            s.startup_phase_started = Instant::now();
+            s.enter_startup_phase(StartupPhase::Queueing);
             host_log!(
                 Category::Login,
                 Level::Info,
@@ -650,8 +661,7 @@ pub(super) fn publish_worker_terminal(
         status.queue_position = -1;
         status.queue_total = -1;
         status.queue_blocker = None;
-        status.startup_phase = StartupPhase::Error;
-        status.startup_phase_started = Instant::now();
+        status.enter_startup_phase(StartupPhase::Error);
         status.startup_progress_percent = None;
         status.startup_progress_message.clear();
         status.worker_terminal = Some(terminal);

@@ -446,7 +446,10 @@ impl EvidenceWriter {
             bound,
             png_path.display(),
         );
-        println!(
+        api::host_log!(
+            stderr;
+            api::hostlog::Category::FrameStats,
+            api::hostlog::Level::Warn,
             "evidence-dropped png={} dropped={dropped}",
             png_path.display()
         );

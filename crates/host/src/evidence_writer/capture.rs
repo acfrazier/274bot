@@ -37,14 +37,20 @@ pub(super) fn log_capture_result(
     outcome: &EvidenceOutcome,
 ) {
     if outcome.error.is_some() {
-        println!(
+        api::host_log!(
+            stderr;
+            api::hostlog::Category::FrameStats,
+            api::hostlog::Level::Error,
             "evidence-failed id={} png={} error={}",
             job_id,
             png_path.display(),
             outcome.error.as_deref().unwrap_or("unknown"),
         );
     } else {
-        println!(
+        api::host_log!(
+            stderr;
+            api::hostlog::Category::FrameStats,
+            api::hostlog::Level::Info,
             "evidence-written id={} png={} {}x{} bytes={} convert_ms={:.1} encode_ms={:.1} write_ms={:.1} sync_ms={:.1}",
             job_id,
             png_path.display(),

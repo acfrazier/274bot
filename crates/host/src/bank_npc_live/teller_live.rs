@@ -8,6 +8,8 @@ use super::teller_types::{
     TellerLive, TellerOutcome, TellerPrep, TellerTrace, LAW_RUNE_ID, MAGE_BANK_NAME, MAGE_CELLAR,
     MAGE_NPC_NAME,
 };
+use api::host_log;
+use api::hostlog::{Category, Level};
 use api::interact;
 use api::snapshot::GameSnapshot;
 use client_adapter::Client;
@@ -164,7 +166,10 @@ pub(crate) fn render_teller_frame(client: &mut Client) -> Result<TellerFrame, St
         return Err("real Client render did not return a CPU PixMap".into());
     };
     let render_ms = render_start.elapsed().as_secs_f64() * 1000.0;
-    println!(
+    host_log!(
+        stderr;
+        Category::FrameStats,
+        Level::Info,
         "capture-render site=teller {}x{} render_ms={:.1}",
         pixels.width, pixels.height, render_ms,
     );
@@ -704,7 +709,10 @@ fn completed_teller_verdict(
                 script_started,
                 "native Teller receipt completed without starting its test Script"
             );
-            println!(
+            host_log!(
+                stderr;
+                Category::BankOp,
+                Level::Info,
                 "PASS: live_mage_teller_native_real_play_receipt evidence={}",
                 evidence_dir.display()
             );

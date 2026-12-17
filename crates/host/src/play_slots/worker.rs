@@ -422,8 +422,7 @@ pub(super) fn mark_startup_error(
         .iter_mut()
         .find(|s| s.username == username)
     {
-        row.startup_phase = StartupPhase::Error;
-        row.startup_phase_started = std::time::Instant::now();
+        row.enter_startup_phase(StartupPhase::Error);
         row.error = Some(error);
     }
     clear_startup_progress(statuses, username);

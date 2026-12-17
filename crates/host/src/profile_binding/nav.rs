@@ -101,8 +101,14 @@ impl DeferredReach {
 
     /// [`Self::load`], printing a failure once for the cached result.
     fn load_logged(&self) -> Result<Arc<[u64]>, String> {
-        self.load()
-            .inspect_err(|error| eprintln!("host-play: {error}"))
+        self.load().inspect_err(|error| {
+            api::host_log!(
+                stderr;
+                api::hostlog::Category::Lifecycle,
+                api::hostlog::Level::Error,
+                "{error}"
+            );
+        })
     }
 
     pub(in crate::profile) fn load_count(&self) -> u32 {

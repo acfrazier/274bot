@@ -545,7 +545,10 @@ fn install_gameplay_phases(
 
 /// Name the run on stderr: frontend, slot count, workload and sample file.
 fn announce_run(frontend: &str, config: &Config, output_path: &Path) {
-    eprintln!(
+    api::host_log!(
+        stderr;
+        api::hostlog::Category::Lifecycle,
+        api::hostlog::Level::Info,
         "memory benchmark {frontend}: {} slots {}; {}",
         config.n,
         config.workload.as_str(),

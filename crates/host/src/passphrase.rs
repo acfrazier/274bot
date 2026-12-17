@@ -254,10 +254,12 @@ pub fn legacy_env_notice(
     })
 }
 
-/// Prints [`legacy_env_notice`] for the real environment to stderr.
+/// Prints [`legacy_env_notice`] for the real environment to stderr, on the
+/// terminal channel the passphrase prompt that follows also writes to, so
+/// the notice always precedes the prompt.
 pub fn warn_legacy_env(program: &str) {
     if let Some(notice) = legacy_env_notice(program, |name| std::env::var_os(name)) {
-        eprintln!("{notice}");
+        let _ = writeln!(std::io::stderr(), "{notice}");
     }
 }
 

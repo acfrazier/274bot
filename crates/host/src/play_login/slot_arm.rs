@@ -90,8 +90,6 @@ pub struct SlotArm {
     pub(crate) retry_wait_gate: parking_lot::Mutex<Option<RetryRaceGate>>,
     #[cfg(test)]
     pub(crate) retry_wait_timeout: parking_lot::Mutex<Option<Duration>>,
-    #[cfg(test)]
-    pub(crate) stop_cleanup_signal: parking_lot::Mutex<Option<std::sync::mpsc::Sender<()>>>,
     /// Deterministic panic after FIFO publication, used to prove the
     /// worker-scope retirement guard.
     #[cfg(test)]
@@ -153,8 +151,6 @@ impl SlotArm {
             retry_wait_gate: parking_lot::Mutex::new(None),
             #[cfg(test)]
             retry_wait_timeout: parking_lot::Mutex::new(None),
-            #[cfg(test)]
-            stop_cleanup_signal: parking_lot::Mutex::new(None),
             #[cfg(test)]
             worker_queue_panic_gate: parking_lot::Mutex::new(None),
         })
@@ -384,14 +380,6 @@ impl SlotArm {
             entered.send(()).unwrap();
             release.recv().unwrap();
             panic!("synthetic queued worker panic");
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn signal_stop_cleanup_for_test(&self) {
-        let signal = self.stop_cleanup_signal.lock().take();
-        if let Some(signal) = signal {
-            signal.send(()).unwrap();
         }
     }
 }
