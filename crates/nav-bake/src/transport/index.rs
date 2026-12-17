@@ -25,7 +25,7 @@ pub(super) fn obj_ids_by_name(content_root: &Path) -> HashMap<String, i32> {
 }
 
 /// `pack/<file>` `id=name` lines → name → id.
-pub(super) fn pack_ids_by_name(content_root: &Path, file: &str) -> HashMap<String, i32> {
+pub(crate) fn pack_ids_by_name(content_root: &Path, file: &str) -> HashMap<String, i32> {
     let mut out = HashMap::new();
     let Ok(text) = fs::read_to_string(content_root.join("pack").join(file)) else {
         return out;

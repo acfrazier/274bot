@@ -33,21 +33,43 @@ fn resolve_npc_config_id(selected: Option<&SelectedGameData>, name: &str) -> Opt
         .map(|row| row.id)
 }
 
+pub(super) fn op_matches(have: &str, want: &str) -> bool {
+    let mut a = have
+        .bytes()
+        .filter(|b| !matches!(b, b'-' | b'_' | b' '))
+        .map(|b| b.to_ascii_lowercase());
+    let mut b = want
+        .bytes()
+        .filter(|b| !matches!(b, b'-' | b'_' | b' '))
+        .map(|b| b.to_ascii_lowercase());
+    loop {
+        match (a.next(), b.next()) {
+            (Some(x), Some(y)) if x == y => {}
+            (None, None) => return true,
+            _ => return false,
+        }
+    }
+}
+
 pub(super) fn find_npc<'a>(
     snapshot: &'a SnapshotView<'_>,
     selected: Option<&SelectedGameData>,
     name: &str,
     id: Option<i32>,
+    anchor: Option<WorldTile>,
 ) -> Option<&'a NpcView> {
     let npcs = snapshot.npcs()?.value;
-    let here = snapshot.here().map(|h| h.value);
+    let origin = match anchor {
+        Some(tile) => Some(tile),
+        None => snapshot.here().map(|h| h.value),
+    };
     let alias_id = id.or_else(|| resolve_npc_config_id(selected, name));
     let mut best: Option<(&NpcView, i32)> = None;
     for npc in npcs {
         if !npc_matches(npc, name, id, alias_id) {
             continue;
         }
-        let dist = here.map_or(0, |h| loc_dist(npc.tile, h));
+        let dist = origin.map_or(0, |o| loc_dist(npc.tile, o));
         if best.is_none_or(|(_, prev)| dist < prev) {
             best = Some((npc, dist));
         }
@@ -69,15 +91,10 @@ fn npc_matches(npc: &NpcView, name: &str, explicit_id: Option<i32>, alias_id: Op
 }
 
 fn find_npc_op<'a>(ops: &'a [String], want: &str) -> Option<&'a str> {
-    ops.iter()
-        .find(|o| o.eq_ignore_ascii_case(want))
-        .map(String::as_str)
+    ops.iter().find(|o| op_matches(o, want)).map(String::as_str)
 }
 
 fn resolve_npc_action(selected: &SelectedGameData, npc: &NpcView, action: &str) -> String {
-    if !action.eq_ignore_ascii_case("Talk-to") {
-        return action.to_owned();
-    }
     let Some(tid) = npc.r#type.and_then(|t| i32::try_from(t).ok()) else {
         return action.to_owned();
     };
@@ -87,24 +104,25 @@ fn resolve_npc_action(selected: &SelectedGameData, npc: &NpcView, action: &str) 
     let Some(row) = facts.rows.iter().find(|r| r.id == tid) else {
         return action.to_owned();
     };
-    if find_npc_op(&row.ops, action).is_some() {
-        return action.to_owned();
+    if let Some(exact) = find_npc_op(&row.ops, action) {
+        return exact.to_owned();
     }
-    find_npc_op(&row.ops, "Talk")
-        .or_else(|| find_npc_op(&row.ops, "Talk to"))
-        .unwrap_or(action)
-        .to_owned()
+    if op_matches(action, "Talk-to") {
+        if let Some(alt) = find_npc_op(&row.ops, "Talk") {
+            return alt.to_owned();
+        }
+    }
+    action.to_owned()
 }
 
 pub(super) fn build_talk_req(
+    exec: &super::exec_interact::TalkExec,
     snapshot: &SnapshotView<'_>,
     selected: &SelectedGameData,
-    npc_name: &str,
-    npc_id: Option<i32>,
-    action: &str,
 ) -> Option<InteractReq> {
-    let npc = find_npc(snapshot, Some(selected), npc_name, npc_id)?;
-    let resolved_action = resolve_npc_action(selected, npc, action);
+    let npc_name = exec.npc.as_deref().unwrap_or_default();
+    let npc = find_npc(snapshot, Some(selected), npc_name, exec.npc_id, exec.tile)?;
+    let resolved_action = resolve_npc_action(selected, npc, &exec.action);
     Some(InteractReq::Npc {
         name: npc.name.clone().unwrap_or_else(|| npc_name.to_owned()),
         action: resolved_action,
@@ -176,8 +194,7 @@ pub(super) fn build_closed_container_open_req(
     selected: &SelectedGameData,
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
-    let needs_open = exec.action.eq_ignore_ascii_case("Search")
-        || exec.action.eq_ignore_ascii_case("Climb-down");
+    let needs_open = op_matches(&exec.action, "Search") || op_matches(&exec.action, "Climb-down");
     if exec.kind != TargetKind::Loc || !needs_open {
         return None;
     }
@@ -206,7 +223,7 @@ fn build_interact_npc(
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
     let fallback = exec.name.as_deref().unwrap_or_default();
-    let npc = find_npc(snapshot, Some(selected), fallback, exec.id)?;
+    let npc = find_npc(snapshot, Some(selected), fallback, exec.id, exec.tile)?;
     let resolved_action = resolve_npc_action(selected, npc, &exec.action);
     Some(InteractReq::Npc {
         name: npc.name.clone().unwrap_or_else(|| fallback.to_owned()),
@@ -228,11 +245,18 @@ fn build_interact_loc(
         Some(exec.action.as_str()),
         exec.tile,
     )?;
+    let resolved_action = loc
+        .actions
+        .iter()
+        .flatten()
+        .find(|a| op_matches(a, &exec.action))
+        .cloned()
+        .unwrap_or_else(|| exec.action.clone());
     Some(InteractReq::Loc {
         x: loc.tile.x,
         z: loc.tile.z,
         level: loc.tile.level,
-        action: exec.action.clone(),
+        action: resolved_action,
         id: Some(loc.id),
     })
 }
@@ -348,6 +372,7 @@ fn build_use_on_npc(
         Some(selected),
         exec.target.as_deref().unwrap_or_default(),
         exec.target_id,
+        exec.tile,
     )?;
     Some(InteractReq::UseOn {
         name: src.def.name.clone().unwrap_or_else(|| exec.item.clone()),
@@ -526,10 +551,7 @@ pub(super) fn find_nearest_loc<'a>(
 }
 
 fn loc_has_action(loc: &LocView, act: &str) -> bool {
-    loc.actions
-        .iter()
-        .flatten()
-        .any(|a| a.eq_ignore_ascii_case(act))
+    loc.actions.iter().flatten().any(|a| op_matches(a, act))
 }
 
 const fn loc_dist(a: WorldTile, b: WorldTile) -> i32 {

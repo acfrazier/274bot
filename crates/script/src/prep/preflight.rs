@@ -186,11 +186,11 @@ fn check_account_gates(
         }
     }
     for quest in &spec.prereq_quests {
-        let done = world
-            .quests
-            .and_then(|q| q.complete(quest))
-            .unwrap_or(false);
-        if !done {
+        let incomplete = match world.quests {
+            Some(q) => q.complete(quest) == Some(false),
+            None => true,
+        };
+        if incomplete {
             shortages.push(PreflightShortage::QuestIncomplete {
                 quest: quest.clone(),
             });

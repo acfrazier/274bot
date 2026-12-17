@@ -24,7 +24,7 @@ mod door_members;
 mod doors;
 mod gates;
 mod gliders;
-mod index;
+pub(crate) mod index;
 mod legends;
 mod lever_gates;
 mod levers;

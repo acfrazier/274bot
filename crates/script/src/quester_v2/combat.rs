@@ -10,7 +10,9 @@ use super::emit::PendingEmit;
 use super::exec_approach::{poll_approach, ApproachGoal, ApproachState};
 use super::exec_lookup::find_nearest_ground;
 use super::schema::{resolve_item_id, tile_from_array};
-use crate::combat::{Combat, CombatEnd, CombatRequest, CombatTables, Pick, Target};
+use crate::combat::{
+    Combat, CombatEnd, CombatRequest, CombatTables, IntruderPolicy, IntruderRule, Pick, Target,
+};
 use crate::interact::InteractReq;
 use crate::native::{
     ActionContext, ActionError, ActionHandle, NativeActions, PvpGlobals, WalkOptions,
@@ -458,7 +460,11 @@ impl CombatStepRunner {
                 pick: Pick::Nearest,
                 not_targeting_others: false,
             },
-            budget_ticks: self.budget_ticks,
+            budget_ticks: self.budget_ticks.max(600),
+            intruder: IntruderPolicy {
+                player: IntruderRule::FightBack,
+                npc: IntruderRule::FightBack,
+            },
             ..CombatRequest::default()
         }
     }

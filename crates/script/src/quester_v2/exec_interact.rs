@@ -9,7 +9,7 @@ pub(super) use super::exec_approach::{
 use super::exec_lookup::{
     build_closed_container_open_req, build_interact_req, build_talk_req, build_use_on_req,
     chat_is_open, container_already_closed, container_already_open, find_nearest_loc, find_npc,
-    has_source_item, source_item_count,
+    has_source_item, op_matches, source_item_count,
 };
 use super::schema::{resolve_item_id, TargetKind};
 use crate::native::{ActionContext, ActionError, NativeActions, WalkOptions};
@@ -177,6 +177,7 @@ impl TalkExec {
                 Some(selected),
                 self.npc.as_deref().unwrap_or(""),
                 self.npc_id,
+                self.tile,
             ) {
                 self.tile = Some(npc.tile);
             }
@@ -201,13 +202,7 @@ impl TalkExec {
             return Ok(());
         }
         let npc_name = self.npc.as_deref().unwrap_or_default();
-        let Some(req) = build_talk_req(
-            &cx.snapshot(),
-            selected,
-            npc_name,
-            self.npc_id,
-            &self.action,
-        ) else {
+        let Some(req) = build_talk_req(self, &cx.snapshot(), selected) else {
             if tick.saturating_sub(arrived) >= MISSING_TARGET_TICKS {
                 return Err(ActionError::Blocked(Arc::from(format!(
                     "NPC `{npc_name}` not found for talk step"
@@ -268,7 +263,9 @@ impl InteractExec {
             Some(self.action.as_str()),
             self.tile,
         );
-        if primary.is_some() || !self.action.eq_ignore_ascii_case("Search") {
+        let needs_open =
+            op_matches(&self.action, "Search") || op_matches(&self.action, "Climb-down");
+        if primary.is_some() || !needs_open {
             return primary;
         }
         find_nearest_loc(
@@ -362,8 +359,8 @@ impl InteractExec {
             2
         } else {
             match self.kind {
-                TargetKind::Loc => 5,
-                TargetKind::Npc | TargetKind::Ground | TargetKind::Item => 3,
+                TargetKind::Loc | TargetKind::Npc => 5,
+                TargetKind::Ground | TargetKind::Item => 3,
             }
         };
         if now.saturating_sub(accepted) < settle {

@@ -286,6 +286,7 @@ fn build_widget_npc(
         Some(selected),
         exec.target.as_deref().unwrap_or_default(),
         exec.target_id,
+        exec.tile,
     )?;
     Some(InteractReq::UseWidgetOn {
         component_id: exec.component_id,

@@ -272,17 +272,18 @@ fn row_name_matches(config: &str, display: Option<&str>, name: &str) -> bool {
 }
 
 fn ops_contain(ops: &[String], want: &str) -> bool {
-    ops.iter().any(|o| o.eq_ignore_ascii_case(want))
+    ops.iter().any(|o| super::exec_lookup::op_matches(o, want))
 }
 
 fn loc_row_has_op(ops: &[String], want: &str) -> bool {
-    ops_contain(ops, want) || (want.eq_ignore_ascii_case("Search") && ops_contain(ops, "Open"))
+    let openable = super::exec_lookup::op_matches(want, "Search")
+        || super::exec_lookup::op_matches(want, "Climb-down");
+    ops_contain(ops, want) || (openable && ops_contain(ops, "Open"))
 }
 
 fn npc_row_has_op(ops: &[String], want: &str) -> bool {
     ops_contain(ops, want)
-        || (want.eq_ignore_ascii_case("Talk-to")
-            && (ops_contain(ops, "Talk") || ops_contain(ops, "Talk to")))
+        || (super::exec_lookup::op_matches(want, "Talk-to") && ops_contain(ops, "Talk"))
 }
 
 fn check_loc_ref(
