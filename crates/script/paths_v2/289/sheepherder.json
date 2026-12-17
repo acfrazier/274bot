@@ -12,7 +12,11 @@
     "poisoned_feed",
     "plague_jacket",
     "plague_trousers",
-    "cattleprod"
+    "cattleprod",
+    "sheepbonesa",
+    "sheepbonesb",
+    "sheepbonesc",
+    "sheepbonesd"
   ],
   "items": [
     {
@@ -134,7 +138,8 @@
               0
             ]
           },
-          "comment": "Open the pen gate to enter the enclosure and reach the barn"
+          "comment": "Open the pen gate to enter the enclosure and reach the barn",
+          "id": 166
         },
         {
           "kind": "interact",
@@ -182,7 +187,8 @@
               0
             ]
           },
-          "comment": "Leave the pen so the sheep can be herded from outside"
+          "comment": "Leave the pen so the sheep can be herded from outside",
+          "id": 166
         },
         {
           "kind": "custom",
@@ -190,16 +196,38 @@
           "args": {
             "npc_id": 292,
             "spawn_tile": [
-              2614,
-              3347,
+              2610,
+              3343,
               0
             ],
             "waypoints": [
               [
                 2613,
-                3367,
+                3344,
+                0
+              ],
+              [
+                2613,
+                3366,
+                0
+              ],
+              [
+                2593,
+                3366,
                 0
               ]
+            ],
+            "pen_gate": [
+              2593,
+              3362,
+              0
+            ],
+            "pen_area": [
+              2595,
+              3351,
+              2609,
+              3364,
+              0
             ]
           },
           "skip_if": {
@@ -227,7 +255,8 @@
               0
             ]
           },
-          "comment": "Enter the pen to poison sheep 1"
+          "comment": "Enter the pen to poison sheep 1",
+          "id": 166
         },
         {
           "kind": "use",
@@ -260,7 +289,9 @@
           "skip_if": {
             "has_item": "sheepbonesa"
           },
-          "comment": "Pick up sheep 1's bones"
+          "comment": "Pick up sheep 1's bones",
+          "id": 280,
+          "until_item": "sheepbonesa"
         },
         {
           "kind": "use",
@@ -276,7 +307,8 @@
           "skip_if": {
             "lacks_item": "sheepbonesa"
           },
-          "comment": "Incinerate sheep 1's bones in the special furnace"
+          "comment": "Incinerate sheep 1's bones in the special furnace",
+          "target_id": 165
         },
         {
           "kind": "interact",
@@ -298,7 +330,8 @@
               0
             ]
           },
-          "comment": "Leave the pen to herd the next sheep"
+          "comment": "Leave the pen to herd the next sheep",
+          "id": 166
         },
         {
           "kind": "custom",
@@ -308,6 +341,30 @@
             "spawn_tile": [
               2621,
               3367,
+              0
+            ],
+            "waypoints": [
+              [
+                2613,
+                3366,
+                0
+              ],
+              [
+                2593,
+                3366,
+                0
+              ]
+            ],
+            "pen_gate": [
+              2593,
+              3362,
+              0
+            ],
+            "pen_area": [
+              2595,
+              3351,
+              2609,
+              3364,
               0
             ]
           },
@@ -336,7 +393,8 @@
               0
             ]
           },
-          "comment": "Enter the pen to poison sheep 2"
+          "comment": "Enter the pen to poison sheep 2",
+          "id": 166
         },
         {
           "kind": "use",
@@ -369,7 +427,9 @@
           "skip_if": {
             "has_item": "sheepbonesb"
           },
-          "comment": "Pick up sheep 2's bones"
+          "comment": "Pick up sheep 2's bones",
+          "id": 281,
+          "until_item": "sheepbonesb"
         },
         {
           "kind": "use",
@@ -385,7 +445,8 @@
           "skip_if": {
             "lacks_item": "sheepbonesb"
           },
-          "comment": "Incinerate sheep 2's bones in the special furnace"
+          "comment": "Incinerate sheep 2's bones in the special furnace",
+          "target_id": 165
         },
         {
           "kind": "interact",
@@ -407,7 +468,8 @@
               0
             ]
           },
-          "comment": "Leave the pen to herd the next sheep"
+          "comment": "Leave the pen to herd the next sheep",
+          "id": 166
         },
         {
           "kind": "custom",
@@ -417,6 +479,30 @@
             "spawn_tile": [
               2561,
               3388,
+              0
+            ],
+            "waypoints": [
+              [
+                2578,
+                3374,
+                0
+              ],
+              [
+                2593,
+                3366,
+                0
+              ]
+            ],
+            "pen_gate": [
+              2593,
+              3362,
+              0
+            ],
+            "pen_area": [
+              2595,
+              3351,
+              2609,
+              3364,
               0
             ]
           },
@@ -445,7 +531,8 @@
               0
             ]
           },
-          "comment": "Enter the pen to poison sheep 3"
+          "comment": "Enter the pen to poison sheep 3",
+          "id": 166
         },
         {
           "kind": "use",
@@ -478,7 +565,9 @@
           "skip_if": {
             "has_item": "sheepbonesc"
           },
-          "comment": "Pick up sheep 3's bones"
+          "comment": "Pick up sheep 3's bones",
+          "id": 282,
+          "until_item": "sheepbonesc"
         },
         {
           "kind": "use",
@@ -494,7 +583,8 @@
           "skip_if": {
             "lacks_item": "sheepbonesc"
           },
-          "comment": "Incinerate sheep 3's bones in the special furnace"
+          "comment": "Incinerate sheep 3's bones in the special furnace",
+          "target_id": 165
         },
         {
           "kind": "interact",
@@ -516,7 +606,8 @@
               0
             ]
           },
-          "comment": "Leave the pen to herd the last sheep"
+          "comment": "Leave the pen to herd the last sheep",
+          "id": 166
         },
         {
           "kind": "custom",
@@ -526,6 +617,30 @@
             "spawn_tile": [
               2611,
               3390,
+              0
+            ],
+            "waypoints": [
+              [
+                2593,
+                3375,
+                0
+              ],
+              [
+                2593,
+                3366,
+                0
+              ]
+            ],
+            "pen_gate": [
+              2593,
+              3362,
+              0
+            ],
+            "pen_area": [
+              2595,
+              3351,
+              2609,
+              3364,
               0
             ]
           },
@@ -554,7 +669,8 @@
               0
             ]
           },
-          "comment": "Enter the pen to poison sheep 4"
+          "comment": "Enter the pen to poison sheep 4",
+          "id": 166
         },
         {
           "kind": "use",
@@ -587,7 +703,9 @@
           "skip_if": {
             "has_item": "sheepbonesd"
           },
-          "comment": "Pick up sheep 4's bones"
+          "comment": "Pick up sheep 4's bones",
+          "id": 283,
+          "until_item": "sheepbonesd"
         },
         {
           "kind": "use",
@@ -603,7 +721,8 @@
           "skip_if": {
             "lacks_item": "sheepbonesd"
           },
-          "comment": "Incinerate sheep 4's bones in the special furnace"
+          "comment": "Incinerate sheep 4's bones in the special furnace",
+          "target_id": 165
         },
         {
           "kind": "interact",
@@ -625,17 +744,9 @@
               0
             ]
           },
-          "comment": "Leave the pen now that all four sheep are disposed of"
-        }
-      ]
-    },
-    {
-      "stage": 3,
-      "comment": "Report back to Councillor Halgrive for the 100 gold refund and 3000 coin reward",
-      "journal_markers": [
-        "I should return to"
-      ],
-      "steps": [
+          "comment": "Leave the pen now that all four sheep are disposed of",
+          "id": 166
+        },
         {
           "kind": "talk",
           "npc": "Councillor Halgrive",
@@ -646,7 +757,7 @@
             0
           ],
           "radius": 4,
-          "comment": "Complete Sheep Herder and collect the reward"
+          "comment": "Report all four incinerations and collect 3100 coins"
         }
       ]
     }

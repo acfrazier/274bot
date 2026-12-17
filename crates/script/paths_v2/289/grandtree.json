@@ -16,7 +16,7 @@
       "level": 35
     }
   ],
-  "extra_coins": 9480,
+  "extra_coins": 1110,
   "must_keep": [
     "grandtree_barksample",
     "grandtree_translationbook",
@@ -29,7 +29,11 @@
     "grandtree_twigu",
     "grandtree_twigz",
     "grandtree_twigo",
-    "grandtree_daconiarock"
+    "grandtree_daconiarock",
+    "coins",
+    "chaosrune",
+    "airrune",
+    "firerune"
   ],
   "items": [
     {
@@ -43,10 +47,6 @@
     {
       "item": "firerune",
       "qty": 280
-    },
-    {
-      "item": "coins",
-      "qty": 9480
     }
   ],
   "gear": {
@@ -57,9 +57,8 @@
   "sequences": [
     {
       "stage": 0,
-      "comment": "Buy Fire Bolt runes, provision food, cross the Gnome Stronghold gate and start with King Narnode Shareen",
       "journal_markers": [
-        "I can start this quest at the Grand Tree"
+        "I can start this quest at the"
       ],
       "steps": [
         {
@@ -70,8 +69,7 @@
           "skip_if": {
             "has_item": "chaosrune",
             "has_qty": 70
-          },
-          "comment": "Fire Bolt needs one chaos rune per cast; the demon has 152 Defence but negative magic defence"
+          }
         },
         {
           "kind": "acquire",
@@ -81,8 +79,7 @@
           "skip_if": {
             "has_item": "airrune",
             "has_qty": 210
-          },
-          "comment": "Three air runes per Fire Bolt cast"
+          }
         },
         {
           "kind": "acquire",
@@ -92,35 +89,24 @@
           "skip_if": {
             "has_item": "firerune",
             "has_qty": 280
-          },
-          "comment": "Four fire runes per Fire Bolt cast"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 72,
-          "reserved_slots": 14,
-          "comment": "Food for the Karamja crossing; there is no bank on Karamja"
+          }
         },
         {
           "kind": "equip",
           "style": "magic",
           "food_hp": 120,
           "reserved_slots": 14,
-          "comment": "Magic gear for the Black Demon fight"
+          "min_free_slots": 2
         },
         {
-          "kind": "walk",
-          "tile": [
-            2466,
-            3497,
-            0
-          ],
-          "radius": 3,
+          "kind": "acquire",
+          "item": "coins",
+          "qty": 1110,
+          "method": "bank",
           "skip_if": {
-            "has_item": "grandtree_barksample"
-          },
-          "comment": "Cross the Gnome Stronghold gate from the south; Femi's box dialogue opens and 'OK then.' keeps her later sneak-in free"
+            "has_item": "coins",
+            "has_qty": 1110
+          }
         },
         {
           "kind": "talk",
@@ -135,18 +121,40 @@
             "You seem worried, what's up?",
             "I'd be happy to help!"
           ],
-          "comment": "Follow the King down the trapdoor to the foundations and accept the bark sample"
+          "npc_id": 670
+        },
+        {
+          "kind": "talk",
+          "continue_only": true,
+          "choices": [
+            "I'd be happy to help!"
+          ],
+          "skip_if": {
+            "has_item": "grandtree_barksample"
+          }
         }
       ]
     },
     {
       "stage": 10,
-      "comment": "Carry the bark sample to Hazelmere on the island east of Yanille",
       "journal_markers": [
-        "has asked me to take a",
-        "sample of"
+        "has asked me to take a"
       ],
       "steps": [
+        {
+          "kind": "talk",
+          "npc": "King Narnode Shareen",
+          "tile": [
+            2466,
+            3497,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "grandtree_barksample"
+          },
+          "npc_id": 670
+        },
         {
           "kind": "talk",
           "npc": "Hazelmere",
@@ -156,13 +164,12 @@
             1
           ],
           "radius": 4,
-          "comment": "Hand over the bark sample and receive Hazelmere's scroll"
+          "npc_id": 669
         }
       ]
     },
     {
       "stage": 20,
-      "comment": "Translate Hazelmere's message with the translation book and relay it to the King",
       "journal_markers": [
         "took the bark sample and gave me a"
       ],
@@ -184,13 +191,12 @@
             "I gave the man Daconia rocks.",
             "And Daconia rocks will kill the tree!"
           ],
-          "comment": "Answer the translation quiz correctly to learn Daconia rocks are killing the tree"
+          "npc_id": 670
         }
       ]
     },
     {
       "stage": 30,
-      "comment": "Tell Glough about the stolen Daconia rocks",
       "journal_markers": [
         "The King wants me to tell"
       ],
@@ -204,17 +210,14 @@
             1
           ],
           "radius": 3,
-          "comment": "Glough blames human sabotage and takes over the investigation"
+          "npc_id": 671
         }
       ]
     },
     {
       "stage": 40,
-      "comment": "Report back to the King and get permission to speak to the prisoner",
       "journal_markers": [
-        "I told",
-        "Glough",
-        "he blames it on"
+        "Maybe I should have a chat with"
       ],
       "steps": [
         {
@@ -226,19 +229,14 @@
             0
           ],
           "radius": 3,
-          "choices": [
-            "Can I speak to the prisoner?"
-          ],
-          "comment": "The King allows access to Charlie at the top of the Grand Tree"
+          "npc_id": 670
         }
       ]
     },
     {
       "stage": 50,
-      "comment": "Climb to the top of the Grand Tree and question Charlie",
       "journal_markers": [
-        "said I can speak to",
-        "Charlie"
+        "said I can speak to"
       ],
       "steps": [
         {
@@ -255,27 +253,24 @@
           "radius": 3,
           "skip_if": {
             "on_level": 3
-          },
-          "comment": "Climb grandtree_laddermiddle (2884) so ~grandtree_spawn_charlie spawns Charlie"
+          }
         },
         {
           "kind": "talk",
           "npc": "Charlie",
           "tile": [
-            2465,
+            2464,
             3495,
             3
           ],
           "radius": 4,
-          "comment": "Charlie admits Glough paid him for the Daconia rocks and tells you to search Glough's home"
+          "npc_id": 673
         }
       ]
     },
     {
       "stage": 60,
-      "comment": "Search Glough's cupboard in his tree house for the journal",
       "journal_markers": [
-        "agreed to",
         "search Glough's house"
       ],
       "steps": [
@@ -290,7 +285,10 @@
             1
           ],
           "radius": 4,
-          "comment": "Open Glough's closed cupboard"
+          "id": 2434,
+          "skip_if": {
+            "has_item": "grandtree_journal"
+          }
         },
         {
           "kind": "interact",
@@ -304,17 +302,17 @@
           ],
           "radius": 4,
           "until_item": "grandtree_journal",
-          "comment": "Find Glough's journal hidden in the cupboard"
+          "id": 2435,
+          "skip_if": {
+            "has_item": "grandtree_journal"
+          }
         }
       ]
     },
     {
       "stage": 70,
-      "comment": "Accuse Glough; he jails you and King Narnode frees you",
       "journal_markers": [
-        "I found",
-        "Glough's journal",
-        "tree house"
+        "I should go speak to him again."
       ],
       "steps": [
         {
@@ -326,61 +324,87 @@
             1
           ],
           "radius": 3,
-          "comment": "Accusing Glough gets you thrown into the jail cell at 2464,3496,3"
+          "skip_if": {
+            "in_area": [
+              2464,
+              3496,
+              2464,
+              3496,
+              3
+            ]
+          },
+          "npc_id": 671
         },
         {
           "kind": "wait",
           "ticks": 25,
-          "close_modal": false,
-          "comment": "Wait for Glough's guard arrest cutscene and Charlie's auto-dialogue"
+          "close_modal": false
         },
         {
           "kind": "talk",
           "npc": "Charlie",
           "tile": [
-            2465,
+            2464,
             3495,
             3
           ],
           "radius": 4,
           "skip_if": {
             "not_in_area": [
-              2462,
-              3493,
-              2466,
-              3498,
+              2464,
+              3496,
+              2464,
+              3496,
               3
             ]
           },
-          "comment": "If jailed, Charlie's dialogue makes King Narnode open the cell and free you"
+          "npc_id": 673
         }
       ]
     },
     {
       "stage": 80,
-      "comment": "Flee the stronghold by glider to Karamja and pass the shipyard gate with the password",
       "journal_markers": [
-        "has told me to use the",
-        "glider"
+        "has told me to use the"
       ],
       "steps": [
-        {
-          "kind": "acquire",
-          "item": "coins",
-          "qty": 60,
-          "method": "bank",
-          "skip_if": {
-            "has_item": "coins",
-            "has_qty": 60
-          },
-          "comment": "Draw the 30 coin boat fare from Musa Point plus a buffer"
-        },
         {
           "kind": "equip",
           "style": "melee",
           "food_hp": 72,
           "reserved_slots": 14,
-          "comment": "Food for the Karamja jungle; jogres attack before the shipyard"
+          "skip_if": {
+            "in_area": [
+              2880,
+              3008,
+              3007,
+              3071,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "coins",
+          "qty": 1030,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2880,
+                  3008,
+                  3007,
+                  3071,
+                  0
+                ]
+              },
+              {
+                "has_item": "coins",
+                "has_qty": 1030
+              }
+            ]
+          }
         },
         {
           "kind": "talk",
@@ -394,7 +418,16 @@
           "choices": [
             "Take me to Karamja please!"
           ],
-          "comment": "Fly to the Karamja jungle glider landing"
+          "skip_if": {
+            "in_area": [
+              2880,
+              3008,
+              3007,
+              3071,
+              0
+            ]
+          },
+          "npc_id": 170
         },
         {
           "kind": "interact",
@@ -413,7 +446,16 @@
             "Lu.",
             "Min."
           ],
-          "comment": "Enter the Karamja Shipyard with the password Ka-Lu-Min"
+          "id": 2438,
+          "skip_if": {
+            "in_area": [
+              2945,
+              3008,
+              3007,
+              3071,
+              0
+            ]
+          }
         },
         {
           "kind": "talk",
@@ -429,17 +471,26 @@
             "He loves worm holes.",
             "Anita."
           ],
-          "comment": "Answer the foreman's imposter quiz correctly to receive the lumber order"
+          "npc_id": 674
+        },
+        {
+          "kind": "talk",
+          "continue_only": true,
+          "choices": [
+            "Sadly his wife is no longer with us!",
+            "He loves worm holes.",
+            "Anita."
+          ],
+          "skip_if": {
+            "has_item": "grandtree_order"
+          }
         }
       ]
     },
     {
       "stage": 90,
-      "comment": "Leave the shipyard, return to the stronghold and ask Charlie for more proof",
       "journal_markers": [
-        "I have an",
-        "invoice",
-        "the foreman had"
+        "that the foreman had. I need to find"
       ],
       "steps": [
         {
@@ -453,7 +504,70 @@
             0
           ],
           "radius": 3,
-          "comment": "Exit the shipyard back to the Karamja jungle"
+          "id": 2438,
+          "skip_if": {
+            "not_in_area": [
+              2945,
+              3008,
+              3007,
+              3071,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "talk",
+          "npc": "Femi",
+          "npc_id": 676,
+          "tile": [
+            2459,
+            3382,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "OK then, I'll pay."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2432,
+                  3392,
+                  2495,
+                  3519,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2432,
+                  3456,
+                  2495,
+                  3519,
+                  1
+                ]
+              },
+              {
+                "in_area": [
+                  2432,
+                  3456,
+                  2495,
+                  3519,
+                  2
+                ]
+              },
+              {
+                "in_area": [
+                  2432,
+                  3456,
+                  2495,
+                  3519,
+                  3
+                ]
+              }
+            ]
+          }
         },
         {
           "kind": "interact",
@@ -469,28 +583,25 @@
           "radius": 3,
           "skip_if": {
             "on_level": 3
-          },
-          "comment": "Climb grandtree_laddermiddle (2884) so ~grandtree_spawn_charlie spawns Charlie"
+          }
         },
         {
           "kind": "talk",
           "npc": "Charlie",
           "tile": [
-            2465,
+            2464,
             3495,
             3
           ],
           "radius": 4,
-          "comment": "Charlie reveals Glough left his chest keys with Anita west of the toad swamp"
+          "npc_id": 673
         }
       ]
     },
     {
       "stage": 100,
-      "comment": "Get Glough's key from Anita and open his locked chest",
       "journal_markers": [
-        "has suggested I ask",
-        "Anita"
+        "has suggested I ask"
       ],
       "steps": [
         {
@@ -505,7 +616,7 @@
           "skip_if": {
             "has_item": "grandtree_gloughskey"
           },
-          "comment": "Anita hands over Glough's key"
+          "npc_id": 672
         },
         {
           "kind": "use",
@@ -518,18 +629,24 @@
             1
           ],
           "radius": 4,
-          "repeat": 0,
-          "comment": "Unlock Glough's chest to find the invasion plans"
+          "target_id": 2436,
+          "skip_if": {
+            "has_item": "grandtree_invasionplans"
+          }
         }
       ]
     },
     {
       "stage": 110,
-      "comment": "Give the invasion plans to the King and receive the twigs",
       "journal_markers": [
-        "I should talk to the king and see what he says"
+        "I should talk to the King and see what he says"
       ],
       "steps": [
+        {
+          "kind": "equip",
+          "style": "magic",
+          "min_free_slots": 4
+        },
         {
           "kind": "talk",
           "npc": "King Narnode Shareen",
@@ -539,24 +656,16 @@
             0
           ],
           "radius": 3,
-          "comment": "The King is unconvinced but gives you four twigs found at Glough's house; keep four free slots"
+          "npc_id": 670
         }
       ]
     },
     {
       "stage": 120,
-      "comment": "Climb the tree to the pillar room and place the twigs to unlock the trapdoor",
       "journal_markers": [
         "isn't convinced but gave me some"
       ],
       "steps": [
-        {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 180,
-          "reserved_slots": 14,
-          "comment": "Restock food before the Black Demon fight"
-        },
         {
           "kind": "interact",
           "target_kind": "loc",
@@ -564,14 +673,20 @@
           "action": "Climb-up",
           "tile": [
             2484,
-            3463,
+            3464,
             1
           ],
           "radius": 2,
           "skip_if": {
-            "on_level": 2
+            "in_area": [
+              2485,
+              3464,
+              2488,
+              3467,
+              2
+            ]
           },
-          "comment": "Climb the first-floor tree (Agility 25) to the pillar room on level 2"
+          "id": 2447
         },
         {
           "kind": "use",
@@ -587,7 +702,7 @@
           "skip_if": {
             "lacks_item": "grandtree_twigt"
           },
-          "comment": "Place the T-shaped twigs on the pillar"
+          "target_id": 2440
         },
         {
           "kind": "use",
@@ -603,7 +718,7 @@
           "skip_if": {
             "lacks_item": "grandtree_twigu"
           },
-          "comment": "Place the U-shaped twigs on the pillar"
+          "target_id": 2441
         },
         {
           "kind": "use",
@@ -619,7 +734,7 @@
           "skip_if": {
             "lacks_item": "grandtree_twigz"
           },
-          "comment": "Place the Z-shaped twigs on the pillar"
+          "target_id": 2442
         },
         {
           "kind": "use",
@@ -635,13 +750,12 @@
           "skip_if": {
             "lacks_item": "grandtree_twigo"
           },
-          "comment": "Place the O-shaped twigs on the pillar to unlock the trapdoor"
+          "target_id": 2443
         }
       ]
     },
     {
       "stage": 130,
-      "comment": "Descend through the trapdoor, survive Glough's cutscene and kill the Black Demon",
       "journal_markers": [
         "I should investigate what's behind the"
       ],
@@ -649,35 +763,87 @@
         {
           "kind": "acquire",
           "item": "chaosrune",
-          "qty": 40,
+          "qty": 70,
           "method": "shop",
           "skip_if": {
-            "has_item": "chaosrune",
-            "has_qty": 40
-          },
-          "comment": "Reserve extra casts for the demon fight"
+            "any": [
+              {
+                "in_area": [
+                  2432,
+                  9856,
+                  2495,
+                  9919,
+                  0
+                ]
+              },
+              {
+                "has_item": "chaosrune",
+                "has_qty": 70
+              }
+            ]
+          }
         },
         {
           "kind": "acquire",
           "item": "airrune",
-          "qty": 120,
+          "qty": 210,
           "method": "shop",
           "skip_if": {
-            "has_item": "airrune",
-            "has_qty": 120
-          },
-          "comment": "Reserve extra air runes"
+            "any": [
+              {
+                "in_area": [
+                  2432,
+                  9856,
+                  2495,
+                  9919,
+                  0
+                ]
+              },
+              {
+                "has_item": "airrune",
+                "has_qty": 210
+              }
+            ]
+          }
         },
         {
           "kind": "acquire",
           "item": "firerune",
-          "qty": 160,
+          "qty": 280,
           "method": "shop",
           "skip_if": {
-            "has_item": "firerune",
-            "has_qty": 160
-          },
-          "comment": "Reserve extra fire runes"
+            "any": [
+              {
+                "in_area": [
+                  2432,
+                  9856,
+                  2495,
+                  9919,
+                  0
+                ]
+              },
+              {
+                "has_item": "firerune",
+                "has_qty": 280
+              }
+            ]
+          }
+        },
+        {
+          "kind": "equip",
+          "style": "magic",
+          "food_hp": 150,
+          "reserved_slots": 14,
+          "min_free_slots": 1,
+          "skip_if": {
+            "in_area": [
+              2432,
+              9856,
+              2495,
+              9919,
+              0
+            ]
+          }
         },
         {
           "kind": "interact",
@@ -686,14 +852,33 @@
           "action": "Climb-up",
           "tile": [
             2484,
-            3463,
+            3464,
             1
           ],
           "radius": 2,
           "skip_if": {
-            "on_level": 2
+            "any": [
+              {
+                "in_area": [
+                  2432,
+                  9856,
+                  2495,
+                  9919,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2485,
+                  3464,
+                  2488,
+                  3467,
+                  2
+                ]
+              }
+            ]
           },
-          "comment": "Climb back up to the level 2 trapdoor if starting from the ground floor"
+          "id": 2447
         },
         {
           "kind": "interact",
@@ -706,42 +891,42 @@
             2
           ],
           "radius": 4,
-          "comment": "Open the trapdoor; it teleports you underground and starts Glough's cutscene"
+          "id": 2444,
+          "skip_if": {
+            "in_area": [
+              2432,
+              9856,
+              2495,
+              9919,
+              0
+            ]
+          }
         },
         {
           "kind": "wait",
           "ticks": 30,
-          "close_modal": false,
-          "comment": "Continue through Glough's cutscene pages until the Black Demon spawns"
-        },
-        {
-          "kind": "equip",
-          "style": "magic",
-          "food_hp": 150,
-          "comment": "Full magic setup and food for the level 172 Black Demon"
+          "close_modal": false
         },
         {
           "kind": "combat",
           "npc": "Black Demon",
           "npc_id": 677,
           "tile": [
-            2485,
-            9866,
+            2491,
+            9864,
             0
           ],
           "radius": 15,
           "neural": true,
           "kill_count": 1,
-          "budget_ticks": 600,
-          "comment": "Kill the Black Demon with Fire Bolt; it must die for the quest to advance"
+          "budget_ticks": 600
         }
       ]
     },
     {
       "stage": 140,
-      "comment": "Tell King Narnode underground what happened",
       "journal_markers": [
-        "I defeated the Black Demon"
+        "He should be in these caves somewhere."
       ],
       "steps": [
         {
@@ -753,21 +938,22 @@
             0
           ],
           "radius": 4,
-          "comment": "Wait through the guard cutscene; the King realises Glough's treachery"
+          "npc_id": 670
         }
       ]
     },
     {
       "stage": 150,
-      "comment": "Search the Grand Tree roots for the hidden Daconia rock and return it to the King",
       "journal_markers": [
-        "has seen the light"
+        "has seen the light. I need to find a",
+        "has seen the light. I have found a"
       ],
       "steps": [
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Root",
+          "id": 1985,
           "action": "Search",
           "tile": [
             2456,
@@ -775,16 +961,15 @@
             0
           ],
           "radius": 4,
-          "until_item": "grandtree_daconiarock",
           "skip_if": {
             "has_item": "grandtree_daconiarock"
-          },
-          "comment": "Search the first root for the Daconia rock"
+          }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Root",
+          "id": 1986,
           "action": "Search",
           "tile": [
             2457,
@@ -792,186 +977,95 @@
             0
           ],
           "radius": 4,
-          "until_item": "grandtree_daconiarock",
           "skip_if": {
             "has_item": "grandtree_daconiarock"
-          },
-          "comment": "Search the second root for the Daconia rock"
+          }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Root",
-          "action": "Search",
-          "tile": [
-            2459,
-            9889,
-            0
-          ],
-          "radius": 4,
-          "until_item": "grandtree_daconiarock",
-          "skip_if": {
-            "has_item": "grandtree_daconiarock"
-          },
-          "comment": "Search the third root for the Daconia rock"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Root",
-          "action": "Search",
-          "tile": [
-            2461,
-            9884,
-            0
-          ],
-          "radius": 4,
-          "until_item": "grandtree_daconiarock",
-          "skip_if": {
-            "has_item": "grandtree_daconiarock"
-          },
-          "comment": "Search the fourth root for the Daconia rock"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Root",
-          "action": "Search",
-          "tile": [
-            2463,
-            9890,
-            0
-          ],
-          "radius": 4,
-          "until_item": "grandtree_daconiarock",
-          "skip_if": {
-            "has_item": "grandtree_daconiarock"
-          },
-          "comment": "Search the fifth root for the Daconia rock"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Root",
+          "id": 1986,
           "action": "Search",
           "tile": [
             2455,
+            9874,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "grandtree_daconiarock"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Root",
+          "id": 1985,
+          "action": "Search",
+          "tile": [
+            2443,
+            9878,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "grandtree_daconiarock"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Root",
+          "id": 1986,
+          "action": "Search",
+          "tile": [
+            2439,
+            9881,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "grandtree_daconiarock"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Root",
+          "id": 1986,
+          "action": "Search",
+          "tile": [
+            2444,
             9893,
             0
           ],
           "radius": 4,
-          "until_item": "grandtree_daconiarock",
           "skip_if": {
             "has_item": "grandtree_daconiarock"
-          },
-          "comment": "Search the sixth root for the Daconia rock"
+          }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Root",
+          "id": 1985,
           "action": "Search",
           "tile": [
-            2466,
-            9886,
+            2452,
+            9893,
             0
           ],
           "radius": 4,
-          "until_item": "grandtree_daconiarock",
           "skip_if": {
             "has_item": "grandtree_daconiarock"
-          },
-          "comment": "Search the seventh root for the Daconia rock"
+          }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Root",
-          "action": "Search",
-          "tile": [
-            2458,
-            9895,
-            0
-          ],
-          "radius": 4,
-          "until_item": "grandtree_daconiarock",
-          "skip_if": {
-            "has_item": "grandtree_daconiarock"
-          },
-          "comment": "Search the eighth root for the Daconia rock"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Root",
-          "action": "Search",
-          "tile": [
-            2462,
-            9881,
-            0
-          ],
-          "radius": 4,
-          "until_item": "grandtree_daconiarock",
-          "skip_if": {
-            "has_item": "grandtree_daconiarock"
-          },
-          "comment": "Search the ninth root for the Daconia rock"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Root",
-          "action": "Search",
-          "tile": [
-            2460,
-            9892,
-            0
-          ],
-          "radius": 4,
-          "until_item": "grandtree_daconiarock",
-          "skip_if": {
-            "has_item": "grandtree_daconiarock"
-          },
-          "comment": "Search the tenth root for the Daconia rock"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Root",
-          "action": "Search",
-          "tile": [
-            2464,
-            9884,
-            0
-          ],
-          "radius": 4,
-          "until_item": "grandtree_daconiarock",
-          "skip_if": {
-            "has_item": "grandtree_daconiarock"
-          },
-          "comment": "Search the eleventh root for the Daconia rock"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Root",
-          "action": "Search",
-          "tile": [
-            2457,
-            9888,
-            0
-          ],
-          "radius": 4,
-          "until_item": "grandtree_daconiarock",
-          "skip_if": {
-            "has_item": "grandtree_daconiarock"
-          },
-          "comment": "Search the twelfth root for the Daconia rock"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Root",
+          "id": 1986,
           "action": "Search",
           "tile": [
             2465,
@@ -979,45 +1073,121 @@
             0
           ],
           "radius": 4,
-          "until_item": "grandtree_daconiarock",
           "skip_if": {
             "has_item": "grandtree_daconiarock"
-          },
-          "comment": "Search the thirteenth root for the Daconia rock"
+          }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Root",
+          "id": 1986,
           "action": "Search",
           "tile": [
-            2459,
-            9883,
+            2468,
+            9890,
             0
           ],
           "radius": 4,
-          "until_item": "grandtree_daconiarock",
           "skip_if": {
             "has_item": "grandtree_daconiarock"
-          },
-          "comment": "Search the fourteenth root for the Daconia rock"
+          }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Root",
+          "id": 1985,
           "action": "Search",
           "tile": [
             2467,
-            9888,
+            9896,
             0
           ],
           "radius": 4,
-          "until_item": "grandtree_daconiarock",
           "skip_if": {
             "has_item": "grandtree_daconiarock"
-          },
-          "comment": "Search the fifteenth root for the Daconia rock"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Root",
+          "id": 1985,
+          "action": "Search",
+          "tile": [
+            2473,
+            9897,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "grandtree_daconiarock"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Root",
+          "id": 1986,
+          "action": "Search",
+          "tile": [
+            2481,
+            9904,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "grandtree_daconiarock"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Root",
+          "id": 1985,
+          "action": "Search",
+          "tile": [
+            2485,
+            9885,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "grandtree_daconiarock"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Root",
+          "id": 1985,
+          "action": "Search",
+          "tile": [
+            2490,
+            9889,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "grandtree_daconiarock"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Root",
+          "id": 1986,
+          "action": "Search",
+          "tile": [
+            2467,
+            9872,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "grandtree_daconiarock"
+          }
         },
         {
           "kind": "talk",
@@ -1028,7 +1198,10 @@
             0
           ],
           "radius": 4,
-          "comment": "Hand the Daconia rock to the King to complete the quest"
+          "skip_if": {
+            "lacks_item": "grandtree_daconiarock"
+          },
+          "npc_id": 670
         }
       ]
     }

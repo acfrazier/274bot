@@ -628,6 +628,116 @@
           "comment": "Pick up the boy's ball in the shed"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2934,
+            3463,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2934,
+              3459,
+              2937,
+              3467,
+              0
+            ]
+          },
+          "comment": "Exit the garden shed back into the east garden"
+        },
+        {
+          "kind": "custom",
+          "handler": "ball_garden_stealth",
+          "args": {
+            "waypoints": [
+              [
+                2933,
+                3466,
+                0
+              ],
+              [
+                2927,
+                3466,
+                0
+              ],
+              [
+                2920,
+                3466,
+                0
+              ],
+              [
+                2912,
+                3466,
+                0
+              ],
+              [
+                2901,
+                3466,
+                0
+              ]
+            ],
+            "clearance": 10
+          },
+          "skip_if": {
+            "not_in_area": [
+              2901,
+              3459,
+              2933,
+              3467,
+              0
+            ]
+          },
+          "comment": "Sneak back to the house back door past Nora"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2901,
+            3465,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2901,
+              3459,
+              2933,
+              3467,
+              0
+            ]
+          },
+          "comment": "Re-enter the witch's house through the back door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2901,
+            3473,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2901,
+              3466,
+              2907,
+              3476,
+              0
+            ]
+          },
+          "comment": "Exit the witch's house through the front door"
+        },
+        {
           "kind": "walk",
           "tile": [
             2928,

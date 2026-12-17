@@ -29,12 +29,14 @@ struct SheepHerdArgs {
 }
 
 const fn default_pen_gate() -> [i32; 3] {
-    [2595, 3364, 0]
+    [2593, 3362, 0]
 }
 
 const fn default_pen_area() -> [i32; 5] {
-    [2594, 3355, 2609, 3364, 0]
+    [2595, 3351, 2609, 3364, 0]
 }
+
+const TRIGGER_AREA: [i32; 5] = [2592, 3360, 2594, 3363, 0];
 
 pub struct SheepHerdExec {
     npc_id: i32,
@@ -46,7 +48,9 @@ pub struct SheepHerdExec {
     emit: PendingEmit,
     start_chat_seq: Option<i32>,
     last_prod_tick: Option<u64>,
+    last_walk_tick: Option<u64>,
     last_stand: Option<WorldTile>,
+    pinned_index: Option<usize>,
     push_mode: u8,
 }
 
@@ -68,7 +72,9 @@ impl SheepHerdExec {
             emit: PendingEmit::new(),
             start_chat_seq: None,
             last_prod_tick: None,
+            last_walk_tick: None,
             last_stand: None,
+            pinned_index: None,
             push_mode: 0,
         })
     }
@@ -97,12 +103,15 @@ impl SheepHerdExec {
             );
             return Ok(idle());
         }
-        let Some(sheep) = find_sheep(&snapshot, self.npc_id) else {
+        let Some(sheep) = find_sheep(&snapshot, self.npc_id, self.pinned_index, self.pen_area)
+        else {
+            self.pinned_index = None;
             return self.walk_far(self.spawn_tile, 4, tick, walk_opts);
         };
         if in_pen(sheep.tile, self.pen_area) {
             return Ok(StepPoll::Done);
         }
+        self.pinned_index = Some(sheep.index);
         self.push_sheep(sheep, tick, walk_opts)
     }
 
@@ -112,13 +121,24 @@ impl SheepHerdExec {
         tick: &mut NativeTick<'_>,
         walk_opts: WalkOptions,
     ) -> Result<StepPoll, ActionError> {
-        let goal_wp = self.current_waypoint(sheep.tile);
-        let stand = push_tile(sheep.tile, goal_wp, self.push_mode);
         let here = tick.cx.snapshot().here().map(|h| h.value);
         let now = tick.cx.evidence().tick;
-        let ready = here.is_some_and(|h| h == stand || is_pushing_side(h, sheep.tile, goal_wp));
+        let on_trigger = in_pen(sheep.tile, TRIGGER_AREA);
+        let goal_wp = self.current_waypoint(sheep.tile);
+        let stand = if on_trigger {
+            trigger_stand(sheep.tile, self.push_mode)
+        } else {
+            push_tile(sheep.tile, goal_wp, self.push_mode)
+        };
+        let ready = here.is_some_and(|h| {
+            if on_trigger {
+                h.level == sheep.tile.level && cheb_dist(h, sheep.tile) == 1 && h.x <= 2594
+            } else {
+                h == stand || is_pushing_side(h, sheep.tile, goal_wp)
+            }
+        });
         if !ready {
-            return self.step_to_stand(stand, tick, walk_opts);
+            return self.step_to_stand(stand, here, now, tick, walk_opts);
         }
         if self
             .last_prod_tick
@@ -131,7 +151,7 @@ impl SheepHerdExec {
 
     fn current_waypoint(&mut self, sheep_tile: WorldTile) -> WorldTile {
         let mut goal_wp = self.waypoints[self.wp_index.min(self.waypoints.len() - 1)];
-        if self.wp_index + 1 < self.waypoints.len() && cheb_dist(sheep_tile, goal_wp) <= 2 {
+        if self.wp_index + 1 < self.waypoints.len() && cheb_dist(sheep_tile, goal_wp) <= 1 {
             self.wp_index += 1;
             goal_wp = self.waypoints[self.wp_index];
         }
@@ -141,9 +161,37 @@ impl SheepHerdExec {
     fn step_to_stand(
         &mut self,
         stand: WorldTile,
+        here: Option<WorldTile>,
+        now: u64,
         tick: &mut NativeTick<'_>,
         walk_opts: WalkOptions,
     ) -> Result<StepPoll, ActionError> {
+        if here.is_some_and(|h| h.level == stand.level && cheb_dist(h, stand) <= 14) {
+            if self.last_stand == Some(stand)
+                && self
+                    .last_walk_tick
+                    .is_some_and(|t| now.saturating_sub(t) < 3)
+            {
+                return Ok(idle());
+            }
+            if self.last_stand == Some(stand)
+                && self
+                    .last_walk_tick
+                    .is_some_and(|t| now.saturating_sub(t) >= 4)
+            {
+                self.push_mode = (self.push_mode + 1) % 3;
+            }
+            let req = InteractReq::WalkTo {
+                x: stand.x,
+                z: stand.z,
+                level: stand.level,
+            };
+            if self.emit.send(tick.actions, &mut tick.cx, req) {
+                self.last_stand = Some(stand);
+                self.last_walk_tick = Some(now);
+            }
+            return Ok(idle());
+        }
         if self.last_stand != Some(stand) {
             self.last_stand = Some(stand);
             self.approach.reset();
@@ -154,27 +202,18 @@ impl SheepHerdExec {
             require_reach: false,
             loc_id: None,
         };
-        match poll_approach(
+        if poll_approach(
             &mut self.approach,
             goal,
             tick.actions,
             &mut tick.cx,
             walk_opts,
-        ) {
-            Ok(true) => {
-                let arrived = tick.cx.snapshot().here().is_some_and(|h| h.value == stand);
-                if !arrived {
-                    self.push_mode = (self.push_mode + 1) % 3;
-                    self.last_stand = None;
-                    self.approach.reset();
-                }
-            }
-            Ok(false) => {}
-            Err(_) => {
-                self.push_mode = (self.push_mode + 1) % 3;
-                self.last_stand = None;
-                self.approach.reset();
-            }
+        )
+        .is_err()
+        {
+            self.push_mode = (self.push_mode + 1) % 3;
+            self.last_stand = None;
+            self.approach.reset();
         }
         Ok(idle())
     }
@@ -263,14 +302,44 @@ fn is_pushing_side(here: WorldTile, sheep: WorldTile, gate: WorldTile) -> bool {
         && ((dx != 0 && rx == dx) || (dz != 0 && rz == dz))
 }
 
-fn find_sheep(snapshot: &SnapshotView<'_>, npc_id: i32) -> Option<NpcView> {
+fn trigger_stand(sheep: WorldTile, mode: u8) -> WorldTile {
+    let (dx, dz) = match mode % 3 {
+        1 => (0, 1),
+        2 => (0, -1),
+        _ => (-1, 0),
+    };
+    WorldTile {
+        x: sheep.x + dx,
+        z: sheep.z + dz,
+        level: sheep.level,
+    }
+}
+
+fn find_sheep(
+    snapshot: &SnapshotView<'_>,
+    npc_id: i32,
+    pinned: Option<usize>,
+    pen_area: [i32; 5],
+) -> Option<NpcView> {
     let npcs = snapshot.npcs()?.value;
+    let here = snapshot.here().map(|h| h.value);
+    let mut best: Option<(i32, NpcView)> = None;
     for npc in npcs {
-        if npc.r#type.and_then(|t| i32::try_from(t).ok()) == Some(npc_id) {
+        if npc.r#type.and_then(|t| i32::try_from(t).ok()) != Some(npc_id) {
+            continue;
+        }
+        if in_pen(npc.tile, pen_area) {
             return Some(npc.clone());
         }
+        if pinned == Some(npc.index) {
+            return Some(npc.clone());
+        }
+        let dist = here.map_or(0, |h| cheb_dist(h, npc.tile));
+        if best.as_ref().is_none_or(|(d, _)| dist < *d) {
+            best = Some((dist, npc.clone()));
+        }
     }
-    None
+    best.map(|(_, n)| n)
 }
 
 const fn in_pen(tile: WorldTile, area: [i32; 5]) -> bool {

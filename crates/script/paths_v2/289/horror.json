@@ -504,6 +504,27 @@
           "comment": "Jump across the broken bridge to the east bank"
         },
         {
+          "kind": "wait",
+          "ticks": 6,
+          "comment": "Wait for bridge agility jump animation to finish"
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target": "horror_broken_bridge_right_spot",
+          "tile": [
+            2598,
+            3608,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "lacks_item": "woodplank"
+          },
+          "comment": "Repair the east half of the broken bridge"
+        },
+        {
           "kind": "use",
           "item": "woodplank",
           "target_kind": "loc",

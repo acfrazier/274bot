@@ -24,7 +24,10 @@
     "4doseprayerrestore",
     "3doseprayerrestore",
     "2doseprayerrestore",
-    "1doseprayerrestore"
+    "1doseprayerrestore",
+    "chaosrune",
+    "airrune",
+    "firerune"
   ],
   "items": [
     {
@@ -746,6 +749,78 @@
       "steps": [
         {
           "kind": "acquire",
+          "item": "airrune",
+          "qty": 210,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "airrune",
+                "has_qty": 150
+              },
+              {
+                "in_area": [
+                  2890,
+                  3595,
+                  2930,
+                  3630,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Withdraw air runes for Fire Bolt against Arrg"
+        },
+        {
+          "kind": "acquire",
+          "item": "firerune",
+          "qty": 280,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "firerune",
+                "has_qty": 200
+              },
+              {
+                "in_area": [
+                  2890,
+                  3595,
+                  2930,
+                  3630,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Withdraw fire runes for Fire Bolt against Arrg"
+        },
+        {
+          "kind": "acquire",
+          "item": "chaosrune",
+          "qty": 70,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "chaosrune",
+                "has_qty": 50
+              },
+              {
+                "in_area": [
+                  2890,
+                  3595,
+                  2930,
+                  3630,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Withdraw chaos runes for Fire Bolt against Arrg"
+        },
+        {
+          "kind": "acquire",
           "item": "4doseprayerrestore",
           "qty": 3,
           "method": "bank",
@@ -770,9 +845,9 @@
         },
         {
           "kind": "equip",
-          "style": "melee",
-          "food_hp": 320,
-          "reserved_slots": 8,
+          "style": "magic",
+          "food_hp": 280,
+          "reserved_slots": 6,
           "skip_if": {
             "in_area": [
               2890,
@@ -782,7 +857,7 @@
               0
             ]
           },
-          "comment": "Equip melee gear and food for Arrg"
+          "comment": "Equip magic gear, runes, prayer pots, and food for Arrg"
         },
         {
           "kind": "walk",
@@ -881,7 +956,7 @@
           "neural": true,
           "kill_count": 1,
           "budget_ticks": 800,
-          "comment": "Defeat Arrg in the Troll Arena"
+          "comment": "Defeat Arrg in the Troll Arena with Fire Bolt + Protect from Melee"
         }
       ]
     },

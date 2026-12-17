@@ -50,19 +50,19 @@
     },
     {
       "item": "firerune",
-      "qty": 260
+      "qty": 280
     },
     {
       "item": "airrune",
-      "qty": 180
+      "qty": 210
     },
     {
       "item": "chaosrune",
-      "qty": 32
+      "qty": 70
     },
     {
       "item": "4doseprayerrestore",
-      "qty": 2
+      "qty": 3
     }
   ],
   "gear": {
@@ -163,11 +163,11 @@
         {
           "kind": "acquire",
           "item": "4doseprayerrestore",
-          "qty": 2,
+          "qty": 3,
           "method": "bank",
           "skip_if": {
             "has_item": "4doseprayerrestore",
-            "has_qty": 2
+            "has_qty": 3
           },
           "comment": "Withdraw prayer potions for Protect from Melee against the Tree Spirit (potions allowed on Entrana)"
         },
@@ -194,33 +194,33 @@
         {
           "kind": "acquire",
           "item": "firerune",
-          "qty": 260,
+          "qty": 280,
           "method": "shop",
           "skip_if": {
-            "has_qty": 260,
-            "has_item": "firerune"
+            "has_item": "firerune",
+            "has_qty": 280
           },
           "comment": "Buy fire runes from Betty for Fire Strike / Fire Bolt"
         },
         {
           "kind": "acquire",
           "item": "airrune",
-          "qty": 180,
+          "qty": 210,
           "method": "shop",
           "skip_if": {
-            "has_qty": 180,
-            "has_item": "airrune"
+            "has_item": "airrune",
+            "has_qty": 210
           },
           "comment": "Buy air runes from Betty for Fire Strike / Fire Bolt"
         },
         {
           "kind": "acquire",
           "item": "chaosrune",
-          "qty": 32,
+          "qty": 70,
           "method": "shop",
           "skip_if": {
-            "has_qty": 32,
-            "has_item": "chaosrune"
+            "has_item": "chaosrune",
+            "has_qty": 70
           },
           "comment": "Buy chaos runes from Betty for Fire Bolt"
         },
@@ -375,66 +375,6 @@
           "id": 2434,
           "action": "Drink",
           "comment": "Restore prayer immediately after the Entrana cave monk drains it to 0"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Gangplank",
-          "action": "Cross",
-          "tile": [
-            2834,
-            3333,
-            1
-          ],
-          "radius": 3,
-          "skip_if": {
-            "any": [
-              {
-                "in_area": [
-                  2816,
-                  3328,
-                  2879,
-                  3391,
-                  0
-                ]
-              },
-              {
-                "in_area": [
-                  2816,
-                  9728,
-                  2879,
-                  9791,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Disembark on Entrana"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Ladder",
-          "action": "Climb-down",
-          "tile": [
-            2820,
-            3374,
-            0
-          ],
-          "radius": 3,
-          "choices": [
-            "Well that is a risk I will have to take."
-          ],
-          "skip_if": {
-            "in_area": [
-              2816,
-              9728,
-              2879,
-              9791,
-              0
-            ]
-          },
-          "comment": "Descend the Entrana cave ladder into the Dramen tree dungeon"
         },
         {
           "kind": "walk",

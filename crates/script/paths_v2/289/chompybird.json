@@ -628,6 +628,11 @@
           "comment": "Finish fletching at least 18 ogre arrows before handing 6 to Rantz"
         },
         {
+          "kind": "wait",
+          "ticks": 140,
+          "comment": "Wait for the chompy bird to spawn at the bloated toad"
+        },
+        {
           "kind": "talk",
           "npc": "Rantz",
           "npc_id": 1010,
@@ -637,12 +642,12 @@
             0
           ],
           "radius": 4,
-          "comment": "Tell Rantz to shoot the chompy bird"
+          "comment": "Tell Rantz the chompy bird has arrived so he shoots"
         },
         {
           "kind": "wait",
-          "ticks": 350,
-          "comment": "Wait for the chompy bird to spawn and Rantz to shoot and miss (stage -> 40)"
+          "ticks": 60,
+          "comment": "Wait for Rantz to shoot and miss the chompy bird (stage -> 40)"
         }
       ]
     },

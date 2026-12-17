@@ -137,6 +137,25 @@
           "comment": "Open the second Paterdomus underground gate to Drezel"
         },
         {
+          "kind": "walk",
+          "tile": [
+            3444,
+            3380,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3400,
+              3300,
+              3500,
+              3375,
+              0
+            ]
+          },
+          "comment": "Step north out of the southern swamp pond before heading to the gate"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "id": 3507,
@@ -606,6 +625,25 @@
         "I need to be blessed at the temple"
       ],
       "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3444,
+            3380,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3400,
+              3300,
+              3500,
+              3375,
+              0
+            ]
+          },
+          "comment": "Step north out of the southern swamp pond before heading to the gate"
+        },
         {
           "kind": "interact",
           "target_kind": "loc",

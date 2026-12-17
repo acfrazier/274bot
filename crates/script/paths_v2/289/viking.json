@@ -257,7 +257,7 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 120,
+          "food_hp": 260,
           "reserved_slots": 8,
           "comment": "Equip melee gear and food for the Draugen"
         },
@@ -303,7 +303,7 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 0,
+          "food_hp": 260,
           "reserved_slots": 8,
           "comment": "Equip melee gear and food for Thorvald's challenge",
           "min_free_slots": 20

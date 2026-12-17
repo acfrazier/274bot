@@ -556,10 +556,69 @@ fn sweep_stat_levels(
     levels
 }
 
+const QP_FILLER_QUESTS: [(&str, i32, i32); 37] = [
+    ("runemysteries", 6, 1),
+    ("doricquest", 100, 1),
+    ("cookquest", 2, 1),
+    ("rjquest", 100, 5),
+    ("hetty", 3, 1),
+    ("chompybird", 65, 2),
+    ("prieststart", 5, 1),
+    ("squire", 7, 1),
+    ("imp", 2, 1),
+    ("goblinquest", 6, 5),
+    ("sheep", 22, 1),
+    ("fluffs", 6, 1),
+    ("demonstart", 30, 3),
+    ("princequest", 110, 3),
+    ("spy", 4, 3),
+    ("haunted", 3, 4),
+    ("hunt", 4, 2),
+    ("drunkmonkquest", 80, 1),
+    ("vampire", 3, 3),
+    ("totemquest", 5, 1),
+    ("fishingcompo", 5, 1),
+    ("scorpcatcher", 6, 1),
+    ("seaslugquest", 12, 1),
+    ("treequest", 9, 2),
+    ("grail", 10, 2),
+    ("ballquest", 7, 4),
+    ("murderquest", 2, 3),
+    ("hazeelcultquest", 9, 1),
+    ("itgronigen", 7, 2),
+    ("arenaquest", 14, 2),
+    ("ikov", 80, 1),
+    ("sheepherderquest", 3, 4),
+    ("mcannon", 11, 1),
+    ("grandtree", 160, 5),
+    ("itexamlevel", 9, 2),
+    ("desertrescue", 30, 2),
+    ("misc_quest", 100, 1),
+];
+
 fn build_sweep_cheats(doc: &script::quester_v2::schema::QuestDoc) -> Vec<String> {
     let mut cheats = Vec::new();
     let mut visited = std::collections::HashSet::new();
     collect_prereq_cheats(&doc.id, &doc.id, &mut visited, &mut cheats);
+    if doc.min_qp > 0 {
+        let mut seeded: std::collections::HashSet<String> = cheats
+            .iter()
+            .filter_map(|c| c.strip_prefix("setvar "))
+            .filter_map(|rest| rest.split_whitespace().next())
+            .map(str::to_owned)
+            .collect();
+        seeded.insert(doc.varp.clone());
+        let mut filler_qp = 0;
+        for &(varp, val, qp) in &QP_FILLER_QUESTS {
+            if filler_qp >= doc.min_qp {
+                break;
+            }
+            if seeded.insert(varp.to_owned()) {
+                cheats.push(format!("setvar {varp} {val}"));
+                filler_qp += qp;
+            }
+        }
+    }
     for (skill, lvl) in sweep_stat_levels(doc) {
         cheats.push(format!("setstat {skill} {lvl}"));
     }

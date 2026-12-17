@@ -430,6 +430,77 @@
           "comment": "Equip melee armour and food to survive the ice cavern warriors"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1754,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2677,
+            3405,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ice_arrow",
+                "has_qty": 20
+              },
+              {
+                "in_area": [
+                  2620,
+                  9750,
+                  2760,
+                  9919,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Re-enter Temple of Ikov dungeon after equipping melee armour"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 89,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2662,
+            9803,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ice_arrow",
+                "has_qty": 20
+              },
+              {
+                "in_area": [
+                  2660,
+                  9780,
+                  2760,
+                  9802,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2700,
+                  9803,
+                  2760,
+                  9865,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Re-enter ice arrow wing through the mended-lever door"
+        },
+        {
           "kind": "custom",
           "handler": "ikov_ice_arrows",
           "args": {},

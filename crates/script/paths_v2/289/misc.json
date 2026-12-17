@@ -843,22 +843,6 @@
           "comment": "Mine coal on Miscellania until approval reaches 75% (varp 361 bits 18..=24 >= 96)"
         },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Maple tree",
-          "id": 1307,
-          "action": "Chop down",
-          "tile": [
-            2550,
-            3864,
-            0
-          ],
-          "radius": 4,
-          "until_item": "maple_logs",
-          "until_qty": 12,
-          "comment": "Chop maple logs to raise approval"
-        },
-        {
           "kind": "talk",
           "npc": "Advisor Ghrim",
           "tile": [

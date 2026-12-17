@@ -1063,6 +1063,57 @@
           "comment": "Exit the perfect gold chamber"
         },
         {
+          "kind": "wait",
+          "ticks": 3,
+          "skip_if": {
+            "not_in_area": [
+              2728,
+              9680,
+              2746,
+              9705,
+              0
+            ]
+          },
+          "comment": "Wait for door exit animation"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2430,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2727,
+            9690,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2728,
+              9680,
+              2746,
+              9705,
+              0
+            ]
+          },
+          "comment": "Exit the perfect gold chamber"
+        },
+        {
+          "kind": "wait",
+          "ticks": 3,
+          "skip_if": {
+            "not_in_area": [
+              2728,
+              9680,
+              2746,
+              9705,
+              0
+            ]
+          },
+          "comment": "Wait for retry door exit animation"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Ladder",
