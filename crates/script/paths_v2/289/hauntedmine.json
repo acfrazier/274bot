@@ -254,8 +254,8 @@
         {
           "kind": "walk",
           "tile": [
-            3428,
-            3225,
+            3439,
+            3232,
             0
           ],
           "radius": 2,
@@ -273,12 +273,12 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "id": 4915,
+          "id": 4913,
           "name": "Cart tunnel",
           "action": "Crawl down",
           "tile": [
-            3429,
-            3225,
+            3440,
+            3232,
             0
           ],
           "radius": 3,

@@ -147,6 +147,66 @@
       ],
       "steps": [
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3723,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2880,
+            3594,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2840,
+                  3595,
+                  2930,
+                  3700,
+                  0
+                ]
+              },
+              {
+                "on_level": 2
+              }
+            ]
+          },
+          "comment": "Climb Death Plateau rocks north toward Trollheim"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3791,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2878,
+            3622,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2879,
+                  3600,
+                  2930,
+                  3700,
+                  0
+                ]
+              },
+              {
+                "on_level": 2
+              }
+            ]
+          },
+          "comment": "Climb eastern Trollheim rocks toward Mad Eadgar's cave"
+        },
+        {
           "kind": "walk",
           "tile": [
             2893,

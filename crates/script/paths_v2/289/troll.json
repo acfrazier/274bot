@@ -27,7 +27,10 @@
     "4doseprayerrestore",
     "3doseprayerrestore",
     "2doseprayerrestore",
-    "1doseprayerrestore"
+    "1doseprayerrestore",
+    "airrune",
+    "firerune",
+    "chaosrune"
   ],
   "items": [
     {
@@ -37,6 +40,18 @@
     {
       "item": "4doseprayerrestore",
       "qty": 3
+    },
+    {
+      "item": "airrune",
+      "qty": 200
+    },
+    {
+      "item": "firerune",
+      "qty": 300
+    },
+    {
+      "item": "chaosrune",
+      "qty": 80
     }
   ],
   "gear": {
@@ -133,13 +148,46 @@
           "comment": "Withdraw prayer potions for Protect from Melee against Dad"
         },
         {
+          "kind": "acquire",
+          "item": "airrune",
+          "qty": 200,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "airrune",
+            "has_qty": 200
+          },
+          "comment": "Withdraw air runes for Dad Fire Bolt"
+        },
+        {
+          "kind": "acquire",
+          "item": "firerune",
+          "qty": 300,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "firerune",
+            "has_qty": 300
+          },
+          "comment": "Withdraw fire runes for Dad Fire Bolt"
+        },
+        {
+          "kind": "acquire",
+          "item": "chaosrune",
+          "qty": 80,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "chaosrune",
+            "has_qty": 80
+          },
+          "comment": "Withdraw chaos runes for Dad Fire Bolt"
+        },
+        {
           "kind": "equip",
-          "style": "melee",
+          "style": "magic",
           "locked_slots": {
             "feet": "death_climbingboots"
           },
-          "food_hp": 380,
-          "reserved_slots": 5,
+          "food_hp": 320,
+          "reserved_slots": 8,
           "comment": "Wear melee gear + climbing boots and carry food before climbing Death Plateau rocks"
         },
         {

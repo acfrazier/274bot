@@ -1049,7 +1049,10 @@
             0
           ],
           "radius": 4,
-          "comment": "Present the completed trials to Brundt and become a Fremennik"
+          "comment": "Present the completed trials to Brundt and become a Fremennik",
+          "choices": [
+            "Ask about becoming a Fremennik"
+          ]
         }
       ]
     }

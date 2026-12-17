@@ -80,15 +80,6 @@ impl BallGardenExec {
                 "spotted by Nora T. Hagg during garden stealth".into(),
             ));
         }
-        if at_tile(here, target) {
-            self.index += 1;
-            self.approach.reset();
-            return Ok(if self.index >= self.waypoints.len() {
-                StepPoll::Done
-            } else {
-                idle()
-            });
-        }
         if self.approach.walk.is_none()
             && !hop_is_safe(&snapshot, here, target, self.clearance, self.nora_dir)
         {
@@ -109,13 +100,12 @@ impl BallGardenExec {
         )? {
             self.index += 1;
             self.approach.reset();
+            if self.index >= self.waypoints.len() {
+                return Ok(StepPoll::Done);
+            }
         }
         Ok(idle())
     }
-}
-
-fn at_tile(here: WorldTile, target: WorldTile) -> bool {
-    here.level == target.level && (here.x - target.x).abs() <= 1 && (here.z - target.z).abs() <= 1
 }
 
 fn hop_is_safe(

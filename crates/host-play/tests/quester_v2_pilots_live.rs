@@ -566,7 +566,7 @@ fn build_sweep_cheats(doc: &script::quester_v2::schema::QuestDoc) -> Vec<String>
     cheats
 }
 
-fn splice_post_relog_cheats(scenario: &mut scenario::Scenario, cheats: Vec<String>) {
+fn splice_post_relog_cheats(scenario: &mut scenario::Scenario, cheats: Vec<String>, min_qp: i32) {
     if cheats.is_empty() {
         return;
     }
@@ -588,7 +588,10 @@ fn splice_post_relog_cheats(scenario: &mut scenario::Scenario, cheats: Vec<Strin
                 }),
             },
             wait: scenario::Wait {
-                arm: scenario::Proof::Stat { id: 16, min: 0 },
+                arm: scenario::Proof::Varp {
+                    id: 101,
+                    min: min_qp,
+                },
                 budget_ticks: 40,
             },
         },
@@ -1034,7 +1037,11 @@ fn live_v2_quest_by_env() {
     }
     splice_pre_start_cheats(&mut scenario, cheats);
     if doc.min_qp > 0 {
-        splice_post_relog_cheats(&mut scenario, vec![format!("setvar qp {}", doc.min_qp)]);
+        splice_post_relog_cheats(
+            &mut scenario,
+            vec![format!("setvar qp {}", doc.min_qp)],
+            doc.min_qp,
+        );
     }
     scenario.settings.deadline = Duration::from_secs(deadline_secs);
     let start_fn: quester_live::StartFamily = Box::new(move |handle, account, _| {

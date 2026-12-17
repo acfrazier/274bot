@@ -42,7 +42,10 @@
     "4doseprayerrestore",
     "3doseprayerrestore",
     "2doseprayerrestore",
-    "1doseprayerrestore"
+    "1doseprayerrestore",
+    "airrune",
+    "firerune",
+    "chaosrune"
   ],
   "items": [
     {
@@ -75,7 +78,19 @@
     },
     {
       "item": "4doseprayerrestore",
-      "qty": 3
+      "qty": 4
+    },
+    {
+      "item": "airrune",
+      "qty": 250
+    },
+    {
+      "item": "firerune",
+      "qty": 350
+    },
+    {
+      "item": "chaosrune",
+      "qty": 100
     }
   ],
   "gear": {
@@ -124,18 +139,51 @@
         {
           "kind": "acquire",
           "item": "4doseprayerrestore",
-          "qty": 3,
+          "qty": 4,
           "method": "bank",
           "skip_if": {
             "has_item": "4doseprayerrestore",
-            "has_qty": 3
+            "has_qty": 4
           },
           "comment": "Withdraw 2 prayer potions for Protect from Melee uptime against Ice Queen"
         },
         {
+          "kind": "acquire",
+          "item": "airrune",
+          "qty": 250,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "airrune",
+            "has_qty": 250
+          },
+          "comment": "Withdraw air runes for Ice Queen Fire Bolt"
+        },
+        {
+          "kind": "acquire",
+          "item": "firerune",
+          "qty": 350,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "firerune",
+            "has_qty": 350
+          },
+          "comment": "Withdraw fire runes for Ice Queen Fire Bolt"
+        },
+        {
+          "kind": "acquire",
+          "item": "chaosrune",
+          "qty": 100,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "chaosrune",
+            "has_qty": 100
+          },
+          "comment": "Withdraw chaos runes for Ice Queen Fire Bolt"
+        },
+        {
           "kind": "equip",
-          "style": "melee",
-          "food_hp": 480,
+          "style": "magic",
+          "food_hp": 360,
           "skip_if": {
             "any": [
               {
@@ -150,7 +198,7 @@
             ]
           },
           "comment": "Gear up for the Ice Queen before climbing White Wolf Mountain",
-          "reserved_slots": 1
+          "reserved_slots": 5
         },
         {
           "kind": "interact",

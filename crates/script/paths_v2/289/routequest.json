@@ -394,7 +394,14 @@
           ],
           "radius": 4,
           "choices": [
-            "Hello there, I have some weapons for you to give to the 'Myreque'."
+            "Hello there, I have some weapons for you to give to the 'Myreque'.",
+            "Can you tell me how to find the Myreque?",
+            "Well, I guess they'll just die without weapons.",
+            "Resourceful enough to get their own steel weapons?",
+            "If you don't tell me, their deaths are on your head!",
+            "What kind of a man are you to say that you don't care?",
+            "Will you still take me to the Myreque?",
+            "Give wooden planks to Cyreg."
           ],
           "comment": "Offer the weapons to the boatman"
         }
@@ -414,11 +421,14 @@
           ],
           "radius": 4,
           "choices": [
+            "Hello there, I have some weapons for you to give to the 'Myreque'.",
             "Can you tell me how to find the Myreque?",
             "Well, I guess they'll just die without weapons.",
             "Resourceful enough to get their own steel weapons?",
             "If you don't tell me, their deaths are on your head!",
-            "What kind of a man are you to say that you don't care?"
+            "What kind of a man are you to say that you don't care?",
+            "Will you still take me to the Myreque?",
+            "Give wooden planks to Cyreg."
           ],
           "comment": "Work through Cyreg's interrogation pages until he agrees to help"
         }
@@ -438,6 +448,12 @@
           ],
           "radius": 4,
           "choices": [
+            "Hello there, I have some weapons for you to give to the 'Myreque'.",
+            "Can you tell me how to find the Myreque?",
+            "Well, I guess they'll just die without weapons.",
+            "Resourceful enough to get their own steel weapons?",
+            "If you don't tell me, their deaths are on your head!",
+            "What kind of a man are you to say that you don't care?",
             "Will you still take me to the Myreque?",
             "Give wooden planks to Cyreg."
           ],

@@ -19,6 +19,7 @@ pub struct ApproachState {
 
 impl ApproachState {
     pub(super) fn reset(&mut self) {
+        self.walk = None;
         self.approached = false;
         self.reach_failed = false;
         self.consecutive_fails = 0;

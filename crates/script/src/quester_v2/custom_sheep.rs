@@ -148,10 +148,33 @@ impl SheepHerdExec {
             self.last_stand = Some(stand);
             self.approach.reset();
         }
-        if self.walk_far(stand, 0, tick, walk_opts).is_err() {
-            self.push_mode = (self.push_mode + 1) % 3;
-            self.last_stand = None;
-            self.approach.reset();
+        let goal = ApproachGoal {
+            tile: Some(stand),
+            radius: 0,
+            require_reach: false,
+            loc_id: None,
+        };
+        match poll_approach(
+            &mut self.approach,
+            goal,
+            tick.actions,
+            &mut tick.cx,
+            walk_opts,
+        ) {
+            Ok(true) => {
+                let arrived = tick.cx.snapshot().here().is_some_and(|h| h.value == stand);
+                if !arrived {
+                    self.push_mode = (self.push_mode + 1) % 3;
+                    self.last_stand = None;
+                    self.approach.reset();
+                }
+            }
+            Ok(false) => {}
+            Err(_) => {
+                self.push_mode = (self.push_mode + 1) % 3;
+                self.last_stand = None;
+                self.approach.reset();
+            }
         }
         Ok(idle())
     }

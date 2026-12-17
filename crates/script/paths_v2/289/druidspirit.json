@@ -137,6 +137,64 @@
           "comment": "Open the second Paterdomus underground gate to Drezel"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3507,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3443,
+            3458,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3390,
+                  3459,
+                  3600,
+                  3600,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9915,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Exit Mort Myre Swamp north through the swamp gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3422,
+            3485,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3395,
+              9875,
+              3455,
+              9915,
+              0
+            ]
+          },
+          "comment": "Climb down the east Paterdomus trapdoor to Drezel"
+        },
+        {
           "kind": "talk",
           "npc": "Drezel",
           "tile": [
@@ -548,6 +606,64 @@
         "I need to be blessed at the temple"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3507,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3443,
+            3458,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3390,
+                  3459,
+                  3600,
+                  3600,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9915,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Exit Mort Myre Swamp north through the swamp gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3422,
+            3485,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3395,
+              9875,
+              3455,
+              9915,
+              0
+            ]
+          },
+          "comment": "Climb down the east Paterdomus trapdoor to Drezel"
+        },
         {
           "kind": "talk",
           "npc": "Drezel",

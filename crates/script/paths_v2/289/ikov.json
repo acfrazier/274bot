@@ -49,7 +49,8 @@
           "style": "melee",
           "food_hp": 120,
           "reserved_slots": 22,
-          "comment": "Wear melee gear and carry food for the hobgoblin root farm"
+          "comment": "Wear melee gear and carry food for the hobgoblin root farm",
+          "locked_slots": {}
         },
         {
           "kind": "talk",
@@ -429,7 +430,8 @@
           "style": "ranged",
           "locked_slots": {
             "righthand": "yew_shortbow",
-            "quiver": "ice_arrow"
+            "quiver": "ice_arrow",
+            "neck": "ikov_pendantoflucien"
           },
           "food_hp": 120,
           "comment": "Equip yew shortbow and ice arrows for the Fire Warrior"
@@ -594,7 +596,8 @@
           "forbid_slots": [
             "neck"
           ],
-          "comment": "Remove Lucien's pendant so the Guardians of Armadyl do not attack on sight"
+          "comment": "Remove Lucien's pendant so the Guardians of Armadyl do not attack on sight",
+          "locked_slots": {}
         },
         {
           "kind": "interact",

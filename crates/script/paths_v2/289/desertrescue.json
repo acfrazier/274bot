@@ -296,9 +296,28 @@
             "torso": "desert_shirt",
             "legs": "desert_robe",
             "feet": "desert_boots"
+          }
+        },
+        {
+          "kind": "equip",
+          "forbid_slots": [
+            "hat",
+            "cape",
+            "neck",
+            "righthand",
+            "lefthand",
+            "hands",
+            "ring",
+            "quiver"
+          ],
+          "locked_slots": {
+            "torso": "desert_shirt",
+            "legs": "desert_robe",
+            "feet": "desert_boots"
           },
-          "food_hp": 160,
-          "reserved_slots": 12
+          "food_hp": 200,
+          "reserved_slots": 12,
+          "comment": "Withdraw sharks after unequipping armour so passive_eat keeps us alive inside the mining camp"
         },
         {
           "kind": "use",
@@ -457,11 +476,11 @@
         {
           "kind": "walk",
           "tile": [
-            3276,
+            3274,
             3015,
             0
           ],
-          "radius": 2,
+          "radius": 1,
           "skip_if": {
             "any": [
               {
@@ -495,11 +514,11 @@
         {
           "kind": "walk",
           "tile": [
-            3302,
+            3287,
             3015,
             0
           ],
-          "radius": 2,
+          "radius": 1,
           "skip_if": {
             "any": [
               {
@@ -535,7 +554,7 @@
           "npc": "Male slave",
           "npc_id": 825,
           "tile": [
-            3302,
+            3287,
             3016,
             0
           ],
@@ -689,7 +708,7 @@
           "npc": "Male slave",
           "npc_id": 825,
           "tile": [
-            3302,
+            3287,
             3016,
             0
           ],
@@ -843,7 +862,7 @@
           "npc": "Male slave",
           "npc_id": 825,
           "tile": [
-            3302,
+            3287,
             3016,
             0
           ],
@@ -997,7 +1016,7 @@
           "npc": "Male slave",
           "npc_id": 825,
           "tile": [
-            3302,
+            3287,
             3016,
             0
           ],
@@ -1151,7 +1170,7 @@
           "npc": "Male slave",
           "npc_id": 825,
           "tile": [
-            3302,
+            3287,
             3016,
             0
           ],
@@ -1305,7 +1324,7 @@
           "npc": "Male slave",
           "npc_id": 825,
           "tile": [
-            3302,
+            3287,
             3016,
             0
           ],
@@ -1337,7 +1356,7 @@
           "npc": "Male slave",
           "npc_id": 825,
           "tile": [
-            3302,
+            3287,
             3016,
             0
           ],
@@ -1369,7 +1388,7 @@
           "npc": "Male slave",
           "npc_id": 825,
           "tile": [
-            3302,
+            3287,
             3016,
             0
           ],

@@ -111,8 +111,8 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 260,
-          "reserved_slots": 12,
+          "food_hp": 120,
+          "reserved_slots": 14,
           "comment": "Equip armour and food to survive Karamja jungle tribesmen and jogres"
         },
         {

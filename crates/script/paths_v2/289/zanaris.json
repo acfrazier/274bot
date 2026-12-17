@@ -28,7 +28,12 @@
     "4doseprayerrestore",
     "3doseprayerrestore",
     "2doseprayerrestore",
-    "1doseprayerrestore"
+    "1doseprayerrestore",
+    "mindrune",
+    "firerune",
+    "airrune",
+    "chaosrune",
+    "bronze_axe"
   ],
   "items": [
     {
@@ -234,7 +239,6 @@
             "ring",
             "quiver"
           ],
-          "min_free_slots": 24,
           "skip_if": {
             "any": [
               {

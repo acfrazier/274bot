@@ -405,6 +405,22 @@
           "comment": "Withdraw pickaxe to mine perfect gold ore"
         },
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 260,
+          "reserved_slots": 12,
+          "skip_if": {
+            "in_area": [
+              2688,
+              9664,
+              2751,
+              9727,
+              0
+            ]
+          },
+          "comment": "Equip melee armour and sharks before entering Witchaven dungeon (Hellhounds/Ogres)"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "id": 1754,

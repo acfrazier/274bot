@@ -651,7 +651,8 @@
           "skip_if": {
             "lacks_item": "mort_serum2"
           },
-          "comment": "Cure Ulsquire if he is still afflicted"
+          "comment": "Cure Ulsquire if he is still afflicted",
+          "target_id": 1251
         },
         {
           "kind": "use",
@@ -667,7 +668,8 @@
           "skip_if": {
             "lacks_item": "mort_serum1"
           },
-          "comment": "Use the last dose on Ulsquire"
+          "comment": "Use the last dose on Ulsquire",
+          "target_id": 1251
         },
         {
           "kind": "talk",
@@ -690,6 +692,40 @@
         "maybe if I investigate around here"
       ],
       "steps": [
+        {
+          "kind": "use",
+          "item": "mort_serum2",
+          "target_kind": "npc",
+          "target": "Afflicted(Ulsquire)",
+          "target_id": 1251,
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "lacks_item": "mort_serum2"
+          },
+          "comment": "Re-cure Ulsquire with Serum 207(2) if his affliction returned"
+        },
+        {
+          "kind": "use",
+          "item": "mort_serum1",
+          "target_kind": "npc",
+          "target": "Afflicted(Ulsquire)",
+          "target_id": 1251,
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "lacks_item": "mort_serum1"
+          },
+          "comment": "Re-cure Ulsquire with Serum 207(1) if his affliction returned"
+        },
         {
           "kind": "talk",
           "npc": "Ulsquire Shauncy",
@@ -944,6 +980,40 @@
         "The shades spirit was released"
       ],
       "steps": [
+        {
+          "kind": "use",
+          "item": "mort_serum2",
+          "target_kind": "npc",
+          "target": "Afflicted(Ulsquire)",
+          "target_id": 1251,
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "lacks_item": "mort_serum2"
+          },
+          "comment": "Re-cure Ulsquire with Serum 207(2) if his affliction returned"
+        },
+        {
+          "kind": "use",
+          "item": "mort_serum1",
+          "target_kind": "npc",
+          "target": "Afflicted(Ulsquire)",
+          "target_id": 1251,
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "lacks_item": "mort_serum1"
+          },
+          "comment": "Re-cure Ulsquire with Serum 207(1) if his affliction returned"
+        },
         {
           "kind": "talk",
           "npc": "Ulsquire Shauncy",

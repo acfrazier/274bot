@@ -9,7 +9,12 @@
     "hero",
     "viking"
   ],
-  "skills": [],
+  "skills": [
+    {
+      "skill": "mining",
+      "level": 30
+    }
+  ],
   "extra_coins": 145,
   "must_keep": [
     "misc_awful_anthem",

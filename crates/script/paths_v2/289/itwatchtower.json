@@ -426,8 +426,9 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 80,
-          "comment": "Equip melee gear before fighting Gorad"
+          "food_hp": 300,
+          "comment": "Equip melee gear before fighting Gorad",
+          "reserved_slots": 8
         },
         {
           "kind": "interact",
@@ -461,10 +462,10 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "ogretooth",
           "kill_count": 1,
-          "budget_ticks": 240,
+          "budget_ticks": 500,
           "skip_if": {
             "has_item": "ogretooth"
           },

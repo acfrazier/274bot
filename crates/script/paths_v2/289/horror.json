@@ -605,15 +605,16 @@
           "name": "Staircase",
           "action": "Climb-up",
           "tile": [
-            2442,
-            4600,
+            2506,
+            3640,
             0
           ],
           "radius": 4,
           "skip_if": {
             "on_level": 1
           },
-          "comment": "Climb the base spiral staircase"
+          "comment": "Climb the base spiral staircase",
+          "id": 4568
         },
         {
           "kind": "interact",
@@ -621,15 +622,16 @@
           "name": "Staircase",
           "action": "Climb-up",
           "tile": [
-            2442,
-            4600,
+            2506,
+            3640,
             1
           ],
           "radius": 4,
           "skip_if": {
             "on_level": 2
           },
-          "comment": "Climb the middle spiral staircase to the lamp room"
+          "comment": "Climb the middle spiral staircase to the lamp room",
+          "id": 4569
         },
         {
           "kind": "use",
@@ -708,15 +710,16 @@
           "name": "Staircase",
           "action": "Climb-down",
           "tile": [
-            2442,
-            4600,
+            2506,
+            3640,
             1
           ],
           "radius": 4,
           "skip_if": {
             "on_level": 0
           },
-          "comment": "Climb down the middle staircase"
+          "comment": "Climb down the middle staircase",
+          "id": 4569
         },
         {
           "kind": "interact",
