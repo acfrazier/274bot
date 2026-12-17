@@ -1027,6 +1027,29 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2528,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2530,
+            3314,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2530,
+              3312,
+              2539,
+              3316,
+              0
+            ]
+          },
+          "comment": "Leave Bravek's office through the door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Door",
           "action": "Open",
           "tile": [

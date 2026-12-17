@@ -132,12 +132,27 @@
           "radius": 4,
           "choices": [
             "I need to get a key given to you by Sir Prysin.",
+            "Well, have you got any keys knocking around?",
             "I'll get the bones for you."
           ],
           "skip_if": {
             "has_item": "silverlight_key_1"
           },
           "comment": "Hand bones to Traiborn for the 3rd key"
+        },
+        {
+          "kind": "talk",
+          "npc": "Traiborn",
+          "tile": [
+            3112,
+            3162,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "silverlight_key_1"
+          },
+          "comment": "Hand the 25 bones to Traiborn on second talk for the 1st key"
         },
         {
           "kind": "walk",
@@ -169,6 +184,14 @@
             "has_item": "silverlight_key_2"
           },
           "comment": "Receive the 2nd key from Captain Rovin"
+        },
+        {
+          "kind": "wait",
+          "ticks": 5,
+          "skip_if": {
+            "has_item": "silverlight_key_2"
+          },
+          "comment": "Wait for Captain Rovin's p_delay(2) key handoff"
         },
         {
           "kind": "acquire",

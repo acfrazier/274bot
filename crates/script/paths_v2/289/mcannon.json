@@ -535,7 +535,8 @@
               0
             ]
           },
-          "comment": "Open Nulodion's armoury door"
+          "comment": "Open Nulodion's armoury door",
+          "id": 3
         },
         {
           "kind": "talk",
@@ -583,7 +584,8 @@
               0
             ]
           },
-          "comment": "Leave Nulodion's armoury"
+          "comment": "Leave Nulodion's armoury",
+          "id": 3
         },
         {
           "kind": "talk",

@@ -905,6 +905,29 @@
           "comment": "Climb to the cell floor"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3463,
+          "name": "Cell door",
+          "action": "Open",
+          "tile": [
+            3415,
+            3489,
+            2
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              3416,
+              3486,
+              3420,
+              3492,
+              2
+            ]
+          },
+          "comment": "Open Drezel's unlocked cell door before speaking to him"
+        },
+        {
           "kind": "talk",
           "npc": "Drezel",
           "tile": [

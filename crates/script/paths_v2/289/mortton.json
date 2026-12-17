@@ -459,8 +459,9 @@
             3296,
             0
           ],
-          "radius": 8,
-          "comment": "Use Serum 207 on the afflicted Razmire"
+          "radius": 3,
+          "comment": "Use Serum 207 on the afflicted Razmire",
+          "target_id": 1253
         },
         {
           "kind": "talk",
@@ -564,7 +565,8 @@
               }
             ]
           },
-          "comment": "Re-cure Razmire if his serum effect expired"
+          "comment": "Re-cure Razmire if his serum effect expired",
+          "target_id": 1253
         },
         {
           "kind": "talk",

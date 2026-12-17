@@ -223,10 +223,18 @@
           ],
           "radius": 10,
           "until_item": "achey_tree_logs",
-          "until_qty": 3,
+          "until_qty": 5,
           "skip_if": {
-            "has_item": "achey_tree_logs",
-            "has_qty": 3
+            "any": [
+              {
+                "has_item": "achey_tree_logs",
+                "has_qty": 5
+              },
+              {
+                "has_item": "ogre_arrow",
+                "has_qty": 12
+              }
+            ]
           },
           "comment": "Chop achey trees near Rantz for arrow shafts"
         },
@@ -248,11 +256,19 @@
           "radius": 16,
           "neural": true,
           "loot": "wolf_bones",
-          "kill_count": 3,
+          "kill_count": 4,
           "budget_ticks": 500,
           "skip_if": {
-            "has_item": "wolf_bones",
-            "has_qty": 3
+            "any": [
+              {
+                "has_item": "wolf_bones",
+                "has_qty": 4
+              },
+              {
+                "has_item": "ogre_arrow",
+                "has_qty": 12
+              }
+            ]
           },
           "comment": "Kill wolves for wolf bones to chisel into arrowheads"
         },
@@ -261,10 +277,18 @@
           "item": "knife",
           "target_kind": "item",
           "target": "achey_tree_logs",
-          "repeat": 3,
+          "repeat": 5,
           "skip_if": {
-            "has_item": "ogre_arrow_shaft",
-            "has_qty": 6
+            "any": [
+              {
+                "has_item": "ogre_arrow_shaft",
+                "has_qty": 12
+              },
+              {
+                "has_item": "ogre_arrow",
+                "has_qty": 12
+              }
+            ]
           },
           "comment": "Cut achey logs into ogre arrow shafts"
         },
@@ -273,10 +297,18 @@
           "item": "chisel",
           "target_kind": "item",
           "target": "wolf_bones",
-          "repeat": 3,
+          "repeat": 4,
           "skip_if": {
-            "has_item": "wolfbone_arrowheads",
-            "has_qty": 6
+            "any": [
+              {
+                "has_item": "wolfbone_arrowheads",
+                "has_qty": 12
+              },
+              {
+                "has_item": "ogre_arrow",
+                "has_qty": 12
+              }
+            ]
           },
           "comment": "Chisel wolf bones into ogre arrowheads"
         },
@@ -285,10 +317,18 @@
           "item": "feather",
           "target_kind": "item",
           "target": "ogre_arrow_shaft",
-          "repeat": 6,
+          "repeat": 12,
           "skip_if": {
-            "has_item": "ogre_headless_arrow",
-            "has_qty": 6
+            "any": [
+              {
+                "has_item": "ogre_headless_arrow",
+                "has_qty": 12
+              },
+              {
+                "has_item": "ogre_arrow",
+                "has_qty": 12
+              }
+            ]
           },
           "comment": "Attach feathers to the shafts"
         },
@@ -297,10 +337,10 @@
           "item": "wolfbone_arrowheads",
           "target_kind": "item",
           "target": "ogre_headless_arrow",
-          "repeat": 6,
+          "repeat": 12,
           "skip_if": {
             "has_item": "ogre_arrow",
-            "has_qty": 6
+            "has_qty": 12
           },
           "comment": "Fletch the ogre arrows (sets the made-arrows bit Rantz checks)"
         },
@@ -558,7 +598,8 @@
           "kind": "equip",
           "style": "ranged",
           "locked_slots": {
-            "righthand": "ogre_bow"
+            "righthand": "ogre_bow",
+            "quiver": "ogre_arrow"
           },
           "food_hp": 40,
           "reserved_slots": 12,

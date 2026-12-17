@@ -348,14 +348,18 @@
           "item": "garlic",
           "target_kind": "loc",
           "target": "Wall Pipe",
+          "target_id": 41,
           "tile": [
             2637,
             3446,
             0
           ],
-          "radius": 5,
-          "comment": "Use garlic on the wall pipe to move the vampire away",
-          "target_id": 41
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "lacks_item": "garlic"
+          },
+          "comment": "Use garlic on the wall pipe to move the vampire away"
         },
         {
           "kind": "wait",
@@ -372,6 +376,24 @@
         "next to the pipes"
       ],
       "steps": [
+        {
+          "kind": "use",
+          "item": "garlic",
+          "target_kind": "loc",
+          "target": "Wall Pipe",
+          "target_id": 41,
+          "tile": [
+            2637,
+            3446,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "lacks_item": "garlic"
+          },
+          "comment": "Use garlic on the wall pipe to move the vampire away"
+        },
         {
           "kind": "interact",
           "target_kind": "npc",

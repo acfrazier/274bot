@@ -222,7 +222,20 @@
               }
             ]
           },
-          "comment": "Food for the Tree spirit fight without re-equipping weapons or armour"
+          "comment": "Food for the Tree spirit fight without re-equipping weapons or armour",
+          "forbid_slots": [
+            "hat",
+            "cape",
+            "neck",
+            "righthand",
+            "torso",
+            "lefthand",
+            "legs",
+            "hands",
+            "feet",
+            "ring",
+            "quiver"
+          ]
         },
         {
           "kind": "acquire",

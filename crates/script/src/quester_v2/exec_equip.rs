@@ -232,7 +232,7 @@ fn plan_equip_juggle(
 ) -> Result<Option<EquipJugglePlan>, ActionError> {
     let unequip_count = gear.unequip.len();
     let carried_forbidden = has_forbidden_carried(snapshot, ctx.selected, req, unequip_count);
-    let want_free = if carried_forbidden || req.forbid_slots.len() >= 10 {
+    let want_free = if carried_forbidden {
         28
     } else if let Some(n) = min_free.filter(|&n| n > 0) {
         n

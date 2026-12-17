@@ -303,11 +303,17 @@
         {
           "kind": "equip",
           "forbid_slots": [
+            "hat",
+            "cape",
+            "neck",
             "righthand",
-            "lefthand",
             "torso",
+            "lefthand",
             "legs",
-            "feet"
+            "hands",
+            "feet",
+            "ring",
+            "quiver"
           ],
           "comment": "Unequip weapon and armour before entering the camp"
         },

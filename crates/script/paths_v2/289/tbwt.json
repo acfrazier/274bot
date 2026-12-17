@@ -243,26 +243,17 @@
           "comment": "Net 10 Karambwanji at the shoal south of Tai Bwo Wannai"
         },
         {
-          "kind": "use",
-          "item": "tbwt_raw_karambwanji",
-          "target_kind": "npc",
-          "target": "Lubufu",
+          "kind": "talk",
+          "npc": "Lubufu",
+          "npc_id": 1171,
           "tile": [
             2770,
             3169,
             0
           ],
           "radius": 4,
-          "repeat": 0,
           "skip_if": {
-            "any": [
-              {
-                "chat_contains": "I have given Lubufu 20 Karambwanji"
-              },
-              {
-                "lacks_item": "tbwt_raw_karambwanji"
-              }
-            ]
+            "lacks_item": "tbwt_raw_karambwanji"
           },
           "comment": "Hand Lubufu the first 10 Karambwanji"
         },
@@ -293,26 +284,17 @@
           "comment": "Net the next 10 Karambwanji"
         },
         {
-          "kind": "use",
-          "item": "tbwt_raw_karambwanji",
-          "target_kind": "npc",
-          "target": "Lubufu",
+          "kind": "talk",
+          "npc": "Lubufu",
+          "npc_id": 1171,
           "tile": [
             2770,
             3169,
             0
           ],
           "radius": 4,
-          "repeat": 0,
           "skip_if": {
-            "any": [
-              {
-                "chat_contains": "I have given Lubufu 20 Karambwanji"
-              },
-              {
-                "lacks_item": "tbwt_raw_karambwanji"
-              }
-            ]
+            "lacks_item": "tbwt_raw_karambwanji"
           },
           "comment": "Hand Lubufu the remaining Karambwanji"
         },

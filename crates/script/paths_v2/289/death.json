@@ -144,6 +144,29 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 3725,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2824,
+            3555,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2818,
+              3551,
+              2823,
+              3560,
+              0
+            ]
+          },
+          "comment": "Open Tenzing's east fence gate before knocking on his front door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Door",
           "action": "Open",
           "tile": [

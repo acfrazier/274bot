@@ -361,6 +361,29 @@
           "comment": "Search the wall to reveal the secret door"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2117,
+          "name": "Old wall",
+          "action": "Search",
+          "tile": [
+            2875,
+            9799,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2873,
+              9793,
+              2879,
+              9798,
+              0
+            ]
+          },
+          "comment": "Push the hidden Taverley Dungeon old wall to reach the first Kharid Scorpion"
+        },
+        {
           "kind": "use",
           "item": "scorpioncageempty",
           "target_kind": "npc",
