@@ -913,7 +913,13 @@
                 "has_item": "scorpioncagefull"
               },
               {
-                "on_level": 1
+                "in_area": [
+                  3045,
+                  3480,
+                  3064,
+                  3500,
+                  1
+                ]
               }
             ]
           },
@@ -936,7 +942,13 @@
                 "has_item": "scorpioncagefull"
               },
               {
-                "on_level": 1
+                "in_area": [
+                  3045,
+                  3480,
+                  3064,
+                  3500,
+                  1
+                ]
               }
             ]
           },

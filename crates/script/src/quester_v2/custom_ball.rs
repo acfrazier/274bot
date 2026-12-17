@@ -64,7 +64,9 @@ impl BallGardenExec {
             return Ok(idle());
         };
         if here.level == 0 && here.z < 3459 {
-            return Ok(StepPoll::Done);
+            return Err(ActionError::Blocked(
+                "spotted by Nora T. Hagg during garden stealth".into(),
+            ));
         }
         if at_tile(here, target) {
             self.index += 1;

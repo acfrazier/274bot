@@ -550,7 +550,7 @@
             2966,
             0
           ],
-          "radius": 1,
+          "radius": 0,
           "comment": "Walk to the bait clearing south of Rantz"
         },
         {
@@ -581,7 +581,7 @@
         },
         {
           "kind": "wait",
-          "ticks": 250,
+          "ticks": 350,
           "comment": "Wait for the chompy bird to spawn and Rantz to shoot and miss (stage -> 40)"
         }
       ]

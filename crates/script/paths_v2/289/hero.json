@@ -38,7 +38,11 @@
     "master_thief_armband",
     "grip_keys",
     "id_papers",
-    "misc_key"
+    "misc_key",
+    "4doseprayerrestore",
+    "3doseprayerrestore",
+    "2doseprayerrestore",
+    "1doseprayerrestore"
   ],
   "items": [
     {
@@ -68,6 +72,10 @@
     {
       "item": "rune_arrow",
       "qty": 100
+    },
+    {
+      "item": "4doseprayerrestore",
+      "qty": 2
     }
   ],
   "gear": {
@@ -114,6 +122,17 @@
           "comment": "Ensure a pickaxe is held to clear the rockslide"
         },
         {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 2,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "4doseprayerrestore",
+            "has_qty": 2
+          },
+          "comment": "Withdraw 2 prayer potions for Protect from Melee uptime"
+        },
+        {
           "kind": "equip",
           "style": "melee",
           "food_hp": 500,
@@ -131,7 +150,7 @@
             ]
           },
           "comment": "Gear up for the Ice Queen before climbing White Wolf Mountain",
-          "reserved_slots": 3
+          "reserved_slots": 5
         },
         {
           "kind": "interact",

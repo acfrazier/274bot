@@ -150,25 +150,50 @@
           "comment": "Buy a flower from the Miscellania flower girl for 15 coins"
         },
         {
-          "kind": "talk",
-          "npc": "Guard",
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4672,
+          "name": "Throne Room Door",
+          "action": "Open",
           "tile": [
-            2505,
-            3856,
+            2506,
+            3857,
             1
           ],
-          "radius": 3,
-          "continue_only": true,
+          "radius": 2,
           "skip_if": {
             "in_area": [
               2498,
               3855,
-              2504,
+              2505,
               3865,
               1
             ]
           },
-          "comment": "Prove Heroes' Guild membership to gain audience with the King"
+          "comment": "Attempt the throne room door so the Guard grants audience to Heroes' Guild members"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4672,
+          "name": "Throne Room Door",
+          "action": "Open",
+          "tile": [
+            2506,
+            3857,
+            1
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2498,
+              3855,
+              2505,
+              3865,
+              1
+            ]
+          },
+          "comment": "Open the throne room door after audience is granted"
         },
         {
           "kind": "walk",

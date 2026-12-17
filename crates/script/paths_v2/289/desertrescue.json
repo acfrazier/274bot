@@ -374,14 +374,14 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "cell_escape_window",
+          "name": "Window",
           "action": "Search",
           "tile": [
-            3283,
-            3034,
+            3284,
+            3032,
             0
           ],
-          "radius": 3,
+          "radius": 2,
           "choices": [
             "Yes, I'll bend the bar.",
             "Yes, I'll bend the bar again."
@@ -395,7 +395,8 @@
               0
             ]
           },
-          "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape"
+          "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
+          "id": 2683
         },
         {
           "kind": "talk",
@@ -432,14 +433,14 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "cell_escape_window",
+          "name": "Window",
           "action": "Search",
           "tile": [
-            3283,
-            3034,
+            3284,
+            3032,
             0
           ],
-          "radius": 3,
+          "radius": 2,
           "choices": [
             "Yes, I'll bend the bar.",
             "Yes, I'll bend the bar again."
@@ -453,7 +454,8 @@
               0
             ]
           },
-          "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape"
+          "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
+          "id": 2683
         },
         {
           "kind": "talk",
@@ -490,14 +492,14 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "cell_escape_window",
+          "name": "Window",
           "action": "Search",
           "tile": [
-            3283,
-            3034,
+            3284,
+            3032,
             0
           ],
-          "radius": 3,
+          "radius": 2,
           "choices": [
             "Yes, I'll bend the bar.",
             "Yes, I'll bend the bar again."
@@ -511,7 +513,8 @@
               0
             ]
           },
-          "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape"
+          "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
+          "id": 2683
         },
         {
           "kind": "talk",

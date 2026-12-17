@@ -239,10 +239,16 @@ impl UseExec {
         let Some(req) = build_use_on_req(self, selected, &snapshot) else {
             if now.saturating_sub(arrived) >= MISSING_TARGET_TICKS {
                 let target = self.target.as_deref().unwrap_or("target");
-                return Err(ActionError::Blocked(Arc::from(format!(
-                    "use `{}` on `{target}` target/item not found",
-                    self.item
-                ))));
+                let held = source_item_count(selected, &self.item, &snapshot);
+                let detail = if held <= 0 {
+                    format!("source item `{}` not held in inventory", self.item)
+                } else {
+                    format!(
+                        "use `{}` (held={held}) on `{target}` (id={:?}) target not found in scene",
+                        self.item, self.target_id
+                    )
+                };
+                return Err(ActionError::Blocked(Arc::from(detail)));
             }
             return Ok(());
         };

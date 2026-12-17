@@ -121,6 +121,125 @@
           }
         },
         {
+          "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "comment": "Tinderbox to light the lighthouse lamp",
+          "skip_if": {
+            "has_item": "tinderbox",
+            "has_qty": 1
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "bucket_empty",
+          "qty": 1,
+          "comment": "Empty bucket for sand",
+          "skip_if": {
+            "has_item": "bucket_empty",
+            "has_qty": 1
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "swamp_tar",
+          "qty": 1,
+          "method": "ground",
+          "comment": "Swamp tar ground spawn in the Lumbridge swamp, lamp fuel",
+          "skip_if": {
+            "has_item": "swamp_tar",
+            "has_qty": 1
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "firerune",
+          "qty": 170,
+          "method": "shop",
+          "comment": "Fire runes for the wall and Fire Blast",
+          "skip_if": {
+            "has_item": "firerune",
+            "has_qty": 170
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "waterrune",
+          "qty": 65,
+          "method": "shop",
+          "comment": "Water runes for the wall and Water Blast",
+          "skip_if": {
+            "has_item": "waterrune",
+            "has_qty": 65
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "earthrune",
+          "qty": 65,
+          "method": "shop",
+          "comment": "Earth runes for the wall and Earth Blast",
+          "skip_if": {
+            "has_item": "earthrune",
+            "has_qty": 65
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "airrune",
+          "qty": 260,
+          "method": "shop",
+          "comment": "Air runes for the wall and Air Blast",
+          "skip_if": {
+            "has_item": "airrune",
+            "has_qty": 260
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "mindrune",
+          "qty": 60,
+          "method": "shop",
+          "comment": "Mind runes for Wind Strike",
+          "skip_if": {
+            "has_item": "mindrune",
+            "has_qty": 60
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "deathrune",
+          "qty": 70,
+          "method": "shop",
+          "comment": "Death runes for Death Blast",
+          "skip_if": {
+            "has_item": "deathrune",
+            "has_qty": 70
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_sword",
+          "qty": 1,
+          "method": "shop",
+          "comment": "Sword offering for the secret wall",
+          "skip_if": {
+            "has_item": "bronze_sword",
+            "has_qty": 1
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_arrow",
+          "qty": 1,
+          "method": "shop",
+          "comment": "Arrow offering for the secret wall",
+          "skip_if": {
+            "has_item": "bronze_arrow",
+            "has_qty": 1
+          }
+        },
+        {
           "kind": "talk",
           "npc": "Larrissa",
           "tile": [
@@ -147,18 +266,6 @@
         "lighthouse lamp"
       ],
       "steps": [
-        {
-          "kind": "acquire",
-          "item": "tinderbox",
-          "qty": 1,
-          "comment": "Tinderbox to light the lighthouse lamp"
-        },
-        {
-          "kind": "acquire",
-          "item": "bucket_empty",
-          "qty": 1,
-          "comment": "Empty bucket for sand"
-        },
         {
           "kind": "acquire",
           "item": "seaweed",
@@ -227,69 +334,6 @@
             "has_item": "molten_glass"
           },
           "comment": "Smelt sand and soda ash into molten glass at the furnace"
-        },
-        {
-          "kind": "acquire",
-          "item": "swamp_tar",
-          "qty": 1,
-          "method": "ground",
-          "comment": "Swamp tar ground spawn in the Lumbridge swamp, lamp fuel"
-        },
-        {
-          "kind": "acquire",
-          "item": "firerune",
-          "qty": 170,
-          "method": "shop",
-          "comment": "Fire runes for the wall and Fire Blast"
-        },
-        {
-          "kind": "acquire",
-          "item": "waterrune",
-          "qty": 65,
-          "method": "shop",
-          "comment": "Water runes for the wall and Water Blast"
-        },
-        {
-          "kind": "acquire",
-          "item": "earthrune",
-          "qty": 65,
-          "method": "shop",
-          "comment": "Earth runes for the wall and Earth Blast"
-        },
-        {
-          "kind": "acquire",
-          "item": "airrune",
-          "qty": 260,
-          "method": "shop",
-          "comment": "Air runes for the wall and Air Blast"
-        },
-        {
-          "kind": "acquire",
-          "item": "mindrune",
-          "qty": 60,
-          "method": "shop",
-          "comment": "Mind runes for Wind Strike"
-        },
-        {
-          "kind": "acquire",
-          "item": "deathrune",
-          "qty": 70,
-          "method": "shop",
-          "comment": "Death runes for Death Blast"
-        },
-        {
-          "kind": "acquire",
-          "item": "bronze_sword",
-          "qty": 1,
-          "method": "shop",
-          "comment": "Sword offering for the secret wall"
-        },
-        {
-          "kind": "acquire",
-          "item": "bronze_arrow",
-          "qty": 1,
-          "method": "shop",
-          "comment": "Arrow offering for the secret wall"
         },
         {
           "kind": "interact",

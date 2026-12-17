@@ -146,6 +146,7 @@
           ],
           "radius": 4,
           "choices": [
+            "Is there anything else interesting to do around here?",
             "Well, what is it, I may be able to help?",
             "Yes, I'll go and look for him."
           ],

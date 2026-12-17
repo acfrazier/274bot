@@ -524,12 +524,25 @@
             "Yes, I'm ready to go."
           ],
           "skip_if": {
-            "not_in_area": [
-              2816,
-              3328,
-              2879,
-              3391,
-              0
+            "any": [
+              {
+                "not_in_area": [
+                  2816,
+                  3328,
+                  2879,
+                  3391,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
+              }
             ]
           },
           "comment": "Sail back from Entrana"
@@ -565,6 +578,15 @@
                   4735,
                   0
                 ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
               }
             ]
           },
@@ -595,6 +617,15 @@
                   2815,
                   4735,
                   0
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
                 ]
               }
             ]
@@ -629,6 +660,15 @@
                   4735,
                   0
                 ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
               }
             ]
           },
@@ -653,6 +693,15 @@
               },
               {
                 "worn_item": "excalibur"
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
               }
             ]
           },
@@ -665,13 +714,26 @@
           },
           "min_free_slots": 20,
           "skip_if": {
-            "on_level": 0,
-            "in_area": [
-              2752,
-              4672,
-              2815,
-              4735,
-              0
+            "any": [
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
+              }
             ]
           },
           "comment": "Bank rune scimitar so Neural PvE stays on Excalibur for Black Knight Titan"
@@ -685,13 +747,26 @@
           "food_hp": 500,
           "reserved_slots": 3,
           "skip_if": {
-            "on_level": 0,
-            "in_area": [
-              2752,
-              4672,
-              2815,
-              4735,
-              0
+            "any": [
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
+              }
             ]
           },
           "comment": "Wield Excalibur and bring food"
@@ -724,6 +799,15 @@
                   2687,
                   4735,
                   0
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
                 ]
               }
             ]
@@ -762,6 +846,15 @@
                   4735,
                   0
                 ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
               }
             ]
           },
@@ -781,13 +874,26 @@
           "kill_count": 1,
           "budget_ticks": 800,
           "skip_if": {
-            "on_level": 0,
-            "in_area": [
-              2752,
-              4712,
-              2790,
-              4727,
-              0
+            "any": [
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4712,
+                  2790,
+                  4727,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
+              }
             ]
           },
           "comment": "Defeat the Black Knight Titan"
@@ -805,7 +911,20 @@
             "Any idea how to get into the castle?"
           ],
           "skip_if": {
-            "has_item": "grail_bell"
+            "any": [
+              {
+                "has_item": "grail_bell"
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
+              }
+            ]
           },
           "comment": "Ask the fisherman about the bells"
         },
@@ -821,7 +940,20 @@
           ],
           "radius": 4,
           "skip_if": {
-            "has_item": "grail_bell"
+            "any": [
+              {
+                "has_item": "grail_bell"
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
+              }
+            ]
           },
           "comment": "Pick up the grail bell"
         },
@@ -837,13 +969,26 @@
           ],
           "radius": 2,
           "skip_if": {
-            "on_level": 1,
-            "in_area": [
-              2624,
-              4672,
-              2687,
-              4735,
-              1
+            "any": [
+              {
+                "on_level": 1,
+                "in_area": [
+                  2624,
+                  4672,
+                  2687,
+                  4735,
+                  1
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
+              }
             ]
           },
           "comment": "Ring the bell to enter the Grail castle"

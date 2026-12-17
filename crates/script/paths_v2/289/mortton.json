@@ -101,6 +101,13 @@
       "journal_markers": [],
       "steps": [
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 10,
+          "comment": "Equip armour and food before crossing Mort Myre swamp"
+        },
+        {
           "kind": "acquire",
           "item": "vial_empty",
           "qty": 2,

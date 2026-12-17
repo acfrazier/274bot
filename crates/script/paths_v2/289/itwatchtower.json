@@ -176,7 +176,8 @@
           "skip_if": {
             "has_item": "fingernails"
           },
-          "comment": "Search the fingernail bush for evidence"
+          "comment": "Search the fingernail bush for evidence",
+          "id": 2799
         },
         {
           "kind": "walk",

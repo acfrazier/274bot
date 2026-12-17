@@ -251,18 +251,16 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 120,
+          "food_hp": 0,
           "reserved_slots": 8,
-          "comment": "Equip melee gear and food for Thorvald's challenge"
+          "comment": "Equip melee gear and food for Thorvald's challenge",
+          "min_free_slots": 20
         },
         {
-          "kind": "combat",
-          "npc": "Koschei the deathless",
-          "npc_id": 1293,
-          "neural": true,
-          "kill_count": 1,
-          "budget_ticks": 240,
-          "comment": "Fight the final Koschei form (255 hp, fast hits) in Thorvald's trial"
+          "kind": "wait",
+          "ticks": 160,
+          "until_chat": "passed the warrior's trial",
+          "comment": "Let Koschei form 4 trigger Thorvald's scripted honour-death KO to pass the warrior trial"
         },
         {
           "kind": "talk",

@@ -110,8 +110,10 @@
           "comment": "Mosol Rei gives the Wampum belt to take to Trufitus"
         },
         {
-          "kind": "talk",
-          "npc": "Trufitus",
+          "kind": "use",
+          "item": "mosol_wampum_belt",
+          "target_kind": "npc",
+          "target": "Trufitus",
           "tile": [
             2809,
             3086,
@@ -119,13 +121,12 @@
           ],
           "radius": 8,
           "choices": [
-            "Mosol gave me something to show you.",
             "Mosol Rei said something about a legend?",
             "Why was it called Ah Za Rhoon?",
             "I am going to search for Ah Za Rhoon!",
             "Yes, I will seriously look for Ah Za Rhoon"
           ],
-          "comment": "Start Shilo Village with Trufitus the Shaman"
+          "comment": "Show the Wampum belt to Trufitus to start Shilo Village"
         }
       ]
     },
