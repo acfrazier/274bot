@@ -271,6 +271,15 @@
           "comment": "Ask Og for entrance to Gu'Tanoth; receive the Toban chest key"
         },
         {
+          "kind": "acquire",
+          "item": "dragon_bones",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "dragon_bones"
+          },
+          "comment": "Obtain dragon bones (green dragon drop) for Toban"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Cave entrance",
@@ -322,15 +331,6 @@
             "I could do something for you"
           ],
           "comment": "Ask Toban for a task; he wants dragon bones"
-        },
-        {
-          "kind": "acquire",
-          "item": "dragon_bones",
-          "qty": 1,
-          "skip_if": {
-            "has_item": "dragon_bones"
-          },
-          "comment": "Obtain dragon bones (green dragon drop) for Toban"
         },
         {
           "kind": "talk",
@@ -423,6 +423,12 @@
           "comment": "Offer Grew help; he wants one of Gorad's teeth"
         },
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 80,
+          "comment": "Equip melee gear before fighting Gorad"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Cave entrance",
@@ -443,12 +449,6 @@
             ]
           },
           "comment": "Return through Toban's tunnel to Gorad"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 80,
-          "comment": "Equip melee gear before fighting Gorad"
         },
         {
           "kind": "combat",

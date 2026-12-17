@@ -327,11 +327,11 @@
           "name": "Door",
           "action": "Open",
           "tile": [
-            2688,
-            9850,
+            2648,
+            9857,
             0
           ],
-          "radius": 2,
+          "radius": 3,
           "comment": "Open the east door into the ice arrow chest wing"
         }
       ]

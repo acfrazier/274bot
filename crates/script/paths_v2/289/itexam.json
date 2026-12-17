@@ -500,7 +500,19 @@
             0
           ],
           "radius": 3,
-          "comment": "Study with the green-top student"
+          "comment": "Study with the green-top student (student1)"
+        },
+        {
+          "kind": "talk",
+          "npc": "Student",
+          "npc_id": 617,
+          "tile": [
+            3348,
+            3424,
+            0
+          ],
+          "radius": 3,
+          "comment": "Study with the purple-shirt student (student3)"
         },
         {
           "kind": "talk",
@@ -512,19 +524,7 @@
             0
           ],
           "radius": 3,
-          "comment": "Study with the orange-top student"
-        },
-        {
-          "kind": "talk",
-          "npc": "Student",
-          "npc_id": 617,
-          "tile": [
-            3348,
-            3424,
-            0
-          ],
-          "radius": 3,
-          "comment": "Ask the purple-shirt student what she needs"
+          "comment": "Ask the orange-top student (student2) what he needs (an opal)"
         },
         {
           "kind": "acquire",
@@ -534,96 +534,19 @@
           "skip_if": {
             "has_item": "opal"
           },
-          "comment": "Withdraw a cut opal if already banked"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Panning point",
-          "action": "Look",
-          "tile": [
-            3376,
-            3372,
-            0
-          ],
-          "radius": 3,
-          "until_item": "tray_mud",
-          "until_qty": 1,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "opal"
-              },
-              {
-                "has_item": "uncut_opal"
-              },
-              {
-                "has_item": "tray_mud"
-              }
-            ]
-          },
-          "comment": "Pan for an uncut opal"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "Panning tray",
-          "action": "Search",
-          "until_item": "uncut_opal",
-          "until_qty": 1,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "opal"
-              },
-              {
-                "has_item": "uncut_opal"
-              },
-              {
-                "lacks_item": "tray_mud"
-              }
-            ]
-          },
-          "comment": "Search the tray for an uncut opal"
-        },
-        {
-          "kind": "acquire",
-          "item": "chisel",
-          "qty": 1,
-          "method": "bank",
-          "skip_if": {
-            "has_item": "chisel"
-          },
-          "comment": "Withdraw chisel from bank before use"
-        },
-        {
-          "kind": "use",
-          "item": "chisel",
-          "target_kind": "item",
-          "target": "uncut_opal",
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "opal"
-              },
-              {
-                "lacks_item": "uncut_opal"
-              }
-            ]
-          },
-          "comment": "Cut the uncut opal into an opal"
+          "comment": "Withdraw a cut opal from bank for the orange-top student"
         },
         {
           "kind": "talk",
           "npc": "Student",
-          "npc_id": 617,
+          "npc_id": 616,
           "tile": [
-            3348,
-            3424,
+            3349,
+            3410,
             0
           ],
           "radius": 3,
-          "comment": "Give the opal to the purple-shirt student"
+          "comment": "Give the opal to the orange-top student (student2)"
         },
         {
           "kind": "talk",

@@ -8,8 +8,47 @@
   "prereqs": [],
   "skills": [],
   "extra_coins": 0,
-  "must_keep": [],
-  "items": [],
+  "must_keep": [
+    "vt_useless_rock",
+    "onion",
+    "cabbage",
+    "potato",
+    "knife",
+    "bronze_axe",
+    "raw_shark",
+    "viking_golden_fleece",
+    "viking_golden_wool",
+    "viking_musical_tree_branch",
+    "viking_unstrung_lyre",
+    "viking_strung_lyre",
+    "viking_enchanted_strung_lyre"
+  ],
+  "items": [
+    {
+      "item": "onion",
+      "qty": 1
+    },
+    {
+      "item": "cabbage",
+      "qty": 1
+    },
+    {
+      "item": "potato",
+      "qty": 1
+    },
+    {
+      "item": "knife",
+      "qty": 1
+    },
+    {
+      "item": "bronze_axe",
+      "qty": 1
+    },
+    {
+      "item": "raw_shark",
+      "qty": 1
+    }
+  ],
   "gear": {
     "style": "melee"
   },
@@ -281,6 +320,153 @@
       "comment": "Olaf the Bard's music trial: gather ingredients and cook his stew",
       "steps": [
         {
+          "kind": "acquire",
+          "item": "onion",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "onion"
+              },
+              {
+                "has_item": "viking_golden_fleece"
+              },
+              {
+                "has_item": "viking_golden_wool"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Withdraw onion for Lalli's stone soup"
+        },
+        {
+          "kind": "acquire",
+          "item": "cabbage",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "cabbage"
+              },
+              {
+                "has_item": "viking_golden_fleece"
+              },
+              {
+                "has_item": "viking_golden_wool"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Withdraw cabbage for Lalli's stone soup"
+        },
+        {
+          "kind": "acquire",
+          "item": "potato",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "potato"
+              },
+              {
+                "has_item": "viking_golden_fleece"
+              },
+              {
+                "has_item": "viking_golden_wool"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Withdraw potato for Lalli's stone soup"
+        },
+        {
+          "kind": "acquire",
+          "item": "knife",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "knife"
+              },
+              {
+                "has_item": "viking_unstrung_lyre"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Withdraw knife to carve the swaying branch"
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_axe",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bronze_axe"
+              },
+              {
+                "worn_item": "bronze_axe"
+              },
+              {
+                "has_item": "viking_musical_tree_branch"
+              },
+              {
+                "has_item": "viking_unstrung_lyre"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Withdraw axe to cut the swaying tree"
+        },
+        {
+          "kind": "acquire",
+          "item": "raw_shark",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "raw_shark"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Withdraw raw shark offering for Fossegrimen"
+        },
+        {
           "kind": "talk",
           "npc": "Olaf the Bard",
           "npc_id": 1269,
@@ -293,6 +479,58 @@
           "comment": "Begin Olaf's bard trial"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4142,
+          "name": "Swaying tree",
+          "action": "Cut-branch",
+          "tile": [
+            2738,
+            3638,
+            0
+          ],
+          "radius": 3,
+          "until_item": "viking_musical_tree_branch",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "viking_musical_tree_branch"
+              },
+              {
+                "has_item": "viking_unstrung_lyre"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Cut a branch from the musical swaying tree"
+        },
+        {
+          "kind": "use",
+          "item": "knife",
+          "target_kind": "item",
+          "target": "viking_musical_tree_branch",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "viking_unstrung_lyre"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Carve the swaying branch into an unstrung lyre"
+        },
+        {
           "kind": "talk",
           "npc": "Lalli",
           "npc_id": 1270,
@@ -302,35 +540,275 @@
             0
           ],
           "radius": 4,
-          "comment": "Ask Lalli the troll for stew ingredients"
+          "choices": [
+            "Other human?"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "vt_useless_rock"
+              },
+              {
+                "has_item": "viking_golden_fleece"
+              },
+              {
+                "has_item": "viking_golden_wool"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Ask Lalli about the other human (Askeladden)"
         },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Swaying tree",
-          "action": "Cut-branch",
-          "radius": 3,
-          "comment": "Cut a branch from the musical swaying tree"
+          "kind": "talk",
+          "npc": "Askeladden",
+          "npc_id": 1295,
+          "tile": [
+            2658,
+            3660,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "vt_useless_rock"
+              },
+              {
+                "has_item": "viking_golden_fleece"
+              },
+              {
+                "has_item": "viking_golden_wool"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Get a pet rock from Askeladden outside the Longhall"
+        },
+        {
+          "kind": "talk",
+          "npc": "Lalli",
+          "npc_id": 1270,
+          "tile": [
+            2770,
+            3622,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "viking_golden_fleece"
+              },
+              {
+                "has_item": "viking_golden_wool"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Offer Lalli the pet rock so he asks for stone soup"
         },
         {
           "kind": "use",
           "item": "vt_useless_rock",
           "target_kind": "loc",
           "target": "Lalli's Stew",
+          "target_id": 4149,
+          "tile": [
+            2772,
+            3623,
+            0
+          ],
           "radius": 3,
-          "comment": "Use the pet rock in Lalli's cauldron stew"
+          "skip_if": {
+            "lacks_item": "vt_useless_rock"
+          },
+          "comment": "Add the pet rock to Lalli's cauldron stew"
+        },
+        {
+          "kind": "use",
+          "item": "onion",
+          "target_kind": "loc",
+          "target": "Lalli's Stew",
+          "target_id": 4149,
+          "tile": [
+            2772,
+            3623,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "lacks_item": "onion"
+          },
+          "comment": "Add onion to Lalli's cauldron stew"
+        },
+        {
+          "kind": "use",
+          "item": "cabbage",
+          "target_kind": "loc",
+          "target": "Lalli's Stew",
+          "target_id": 4149,
+          "tile": [
+            2772,
+            3623,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "lacks_item": "cabbage"
+          },
+          "comment": "Add cabbage to Lalli's cauldron stew"
+        },
+        {
+          "kind": "use",
+          "item": "potato",
+          "target_kind": "loc",
+          "target": "Lalli's Stew",
+          "target_id": 4149,
+          "tile": [
+            2772,
+            3623,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "lacks_item": "potato"
+          },
+          "comment": "Add potato to Lalli's cauldron stew"
         },
         {
           "kind": "talk",
-          "npc": "Olaf the Bard",
-          "npc_id": 1269,
+          "npc": "Lalli",
+          "npc_id": 1270,
           "tile": [
-            2673,
-            3683,
+            2770,
+            3622,
             0
           ],
           "radius": 4,
-          "comment": "Deliver the stew to Olaf and finish his trial"
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "viking_golden_fleece"
+              },
+              {
+                "has_item": "viking_golden_wool"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Receive the golden fleece from Lalli"
+        },
+        {
+          "kind": "use",
+          "item": "viking_golden_fleece",
+          "target_kind": "loc",
+          "target": "Spinning wheel",
+          "target_id": 4309,
+          "tile": [
+            2617,
+            3659,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "viking_golden_wool"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Spin the golden fleece into golden wool"
+        },
+        {
+          "kind": "use",
+          "item": "viking_golden_wool",
+          "target_kind": "item",
+          "target": "viking_unstrung_lyre",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "String the lyre with golden wool"
+        },
+        {
+          "kind": "use",
+          "item": "raw_shark",
+          "target_kind": "loc",
+          "target": "Strange altar",
+          "target_id": 4141,
+          "tile": [
+            2626,
+            3598,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "viking_enchanted_strung_lyre"
+          },
+          "comment": "Offer a raw shark to Fossegrimen to enchant the lyre"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4148,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2667,
+            3683,
+            0
+          ],
+          "radius": 2,
+          "choices": [
+            "Tie Me Chompy Bird Down"
+          ],
+          "comment": "Walk backstage into the Longhall"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Lyre",
+          "action": "Play",
+          "comment": "Play the enchanted lyre on stage to win Olaf's vote"
+        },
+        {
+          "kind": "wait",
+          "ticks": 35,
+          "close_modal": true,
+          "comment": "Wait for the Longhall lyre performance cutscene to finish"
         }
       ]
     },

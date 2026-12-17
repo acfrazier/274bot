@@ -221,18 +221,9 @@
             "legs": "desert_robe",
             "feet": "desert_boots"
           },
-          "forbid_slots": [
-            "hat",
-            "cape",
-            "neck",
-            "lefthand",
-            "hands",
-            "ring",
-            "quiver"
-          ],
-          "food_hp": 240,
+          "food_hp": 320,
           "reserved_slots": 10,
-          "comment": "Wield rune scimitar and strip armour: camp guards jail anyone wearing armour or a non-pickaxe weapon"
+          "comment": "Wear full rune helm/shield/amulet with desert clothes for the Mercenary Captain fight"
         },
         {
           "kind": "talk",

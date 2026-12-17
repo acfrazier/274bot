@@ -4,6 +4,7 @@ use super::custom_ball::BallGardenExec;
 use super::custom_death::DeathDiceExec;
 use super::custom_lock::ComboLockExec;
 use super::custom_mm::MmPuzzleExec;
+use super::custom_mortton::MorttonTempleExec;
 use super::custom_sheep::SheepHerdExec;
 use super::custom_upass::UpassGridExec;
 use super::custom_viking::VikingDraugenExec;
@@ -15,6 +16,7 @@ pub enum CustomExec {
     UpassGrid(UpassGridExec),
     ComboLock(ComboLockExec),
     MmPuzzle(MmPuzzleExec),
+    MorttonTemple(MorttonTempleExec),
     DeathDice(DeathDiceExec),
     BallGarden(BallGardenExec),
     SheepHerd(SheepHerdExec),
@@ -37,6 +39,7 @@ impl CustomExec {
                 ctx.selected,
             )?)),
             "mm_puzzle" => Ok(Self::MmPuzzle(MmPuzzleExec::from_args(args, ctx.selected)?)),
+            "mortton_temple_repair" => Ok(Self::MorttonTemple(MorttonTempleExec::new())),
             "death_harold_dice" => Ok(Self::DeathDice(DeathDiceExec::from_args(
                 args,
                 ctx.selected,
@@ -59,6 +62,7 @@ impl CustomExec {
             Self::UpassGrid(exec) => exec.poll(tick),
             Self::ComboLock(exec) => exec.poll(tick, ctx.walk_opts),
             Self::MmPuzzle(exec) => exec.poll(tick),
+            Self::MorttonTemple(exec) => exec.poll(tick, ctx.walk_opts),
             Self::DeathDice(exec) => exec.poll(tick, ctx.selected, ctx.walk_opts),
             Self::BallGarden(exec) => exec.poll(tick, ctx.walk_opts),
             Self::SheepHerd(exec) => exec.poll(tick, ctx.walk_opts),

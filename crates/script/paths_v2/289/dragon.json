@@ -331,8 +331,8 @@
           "locked_slots": {
             "lefthand": "antidragonbreathshield"
           },
-          "food_hp": 320,
-          "reserved_slots": 8
+          "food_hp": 460,
+          "reserved_slots": 3
         },
         {
           "kind": "use",

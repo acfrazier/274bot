@@ -489,6 +489,23 @@
           "comment": "Ring the bell near the Grail Maiden to be teleported inside the castle"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1738,
+          "name": "Staircase",
+          "action": "Climb-up",
+          "tile": [
+            2761,
+            4680,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 1
+          },
+          "comment": "Climb the Fisher Realm castle spiral stairs up to the Fisher King"
+        },
+        {
           "kind": "talk",
           "npc": "The Fisher King",
           "tile": [

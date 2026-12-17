@@ -12,7 +12,7 @@
       "level": 31
     }
   ],
-  "extra_coins": 2000,
+  "extra_coins": 3000,
   "must_keep": [
     "scorpioncageempty",
     "scorpioncagea",
@@ -23,7 +23,8 @@
     "jail_key",
     "dusty_key",
     "barcrawl_card",
-    "antidragonbreathshield"
+    "antidragonbreathshield",
+    "coins"
   ],
   "items": [
     {
@@ -492,6 +493,17 @@
         "I need to take the Kharid Scorpions to Thormac"
       ],
       "steps": [
+        {
+          "kind": "acquire",
+          "item": "coins",
+          "qty": 1000,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "coins",
+            "has_qty": 400
+          },
+          "comment": "Ensure coins are in pack for all 10 Barcrawl drinks and boat fares"
+        },
         {
           "kind": "talk",
           "npc": "Barbarian guard",

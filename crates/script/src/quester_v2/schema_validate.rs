@@ -39,6 +39,7 @@ const VALID_CUSTOM_HANDLERS: &[&str] = &[
     "upass_grid",
     "combination_lock",
     "mm_puzzle",
+    "mortton_temple_repair",
     "death_harold_dice",
     "ball_garden_stealth",
     "sheep_herd",

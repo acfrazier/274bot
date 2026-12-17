@@ -10,6 +10,7 @@ mod custom_ball;
 mod custom_death;
 mod custom_lock;
 mod custom_mm;
+mod custom_mortton;
 mod custom_sheep;
 mod custom_upass;
 mod custom_viking;

@@ -122,20 +122,9 @@
           "comment": "Ensure a pickaxe is held to clear the rockslide"
         },
         {
-          "kind": "acquire",
-          "item": "4doseprayerrestore",
-          "qty": 2,
-          "method": "bank",
-          "skip_if": {
-            "has_item": "4doseprayerrestore",
-            "has_qty": 2
-          },
-          "comment": "Withdraw 2 prayer potions for Protect from Melee uptime"
-        },
-        {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 500,
+          "food_hp": 520,
           "skip_if": {
             "any": [
               {
@@ -150,7 +139,7 @@
             ]
           },
           "comment": "Gear up for the Ice Queen before climbing White Wolf Mountain",
-          "reserved_slots": 5
+          "reserved_slots": 2
         },
         {
           "kind": "interact",

@@ -41,7 +41,10 @@
     "limestonebrick",
     "logs",
     "tinderbox",
-    "tarrominvial"
+    "tarrominvial",
+    "hammer",
+    "woodplank",
+    "swamppaste"
   ],
   "items": [
     {
@@ -69,24 +72,28 @@
       "qty": 1
     },
     {
-      "item": "limestone",
-      "qty": 5
-    },
-    {
-      "item": "woodplank",
-      "qty": 5
-    },
-    {
-      "item": "nails",
-      "qty": 5
-    },
-    {
       "item": "oliveoil4",
       "qty": 1
     },
     {
       "item": "coins",
       "qty": 200
+    },
+    {
+      "item": "limestonebrick",
+      "qty": 8
+    },
+    {
+      "item": "woodplank",
+      "qty": 8
+    },
+    {
+      "item": "swamppaste",
+      "qty": 40
+    },
+    {
+      "item": "hammer",
+      "qty": 1
     }
   ],
   "gear": {
@@ -710,39 +717,82 @@
       "steps": [
         {
           "kind": "acquire",
+          "item": "hammer",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "hammer"
+          },
+          "comment": "Withdraw hammer for Flamtaer temple repair"
+        },
+        {
+          "kind": "acquire",
           "item": "limestonebrick",
-          "qty": 5,
-          "method": "craft",
-          "comment": "Carve limestone into bricks with a chisel (Crafting 12)"
+          "qty": 8,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "limestonebrick",
+            "has_qty": 5
+          },
+          "comment": "Withdraw limestone bricks for Flamtaer temple repair"
         },
         {
           "kind": "acquire",
           "item": "woodplank",
-          "qty": 5,
-          "method": "shop",
-          "comment": "Buy wooden planks from Razmire's building store"
+          "qty": 8,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "woodplank",
+            "has_qty": 5
+          },
+          "comment": "Withdraw wooden planks for Flamtaer temple repair"
         },
         {
           "kind": "acquire",
-          "item": "nails",
-          "qty": 5,
-          "method": "shop",
-          "comment": "Buy nails from Razmire's building store"
+          "item": "swamppaste",
+          "qty": 40,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "swamppaste",
+            "has_qty": 25
+          },
+          "comment": "Withdraw swamp paste for Flamtaer temple repair"
+        },
+        {
+          "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "tinderbox"
+          },
+          "comment": "Withdraw tinderbox to light the Fire altar"
+        },
+        {
+          "kind": "acquire",
+          "item": "oliveoil4",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "oliveoil4"
+          },
+          "comment": "Withdraw olive oil for sanctifying"
         },
         {
           "kind": "walk",
           "tile": [
-            3502,
-            3318,
+            3506,
+            3313,
             0
           ],
-          "radius": 6,
+          "radius": 4,
           "comment": "Go to the Flamtaer temple ruins north-east of Mort'ton"
         },
         {
-          "kind": "wait",
-          "ticks": 20,
-          "comment": "GAP: temple repair requires monitored wall repairs until the fire altar appears"
+          "kind": "custom",
+          "handler": "mortton_temple_repair",
+          "args": {},
+          "comment": "Repair all 15 Flamtaer temple walls until the Fire altar appears"
         }
       ]
     },
@@ -755,15 +805,47 @@
       "steps": [
         {
           "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "tinderbox"
+          },
+          "comment": "Ensure tinderbox is held to light the Fire altar"
+        },
+        {
+          "kind": "acquire",
           "item": "oliveoil4",
           "qty": 1,
-          "comment": "Bring a flask of olive oil (from afflicted rewards or bank)"
+          "method": "bank",
+          "skip_if": {
+            "has_item": "oliveoil4"
+          },
+          "comment": "Ensure olive oil is held before sanctifying"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4091,
+          "name": "Fire altar",
+          "action": "Light",
+          "tile": [
+            3506,
+            3316,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "sacred_oil4"
+          },
+          "comment": "Light the sanctified Fire altar"
         },
         {
           "kind": "use",
           "item": "oliveoil4",
           "target_kind": "loc",
-          "target": "templefire_altar_nofire",
+          "target": "Flaming Fire altar",
+          "target_id": 4090,
           "tile": [
             3506,
             3316,
@@ -771,7 +853,10 @@
           ],
           "radius": 4,
           "repeat": 0,
-          "comment": "Place the olive oil in the sacred flame to make sacred oil"
+          "skip_if": {
+            "has_item": "sacred_oil4"
+          },
+          "comment": "Use olive oil on the flaming Fire altar to make sacred oil"
         }
       ]
     },

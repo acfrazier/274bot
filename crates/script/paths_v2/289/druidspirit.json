@@ -148,12 +148,11 @@
           "choices": [
             "Is there anything else interesting to do around here?",
             "Well, what is it, I may be able to help?",
-            "Yes, I'll go and look for him."
+            "Yes, I'll go and look for him.",
+            "Yes, I'm sure.",
+            "Ok, thanks."
           ],
-          "skip_if": {
-            "has_item": "dagger_wolfbane"
-          },
-          "comment": "Reclaim Wolfbane dagger from Drezel if needed after Priest in Peril"
+          "comment": "Complete Drezel's post-Priest-in-Peril dialogue and accept Nature Spirit"
         },
         {
           "kind": "talk",
@@ -167,25 +166,11 @@
           "choices": [
             "Is there anything else interesting to do around here?",
             "Well, what is it, I may be able to help?",
-            "Yes, I'll go and look for him."
+            "Yes, I'll go and look for him.",
+            "Yes, I'm sure.",
+            "Ok, thanks."
           ],
-          "comment": "Complete Drezel's post-Priest-in-Peril holy barrier dialogue"
-        },
-        {
-          "kind": "talk",
-          "npc": "Drezel",
-          "tile": [
-            3440,
-            9895,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "Is there anything else interesting to do around here?",
-            "Well, what is it, I may be able to help?",
-            "Yes, I'll go and look for him."
-          ],
-          "comment": "Accept the search for Filliman Tarlock from Drezel"
+          "comment": "Follow up with Drezel if the first conversation only reclaimed Wolfbane or unlocked the barrier"
         }
       ]
     },
@@ -544,7 +529,6 @@
             0
           ],
           "radius": 4,
-          "continue_only": true,
           "comment": "Ask Drezel to bless you so the bloom spell can be cast"
         }
       ]

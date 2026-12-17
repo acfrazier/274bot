@@ -251,9 +251,9 @@
           "radius": 2,
           "skip_if": {
             "in_area": [
-              2602,
-              3872,
-              2609,
+              2610,
+              3871,
+              2616,
               3879,
               1
             ]
@@ -269,8 +269,8 @@
             1
           ],
           "radius": 3,
-          "continue_only": true,
-          "comment": "Discuss peace with Etceteria"
+          "comment": "Discuss peace with Etceteria",
+          "npc_id": 1359
         }
       ]
     },
@@ -291,7 +291,6 @@
             1
           ],
           "radius": 3,
-          "continue_only": true,
           "comment": "King Vargas demands a new Etceterian national anthem"
         }
       ]
@@ -335,8 +334,8 @@
             1
           ],
           "radius": 3,
-          "continue_only": true,
-          "comment": "Queen Sigrid asks for a new anthem"
+          "comment": "Queen Sigrid asks for a new anthem",
+          "npc_id": 1359
         }
       ]
     },
@@ -478,8 +477,8 @@
             1
           ],
           "radius": 3,
-          "continue_only": true,
-          "comment": "Queen Sigrid accepts the anthem and gives the treaty"
+          "comment": "Queen Sigrid accepts the anthem and gives the treaty",
+          "npc_id": 1359
         }
       ]
     },
@@ -526,7 +525,8 @@
           "skip_if": {
             "has_item": "misc_treaty"
           },
-          "comment": "Recover the treaty if lost"
+          "comment": "Recover the treaty if lost",
+          "npc_id": 1359
         },
         {
           "kind": "talk",
@@ -537,7 +537,6 @@
             1
           ],
           "radius": 3,
-          "continue_only": true,
           "comment": "King Vargas takes the treaty and needs a giant pen"
         }
       ]
@@ -602,7 +601,6 @@
             1
           ],
           "radius": 3,
-          "continue_only": true,
           "comment": "King Vargas signs the treaty"
         }
       ]
@@ -623,7 +621,6 @@
             1
           ],
           "radius": 3,
-          "continue_only": true,
           "comment": "Begin courtship with Princess Astrid"
         },
         {
@@ -790,7 +787,6 @@
             1
           ],
           "radius": 3,
-          "continue_only": true,
           "comment": "Begin courtship with Prince Brand"
         },
         {
@@ -1002,7 +998,6 @@
             1
           ],
           "radius": 3,
-          "continue_only": true,
           "comment": "Claim the regency once married and supported"
         }
       ]

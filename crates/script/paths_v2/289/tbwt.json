@@ -574,9 +574,28 @@
           "comment": "Add the banana slices to the Karamjan rum"
         },
         {
+          "kind": "walk",
+          "tile": [
+            2794,
+            2979,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2791,
+              2988,
+              0
+            ]
+          },
+          "comment": "Stand east of Cairn Isle climbing rocks before climbing west"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Climbing rocks",
+          "name": "Rocks",
           "action": "Climb",
           "tile": [
             2792,
@@ -589,11 +608,12 @@
               2752,
               2960,
               2791,
-              3007,
+              2988,
               0
             ]
           },
-          "comment": "Climb the rocks west of the village to reach Tinsay"
+          "comment": "Climb the rocks west of the village to reach Tinsay",
+          "id": 2231
         },
         {
           "kind": "talk",
@@ -981,7 +1001,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Climbing rocks",
+          "name": "Rocks",
           "action": "Climb",
           "tile": [
             2792,
@@ -998,7 +1018,8 @@
               0
             ]
           },
-          "comment": "Climb back down from Tinsay's cairn"
+          "comment": "Climb back down from Tinsay's cairn",
+          "id": 2231
         },
         {
           "kind": "acquire",
