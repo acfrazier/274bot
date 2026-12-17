@@ -7,6 +7,8 @@ use super::super::burst_types::{
 };
 use super::super::teller_script::tile_tuple;
 use super::{BurstLoopState, BurstRig, LiveEnvironment, Settled, Verdicts};
+use api::host_log;
+use api::hostlog::{Category, Level};
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::Instant;
@@ -246,7 +248,10 @@ pub(super) fn write_evidence(path: &Path, evidence: &serde_json::Value, started:
         serde_json::to_vec_pretty(evidence).expect("serialize ten-guest evidence JSON"),
     )
     .unwrap_or_else(|error| panic!("write {}: {error}", path.display()));
-    println!(
+    host_log!(
+        stderr;
+        Category::BankOp,
+        Level::Info,
         "ten-guest bank-pick evidence={} wall_ms={}",
         path.display(),
         started.elapsed().as_millis()

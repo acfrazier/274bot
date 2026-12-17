@@ -407,7 +407,10 @@ fn debug_trade_edge_flax(
             || stage_before != stage_after
     });
     if changed {
-        eprintln!(
+        api::host_log!(
+            stderr;
+            api::hostlog::Category::InteractTrace,
+            api::hostlog::Level::Info,
             "PAIR_TRADE_EDGE actor={actor} tick={} offer={} confirm={} partner={} accept_id={} modal_gen={} inv_gen={} my_gen={:?} their_gen={:?} my_available={} their_available={} my_stopped={} their_stopped={} offer_mine={} offer_theirs={} held_flax={} held_string={} stage={stage_before:?}->{stage_after:?}",
             observation.tick,
             observation.trade_offer_open,

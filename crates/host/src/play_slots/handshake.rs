@@ -153,8 +153,7 @@ impl SlotLoginState {
                     .iter_mut()
                     .find(|s| s.username == username)
                 {
-                    row.startup_phase = StartupPhase::Error;
-                    row.startup_phase_started = Instant::now();
+                    row.enter_startup_phase(StartupPhase::Error);
                     row.error = Some(format!("public world preference failed: {error}"));
                 }
                 args.arm.hold_login_on_error();

@@ -47,7 +47,10 @@ fn drive_login(client: &mut Client, g: &mut Live, now: Instant) {
     match g.phase.clone() {
         Phase::WaitReady => {
             if client.ingame && client.scene_state == 2 && g.snap.local_player().is_some() {
-                println!(
+                api::host_log!(
+                    stderr;
+                    api::hostlog::Category::BankOp,
+                    api::hostlog::Level::Info,
                     "live_bank_fetch: ready tile={:?} scene={}",
                     g.snap.tile(),
                     g.snap.scene_state()
@@ -76,7 +79,10 @@ fn drive_login(client: &mut Client, g: &mut Live, now: Instant) {
                 && g.snap.local_player().is_some()
                 && g.snap.inventory_size() > 0
             {
-                println!(
+                api::host_log!(
+                    stderr;
+                    api::hostlog::Category::BankOp,
+                    api::hostlog::Level::Info,
                     "live_bank_fetch: relogged tile={:?} side_icon[3]={} inventory_size={}",
                     g.snap.tile(),
                     client.side_icon[3],
@@ -109,7 +115,13 @@ fn drive_reseed(client: &mut Client, g: &mut Live, now: Instant) {
                 .expect("tutorial reseed armed before waiting");
             match reseed.check(&g.snap) {
                 Ok(true) => {
-                    println!("{}", scenario::tutorial::confirmation_log());
+                    api::host_log!(
+                        stderr;
+                        api::hostlog::Category::BankOp,
+                        api::hostlog::Level::Info,
+                        "{}",
+                        scenario::tutorial::confirmation_log()
+                    );
                     g.phase = Phase::Tele { leg: 0 };
                     g.last_cheat = now;
                 }
@@ -294,7 +306,10 @@ fn plan_seeded_leg(
         avoid: Vec::new(),
         progress: Default::default(),
     };
-    println!(
+    api::host_log!(
+        stderr;
+        api::hostlog::Category::BankOp,
+        api::hostlog::Level::Info,
         "live_bank_fetch: leg {leg} {} {:?} {:?} from={from:?} plan={:?}",
         BANKS[spec.bank].0, spec.access, spec.owner, fetch.steps
     );
@@ -354,7 +369,10 @@ fn run_leg(client: &mut Client, g: &mut Live, leg: usize, spec: LegSpec, now: In
     }
     if g.snap.bank_loaded() && !g.run.bank_facts_logged {
         g.run.bank_facts_logged = true;
-        println!(
+        api::host_log!(
+            stderr;
+            api::hostlog::Category::BankOp,
+            api::hostlog::Level::Info,
             "live_bank_fetch: {label}: bank open: side_icon[3]={} inventory={:?} inv()={:?} bank_side={:?}",
             client.side_icon[3],
             rows(g.snap.inventory()),
@@ -431,7 +449,10 @@ fn pump_leg_once(
         here,
         key.0,
     ) {
-        println!(
+        api::host_log!(
+            stderr;
+            api::hostlog::Category::BankOp,
+            api::hostlog::Level::Info,
             "live_bank_fetch: {label}: Open send witness player_tick={} action={} args=({},{},{}) from={:?}",
             open.tick,
             open.action.0,
@@ -442,18 +463,27 @@ fn pump_leg_once(
         );
         g.run.open = Some(open);
     } else if front_before == Some(BankStep::Open) && action.0 != -1 {
-        println!(
+        api::host_log!(
+            stderr;
+            api::hostlog::Category::BankOp,
+            api::hostlog::Level::Info,
             "live_bank_fetch: {label}: ignored non-Open witness player_tick={} action={}",
             key.0, action.0
         );
     } else if front_after == Some(BankStep::Open) {
-        println!(
+        api::host_log!(
+            stderr;
+            api::hostlog::Category::BankOp,
+            api::hostlog::Level::Info,
             "live_bank_fetch: {label}: no expected Open action player_tick={} action={}",
             key.0, action.0
         );
     }
     if front_after != g.run.front {
-        println!(
+        api::host_log!(
+            stderr;
+            api::hostlog::Category::BankOp,
+            api::hostlog::Level::Info,
             "live_bank_fetch: {label}: {:?} -> {front_after:?} here={here:?} pumps={} player_tick={} bank_com={} inventory={:?} bank_side={:?} worn={:?}",
             g.run.front,
             g.run.pumps,
@@ -506,7 +536,10 @@ fn finish_leg(
         return;
     }
     if g.snap.bank_component_id() >= 0 {
-        println!(
+        api::host_log!(
+            stderr;
+            api::hostlog::Category::BankOp,
+            api::hostlog::Level::Info,
             "live_bank_fetch: {label}: waiting for bank-close observation player_tick={}",
             client.gens.player
         );
@@ -528,7 +561,12 @@ fn finish_leg(
             .map(|t| now.duration_since(t).as_secs_f32())
             .unwrap_or(0.0)
     );
-    println!("live_bank_fetch: PASS {line}");
+    api::host_log!(
+        stderr;
+        api::hostlog::Category::BankOp,
+        api::hostlog::Level::Info,
+        "live_bank_fetch: PASS {line}"
+    );
     g.passed.push(line);
     g.arm = WalkArm::default();
     g.navs.lock().expect("navs mutex poisoned").clear();

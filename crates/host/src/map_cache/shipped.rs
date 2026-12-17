@@ -290,8 +290,11 @@ impl ShippedSource {
 
     pub(super) fn reject(&self, key: Digest, what: &str, error: &MapCacheError) {
         if self.rejected.lock().insert(key) {
-            eprintln!(
-                "host-play: shipped map {what} {key} is not used ({error}); \
+            api::host_log!(
+                stderr;
+                api::hostlog::Category::Lifecycle,
+                api::hostlog::Level::Warn,
+                "shipped map {what} {key} is not used ({error}); \
                  the local bake stays available"
             );
         }

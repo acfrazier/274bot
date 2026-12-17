@@ -9,7 +9,6 @@ use std::time::Duration;
 use crate::{wake_channel, FrameBuf, SlotInput, SlotPark, SlotRender, SlotWake};
 use api::host_log;
 use api::hostlog::{Category, Level};
-use api::identity::SlotKeyMinter;
 use api::lifecycle::Intent;
 use script::local_state::SlotState;
 use vault::Profile;
@@ -25,10 +24,11 @@ use crate::play_status::{lock_statuses, SlotStatus};
 use crate::script_runtime::{script_slot_bind_incarnation, ScriptSlot};
 use crate::{public_worlds, Play};
 
-/// The process's slot worker lifetimes: Play assigns one `SlotKey` per
-/// spawned worker. Process-wide, so two `Play`s in one process never share
-/// a key; never reused, refused at exhaustion.
-static SLOT_KEYS: SlotKeyMinter = SlotKeyMinter::new();
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SlotRetirement {
+    Stop,
+    Reap,
+}
 
 /// Retire one failed lifetime's script state without replaying its poisoned
 /// mutex on the UI thread. `stop` is still attempted to tear down a usable
@@ -103,11 +103,29 @@ impl Play {
     /// is the row removed. Lock order is the Stop paths' (script, then
     /// statuses), never nested: each guard ends before the next is taken.
     fn take_slot_for_stop(&mut self, name: &str) -> Option<thread::JoinHandle<()>> {
-        #[cfg(test)]
-        let arm = self.slots.arms.get(name).cloned();
         self.signal_slot_stop(name);
         self.slots.spawned.remove(name);
         self.slots.arms.remove(name);
+        let wake = self.retire_slot_registries(name, SlotRetirement::Stop);
+        let handle = self.slots.handles.remove(name);
+        if let (Some(_), Some(wake)) = (&handle, wake) {
+            wake.wake();
+        }
+        handle
+    }
+
+    /// Remove `name` from every name-owned registry, one guard at a time in
+    /// the order scripts, statuses, cheats, wires, wire refusals, neural
+    /// combat, navs, wakes, focus; no guard is held while taking the next.
+    /// The removed script stops after the script wall is released. Only a
+    /// Stop retires the run on the status row and drops it; a reaped worker
+    /// keeps its terminal row for the operator. Returns the removed control
+    /// wake so a Stop can wake its worker last.
+    fn retire_slot_registries(
+        &mut self,
+        name: &str,
+        retirement: SlotRetirement,
+    ) -> Option<SlotWake> {
         let removed = self
             .scripting
             .scripts
@@ -117,13 +135,15 @@ impl Play {
         if let Some(slot) = removed {
             stop_retired_script(slot);
         }
-        lock_statuses(&self.statuses).retain_mut(|status| {
-            if status.username != name {
-                return true;
-            }
-            status.retire_script_run();
-            false
-        });
+        if retirement == SlotRetirement::Stop {
+            lock_statuses(&self.statuses).retain_mut(|status| {
+                if status.username != name {
+                    return true;
+                }
+                status.retire_script_run();
+                false
+            });
+        }
         self.scripting
             .cheats
             .lock()
@@ -141,20 +161,17 @@ impl Play {
             .remove(name);
         #[cfg(feature = "neural-combat")]
         self.scripting.neural_combat.remove_slot(name);
-        #[cfg(test)]
-        if let Some(arm) = arm.as_ref() {
-            arm.signal_stop_cleanup_for_test();
-        }
+        self.nav
+            .navs
+            .lock()
+            .expect("navs mutex poisoned")
+            .remove(name);
+        let wake = self.slots.wakes.remove(name);
         if self.slots.focused.as_deref() == Some(name) {
             self.slots.focused = None;
             self.queue.lock().set_preferred_owner(None);
         }
-        let handle = self.slots.handles.remove(name);
-        if handle.is_some() {
-            self.wake(name);
-        }
-        self.slots.wakes.remove(name);
-        handle
+        wake
     }
 
     /// Retire workers that ended without Stop while preserving their terminal
@@ -182,42 +199,7 @@ impl Play {
             self.queue.lock().leave_owner(arm.queue_owner);
         }
         self.slots.spawned.remove(name);
-        let removed = self
-            .scripting
-            .scripts
-            .lock()
-            .expect("scripts mutex poisoned")
-            .remove(name);
-        if let Some(slot) = removed {
-            stop_retired_script(slot);
-        }
-        self.scripting
-            .cheats
-            .lock()
-            .expect("cheats mutex poisoned")
-            .remove(name);
-        self.scripting
-            .wires
-            .lock()
-            .expect("wires mutex poisoned")
-            .remove(name);
-        self.scripting
-            .wire_refusals
-            .lock()
-            .expect("wire_refusals mutex poisoned")
-            .remove(name);
-        #[cfg(feature = "neural-combat")]
-        self.scripting.neural_combat.remove_slot(name);
-        self.nav
-            .navs
-            .lock()
-            .expect("navs mutex poisoned")
-            .remove(name);
-        self.slots.wakes.remove(name);
-        if self.slots.focused.as_deref() == Some(name) {
-            self.slots.focused = None;
-            self.queue.lock().set_preferred_owner(None);
-        }
+        self.retire_slot_registries(name, SlotRetirement::Reap);
         if let Some(handle) = self.slots.handles.remove(name) {
             let _ = handle.join();
         }
@@ -244,7 +226,8 @@ impl Play {
     }
 
     /// Join completed asynchronous stops. `is_finished` makes every join in
-    /// this method non-blocking.
+    /// this method non-blocking. A stopping worker can still recreate its
+    /// nav bot after Stop removed it, so every Stop join drops it again.
     pub fn reap_stopped_slots(&mut self) {
         let finished: Vec<String> = self
             .slots
@@ -256,8 +239,20 @@ impl Play {
         for name in finished {
             if let Some(handle) = self.slots.retiring.remove(&name) {
                 let _ = handle.join();
+                self.drop_stopped_nav_bot(&name);
             }
         }
+    }
+
+    fn drop_stopped_nav_bot(&self, name: &str) {
+        if self.slots.spawned.contains(name) {
+            return;
+        }
+        self.nav
+            .navs
+            .lock()
+            .expect("navs mutex poisoned")
+            .remove(name);
     }
 
     /// Copy every status row into `out`, reusing its rows' buffers (see
@@ -287,10 +282,12 @@ impl Play {
     pub fn stop_slot(&mut self, name: &str) {
         if let Some(handle) = self.slots.retiring.remove(name) {
             let _ = handle.join();
+            self.drop_stopped_nav_bot(name);
             return;
         }
         if let Some(handle) = self.take_slot_for_stop(name) {
             let _ = handle.join();
+            self.drop_stopped_nav_bot(name);
         }
     }
 
@@ -407,7 +404,7 @@ impl Play {
         if self.slots.spawned.contains(&profile.username) {
             return Ok(());
         }
-        let state = self.prepare_spawn_state(&profile, mailbox, arm)?;
+        let state = self.prepare_spawn_state(&profile, mailbox, arm);
         let username = profile.username.clone();
         let slot_input = input.unwrap_or_else(SlotInput::new);
         let slot_state = self
@@ -437,15 +434,15 @@ impl Play {
         Ok(())
     }
 
-    /// Mint this lifetime's slot key, register the spawn state and arm, and
-    /// open the control wake; the handles feed the worker-thread args.
+    /// Register the spawn state and arm, and open the control wake; the
+    /// handles feed the worker-thread args. The render head carries the
+    /// arm's slot key, the one its queue owner and script seat use.
     fn prepare_spawn_state(
         &mut self,
         profile: &Profile,
         mailbox: Option<Arc<FrameBuf>>,
         arm: Option<Arc<SlotArm>>,
-    ) -> Result<SpawnState, String> {
-        let slot_key = SLOT_KEYS.mint().map_err(|error| error.to_string())?;
+    ) -> SpawnState {
         self.slots.spawned.insert(profile.username.clone());
         let arm = arm.unwrap_or_else(|| SlotArm::new(profile.uid, true));
         sync_profile_arm(&arm, profile);
@@ -453,17 +450,17 @@ impl Play {
             .arms
             .insert(profile.username.clone(), Arc::clone(&arm));
         let (wake, park) = wake_channel();
-        let slot_render = mailbox.map(|mailbox| SlotRender::new(slot_key, mailbox));
+        let slot_render = mailbox.map(|mailbox| SlotRender::new(arm.slot(), mailbox));
         #[cfg(feature = "render-test-hooks")]
         let slot_render = self.attach_render_test_control(slot_render, &profile.username);
         let worker_wake = wake.clone();
         self.slots.wakes.insert(profile.username.clone(), wake);
-        Ok(SpawnState {
+        SpawnState {
             slot_render,
             park,
             worker_wake,
             arm,
-        })
+        }
     }
 
     /// Build the one argument bundle the slot worker thread owns from the
@@ -733,3 +730,7 @@ impl Play {
             .map(|worlds| worlds.worlds[index].number)
     }
 }
+
+#[cfg(test)]
+#[path = "lifecycle_tests.rs"]
+mod lifecycle_tests;

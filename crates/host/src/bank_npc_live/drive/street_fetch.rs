@@ -3,6 +3,8 @@ use super::super::leg_types::{
     LEG_TIMEOUT,
 };
 use crate::{ProfileOptions, SharedClientTemplate, WalkArm};
+use api::host_log;
+use api::hostlog::{Category, Level};
 use api::snapshot::GameSnapshot;
 use nav_planner::pack::BankAccess;
 use nav_planner::world::NavWorld;
@@ -70,7 +72,10 @@ fn load_street_worlds(options: &ProfileOptions) -> (Arc<NavWorld>, Arc<NavWorld>
         full.banks().len(),
         booths.banks().len()
     );
-    println!(
+    host_log!(
+        stderr;
+        Category::BankOp,
+        Level::Info,
         "live_bank_fetch: port={:?} http={:?} cache={:?} stands={} booths={}",
         options.port,
         options.http_port,
@@ -143,9 +148,19 @@ fn await_fetch_verdict(
                     "live bank fetch without ingame scene 2"
                 );
                 for line in &live_state.lock().passed {
-                    println!("live_bank_fetch: {line}");
+                    host_log!(
+                        stderr;
+                        Category::BankOp,
+                        Level::Info,
+                        "live_bank_fetch: {line}"
+                    );
                 }
-                println!("PASS: live_bankbudget_fetch_from_the_street");
+                host_log!(
+                    stderr;
+                    Category::BankOp,
+                    Level::Info,
+                    "PASS: live_bankbudget_fetch_from_the_street"
+                );
                 return;
             }
             Phase::Fail(msg) => panic!("FAIL: live_bankbudget_fetch_from_the_street: {msg}"),

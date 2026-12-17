@@ -1,48 +1,30 @@
 //! 274 bot host: one OS thread per client slot plus Play orchestration.
 
 #![recursion_limit = "256"]
+#![cfg_attr(not(test), deny(clippy::disallowed_macros))]
 
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 mod auto_run;
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 pub mod capacity;
 #[cfg(feature = "draw-memory-case")]
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 pub mod draw_memory_case;
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 mod input_observation;
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 pub mod lock_order;
 #[cfg(feature = "lockstep")]
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 pub mod lockstep;
 pub use input_observation::InputLineageGuard;
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 pub mod login_queue;
 #[cfg(feature = "performance-profile")]
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 pub mod performance_profile;
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 mod random;
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 pub mod render;
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 pub mod render_head;
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 mod script_policy;
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 mod slot;
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 mod slot_cadence;
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 mod slot_debug;
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 mod slot_frame;
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 mod slot_io;
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 mod slot_loop;
-#[cfg_attr(not(test), deny(clippy::disallowed_macros))]
 mod slot_phases;
 
 pub mod admission;
