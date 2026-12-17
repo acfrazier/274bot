@@ -186,7 +186,11 @@ impl CombatStepRunner {
             }
             NeuralOutcome::Flee(_) => {
                 self.phase = None;
-                self.pending_failure = Some("neural combat triggered emergency flee");
+                if !self.neural_declined {
+                    self.neural_declined = true;
+                } else {
+                    self.pending_failure = Some("neural combat triggered emergency flee");
+                }
             }
             NeuralOutcome::MaxTicks => {
                 self.phase = None;

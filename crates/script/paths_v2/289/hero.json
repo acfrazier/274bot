@@ -31,6 +31,8 @@
   ],
   "extra_coins": 131,
   "must_keep": [
+    "bronze_pickaxe",
+    "ice_gloves",
     "hot_feather",
     "petecandlestick",
     "master_thief_armband",
@@ -112,6 +114,25 @@
           "comment": "Ensure a pickaxe is held to clear the rockslide"
         },
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ice_gloves"
+              },
+              {
+                "worn_item": "ice_gloves"
+              },
+              {
+                "has_item": "hot_feather"
+              }
+            ]
+          },
+          "comment": "Gear up for the Ice Queen before climbing White Wolf Mountain"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "herorockslide",
@@ -132,15 +153,32 @@
               },
               {
                 "has_item": "hot_feather"
+              },
+              {
+                "in_area": [
+                  2820,
+                  9900,
+                  2890,
+                  9980,
+                  0
+                ]
               }
             ]
           },
           "comment": "Clear the rockslide blocking the Ice Queen's cave"
         },
         {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 120,
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1759,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2845,
+            3516,
+            0
+          ],
+          "radius": 2,
           "skip_if": {
             "any": [
               {
@@ -151,10 +189,19 @@
               },
               {
                 "has_item": "hot_feather"
+              },
+              {
+                "in_area": [
+                  2820,
+                  9900,
+                  2890,
+                  9980,
+                  0
+                ]
               }
             ]
           },
-          "comment": "Gear up for the Ice Queen"
+          "comment": "Climb down the White Wolf Mountain ladder into the Ice Queen's lair"
         },
         {
           "kind": "combat",

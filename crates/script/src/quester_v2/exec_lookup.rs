@@ -458,10 +458,13 @@ pub(super) fn find_nearest_ground<'a>(
         Some(tile) => Some(tile),
         None => snapshot.here().map(|h| h.value),
     };
-    let alias_id = want_id.is_none().then(|| {
-        let data = selected?;
-        resolve_item_id(data, want_name?)
-    }).flatten();
+    let alias_id = want_id
+        .is_none()
+        .then(|| {
+            let data = selected?;
+            resolve_item_id(data, want_name?)
+        })
+        .flatten();
     let mut best: Option<(&GroundItemView, i32)> = None;
     for obj in rows {
         if !matches_id_or_name(
@@ -503,13 +506,7 @@ pub(super) fn find_nearest_loc<'a>(
         .flatten();
     let mut best: Option<(&LocView, i32)> = None;
     for loc in rows {
-        if !matches_id_or_name(
-            loc.id,
-            loc.name.as_deref(),
-            want_id,
-            alias_id,
-            want_name,
-        ) {
+        if !matches_id_or_name(loc.id, loc.name.as_deref(), want_id, alias_id, want_name) {
             continue;
         }
         if let Some(act) = want_action.filter(|a| !a.is_empty()) {

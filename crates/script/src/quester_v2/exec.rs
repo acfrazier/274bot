@@ -112,7 +112,7 @@ pub(super) fn walk_reach(
 ) -> WalkRequest {
     walk_with_arrival(
         target,
-        radius,
+        radius.min(1),
         loc_id,
         nav_planner::contract::ArrivalKind::Reach,
         options,

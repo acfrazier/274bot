@@ -615,19 +615,6 @@
           "comment": "Climb out of the crypt"
         },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Large door",
-          "action": "Open",
-          "tile": [
-            3409,
-            3489,
-            0
-          ],
-          "radius": 2,
-          "comment": "Leave the temple"
-        },
-        {
           "kind": "walk",
           "tile": [
             3407,
@@ -635,7 +622,7 @@
             0
           ],
           "radius": 2,
-          "comment": "Re-enter through the large door"
+          "comment": "Approach the temple's large door from the west"
         },
         {
           "kind": "interact",
@@ -648,7 +635,26 @@
             0
           ],
           "radius": 2,
+          "skip_if": {
+            "in_area": [
+              3409,
+              3482,
+              3420,
+              3496,
+              0
+            ]
+          },
           "comment": "Enter the temple"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3416,
+            3484,
+            0
+          ],
+          "radius": 2,
+          "comment": "Approach the south spiral stairs inside the temple"
         },
         {
           "kind": "interact",
@@ -830,19 +836,6 @@
           "comment": "Climb out of the crypt"
         },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Large door",
-          "action": "Open",
-          "tile": [
-            3409,
-            3489,
-            0
-          ],
-          "radius": 2,
-          "comment": "Leave the temple"
-        },
-        {
           "kind": "walk",
           "tile": [
             3407,
@@ -850,7 +843,7 @@
             0
           ],
           "radius": 2,
-          "comment": "Approach the temple door again"
+          "comment": "Approach the temple's large door from the west"
         },
         {
           "kind": "interact",
@@ -863,7 +856,26 @@
             0
           ],
           "radius": 2,
+          "skip_if": {
+            "in_area": [
+              3409,
+              3482,
+              3420,
+              3496,
+              0
+            ]
+          },
           "comment": "Enter the temple"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3416,
+            3484,
+            0
+          ],
+          "radius": 2,
+          "comment": "Approach the south spiral stairs inside the temple"
         },
         {
           "kind": "interact",

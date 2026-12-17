@@ -381,147 +381,6 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Manhole",
-          "action": "Open",
-          "tile": [
-            2529,
-            3303,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "in_area": [
-              2496,
-              3264,
-              2560,
-              3328,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Manhole",
-          "action": "Climb-down",
-          "tile": [
-            2529,
-            3303,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "in_area": [
-              2496,
-              3264,
-              2560,
-              3328,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Mud pile",
-          "action": "Climb",
-          "tile": [
-            2561,
-            9738,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "in_area": [
-              2560,
-              3328,
-              2624,
-              3392,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "interact",
-          "target_kind": "ground",
-          "name": "Picture",
-          "action": "Take",
-          "tile": [
-            2576,
-            3334,
-            0
-          ],
-          "radius": 3,
-          "skip_if": {
-            "has_item": "elena_picture"
-          }
-        },
-        {
-          "kind": "use",
-          "item": "spade",
-          "target_kind": "loc",
-          "target": "Mud patch",
-          "tile": [
-            2566,
-            3331,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              2560,
-              3328,
-              2624,
-              3392,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Manhole",
-          "action": "Open",
-          "tile": [
-            2529,
-            3303,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "in_area": [
-              2496,
-              3264,
-              2560,
-              3328,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Manhole",
-          "action": "Climb-down",
-          "tile": [
-            2529,
-            3303,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "in_area": [
-              2496,
-              3264,
-              2560,
-              3328,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
           "name": "Sewer pipe",
           "action": "Search",
           "tile": [
@@ -753,14 +612,15 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2528,
           "name": "Door",
           "action": "Open",
           "tile": [
-            2529,
+            2530,
             3314,
             0
           ],
-          "radius": 2,
+          "radius": 1,
           "skip_if": {
             "in_area": [
               2530,

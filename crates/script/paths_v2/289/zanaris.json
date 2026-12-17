@@ -159,12 +159,19 @@
         {
           "kind": "equip",
           "forbid_slots": [
-            "lefthand",
-            "righthand",
-            "legs",
+            "hat",
+            "cape",
             "neck",
-            "ring"
+            "righthand",
+            "torso",
+            "lefthand",
+            "legs",
+            "hands",
+            "feet",
+            "ring",
+            "quiver"
           ],
+          "min_free_slots": 24,
           "skip_if": {
             "any": [
               {
@@ -200,10 +207,31 @@
         },
         {
           "kind": "equip",
-          "style": "melee",
           "food_hp": 240,
           "reserved_slots": 10,
-          "comment": "Food for the Tree spirit fight"
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2816,
+                  3328,
+                  2879,
+                  3391,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2816,
+                  9728,
+                  2879,
+                  9791,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Food for the Tree spirit fight without re-equipping weapons or armour"
         },
         {
           "kind": "acquire",
@@ -297,7 +325,26 @@
           ],
           "radius": 3,
           "skip_if": {
-            "on_level": 0
+            "any": [
+              {
+                "in_area": [
+                  2816,
+                  3328,
+                  2879,
+                  3391,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2816,
+                  9728,
+                  2879,
+                  9791,
+                  0
+                ]
+              }
+            ]
           },
           "comment": "Disembark on Entrana"
         },

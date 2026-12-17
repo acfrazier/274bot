@@ -89,6 +89,29 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 1754,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2677,
+            3405,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2620,
+              9750,
+              2720,
+              9870,
+              0
+            ]
+          },
+          "comment": "Climb down the entrance ladder into the Temple of Ikov dungeon"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Stairs",
           "action": "Climb-down",
           "tile": [
@@ -127,19 +150,6 @@
             "has_item": "ikov_bootsoflightness"
           },
           "comment": "Pick up the Boots of Lightness"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "bigweb_slashable",
-          "action": "Slash",
-          "tile": [
-            2654,
-            9766,
-            0
-          ],
-          "radius": 2,
-          "comment": "Slash the web again to clear the way back"
         },
         {
           "kind": "interact",

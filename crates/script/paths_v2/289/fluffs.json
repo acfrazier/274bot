@@ -506,6 +506,19 @@
           "comment": "Search the west crate"
         },
         {
+          "kind": "walk",
+          "tile": [
+            3308,
+            3505,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "gertrudekittens"
+          },
+          "comment": "Walk around the east side of the shack to avoid the crate-blocked doorway at (3302,3503)"
+        },
+        {
           "kind": "interact",
           "target_kind": "npc",
           "name": "Crate",
@@ -536,6 +549,19 @@
             "has_item": "gertrudekittens"
           },
           "comment": "Search the east crate"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3311,
+            3514,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "gertrudekittens"
+          },
+          "comment": "Walk around the north side of the lumber shack to reach the north crate"
         },
         {
           "kind": "interact",

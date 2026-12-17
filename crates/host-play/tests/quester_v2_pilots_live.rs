@@ -482,6 +482,7 @@ fn leak_str(s: &str) -> &'static str {
 }
 
 fn collect_prereq_cheats(
+    root_quest_id: &str,
     quest_id: &str,
     visited: &mut std::collections::HashSet<String>,
     out: &mut Vec<String>,
@@ -491,19 +492,28 @@ fn collect_prereq_cheats(
     };
     for prereq in &doc.prereqs {
         if visited.insert(prereq.clone()) {
-            collect_prereq_cheats(prereq, visited, out);
+            collect_prereq_cheats(root_quest_id, prereq, visited, out);
             if let Some(pdoc) = script::quester_v2::registry::bundled_quest(prereq) {
                 let mut val = pdoc.complete_bit.map_or(pdoc.complete, |bit| 1i32 << bit);
                 if pdoc.id == "priestperil" {
                     val = val.max(61);
                 }
                 out.push(format!("setvar {} {val}", pdoc.varp));
+                if pdoc.id == "death" {
+                    out.push("setvar death_map 7".to_owned());
+                }
+                if pdoc.id == "upass" && root_quest_id != "regicide" {
+                    out.push("setvar regicide_quest 1".to_owned());
+                }
             }
         }
     }
 }
 
 fn doc_has_fight(doc: &script::quester_v2::schema::QuestDoc) -> bool {
+    if doc.food_hp.is_some_and(|hp| hp > 0) {
+        return true;
+    }
     for seq in &doc.sequences {
         if seq.steps.iter().any(|step| {
             matches!(
@@ -549,7 +559,7 @@ fn sweep_stat_levels(
 fn build_sweep_cheats(doc: &script::quester_v2::schema::QuestDoc) -> Vec<String> {
     let mut cheats = Vec::new();
     let mut visited = std::collections::HashSet::new();
-    collect_prereq_cheats(&doc.id, &mut visited, &mut cheats);
+    collect_prereq_cheats(&doc.id, &doc.id, &mut visited, &mut cheats);
     for (skill, lvl) in sweep_stat_levels(doc) {
         cheats.push(format!("setstat {skill} {lvl}"));
     }

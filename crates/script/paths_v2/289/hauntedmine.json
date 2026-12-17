@@ -6,7 +6,8 @@
   "members": true,
   "min_qp": 0,
   "prereqs": [
-    "priestperil"
+    "priestperil",
+    "druidspirit"
   ],
   "skills": [
     {
@@ -252,34 +253,44 @@
         {
           "kind": "walk",
           "tile": [
-            2724,
-            4400,
+            3440,
+            3233,
             0
           ],
-          "radius": 6,
-          "comment": "Travel to the thin cart tunnel high in the mountains west of Mort'ton"
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2680,
+              4380,
+              2820,
+              4550,
+              0
+            ]
+          },
+          "comment": "Travel to the secondary cart tunnel on the surface west of Mort'ton"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 4913,
           "name": "Cart tunnel",
           "action": "Crawl down",
           "tile": [
-            2724,
-            4400,
+            3440,
+            3232,
             0
           ],
-          "radius": 3,
+          "radius": 2,
           "skip_if": {
-            "not_in_area": [
+            "in_area": [
               2680,
               4380,
-              2760,
-              4420,
+              2820,
+              4550,
               0
             ]
           },
-          "comment": "Crawl down the cramped tunnel to enter the mines"
+          "comment": "Enter the surface cart tunnel into the Haunted Mine"
         }
       ]
     },

@@ -346,12 +346,13 @@
         {
           "kind": "talk",
           "npc": "Male slave",
+          "npc_id": 825,
           "tile": [
-            3266,
-            9457,
+            3290,
+            3016,
             0
           ],
-          "radius": 6,
+          "radius": 8,
           "skip_if": {
             "has_item": "slave_shirt"
           },

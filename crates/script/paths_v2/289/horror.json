@@ -5,7 +5,9 @@
   "complete": 10,
   "members": true,
   "min_qp": 0,
-  "prereqs": [],
+  "prereqs": [
+    "barcrawl"
+  ],
   "skills": [
     {
       "skill": "agility",

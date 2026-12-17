@@ -131,6 +131,45 @@
           "comment": "The Jailer is combat 47 with 47 hitpoints"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1759,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2884,
+            3397,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2816,
+                  9664,
+                  2943,
+                  9855,
+                  0
+                ]
+              },
+              {
+                "has_item": "scorpioncagea"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncageac"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Climb down the Taverley Dungeon entrance ladder"
+        },
+        {
           "kind": "combat",
           "npc": "Jailer",
           "tile": [
@@ -362,6 +401,29 @@
             ]
           },
           "comment": "Open the secret wall again to leave the scorpion room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1755,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2884,
+            9797,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2816,
+              9664,
+              2943,
+              9855,
+              0
+            ]
+          },
+          "comment": "Climb back up out of Taverley Dungeon"
         },
         {
           "kind": "talk",

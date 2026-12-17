@@ -24,6 +24,13 @@
   ],
   "extra_coins": 12,
   "must_keep": [
+    "spade",
+    "rope",
+    "chisel",
+    "hammer",
+    "unlit_candle",
+    "lit_candle",
+    "tinderbox",
     "mosol_wampum_belt",
     "zqberviriusscroll",
     "zqrashiliyiascroll",
@@ -131,6 +138,73 @@
       "steps": [
         {
           "kind": "acquire",
+          "item": "spade",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "spade"
+          },
+          "comment": "Withdraw spade from bank"
+        },
+        {
+          "kind": "acquire",
+          "item": "rope",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "rope"
+          },
+          "comment": "Withdraw rope from bank"
+        },
+        {
+          "kind": "acquire",
+          "item": "chisel",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "chisel"
+          },
+          "comment": "Withdraw chisel from bank"
+        },
+        {
+          "kind": "acquire",
+          "item": "hammer",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "hammer"
+          },
+          "comment": "Withdraw hammer from bank"
+        },
+        {
+          "kind": "acquire",
+          "item": "unlit_candle",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unlit_candle"
+              },
+              {
+                "has_item": "lit_candle"
+              }
+            ]
+          },
+          "comment": "Withdraw unlit candle from bank"
+        },
+        {
+          "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "tinderbox"
+          },
+          "comment": "Withdraw tinderbox from bank"
+        },
+        {
+          "kind": "acquire",
           "item": "bronze_bar",
           "qty": 1,
           "method": "shop",
@@ -152,7 +226,7 @@
           "food_hp": 60,
           "skip_if": {
             "has_qty": 3,
-            "lacks_item": "bones"
+            "has_item": "bones"
           },
           "comment": "Gear up for snake killing"
         },
@@ -171,7 +245,7 @@
           "budget_ticks": 500,
           "skip_if": {
             "has_qty": 3,
-            "lacks_item": "bones"
+            "has_item": "bones"
           },
           "comment": "Kill snakes near Tai Bwo Wannai for three bones"
         },
@@ -207,6 +281,17 @@
         "perhaps this fissure could be the way in"
       ],
       "steps": [
+        {
+          "kind": "use",
+          "item": "tinderbox",
+          "target_kind": "item",
+          "target": "unlit_candle",
+          "repeat": 1,
+          "skip_if": {
+            "has_item": "lit_candle"
+          },
+          "comment": "Light the candle before dropping it into the fissure"
+        },
         {
           "kind": "use",
           "item": "lit_candle",

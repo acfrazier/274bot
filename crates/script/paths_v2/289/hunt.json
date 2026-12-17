@@ -211,7 +211,7 @@
             3204,
             0
           ],
-          "radius": 2,
+          "radius": 1,
           "comment": "Enter Wydin's backroom"
         },
         {
@@ -225,7 +225,7 @@
             3207,
             0
           ],
-          "radius": 2,
+          "radius": 1,
           "choices": [
             "No"
           ],
@@ -238,11 +238,11 @@
           "name": "Door",
           "action": "Open",
           "tile": [
-            3011,
+            3012,
             3204,
             0
           ],
-          "radius": 2,
+          "radius": 1,
           "comment": "Exit Wydin's backroom"
         },
         {

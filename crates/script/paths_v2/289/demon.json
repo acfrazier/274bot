@@ -83,7 +83,7 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 40,
+          "food_hp": 0,
           "reserved_slots": 26,
           "skip_if": {
             "has_item": "silverlight_key_1"
@@ -243,35 +243,6 @@
           "kind": "interact",
           "target_kind": "loc",
           "name": "Manhole",
-          "action": "Open",
-          "tile": [
-            3237,
-            3458,
-            0
-          ],
-          "radius": 3,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "silverlight_key_3"
-              },
-              {
-                "in_area": [
-                  3200,
-                  9856,
-                  3263,
-                  9919,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Open the manhole near the Varrock east wall"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Manhole",
           "action": "Climb-down",
           "tile": [
             3237,
@@ -295,7 +266,7 @@
               }
             ]
           },
-          "comment": "Climb down into the Varrock sewers"
+          "comment": "Open and climb down the manhole into the Varrock sewers"
         },
         {
           "kind": "walk",

@@ -299,6 +299,26 @@
           "comment": "Have Excalibur reissued for 500 coins"
         },
         {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": {
+            "righthand": "excalibur"
+          },
+          "food_hp": 320,
+          "reserved_slots": 8,
+          "skip_if": {
+            "on_level": 0,
+            "in_area": [
+              2752,
+              4672,
+              2815,
+              4735,
+              0
+            ]
+          },
+          "comment": "Wield Excalibur and bring food for the Black Knight Titan"
+        },
+        {
           "kind": "walk",
           "tile": [
             2741,
@@ -331,33 +351,6 @@
             ]
           },
           "comment": "Stand at the point of realm crossing"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "locked_slots": {
-            "righthand": "excalibur"
-          },
-          "food_hp": 120,
-          "reserved_slots": 12,
-          "skip_if": {
-            "any": [
-              {
-                "worn_item": "excalibur"
-              },
-              {
-                "on_level": 0,
-                "in_area": [
-                  2752,
-                  4712,
-                  2790,
-                  4727,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Wield Excalibur, the only thing that can defeat the Titan"
         },
         {
           "kind": "interact",
@@ -648,6 +641,26 @@
           "comment": "Have Excalibur reissued for 500 coins"
         },
         {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": {
+            "righthand": "excalibur"
+          },
+          "food_hp": 320,
+          "reserved_slots": 8,
+          "skip_if": {
+            "on_level": 0,
+            "in_area": [
+              2752,
+              4672,
+              2815,
+              4735,
+              0
+            ]
+          },
+          "comment": "Wield Excalibur and bring food"
+        },
+        {
           "kind": "walk",
           "tile": [
             2741,
@@ -680,33 +693,6 @@
             ]
           },
           "comment": "Stand at the point of realm crossing"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "locked_slots": {
-            "righthand": "excalibur"
-          },
-          "food_hp": 120,
-          "reserved_slots": 12,
-          "skip_if": {
-            "any": [
-              {
-                "worn_item": "excalibur"
-              },
-              {
-                "on_level": 0,
-                "in_area": [
-                  2752,
-                  4712,
-                  2790,
-                  4727,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Wield Excalibur"
         },
         {
           "kind": "interact",

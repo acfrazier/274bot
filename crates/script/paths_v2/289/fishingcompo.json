@@ -16,7 +16,11 @@
   "extra_coins": 10,
   "must_keep": [
     "fishing_competition_pass",
-    "hemenster_fishing_trophy"
+    "hemenster_fishing_trophy",
+    "red_vine_worm",
+    "spade",
+    "garlic",
+    "fishing_rod"
   ],
   "items": [
     {
@@ -206,6 +210,16 @@
           "comment": "Buy a fishing rod from Harry's Fishing Shop"
         },
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 80,
+          "reserved_slots": 8,
+          "skip_if": {
+            "has_item": "red_vine_worm"
+          },
+          "comment": "Equip melee armour and food before McGrubor's Wood guard dogs"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Loose railing",
@@ -282,6 +296,28 @@
             ]
           },
           "comment": "Open the fishing competition gate and show Morris the pass"
+        },
+        {
+          "kind": "talk",
+          "npc": "Morris",
+          "action": "",
+          "tile": [
+            2642,
+            3441,
+            0
+          ],
+          "radius": 4,
+          "continue_only": true,
+          "skip_if": {
+            "in_area": [
+              2627,
+              3425,
+              2642,
+              3448,
+              0
+            ]
+          },
+          "comment": "Continue Morris's pass check dialogue to enter Hemenster"
         },
         {
           "kind": "talk",

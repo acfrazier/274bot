@@ -126,10 +126,18 @@
           "comment": "Sail from Rellekka to Miscellania"
         },
         {
-          "kind": "acquire",
-          "item": "flowers_waterfall_quest_mixed",
-          "qty": 1,
-          "method": "shop",
+          "kind": "talk",
+          "npc": "Flower Girl",
+          "npc_id": 1378,
+          "tile": [
+            2514,
+            3866,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "Yes, please."
+          ],
           "skip_if": {
             "has_item": "flowers_waterfall_quest_mixed"
           },

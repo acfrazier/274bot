@@ -18,6 +18,14 @@
   ],
   "extra_coins": 50,
   "must_keep": [
+    "bronze_axe",
+    "knife",
+    "chisel",
+    "achey_tree_logs",
+    "wolf_bones",
+    "ogre_arrow_shaft",
+    "wolfbone_arrowheads",
+    "feather",
     "ogre_bow",
     "ogre_arrow",
     "empty_ogre_bellows",
@@ -102,6 +110,43 @@
         "Rantz says I need to get some"
       ],
       "steps": [
+        {
+          "kind": "acquire",
+          "item": "bronze_axe",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bronze_axe"
+              },
+              {
+                "worn_item": "bronze_axe"
+              }
+            ]
+          },
+          "comment": "Withdraw bronze axe from bank to chop achey trees"
+        },
+        {
+          "kind": "acquire",
+          "item": "knife",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "knife"
+          },
+          "comment": "Withdraw knife from bank to fletch ogre arrow shafts"
+        },
+        {
+          "kind": "acquire",
+          "item": "chisel",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "chisel"
+          },
+          "comment": "Withdraw chisel from bank to craft wolfbone arrowtips"
+        },
         {
           "kind": "interact",
           "target_kind": "loc",

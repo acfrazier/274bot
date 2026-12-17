@@ -150,16 +150,72 @@
       ],
       "steps": [
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2636,
+            3323,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 1
+              },
+              {
+                "in_area": [
+                  2626,
+                  3319,
+                  2635,
+                  3326,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the inner Handelmort Mansion door from the crate room"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2635,
+            3323,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 1
+              },
+              {
+                "in_area": [
+                  2626,
+                  3319,
+                  2635,
+                  3326,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Step into the foyer next to the combination door"
+        },
+        {
           "kind": "custom",
           "handler": "combination_lock",
           "args": {
             "lock": "tribal_door2",
             "door": "combodoor",
             "tile": [
-              2635,
+              2634,
               3323,
               0
-            ]
+            ],
+            "radius": 1
           },
           "comment": "Set the four dials to J-T-R-T (10-20-17-19) to disable the mansion traps"
         },
@@ -291,24 +347,48 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2705,
           "name": "Door",
           "action": "Open",
           "tile": [
-            2631,
-            3325,
+            2634,
+            3323,
             0
           ],
-          "radius": 4,
+          "radius": 2,
           "skip_if": {
             "not_in_area": [
               2627,
               3320,
-              2633,
+              2634,
               3325,
               0
             ]
           },
           "comment": "Open the combination door from the stair-room side to leave"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2706,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2635,
+            3321,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2627,
+              3320,
+              2639,
+              3326,
+              0
+            ]
+          },
+          "comment": "Open the mansion front door to exit Handelmort Mansion"
         },
         {
           "kind": "talk",

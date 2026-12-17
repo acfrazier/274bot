@@ -156,18 +156,57 @@
       ],
       "steps": [
         {
+          "kind": "walk",
+          "tile": [
+            2512,
+            3476,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "baxtorian_book_waterfall_quest"
+              },
+              {
+                "not_in_area": [
+                  2508,
+                  3474,
+                  2516,
+                  3485,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Stand at the south edge of Hudon's island before swimming to the rock"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Rock",
           "action": "Swim to",
           "tile": [
             2512,
-            3481,
+            3476,
             0
           ],
-          "radius": 16,
+          "radius": 10,
           "skip_if": {
-            "has_item": "baxtorian_book_waterfall_quest"
+            "any": [
+              {
+                "has_item": "baxtorian_book_waterfall_quest"
+              },
+              {
+                "not_in_area": [
+                  2508,
+                  3474,
+                  2516,
+                  3485,
+                  0
+                ]
+              }
+            ]
           },
           "comment": "Swim to the rock; the current drowns you and washes you up riverside"
         },
@@ -275,8 +314,8 @@
             "ring",
             "ammo"
           ],
-          "min_free_slots": 27,
-          "comment": "Unequip all worn gear and bank everything except must_keep (Glarial's pebble) before entering Glarial's tomb"
+          "min_free_slots": 20,
+          "comment": "Unequip all worn gear and bank non-essential items before entering Glarial's tomb"
         },
         {
           "kind": "use",

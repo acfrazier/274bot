@@ -511,7 +511,26 @@
           ],
           "radius": 5,
           "skip_if": {
-            "on_level": 1
+            "any": [
+              {
+                "in_area": [
+                  2752,
+                  10176,
+                  2815,
+                  10239,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  3776,
+                  2815,
+                  3839,
+                  0
+                ]
+              }
+            ]
           },
           "comment": "Enter the snow cave north of the Stronghold"
         },

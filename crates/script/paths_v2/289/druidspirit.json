@@ -139,6 +139,52 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 3445,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3431,
+            9897,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              3432,
+              9875,
+              3455,
+              9920,
+              0
+            ]
+          },
+          "comment": "Open the second Paterdomus underground gate heading west"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3444,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3395,
+              9896,
+              3412,
+              9912,
+              0
+            ]
+          },
+          "comment": "Open the first Paterdomus underground gate heading north to the ladder"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "ladder_from_cellar",
           "action": "Climb-up",
           "tile": [

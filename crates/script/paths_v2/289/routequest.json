@@ -32,7 +32,17 @@
     }
   ],
   "extra_coins": 10,
-  "must_keep": [],
+  "must_keep": [
+    "steel_longsword",
+    "steel_sword",
+    "steel_dagger",
+    "steel_mace",
+    "steel_warhammer",
+    "druid_pouch",
+    "woodplank",
+    "nails",
+    "hammer"
+  ],
   "items": [
     {
       "item": "steel_longsword",
@@ -56,7 +66,7 @@
     },
     {
       "item": "druid_pouch",
-      "qty": 5
+      "qty": 15
     },
     {
       "item": "woodplank",
@@ -260,9 +270,9 @@
         {
           "kind": "acquire",
           "item": "druid_pouch",
-          "qty": 5,
+          "qty": 15,
           "method": "bank",
-          "comment": "At least 5 druid pouch charges to defend against ghasts"
+          "comment": "15 druid pouch charges so at least 5 remain after crossing Mort Myre"
         },
         {
           "kind": "acquire",
@@ -291,13 +301,6 @@
           "qty": 10,
           "method": "bank",
           "comment": "Ten gold boat loan fee"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 120,
-          "reserved_slots": 12,
-          "comment": "Food for Mort Myre and the level-97 Skeleton Hellhound"
         },
         {
           "kind": "talk",
@@ -436,7 +439,7 @@
         {
           "kind": "wait",
           "ticks": 20,
-          "close_modal": true,
+          "close_modal": false,
           "comment": "Wait for the boat journey cutscene to the Hollows"
         }
       ]

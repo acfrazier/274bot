@@ -35,13 +35,14 @@ pub struct DialogueDrive {
     saw_open: bool,
     start_tick: Option<u64>,
     last_send_tick: Option<u64>,
+    last_options: Vec<String>,
     closed_since_tick: Option<u64>,
     turns: u16,
     emit: PendingEmit,
 }
 
 enum ChatAction {
-    Answer(i32),
+    Answer(i32, Option<usize>, Vec<String>),
     Continue(Option<i32>),
     Wait,
     Closed,
@@ -56,6 +57,7 @@ impl DialogueDrive {
             saw_open: false,
             start_tick: None,
             last_send_tick: None,
+            last_options: Vec::new(),
             closed_since_tick: None,
             turns: 0,
             emit: PendingEmit::new(),
@@ -78,32 +80,12 @@ impl DialogueDrive {
         let start = *self.start_tick.get_or_insert(tick);
         let action = self.inspect_chat(cx);
         match action {
-            ChatAction::Answer(pick) => {
-                self.saw_open = true;
-                self.closed_since_tick = None;
-                if self.last_send_tick != Some(tick)
-                    && self
-                        .emit
-                        .send(actions, cx, InteractReq::Answer { option: pick })
-                {
-                    self.last_send_tick = Some(tick);
-                    self.turns = self.turns.saturating_add(1);
-                }
+            ChatAction::Answer(pick, used_idx, opts) => {
+                self.send_answer(actions, cx, tick, pick, used_idx, opts);
                 DialoguePoll::Working
             }
             ChatAction::Continue(comp) => {
-                self.saw_open = true;
-                self.closed_since_tick = None;
-                if self.last_send_tick != Some(tick)
-                    && self.emit.send(
-                        actions,
-                        cx,
-                        InteractReq::ContinueDialog { component_id: comp },
-                    )
-                {
-                    self.last_send_tick = Some(tick);
-                    self.turns = self.turns.saturating_add(1);
-                }
+                self.send_continue(actions, cx, tick, comp);
                 DialoguePoll::Working
             }
             ChatAction::Wait => {
@@ -115,13 +97,66 @@ impl DialogueDrive {
         }
     }
 
-    fn inspect_chat(&mut self, cx: &ActionContext<'_>) -> ChatAction {
+    fn send_answer(
+        &mut self,
+        actions: &mut NativeActions,
+        cx: &mut ActionContext<'_>,
+        tick: u64,
+        pick: i32,
+        used_idx: Option<usize>,
+        opts: Vec<String>,
+    ) {
+        self.saw_open = true;
+        self.closed_since_tick = None;
+        let min_gap = if opts == self.last_options { 2 } else { 1 };
+        let ready = self
+            .last_send_tick
+            .is_none_or(|t| tick.saturating_sub(t) >= min_gap);
+        if ready
+            && self
+                .emit
+                .send(actions, cx, InteractReq::Answer { option: pick })
+        {
+            if let Some(slot) = used_idx.and_then(|idx| self.used.get_mut(idx)) {
+                *slot = true;
+            }
+            self.last_send_tick = Some(tick);
+            self.last_options = opts;
+            self.turns = self.turns.saturating_add(1);
+        }
+    }
+
+    fn send_continue(
+        &mut self,
+        actions: &mut NativeActions,
+        cx: &mut ActionContext<'_>,
+        tick: u64,
+        comp: Option<i32>,
+    ) {
+        self.saw_open = true;
+        self.closed_since_tick = None;
+        if self.last_send_tick != Some(tick)
+            && self.emit.send(
+                actions,
+                cx,
+                InteractReq::ContinueDialog { component_id: comp },
+            )
+        {
+            self.last_send_tick = Some(tick);
+            self.last_options.clear();
+            self.turns = self.turns.saturating_add(1);
+        }
+    }
+
+    fn inspect_chat(&self, cx: &ActionContext<'_>) -> ChatAction {
         let snapshot = cx.snapshot();
         let options = snapshot.chat_options().map_or(&[][..], |o| o.value);
         let has_continue = snapshot.chat_continue().is_some_and(|c| c.value >= 0);
         let modal_open = snapshot.chat_modal().is_some_and(|m| m.value.root >= 0);
         if !options.is_empty() {
-            ChatAction::Answer(pick_option(&self.choices, &mut self.used, options))
+            let (pick, used_idx) = pick_option(&self.choices, &self.used, options);
+            let texts = options.iter().map(|opt| opt.text.clone()).collect();
+            ChatAction::Answer(pick, used_idx, texts)
         } else if has_continue {
             let comp = snapshot
                 .chat_continue()
@@ -150,17 +185,18 @@ impl DialogueDrive {
     }
 }
 
-fn pick_option(prefer: &[String], used: &mut [bool], options: &[ChatOptionView]) -> i32 {
+fn pick_option(
+    prefer: &[String],
+    used: &[bool],
+    options: &[ChatOptionView],
+) -> (i32, Option<usize>) {
     if let Some((pref_idx, opt_idx)) = find_matching_option(prefer, used, options, true) {
-        if let Some(slot) = used.get_mut(pref_idx) {
-            *slot = true;
-        }
-        return (opt_idx + 1) as i32;
+        return ((opt_idx + 1) as i32, Some(pref_idx));
     }
     if let Some((_, opt_idx)) = find_matching_option(prefer, used, options, false) {
-        return (opt_idx + 1) as i32;
+        return ((opt_idx + 1) as i32, None);
     }
-    1
+    (1, None)
 }
 
 fn find_matching_option(

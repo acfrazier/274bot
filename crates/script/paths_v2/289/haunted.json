@@ -967,7 +967,13 @@
           "skip_if": {
             "any": [
               {
-                "has_item": "oil_can"
+                "not_in_area": [
+                  3085,
+                  9740,
+                  3125,
+                  9775,
+                  0
+                ]
               },
               {
                 "in_area": [
@@ -994,19 +1000,12 @@
           ],
           "radius": 2,
           "skip_if": {
-            "any": [
-              {
-                "has_item": "oil_can"
-              },
-              {
-                "in_area": [
-                  3087,
-                  3356,
-                  3097,
-                  3366,
-                  0
-                ]
-              }
+            "not_in_area": [
+              3085,
+              9740,
+              3125,
+              9775,
+              0
             ]
           },
           "comment": "Climb back up the ladder into the secret room"
@@ -1023,19 +1022,12 @@
           ],
           "radius": 2,
           "skip_if": {
-            "any": [
-              {
-                "has_item": "oil_can"
-              },
-              {
-                "not_in_area": [
-                  3091,
-                  3354,
-                  3098,
-                  3363,
-                  0
-                ]
-              }
+            "not_in_area": [
+              3091,
+              3354,
+              3098,
+              3363,
+              0
             ]
           },
           "comment": "Pull the exit lever to reopen the bookcase door"

@@ -213,6 +213,32 @@
           "comment": "Ensure an ordinary cabbage is held for the sabotage"
         },
         {
+          "kind": "walk",
+          "tile": [
+            3019,
+            3515,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 1
+              },
+              {
+                "in_area": [
+                  3020,
+                  3513,
+                  3031,
+                  3518,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Return to the entrance hall west of the Black Knights' meeting room door"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Door",
@@ -222,17 +248,24 @@
             3515,
             0
           ],
-          "radius": 2,
+          "radius": 1,
           "choices": [
             "I don't care. I'm going in anyway."
           ],
           "skip_if": {
-            "in_area": [
-              3020,
-              3505,
-              3031,
-              3518,
-              0
+            "any": [
+              {
+                "on_level": 1
+              },
+              {
+                "in_area": [
+                  3020,
+                  3513,
+                  3031,
+                  3518,
+                  0
+                ]
+              }
             ]
           },
           "comment": "Ignore the Fortress Guard's warning and enter the Black Knights' meeting room"

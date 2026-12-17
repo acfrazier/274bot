@@ -178,10 +178,11 @@
           "radius": 3,
           "choices": [
             "I think so!",
-            "A man came to me with the King's seal",
-            "I gave the man Daconia rocks",
-            "And Daconia rocks will kill the tree",
-            "None of the above."
+            "None of the above.",
+            "None of the above.",
+            "A man came to me with the King's seal.",
+            "I gave the man Daconia rocks.",
+            "And Daconia rocks will kill the tree!"
           ],
           "comment": "Answer the translation quiz correctly to learn Daconia rocks are killing the tree"
         }

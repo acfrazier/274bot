@@ -70,6 +70,23 @@
       ],
       "steps": [
         {
+          "kind": "acquire",
+          "item": "death_climbingboots",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "death_climbingboots"
+              },
+              {
+                "worn_item": "death_climbingboots"
+              }
+            ]
+          },
+          "comment": "Withdraw climbing boots from bank if already owned"
+        },
+        {
           "kind": "talk",
           "npc": "Tenzing",
           "tile": [

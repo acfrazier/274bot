@@ -19,6 +19,10 @@
     {
       "item": "cabbage",
       "qty": 10
+    },
+    {
+      "item": "arravshield2",
+      "qty": 1
     }
   ],
   "gear": {
@@ -219,38 +223,6 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "phoenixladder",
-          "action": "Climb-up",
-          "tile": [
-            3246,
-            9780,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "has_item": "arravshield1"
-          },
-          "comment": "Climb the ladder out of the Phoenix Gang hideout to the weapons store"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Chest",
-          "action": "Open",
-          "tile": [
-            3235,
-            9761,
-            0
-          ],
-          "radius": 2,
-          "skip_if": {
-            "has_item": "arravshield1"
-          },
-          "comment": "Open the Phoenix Gang weapons store chest"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
           "name": "Chest",
           "action": "Search",
           "tile": [
@@ -262,9 +234,33 @@
           "until_item": "arravshield1",
           "until_qty": 1,
           "skip_if": {
-            "has_item": "arravshield1"
+            "any": [
+              {
+                "has_item": "arravshield1"
+              },
+              {
+                "has_item": "arravcertificate"
+              }
+            ]
           },
-          "comment": "Take half of the Shield of Arrav from the chest"
+          "comment": "Open and search the Phoenix Gang weapons store chest for half of the Shield of Arrav"
+        },
+        {
+          "kind": "acquire",
+          "item": "arravshield2",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "arravshield2"
+              },
+              {
+                "has_item": "arravcertificate"
+              }
+            ]
+          },
+          "comment": "Withdraw the Black Arm partner shield half from the bank"
         },
         {
           "kind": "talk",

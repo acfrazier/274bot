@@ -207,6 +207,16 @@
           "comment": "Meet Lubufu and offer to collect Karambwanji bait"
         },
         {
+          "kind": "acquire",
+          "item": "net",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "net"
+          },
+          "comment": "Withdraw small fishing net from bank for Karambwanji"
+        },
+        {
           "kind": "interact",
           "target_kind": "npc",
           "name": "Fishing spot",

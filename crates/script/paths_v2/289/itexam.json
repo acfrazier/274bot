@@ -22,6 +22,9 @@
   ],
   "extra_coins": 58,
   "must_keep": [
+    "trowel",
+    "specimen_brush",
+    "specimen_jar",
     "rock_sample1",
     "rock_sample2",
     "rock_sample3",
@@ -642,6 +645,9 @@
             0
           ],
           "radius": 3,
+          "choices": [
+            "I have lost my trowel."
+          ],
           "skip_if": {
             "any": [
               {

@@ -162,6 +162,36 @@
           "comment": "Search the fingernail bush for evidence"
         },
         {
+          "kind": "walk",
+          "tile": [
+            2548,
+            3119,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Stand below the Watchtower window"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2299,
+          "name": "Climbing rocks",
+          "action": "Climb-up",
+          "tile": [
+            2548,
+            3119,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Climb back up to the Watchtower wizard"
+        },
+        {
           "kind": "talk",
           "npc": "Watchtower wizard",
           "tile": [

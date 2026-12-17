@@ -7,7 +7,8 @@
   "members": true,
   "min_qp": 0,
   "prereqs": [
-    "priestperil"
+    "priestperil",
+    "druidspirit"
   ],
   "skills": [
     {
@@ -96,6 +97,36 @@
       "comment": "Find Herbi Flax's diary on the apothecary shelf and read to the last page",
       "journal_markers": [],
       "steps": [
+        {
+          "kind": "acquire",
+          "item": "vial_empty",
+          "qty": 2,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "vial_empty"
+              },
+              {
+                "has_item": "vial_water"
+              },
+              {
+                "has_item": "tarrominvial"
+              }
+            ]
+          },
+          "comment": "Withdraw empty vials from bank for Serum 207"
+        },
+        {
+          "kind": "acquire",
+          "item": "ashes",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "ashes"
+          },
+          "comment": "Withdraw ashes from bank for Serum 207"
+        },
         {
           "kind": "interact",
           "target_kind": "loc",
