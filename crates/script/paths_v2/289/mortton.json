@@ -38,7 +38,9 @@
     "sacred_oil1",
     "logs_pyre",
     "oak_logs_pyre",
-    "limestonebrick"
+    "limestonebrick",
+    "logs",
+    "tinderbox"
   ],
   "items": [
     {
@@ -300,9 +302,6 @@
           "target_kind": "item",
           "name": "Diary",
           "action": "Read",
-          "skip_if": {
-            "varp_bit_set": 5
-          },
           "comment": "Flip through to the final page to start the quest"
         }
       ]
@@ -381,6 +380,16 @@
           "comment": "Fill an empty vial at the town sink"
         },
         {
+          "kind": "acquire",
+          "item": "tarromin",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "tarromin"
+          },
+          "comment": "Withdraw tarromin from bank before use"
+        },
+        {
           "kind": "use",
           "item": "tarromin",
           "target_kind": "item",
@@ -419,6 +428,16 @@
             "has_item": "ashes"
           },
           "comment": "Stand at the fire site in Mort'ton"
+        },
+        {
+          "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "tinderbox"
+          },
+          "comment": "Withdraw tinderbox from bank before use"
         },
         {
           "kind": "use",
@@ -785,9 +804,10 @@
           "item": "logs_pyre",
           "target_kind": "loc",
           "target": "temple_pyre",
+          "target_id": 4093,
           "tile": [
-            3506,
-            3316,
+            3466,
+            3282,
             0
           ],
           "radius": 4,
@@ -799,9 +819,10 @@
           "item": "shade_bones1",
           "target_kind": "loc",
           "target": "temple_pyre",
+          "target_id": 4093,
           "tile": [
-            3506,
-            3316,
+            3466,
+            3282,
             0
           ],
           "radius": 4,
@@ -813,9 +834,10 @@
           "item": "tinderbox",
           "target_kind": "loc",
           "target": "temple_pyre",
+          "target_id": 4093,
           "tile": [
-            3506,
-            3316,
+            3466,
+            3282,
             0
           ],
           "radius": 4,

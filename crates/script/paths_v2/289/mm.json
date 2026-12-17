@@ -31,7 +31,8 @@
     "mm_amulet_of_monkey_speak",
     "mm_monkey_talisman",
     "mm_monkey_greegree_for_normal_monkey",
-    "mm_sigil"
+    "mm_sigil",
+    "3doseantipoison"
   ],
   "items": [
     {
@@ -311,9 +312,6 @@
           "choices": [
             "What is reinitialisation?"
           ],
-          "skip_if": {
-            "varp_bit_set": 0
-          },
           "comment": "Ask Daero about reinitialisation"
         },
         {

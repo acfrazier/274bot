@@ -1035,7 +1035,7 @@
           "kind": "interact",
           "target_kind": "loc",
           "name": "Stairs",
-          "action": "Climb-down",
+          "action": "Use",
           "tile": [
             3416,
             3485,

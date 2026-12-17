@@ -580,6 +580,16 @@
           "comment": "Search the tray for an uncut opal"
         },
         {
+          "kind": "acquire",
+          "item": "chisel",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "chisel"
+          },
+          "comment": "Withdraw chisel from bank before use"
+        },
+        {
           "kind": "use",
           "item": "chisel",
           "target_kind": "item",
@@ -835,6 +845,16 @@
           "comment": "Search the specimen tray for charcoal (1 in 11)"
         },
         {
+          "kind": "acquire",
+          "item": "pestle_and_mortar",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "pestle_and_mortar"
+          },
+          "comment": "Withdraw pestle_and_mortar from bank before use"
+        },
+        {
           "kind": "use",
           "item": "pestle_and_mortar",
           "target_kind": "item",
@@ -853,6 +873,16 @@
             ]
           },
           "comment": "Grind the charcoal into ground charcoal"
+        },
+        {
+          "kind": "acquire",
+          "item": "rope",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "rope"
+          },
+          "comment": "Withdraw rope from bank before use"
         },
         {
           "kind": "use",
@@ -951,6 +981,16 @@
           "radius": 2,
           "repeat": 0,
           "comment": "Lever the barrel lid open with the trowel"
+        },
+        {
+          "kind": "acquire",
+          "item": "vial_empty",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "vial_empty"
+          },
+          "comment": "Withdraw vial_empty from bank before use"
         },
         {
           "kind": "use",
@@ -1219,10 +1259,17 @@
           ],
           "radius": 3,
           "repeat": 0,
-          "skip_if": {
-            "varp_bit_set": 7
-          },
           "comment": "Pour the compound over the blocked bricks in the shaft cave"
+        },
+        {
+          "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "tinderbox"
+          },
+          "comment": "Withdraw tinderbox from bank before use"
         },
         {
           "kind": "use",
@@ -1236,9 +1283,6 @@
           ],
           "radius": 3,
           "repeat": 0,
-          "skip_if": {
-            "varp_bit_set": 8
-          },
           "comment": "Ignite the compound and run clear of the blast"
         }
       ]

@@ -15,7 +15,11 @@
     "glarials_pebble_waterfall_quest",
     "glarials_amulet_waterfall_quest",
     "glarials_urn_full_waterfall_quest",
-    "baxtorian_key_waterfall_quest"
+    "baxtorian_key_waterfall_quest",
+    "rope",
+    "airrune",
+    "earthrune",
+    "waterrune"
   ],
   "items": [
     {
@@ -92,9 +96,6 @@
             "How can I help?",
             "I could go and take a look for you if you like?"
           ],
-          "skip_if": {
-            "varp_bit_set": 1
-          },
           "comment": "Start Waterfall Quest with Almera near Baxtorian Falls"
         }
       ]
@@ -141,9 +142,6 @@
           "choices": [
             "Maybe I could help."
           ],
-          "skip_if": {
-            "varp_bit_set": 2
-          },
           "comment": "Speak to Hudon on the island to advance the quest"
         }
       ]
@@ -231,9 +229,6 @@
           "target_kind": "item",
           "name": "Book on baxtorian",
           "action": "Read",
-          "skip_if": {
-            "varp_bit_set": 3
-          },
           "comment": "Read the book to learn about Glarial's pebble and her tomb"
         }
       ]
@@ -329,9 +324,6 @@
           ],
           "radius": 1,
           "repeat": 0,
-          "skip_if": {
-            "varp_bit_set": 4
-          },
           "comment": "Place the pebble in the tombstone indent to open Glarial's tomb"
         }
       ]
@@ -849,9 +841,6 @@
           ],
           "radius": 2,
           "repeat": 0,
-          "skip_if": {
-            "varp_bit_set": 8
-          },
           "comment": "Place Glarial's amulet on the statue to raise the floor"
         }
       ]

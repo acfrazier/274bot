@@ -345,9 +345,6 @@
             "How do we make the chompys come?",
             "Ok, thanks."
           ],
-          "skip_if": {
-            "varp_bit_set": 15
-          },
           "comment": "Learn that fatsy toadies bait the chompy birds"
         }
       ]
@@ -661,7 +658,8 @@
           "kind": "use",
           "item": "raw_chompy",
           "target_kind": "loc",
-          "target": "Fire",
+          "target": "Ogre spit-roast",
+          "target_id": 3375,
           "tile": [
             2630,
             2985,

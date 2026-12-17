@@ -403,6 +403,16 @@
           "comment": "Identify the herb"
         },
         {
+          "kind": "acquire",
+          "item": "vial_water",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "vial_water"
+          },
+          "comment": "Withdraw vial_water from bank before use"
+        },
+        {
           "kind": "use",
           "item": "harralander",
           "target_kind": "item",
@@ -450,6 +460,16 @@
             ]
           },
           "comment": "Mix slime with harralander to make blamish oil"
+        },
+        {
+          "kind": "acquire",
+          "item": "fishing_rod",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "fishing_rod"
+          },
+          "comment": "Withdraw fishing_rod from bank before use"
         },
         {
           "kind": "use",
@@ -547,9 +567,6 @@
             0
           ],
           "radius": 6,
-          "skip_if": {
-            "varp_bit_set": 3
-          },
           "comment": "Discuss the master thief's armband with Straven"
         },
         {
@@ -564,9 +581,6 @@
           "choices": [
             "Do you sell Gherkins?"
           ],
-          "skip_if": {
-            "varp_bit_set": 3
-          },
           "comment": "Give Alfonse the Phoenix password 'Gherkin'"
         },
         {
@@ -582,9 +596,6 @@
             "I'm a fellow member of the Phoenix gang.",
             "I want to steal Scarface Pete's candlesticks."
           ],
-          "skip_if": {
-            "varp_bit_set": 4
-          },
           "comment": "Charlie reveals the secret door into Scarface Pete's hideout"
         }
       ]

@@ -402,9 +402,6 @@
             0
           ],
           "radius": 2,
-          "skip_if": {
-            "varp_bit_set": 4
-          },
           "comment": "Pull the north room lever up"
         },
         {
@@ -418,9 +415,6 @@
             0
           ],
           "radius": 2,
-          "skip_if": {
-            "varp_bit_set": 5
-          },
           "comment": "Pull the north lever up"
         },
         {
@@ -434,9 +428,6 @@
             0
           ],
           "radius": 2,
-          "skip_if": {
-            "varp_bit_set": 6
-          },
           "comment": "Pull the south lever up"
         },
         {
@@ -466,6 +457,16 @@
           "comment": "Use the furnace to smith the perfect gold bar"
         },
         {
+          "kind": "acquire",
+          "item": "ring_mould",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "ring_mould"
+          },
+          "comment": "Withdraw ring_mould from bank before use"
+        },
+        {
           "kind": "use",
           "item": "ring_mould",
           "target_kind": "loc",
@@ -484,6 +485,16 @@
           "target_kind": "item",
           "target": "perfect_ruby_ring",
           "comment": "Add the ruby to the perfect gold ring"
+        },
+        {
+          "kind": "acquire",
+          "item": "necklace_mould",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "necklace_mould"
+          },
+          "comment": "Withdraw necklace_mould from bank before use"
         },
         {
           "kind": "use",
@@ -554,6 +565,16 @@
           "comment": "Speak to the poisoned Johnathon upstairs in the Jolly Boar Inn"
         },
         {
+          "kind": "acquire",
+          "item": "1doseantipoison",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "1doseantipoison"
+          },
+          "comment": "Withdraw 1doseantipoison from bank before use"
+        },
+        {
           "kind": "use",
           "item": "1doseantipoison",
           "target_kind": "npc",
@@ -620,9 +641,6 @@
             0
           ],
           "radius": 6,
-          "skip_if": {
-            "varp_bit_set": 0
-          },
           "comment": "Cast Wind Blast on Chronozon"
         },
         {
@@ -636,9 +654,6 @@
             0
           ],
           "radius": 6,
-          "skip_if": {
-            "varp_bit_set": 1
-          },
           "comment": "Cast Water Blast on Chronozon"
         },
         {
@@ -652,9 +667,6 @@
             0
           ],
           "radius": 6,
-          "skip_if": {
-            "varp_bit_set": 2
-          },
           "comment": "Cast Earth Blast on Chronozon"
         },
         {
@@ -668,9 +680,6 @@
             0
           ],
           "radius": 6,
-          "skip_if": {
-            "varp_bit_set": 3
-          },
           "comment": "Cast Fire Blast on Chronozon"
         },
         {

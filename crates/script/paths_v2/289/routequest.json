@@ -758,11 +758,12 @@
           "kind": "interact",
           "target_kind": "loc",
           "name": "Wall",
+          "id": 5052,
           "action": "Search",
           "tile": [
-            3506,
-            9838,
-            3
+            3480,
+            9837,
+            0
           ],
           "radius": 4,
           "comment": "Find the secret wall Veliaf described into the inn basement"
@@ -771,10 +772,11 @@
           "kind": "interact",
           "target_kind": "loc",
           "name": "Ladder",
+          "id": 5054,
           "action": "Climb-up",
           "tile": [
-            3503,
             3477,
+            9846,
             0
           ],
           "radius": 6,

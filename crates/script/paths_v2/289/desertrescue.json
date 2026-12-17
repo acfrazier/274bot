@@ -723,12 +723,13 @@
           "kind": "talk",
           "npc": "Ana",
           "tile": [
-            3258,
-            3029,
+            3302,
+            9466,
             0
           ],
           "radius": 8,
-          "comment": "Talk to Ana outside the camp; she gives you a wrought iron key"
+          "comment": "Talk to Ana outside the camp; she gives you a wrought iron key",
+          "npc_id": 822
         },
         {
           "kind": "talk",
@@ -886,9 +887,7 @@
             3045,
             0
           ],
-          "choices": [
-            "Al Shabim said I could enter, here are the plans!"
-          ],
+          "choices": [],
           "skip_if": {
             "in_area": [
               3167,

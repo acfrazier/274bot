@@ -672,6 +672,16 @@
           "comment": "Gather snake weed for the germination mixture"
         },
         {
+          "kind": "acquire",
+          "item": "vial_water",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "vial_water"
+          },
+          "comment": "Withdraw vial_water from bank before use"
+        },
+        {
           "kind": "use",
           "item": "snake_weed",
           "target_kind": "item",
@@ -771,6 +781,16 @@
           "comment": "Search the carved rock in the gem cavern"
         },
         {
+          "kind": "acquire",
+          "item": "opal",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "opal"
+          },
+          "comment": "Withdraw opal from bank before use"
+        },
+        {
           "kind": "use",
           "item": "opal",
           "target_kind": "loc",
@@ -782,6 +802,16 @@
           ],
           "radius": 2,
           "comment": "Use the opal on the carved rock"
+        },
+        {
+          "kind": "acquire",
+          "item": "jade",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "jade"
+          },
+          "comment": "Withdraw jade from bank before use"
         },
         {
           "kind": "use",
@@ -797,6 +827,16 @@
           "comment": "Use the jade on the carved rock"
         },
         {
+          "kind": "acquire",
+          "item": "red_topaz",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "red_topaz"
+          },
+          "comment": "Withdraw red_topaz from bank before use"
+        },
+        {
           "kind": "use",
           "item": "red_topaz",
           "target_kind": "loc",
@@ -808,6 +848,16 @@
           ],
           "radius": 2,
           "comment": "Use the topaz on the carved rock"
+        },
+        {
+          "kind": "acquire",
+          "item": "sapphire",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "sapphire"
+          },
+          "comment": "Withdraw sapphire from bank before use"
         },
         {
           "kind": "use",
@@ -823,6 +873,16 @@
           "comment": "Use the sapphire on the carved rock"
         },
         {
+          "kind": "acquire",
+          "item": "diamond",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "diamond"
+          },
+          "comment": "Withdraw diamond from bank before use"
+        },
+        {
           "kind": "use",
           "item": "diamond",
           "target_kind": "loc",
@@ -836,6 +896,16 @@
           "comment": "Use the diamond on the carved rock"
         },
         {
+          "kind": "acquire",
+          "item": "ruby",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "ruby"
+          },
+          "comment": "Withdraw ruby from bank before use"
+        },
+        {
           "kind": "use",
           "item": "ruby",
           "target_kind": "loc",
@@ -847,6 +917,16 @@
           ],
           "radius": 2,
           "comment": "Use the ruby on the carved rock"
+        },
+        {
+          "kind": "acquire",
+          "item": "emerald",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "emerald"
+          },
+          "comment": "Withdraw emerald from bank before use"
         },
         {
           "kind": "use",
@@ -1113,6 +1193,16 @@
         "i've got a yommi tree totem pole"
       ],
       "steps": [
+        {
+          "kind": "acquire",
+          "item": "rune_axe",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "rune_axe"
+          },
+          "comment": "Withdraw rune_axe from bank before use"
+        },
         {
           "kind": "use",
           "item": "rune_axe",

@@ -740,10 +740,16 @@ fn chat_matches_since(snapshot: &SnapshotView<'_>, needle: &str, since_seq: i32)
     let Some(lines) = snapshot.chat_lines(since_seq) else {
         return false;
     };
-    let lower = needle.to_ascii_lowercase();
-    let matched = lines
-        .value
-        .iter()
-        .any(|row| row.text.to_ascii_lowercase().contains(&lower));
-    matched
+    let parts: Vec<String> = needle
+        .split('|')
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    for row in lines.value.iter() {
+        let lower = row.text.to_ascii_lowercase();
+        if parts.iter().any(|p| lower.contains(p)) {
+            return true;
+        }
+    }
+    false
 }

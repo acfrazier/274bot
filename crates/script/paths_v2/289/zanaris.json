@@ -80,9 +80,6 @@
             "If it's hidden how are you planning to find it?",
             "Looks like you don't know either."
           ],
-          "skip_if": {
-            "varp_bit_set": 1
-          },
           "comment": "Adventurer in Lumbridge Swamp starts the quest"
         }
       ]
@@ -123,9 +120,6 @@
             0
           ],
           "radius": 3,
-          "skip_if": {
-            "varp_bit_set": 2
-          },
           "comment": "Chop the leprechaun tree in Lumbridge Swamp to summon Shamus"
         },
         {
@@ -141,9 +135,6 @@
           "choices": [
             "How does it fit in a shed then?"
           ],
-          "skip_if": {
-            "varp_bit_set": 2
-          },
           "comment": "Shamus reveals the shed portal and the Dramen staff requirement"
         }
       ]
@@ -435,9 +426,6 @@
             0
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 3
-          },
           "comment": "Chop the Dramen tree to summon the Tree spirit"
         },
         {
@@ -448,9 +436,6 @@
             0
           ],
           "radius": 0,
-          "skip_if": {
-            "varp_bit_set": 3
-          },
           "comment": "Stand by the summoned Tree spirit"
         },
         {
@@ -465,9 +450,6 @@
           "radius": 10,
           "neural": true,
           "budget_ticks": 600,
-          "skip_if": {
-            "varp_bit_set": 3
-          },
           "comment": "Defeat the level 101 Tree spirit with Fire Bolt (Fire Strike fallback)"
         }
       ]

@@ -318,9 +318,6 @@
             "How long have you been a ghost?",
             "Ok, thanks."
           ],
-          "skip_if": {
-            "varp_bit_set": 20
-          },
           "comment": "Speak to the apparition while wearing the amulet of ghostspeak"
         }
       ]
@@ -375,9 +372,6 @@
             0
           ],
           "radius": 6,
-          "skip_if": {
-            "varp_bit_set": 25
-          },
           "comment": "Show Filliman his reflection to prove he is dead"
         }
       ]
@@ -418,9 +412,6 @@
             0
           ],
           "radius": 6,
-          "skip_if": {
-            "varp_bit_set": 30
-          },
           "comment": "Give the journal back to Filliman"
         },
         {
@@ -436,9 +427,6 @@
             "How can I help?",
             "Ok thanks."
           ],
-          "skip_if": {
-            "varp_bit_set": 35
-          },
           "comment": "Offer to help Filliman become a nature spirit and receive the bloom spell"
         }
       ]
@@ -460,9 +448,6 @@
           ],
           "radius": 4,
           "continue_only": true,
-          "skip_if": {
-            "varp_bit_set": 40
-          },
           "comment": "Ask Drezel to bless you so the bloom spell can be cast"
         }
       ]
@@ -489,9 +474,6 @@
           "target_kind": "item",
           "name": "Druidic spell",
           "action": "Cast",
-          "skip_if": {
-            "varp_bit_set": 45
-          },
           "comment": "Cast the bloom spell to make the swamp bloom"
         }
       ]
@@ -516,9 +498,6 @@
           "radius": 3,
           "until_item": "mortmyremushroom",
           "until_qty": 1,
-          "skip_if": {
-            "varp_bit_set": 50
-          },
           "comment": "Pick the Mort Myre fungi that grew from the bloom spell"
         }
       ]
@@ -542,9 +521,6 @@
           ],
           "radius": 4,
           "repeat": 0,
-          "skip_if": {
-            "varp_bit_set": 0
-          },
           "comment": "Place the fungi on the nature stone"
         },
         {
@@ -559,9 +535,6 @@
           ],
           "radius": 4,
           "repeat": 0,
-          "skip_if": {
-            "varp_bit_set": 1
-          },
           "comment": "Place the used spell scroll on the spirit stone"
         },
         {
@@ -600,9 +573,6 @@
             "I think I've solved the puzzle!",
             "Ok, thanks."
           ],
-          "skip_if": {
-            "varp_bit_set": 60
-          },
           "comment": "Tell Filliman the puzzle is solved so he can cast the transformation spell"
         }
       ]
@@ -647,9 +617,6 @@
             0
           ],
           "radius": 5,
-          "skip_if": {
-            "varp_bit_set": 70
-          },
           "comment": "Search the grotto to trigger Filliman's transformation into a Nature Spirit"
         },
         {
@@ -665,9 +632,6 @@
             "Where would I get a silver sickle?",
             "Ok, thanks."
           ],
-          "skip_if": {
-            "varp_bit_set": 70
-          },
           "comment": "Speak with the newly transformed Nature Spirit"
         }
       ]
@@ -707,9 +671,6 @@
             0
           ],
           "radius": 5,
-          "skip_if": {
-            "varp_bit_set": 75
-          },
           "comment": "Hand the silver sickle to the Nature Spirit for blessing"
         }
       ]
@@ -758,9 +719,6 @@
           "target_kind": "item",
           "name": "Silver sickle(b)",
           "action": "Cast Bloom",
-          "skip_if": {
-            "varp_bit_set": 80
-          },
           "comment": "Cast bloom with the blessed silver sickle"
         }
       ]
@@ -883,9 +841,6 @@
           "target_kind": "item",
           "name": "Druid pouch",
           "action": "Fill",
-          "skip_if": {
-            "varp_bit_set": 90
-          },
           "comment": "Fill the druid pouch with the three bloomed items to summon the ghasts"
         }
       ]
@@ -917,9 +872,6 @@
           "neural": true,
           "kill_count": 1,
           "budget_ticks": 200,
-          "skip_if": {
-            "varp_bit_set": 95
-          },
           "comment": "Kill the first ghast bound by the druid pouch"
         },
         {
@@ -935,9 +887,6 @@
           "neural": true,
           "kill_count": 1,
           "budget_ticks": 200,
-          "skip_if": {
-            "varp_bit_set": 100
-          },
           "comment": "Kill the second ghast"
         },
         {
@@ -953,9 +902,6 @@
           "neural": true,
           "kill_count": 1,
           "budget_ticks": 200,
-          "skip_if": {
-            "varp_bit_set": 105
-          },
           "comment": "Kill the third ghast"
         },
         {

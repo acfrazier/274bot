@@ -138,12 +138,13 @@
           "name": "Rocks",
           "action": "Climb",
           "tile": [
-            2896,
-            3618,
+            2879,
+            3622,
             0
           ],
           "radius": 3,
-          "comment": "Climb the agility rocks up to the Troll Arena"
+          "comment": "Climb the agility rocks up to the Troll Arena",
+          "id": 3790
         },
         {
           "kind": "walk",
@@ -178,9 +179,6 @@
             "Why are you called Dad?",
             "I accept your challenge!"
           ],
-          "skip_if": {
-            "varp_bit_set": 20
-          },
           "comment": "Accept the Troll Champion's challenge"
         },
         {
@@ -203,9 +201,6 @@
           "neural": true,
           "kill_count": 1,
           "budget_ticks": 240,
-          "skip_if": {
-            "varp_bit_set": 20
-          },
           "comment": "Defeat Dad in the arena"
         },
         {
@@ -220,9 +215,6 @@
           "choices": [
             "I'll be going now."
           ],
-          "skip_if": {
-            "varp_bit_set": 20
-          },
           "comment": "Dad concedes the fight"
         }
       ]
@@ -241,18 +233,19 @@
           "name": "Arena Exit",
           "action": "Open",
           "tile": [
-            2911,
-            3600,
+            2916,
+            3629,
             0
           ],
           "radius": 3,
-          "comment": "Open the arena exit gate now that Dad has been beaten"
+          "comment": "Open the arena exit gate now that Dad has been beaten",
+          "id": 3785
         },
         {
           "kind": "walk",
           "tile": [
-            2896,
-            3590,
+            2840,
+            3686,
             0
           ],
           "radius": 4,
@@ -264,12 +257,13 @@
           "name": "Stronghold",
           "action": "Enter",
           "tile": [
-            2893,
-            3585,
+            2839,
+            3689,
             0
           ],
           "radius": 3,
-          "comment": "Enter the Troll Stronghold"
+          "comment": "Enter the Troll Stronghold",
+          "id": 3771
         }
       ]
     },
@@ -334,15 +328,13 @@
           "name": "Prison Door",
           "action": "Unlock",
           "tile": [
-            2832,
-            10075,
-            0
+            2848,
+            10107,
+            1
           ],
           "radius": 3,
-          "skip_if": {
-            "varp_bit_set": 30
-          },
-          "comment": "Unlock the troll prison door with the prison key"
+          "comment": "Unlock the troll prison door with the prison key",
+          "id": 3780
         }
       ]
     },
@@ -367,9 +359,6 @@
           ],
           "radius": 2,
           "repeat": 0,
-          "skip_if": {
-            "varp_bit_set": 40
-          },
           "comment": "Unlock Godric's cell door"
         },
         {
@@ -432,12 +421,13 @@
           "kind": "talk",
           "npc": "Dunstan",
           "tile": [
-            2896,
-            3528,
+            2919,
+            3574,
             0
           ],
           "radius": 8,
-          "comment": "Tell Dunstan his son is safe and receive the Law Talisman"
+          "comment": "Tell Dunstan his son is safe and receive the Law Talisman",
+          "npc_id": 1082
         }
       ]
     }

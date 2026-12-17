@@ -313,9 +313,6 @@
             0
           ],
           "radius": 3,
-          "skip_if": {
-            "varp_bit_set": 5
-          },
           "comment": "Turn the valve to start the water-powered lift"
         },
         {
@@ -329,9 +326,6 @@
             0
           ],
           "radius": 3,
-          "skip_if": {
-            "varp_bit_set": 5
-          },
           "comment": "Ride the lift down to the flooded lower levels"
         }
       ]
@@ -373,9 +367,6 @@
             0
           ],
           "radius": 3,
-          "skip_if": {
-            "varp_bit_set": 7
-          },
           "comment": "Descend the dark stairs carrying the glowing fungus"
         }
       ]
@@ -463,9 +454,6 @@
           "style": "melee",
           "food_hp": 150,
           "reserved_slots": 8,
-          "skip_if": {
-            "varp_bit_set": 9
-          },
           "comment": "Gear up for the level 95 ghost Treus Dayth"
         },
         {
@@ -499,9 +487,6 @@
           "neural": true,
           "kill_count": 1,
           "budget_ticks": 400,
-          "skip_if": {
-            "varp_bit_set": 9
-          },
           "comment": "Fight the ghost while dodging the possessed mine carts, cranes and pickaxes"
         }
       ]
@@ -525,9 +510,6 @@
           ],
           "radius": 3,
           "repeat": 0,
-          "skip_if": {
-            "varp_bit_set": 10
-          },
           "comment": "Unlock the large double door with the crystal-mine key"
         },
         {
@@ -541,9 +523,6 @@
             0
           ],
           "radius": 3,
-          "skip_if": {
-            "varp_bit_set": 10
-          },
           "comment": "Open the reward door"
         },
         {
@@ -563,6 +542,16 @@
             "has_item": "crystalshard_necklace"
           },
           "comment": "Cut a shard from the crystal outcrop with the chisel"
+        },
+        {
+          "kind": "acquire",
+          "item": "ball_of_wool",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "ball_of_wool"
+          },
+          "comment": "Withdraw ball_of_wool from bank before use"
         },
         {
           "kind": "use",

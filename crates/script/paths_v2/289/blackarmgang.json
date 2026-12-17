@@ -81,9 +81,6 @@
           "target_kind": "item",
           "name": "Book",
           "action": "Read",
-          "skip_if": {
-            "varp_bit_set": 2
-          },
           "comment": "Read the book to learn about the Phoenix Gang"
         }
       ]

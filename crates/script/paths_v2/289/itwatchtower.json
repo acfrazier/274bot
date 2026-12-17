@@ -204,9 +204,6 @@
             "What do you suggest I do?",
             "So what do I do?"
           ],
-          "skip_if": {
-            "varp_bit_set": 2
-          },
           "comment": "Hand the fingernails to the wizard to begin the tribal ogre investigation"
         }
       ]
@@ -236,9 +233,6 @@
             "I seek entrance to the city of ogres.",
             "What can I do to help an ogre?"
           ],
-          "skip_if": {
-            "varp_bit_set": 6
-          },
           "comment": "Ask Og for entrance to Gu'Tanoth; receive the Toban chest key"
         },
         {
@@ -292,9 +286,6 @@
             "I seek entrance to the city of ogres.",
             "I could do something for you"
           ],
-          "skip_if": {
-            "varp_bit_set": 4
-          },
           "comment": "Ask Toban for a task; he wants dragon bones"
         },
         {
@@ -315,9 +306,6 @@
             0
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 4
-          },
           "comment": "Give Toban the dragon bones for relic part 3"
         },
         {
@@ -351,10 +339,17 @@
             0
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 6
-          },
           "comment": "Return Og's stolen gold for relic part 1"
+        },
+        {
+          "kind": "acquire",
+          "item": "rope",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "rope"
+          },
+          "comment": "Withdraw rope from bank before use"
         },
         {
           "kind": "use",
@@ -390,9 +385,6 @@
           "choices": [
             "Don't eat me; I can help you."
           ],
-          "skip_if": {
-            "varp_bit_set": 4
-          },
           "comment": "Offer Grew help; he wants one of Gorad's teeth"
         },
         {
@@ -473,9 +465,6 @@
             0
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 4
-          },
           "comment": "Give Grew Gorad's tooth for relic part 2 and crystal 1"
         },
         {
@@ -537,9 +526,6 @@
             0
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 4
-          },
           "comment": "Show the assembled relic to the north-west guard for entry to Gu'Tanoth"
         },
         {
@@ -573,9 +559,6 @@
             "But I am a friend to ogres...",
             "Like what?"
           ],
-          "skip_if": {
-            "varp_bit_set": 11
-          },
           "comment": "Ask the battlements guard for a surprise gift"
         },
         {
@@ -589,9 +572,6 @@
             0
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 11
-          },
           "comment": "Give the rock cake to the battlements guard"
         },
         {
@@ -631,10 +611,17 @@
           "choices": [
             "I seek passage into the skavid caves."
           ],
-          "skip_if": {
-            "varp_bit_set": 6
-          },
           "comment": "Receive the letter riddle from the city guard"
+        },
+        {
+          "kind": "acquire",
+          "item": "deathrune",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "deathrune"
+          },
+          "comment": "Withdraw deathrune from bank before use"
         },
         {
           "kind": "use",
@@ -676,9 +663,6 @@
             0
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 16
-          },
           "comment": "Enter Skavid cave 5 to learn the language"
         },
         {
@@ -693,9 +677,6 @@
           "choices": [
             "Okay, okay, I'm not going to hurt you."
           ],
-          "skip_if": {
-            "varp_bit_set": 12
-          },
           "comment": "Learn the Skavid words from the scared Skavid"
         },
         {
@@ -731,9 +712,6 @@
             0
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 16
-          },
           "comment": "Enter Skavid cave 1"
         },
         {
@@ -748,9 +726,6 @@
           "choices": [
             "Nod."
           ],
-          "skip_if": {
-            "varp_bit_set": 16
-          },
           "comment": "Learn 'Nod'/'Tanath'"
         },
         {
@@ -786,9 +761,6 @@
             0
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 13
-          },
           "comment": "Enter Skavid cave 2"
         },
         {
@@ -803,9 +775,6 @@
           "choices": [
             "Ig."
           ],
-          "skip_if": {
-            "varp_bit_set": 13
-          },
           "comment": "Learn 'Ig'"
         },
         {
@@ -841,9 +810,6 @@
             0
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 15
-          },
           "comment": "Enter Skavid cave 3"
         },
         {
@@ -858,9 +824,6 @@
           "choices": [
             "Ar."
           ],
-          "skip_if": {
-            "varp_bit_set": 15
-          },
           "comment": "Learn 'Ar'"
         },
         {
@@ -896,9 +859,6 @@
             0
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 14
-          },
           "comment": "Enter Skavid cave 4"
         },
         {
@@ -913,9 +873,6 @@
           "choices": [
             "Cur."
           ],
-          "skip_if": {
-            "varp_bit_set": 14
-          },
           "comment": "Learn 'Cur'"
         },
         {
@@ -1002,9 +959,6 @@
             2
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 9
-          },
           "comment": "Report the crystals and ask how to enter the shamans' enclave"
         }
       ]

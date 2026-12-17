@@ -459,6 +459,16 @@
           "comment": "Buy a bottle of Karamjan rum from the Brimhaven bartender"
         },
         {
+          "kind": "acquire",
+          "item": "knife",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "knife"
+          },
+          "comment": "Withdraw knife from bank before use"
+        },
+        {
           "kind": "use",
           "item": "knife",
           "target_kind": "item",
@@ -813,6 +823,16 @@
             ]
           },
           "comment": "Catch one more Karambwanji for the paste"
+        },
+        {
+          "kind": "acquire",
+          "item": "pestle_and_mortar",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "pestle_and_mortar"
+          },
+          "comment": "Withdraw pestle_and_mortar from bank before use"
         },
         {
           "kind": "use",

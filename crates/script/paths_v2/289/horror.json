@@ -1,7 +1,7 @@
 {
   "id": "horror",
   "display": "Horror from the Deep",
-  "varp": "horrorquest",
+  "varp": "deephorror",
   "complete": 10,
   "members": true,
   "min_qp": 0,

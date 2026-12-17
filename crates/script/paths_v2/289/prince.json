@@ -154,7 +154,8 @@
           "kind": "use",
           "item": "beer",
           "target_kind": "npc",
-          "target": "Guard",
+          "target": "Joe",
+          "target_id": 916,
           "tile": [
             3123,
             3245,

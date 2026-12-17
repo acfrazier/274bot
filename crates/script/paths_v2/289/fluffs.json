@@ -49,9 +49,6 @@
           "choices": [
             "Well, I suppose I could"
           ],
-          "skip_if": {
-            "varp_bit_set": 1
-          },
           "comment": "Accept the challenge of finding Fluffs"
         }
       ]
@@ -67,9 +64,6 @@
           "kind": "acquire",
           "item": "coins",
           "qty": 100,
-          "skip_if": {
-            "varp_bit_set": 2
-          },
           "comment": "Have 100 coins to pay the boy"
         },
         {
@@ -85,9 +79,6 @@
             "What will make you tell me?",
             "Okay then, I'll pay."
           ],
-          "skip_if": {
-            "varp_bit_set": 2
-          },
           "comment": "Buy the play area location from Shilop (Wilough if he is the one present)"
         }
       ]
@@ -268,9 +259,6 @@
             1
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 3
-          },
           "comment": "Give Fluffs a bucket of milk"
         }
       ]
@@ -417,9 +405,6 @@
             1
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 4
-          },
           "comment": "Give Fluffs the seasoned sardine"
         }
       ]
@@ -677,9 +662,6 @@
         {
           "kind": "wait",
           "ticks": 20,
-          "skip_if": {
-            "varp_bit_set": 5
-          },
           "comment": "Wait for the reunion cutscene to finish"
         }
       ]

@@ -843,11 +843,12 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Tree",
+          "name": "Maple tree",
+          "id": 1307,
           "action": "Chop down",
           "tile": [
-            2580,
-            3870,
+            2550,
+            3864,
             0
           ],
           "radius": 4,

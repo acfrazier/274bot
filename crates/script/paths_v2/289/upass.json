@@ -108,10 +108,7 @@
             1
           ],
           "radius": 4,
-          "choices": [
-            "I am. What's our plan?",
-            "I'm ready."
-          ]
+          "choices": []
         }
       ]
     },
@@ -187,9 +184,10 @@
         {
           "kind": "talk",
           "npc": "Koftik",
+          "npc_id": 973,
           "tile": [
-            2364,
-            9715,
+            2449,
+            9716,
             0
           ],
           "radius": 6,

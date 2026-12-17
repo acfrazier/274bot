@@ -156,7 +156,7 @@
           ],
           "radius": 3,
           "choices": [
-            "Hello I'm your name. Your scouts said that I should come and see you."
+            "Your scouts said that I should come and see you."
           ],
           "comment": "Report to Lord Iorwerth in the elven camp"
         },
@@ -432,6 +432,16 @@
             "has_item": "regicide_barrel_naphtha_sulphar_mix"
           },
           "comment": "Add ground sulphur to the naphtha barrel"
+        },
+        {
+          "kind": "acquire",
+          "item": "limestone",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "limestone"
+          },
+          "comment": "Withdraw limestone from bank before use"
         },
         {
           "kind": "use",

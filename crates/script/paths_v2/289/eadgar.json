@@ -184,9 +184,6 @@
           "choices": [
             "I need to find some goutweed."
           ],
-          "skip_if": {
-            "varp_bit_set": 15
-          },
           "comment": "Ask Mad Eadgar where goutweed comes from"
         },
         {
@@ -218,9 +215,6 @@
             "I'm on a quest to find some goutweed.",
             "Really? What is it?"
           ],
-          "skip_if": {
-            "varp_bit_set": 20
-          },
           "comment": "Ask the Troll Cook about goutweed and accept his tasty-human request"
         },
         {
@@ -261,9 +255,6 @@
           "choices": [
             "No thanks, Eadgar."
           ],
-          "skip_if": {
-            "varp_bit_set": 30
-          },
           "comment": "Report Burntmeat's demand and hear the parrot plan"
         },
         {
@@ -335,6 +326,16 @@
           "comment": "Buy a pineapple from Heckel Funch"
         },
         {
+          "kind": "acquire",
+          "item": "knife",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "knife"
+          },
+          "comment": "Withdraw knife from bank before use"
+        },
+        {
           "kind": "use",
           "item": "knife",
           "target_kind": "item",
@@ -369,9 +370,6 @@
           "choices": [
             "When did you add it?"
           ],
-          "skip_if": {
-            "varp_bit_set": 0
-          },
           "comment": "Trigger Pete's vodka story so alco-chunks can be made"
         },
         {
@@ -386,9 +384,6 @@
           "choices": [
             "What do you feed them?"
           ],
-          "skip_if": {
-            "varp_bit_set": 11
-          },
           "comment": "Learn that pineapple chunks are the parrots' favourite"
         },
         {
@@ -492,9 +487,6 @@
           "choices": [
             "No thanks, Eadgar."
           ],
-          "skip_if": {
-            "varp_bit_set": 50
-          },
           "comment": "Hand over the parrot and hear the full scarecrow plan"
         },
         {
@@ -535,9 +527,6 @@
           ],
           "radius": 3,
           "repeat": 0,
-          "skip_if": {
-            "varp_bit_set": 60
-          },
           "comment": "Hide the parrot under the torture rack so it learns troll catchphrases"
         }
       ]
@@ -588,9 +577,6 @@
           "choices": [
             "No thanks, Eadgar."
           ],
-          "skip_if": {
-            "varp_bit_set": 70
-          },
           "comment": "Report the hidden parrot and list the scarecrow materials needed"
         },
         {
@@ -693,6 +679,16 @@
           "comment": "Fill the vial at the Taverley fountain"
         },
         {
+          "kind": "acquire",
+          "item": "unidentified_ranarr",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "unidentified_ranarr"
+          },
+          "comment": "Withdraw unidentified_ranarr from bank before use"
+        },
+        {
           "kind": "interact",
           "target_kind": "item",
           "name": "unidentified_ranarr",
@@ -764,9 +760,6 @@
           "choices": [
             "No thanks, Eadgar."
           ],
-          "skip_if": {
-            "varp_bit_set": 80
-          },
           "comment": "Deliver logs, 5 raw chickens, 10 grain and the dirty robe"
         },
         {
@@ -823,6 +816,26 @@
           "comment": "Pick a Troll Thistle near Trollheim"
         },
         {
+          "kind": "acquire",
+          "item": "logs",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "logs"
+          },
+          "comment": "Withdraw logs from bank before use"
+        },
+        {
+          "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "tinderbox"
+          },
+          "comment": "Withdraw tinderbox from bank before use"
+        },
+        {
           "kind": "use",
           "item": "tinderbox",
           "target_kind": "item",
@@ -847,9 +860,10 @@
           "item": "eadgar_troll_thistle",
           "target_kind": "loc",
           "target": "Fire",
+          "target_id": 3769,
           "tile": [
-            2891,
-            3676,
+            2851,
+            3684,
             0
           ],
           "radius": 4,
@@ -934,9 +948,6 @@
           "choices": [
             "No thanks, Eadgar."
           ],
-          "skip_if": {
-            "varp_bit_set": 85
-          },
           "comment": "Hand over the troll truth potion"
         },
         {
@@ -1032,9 +1043,6 @@
           "choices": [
             "No thanks, Eadgar."
           ],
-          "skip_if": {
-            "varp_bit_set": 87
-          },
           "comment": "Return the parrot and receive the fake man"
         },
         {
@@ -1065,9 +1073,6 @@
           "choices": [
             "So, where can I get some goutweed?"
           ],
-          "skip_if": {
-            "varp_bit_set": 90
-          },
           "comment": "Give the fake man to Burntmeat and learn where the goutweed is"
         }
       ]
@@ -1114,16 +1119,14 @@
           "item": "eadgar_troll_storeroom_key",
           "target_kind": "loc",
           "target": "Storeroom door",
+          "target_id": 3810,
           "tile": [
-            2857,
-            10075,
+            2869,
+            10085,
             0
           ],
           "radius": 2,
           "repeat": 0,
-          "skip_if": {
-            "varp_bit_set": 100
-          },
           "comment": "Unlock the troll storeroom"
         },
         {

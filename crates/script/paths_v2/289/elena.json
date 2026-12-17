@@ -108,9 +108,6 @@
             0
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 2
-          },
           "comment": "Alrena grinds the berries and hands over the gas mask"
         }
       ]
@@ -131,10 +128,7 @@
             3334,
             0
           ],
-          "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 3
-          }
+          "radius": 4
         }
       ]
     },
@@ -189,9 +183,6 @@
           ],
           "radius": 4,
           "repeat": 4,
-          "skip_if": {
-            "varp_bit_set": 7
-          },
           "comment": "Pour four buckets of water to soften the soil"
         }
       ]
@@ -234,6 +225,16 @@
           }
         },
         {
+          "kind": "acquire",
+          "item": "spade",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "spade"
+          },
+          "comment": "Withdraw spade from bank before use"
+        },
+        {
           "kind": "use",
           "item": "spade",
           "target_kind": "loc",
@@ -244,9 +245,6 @@
             0
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 8
-          },
           "comment": "Dig into the soft soil and fall into the sewers"
         }
       ]
@@ -329,9 +327,6 @@
           ],
           "radius": 4,
           "repeat": 0,
-          "skip_if": {
-            "varp_bit_set": 9
-          },
           "comment": "Tie the rope to the sewer grill"
         }
       ]
@@ -353,9 +348,6 @@
             0
           ],
           "radius": 6,
-          "skip_if": {
-            "varp_bit_set": 10
-          },
           "comment": "Edmond pulls the grill off with the rope"
         }
       ]
@@ -413,9 +405,6 @@
           "choices": [
             "I'm looking for a woman from East Ardougne."
           ],
-          "skip_if": {
-            "varp_bit_set": 20
-          },
           "comment": "Show Elena's picture to Jethick and receive the turnip book"
         }
       ]
@@ -438,9 +427,7 @@
             0
           ],
           "radius": 3,
-          "choices": [
-            "I'm a friend of Jethick's, I have come to return a book he borrowed."
-          ],
+          "choices": [],
           "skip_if": {
             "lacks_item": "turnip_book"
           },
@@ -456,12 +443,7 @@
             0
           ],
           "radius": 4,
-          "choices": [
-            "Hi, I hear a woman called Elena is staying here."
-          ],
-          "skip_if": {
-            "varp_bit_set": 22
-          }
+          "choices": []
         }
       ]
     },
@@ -497,12 +479,7 @@
             1
           ],
           "radius": 3,
-          "choices": [
-            "Hello. Your parents say you saw what happened to Elena..."
-          ],
-          "skip_if": {
-            "varp_bit_set": 23
-          }
+          "choices": []
         }
       ]
     },
@@ -564,16 +541,6 @@
             "I fear not a mere plague.",
             "How do I get clearance?"
           ],
-          "skip_if": {
-            "any": [
-              {
-                "varp_bit_set": 24
-              },
-              {
-                "varp_bit_set": 25
-              }
-            ]
-          },
           "comment": "Mourner at the black-crossed plague house door points to Bravek"
         }
       ]
@@ -646,9 +613,6 @@
             "This is really important though!",
             "Do you know what is in the cure?"
           ],
-          "skip_if": {
-            "varp_bit_set": 26
-          },
           "comment": "Bravek hands over the scruffy note with the cure recipe"
         }
       ]
@@ -1008,9 +972,6 @@
           "choices": [
             "Try this."
           ],
-          "skip_if": {
-            "varp_bit_set": 27
-          },
           "comment": "Give Bravek the hangover cure"
         },
         {
@@ -1051,9 +1012,7 @@
             0
           ],
           "radius": 3,
-          "choices": [
-            "I have a warrant from Bravek to enter here."
-          ],
+          "choices": [],
           "skip_if": {
             "in_area": [
               2533,
@@ -1136,9 +1095,6 @@
             0
           ],
           "radius": 3,
-          "skip_if": {
-            "varp_bit_set": 28
-          },
           "comment": "Free Elena from her cell"
         },
         {

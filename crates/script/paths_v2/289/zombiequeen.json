@@ -416,9 +416,6 @@
           "choices": [
             "Yes please."
           ],
-          "skip_if": {
-            "varp_bit_set": 5
-          },
           "comment": "Read the tattered scroll"
         },
         {
@@ -445,9 +442,6 @@
           "choices": [
             "Yes please."
           ],
-          "skip_if": {
-            "varp_bit_set": 6
-          },
           "comment": "Read the crumpled scroll"
         },
         {

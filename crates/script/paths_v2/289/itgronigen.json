@@ -269,7 +269,8 @@
           "kind": "use",
           "item": "bucket_empty",
           "target_kind": "loc",
-          "target": "Sandpit",
+          "target": "Sand pit",
+          "target_id": 2645,
           "tile": [
             2816,
             3341,
@@ -512,6 +513,23 @@
         "create the lens by using the molten glass with the mould"
       ],
       "steps": [
+        {
+          "kind": "acquire",
+          "item": "molten_glass",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "molten_glass"
+              },
+              {
+                "has_item": "lens"
+              }
+            ]
+          },
+          "comment": "Withdraw molten glass from bank if not already held"
+        },
         {
           "kind": "use",
           "item": "molten_glass",

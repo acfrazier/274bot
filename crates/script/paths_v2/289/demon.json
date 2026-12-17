@@ -332,7 +332,14 @@
             "I'm still looking."
           ],
           "skip_if": {
-            "varp_bit_set": 29
+            "any": [
+              {
+                "has_item": "silverlight"
+              },
+              {
+                "worn_item": "silverlight"
+              }
+            ]
           },
           "comment": "Hand all three keys to Sir Prysin to receive Silverlight"
         }
