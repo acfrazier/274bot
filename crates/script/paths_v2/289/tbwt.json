@@ -22,7 +22,7 @@
       "level": 5
     }
   ],
-  "extra_coins": 418,
+  "extra_coins": 700,
   "must_keep": [
     "tbwt_karambwan_vessel",
     "tbwt_karambwan_vessel_loaded_with_karambwanji",
@@ -98,6 +98,13 @@
       "stage": 0,
       "comment": "Deliver Trufitus's news to Timfraku, Chief of Tai Bwo Wannai",
       "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 10,
+          "comment": "Equip armour and food to survive Karamja jungle tribesmen and jogres"
+        },
         {
           "kind": "talk",
           "npc": "Timfraku",

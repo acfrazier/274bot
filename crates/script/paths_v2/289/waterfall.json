@@ -526,7 +526,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Door",
+          "name": "Ledge",
           "action": "Open",
           "tile": [
             2511,

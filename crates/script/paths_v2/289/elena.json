@@ -547,10 +547,7 @@
     },
     {
       "stage": 24,
-      "comment": "Get past the clerk into Bravek's office and ask for the hangover cure recipe",
-      "journal_markers": [
-        "I need clearance from either the Head Mourner or Bravek"
-      ],
+      "comment": "Convince the Clerk to let you speak with Bravek",
       "steps": [
         {
           "kind": "talk",
@@ -563,19 +560,17 @@
           "radius": 3,
           "choices": [
             "I need permission to enter a plague house.",
-            "This is urgent though!"
+            "This is urgent though!",
+            "Can I speak to Bravek anyway?"
           ],
-          "skip_if": {
-            "in_area": [
-              2530,
-              3312,
-              2539,
-              3316,
-              0
-            ]
-          },
-          "comment": "Clerk introduces you to Bravek"
-        },
+          "comment": "Get clearance from the Clerk to enter Bravek's office"
+        }
+      ]
+    },
+    {
+      "stage": 25,
+      "comment": "Enter Bravek's office and ask for the plague house warrant",
+      "steps": [
         {
           "kind": "interact",
           "target_kind": "loc",
@@ -587,7 +582,7 @@
             3314,
             0
           ],
-          "radius": 1,
+          "radius": 2,
           "skip_if": {
             "in_area": [
               2530,
@@ -597,7 +592,7 @@
               0
             ]
           },
-          "comment": "Open Bravek's office door"
+          "comment": "Open the door to Bravek's office"
         },
         {
           "kind": "walk",
@@ -616,30 +611,7 @@
               0
             ]
           },
-          "comment": "Step inside Bravek's office after opening door 2528"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2528,
-          "name": "Door",
-          "action": "Open",
-          "tile": [
-            2529,
-            3314,
-            0
-          ],
-          "radius": 2,
-          "skip_if": {
-            "in_area": [
-              2530,
-              3312,
-              2539,
-              3316,
-              0
-            ]
-          },
-          "comment": "Re-open Bravek's office door if it closed"
+          "comment": "Step inside Bravek's office"
         },
         {
           "kind": "talk",
@@ -655,7 +627,7 @@
             "This is really important though!",
             "Do you know what is in the cure?"
           ],
-          "comment": "Bravek hands over the scruffy note with the cure recipe"
+          "comment": "Learn the hangover cure recipe from Bravek"
         }
       ]
     },

@@ -304,11 +304,11 @@
           "name": "Gate",
           "action": "Open",
           "tile": [
-            3444,
+            3443,
             3458,
             0
           ],
-          "radius": 3,
+          "radius": 2,
           "skip_if": {
             "in_area": [
               3392,
@@ -318,7 +318,8 @@
               0
             ]
           },
-          "comment": "Open the Mort Myre gate by Ulizius"
+          "comment": "Open the Mort Myre gate by Ulizius",
+          "id": 3507
         },
         {
           "kind": "interact",

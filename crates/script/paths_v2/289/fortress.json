@@ -274,42 +274,19 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "id": 1747,
+          "id": 1750,
           "name": "Ladder",
           "action": "Climb-up",
           "tile": [
-            3021,
-            3510,
+            3022,
+            3518,
             0
           ],
           "radius": 2,
           "skip_if": {
             "on_level": 1
           },
-          "comment": "Climb up from the meeting room to the first-floor walkway"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2339,
-          "name": "Sturdy door",
-          "action": "Open",
-          "tile": [
-            3025,
-            3511,
-            1
-          ],
-          "radius": 2,
-          "skip_if": {
-            "in_area": [
-              3026,
-              3505,
-              3032,
-              3515,
-              1
-            ]
-          },
-          "comment": "Open the first-floor fortress door to reach the east secret wall"
+          "comment": "Climb the north meeting-room ladder onto the unobstructed L1 north-east walkway"
         },
         {
           "kind": "walk",
@@ -318,12 +295,22 @@
             3510,
             1
           ],
-          "radius": 0,
-          "comment": "Walk onto the east walkway on level 1 beside the upper secret wall"
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              3030,
+              3505,
+              3032,
+              3511,
+              1
+            ]
+          },
+          "comment": "Walk along the L1 north and east corridor to the upper secret wall"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2341,
           "name": "Wall",
           "action": "Push",
           "tile": [
@@ -331,9 +318,17 @@
             3510,
             1
           ],
-          "radius": 0,
-          "comment": "Push the upper secret wall to reach the cauldron room",
-          "id": 2341
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              3029,
+              3505,
+              3033,
+              3509,
+              1
+            ]
+          },
+          "comment": "Push the upper secret wall to reach the cauldron room"
         },
         {
           "kind": "use",

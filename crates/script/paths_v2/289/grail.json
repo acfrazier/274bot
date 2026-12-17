@@ -303,7 +303,7 @@
           "locked_slots": {
             "righthand": "excalibur"
           },
-          "min_free_slots": 26,
+          "min_free_slots": 20,
           "skip_if": {
             "on_level": 0,
             "in_area": [
@@ -663,7 +663,7 @@
           "locked_slots": {
             "righthand": "excalibur"
           },
-          "min_free_slots": 26,
+          "min_free_slots": 20,
           "skip_if": {
             "on_level": 0,
             "in_area": [

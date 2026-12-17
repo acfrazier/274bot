@@ -32,7 +32,13 @@
     "filled_ogre_bellow3",
     "bloated_toad",
     "raw_chompy",
-    "cooked_s_chompy"
+    "cooked_s_chompy",
+    "potato",
+    "onion",
+    "cabbage",
+    "tomato",
+    "equa_leaves",
+    "doogleleaves"
   ],
   "items": [
     {
@@ -70,6 +76,14 @@
     {
       "item": "logs",
       "qty": 3
+    },
+    {
+      "item": "equa_leaves",
+      "qty": 1
+    },
+    {
+      "item": "doogleleaves",
+      "qty": 1
     }
   ],
   "gear": {
@@ -550,13 +564,8 @@
     },
     {
       "stage": 5,
-      "stage_max": 49,
-      "comment": "Wait for the chompy bird, take Rantz's bow, shoot and pluck the chompy, deliver it",
-      "journal_markers": [
-        "I dropped a fatsy toady",
-        "I should see how",
-        "stabbie chucker"
-      ],
+      "stage_max": 39,
+      "comment": "Tell Rantz the toad is placed and wait for him to shoot and miss",
       "steps": [
         {
           "kind": "talk",
@@ -568,13 +577,20 @@
             0
           ],
           "radius": 4,
-          "comment": "Tell Rantz the bait is placed"
+          "comment": "Tell Rantz to shoot the chompy bird"
         },
         {
           "kind": "wait",
-          "ticks": 60,
-          "comment": "Wait for a chompy bird to be lured by the toad"
-        },
+          "ticks": 250,
+          "comment": "Wait for the chompy bird to spawn and Rantz to shoot and miss (stage -> 40)"
+        }
+      ]
+    },
+    {
+      "stage": 40,
+      "stage_max": 44,
+      "comment": "Convince Rantz to lend you his ogre bow",
+      "steps": [
         {
           "kind": "talk",
           "npc": "Rantz",
@@ -589,11 +605,15 @@
             "Come on, let me have a go...",
             "I'm actually quite strong... please let me try."
           ],
-          "skip_if": {
-            "has_item": "ogre_bow"
-          },
-          "comment": "Ask Rantz for the ogre bow after he keeps missing"
-        },
+          "comment": "Ask Rantz for his ogre bow"
+        }
+      ]
+    },
+    {
+      "stage": 45,
+      "stage_max": 49,
+      "comment": "Equip the ogre bow and shoot a chompy bird",
+      "steps": [
         {
           "kind": "equip",
           "style": "ranged",
@@ -603,26 +623,48 @@
           },
           "food_hp": 40,
           "reserved_slots": 12,
-          "comment": "Wield the ogre bow; chompies cannot be hurt by melee or other bows"
+          "comment": "Equip Rantz's ogre bow and ogre arrows"
         },
         {
           "kind": "combat",
           "npc": "Chompy bird",
           "npc_id": 1015,
-          "radius": 12,
+          "tile": [
+            2630,
+            2975,
+            0
+          ],
+          "radius": 18,
           "neural": true,
           "loot": "raw_chompy",
           "kill_count": 1,
-          "budget_ticks": 200,
-          "comment": "Shoot your own chompy bird with ogre arrows"
-        },
+          "budget_ticks": 300,
+          "comment": "Shoot the chompy bird with the ogre bow"
+        }
+      ]
+    },
+    {
+      "stage": 50,
+      "stage_max": 54,
+      "comment": "Pluck the dead chompy bird if needed and show it to Rantz",
+      "steps": [
         {
           "kind": "interact",
           "target_kind": "npc",
           "name": "Chompy bird",
           "action": "Pluck",
-          "radius": 4,
-          "comment": "Pluck the dead chompy for a raw chompy"
+          "tile": [
+            2630,
+            2975,
+            0
+          ],
+          "radius": 12,
+          "until_item": "raw_chompy",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "raw_chompy"
+          },
+          "comment": "Pluck the chompy bird carcass for raw chompy"
         },
         {
           "kind": "talk",
@@ -634,19 +676,14 @@
             0
           ],
           "radius": 4,
-          "comment": "Show Rantz the raw chompy"
+          "comment": "Show the raw chompy to Rantz"
         }
       ]
     },
     {
-      "stage": 6,
-      "stage_max": 64,
-      "comment": "Cook the chompy with each child's seasoning and hand it to Rantz",
-      "journal_markers": [
-        "has asked me to",
-        "seasoning",
-        "I've cooked"
-      ],
+      "stage": 55,
+      "stage_max": 59,
+      "comment": "Ask Bugs and Fycie their ingredients, gather all possible seasonings, and cook the seasoned chompy",
       "steps": [
         {
           "kind": "talk",
@@ -658,7 +695,7 @@
             0
           ],
           "radius": 4,
-          "comment": "Ask Bugs what seasoning he wants on his chompy"
+          "comment": "Ask Bugs what flavour he wants"
         },
         {
           "kind": "talk",
@@ -670,31 +707,55 @@
             0
           ],
           "radius": 4,
-          "comment": "Ask Fycie what seasoning she wants on her chompy"
+          "comment": "Ask Fycie what flavour she wants"
         },
         {
           "kind": "acquire",
           "item": "potato",
           "qty": 1,
-          "comment": "Rantz wants potato or onion with his chompy"
+          "skip_if": {
+            "has_item": "potato"
+          }
         },
         {
           "kind": "acquire",
           "item": "onion",
           "qty": 1,
-          "comment": "Alternative seasoning for Rantz"
+          "skip_if": {
+            "has_item": "onion"
+          }
         },
         {
           "kind": "acquire",
           "item": "tomato",
           "qty": 1,
-          "comment": "Fycie wants tomato or doogle leaves"
+          "skip_if": {
+            "has_item": "tomato"
+          }
         },
         {
           "kind": "acquire",
           "item": "cabbage",
           "qty": 1,
-          "comment": "Bugs wants equa leaves or cabbage"
+          "skip_if": {
+            "has_item": "cabbage"
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "equa_leaves",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "equa_leaves"
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "doogleleaves",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "doogleleaves"
+          }
         },
         {
           "kind": "use",
@@ -709,20 +770,17 @@
           ],
           "radius": 4,
           "skip_if": {
-            "has_item": "cooked_chompy"
-          },
-          "comment": "Cook the raw chompy on a fire"
-        },
-        {
-          "kind": "use",
-          "item": "cooked_chompy",
-          "target_kind": "item",
-          "target": "potato",
-          "skip_if": {
             "has_item": "cooked_s_chompy"
           },
-          "comment": "Season the cooked chompy for Rantz"
-        },
+          "comment": "Cook the seasoned chompy on Rantz's spit-roast"
+        }
+      ]
+    },
+    {
+      "stage": 60,
+      "stage_max": 64,
+      "comment": "Hand the seasoned chompy to Rantz",
+      "steps": [
         {
           "kind": "use",
           "item": "cooked_s_chompy",
@@ -734,7 +792,7 @@
             0
           ],
           "radius": 4,
-          "comment": "Hand the seasoned chompy to Rantz to finish the quest"
+          "comment": "Give the seasoned chompy to Rantz"
         }
       ]
     }

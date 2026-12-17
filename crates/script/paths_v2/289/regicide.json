@@ -92,17 +92,6 @@
             "has_item": "regicide_quest_kings_summons"
           },
           "comment": "Wait for King Lathas's messenger to spawn and deliver the summons"
-        },
-        {
-          "kind": "talk",
-          "npc": "Kings messenger",
-          "tile": [
-            2620,
-            3330,
-            0
-          ],
-          "radius": 6,
-          "comment": "Start Regicide and receive the King's message"
         }
       ]
     },

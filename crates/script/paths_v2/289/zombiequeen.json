@@ -308,19 +308,6 @@
       ],
       "steps": [
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Mound of earth",
-          "action": "Look-at",
-          "tile": [
-            2921,
-            2999,
-            0
-          ],
-          "radius": 4,
-          "comment": "Reveal Ah Za Rhoon fissure before using/entering (reverts after 50 ticks)"
-        },
-        {
           "kind": "use",
           "item": "tinderbox",
           "target_kind": "item",
@@ -329,13 +316,28 @@
           "skip_if": {
             "has_item": "lit_candle"
           },
-          "comment": "Light the candle before dropping it into the fissure"
+          "comment": "Light the candle before opening the 50-tick fissure"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2217,
+          "name": "Mound of earth",
+          "action": "Look-at",
+          "tile": [
+            2921,
+            2999,
+            0
+          ],
+          "radius": 4,
+          "comment": "Inspect the mound to spawn the 50-tick fissure"
         },
         {
           "kind": "use",
           "item": "lit_candle",
           "target_kind": "loc",
           "target": "Fissure",
+          "target_id": 2218,
           "tile": [
             2921,
             2999,
@@ -356,6 +358,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2217,
           "name": "Mound of earth",
           "action": "Look-at",
           "tile": [
@@ -364,20 +367,21 @@
             0
           ],
           "radius": 4,
-          "comment": "Reveal Ah Za Rhoon fissure before using/entering (reverts after 50 ticks)"
+          "comment": "Inspect the mound to re-spawn the 50-tick fissure"
         },
         {
           "kind": "use",
           "item": "rope",
           "target_kind": "loc",
           "target": "Fissure",
+          "target_id": 2218,
           "tile": [
             2921,
             2999,
             0
           ],
           "radius": 4,
-          "comment": "Secure the rope in the fissure"
+          "comment": "Tie a rope to the fissure anchor"
         }
       ]
     },

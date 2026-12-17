@@ -216,13 +216,19 @@
           "kind": "equip",
           "style": "melee",
           "locked_slots": {
-            "righthand": "rune_scimitar"
+            "righthand": "rune_scimitar",
+            "torso": "desert_shirt",
+            "legs": "desert_robe",
+            "feet": "desert_boots"
           },
           "forbid_slots": [
+            "hat",
+            "cape",
+            "neck",
             "lefthand",
-            "torso",
-            "legs",
-            "feet"
+            "hands",
+            "ring",
+            "quiver"
           ],
           "food_hp": 80,
           "reserved_slots": 12,
@@ -321,15 +327,17 @@
             "cape",
             "neck",
             "righthand",
-            "torso",
             "lefthand",
-            "legs",
             "hands",
-            "feet",
             "ring",
             "quiver"
           ],
-          "comment": "Unequip weapon and armour before entering the camp"
+          "comment": "Unequip weapon and armour before entering the camp",
+          "locked_slots": {
+            "torso": "desert_shirt",
+            "legs": "desert_robe",
+            "feet": "desert_boots"
+          }
         },
         {
           "kind": "use",
@@ -548,7 +556,10 @@
             "righthand",
             "lefthand"
           ],
-          "comment": "Wear the slave shirt, robe and boots so the guards accept you"
+          "comment": "Wear the slave shirt, robe and boots so the guards accept you",
+          "skip_if": {
+            "worn_item": "slave_shirt"
+          }
         },
         {
           "kind": "walk",

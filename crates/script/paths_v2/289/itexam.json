@@ -746,11 +746,11 @@
           "target_kind": "loc",
           "target": "Soil",
           "tile": [
-            3370,
-            3410,
+            3355,
+            3408,
             0
           ],
-          "radius": 6,
+          "radius": 3,
           "repeat": 0,
           "skip_if": {
             "has_item": "digtalisman"

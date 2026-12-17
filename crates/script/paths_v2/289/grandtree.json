@@ -329,6 +329,12 @@
           "comment": "Accusing Glough gets you thrown into the jail cell at 2464,3496,3"
         },
         {
+          "kind": "wait",
+          "ticks": 25,
+          "close_modal": false,
+          "comment": "Wait for Glough's guard arrest cutscene and Charlie's auto-dialogue"
+        },
+        {
           "kind": "talk",
           "npc": "Charlie",
           "tile": [

@@ -121,7 +121,13 @@
             "Let's go!"
           ],
           "skip_if": {
-            "on_level": 1
+            "in_area": [
+              2490,
+              3830,
+              2630,
+              3915,
+              0
+            ]
           },
           "comment": "Sail from Rellekka to Miscellania"
         },

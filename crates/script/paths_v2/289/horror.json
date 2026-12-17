@@ -91,6 +91,36 @@
       "comment": "Start the quest with Larrissa in Rellekka",
       "steps": [
         {
+          "kind": "acquire",
+          "item": "woodplank",
+          "qty": 2,
+          "comment": "Two planks for the two broken bridge halves",
+          "skip_if": {
+            "has_item": "woodplank",
+            "has_qty": 2
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "nails",
+          "qty": 8,
+          "comment": "Four nails per bridge half",
+          "skip_if": {
+            "has_item": "nails",
+            "has_qty": 8
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "hammer",
+          "qty": 1,
+          "comment": "Hammer for the bridge repairs",
+          "skip_if": {
+            "has_item": "hammer",
+            "has_qty": 1
+          }
+        },
+        {
           "kind": "talk",
           "npc": "Larrissa",
           "tile": [
@@ -117,24 +147,6 @@
         "lighthouse lamp"
       ],
       "steps": [
-        {
-          "kind": "acquire",
-          "item": "woodplank",
-          "qty": 2,
-          "comment": "Two planks for the two broken bridge halves"
-        },
-        {
-          "kind": "acquire",
-          "item": "nails",
-          "qty": 8,
-          "comment": "Four nails per bridge half"
-        },
-        {
-          "kind": "acquire",
-          "item": "hammer",
-          "qty": 1,
-          "comment": "Hammer for the bridge repairs"
-        },
         {
           "kind": "acquire",
           "item": "tinderbox",

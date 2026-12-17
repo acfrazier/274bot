@@ -398,7 +398,8 @@
           "choices": [
             "Pipe"
           ],
-          "comment": "Attempt to fix the damaged pipe"
+          "comment": "Attempt to fix the damaged pipe",
+          "until_chat": "manage to fix it|already fixed this part"
         },
         {
           "kind": "interact",
@@ -414,7 +415,8 @@
           "choices": [
             "Barrel"
           ],
-          "comment": "Attempt to fix the damaged barrel"
+          "comment": "Attempt to fix the damaged barrel",
+          "until_chat": "manage to fix it|already fixed this part"
         },
         {
           "kind": "interact",
@@ -430,7 +432,8 @@
           "choices": [
             "Axle"
           ],
-          "comment": "Attempt to fix the damaged axle"
+          "comment": "Attempt to fix the damaged axle",
+          "until_chat": "manage to fix it|already fixed this part"
         },
         {
           "kind": "interact",
@@ -446,7 +449,8 @@
           "choices": [
             "Shaft"
           ],
-          "comment": "Attempt to fix the damaged shaft"
+          "comment": "Attempt to fix the damaged shaft",
+          "until_chat": "manage to fix it|already fixed this part"
         },
         {
           "kind": "interact",
