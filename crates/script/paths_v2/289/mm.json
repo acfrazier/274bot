@@ -4,22 +4,20 @@
   "varp": "mm_main",
   "complete": 9,
   "members": true,
-  "min_qp": 0,
   "prereqs": [
     "grandtree",
     "tree"
   ],
   "skills": [
     {
-      "skill": "prayer",
-      "level": 43
-    },
-    {
       "skill": "ranged",
       "level": 40
+    },
+    {
+      "skill": "prayer",
+      "level": 37
     }
   ],
-  "extra_coins": 3,
   "must_keep": [
     "mm_gnome_royal_seal",
     "mm_narnode_orders",
@@ -32,7 +30,20 @@
     "mm_monkey_talisman",
     "mm_monkey_greegree_for_normal_monkey",
     "mm_sigil",
-    "3doseantipoison"
+    "3doseantipoison",
+    "gold_bar",
+    "ball_of_wool",
+    "banana",
+    "mm_monkey_in_backpack",
+    "ring_of_dueling_8",
+    "yew_shortbow",
+    "rune_arrow",
+    "2doseantipoison",
+    "1doseantipoison",
+    "1doseprayerrestore",
+    "2doseprayerrestore",
+    "3doseprayerrestore",
+    "4doseprayerrestore"
   ],
   "items": [
     {
@@ -65,16 +76,19 @@
     }
   ],
   "gear": {
-    "style": "ranged"
+    "style": "ranged",
+    "locked_slots": {
+      "weapon": "yew_shortbow",
+      "ammo": "rune_arrow"
+    }
   },
   "food_hp": 120,
-  "reserved_slots": 12,
+  "reserved_slots": 15,
   "sequences": [
     {
       "stage": 0,
-      "comment": "Accept the mission from King Narnode Shareen in the Grand Tree",
       "journal_markers": [
-        "i must take the orders to the new high tree"
+        "I exposed the treachery"
       ],
       "steps": [
         {
@@ -82,45 +96,18 @@
           "item": "gold_bar",
           "qty": 1,
           "skip_if": {
-            "has_item": "gold_bar"
-          },
-          "comment": "Gold bar required by Zooknock for the amulet mould"
-        },
-        {
-          "kind": "acquire",
-          "item": "ring_of_dueling_8",
-          "qty": 1,
-          "skip_if": {
-            "has_item": "ring_of_dueling_8"
-          },
-          "comment": "Ring of duelling for return teleports"
-        },
-        {
-          "kind": "acquire",
-          "item": "3doseantipoison",
-          "qty": 3,
-          "skip_if": {
-            "has_item": "3doseantipoison"
-          },
-          "comment": "Antipoison for jungle spiders and scorpions"
-        },
-        {
-          "kind": "acquire",
-          "item": "4doseprayerrestore",
-          "qty": 4,
-          "skip_if": {
-            "has_item": "4doseprayerrestore"
-          },
-          "comment": "Prayer restore potions for the temple guards"
+            "has_item": "gold_bar",
+            "has_qty": 1
+          }
         },
         {
           "kind": "acquire",
           "item": "yew_shortbow",
           "qty": 1,
           "skip_if": {
-            "has_item": "yew_shortbow"
-          },
-          "comment": "Yew shortbow for the ninja monkeys"
+            "has_item": "yew_shortbow",
+            "has_qty": 1
+          }
         },
         {
           "kind": "acquire",
@@ -129,203 +116,371 @@
           "skip_if": {
             "has_item": "rune_arrow",
             "has_qty": 300
-          },
-          "comment": "Rune arrows for the ninja monkeys"
+          }
         },
         {
-          "kind": "equip",
-          "style": "ranged",
-          "food_hp": 120,
-          "reserved_slots": 12,
-          "comment": "Ranged gear and food for the jungle"
-        },
-        {
-          "kind": "talk",
-          "npc": "King Narnode Shareen",
-          "tile": [
-            2466,
-            3497,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "Yes"
-          ],
-          "comment": "Accept the assignment and receive the gnome royal seal"
-        }
-      ]
-    },
-    {
-      "stage": 1,
-      "comment": "Show the seal to G.L.O. Caranock in the Ardougne shipyard, then report back",
-      "journal_markers": [
-        "i have agreed to investigate the karamjan",
-        "i should report back to king narnode"
-      ],
-      "steps": [
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "grandtree_fencegate_l",
-          "action": "Open",
-          "tile": [
-            2945,
-            3041,
-            0
-          ],
-          "radius": 4,
+          "kind": "acquire",
+          "item": "3doseantipoison",
+          "qty": 3,
           "skip_if": {
-            "in_area": [
-              2945,
-              3008,
-              3007,
-              3071,
-              0
-            ]
-          },
-          "comment": "Enter the shipyard with the royal seal"
+            "has_item": "3doseantipoison",
+            "has_qty": 3
+          }
         },
         {
-          "kind": "talk",
-          "npc": "G.L.O. Caranock",
-          "tile": [
-            2956,
-            3025,
-            0
-          ],
-          "radius": 4,
-          "comment": "Show the seal and question Caranock about the Karamjan monkeys"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "grandtree_fencegate_l",
-          "action": "Open",
-          "tile": [
-            2945,
-            3041,
-            0
-          ],
-          "radius": 4,
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 4,
           "skip_if": {
-            "not_in_area": [
-              2945,
-              3008,
-              3007,
-              3071,
-              0
-            ]
-          },
-          "comment": "Leave the shipyard"
+            "has_item": "4doseprayerrestore",
+            "has_qty": 4
+          }
         },
         {
-          "kind": "combat",
-          "npc": "Monkey",
-          "tile": [
-            2923,
-            3027,
-            0
-          ],
-          "radius": 12,
-          "neural": false,
-          "loot": "mm_normal_monkey_bones",
-          "kill_count": 1,
-          "budget_ticks": 400,
+          "kind": "acquire",
+          "item": "ring_of_dueling_8",
+          "qty": 1,
           "skip_if": {
-            "has_item": "mm_normal_monkey_bones"
-          },
-          "comment": "Kill a normal monkey for the bones needed by Garkor"
+            "has_item": "ring_of_dueling_8",
+            "has_qty": 1
+          }
         },
         {
           "kind": "acquire",
           "item": "ball_of_wool",
           "qty": 1,
-          "method": "shop",
           "skip_if": {
-            "has_item": "ball_of_wool"
+            "has_item": "ball_of_wool",
+            "has_qty": 1
+          }
+        },
+        {
+          "kind": "equip",
+          "style": "ranged",
+          "locked_slots": {
+            "weapon": "yew_shortbow",
+            "ammo": "rune_arrow"
           },
-          "comment": "Buy ball of wool from Aemad in Ardougne for the amulet string"
+          "food_hp": 120,
+          "reserved_slots": 15
         },
         {
           "kind": "talk",
-          "npc": "King Narnode Shareen",
+          "npc_id": 670,
           "tile": [
             2466,
             3497,
             0
           ],
-          "radius": 4,
-          "comment": "Report to Narnode and receive the orders for the 10th squad"
+          "choices": [
+            "Yes"
+          ]
+        },
+        {
+          "kind": "wait",
+          "ticks": 1,
+          "close_modal": true
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "journal_markers": [
+        "I have agreed to investigate",
+        "Narnode has given me a copy"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1747,
+          "action": "Climb-up",
+          "tile": [
+            2466,
+            3495,
+            0
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2432,
+              3456,
+              2495,
+              3519,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1748,
+          "action": "Climb-up",
+          "tile": [
+            2466,
+            3495,
+            1
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2432,
+              3456,
+              2495,
+              3519,
+              1
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2884,
+          "action": "Climb-up",
+          "tile": [
+            2466,
+            3495,
+            2
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2432,
+              3456,
+              2495,
+              3519,
+              2
+            ]
+          }
+        },
+        {
+          "kind": "talk",
+          "npc_id": 170,
+          "tile": [
+            2464,
+            3501,
+            3
+          ],
+          "choices": [
+            "Can you take me on the glider?"
+          ]
+        },
+        {
+          "kind": "widget",
+          "component_id": 824
+        },
+        {
+          "kind": "combat",
+          "npc_id": 132,
+          "tile": [
+            2923,
+            3027,
+            0
+          ],
+          "neural": false,
+          "loot": "mm_normal_monkey_bones",
+          "skip_if": {
+            "has_item": "mm_normal_monkey_bones"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2438,
+          "action": "Open",
+          "tile": [
+            2945,
+            3041,
+            0
+          ],
+          "radius": 1
         }
       ]
     },
     {
       "stage": 2,
-      "comment": "Deliver Narnode's orders to Daero in the Grand Tree basement",
       "journal_markers": [
-        "i have given narnode's orders to daero"
+        "I have investigated the Karamjan",
+        "I have told Caranock",
+        "I should report back to",
+        "Narnode has given me some handwritten",
+        "I found Daero",
+        "I have been taken to the Underground",
+        "I cannot go on the mission",
+        "I have completed reinitialisation",
+        "Waydar and I landed",
+        "I found Lumdo"
       ],
       "steps": [
         {
           "kind": "talk",
-          "npc": "Daero",
+          "npc_id": 1427,
+          "tile": [
+            2956,
+            3025,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2438,
+          "action": "Open",
+          "tile": [
+            2945,
+            3041,
+            0
+          ],
+          "radius": 1
+        },
+        {
+          "kind": "talk",
+          "npc_id": 170,
+          "tile": [
+            2970,
+            2973,
+            0
+          ],
+          "choices": [
+            "Can you take me on the glider?"
+          ]
+        },
+        {
+          "kind": "widget",
+          "component_id": 825
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1746,
+          "action": "Climb-down",
+          "tile": [
+            2466,
+            3495,
+            3
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2432,
+              3456,
+              2495,
+              3519,
+              3
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2884,
+          "action": "Climb-down",
+          "tile": [
+            2466,
+            3495,
+            2
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2432,
+              3456,
+              2495,
+              3519,
+              2
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1748,
+          "action": "Climb-down",
+          "tile": [
+            2466,
+            3495,
+            1
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2432,
+              3456,
+              2495,
+              3519,
+              1
+            ]
+          }
+        },
+        {
+          "kind": "talk",
+          "npc_id": 670,
+          "tile": [
+            2466,
+            3497,
+            0
+          ],
+          "skip_if": {
+            "has_item": "mm_narnode_orders"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1747,
+          "action": "Climb-up",
+          "tile": [
+            2466,
+            3495,
+            0
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2432,
+              3456,
+              2495,
+              3519,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1407,
           "tile": [
             2484,
             3486,
             1
           ],
-          "radius": 4,
           "choices": [
             "Talk about the journey...",
+            "Return to previous menu",
             "Talk about the 10th squad...",
+            "Return to previous menu",
             "Talk about Caranock...",
-            "Return to previous menu",
-            "Return to previous menu",
             "Return to previous menu",
             "Leave...",
             "Who is it?",
             "Yes"
-          ],
-          "comment": "Hand over the orders and accept the blindfold trip to the hangar"
-        }
-      ]
-    },
-    {
-      "stage": 3,
-      "comment": "Underground glider hangar: reinitialisation puzzle, then fly to Crash Island",
-      "journal_markers": [
-        "i have been taken to the underground military glider hangar",
-        "i cannot go on the mission until reinitialisation has been",
-        "i have completed reinitialisation",
-        "waydar and i landed our glider on a small island"
-      ],
-      "steps": [
+          ]
+        },
         {
           "kind": "talk",
-          "npc": "Daero",
+          "npc_id": 1407,
           "tile": [
-            2393,
-            9892,
+            2392,
+            9890,
             0
           ],
-          "radius": 6,
           "choices": [
             "What is reinitialisation?"
-          ],
-          "comment": "Ask Daero about reinitialisation"
+          ]
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Reinitialisation Panel",
+          "id": 4871,
           "action": "Operate",
           "tile": [
-            2393,
-            9892,
+            2394,
+            9883,
             0
           ],
-          "radius": 4,
-          "comment": "Start the hangar reinitialisation"
+          "radius": 2
         },
         {
           "kind": "custom",
@@ -337,109 +492,408 @@
               4507,
               0
             ]
-          },
-          "comment": "Solve the reinitialisation panel puzzle"
+          }
         },
         {
           "kind": "talk",
-          "npc": "Waydar",
+          "npc_id": 1407,
+          "tile": [
+            2648,
+            4514,
+            0
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1408,
           "tile": [
             2648,
             4519,
             0
           ],
-          "radius": 6,
           "choices": [
             "Yes"
-          ],
-          "comment": "Board the glider and fly to Crash Island"
-        }
-      ]
-    },
-    {
-      "stage": 4,
-      "comment": "Crash Island: meet Lumdo, sail to Ape Atoll, gather items for Zooknock",
-      "journal_markers": [
-        "chapter 2:",
-        "i must see the squad mage",
-        "i am collecting items for zooknock"
-      ],
-      "steps": [
+          ]
+        },
         {
           "kind": "talk",
-          "npc": "Lumdo",
+          "npc_id": 1408,
+          "tile": [
+            2897,
+            2727,
+            0
+          ],
+          "comment": "First crash-site introduction; not the return flight."
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1419,
           "tile": [
             2891,
             2724,
             0
-          ],
-          "radius": 4,
-          "comment": "Ask Lumdo to sail to Ape Atoll"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2801,
-            2709,
-            0
-          ],
-          "radius": 3,
-          "comment": "Walk to the Ape Atoll landing site"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "3doseantipoison",
-          "action": "Drink",
-          "skip_if": {
-            "lacks_item": "3doseantipoison"
-          },
-          "comment": "Drink antipoison before crossing the jungle"
+          ]
         },
         {
           "kind": "talk",
-          "npc": "Zooknock",
+          "npc_id": 1408,
+          "tile": [
+            2897,
+            2727,
+            0
+          ],
+          "choices": [
+            "I cannot convince Lumdo to take us to the island..."
+          ]
+        },
+        {
+          "kind": "wait",
+          "ticks": 1,
+          "close_modal": true
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "journal_markers": [
+        "Chapter 2:",
+        "I must see the squad mage",
+        "I am collecting items for"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2720,
+            2754,
+            0
+          ],
+          "radius": 0
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4799,
+          "action": "Pick-lock",
+          "tile": [
+            2771,
+            2795,
+            0
+          ],
+          "until_chat": "You manage to pick the lock.",
+          "comment": "Wait for actual jail entry; time escape against both patrols."
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1411,
+          "tile": [
+            2805,
+            2762,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4710,
+          "action": "Open",
+          "tile": [
+            2764,
+            2764,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4715,
+          "action": "Search",
+          "tile": [
+            2767,
+            2769,
+            0
+          ],
+          "choices": [
+            "Yes"
+          ],
+          "until_item": "mm_monkey_dentures",
+          "skip_if": {
+            "has_item": "mm_monkey_dentures"
+          },
+          "comment": "Approach from the east, outside the sleeping guard rectangle."
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4714,
+          "action": "Search",
+          "tile": [
+            2769,
+            2765,
+            0
+          ],
+          "choices": [
+            "Yes, I'm sure."
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4724,
+          "action": "Search",
+          "tile": [
+            2782,
+            9172,
+            0
+          ],
+          "choices": [
+            "Yes"
+          ],
+          "until_item": "mm_monkey_amulet_mould",
+          "skip_if": {
+            "has_item": "mm_monkey_amulet_mould"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4889,
+          "action": "Climb",
+          "tile": [
+            2764,
+            9165,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4743,
+          "action": "Climb-up",
+          "tile": [
+            2803,
+            2734,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4745,
+          "action": "Jump off",
+          "tile": [
+            2803,
+            2727,
+            2
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4780,
+          "action": "Climb-down",
+          "tile": [
+            2763,
+            2703,
+            0
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1425,
           "tile": [
             2804,
             9145,
             0
           ],
-          "radius": 4,
-          "comment": "Find Zooknock in the underground cave and hear the mission"
+          "choices": [
+            "What do we need for the monkey amulet?",
+            "I'll be back later."
+          ]
+        },
+        {
+          "kind": "use",
+          "item": "gold_bar",
+          "target_kind": "npc",
+          "target_id": 1425,
+          "tile": [
+            2804,
+            9145,
+            0
+          ],
+          "skip_if": {
+            "lacks_item": "gold_bar"
+          }
+        },
+        {
+          "kind": "use",
+          "item": "mm_monkey_dentures",
+          "target_kind": "npc",
+          "target_id": 1425,
+          "tile": [
+            2804,
+            9145,
+            0
+          ],
+          "skip_if": {
+            "lacks_item": "mm_monkey_dentures"
+          }
+        },
+        {
+          "kind": "use",
+          "item": "mm_monkey_amulet_mould",
+          "target_kind": "npc",
+          "target_id": 1425,
+          "tile": [
+            2804,
+            9145,
+            0
+          ],
+          "skip_if": {
+            "lacks_item": "mm_monkey_amulet_mould"
+          }
+        },
+        {
+          "kind": "use",
+          "item": "mm_normal_monkey_bones",
+          "target_kind": "npc",
+          "target_id": 1425,
+          "tile": [
+            2804,
+            9145,
+            0
+          ],
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "lacks_item": "mm_normal_monkey_bones"
+          }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Crate",
-          "action": "Search",
+          "id": 4781,
+          "action": "Climb-up",
           "tile": [
-            2762,
-            2764,
+            2763,
+            9103,
+            0
+          ]
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2720,
+            2754,
             0
           ],
-          "radius": 3,
-          "until_item": "mm_monkey_dentures",
-          "skip_if": {
-            "has_item": "mm_monkey_dentures"
-          },
-          "comment": "Search the eastern warehouse crates for the dentures"
+          "radius": 0
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Crate",
-          "action": "Search",
+          "id": 4799,
+          "action": "Pick-lock",
           "tile": [
-            2762,
-            2764,
+            2771,
+            2795,
             0
           ],
-          "radius": 3,
-          "until_item": "mm_monkey_amulet_mould",
+          "until_chat": "You manage to pick the lock.",
+          "comment": "Wait for actual jail entry; time escape against both patrols."
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4879,
+          "action": "Open",
+          "tile": [
+            2807,
+            2785,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4880,
+          "action": "Climb-down",
+          "tile": [
+            2807,
+            2785,
+            0
+          ]
+        },
+        {
+          "kind": "use",
+          "item": "mm_enchanted_gold_bar",
+          "target_kind": "loc",
+          "target_id": 4765,
+          "tile": [
+            2809,
+            9191,
+            0
+          ]
+        },
+        {
+          "kind": "use",
+          "item": "mm_amulet_of_monkey_speak_without_string",
+          "target_kind": "item",
+          "target": "ball_of_wool"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "mm_amulet_of_monkey_speak",
+          "action": "Wear",
           "skip_if": {
-            "has_item": "mm_monkey_amulet_mould"
-          },
-          "comment": "Search the eastern warehouse crates for the amulet mould"
+            "worn_item": "mm_amulet_of_monkey_speak"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4881,
+          "action": "Climb",
+          "tile": [
+            2808,
+            9201,
+            0
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1452,
+          "tile": [
+            2743,
+            2795,
+            0
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1452,
+          "tile": [
+            2743,
+            2795,
+            0
+          ],
+          "choices": [
+            "Well I'll be a monkey's uncle!"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1452,
+          "tile": [
+            2743,
+            2795,
+            0
+          ],
+          "choices": [
+            "How many bananas did Aunty want?"
+          ]
         },
         {
           "kind": "interact",
@@ -447,208 +901,601 @@
           "name": "Banana Tree",
           "action": "Search",
           "tile": [
-            2743,
+            2741,
             2795,
             0
           ],
-          "radius": 6,
           "until_item": "banana",
           "until_qty": 5,
           "skip_if": {
             "has_item": "banana",
             "has_qty": 5
           },
-          "comment": "Gather 5 bananas for the monkey child"
+          "radius": 3
+        },
+        {
+          "kind": "use",
+          "item": "banana",
+          "target_kind": "npc",
+          "target_id": 1452,
+          "tile": [
+            2743,
+            2795,
+            0
+          ],
+          "skip_if": {
+            "lacks_item": "banana"
+          }
+        },
+        {
+          "kind": "wait",
+          "ticks": 100
         },
         {
           "kind": "talk",
-          "npc": "Zooknock",
+          "npc_id": 1452,
+          "tile": [
+            2743,
+            2795,
+            0
+          ],
+          "skip_if": {
+            "has_item": "mm_monkey_talisman"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4743,
+          "action": "Climb-up",
+          "tile": [
+            2803,
+            2734,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4745,
+          "action": "Jump off",
+          "tile": [
+            2803,
+            2727,
+            2
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4780,
+          "action": "Climb-down",
+          "tile": [
+            2763,
+            2703,
+            0
+          ]
+        },
+        {
+          "kind": "use",
+          "item": "mm_monkey_talisman",
+          "target_kind": "npc",
+          "target_id": 1425,
           "tile": [
             2804,
             9145,
             0
           ],
-          "radius": 4,
-          "comment": "Give Zooknock the collected items"
+          "skip_if": {
+            "lacks_item": "mm_monkey_talisman"
+          }
+        },
+        {
+          "kind": "wait",
+          "ticks": 1,
+          "close_modal": true
         }
       ]
     },
     {
-      "stage": 5,
-      "comment": "Craft the amulet, make the greegree, gain the alliance and enter the temple",
+      "stage": 4,
       "journal_markers": [
-        "i must disguise myself as a karamjan monkey",
-        "i must seek audience with awowogei",
-        "have shown the evidence to awowogei",
-        "i have been warned not to wear the sigil"
+        "Chapter 3:",
+        "I must disguise myself",
+        "I must seek audience",
+        "To demonstrate my worthiness",
+        "have shown the evidence"
       ],
       "steps": [
         {
-          "kind": "talk",
-          "npc": "Zooknock",
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "mm_amulet_of_monkey_speak",
+          "action": "Wear",
+          "skip_if": {
+            "worn_item": "mm_amulet_of_monkey_speak"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "mm_monkey_greegree_for_normal_monkey",
+          "action": "Hold",
+          "skip_if": {
+            "worn_item": "mm_monkey_greegree_for_normal_monkey"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4781,
+          "action": "Climb-up",
           "tile": [
-            2804,
-            9145,
+            2763,
+            9103,
             0
-          ],
-          "radius": 4,
-          "comment": "Have Zooknock craft the amulet of monkey speak"
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4787,
+          "action": "Open",
+          "tile": [
+            2719,
+            2766,
+            0
+          ]
         },
         {
           "kind": "talk",
-          "npc": "Garkor",
+          "npc_id": 1411,
           "tile": [
             2805,
             2762,
             0
-          ],
-          "radius": 4,
-          "comment": "Speak to Garkor about joining the 10th squad"
+          ]
         },
         {
           "kind": "talk",
-          "npc": "Monkey Child",
+          "npc_id": 1462,
           "tile": [
-            2743,
-            2795,
+            2801,
+            2757,
             0
-          ],
-          "radius": 6,
-          "choices": [
-            "Well I'll be a monkey's uncle!",
-            "How many bananas did Aunty want?"
-          ],
-          "comment": "Befriend the monkey child and hand over the bananas"
-        },
-        {
-          "kind": "talk",
-          "npc": "Monkey Child",
-          "tile": [
-            2743,
-            2795,
-            0
-          ],
-          "radius": 6,
-          "choices": [
-            "How are you today?"
-          ],
-          "skip_if": {
-            "has_item": "mm_monkey_talisman"
-          },
-          "comment": "Borrow the monkey talisman from the child"
-        },
-        {
-          "kind": "talk",
-          "npc": "Awowogei",
-          "tile": [
-            2802,
-            2762,
-            0
-          ],
-          "radius": 4,
-          "comment": "Show the evidence to Awowogei and gain the alliance"
+          ]
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Trapdoor",
-          "action": "Open",
+          "id": 4775,
+          "action": "Climb-up",
           "tile": [
-            2806,
-            2784,
+            2713,
+            2766,
             0
-          ],
-          "radius": 3,
-          "comment": "Open the temple trapdoor"
+          ]
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Trapdoor",
+          "id": 4776,
           "action": "Climb-down",
           "tile": [
-            2806,
-            2784,
-            0
-          ],
-          "radius": 3,
-          "comment": "Climb down into the temple cavern"
-        }
-      ]
-    },
-    {
-      "stage": 6,
-      "comment": "Defeat the Jungle Demon in the temple cavern",
-      "journal_markers": [
-        "i must now report to king narnode"
-      ],
-      "steps": [
-        {
-          "kind": "equip",
-          "style": "ranged",
-          "food_hp": 150,
-          "reserved_slots": 12,
-          "comment": "Ranged gear and food for the Jungle Demon"
+            2729,
+            2766,
+            2
+          ]
         },
         {
-          "kind": "combat",
-          "npc": "Jungle Demon",
+          "kind": "talk",
+          "npc_id": 1441,
           "tile": [
-            2720,
-            9180,
-            1
-          ],
-          "radius": 10,
-          "neural": true,
-          "kill_count": 1,
-          "budget_ticks": 400,
-          "comment": "Defeat the Greater Jungle Demon"
-        }
-      ]
-    },
-    {
-      "stage": 7,
-      "comment": "Return to King Narnode Shareen and claim the reward",
-      "journal_markers": [
-        "i have reported to king narnode",
-        "he gave me a huge stack of gold coins"
-      ],
-      "steps": [
+            2726,
+            2765,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4771,
+          "action": "Talk-to",
+          "tile": [
+            2802,
+            2765,
+            0
+          ]
+        },
         {
           "kind": "talk",
-          "npc": "Lumdo",
+          "npc_id": 1462,
+          "tile": [
+            2801,
+            2757,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4787,
+          "action": "Open",
+          "tile": [
+            2719,
+            2766,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "yew_shortbow",
+          "action": "Wield",
+          "skip_if": {
+            "worn_item": "yew_shortbow"
+          }
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1419,
           "tile": [
             2803,
             2707,
             0
-          ],
-          "radius": 4,
-          "comment": "Sail back to Crash Island"
+          ]
         },
         {
           "kind": "talk",
-          "npc": "Waydar",
+          "npc_id": 1408,
           "tile": [
             2897,
             2727,
             0
           ],
-          "radius": 4,
           "choices": [
             "I need to return to your kingdom."
+          ]
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2595,
+            3277,
+            0
           ],
-          "comment": "Fly back to the gnome Stronghold"
+          "radius": 1
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "mm_amulet_of_monkey_speak",
+          "action": "Wear",
+          "skip_if": {
+            "worn_item": "mm_amulet_of_monkey_speak"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "mm_monkey_greegree_for_normal_monkey",
+          "action": "Hold",
+          "skip_if": {
+            "worn_item": "mm_monkey_greegree_for_normal_monkey"
+          }
         },
         {
           "kind": "talk",
-          "npc": "King Narnode Shareen",
+          "npc_id": 1469,
+          "tile": [
+            2595,
+            3277,
+            0
+          ],
+          "radius": 5
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1463,
+          "tile": [
+            2604,
+            3276,
+            0
+          ],
+          "skip_if": {
+            "has_item": "mm_monkey_in_backpack"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "yew_shortbow",
+          "action": "Wield"
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1469,
+          "tile": [
+            2608,
+            3279,
+            0
+          ],
+          "radius": 5
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1407,
+          "tile": [
+            2484,
+            3486,
+            1
+          ],
+          "choices": [
+            "Yes"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1408,
+          "tile": [
+            2648,
+            4519,
+            0
+          ],
+          "choices": [
+            "Yes"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1419,
+          "tile": [
+            2891,
+            2724,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "mm_amulet_of_monkey_speak",
+          "action": "Wear",
+          "skip_if": {
+            "worn_item": "mm_amulet_of_monkey_speak"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "mm_monkey_greegree_for_normal_monkey",
+          "action": "Hold",
+          "skip_if": {
+            "worn_item": "mm_monkey_greegree_for_normal_monkey"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4787,
+          "action": "Open",
+          "tile": [
+            2719,
+            2766,
+            0
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1462,
+          "tile": [
+            2801,
+            2757,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4771,
+          "action": "Talk-to",
+          "tile": [
+            2802,
+            2765,
+            0
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1462,
+          "tile": [
+            2801,
+            2757,
+            0
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1411,
+          "tile": [
+            2805,
+            2762,
+            0
+          ]
+        },
+        {
+          "kind": "wait",
+          "ticks": 1,
+          "close_modal": true
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "journal_markers": [
+        "I have been warned not to wear",
+        "Garkor has given me a sigil"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc_id": 1411,
+          "tile": [
+            2805,
+            2762,
+            0
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "mm_sigil"
+              },
+              {
+                "worn_item": "mm_sigil"
+              }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4787,
+          "action": "Open",
+          "tile": [
+            2719,
+            2766,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "yew_shortbow",
+          "action": "Wield",
+          "skip_if": {
+            "worn_item": "yew_shortbow"
+          }
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1419,
+          "tile": [
+            2803,
+            2707,
+            0
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1408,
+          "tile": [
+            2897,
+            2727,
+            0
+          ],
+          "choices": [
+            "I need to return to your kingdom."
+          ]
+        },
+        {
+          "kind": "equip",
+          "style": "ranged",
+          "locked_slots": {
+            "weapon": "yew_shortbow",
+            "ammo": "rune_arrow"
+          },
+          "food_hp": 150,
+          "reserved_slots": 15
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "mm_sigil",
+          "action": "Wear"
+        },
+        {
+          "kind": "combat",
+          "npc_id": 1472,
+          "neural": false,
+          "budget_ticks": 2000,
+          "radius": 10
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "journal_markers": [
+        "I must now report to"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc_id": 1412,
+          "radius": 15
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1426,
+          "radius": 15
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "ring_of_dueling_8",
+          "action": "Rub",
+          "choices": [
+            "Castle Wars Arena."
+          ]
+        },
+        {
+          "kind": "equip",
+          "min_free_slots": 4
+        },
+        {
+          "kind": "talk",
+          "npc_id": 670,
           "tile": [
             2466,
             3497,
             0
-          ],
-          "radius": 4,
-          "comment": "Report to Narnode and receive the quest reward"
+          ]
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "journal_markers": [
+        "I have reported to King Narnode"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "min_free_slots": 4
+        },
+        {
+          "kind": "talk",
+          "npc_id": 670,
+          "tile": [
+            2466,
+            3497,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "stage": 8,
+      "journal_markers": [
+        "He gave me a huge stack of gold coins"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc_id": 670,
+          "tile": [
+            2466,
+            3497,
+            0
+          ]
         }
       ]
     }

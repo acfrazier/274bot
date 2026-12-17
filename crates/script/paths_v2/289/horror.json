@@ -715,15 +715,16 @@
           "name": "Staircase",
           "action": "Climb-down",
           "tile": [
-            2442,
-            4601,
+            2506,
+            3641,
             2
           ],
           "radius": 4,
           "skip_if": {
             "on_level": 1
           },
-          "comment": "Climb down from the lamp room"
+          "comment": "Climb down from the lamp room",
+          "id": 4570
         },
         {
           "kind": "interact",
@@ -731,8 +732,8 @@
           "name": "Staircase",
           "action": "Climb-down",
           "tile": [
-            2442,
-            4600,
+            2506,
+            3640,
             1
           ],
           "radius": 4,
@@ -748,15 +749,16 @@
           "name": "Iron ladder",
           "action": "Climb",
           "tile": [
-            2445,
-            4604,
+            2509,
+            3644,
             0
           ],
           "radius": 4,
           "skip_if": {
             "on_level": 1
           },
-          "comment": "Climb the iron ladder down into the basement"
+          "comment": "Climb the iron ladder down into the basement",
+          "id": 4383
         },
         {
           "kind": "use",

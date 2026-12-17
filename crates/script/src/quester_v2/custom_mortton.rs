@@ -7,6 +7,7 @@
 use super::emit::PendingEmit;
 use super::exec::{idle, StepPoll};
 use super::exec_approach::{poll_approach, ApproachGoal, ApproachState};
+use super::exec_lookup::chat_is_open;
 use crate::interact::InteractReq;
 use crate::native::{ActionError, NativeTick, WalkOptions};
 use api::snapshot::SnapshotView;
@@ -18,8 +19,8 @@ const TEMPLE_CENTER: WorldTile = WorldTile {
     level: 0,
 };
 const ALTAR_READY_IDS: [i32; 2] = [4091, 4090];
-const MAX_TICKS: u64 = 1500;
-const RECLICK_TICKS: u64 = 12;
+const MAX_TICKS: u64 = 2500;
+const RECLICK_TICKS: u64 = 25;
 
 pub struct MorttonTempleExec {
     start_tick: Option<u64>,
@@ -55,11 +56,25 @@ impl MorttonTempleExec {
                 "Flamtaer temple repair timed out before altar appeared".into(),
             ));
         }
-        let snapshot = tick.cx.snapshot();
-        if altar_ready(&snapshot) {
+        let (ready, chat_open, next) = {
+            let snapshot = tick.cx.snapshot();
+            (
+                altar_ready(&snapshot),
+                chat_is_open(&snapshot),
+                pick_wall(&snapshot),
+            )
+        };
+        if ready {
             return Ok(StepPoll::Done);
         }
-        let next = pick_wall(&snapshot);
+        if chat_open {
+            self.emit.send(
+                tick.actions,
+                &mut tick.cx,
+                InteractReq::ContinueDialog { component_id: None },
+            );
+            return Ok(idle());
+        }
         self.repair_wall(tick, walk_opts, now, next)?;
         Ok(idle())
     }

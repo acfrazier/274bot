@@ -38,7 +38,8 @@
     "perfect_gold_ore",
     "ring_mould",
     "necklace_mould",
-    "ruby"
+    "ruby",
+    "1doseantipoison"
   ],
   "items": [
     {
@@ -1329,6 +1330,16 @@
             "has_item": "1doseantipoison"
           },
           "comment": "Withdraw 1doseantipoison from bank before use"
+        },
+        {
+          "kind": "acquire",
+          "item": "1doseantipoison",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "1doseantipoison"
+          },
+          "comment": "Withdraw antipoison potion from bank before curing Johnathon"
         },
         {
           "kind": "use",

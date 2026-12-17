@@ -156,6 +156,29 @@
           "npc_id": 670
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 190,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2459,
+            3383,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2370,
+              3384,
+              2500,
+              3530,
+              0
+            ]
+          },
+          "comment": "Exit the Tree Gnome Stronghold through the south gate on the way to Hazelmere"
+        },
+        {
           "kind": "talk",
           "npc": "Hazelmere",
           "tile": [

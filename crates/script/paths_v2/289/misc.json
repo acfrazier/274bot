@@ -27,7 +27,8 @@
     "bronze_pickaxe",
     "gold_ring",
     "shortbow",
-    "cake"
+    "cake",
+    "flowers"
   ],
   "items": [
     {
@@ -71,6 +72,16 @@
         "I can start this quest by talking to"
       ],
       "steps": [
+        {
+          "kind": "acquire",
+          "item": "flowers",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "flowers"
+          },
+          "comment": "Withdraw flowers from bank before sailing to Miscellania"
+        },
         {
           "kind": "acquire",
           "item": "iron_bar",

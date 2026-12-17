@@ -22,7 +22,13 @@
     "ikov_lever",
     "ikov_shinykey",
     "ikov_staffofarmardyl",
-    "ikov_pendantofarmardyl"
+    "ikov_pendantofarmardyl",
+    "4doseprayerrestore",
+    "3doseprayerrestore",
+    "2doseprayerrestore",
+    "1doseprayerrestore",
+    "ice_arrow",
+    "yew_shortbow"
   ],
   "items": [
     {
@@ -32,6 +38,10 @@
     {
       "item": "limpwurt_root",
       "qty": 20
+    },
+    {
+      "item": "4doseprayerrestore",
+      "qty": 2
     }
   ],
   "gear": {
@@ -511,6 +521,17 @@
           "comment": "Cycle the 6 ice cavern chests (open + search) until 20+ ice arrows"
         },
         {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 2,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "4doseprayerrestore",
+            "has_qty": 2
+          },
+          "comment": "Withdraw prayer potions for Protect from Melee against the Fire Warrior"
+        },
+        {
           "kind": "equip",
           "style": "ranged",
           "locked_slots": {
@@ -518,8 +539,32 @@
             "quiver": "ice_arrow",
             "neck": "ikov_pendantoflucien"
           },
-          "food_hp": 120,
-          "comment": "Equip yew shortbow and ice arrows for the Fire Warrior"
+          "food_hp": 260,
+          "comment": "Equip yew shortbow and ice arrows for the Fire Warrior",
+          "reserved_slots": 6
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1754,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2677,
+            3405,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2620,
+              9750,
+              2760,
+              9919,
+              0
+            ]
+          },
+          "comment": "Re-enter Temple of Ikov dungeon for the Fire Warrior"
         },
         {
           "kind": "interact",

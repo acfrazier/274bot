@@ -1017,7 +1017,7 @@
             0
           ],
           "radius": 3,
-          "repeat": 0,
+          "repeat": 1,
           "skip_if": {
             "any": [
               {
@@ -1051,7 +1051,7 @@
             0
           ],
           "radius": 3,
-          "repeat": 0,
+          "repeat": 1,
           "skip_if": {
             "any": [
               {
@@ -1085,7 +1085,7 @@
             0
           ],
           "radius": 3,
-          "repeat": 0,
+          "repeat": 1,
           "skip_if": {
             "any": [
               {

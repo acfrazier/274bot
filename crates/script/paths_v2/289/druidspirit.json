@@ -137,23 +137,26 @@
           "comment": "Open the second Paterdomus underground gate to Drezel"
         },
         {
-          "kind": "walk",
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bridge",
+          "action": "Jump",
           "tile": [
-            3444,
-            3380,
+            3440,
+            3330,
             0
           ],
           "radius": 4,
           "skip_if": {
             "not_in_area": [
-              3400,
-              3300,
-              3500,
-              3375,
+              3433,
+              3331,
+              3449,
+              3345,
               0
             ]
           },
-          "comment": "Step north out of the southern swamp pond before heading to the gate"
+          "comment": "Jump south off Filliman's grotto island back into Mort Myre Swamp"
         },
         {
           "kind": "interact",
@@ -626,23 +629,26 @@
       ],
       "steps": [
         {
-          "kind": "walk",
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bridge",
+          "action": "Jump",
           "tile": [
-            3444,
-            3380,
+            3440,
+            3330,
             0
           ],
           "radius": 4,
           "skip_if": {
             "not_in_area": [
-              3400,
-              3300,
-              3500,
-              3375,
+              3433,
+              3331,
+              3449,
+              3345,
               0
             ]
           },
-          "comment": "Step north out of the southern swamp pond before heading to the gate"
+          "comment": "Jump south off Filliman's grotto island back into Mort Myre Swamp"
         },
         {
           "kind": "interact",

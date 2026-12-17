@@ -925,6 +925,52 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2236,
+          "name": "Climbing rocks",
+          "action": "Climb",
+          "tile": [
+            2765,
+            9376,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2752,
+              9344,
+              2815,
+              9407,
+              0
+            ]
+          },
+          "comment": "Climb out of Bervirius's tomb back to Cairn Isle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2231,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2792,
+            2979,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2752,
+              2960,
+              2792,
+              2995,
+              0
+            ]
+          },
+          "comment": "Climb east off Cairn Isle back to Karamja"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Palm tree",
           "action": "Search",
           "tile": [

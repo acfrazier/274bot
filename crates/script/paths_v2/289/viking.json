@@ -838,6 +838,16 @@
           "comment": "Walk backstage into the Longhall"
         },
         {
+          "kind": "walk",
+          "tile": [
+            2658,
+            3683,
+            0
+          ],
+          "radius": 1,
+          "comment": "Walk onto the Longhall stage (x=2655..2662, z=3682..3685) before playing the lyre"
+        },
+        {
           "kind": "interact",
           "target_kind": "item",
           "name": "Enchanted lyre",

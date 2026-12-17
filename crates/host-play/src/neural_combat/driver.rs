@@ -194,6 +194,8 @@ impl NeuralCombatDriver {
         let boss_pve = wild == 0 && self.config.stop_on_npc_dead.is_some();
         let wildy_pvp = wild > 0 && self.config.stop_on_npc_dead.is_none();
         if boss_pve {
+            mask[27] = false;
+            mask[31..=34].fill(false);
             mask[41..=45].fill(false);
         } else if wildy_pvp {
             sanitize_pvp_duel_mask(&obs, &mut mask);
@@ -205,8 +207,8 @@ impl NeuralCombatDriver {
             (&mut self.state, &mut self.scratch),
             (sampling, rng),
         );
-        if boss_pve && matches!(action.combat_op, 13..=15) {
-            action.combat_op = 0;
+        if boss_pve {
+            apply_boss_pve_guards(snapshot, tables, &mask, target_npc_id, &mut action);
         }
         // Match lockstep_gym/driver.rs:497,557: observe at tick t, then advance to t + 1
         // right before stamping outgoing action cooldowns.
@@ -340,6 +342,61 @@ fn local_player_dead(snapshot: &GameSnapshot) -> bool {
         return false;
     };
     hp.base > 0 && hp.effective <= 0
+}
+
+fn apply_boss_pve_guards(
+    snapshot: &GameSnapshot,
+    tables: &CombatTables,
+    mask: &[bool; 51],
+    target_npc_id: Option<i32>,
+    action: &mut GymAction,
+) {
+    if matches!(action.combat_op, 13..=15) {
+        action.combat_op = 0;
+    }
+    if action.pray_op == 4 {
+        action.pray_op = 0;
+    }
+    let (hp, max_hp) = stat_pair(snapshot, 3);
+    let (prayer, _) = stat_pair(snapshot, 5);
+    let eat_at = (max_hp - 16).max(20).min(max_hp - 1);
+    if action.consume_op == 0 && hp > 0 && hp <= eat_at && mask[19] {
+        action.consume_op = 1;
+    } else if action.consume_op == 0 && prayer <= 15 && mask[21] {
+        action.consume_op = 3;
+    }
+    if action.pray_op == 0 && prayer > 0 && !any_protect_active(snapshot) {
+        let use_magic = target_is_magic_only(tables, target_npc_id);
+        if use_magic && mask[26] {
+            action.pray_op = 3;
+        } else if mask[24] {
+            action.pray_op = 1;
+        }
+    }
+}
+
+fn stat_pair(snapshot: &GameSnapshot, index: i32) -> (i32, i32) {
+    snapshot
+        .stats()
+        .iter()
+        .find(|s| s.index == index)
+        .map_or((40, 40), |s| (s.effective, s.base.max(1)))
+}
+
+fn any_protect_active(snapshot: &GameSnapshot) -> bool {
+    snapshot
+        .varps()
+        .iter()
+        .any(|v| matches!(v.index, 95..=97) && v.value == 1)
+}
+
+fn target_is_magic_only(tables: &CombatTables, target_npc_id: Option<i32>) -> bool {
+    let Some(id) = target_npc_id else {
+        return false;
+    };
+    tables
+        .npc(id)
+        .is_some_and(|c| c.attack_kind == Some(api::game_data::NpcAttackKind::Magic))
 }
 
 /// Count edible food items and prayer-potion doses in the backpack (`0` heap allocations).

@@ -542,11 +542,16 @@ fn populate_transfers(
     }
     let style = request.effective_style();
     for (&slot, &worn_id) in current {
-        if !request.locked_slots.contains_key(&slot)
-            && !plan.desired.contains_key(&slot)
-            && !plan.unequip.contains(&slot)
-            && hurts_style(world.data, style, worn_id)
+        if request.locked_slots.contains_key(&slot)
+            || plan.desired.contains_key(&slot)
+            || plan.unequip.contains(&slot)
         {
+            continue;
+        }
+        let wrong_weapon = slot == WornSlot::RightHand
+            && matches!(style, GearStyle::Magic | GearStyle::Ranged)
+            && !matches_weapon_style(world.data, style, worn_id);
+        if wrong_weapon || hurts_style(world.data, style, worn_id) {
             plan.unequip.push(slot);
         }
     }
