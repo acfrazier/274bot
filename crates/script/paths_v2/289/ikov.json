@@ -113,7 +113,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Big web",
+          "name": "bigweb_slashable",
           "action": "Slash",
           "tile": [
             2654,
@@ -142,7 +142,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Big web",
+          "name": "bigweb_slashable",
           "action": "Slash",
           "tile": [
             2654,

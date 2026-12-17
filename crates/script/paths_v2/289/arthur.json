@@ -113,6 +113,13 @@
       ],
       "steps": [
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 10,
+          "comment": "Gear up for Sir Mordred (level 39)"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Crate",
@@ -136,13 +143,6 @@
             ]
           },
           "comment": "Hide in the Catherby delivery crate to be shipped to Mordred's keep"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 120,
-          "reserved_slots": 10,
-          "comment": "Gear up for Sir Mordred (level 39)"
         },
         {
           "kind": "combat",
@@ -172,7 +172,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Door",
+          "name": "Large door",
           "action": "Open",
           "tile": [
             2763,
@@ -181,12 +181,13 @@
           ],
           "radius": 4,
           "skip_if": {
+            "on_level": 0,
             "not_in_area": [
               2764,
               3392,
               2785,
               3418,
-              2
+              0
             ]
           },
           "comment": "Exit the keep through the inside-openable door"
@@ -455,7 +456,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Altar",
+          "name": "thrantaxaltar",
           "action": "Check",
           "tile": [
             3239,

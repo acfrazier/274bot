@@ -1,0 +1,220 @@
+use super::emit::PendingEmit;
+use super::exec::{StepExec, StepPoll};
+use super::exec_interact::{ApproachState, UseExec};
+use super::exec_lookup::find_nearest_loc;
+use super::registry::bundled_quest;
+use super::schema::TargetKind;
+use api::obj_names::ItemDefView;
+use api::quest_progress::EvidenceStamp;
+use api::selected::RunKey;
+use api::snapshot::{
+    GameSnapshot, ItemActionFamily, ItemContainer, ItemView, LocLayer, LocView, SnapshotView,
+    WorldTile,
+};
+use client_adapter::ClientRevision;
+
+fn make_loc(id: i32, name: &str, action: &str, tile: WorldTile) -> LocView {
+    LocView {
+        typecode: 0,
+        info: 0,
+        id,
+        name: Some(name.to_owned()),
+        description: None,
+        actions: vec![Some(action.to_owned())],
+        tile,
+        distance: 1,
+        layer: LocLayer::Ground,
+        shape: 10,
+        angle: 0,
+        width: 1,
+        length: 1,
+        footprint_width: 1,
+        footprint_length: 1,
+        block_walk: true,
+        block_range: true,
+        active: true,
+        animation: -1,
+        map_function: -1,
+        map_scene: -1,
+        force_approach: 0,
+    }
+}
+
+fn snap_view(snap: &GameSnapshot) -> SnapshotView<'_> {
+    SnapshotView::new(
+        Some(snap),
+        EvidenceStamp {
+            run: RunKey {
+                slot: 1,
+                run: 1,
+                session: 1,
+            },
+            tick: 1,
+            sequence: 1,
+        },
+    )
+}
+
+#[test]
+fn find_nearest_loc_respects_anchor_distance_cap_and_level() {
+    let mut snap = GameSnapshot::default();
+    snap.seed_ingame(2);
+    snap.seed_tile(WorldTile {
+        x: 2764,
+        z: 3403,
+        level: 0,
+    });
+    snap.seed_locs(vec![
+        make_loc(
+            1530,
+            "Door",
+            "Open",
+            WorldTile {
+                x: 2816,
+                z: 3438,
+                level: 0,
+            },
+        ),
+        make_loc(
+            1531,
+            "Door",
+            "Open",
+            WorldTile {
+                x: 2763,
+                z: 3402,
+                level: 1,
+            },
+        ),
+    ]);
+    let view = snap_view(&snap);
+    let anchor = WorldTile {
+        x: 2763,
+        z: 3402,
+        level: 0,
+    };
+    assert!(
+        find_nearest_loc(&view, None, None, Some("Door"), Some("Open"), Some(anchor)).is_none(),
+        "distant or wrong-level doors must not match an anchored lookup"
+    );
+
+    snap.seed_locs(vec![make_loc(
+        71,
+        "Large door",
+        "Open",
+        WorldTile {
+            x: 2763,
+            z: 3402,
+            level: 0,
+        },
+    )]);
+    let view = snap_view(&snap);
+    let found = find_nearest_loc(
+        &view,
+        None,
+        None,
+        Some("Large door"),
+        Some("Open"),
+        Some(anchor),
+    );
+    assert_eq!(found.map(|l| l.id), Some(71));
+}
+
+#[test]
+fn use_exec_repeat_zero_stops_when_unconsumed_without_skip_if() {
+    let selected = api::game_data::for_revision(ClientRevision::R289).expect("rev 289 game data");
+    let key_id = super::schema::resolve_item_id(&selected, "excalibur").expect("excalibur id");
+    let mut snap = GameSnapshot::default();
+    snap.seed_ingame(2);
+    snap.seed_inventory(
+        vec![ItemView {
+            def: ItemDefView {
+                id: key_id,
+                name: Some("Excalibur".to_owned()),
+                stackable: false,
+                members: true,
+                base_value: 1,
+                noted: false,
+                certificate_link: -1,
+                certificate_template: -1,
+            },
+            container: ItemContainer::Inventory,
+            action_family: ItemActionFamily::Held,
+            slot: 0,
+            count: 1,
+            actions: vec![None, None, None, None, Some("Drop".to_owned())],
+            component_id: 3214,
+        }],
+        28,
+    );
+    let view = snap_view(&snap);
+
+    let mut unconsumed_no_skip = UseExec {
+        item: "excalibur".to_owned(),
+        target_kind: TargetKind::Loc,
+        target: Some("Giant crystal".to_owned()),
+        target_id: None,
+        tile: None,
+        radius: 3,
+        approach: ApproachState {
+            walk: None,
+            approached: true,
+            reach_failed: false,
+        },
+        dialogue: None,
+        choices: Vec::new(),
+        accepted_tick: Some(10),
+        accepted_chat_seq: 0,
+        last_tile: None,
+        arrived_tick: Some(10),
+        retries: 0,
+        repeat: Some(0),
+        has_skip_if: false,
+        pre_use_count: Some(1),
+        uses_done: 1,
+        emit: PendingEmit::new(),
+    };
+    assert_eq!(
+        unconsumed_no_skip.after_use_cycle_for_test(&selected, &view),
+        StepPoll::Done
+    );
+
+    let mut unconsumed_with_skip = UseExec {
+        has_skip_if: true,
+        ..unconsumed_no_skip
+    };
+    assert_eq!(
+        unconsumed_with_skip.after_use_cycle_for_test(&selected, &view),
+        StepPoll::Working {
+            in_combat: false,
+            neural: false,
+        }
+    );
+    assert!(StepExec::Use(unconsumed_with_skip).can_skip_now(&view));
+}
+
+#[test]
+fn barcrawl_has_all_ten_bars_and_arthur_uses_large_door() {
+    let barcrawl = bundled_quest("barcrawl").expect("barcrawl bundled");
+    assert!(barcrawl.extra_coins >= 350);
+    let seq1 = &barcrawl.sequences[1];
+    let talk_count = seq1
+        .steps
+        .iter()
+        .filter(|s| matches!(s, super::schema::QuestStep::Talk { .. }))
+        .count();
+    assert_eq!(talk_count, 11, "10 bars + 1 final guard turn-in");
+
+    let arthur = bundled_quest("arthur").expect("arthur bundled");
+    let has_large_door = arthur.sequences.iter().any(|seq| {
+        seq.steps.iter().any(|step| {
+            matches!(
+                step,
+                super::schema::QuestStep::Interact {
+                    name: Some(name),
+                    ..
+                } if name == "Large door"
+            )
+        })
+    });
+    assert!(has_large_door, "arthur exit step should target Large door");
+}

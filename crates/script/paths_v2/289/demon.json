@@ -81,15 +81,6 @@
       ],
       "steps": [
         {
-          "kind": "acquire",
-          "item": "silverlight_key_1",
-          "qty": 1,
-          "skip_if": {
-            "has_item": "silverlight_key_1"
-          },
-          "comment": "Placeholder: Traiborn key obtained via bone ritual below"
-        },
-        {
           "kind": "equip",
           "style": "melee",
           "food_hp": 80,
@@ -442,6 +433,7 @@
         {
           "kind": "talk",
           "npc": "Weakened Delrith",
+          "action": "",
           "tile": [
             3229,
             3369,
@@ -451,7 +443,8 @@
           "choices": [
             "Carlem Aber Camerinthum Purchai Gabindo"
           ],
-          "comment": "Speak the correct incantation taught by Gypsy Aris to banish Delrith"
+          "continue_only": true,
+          "comment": "Speak the incantation via dialogue choice; delrith_weakened has no right-click ops"
         }
       ]
     }

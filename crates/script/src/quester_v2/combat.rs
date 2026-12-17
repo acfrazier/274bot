@@ -263,10 +263,11 @@ impl CombatStepRunner {
         let Some(dest) = self.tile else {
             return Ok(POLL_IDLE);
         };
-        if here.is_some_and(|h| h.chebyshev(dest) <= self.radius) {
+        let approach_radius = self.radius.min(4);
+        if here.is_some_and(|h| h.chebyshev(dest) <= approach_radius) {
             return Ok(POLL_IDLE);
         }
-        let req = walk_near(dest, self.radius, walk_opts, cx.evidence());
+        let req = walk_near(dest, approach_radius, walk_opts, cx.evidence());
         let handle = actions.begin::<Walk>(req, cx)?;
         self.phase = Some(CombatPhase::Approach(handle));
         Ok(POLL_IDLE)
@@ -491,7 +492,7 @@ fn current_hitpoints(snapshot: &SnapshotView<'_>) -> i32 {
 }
 
 fn find_ground_take_req(snapshot: &SnapshotView<'_>, item_id: i32) -> Option<InteractReq> {
-    let ground = find_nearest_ground(snapshot, Some(item_id), None, None)?;
+    let ground = find_nearest_ground(snapshot, None, Some(item_id), None, None)?;
     Some(InteractReq::Obj {
         x: ground.tile.x,
         z: ground.tile.z,

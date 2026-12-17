@@ -575,7 +575,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Air rune on the south-west pillar"
         },
         {
@@ -589,7 +588,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Earth rune on the south-west pillar"
         },
         {
@@ -603,7 +601,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Water rune on the south-west pillar"
         },
         {
@@ -617,7 +614,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Air rune on the west pillar"
         },
         {
@@ -631,7 +627,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Earth rune on the west pillar"
         },
         {
@@ -645,7 +640,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Water rune on the west pillar"
         },
         {
@@ -659,7 +653,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Air rune on the north-west pillar"
         },
         {
@@ -673,7 +666,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Earth rune on the north-west pillar"
         },
         {
@@ -687,7 +679,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Water rune on the north-west pillar"
         },
         {
@@ -701,7 +692,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Air rune on the south-east pillar"
         },
         {
@@ -715,7 +705,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Earth rune on the south-east pillar"
         },
         {
@@ -729,7 +718,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Water rune on the south-east pillar"
         },
         {
@@ -743,7 +731,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Air rune on the east pillar"
         },
         {
@@ -757,7 +744,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Earth rune on the east pillar"
         },
         {
@@ -771,7 +757,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Water rune on the east pillar"
         },
         {
@@ -785,7 +770,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Air rune on the north-east pillar"
         },
         {
@@ -799,7 +783,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Earth rune on the north-east pillar"
         },
         {
@@ -813,7 +796,6 @@
             0
           ],
           "radius": 1,
-          "repeat": 0,
           "comment": "Water rune on the north-east pillar"
         },
         {
@@ -857,7 +839,7 @@
           "kind": "use",
           "item": "glarials_urn_full_waterfall_quest",
           "target_kind": "loc",
-          "target": "Chalice",
+          "target": "Chalice of eternity",
           "tile": [
             2604,
             9908,

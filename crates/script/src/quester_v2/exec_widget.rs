@@ -3,13 +3,12 @@
 
 use super::dialogue::{DialogueDrive, DialoguePoll};
 use super::emit::PendingEmit;
-use super::exec::{idle, StepPoll};
-use super::exec_interact::{close_open_modal, poll_approach};
+use super::exec::{idle, latest_chat_seq, StepPoll};
+use super::exec_interact::{close_open_modal, poll_approach, ApproachGoal, ApproachState};
 use super::exec_lookup::{chat_is_open, find_nearest_ground, find_nearest_loc, find_npc};
 use super::schema::{resolve_item_id, TargetKind};
 use crate::interact::InteractReq;
-use crate::native::walk::Walk;
-use crate::native::{ActionContext, ActionError, ActionHandle, NativeActions, WalkOptions};
+use crate::native::{ActionContext, ActionError, NativeActions, WalkOptions};
 use api::game_data::SelectedGameData;
 use api::snapshot::SnapshotView;
 use api::WorldTile;
@@ -25,7 +24,7 @@ pub struct WidgetExec {
     pub target_id: Option<i32>,
     pub tile: Option<WorldTile>,
     pub radius: i32,
-    pub walk: Option<ActionHandle<Walk>>,
+    pub(super) approach: ApproachState,
     pub dialogue: Option<DialogueDrive>,
     pub choices: Vec<String>,
     pub repeat: Option<u32>,
@@ -59,14 +58,13 @@ impl WidgetExec {
         if let Some(poll) = self.poll_active(actions, cx)? {
             return Ok(poll);
         }
-        if !poll_approach(
-            &mut self.walk,
-            self.tile,
-            self.radius,
-            actions,
-            cx,
-            walk_opts,
-        )? {
+        let goal = ApproachGoal {
+            tile: self.tile,
+            radius: self.radius,
+            require_reach: self.target_kind == Some(TargetKind::Loc),
+            loc_id: self.target_id,
+        };
+        if !poll_approach(&mut self.approach, goal, actions, cx, walk_opts)? {
             return Ok(idle());
         }
         self.dispatch(actions, cx, selected)
@@ -100,6 +98,7 @@ impl WidgetExec {
                 }
                 self.accepted_tick = None;
                 self.dialogue = None;
+                self.approach.reset();
                 self.radius = self.radius.min(1);
                 Ok(Some(idle()))
             }
@@ -207,9 +206,9 @@ impl WaitExec {
         let snapshot = cx.snapshot();
         let since_seq = *self
             .start_chat_seq
-            .get_or_insert_with(|| snapshot.latest_chat_seq());
+            .get_or_insert_with(|| latest_chat_seq(&snapshot));
         if let Some(needle) = self.until_chat.as_deref() {
-            if snapshot.chat_contains_since(since_seq, needle) {
+            if chat_seen_since(&snapshot, needle, since_seq) {
                 return Ok(StepPoll::Done);
             }
         }
@@ -218,6 +217,18 @@ impl WaitExec {
         }
         Ok(idle())
     }
+}
+
+fn chat_seen_since(snapshot: &SnapshotView<'_>, needle: &str, since_seq: i32) -> bool {
+    let Some(lines) = snapshot.chat_lines(since_seq) else {
+        return false;
+    };
+    let lower = needle.to_ascii_lowercase();
+    let found = lines
+        .value
+        .iter()
+        .any(|row| row.text.to_ascii_lowercase().contains(&lower));
+    found
 }
 
 fn build_widget_req(
@@ -231,16 +242,21 @@ fn build_widget_req(
         });
     };
     match kind {
-        TargetKind::Loc => build_widget_loc(exec, snapshot),
-        TargetKind::Npc => build_widget_npc(exec, snapshot),
-        TargetKind::Ground => build_widget_ground(exec, snapshot),
+        TargetKind::Loc => build_widget_loc(exec, selected, snapshot),
+        TargetKind::Npc => build_widget_npc(exec, selected, snapshot),
+        TargetKind::Ground => build_widget_ground(exec, selected, snapshot),
         TargetKind::Item => build_widget_item(exec, selected, snapshot),
     }
 }
 
-fn build_widget_loc(exec: &WidgetExec, snapshot: &SnapshotView<'_>) -> Option<InteractReq> {
+fn build_widget_loc(
+    exec: &WidgetExec,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
     let loc = find_nearest_loc(
         snapshot,
+        Some(selected),
         exec.target_id,
         exec.target.as_deref(),
         None,
@@ -260,9 +276,14 @@ fn build_widget_loc(exec: &WidgetExec, snapshot: &SnapshotView<'_>) -> Option<In
     })
 }
 
-fn build_widget_npc(exec: &WidgetExec, snapshot: &SnapshotView<'_>) -> Option<InteractReq> {
+fn build_widget_npc(
+    exec: &WidgetExec,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
     let npc = find_npc(
         snapshot,
+        Some(selected),
         exec.target.as_deref().unwrap_or_default(),
         exec.target_id,
     )?;
@@ -280,8 +301,18 @@ fn build_widget_npc(exec: &WidgetExec, snapshot: &SnapshotView<'_>) -> Option<In
     })
 }
 
-fn build_widget_ground(exec: &WidgetExec, snapshot: &SnapshotView<'_>) -> Option<InteractReq> {
-    let obj = find_nearest_ground(snapshot, exec.target_id, exec.target.as_deref(), exec.tile)?;
+fn build_widget_ground(
+    exec: &WidgetExec,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
+    let obj = find_nearest_ground(
+        snapshot,
+        Some(selected),
+        exec.target_id,
+        exec.target.as_deref(),
+        exec.tile,
+    )?;
     Some(InteractReq::UseWidgetOn {
         component_id: exec.component_id,
         kind: "obj".to_owned(),

@@ -7,12 +7,11 @@
 use super::dialogue::{DialogueDrive, DialoguePoll};
 use super::emit::PendingEmit;
 use super::exec::{idle, StepPoll};
-use super::exec_interact::poll_approach;
+use super::exec_interact::{poll_approach, ApproachGoal, ApproachState};
 use super::exec_lookup::{chat_is_open, find_nearest_loc};
 use super::schema::tile_from_array;
 use crate::interact::InteractReq;
-use crate::native::walk::Walk;
-use crate::native::{ActionError, ActionHandle, NativeTick, WalkOptions};
+use crate::native::{ActionError, NativeTick, WalkOptions};
 use api::combination_lock::{normalise, CombinationAnswer, CombinationLock, DIALS};
 use api::game_data::SelectedGameData;
 use api::snapshot::SnapshotView;
@@ -56,7 +55,7 @@ pub struct ComboLockExec {
     door_id: i32,
     tile: WorldTile,
     radius: i32,
-    walk: Option<ActionHandle<Walk>>,
+    approach: ApproachState,
     dialogue: Option<DialogueDrive>,
     reading: RiddleReading,
     stage: Stage,
@@ -85,7 +84,7 @@ impl ComboLockExec {
             door_id: loc.id,
             tile: tile_from_array(parsed.tile),
             radius: parsed.radius.max(1),
-            walk: None,
+            approach: ApproachState::default(),
             dialogue: None,
             reading: RiddleReading::default(),
             stage: Stage::OpenDoor,
@@ -126,10 +125,15 @@ impl ComboLockExec {
             };
             return Ok(idle());
         }
+        let goal = ApproachGoal {
+            tile: Some(self.tile),
+            radius: self.radius,
+            require_reach: true,
+            loc_id: Some(self.door_id),
+        };
         if !poll_approach(
-            &mut self.walk,
-            Some(self.tile),
-            self.radius,
+            &mut self.approach,
+            goal,
             tick.actions,
             &mut tick.cx,
             walk_opts,
@@ -140,6 +144,7 @@ impl ComboLockExec {
             let snapshot = tick.cx.snapshot();
             let Some(loc) = find_nearest_loc(
                 &snapshot,
+                None,
                 Some(self.door_id),
                 None,
                 Some("Open"),

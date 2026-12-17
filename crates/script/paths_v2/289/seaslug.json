@@ -176,7 +176,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Wall",
+          "name": "Crates",
           "action": "Shout-across",
           "tile": [
             2764,
@@ -408,7 +408,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Wall",
+          "name": "Crates",
           "action": "Shout-across",
           "tile": [
             2764,
@@ -459,7 +459,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Wall",
+          "name": "Crates",
           "action": "Shout-across",
           "tile": [
             2764,
@@ -507,7 +507,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Fishing crane",
+          "name": "Crane",
           "action": "Rotate",
           "tile": [
             2769,

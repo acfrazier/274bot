@@ -381,7 +381,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Blurite rock",
+          "name": "bluriterock",
           "action": "Prospect",
           "tile": [
             3049,
@@ -397,7 +397,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Blurite rock",
+          "name": "bluriterock",
           "action": "Mine",
           "tile": [
             3049,

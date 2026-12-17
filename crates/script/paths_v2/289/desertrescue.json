@@ -315,9 +315,9 @@
           "kind": "use",
           "item": "metal_key",
           "target_kind": "loc",
-          "target": "Gate",
+          "target": "miningcampgateclosedl",
           "tile": [
-            3272,
+            3273,
             3029,
             0
           ],
@@ -326,9 +326,9 @@
           "skip_if": {
             "in_area": [
               3274,
-              3011,
-              3306,
-              3043,
+              3010,
+              3315,
+              3045,
               0
             ]
           },
@@ -383,7 +383,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Mine doors",
+          "name": "thttmineentrancel",
           "action": "Open",
           "tile": [
             3301,
@@ -503,7 +503,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Mine doors",
+          "name": "thttmineexitl",
           "action": "Open",
           "tile": [
             3278,
@@ -902,7 +902,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Experimental anvil",
+          "name": "experimental_anvil",
           "action": "Use",
           "tile": [
             3171,

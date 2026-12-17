@@ -218,31 +218,31 @@
           "kind": "acquire",
           "item": "bass",
           "qty": 1,
-          "method": "gather",
+          "method": "bank",
           "skip_if": {
             "has_item": "bass"
           },
-          "comment": "Catch a bass with a big net"
+          "comment": "Withdraw a bass from the bank"
         },
         {
           "kind": "acquire",
           "item": "salmon",
           "qty": 1,
-          "method": "gather",
+          "method": "bank",
           "skip_if": {
             "has_item": "salmon"
           },
-          "comment": "Catch a salmon with a big net"
+          "comment": "Withdraw a salmon from the bank"
         },
         {
           "kind": "acquire",
           "item": "shrimp",
           "qty": 1,
-          "method": "gather",
+          "method": "bank",
           "skip_if": {
             "has_item": "shrimp"
           },
-          "comment": "Catch a shrimp"
+          "comment": "Withdraw a shrimp"
         },
         {
           "kind": "talk",
@@ -397,8 +397,8 @@
           "name": "Lever",
           "action": "Pull",
           "tile": [
-            4215,
-            1482,
+            2722,
+            9718,
             0
           ],
           "radius": 2,
@@ -413,8 +413,8 @@
           "name": "Lever",
           "action": "Pull",
           "tile": [
-            4215,
-            1488,
+            2722,
+            9710,
             0
           ],
           "radius": 2,
@@ -429,8 +429,8 @@
           "name": "Lever",
           "action": "Pull",
           "tile": [
-            4215,
-            1529,
+            2724,
+            9669,
             0
           ],
           "radius": 2,
@@ -445,8 +445,8 @@
           "name": "Door",
           "action": "Open",
           "tile": [
-            4215,
-            1500,
+            2727,
+            9690,
             0
           ],
           "radius": 2,

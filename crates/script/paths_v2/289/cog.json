@@ -168,8 +168,7 @@
           "kind": "use",
           "item": "blackcog",
           "target_kind": "loc",
-          "target": "Clock spindle",
-          "target_id": 0,
+          "target": "brokeclockpole_black",
           "tile": [
             2570,
             9642,
@@ -215,8 +214,7 @@
           "kind": "use",
           "item": "redcog",
           "target_kind": "loc",
-          "target": "Clock spindle",
-          "target_id": 0,
+          "target": "brokeclockpole_red",
           "tile": [
             2568,
             3243,
@@ -232,7 +230,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Secret door",
+          "name": "secretdoor",
           "action": "Push",
           "tile": [
             2575,
@@ -284,8 +282,7 @@
           "kind": "use",
           "item": "bluecog",
           "target_kind": "loc",
-          "target": "Clock spindle",
-          "target_id": 0,
+          "target": "brokeclockpole_blue",
           "tile": [
             2569,
             3240,
@@ -419,8 +416,7 @@
           "kind": "use",
           "item": "whitecog",
           "target_kind": "loc",
-          "target": "Clock spindle",
-          "target_id": 0,
+          "target": "brokeclockpole_white",
           "tile": [
             2567,
             3241,

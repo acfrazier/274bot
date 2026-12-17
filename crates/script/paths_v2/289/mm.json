@@ -165,7 +165,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Fence gate",
+          "name": "grandtree_fencegate_l",
           "action": "Open",
           "tile": [
             2945,
@@ -198,7 +198,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Fence gate",
+          "name": "grandtree_fencegate_l",
           "action": "Open",
           "tile": [
             2945,

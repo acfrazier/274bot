@@ -89,7 +89,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Flower pot",
+          "name": "witchpot",
           "action": "Look-under",
           "tile": [
             2900,
@@ -277,7 +277,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Flower pot",
+          "name": "witchpot",
           "action": "Look-under",
           "tile": [
             2900,

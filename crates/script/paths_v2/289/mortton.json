@@ -158,7 +158,7 @@
         {
           "kind": "interact",
           "target_kind": "item",
-          "name": "Unidentified tarromin",
+          "name": "unidentified_tarromin",
           "action": "Identify",
           "skip_if": {
             "any": [
@@ -599,7 +599,7 @@
           "kind": "use",
           "item": "logs_pyre",
           "target_kind": "loc",
-          "target": "funeral_pyre",
+          "target": "temple_pyre",
           "tile": [
             3506,
             3316,
@@ -613,7 +613,7 @@
           "kind": "use",
           "item": "shade_bones1",
           "target_kind": "loc",
-          "target": "funeral_pyre",
+          "target": "temple_pyre",
           "tile": [
             3506,
             3316,
@@ -627,7 +627,7 @@
           "kind": "use",
           "item": "tinderbox",
           "target_kind": "loc",
-          "target": "funeral_pyre",
+          "target": "temple_pyre",
           "tile": [
             3506,
             3316,

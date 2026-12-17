@@ -219,6 +219,22 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "name": "phoenixladder",
+          "action": "Climb-up",
+          "tile": [
+            3246,
+            9780,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "arravshield1"
+          },
+          "comment": "Climb the ladder out of the Phoenix Gang hideout to the weapons store"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Chest",
           "action": "Open",
           "tile": [

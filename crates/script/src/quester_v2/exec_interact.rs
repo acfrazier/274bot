@@ -2,19 +2,22 @@
 
 use super::dialogue::{DialogueDrive, DialoguePoll};
 use super::emit::PendingEmit;
-use super::exec::{idle, walk_near, StepPoll};
+use super::exec::{idle, latest_chat_seq, StepPoll};
+pub(super) use super::exec_approach::{
+    close_open_modal, poll_approach, ApproachGoal, ApproachState,
+};
 use super::exec_lookup::{
-    build_interact_req, build_talk_req, build_use_on_req, chat_is_open, find_npc, has_source_item,
+    build_closed_container_open_req, build_interact_req, build_talk_req, build_use_on_req,
+    chat_is_open, container_already_open, find_nearest_loc, find_npc, has_source_item,
+    source_item_count,
 };
 use super::schema::{resolve_item_id, TargetKind};
-use crate::interact::InteractReq;
-use crate::native::walk::Walk;
-use crate::native::{ActionContext, ActionError, ActionHandle, NativeActions, WalkOptions};
+use crate::native::{ActionContext, ActionError, NativeActions, WalkOptions};
+use crate::reach::saw_cant_reach;
 use api::game_data::SelectedGameData;
-use api::snapshot::SnapshotView;
+use api::snapshot::{LocView, SnapshotView};
 use api::WorldTile;
 use std::sync::Arc;
-use std::task::Poll;
 
 const MAX_ACTION_RETRIES: u8 = 6;
 const MISSING_TARGET_TICKS: u64 = 45;
@@ -26,7 +29,7 @@ pub struct TalkExec {
     pub authored_tile: Option<WorldTile>,
     pub tile: Option<WorldTile>,
     pub radius: i32,
-    pub walk: Option<ActionHandle<Walk>>,
+    pub(super) approach: ApproachState,
     pub dialogue: Option<DialogueDrive>,
     pub choices: Vec<String>,
     pub continue_only: bool,
@@ -36,63 +39,25 @@ pub struct TalkExec {
     pub(super) emit: PendingEmit,
 }
 
-/// The busy emit and its accept/reject bookkeeping, shared by the interact
-/// and use executors.
-pub struct BusyEmit {
-    pub emit: PendingEmit,
-    pub accepted_tick: Option<u64>,
-    pub last_tile: Option<WorldTile>,
-    pub choices: Vec<String>,
-    pub dialogue: Option<DialogueDrive>,
-    pub radius: i32,
-}
-
-/// What a `BusyEmit::poll` returned.
-enum BusyEmitPoll {
-    Busy,
-    Accepted,
-    Rejected,
-}
-
-impl BusyEmit {
-    /// Drain a busy emit, recording the accepted tick and tile and the
-    /// dialogue it started, or resetting the accept bookkeeping on rejection.
-    fn poll(&mut self, actions: &mut NativeActions, cx: &mut ActionContext<'_>) -> BusyEmitPoll {
-        if !self.emit.busy() {
-            return BusyEmitPoll::Busy;
-        }
-        match self.emit.poll(actions, cx) {
-            None => BusyEmitPoll::Accepted,
-            Some(true) => {
-                self.accepted_tick = Some(cx.evidence().tick);
-                self.last_tile = cx.snapshot().here().map(|h| h.value);
-                if !self.choices.is_empty() {
-                    self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
-                }
-                BusyEmitPoll::Accepted
-            }
-            Some(false) => {
-                self.accepted_tick = None;
-                self.dialogue = None;
-                self.radius = self.radius.min(1);
-                BusyEmitPoll::Rejected
-            }
-        }
-    }
-}
-
 pub struct InteractExec {
     pub kind: TargetKind,
     pub name: Option<String>,
     pub id: Option<i32>,
     pub action: String,
     pub tile: Option<WorldTile>,
-    pub walk: Option<ActionHandle<Walk>>,
+    pub radius: i32,
+    pub(super) approach: ApproachState,
+    pub dialogue: Option<DialogueDrive>,
+    pub choices: Vec<String>,
     pub until_item: Option<String>,
     pub until_qty: i32,
+    pub accepted_tick: Option<u64>,
+    pub accepted_chat_seq: i32,
+    pub last_tile: Option<WorldTile>,
     pub arrived_tick: Option<u64>,
     pub retries: u8,
-    pub(super) busy: BusyEmit,
+    pub opening_container: bool,
+    pub(super) emit: PendingEmit,
 }
 
 pub struct UseExec {
@@ -101,12 +66,20 @@ pub struct UseExec {
     pub target: Option<String>,
     pub target_id: Option<i32>,
     pub tile: Option<WorldTile>,
-    pub walk: Option<ActionHandle<Walk>>,
+    pub radius: i32,
+    pub(super) approach: ApproachState,
+    pub dialogue: Option<DialogueDrive>,
+    pub choices: Vec<String>,
+    pub accepted_tick: Option<u64>,
+    pub accepted_chat_seq: i32,
+    pub last_tile: Option<WorldTile>,
     pub arrived_tick: Option<u64>,
     pub retries: u8,
     pub repeat: Option<u32>,
+    pub has_skip_if: bool,
+    pub pre_use_count: Option<i32>,
     pub uses_done: u32,
-    pub(super) busy: BusyEmit,
+    pub(super) emit: PendingEmit,
 }
 
 impl TalkExec {
@@ -114,29 +87,29 @@ impl TalkExec {
         &mut self,
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
+        selected: &SelectedGameData,
         walk_opts: WalkOptions,
     ) -> Result<StepPoll, ActionError> {
-        if self.poll_busy_emit(actions, cx)? {
+        if self.poll_busy_emit(actions, cx, selected)? {
             return Ok(idle_working());
         }
         if self.dialogue.is_some() {
-            return self.poll_dialogue(actions, cx);
+            return self.poll_dialogue(actions, cx, selected);
         }
-        if !poll_approach(
-            &mut self.walk,
-            self.tile,
-            self.radius,
-            actions,
-            cx,
-            walk_opts,
-        )? {
+        let goal = ApproachGoal {
+            tile: self.tile,
+            radius: self.radius,
+            require_reach: true,
+            loc_id: None,
+        };
+        if !poll_approach(&mut self.approach, goal, actions, cx, walk_opts)? {
             return Ok(idle_working());
         }
         if self.continue_only {
             self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
             return Ok(idle_working());
         }
-        self.try_talk_npc(actions, cx)?;
+        self.try_talk_npc(actions, cx, selected)?;
         Ok(idle_working())
     }
 
@@ -144,52 +117,31 @@ impl TalkExec {
         &mut self,
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
+        selected: &SelectedGameData,
     ) -> Result<bool, ActionError> {
-        let Self {
-            emit,
-            dialogue,
-            clicked_tick,
-            choices,
-            retries,
-            authored_tile,
-            tile,
-            radius,
-            npc,
-            npc_id,
-            ..
-        } = self;
-        poll_busy_emit(emit, actions, cx, |accepted, cx| match accepted {
-            true => {
-                *dialogue = Some(DialogueDrive::new(choices.clone()));
-                Ok(())
+        if !self.emit.busy() {
+            return Ok(false);
+        }
+        match self.emit.poll(actions, cx) {
+            None => Ok(true),
+            Some(true) => {
+                self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
+                Ok(true)
             }
-            false => {
-                *clicked_tick = None;
-                *dialogue = None;
-                *retries = retries.saturating_add(1);
-                if *retries > MAX_ACTION_RETRIES {
-                    let label = npc.as_deref().unwrap_or("NPC");
-                    return Err(ActionError::Blocked(Arc::from(format!(
-                        "talk action rejected for `{label}` after {MAX_ACTION_RETRIES} retries"
-                    ))));
-                }
-                if authored_tile.is_none() {
-                    if let Some(found) =
-                        find_npc(&cx.snapshot(), npc.as_deref().unwrap_or(""), *npc_id)
-                    {
-                        *tile = Some(found.tile);
-                    }
-                }
-                *radius = (*radius).min(1);
-                Ok(())
+            Some(false) => {
+                self.clicked_tick = None;
+                self.dialogue = None;
+                self.record_retry_and_tighten(&cx.snapshot(), selected, "talk action rejected")?;
+                Ok(true)
             }
-        })
+        }
     }
 
     fn poll_dialogue(
         &mut self,
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
+        selected: &SelectedGameData,
     ) -> Result<StepPoll, ActionError> {
         let Some(drive) = self.dialogue.as_mut() else {
             return Ok(idle_working());
@@ -200,7 +152,7 @@ impl TalkExec {
             DialoguePoll::TimedOut => {
                 self.dialogue = None;
                 self.clicked_tick = None;
-                self.record_retry_and_tighten(&cx.snapshot(), "talk dialogue timed out")?;
+                self.record_retry_and_tighten(&cx.snapshot(), selected, "talk dialogue timed out")?;
                 Ok(idle_working())
             }
         }
@@ -209,6 +161,7 @@ impl TalkExec {
     fn record_retry_and_tighten(
         &mut self,
         snapshot: &SnapshotView<'_>,
+        selected: &SelectedGameData,
         reason: &str,
     ) -> Result<(), ActionError> {
         self.retries = self.retries.saturating_add(1);
@@ -219,10 +172,16 @@ impl TalkExec {
             ))));
         }
         if self.authored_tile.is_none() {
-            if let Some(npc) = find_npc(snapshot, self.npc.as_deref().unwrap_or(""), self.npc_id) {
+            if let Some(npc) = find_npc(
+                snapshot,
+                Some(selected),
+                self.npc.as_deref().unwrap_or(""),
+                self.npc_id,
+            ) {
                 self.tile = Some(npc.tile);
             }
         }
+        self.approach.reset();
         self.radius = self.radius.min(1);
         Ok(())
     }
@@ -231,6 +190,7 @@ impl TalkExec {
         &mut self,
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
+        selected: &SelectedGameData,
     ) -> Result<(), ActionError> {
         if close_open_modal(&mut self.emit, actions, cx) {
             return Ok(());
@@ -241,7 +201,13 @@ impl TalkExec {
             return Ok(());
         }
         let npc_name = self.npc.as_deref().unwrap_or_default();
-        let Some(req) = build_talk_req(&cx.snapshot(), npc_name, self.npc_id, &self.action) else {
+        let Some(req) = build_talk_req(
+            &cx.snapshot(),
+            selected,
+            npc_name,
+            self.npc_id,
+            &self.action,
+        ) else {
             if tick.saturating_sub(arrived) >= MISSING_TARGET_TICKS {
                 return Err(ActionError::Blocked(Arc::from(format!(
                     "NPC `{npc_name}` not found for talk step"
@@ -270,18 +236,49 @@ impl InteractExec {
         if let Some(poll) = self.poll_active_state(actions, cx, selected)? {
             return Ok(poll);
         }
-        if !poll_approach(
-            &mut self.walk,
-            self.tile,
-            self.busy.radius,
-            actions,
-            cx,
-            walk_opts,
-        )? {
+        let goal = {
+            let snap = cx.snapshot();
+            let loc = self.preview_loc(selected, &snap);
+            ApproachGoal {
+                tile: loc.map(|l| l.tile).or(self.tile),
+                radius: self.radius,
+                require_reach: self.kind == TargetKind::Loc,
+                loc_id: loc.map(|l| l.id).or(self.id),
+            }
+        };
+        if !poll_approach(&mut self.approach, goal, actions, cx, walk_opts)? {
             return Ok(idle_working());
         }
-        self.dispatch_interact(actions, cx)?;
-        Ok(idle_working())
+        self.dispatch_interact(actions, cx, selected)
+    }
+
+    fn preview_loc<'a>(
+        &self,
+        selected: &SelectedGameData,
+        snapshot: &'a SnapshotView<'_>,
+    ) -> Option<&'a LocView> {
+        if self.kind != TargetKind::Loc {
+            return None;
+        }
+        let primary = find_nearest_loc(
+            snapshot,
+            Some(selected),
+            self.id,
+            self.name.as_deref(),
+            Some(self.action.as_str()),
+            self.tile,
+        );
+        if primary.is_some() || !self.action.eq_ignore_ascii_case("Search") {
+            return primary;
+        }
+        find_nearest_loc(
+            snapshot,
+            Some(selected),
+            self.id,
+            self.name.as_deref(),
+            Some("Open"),
+            self.tile,
+        )
     }
 
     fn poll_busy_emit(
@@ -289,10 +286,27 @@ impl InteractExec {
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
     ) -> Result<bool, ActionError> {
-        match self.busy.poll(actions, cx) {
-            BusyEmitPoll::Busy => Ok(false),
-            BusyEmitPoll::Accepted => Ok(true),
-            BusyEmitPoll::Rejected => {
+        if !self.emit.busy() {
+            return Ok(false);
+        }
+        match self.emit.poll(actions, cx) {
+            None => Ok(true),
+            Some(true) => {
+                let snap = cx.snapshot();
+                self.accepted_tick = Some(cx.evidence().tick);
+                self.accepted_chat_seq = latest_chat_seq(&snap);
+                self.last_tile = snap.here().map(|h| h.value);
+                if !self.choices.is_empty() {
+                    self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
+                }
+                Ok(true)
+            }
+            Some(false) => {
+                self.accepted_tick = None;
+                self.opening_container = false;
+                self.dialogue = None;
+                self.approach.reset();
+                self.radius = self.radius.min(1);
                 self.bump_retry("interact action rejected")?;
                 Ok(true)
             }
@@ -305,32 +319,64 @@ impl InteractExec {
         cx: &mut ActionContext<'_>,
         selected: &SelectedGameData,
     ) -> Result<Option<StepPoll>, ActionError> {
-        if self.busy.dialogue.is_some() {
+        if self.dialogue.is_some() {
             return self.poll_dialogue_branch(actions, cx, selected);
         }
-        let Some(accepted) = self.busy.accepted_tick else {
+        let Some(accepted) = self.accepted_tick else {
             return Ok(None);
         };
+        if !saw_cant_reach(cx, self.accepted_chat_seq) {
+            return Ok(Some(self.poll_settle(cx, accepted, selected)));
+        }
+        self.reset_for_reapproach();
+        self.bump_retry("interact target unreachable")?;
+        Ok(Some(idle_working()))
+    }
+
+    fn reset_for_reapproach(&mut self) {
+        self.accepted_tick = None;
+        self.opening_container = false;
+        self.approach.reset();
+        self.radius = self.radius.min(1);
+    }
+
+    fn poll_settle(
+        &mut self,
+        cx: &ActionContext<'_>,
+        accepted: u64,
+        selected: &SelectedGameData,
+    ) -> StepPoll {
         let snapshot = cx.snapshot();
         if chat_is_open(&snapshot) {
-            self.busy.dialogue = Some(DialogueDrive::new(self.busy.choices.clone()));
-            return Ok(Some(idle_working()));
+            self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
+            return idle_working();
         }
         let now = cx.evidence().tick;
         let here = snapshot.here().map(|h| h.value);
-        if here.is_some() && here != self.busy.last_tile {
-            self.busy.last_tile = here;
-            self.busy.accepted_tick = Some(now);
-            return Ok(Some(idle_working()));
+        if here.is_some() && here != self.last_tile {
+            self.last_tile = here;
+            self.accepted_tick = Some(now);
+            return idle_working();
         }
-        let settle = match self.kind {
-            TargetKind::Loc => 5,
-            TargetKind::Npc | TargetKind::Ground | TargetKind::Item => 3,
+        let settle = if self.opening_container {
+            2
+        } else {
+            match self.kind {
+                TargetKind::Loc => 5,
+                TargetKind::Npc | TargetKind::Ground | TargetKind::Item => 3,
+            }
         };
-        if now.saturating_sub(accepted) >= settle {
-            return Ok(Some(self.after_interact_cycle(selected, &snapshot)));
+        if now.saturating_sub(accepted) < settle {
+            return idle_working();
         }
-        Ok(Some(idle_working()))
+        if self.opening_container {
+            self.opening_container = false;
+            self.accepted_tick = None;
+            self.arrived_tick = None;
+            idle_working()
+        } else {
+            self.after_interact_cycle(selected, &snapshot)
+        }
     }
 
     fn poll_dialogue_branch(
@@ -339,19 +385,20 @@ impl InteractExec {
         cx: &mut ActionContext<'_>,
         selected: &SelectedGameData,
     ) -> Result<Option<StepPoll>, ActionError> {
-        let Some(drive) = self.busy.dialogue.as_mut() else {
+        let Some(drive) = self.dialogue.as_mut() else {
             return Ok(None);
         };
         match drive.poll(actions, cx) {
             DialoguePoll::Working => Ok(Some(idle_working())),
             DialoguePoll::Done => {
-                self.busy.dialogue = None;
+                self.dialogue = None;
                 Ok(Some(self.after_interact_cycle(selected, &cx.snapshot())))
             }
             DialoguePoll::TimedOut => {
-                self.busy.dialogue = None;
-                self.busy.accepted_tick = None;
-                self.busy.radius = self.busy.radius.min(1);
+                self.dialogue = None;
+                self.accepted_tick = None;
+                self.approach.reset();
+                self.radius = self.radius.min(1);
                 self.bump_retry("interact dialogue timed out")?;
                 Ok(Some(idle_working()))
             }
@@ -374,24 +421,36 @@ impl InteractExec {
         &mut self,
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
-    ) -> Result<(), ActionError> {
-        if close_open_modal(&mut self.busy.emit, actions, cx) {
-            return Ok(());
+        selected: &SelectedGameData,
+    ) -> Result<StepPoll, ActionError> {
+        if close_open_modal(&mut self.emit, actions, cx) {
+            return Ok(idle_working());
         }
         let now = cx.evidence().tick;
         let arrived = *self.arrived_tick.get_or_insert(now);
-        let Some(req) = build_interact_req(self, &cx.snapshot()) else {
-            if now.saturating_sub(arrived) >= MISSING_TARGET_TICKS {
-                let label = self.name.as_deref().unwrap_or("target");
-                return Err(ActionError::Blocked(Arc::from(format!(
-                    "interact target `{label}` ({}) not found",
-                    self.action
-                ))));
-            }
-            return Ok(());
+        let snapshot = cx.snapshot();
+        let (req, opening) = match build_interact_req(self, selected, &snapshot) {
+            Some(req) => (req, false),
+            None => match build_closed_container_open_req(self, selected, &snapshot) {
+                Some(open_req) => (open_req, true),
+                None => {
+                    if container_already_open(self, selected, &snapshot) {
+                        return Ok(StepPoll::Done);
+                    }
+                    if now.saturating_sub(arrived) >= MISSING_TARGET_TICKS {
+                        let label = self.name.as_deref().unwrap_or("target");
+                        return Err(ActionError::Blocked(Arc::from(format!(
+                            "interact target `{label}` ({}) not found",
+                            self.action
+                        ))));
+                    }
+                    return Ok(idle_working());
+                }
+            },
         };
-        self.busy.emit.send(actions, cx, req);
-        Ok(())
+        self.opening_container = opening;
+        self.emit.send(actions, cx, req);
+        Ok(idle_working())
     }
 
     fn after_interact_cycle(
@@ -408,7 +467,7 @@ impl InteractExec {
         if have >= self.until_qty {
             StepPoll::Done
         } else {
-            self.busy.accepted_tick = None;
+            self.accepted_tick = None;
             self.arrived_tick = None;
             idle_working()
         }
@@ -432,18 +491,39 @@ impl UseExec {
         if self.repeat_exhausted(selected, &cx.snapshot()) {
             return Ok(StepPoll::Done);
         }
-        if !poll_approach(
-            &mut self.walk,
-            self.tile,
-            self.busy.radius,
-            actions,
-            cx,
-            walk_opts,
-        )? {
+        let goal = {
+            let snap = cx.snapshot();
+            let loc = self.preview_loc(selected, &snap);
+            ApproachGoal {
+                tile: loc.map(|l| l.tile).or(self.tile),
+                radius: self.radius,
+                require_reach: self.target_kind == TargetKind::Loc,
+                loc_id: loc.map(|l| l.id).or(self.target_id),
+            }
+        };
+        if !poll_approach(&mut self.approach, goal, actions, cx, walk_opts)? {
             return Ok(idle_working());
         }
         self.dispatch_use(actions, cx, selected)?;
         Ok(idle_working())
+    }
+
+    fn preview_loc<'a>(
+        &self,
+        selected: &SelectedGameData,
+        snapshot: &'a SnapshotView<'_>,
+    ) -> Option<&'a LocView> {
+        if self.target_kind != TargetKind::Loc {
+            return None;
+        }
+        find_nearest_loc(
+            snapshot,
+            Some(selected),
+            self.target_id,
+            self.target.as_deref(),
+            None,
+            self.tile,
+        )
     }
 
     fn poll_busy_emit(
@@ -451,13 +531,27 @@ impl UseExec {
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
     ) -> Result<bool, ActionError> {
-        match self.busy.poll(actions, cx) {
-            BusyEmitPoll::Busy => Ok(false),
-            BusyEmitPoll::Accepted => {
+        if !self.emit.busy() {
+            return Ok(false);
+        }
+        match self.emit.poll(actions, cx) {
+            None => Ok(true),
+            Some(true) => {
+                let snap = cx.snapshot();
+                self.accepted_tick = Some(cx.evidence().tick);
+                self.accepted_chat_seq = latest_chat_seq(&snap);
+                self.last_tile = snap.here().map(|h| h.value);
                 self.uses_done = self.uses_done.saturating_add(1);
+                if !self.choices.is_empty() {
+                    self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
+                }
                 Ok(true)
             }
-            BusyEmitPoll::Rejected => {
+            Some(false) => {
+                self.accepted_tick = None;
+                self.dialogue = None;
+                self.approach.reset();
+                self.radius = self.radius.min(1);
                 self.bump_retry("use action rejected")?;
                 Ok(true)
             }
@@ -470,32 +564,52 @@ impl UseExec {
         cx: &mut ActionContext<'_>,
         selected: &SelectedGameData,
     ) -> Result<Option<StepPoll>, ActionError> {
-        if self.busy.dialogue.is_some() {
-            return self.poll_dialogue_branch(actions, cx, selected);
+        match (&self.dialogue, self.accepted_tick) {
+            (Some(_), _) => self.poll_dialogue_branch(actions, cx, selected),
+            (None, None) => Ok(None),
+            (None, Some(_)) if saw_cant_reach(cx, self.accepted_chat_seq) => {
+                self.reset_for_reapproach();
+                self.bump_retry("use target unreachable")?;
+                Ok(Some(idle_working()))
+            }
+            (None, Some(accepted)) => Ok(Some(self.poll_settle(cx, accepted, selected))),
         }
-        let Some(accepted) = self.busy.accepted_tick else {
-            return Ok(None);
-        };
+    }
+
+    fn reset_for_reapproach(&mut self) {
+        self.accepted_tick = None;
+        self.uses_done = self.uses_done.saturating_sub(1);
+        self.approach.reset();
+        self.radius = self.radius.min(1);
+    }
+
+    fn poll_settle(
+        &mut self,
+        cx: &ActionContext<'_>,
+        accepted: u64,
+        selected: &SelectedGameData,
+    ) -> StepPoll {
         let snapshot = cx.snapshot();
         if chat_is_open(&snapshot) {
-            self.busy.dialogue = Some(DialogueDrive::new(self.busy.choices.clone()));
-            return Ok(Some(idle_working()));
+            self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
+            return idle_working();
         }
         let now = cx.evidence().tick;
         let here = snapshot.here().map(|h| h.value);
-        if here.is_some() && here != self.busy.last_tile {
-            self.busy.last_tile = here;
-            self.busy.accepted_tick = Some(now);
-            return Ok(Some(idle_working()));
+        if here.is_some() && here != self.last_tile {
+            self.last_tile = here;
+            self.accepted_tick = Some(now);
+            return idle_working();
         }
         let settle_ticks = match self.target_kind {
             TargetKind::Loc => 6,
             TargetKind::Item | TargetKind::Npc | TargetKind::Ground => 3,
         };
         if now.saturating_sub(accepted) >= settle_ticks {
-            return Ok(Some(self.after_use_cycle(selected, &snapshot)));
+            self.after_use_cycle(selected, &snapshot)
+        } else {
+            idle_working()
         }
-        Ok(Some(idle_working()))
     }
 
     fn poll_dialogue_branch(
@@ -504,20 +618,21 @@ impl UseExec {
         cx: &mut ActionContext<'_>,
         selected: &SelectedGameData,
     ) -> Result<Option<StepPoll>, ActionError> {
-        let Some(drive) = self.busy.dialogue.as_mut() else {
+        let Some(drive) = self.dialogue.as_mut() else {
             return Ok(None);
         };
         match drive.poll(actions, cx) {
             DialoguePoll::Working => Ok(Some(idle_working())),
             DialoguePoll::Done => {
-                self.busy.dialogue = None;
+                self.dialogue = None;
                 Ok(Some(self.after_use_cycle(selected, &cx.snapshot())))
             }
             DialoguePoll::TimedOut => {
-                self.busy.dialogue = None;
-                self.busy.accepted_tick = None;
+                self.dialogue = None;
+                self.accepted_tick = None;
                 self.uses_done = self.uses_done.saturating_sub(1);
-                self.busy.radius = self.busy.radius.min(1);
+                self.approach.reset();
+                self.radius = self.radius.min(1);
                 self.bump_retry("use dialogue timed out")?;
                 Ok(Some(idle_working()))
             }
@@ -547,12 +662,13 @@ impl UseExec {
         cx: &mut ActionContext<'_>,
         selected: &SelectedGameData,
     ) -> Result<(), ActionError> {
-        if close_open_modal(&mut self.busy.emit, actions, cx) {
+        if close_open_modal(&mut self.emit, actions, cx) {
             return Ok(());
         }
         let now = cx.evidence().tick;
         let arrived = *self.arrived_tick.get_or_insert(now);
-        let Some(req) = build_use_on_req(self, selected, &cx.snapshot()) else {
+        let snapshot = cx.snapshot();
+        let Some(req) = build_use_on_req(self, selected, &snapshot) else {
             if now.saturating_sub(arrived) >= MISSING_TARGET_TICKS {
                 let target = self.target.as_deref().unwrap_or("target");
                 return Err(ActionError::Blocked(Arc::from(format!(
@@ -562,8 +678,18 @@ impl UseExec {
             }
             return Ok(());
         };
-        self.busy.emit.send(actions, cx, req);
+        self.pre_use_count = Some(source_item_count(selected, &self.item, &snapshot));
+        self.emit.send(actions, cx, req);
         Ok(())
+    }
+
+    #[cfg(test)]
+    pub(super) fn after_use_cycle_for_test(
+        &mut self,
+        selected: &SelectedGameData,
+        snapshot: &SnapshotView<'_>,
+    ) -> StepPoll {
+        self.after_use_cycle(selected, snapshot)
     }
 
     fn after_use_cycle(
@@ -573,84 +699,20 @@ impl UseExec {
     ) -> StepPoll {
         let continue_repeat = match self.repeat {
             None | Some(1) => false,
-            Some(0) => has_source_item(selected, &self.item, snapshot),
+            Some(0) => {
+                let held = source_item_count(selected, &self.item, snapshot);
+                let consumed = self.pre_use_count.is_some_and(|before| held < before);
+                held > 0 && (self.has_skip_if || consumed)
+            }
             Some(n) => self.uses_done < n && has_source_item(selected, &self.item, snapshot),
         };
         if continue_repeat {
-            self.busy.accepted_tick = None;
+            self.accepted_tick = None;
             self.arrived_tick = None;
             return idle_working();
         }
         StepPoll::Done
     }
-}
-
-/// Poll a pending `PendingEmit` to its receipt. `on_result` runs with the
-/// host's accept flag once the interaction settles.
-fn poll_busy_emit(
-    emit: &mut PendingEmit,
-    actions: &mut NativeActions,
-    cx: &mut ActionContext<'_>,
-    on_result: impl FnOnce(bool, &mut ActionContext<'_>) -> Result<(), ActionError>,
-) -> Result<bool, ActionError> {
-    if !emit.busy() {
-        return Ok(false);
-    }
-    match emit.poll(actions, cx) {
-        None => Ok(true),
-        Some(accepted) => on_result(accepted, cx).map(|()| true),
-    }
-}
-
-pub(super) fn close_open_modal(
-    emit: &mut PendingEmit,
-    actions: &mut NativeActions,
-    cx: &mut ActionContext<'_>,
-) -> bool {
-    let open = cx
-        .snapshot()
-        .main_modal()
-        .is_some_and(|m| m.value.root >= 0);
-    if open {
-        emit.send(actions, cx, InteractReq::CloseModal);
-    }
-    open
-}
-
-pub(super) fn poll_approach(
-    walk: &mut Option<ActionHandle<Walk>>,
-    tile: Option<WorldTile>,
-    radius: i32,
-    actions: &mut NativeActions,
-    cx: &mut ActionContext<'_>,
-    walk_opts: WalkOptions,
-) -> Result<bool, ActionError> {
-    if let Some(handle) = walk.as_ref() {
-        return match actions.poll(handle, cx) {
-            Poll::Pending => Ok(false),
-            Poll::Ready(Ok(receipt)) => {
-                *walk = None;
-                Ok(receipt.end == crate::native::WalkEnd::Arrived)
-            }
-            Poll::Ready(Err(err)) => {
-                *walk = None;
-                Err(err)
-            }
-        };
-    }
-    let Some(dest) = tile else {
-        return Ok(true);
-    };
-    let arrived = cx.snapshot().here().is_some_and(|h| {
-        h.value.level == dest.level
-            && (h.value.x - dest.x).abs().max((h.value.z - dest.z).abs()) <= radius
-    });
-    if arrived {
-        return Ok(true);
-    }
-    let req = walk_near(dest, radius, walk_opts, cx.evidence());
-    *walk = Some(actions.begin::<Walk>(req, cx)?);
-    Ok(false)
 }
 
 const fn idle_working() -> StepPoll {
