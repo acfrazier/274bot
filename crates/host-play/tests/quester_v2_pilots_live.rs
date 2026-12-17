@@ -1013,8 +1013,18 @@ fn live_v2_quest_by_env() {
             observe_start: None,
         },
         start_fn,
-        Box::new(move |snapshot, _status, _lifecycle| {
+        Box::new(move |snapshot, _status, lifecycle| {
             if is_quest_complete(snapshot, display_static) {
+                return Ok(Some(json!({"quest": quest_static, "complete": true})));
+            }
+            let listed_in_tab = snapshot
+                .quest_statuses()
+                .iter()
+                .any(|row| row.name.trim().eq_ignore_ascii_case(display_static));
+            if !listed_in_tab
+                && !snapshot.quest_statuses().is_empty()
+                && lifecycle.is_some_and(|l| l.state == script::ScriptTerminalState::Completed)
+            {
                 return Ok(Some(json!({"quest": quest_static, "complete": true})));
             }
             Ok(None)

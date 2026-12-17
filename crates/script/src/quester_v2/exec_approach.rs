@@ -1,0 +1,129 @@
+use super::emit::PendingEmit;
+use super::exec::{walk_near, walk_reach};
+use crate::interact::InteractReq;
+use crate::native::walk::Walk;
+use crate::native::{ActionContext, ActionError, ActionHandle, NativeActions, WalkOptions};
+use api::query::SceneReachOptions;
+use api::snapshot::SnapshotView;
+use api::WorldTile;
+use std::task::Poll;
+
+#[derive(Default)]
+pub struct ApproachState {
+    pub walk: Option<ActionHandle<Walk>>,
+    pub approached: bool,
+    pub reach_failed: bool,
+}
+
+impl ApproachState {
+    pub(super) fn reset(&mut self) {
+        self.approached = false;
+        self.reach_failed = false;
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ApproachGoal {
+    pub tile: Option<WorldTile>,
+    pub radius: i32,
+    pub require_reach: bool,
+    pub loc_id: Option<i32>,
+}
+
+pub(super) fn close_open_modal(
+    emit: &mut PendingEmit,
+    actions: &mut NativeActions,
+    cx: &mut ActionContext<'_>,
+) -> bool {
+    let open = cx
+        .snapshot()
+        .main_modal()
+        .is_some_and(|m| m.value.root >= 0);
+    if open {
+        emit.send(actions, cx, InteractReq::CloseModal);
+    }
+    open
+}
+
+pub(super) fn poll_approach(
+    state: &mut ApproachState,
+    goal: ApproachGoal,
+    actions: &mut NativeActions,
+    cx: &mut ActionContext<'_>,
+    walk_opts: WalkOptions,
+) -> Result<bool, ActionError> {
+    if state.walk.is_some() {
+        return poll_active_walk(state, goal, actions, cx);
+    }
+    let Some(dest) = goal.tile else {
+        return Ok(true);
+    };
+    let snapshot = cx.snapshot();
+    let in_radius = within_radius(&snapshot, dest, goal.radius);
+    let use_reach = goal.require_reach && !state.reach_failed;
+    let reachable = !use_reach || state.approached || scene_can_reach(&snapshot, dest);
+    if in_radius && reachable {
+        return Ok(true);
+    }
+    let req = if use_reach {
+        walk_reach(dest, goal.radius, goal.loc_id, walk_opts, cx.evidence())
+    } else {
+        walk_near(dest, goal.radius, walk_opts, cx.evidence())
+    };
+    state.walk = Some(actions.begin::<Walk>(req, cx)?);
+    Ok(false)
+}
+
+fn poll_active_walk(
+    state: &mut ApproachState,
+    goal: ApproachGoal,
+    actions: &mut NativeActions,
+    cx: &mut ActionContext<'_>,
+) -> Result<bool, ActionError> {
+    let poll = actions.poll(state.walk.as_ref().expect("active walk"), cx);
+    match poll {
+        Poll::Pending => Ok(false),
+        Poll::Ready(Ok(receipt)) => {
+            state.walk = None;
+            if receipt.end == crate::native::WalkEnd::Arrived {
+                state.approached = true;
+                return Ok(true);
+            }
+            if goal.require_reach && !state.reach_failed {
+                state.reach_failed = true;
+                return Ok(false);
+            }
+            let in_radius = goal
+                .tile
+                .is_some_and(|dest| within_radius(&cx.snapshot(), dest, goal.radius));
+            if in_radius {
+                state.approached = true;
+            }
+            Ok(in_radius)
+        }
+        Poll::Ready(Err(err)) => {
+            state.walk = None;
+            Err(err)
+        }
+    }
+}
+
+fn within_radius(snapshot: &SnapshotView<'_>, dest: WorldTile, radius: i32) -> bool {
+    snapshot.here().is_some_and(|h| {
+        h.value.level == dest.level
+            && (h.value.x - dest.x).abs().max((h.value.z - dest.z).abs()) <= radius
+    })
+}
+
+fn scene_can_reach(snapshot: &SnapshotView<'_>, dest: WorldTile) -> bool {
+    let Some(reach) = snapshot.reach().map(|r| r.value) else {
+        return true;
+    };
+    reach.can_reach(
+        dest,
+        &SceneReachOptions {
+            max_steps: Some(400),
+            adjacent_ok: true,
+        },
+    )
+}

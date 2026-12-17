@@ -11,9 +11,12 @@ mod custom_upass;
 pub mod dialogue;
 mod emit;
 pub mod exec;
+mod exec_approach;
 mod exec_equip;
 mod exec_interact;
 mod exec_lookup;
+#[cfg(test)]
+mod exec_tests;
 mod exec_widget;
 pub mod registry;
 pub mod runner;

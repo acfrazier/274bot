@@ -172,7 +172,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Door",
+          "name": "Large door",
           "action": "Open",
           "tile": [
             2763,
@@ -181,12 +181,13 @@
           ],
           "radius": 4,
           "skip_if": {
+            "on_level": 0,
             "not_in_area": [
               2764,
               3392,
               2785,
               3418,
-              2
+              0
             ]
           },
           "comment": "Exit the keep through the inside-openable door"

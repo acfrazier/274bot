@@ -8,14 +8,16 @@ use super::custom_upass::UpassGridExec;
 use super::dialogue::DialogueDrive;
 use super::emit::PendingEmit;
 use super::exec_equip::{start_equip, EquipExec};
-use super::exec_interact::{poll_approach, InteractExec, TalkExec, UseExec};
+use super::exec_interact::{
+    poll_approach, ApproachGoal, ApproachState, InteractExec, TalkExec, UseExec,
+};
+use super::exec_lookup::chat_is_open;
 use super::exec_widget::{WaitExec, WidgetExec};
 use super::schema::{resolve_item_id, tile_from_array, QuestItemReq, QuestStep, SkipCondition};
 use crate::acquire::run::AcquireRun;
 use crate::acquire::seat::{evaluate_seat_plan, AcquireSeatArgs};
 use crate::acquire::{AcquireOutcome, AcquireVerdict, OpenGate};
-use crate::native::walk::Walk;
-use crate::native::{ActionError, ActionHandle, NativeTick, WalkBit, WalkOptions, WalkRequest};
+use crate::native::{ActionError, NativeTick, WalkBit, WalkOptions, WalkRequest};
 use api::game_data::SelectedGameData;
 use api::named_banks::NamedBankFacts;
 use api::quest_progress::EvidenceStamp;
@@ -46,7 +48,7 @@ pub enum StepExec {
     Walk {
         target: WorldTile,
         radius: i32,
-        handle: Option<ActionHandle<Walk>>,
+        approach: ApproachState,
     },
     Acquire(Box<AcquireRun>),
     Talk(TalkExec),
@@ -61,6 +63,29 @@ pub enum StepExec {
     MmPuzzle(Box<MmPuzzleExec>),
 }
 
+impl StepExec {
+    pub(super) fn can_skip_now(&self, snapshot: &SnapshotView<'_>) -> bool {
+        if chat_is_open(snapshot) {
+            return false;
+        }
+        match self {
+            Self::Talk(exec) => !exec.emit.busy() && exec.dialogue.is_none(),
+            Self::Interact(exec) => !exec.emit.busy() && exec.dialogue.is_none(),
+            Self::Use(exec) => !exec.emit.busy() && exec.dialogue.is_none(),
+            Self::Widget(exec) => !exec.emit.busy() && exec.dialogue.is_none(),
+            Self::Done
+            | Self::Walk { .. }
+            | Self::Acquire(_)
+            | Self::Equip(_)
+            | Self::Combat(_)
+            | Self::Wait(_)
+            | Self::UpassGrid(_)
+            | Self::ComboLock(_)
+            | Self::MmPuzzle(_) => true,
+        }
+    }
+}
+
 /// Build an area-arrival [`WalkRequest`] for Quester v2 steps.
 pub(super) fn walk_near(
     target: WorldTile,
@@ -68,12 +93,47 @@ pub(super) fn walk_near(
     options: WalkOptions,
     required_after: EvidenceStamp,
 ) -> WalkRequest {
+    walk_with_arrival(
+        target,
+        radius,
+        None,
+        nav_planner::contract::ArrivalKind::Area,
+        options,
+        required_after,
+    )
+}
+
+pub(super) fn walk_reach(
+    target: WorldTile,
+    radius: i32,
+    loc_id: Option<i32>,
+    options: WalkOptions,
+    required_after: EvidenceStamp,
+) -> WalkRequest {
+    walk_with_arrival(
+        target,
+        radius,
+        loc_id,
+        nav_planner::contract::ArrivalKind::Reach,
+        options,
+        required_after,
+    )
+}
+
+fn walk_with_arrival(
+    target: WorldTile,
+    radius: i32,
+    loc_id: Option<i32>,
+    arrival: nav_planner::contract::ArrivalKind,
+    options: WalkOptions,
+    required_after: EvidenceStamp,
+) -> WalkRequest {
     WalkRequest {
         target,
         candidate_goals: None,
-        loc_id: None,
+        loc_id,
         radius: u16::try_from(radius.max(0)).unwrap_or(u16::MAX),
-        arrival: nav_planner::contract::ArrivalKind::Area,
+        arrival,
         options,
         required_after,
         evidence: None,
@@ -276,7 +336,7 @@ fn start_walk(
     Ok(StepExec::Walk {
         target: tile_from_array(tile),
         radius: radius.max(0),
-        handle: None,
+        approach: ApproachState::default(),
     })
 }
 
@@ -302,7 +362,7 @@ fn start_talk(step: &QuestStep) -> StepExec {
         authored_tile: authored,
         tile: authored,
         radius: *radius,
-        walk: None,
+        approach: ApproachState::default(),
         dialogue: continue_only.then(|| DialogueDrive::new(choices.clone())),
         choices: choices.clone(),
         continue_only: *continue_only,
@@ -336,12 +396,13 @@ fn start_interact(step: &QuestStep) -> StepExec {
         action: action.clone(),
         tile: tile.map(tile_from_array),
         radius: *radius,
-        walk: None,
+        approach: ApproachState::default(),
         dialogue: None,
         choices: choices.clone(),
         until_item: until_item.clone(),
         until_qty: (*until_qty).max(1),
         accepted_tick: None,
+        accepted_chat_seq: 0,
         last_tile: None,
         arrived_tick: None,
         retries: 0,
@@ -360,6 +421,7 @@ fn start_use(step: &QuestStep) -> StepExec {
         radius,
         choices,
         repeat,
+        skip_if,
         ..
     } = step
     else {
@@ -372,14 +434,17 @@ fn start_use(step: &QuestStep) -> StepExec {
         target_id: *target_id,
         tile: tile.map(tile_from_array),
         radius: *radius,
-        walk: None,
+        approach: ApproachState::default(),
         dialogue: None,
         choices: choices.clone(),
         accepted_tick: None,
+        accepted_chat_seq: 0,
         last_tile: None,
         arrived_tick: None,
         retries: 0,
         repeat: *repeat,
+        has_skip_if: skip_if.is_some(),
+        pre_use_count: None,
         uses_done: 0,
         emit: PendingEmit::new(),
     })
@@ -407,7 +472,7 @@ fn start_widget(step: &QuestStep) -> StepExec {
         target_id: *target_id,
         tile: tile.map(tile_from_array),
         radius: *radius,
-        walk: None,
+        approach: ApproachState::default(),
         dialogue: None,
         choices: choices.clone(),
         repeat: *repeat,
@@ -534,8 +599,8 @@ impl StepExec {
             Self::Walk {
                 target,
                 radius,
-                handle,
-            } => poll_walk(*target, *radius, handle, tick, ctx.walk_opts),
+                approach,
+            } => poll_walk(*target, *radius, approach, tick, ctx.walk_opts),
             Self::Acquire(run) => poll_acquire(run, tick),
             Self::Talk(exec) => exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts),
             Self::Interact(exec) => {
@@ -569,18 +634,17 @@ impl StepExec {
 fn poll_walk(
     target: WorldTile,
     radius: i32,
-    handle: &mut Option<ActionHandle<Walk>>,
+    approach: &mut ApproachState,
     tick: &mut NativeTick<'_>,
     walk_opts: WalkOptions,
 ) -> Result<StepPoll, ActionError> {
-    if poll_approach(
-        handle,
-        Some(target),
+    let goal = ApproachGoal {
+        tile: Some(target),
         radius,
-        tick.actions,
-        &mut tick.cx,
-        walk_opts,
-    )? {
+        require_reach: false,
+        loc_id: None,
+    };
+    if poll_approach(approach, goal, tick.actions, &mut tick.cx, walk_opts)? {
         Ok(StepPoll::Done)
     } else {
         Ok(idle())

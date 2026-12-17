@@ -7,7 +7,7 @@
   "min_qp": 0,
   "prereqs": [],
   "skills": [],
-  "extra_coins": 0,
+  "extra_coins": 350,
   "must_keep": [
     "barcrawl_card"
   ],
@@ -54,9 +54,26 @@
           "item": "barcrawl_card",
           "qty": 1,
           "skip_if": {
-            "varp_bit_set": 1
+            "has_item": "barcrawl_card"
           },
           "comment": "Ensure the barcrawl card is held before visiting bars"
+        },
+        {
+          "kind": "talk",
+          "npc": "bluemoon_bartender",
+          "tile": [
+            3226,
+            3399,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 3
+          },
+          "comment": "Get the Blue Moon Inn stamp in Varrock",
+          "choices": [
+            "I'm doing Alfred Grimhand's Barcrawl."
+          ]
         },
         {
           "kind": "talk",
@@ -222,16 +239,6 @@
             "varp_bit_set": 2
           },
           "comment": "Return to the Barbarian guard at the outpost gate with the fully stamped card"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "Barcrawl card",
-          "action": "Read",
-          "skip_if": {
-            "varp_bit_set": 2
-          },
-          "comment": "Read the completed barcrawl card to finish the quest"
         }
       ]
     }

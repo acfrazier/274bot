@@ -117,12 +117,14 @@ impl QuesterV2 {
                 read
             };
         }
-        if row.transmission == Transmission::NotTransmitted {
-            return if local_fallback {
-                ProgressRead::InProgressLocal
-            } else {
-                ProgressRead::Waiting
-            };
+        if row.transmission != Transmission::PostedByContent {
+            if local_fallback {
+                return ProgressRead::InProgressLocal;
+            }
+            if snapshot.quest_statuses().is_some() {
+                return ProgressRead::NotStarted;
+            }
+            return ProgressRead::Waiting;
         }
         read_varp_progress(doc, row.varp_id, snapshot)
     }
@@ -395,11 +397,17 @@ impl QuesterV2 {
         };
         self.last_stage = Some(varp_value.unwrap_or(seq.stage));
         while let Some(step) = seq.steps.get(self.step_index) {
-            let can_skip = self.active_step.is_none()
+            let can_interrupt = self
+                .active_step
+                .as_ref()
+                .is_none_or(|active| active.can_skip_now(snapshot));
+            let can_skip = can_interrupt
                 && step.skip_if().is_some_and(|s| {
                     should_skip(s, snapshot, &self.selected, varp_value, self.step_chat_seq)
                 });
             if can_skip {
+                self.active_step = None;
+                self.seq_end_tick = None;
                 self.step_index += 1;
                 continue;
             }
@@ -425,6 +433,10 @@ impl QuesterV2 {
             self.step_chat_seq = latest_chat_seq(snapshot);
             self.seq_end_tick = None;
             self.seq_retries = 0;
+            return Ok(());
+        }
+        if local_mode && self.is_non_tab_miniquest(doc, snapshot) {
+            self.advance_quest_complete(&doc.display);
             return Ok(());
         }
         let ended = *self.seq_end_tick.get_or_insert(now_tick);
@@ -628,7 +640,7 @@ fn read_list_status(
     if st.status() == QuestListStatus::Complete {
         return Some(ProgressRead::Complete);
     }
-    if row.transmission != Transmission::NotTransmitted {
+    if row.transmission == Transmission::PostedByContent {
         return None;
     }
     Some(match st.status() {
@@ -640,6 +652,14 @@ fn read_list_status(
 }
 
 impl QuesterV2 {
+    fn is_non_tab_miniquest(&self, doc: &QuestDoc, snapshot: &SnapshotView<'_>) -> bool {
+        if snapshot.quest_statuses().is_none() {
+            return false;
+        }
+        find_quest_row(&self.selected, doc)
+            .is_some_and(|row| read_list_status(row, snapshot).is_none())
+    }
+
     fn prepare_progress(
         &mut self,
         doc: &QuestDoc,

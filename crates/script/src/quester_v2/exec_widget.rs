@@ -4,12 +4,11 @@
 use super::dialogue::{DialogueDrive, DialoguePoll};
 use super::emit::PendingEmit;
 use super::exec::{idle, latest_chat_seq, StepPoll};
-use super::exec_interact::{close_open_modal, poll_approach};
+use super::exec_interact::{close_open_modal, poll_approach, ApproachGoal, ApproachState};
 use super::exec_lookup::{chat_is_open, find_nearest_ground, find_nearest_loc, find_npc};
 use super::schema::{resolve_item_id, TargetKind};
 use crate::interact::InteractReq;
-use crate::native::walk::Walk;
-use crate::native::{ActionContext, ActionError, ActionHandle, NativeActions, WalkOptions};
+use crate::native::{ActionContext, ActionError, NativeActions, WalkOptions};
 use api::game_data::SelectedGameData;
 use api::snapshot::SnapshotView;
 use api::WorldTile;
@@ -25,7 +24,7 @@ pub struct WidgetExec {
     pub target_id: Option<i32>,
     pub tile: Option<WorldTile>,
     pub radius: i32,
-    pub walk: Option<ActionHandle<Walk>>,
+    pub(super) approach: ApproachState,
     pub dialogue: Option<DialogueDrive>,
     pub choices: Vec<String>,
     pub repeat: Option<u32>,
@@ -59,14 +58,13 @@ impl WidgetExec {
         if let Some(poll) = self.poll_active(actions, cx)? {
             return Ok(poll);
         }
-        if !poll_approach(
-            &mut self.walk,
-            self.tile,
-            self.radius,
-            actions,
-            cx,
-            walk_opts,
-        )? {
+        let goal = ApproachGoal {
+            tile: self.tile,
+            radius: self.radius,
+            require_reach: self.target_kind == Some(TargetKind::Loc),
+            loc_id: self.target_id,
+        };
+        if !poll_approach(&mut self.approach, goal, actions, cx, walk_opts)? {
             return Ok(idle());
         }
         self.dispatch(actions, cx, selected)
@@ -100,6 +98,7 @@ impl WidgetExec {
                 }
                 self.accepted_tick = None;
                 self.dialogue = None;
+                self.approach.reset();
                 self.radius = self.radius.min(1);
                 Ok(Some(idle()))
             }

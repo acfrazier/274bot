@@ -128,6 +128,35 @@ pub(super) fn build_interact_req(
 /// When an interact step asks to `Search` a loc (cupboard, chest, drawer, etc.)
 /// and no open variant offering `Search` is visible yet, look for a closed
 /// variant offering `Open` so the executor can open it first.
+pub(super) fn container_already_open(
+    exec: &InteractExec,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> bool {
+    if exec.kind != TargetKind::Loc || !exec.action.eq_ignore_ascii_case("Open") {
+        return false;
+    }
+    find_nearest_loc(
+        snapshot,
+        Some(selected),
+        None,
+        exec.name.as_deref(),
+        Some("Search"),
+        exec.tile,
+    )
+    .or_else(|| {
+        find_nearest_loc(
+            snapshot,
+            Some(selected),
+            None,
+            exec.name.as_deref(),
+            Some("Close"),
+            exec.tile,
+        )
+    })
+    .is_some()
+}
+
 pub(super) fn build_closed_container_open_req(
     exec: &InteractExec,
     selected: &SelectedGameData,
@@ -392,6 +421,8 @@ fn matches_id_or_name(
     }
 }
 
+const MAX_ANCHORED_DIST: i32 = 16;
+
 pub(super) fn find_nearest_ground<'a>(
     snapshot: &'a SnapshotView<'_>,
     selected: Option<&SelectedGameData>,
@@ -414,7 +445,7 @@ pub(super) fn find_nearest_ground<'a>(
             continue;
         }
         let dist = origin.map_or(0, |o| loc_dist(obj.tile, o));
-        if dist == i32::MAX {
+        if dist == i32::MAX || (anchor.is_some() && dist > MAX_ANCHORED_DIST) {
             continue;
         }
         if best.is_none_or(|(_, prev)| dist < prev) {
@@ -449,6 +480,9 @@ pub(super) fn find_nearest_loc<'a>(
             }
         }
         let dist = origin.map_or(0, |o| loc_dist(loc.tile, o));
+        if dist == i32::MAX || (anchor.is_some() && dist > MAX_ANCHORED_DIST) {
+            continue;
+        }
         if best.is_none_or(|(_, prev)| dist < prev) {
             best = Some((loc, dist));
         }
@@ -477,10 +511,20 @@ pub(super) fn chat_is_open(snapshot: &SnapshotView<'_>) -> bool {
         || snapshot.chat_modal().is_some_and(|m| m.value.root >= 0)
 }
 
+pub(super) fn source_item_count(
+    selected: &SelectedGameData,
+    item: &str,
+    snapshot: &SnapshotView<'_>,
+) -> i32 {
+    resolve_item_id(selected, item)
+        .and_then(|id| snapshot.stock().held(id))
+        .unwrap_or(0)
+}
+
 pub(super) fn has_source_item(
     selected: &SelectedGameData,
     item: &str,
     snapshot: &SnapshotView<'_>,
 ) -> bool {
-    resolve_item_id(selected, item).is_some_and(|id| snapshot.stock().held(id).unwrap_or(0) > 0)
+    source_item_count(selected, item, snapshot) > 0
 }

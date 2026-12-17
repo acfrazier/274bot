@@ -263,10 +263,11 @@ impl CombatStepRunner {
         let Some(dest) = self.tile else {
             return Ok(POLL_IDLE);
         };
-        if here.is_some_and(|h| chebyshev(h, dest) <= self.radius) {
+        let approach_radius = self.radius.min(4);
+        if here.is_some_and(|h| chebyshev(h, dest) <= approach_radius) {
             return Ok(POLL_IDLE);
         }
-        let req = walk_near(dest, self.radius, walk_opts, cx.evidence());
+        let req = walk_near(dest, approach_radius, walk_opts, cx.evidence());
         let handle = actions.begin::<Walk>(req, cx)?;
         self.phase = Some(CombatPhase::Approach(handle));
         Ok(POLL_IDLE)
