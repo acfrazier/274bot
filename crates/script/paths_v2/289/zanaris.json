@@ -405,7 +405,7 @@
             0
           ],
           "radius": 12,
-          "neural": true,
+          "neural": false,
           "loot": "bronze_axe",
           "budget_ticks": 500,
           "skip_if": {
@@ -453,7 +453,7 @@
             0
           ],
           "radius": 10,
-          "neural": true,
+          "neural": false,
           "budget_ticks": 600,
           "comment": "Defeat the level 101 Tree spirit with Fire Bolt (Fire Strike fallback)"
         }

@@ -14,6 +14,14 @@
     {
       "skill": "herblore",
       "level": 15
+    },
+    {
+      "skill": "crafting",
+      "level": 20
+    },
+    {
+      "skill": "firemaking",
+      "level": 5
     }
   ],
   "extra_coins": 0,
@@ -543,7 +551,7 @@
             0
           ],
           "radius": 20,
-          "neural": true,
+          "neural": false,
           "loot": "shade_bones1",
           "kill_count": 5,
           "budget_ticks": 400,
@@ -752,7 +760,7 @@
       "steps": [
         {
           "kind": "equip",
-          "min_free_slots": 16,
+          "min_free_slots": 20,
           "comment": "Free 16 inventory slots before withdrawing Flamtaer temple supplies"
         },
         {
@@ -768,33 +776,33 @@
         {
           "kind": "acquire",
           "item": "limestonebrick",
-          "qty": 5,
+          "qty": 8,
           "method": "bank",
           "skip_if": {
             "has_item": "limestonebrick",
-            "has_qty": 5
+            "has_qty": 8
           },
           "comment": "Withdraw limestone bricks for Flamtaer temple repair"
         },
         {
           "kind": "acquire",
           "item": "woodplank",
-          "qty": 5,
+          "qty": 8,
           "method": "bank",
           "skip_if": {
             "has_item": "woodplank",
-            "has_qty": 5
+            "has_qty": 8
           },
           "comment": "Withdraw wooden planks for Flamtaer temple repair"
         },
         {
           "kind": "acquire",
           "item": "swamppaste",
-          "qty": 25,
+          "qty": 40,
           "method": "bank",
           "skip_if": {
             "has_item": "swamppaste",
-            "has_qty": 25
+            "has_qty": 40
           },
           "comment": "Withdraw swamp paste for Flamtaer temple repair"
         },
@@ -821,8 +829,8 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 140,
-          "reserved_slots": 18,
+          "food_hp": 100,
+          "reserved_slots": 22,
           "comment": "Wear melee armour and bring 8 sharks to survive Loar Shades while rebuilding Flamtaer temple"
         },
         {

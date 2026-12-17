@@ -642,21 +642,13 @@
           "comment": "Stand at the level 3 dig soil"
         },
         {
-          "kind": "use",
-          "item": "trowel",
-          "target_kind": "loc",
-          "target": "Soil",
-          "tile": [
-            3355,
-            3408,
-            0
-          ],
-          "radius": 3,
-          "repeat": 0,
+          "kind": "custom",
+          "handler": "digsite_dig",
+          "args": {},
           "skip_if": {
             "has_item": "digtalisman"
           },
-          "comment": "Dig at the level 3 site until the Talisman of Zaros is found (1 in 20)"
+          "comment": "Dig at the level 3 site (auto-dropping junk) until Talisman of Zaros drops"
         },
         {
           "kind": "use",

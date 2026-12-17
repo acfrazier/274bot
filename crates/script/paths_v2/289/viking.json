@@ -27,7 +27,6 @@
     "cabbage",
     "potato",
     "knife",
-    "bronze_axe",
     "raw_shark",
     "viking_golden_fleece",
     "viking_golden_wool",
@@ -35,9 +34,6 @@
     "viking_unstrung_lyre",
     "viking_strung_lyre",
     "viking_enchanted_strung_lyre",
-    "airrune",
-    "firerune",
-    "chaosrune",
     "4doseprayerrestore",
     "3doseprayerrestore",
     "2doseprayerrestore",
@@ -69,20 +65,8 @@
       "qty": 1
     },
     {
-      "item": "airrune",
-      "qty": 180
-    },
-    {
-      "item": "firerune",
-      "qty": 240
-    },
-    {
-      "item": "chaosrune",
-      "qty": 60
-    },
-    {
       "item": "4doseprayerrestore",
-      "qty": 2
+      "qty": 4
     }
   ],
   "gear": {
@@ -382,9 +366,28 @@
             "ring",
             "quiver"
           ],
-          "food_hp": 80,
-          "reserved_slots": 8,
-          "comment": "Strip all weapons and armour for Thorvald's arena (carry runes, prayer pots, 4 sharks)"
+          "food_hp": 200,
+          "reserved_slots": 6,
+          "comment": "Bank all weapons, armour, axes, and runes for Thorvald's arena (carry prayer pots + sharks)",
+          "min_free_slots": 4
+        },
+        {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 4,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 2
+              },
+              {
+                "has_item": "4doseprayerrestore",
+                "has_qty": 4
+              }
+            ]
+          },
+          "comment": "Withdraw 4 prayer potions before Thorvald's trial"
         },
         {
           "kind": "interact",
@@ -418,10 +421,10 @@
             2
           ],
           "radius": 24,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
-          "budget_ticks": 300,
-          "comment": "Defeat Koschei form 1 with Fire Bolt + Protect from Melee"
+          "budget_ticks": 500,
+          "comment": "Defeat Koschei form 1 unarmed melee + Protect from Melee"
         },
         {
           "kind": "combat",
@@ -433,10 +436,10 @@
             2
           ],
           "radius": 24,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
-          "budget_ticks": 300,
-          "comment": "Defeat Koschei form 2 with Fire Bolt + Protect from Melee"
+          "budget_ticks": 500,
+          "comment": "Defeat Koschei form 2 unarmed melee + Protect from Melee"
         },
         {
           "kind": "combat",
@@ -448,10 +451,10 @@
             2
           ],
           "radius": 24,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
-          "budget_ticks": 300,
-          "comment": "Defeat Koschei form 3 with Fire Bolt + Protect from Melee"
+          "budget_ticks": 500,
+          "comment": "Defeat Koschei form 3 unarmed melee + Protect from Melee"
         },
         {
           "kind": "wait",

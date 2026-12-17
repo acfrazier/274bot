@@ -270,7 +270,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 400,
           "comment": "Defeat Dad in the arena"
@@ -347,7 +347,7 @@
             2
           ],
           "radius": 14,
-          "neural": true,
+          "neural": false,
           "loot": "troll_key_prison",
           "kill_count": 1,
           "budget_ticks": 400,

@@ -638,6 +638,29 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 92,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2648,
+            9857,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2638,
+              9858,
+              2660,
+              9880,
+              0
+            ]
+          },
+          "comment": "Open the lever-unlocked temple door north toward the Fire Warrior"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "id": 93,
           "name": "Door",
           "action": "Open",
@@ -659,7 +682,7 @@
             0
           ],
           "radius": 6,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 400,
           "comment": "Defeat the Fire Warrior of Lesarkus with ice arrows"

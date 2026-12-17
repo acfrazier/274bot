@@ -350,7 +350,7 @@
             1
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "mournerkeytw",
           "kill_count": 1,
           "budget_ticks": 240,

@@ -1342,7 +1342,12 @@
             1
           ],
           "radius": 4,
-          "comment": "Feed Johnathon an antipoison potion to cure him"
+          "comment": "Feed Johnathon an antipoison potion to cure him",
+          "choices": [
+            "Where can I find Chronozon?",
+            "I will be on my way now."
+          ],
+          "repeat": 1
         },
         {
           "kind": "talk",
@@ -1359,7 +1364,10 @@
             "So is this Chronozon hard to defeat?",
             "I will be on my way now."
           ],
-          "comment": "Learn Chronozon's lair lies below the Air Obelisk in the Wilderness"
+          "comment": "Learn Chronozon's lair lies below the Air Obelisk in the Wilderness",
+          "skip_if": {
+            "lacks_item": "1doseantipoison"
+          }
         }
       ]
     },
@@ -1449,7 +1457,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "johnathon_crest",
           "kill_count": 1,
           "budget_ticks": 400,

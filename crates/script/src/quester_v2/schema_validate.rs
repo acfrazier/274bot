@@ -42,6 +42,7 @@ const VALID_CUSTOM_HANDLERS: &[&str] = &[
     "mortton_temple_repair",
     "death_harold_dice",
     "digsite_pan",
+    "digsite_dig",
     "ikov_ice_arrows",
     "misc_approval",
     "ball_garden_stealth",

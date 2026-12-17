@@ -167,7 +167,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 300,
           "comment": "Defeat the level 30 Temple guardian dog"
@@ -394,7 +394,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "pipkey_gold",
           "kill_count": 1,
           "budget_ticks": 240,

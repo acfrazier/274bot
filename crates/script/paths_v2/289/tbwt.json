@@ -646,13 +646,116 @@
             "in_area": [
               2752,
               2960,
-              2791,
+              2776,
               2988,
               0
             ]
           },
-          "comment": "Climb the rocks west of the village to reach Tinsay",
+          "comment": "Climb Cairn Isle rocks 2231 (attempt 1)",
           "id": 2231
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2770,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
+            ]
+          },
+          "comment": "Cross Cairn Isle bridge onto the island (attempt 1)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2794,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
+            ]
+          },
+          "comment": "Climb Cairn Isle rocks 2231 (attempt 2)",
+          "id": 2231
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2770,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
+            ]
+          },
+          "comment": "Cross Cairn Isle bridge onto the island (attempt 2)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2794,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
+            ]
+          },
+          "comment": "Climb Cairn Isle rocks 2231 (attempt 3)",
+          "id": 2231
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2770,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
+            ]
+          },
+          "comment": "Cross Cairn Isle bridge onto the island (attempt 3)"
         },
         {
           "kind": "talk",
@@ -793,7 +896,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "tbwt_monkey_corpse",
           "kill_count": 1,
           "budget_ticks": 240,
@@ -911,25 +1014,118 @@
           ],
           "radius": 2,
           "skip_if": {
-            "any": [
-              {
-                "in_area": [
-                  2752,
-                  2960,
-                  2791,
-                  2995,
-                  0
-                ]
-              },
-              {
-                "chat_contains": "I have given him a seaweed in monkey skin sandwich"
-              },
-              {
-                "chat_contains": "I have given him a burnt Jogre bones marinated in"
-              }
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
             ]
           },
-          "comment": "Climb west onto Cairn Isle with the sandwich"
+          "comment": "Climb Cairn Isle rocks 2231 (attempt 1)"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2770,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
+            ]
+          },
+          "comment": "Cross Cairn Isle bridge onto the island (attempt 1)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2231,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2794,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
+            ]
+          },
+          "comment": "Climb Cairn Isle rocks 2231 (attempt 2)"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2770,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
+            ]
+          },
+          "comment": "Cross Cairn Isle bridge onto the island (attempt 2)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2231,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2794,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
+            ]
+          },
+          "comment": "Climb Cairn Isle rocks 2231 (attempt 3)"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2770,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
+            ]
+          },
+          "comment": "Cross Cairn Isle bridge onto the island (attempt 3)"
         },
         {
           "kind": "use",
@@ -1003,7 +1199,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "tbwt_jogre_bones",
           "kill_count": 1,
           "budget_ticks": 240,
@@ -1176,22 +1372,118 @@
           ],
           "radius": 2,
           "skip_if": {
-            "any": [
-              {
-                "in_area": [
-                  2752,
-                  2960,
-                  2791,
-                  2995,
-                  0
-                ]
-              },
-              {
-                "chat_contains": "I have given him a burnt Jogre bones marinated in"
-              }
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
             ]
           },
-          "comment": "Climb west onto Cairn Isle with marinated Jogre bones"
+          "comment": "Climb Cairn Isle rocks 2231 (attempt 1)"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2770,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
+            ]
+          },
+          "comment": "Cross Cairn Isle bridge onto the island (attempt 1)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2231,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2794,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
+            ]
+          },
+          "comment": "Climb Cairn Isle rocks 2231 (attempt 2)"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2770,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
+            ]
+          },
+          "comment": "Cross Cairn Isle bridge onto the island (attempt 2)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2231,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2794,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
+            ]
+          },
+          "comment": "Climb Cairn Isle rocks 2231 (attempt 3)"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2770,
+            2979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2776,
+              2988,
+              0
+            ]
+          },
+          "comment": "Cross Cairn Isle bridge onto the island (attempt 3)"
         },
         {
           "kind": "use",
@@ -1301,7 +1593,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "iron_spear",
           "kill_count": 33,
           "budget_ticks": 900,

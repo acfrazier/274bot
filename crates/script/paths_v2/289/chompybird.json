@@ -38,7 +38,9 @@
     "cabbage",
     "tomato",
     "equa_leaves",
-    "doogleleaves"
+    "doogleleaves",
+    "filled_ogre_bellow2",
+    "filled_ogre_bellow1"
   ],
   "items": [
     {
@@ -244,7 +246,7 @@
             0
           ],
           "radius": 16,
-          "neural": true,
+          "neural": false,
           "loot": "wolf_bones",
           "kill_count": 6,
           "budget_ticks": 500,
@@ -555,11 +557,68 @@
           ],
           "radius": 8,
           "skip_if": {
-            "has_item": "bloated_toad",
-            "has_qty": 3
+            "any": [
+              {
+                "lacks_item": "filled_ogre_bellow3"
+              },
+              {
+                "has_item": "bloated_toad",
+                "has_qty": 3
+              }
+            ]
           },
-          "comment": "Inflate a swamp toad into a bloated toad",
-          "repeat": 3
+          "comment": "Inflate a swamp toad using filled_ogre_bellow3",
+          "repeat": 1
+        },
+        {
+          "kind": "use",
+          "item": "filled_ogre_bellow2",
+          "target_kind": "npc",
+          "target": "Swamp toad",
+          "tile": [
+            2599,
+            2962,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "filled_ogre_bellow2"
+              },
+              {
+                "has_item": "bloated_toad",
+                "has_qty": 3
+              }
+            ]
+          },
+          "comment": "Inflate a swamp toad using filled_ogre_bellow2",
+          "repeat": 1
+        },
+        {
+          "kind": "use",
+          "item": "filled_ogre_bellow1",
+          "target_kind": "npc",
+          "target": "Swamp toad",
+          "tile": [
+            2599,
+            2962,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "filled_ogre_bellow1"
+              },
+              {
+                "has_item": "bloated_toad",
+                "has_qty": 3
+              }
+            ]
+          },
+          "comment": "Inflate a swamp toad using filled_ogre_bellow1",
+          "repeat": 1
         },
         {
           "kind": "talk",
@@ -751,7 +810,7 @@
             0
           ],
           "radius": 18,
-          "neural": true,
+          "neural": false,
           "loot": "raw_chompy",
           "kill_count": 1,
           "budget_ticks": 300,

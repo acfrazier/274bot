@@ -542,7 +542,7 @@
             0
           ],
           "radius": 10,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 400,
           "comment": "Fight the ghost while dodging the possessed mine carts, cranes and pickaxes"

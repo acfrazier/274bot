@@ -2,7 +2,7 @@
 
 use super::custom_ball::BallGardenExec;
 use super::custom_death::DeathDiceExec;
-use super::custom_digsite::DigsitePanExec;
+use super::custom_digsite::{DigsiteDigExec, DigsitePanExec};
 use super::custom_ikov::IkovArrowsExec;
 use super::custom_lock::ComboLockExec;
 use super::custom_misc::MiscApprovalExec;
@@ -22,6 +22,7 @@ pub enum CustomExec {
     MorttonTemple(MorttonTempleExec),
     DeathDice(DeathDiceExec),
     DigsitePan(DigsitePanExec),
+    DigsiteDig(DigsiteDigExec),
     IkovArrows(IkovArrowsExec),
     MiscApproval(MiscApprovalExec),
     BallGarden(BallGardenExec),
@@ -70,6 +71,7 @@ fn poll_loop(
     match exec {
         CustomExec::MorttonTemple(e) => e.poll(tick, ctx.walk_opts),
         CustomExec::DigsitePan(e) => e.poll(tick, ctx.walk_opts),
+        CustomExec::DigsiteDig(e) => e.poll(tick, ctx.walk_opts),
         CustomExec::IkovArrows(e) => e.poll(tick, ctx.walk_opts),
         CustomExec::MiscApproval(e) => e.poll(tick, ctx.walk_opts),
         CustomExec::BallGarden(e) => e.poll(tick, ctx.walk_opts),
@@ -101,7 +103,8 @@ fn start_loop(
 ) -> Result<Option<CustomExec>, ActionError> {
     let exec = match handler {
         "mortton_temple_repair" => CustomExec::MorttonTemple(MorttonTempleExec::new()),
-        "digsite_pan" => CustomExec::DigsitePan(DigsitePanExec::new()),
+        "digsite_pan" => CustomExec::DigsitePan(DigsitePanExec::default()),
+        "digsite_dig" => CustomExec::DigsiteDig(DigsiteDigExec::default()),
         "ikov_ice_arrows" => CustomExec::IkovArrows(IkovArrowsExec::new()),
         "misc_approval" => CustomExec::MiscApproval(MiscApprovalExec::default()),
         "ball_garden_stealth" => CustomExec::BallGarden(BallGardenExec::from_args(args)?),

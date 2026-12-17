@@ -11,7 +11,8 @@ use super::exec_approach::{poll_approach, ApproachGoal, ApproachState};
 use super::exec_lookup::find_nearest_ground;
 use super::schema::{resolve_item_id, tile_from_array};
 use crate::combat::{
-    Combat, CombatEnd, CombatRequest, CombatTables, IntruderPolicy, IntruderRule, Pick, Target,
+    Allowances, Combat, CombatEnd, CombatRequest, CombatTables, Fallback, IntruderPolicy,
+    IntruderRule, Pick, PrayerMode, Style, SwitchPolicy, Target,
 };
 use crate::interact::InteractReq;
 use crate::native::{
@@ -300,7 +301,7 @@ impl CombatStepRunner {
         }
         let tables = CombatTables::build(Arc::clone(selected))
             .map_err(|_| ActionError::Blocked("combat tables unavailable".into()))?;
-        let req = Arc::new(self.build_legacy_request(npc_id));
+        let req = Arc::new(self.build_legacy_request(npc_id, &cx.snapshot()));
         let handle = actions.begin::<Combat>((req, tables, PvpGlobals::fail_closed()), cx)?;
         self.phase = Some(CombatPhase::Legacy(Box::new(handle)));
         Ok(POLL_LEGACY)
@@ -479,14 +480,24 @@ impl CombatStepRunner {
         None
     }
 
-    fn build_legacy_request(&self, npc_id: i32) -> CombatRequest {
+    fn build_legacy_request(&self, npc_id: i32, snapshot: &SnapshotView<'_>) -> CombatRequest {
+        let style = infer_combat_style(snapshot);
         CombatRequest {
             target: Target::Npc {
                 types: Arc::from([npc_id]),
                 pick: Pick::Nearest,
                 not_targeting_others: false,
             },
+            style,
+            switch: SwitchPolicy::for_style(style),
+            fallback_spells: true,
             budget_ticks: self.budget_ticks.max(600),
+            allow: Allowances {
+                equipment: false,
+                ..Allowances::default()
+            },
+            fallback: Fallback::Fight,
+            prayer_mode: PrayerMode::Hold,
             intruder: IntruderPolicy {
                 player: IntruderRule::FightBack,
                 npc: IntruderRule::FightBack,
@@ -494,6 +505,43 @@ impl CombatStepRunner {
             ..CombatRequest::default()
         }
     }
+}
+
+fn infer_combat_style(snapshot: &SnapshotView<'_>) -> Style {
+    let rhand = match snapshot.equipment() {
+        Some(w) => w.value.iter().find(|r| r.slot == 3 && r.count > 0),
+        None => None,
+    };
+    if let Some(item) = rhand {
+        let name = item.def.name.as_deref().unwrap_or("").to_ascii_lowercase();
+        if name.contains("staff") || name.contains("wand") {
+            return Style::Mage;
+        }
+        if name.contains("bow")
+            || name.contains("knife")
+            || name.contains("dart")
+            || name.contains("thrownaxe")
+            || name.contains("javelin")
+        {
+            return Style::Ranged;
+        }
+        return Style::Melee;
+    }
+    if has_combat_runes(snapshot) {
+        Style::Mage
+    } else {
+        Style::Melee
+    }
+}
+
+fn has_combat_runes(snapshot: &SnapshotView<'_>) -> bool {
+    const CAST_RUNES: [i32; 4] = [558, 562, 560, 565];
+    let Some(inv) = snapshot.inventory() else {
+        return false;
+    };
+    inv.value
+        .iter()
+        .any(|r| r.count > 0 && CAST_RUNES.contains(&r.def.id))
 }
 
 const POLL_IDLE: CombatStepPoll = CombatStepPoll::Working {

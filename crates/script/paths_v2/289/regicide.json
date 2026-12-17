@@ -330,7 +330,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 200,
           "comment": "Defeat the Tyras guard blocking the trail"

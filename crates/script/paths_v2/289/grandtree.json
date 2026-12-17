@@ -215,6 +215,29 @@
           "comment": "Climb down from Hazelmere's hut before returning to King Narnode"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1536,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2677,
+            3088,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2674,
+              3085,
+              2679,
+              3088,
+              0
+            ]
+          },
+          "comment": "Open Hazelmere's front door to leave his hut"
+        },
+        {
           "kind": "talk",
           "npc": "King Narnode Shareen",
           "tile": [
@@ -957,7 +980,7 @@
             0
           ],
           "radius": 15,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 600
         }

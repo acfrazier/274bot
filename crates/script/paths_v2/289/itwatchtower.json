@@ -387,6 +387,13 @@
           "comment": "Withdraw rope from bank before use"
         },
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 300,
+          "comment": "Equip melee gear before fighting Gorad",
+          "reserved_slots": 8
+        },
+        {
           "kind": "use",
           "item": "rope",
           "target_kind": "loc",
@@ -422,13 +429,6 @@
             "Don't eat me; I can help you."
           ],
           "comment": "Offer Grew help; he wants one of Gorad's teeth"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 300,
-          "comment": "Equip melee gear before fighting Gorad",
-          "reserved_slots": 8
         },
         {
           "kind": "interact",
@@ -503,6 +503,29 @@
           ],
           "radius": 4,
           "comment": "Give Grew Gorad's tooth for relic part 2 and crystal 1"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2324,
+          "name": "Ropeswing",
+          "action": "Swing-on",
+          "tile": [
+            2511,
+            3090,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2505,
+              3078,
+              2520,
+              3092,
+              0
+            ]
+          },
+          "comment": "Swing back west off Grew's island before heading to Toban's tunnel"
         },
         {
           "kind": "interact",

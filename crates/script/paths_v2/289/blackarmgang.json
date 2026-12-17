@@ -187,7 +187,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "intelligence_report",
           "kill_count": 1,
           "budget_ticks": 200,

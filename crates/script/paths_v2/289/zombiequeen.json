@@ -464,7 +464,7 @@
               0
             ]
           },
-          "comment": "Squeeze through the rubble into the lower cavern"
+          "comment": "Squeeze through Cave in (attempt 1)"
         },
         {
           "kind": "interact",
@@ -489,7 +489,7 @@
               0
             ]
           },
-          "comment": "Squeeze through the rubble into the lower cavern"
+          "comment": "Squeeze through Cave in (attempt 2)"
         },
         {
           "kind": "interact",
@@ -514,7 +514,7 @@
               0
             ]
           },
-          "comment": "Squeeze through the rubble into the lower cavern"
+          "comment": "Squeeze through Cave in (attempt 3)"
         },
         {
           "kind": "interact",
@@ -539,7 +539,7 @@
               0
             ]
           },
-          "comment": "Squeeze through the rubble into the lower cavern"
+          "comment": "Squeeze through Cave in (attempt 4)"
         },
         {
           "kind": "interact",
@@ -564,7 +564,7 @@
               0
             ]
           },
-          "comment": "Squeeze through the rubble into the lower cavern"
+          "comment": "Squeeze through Cave in (attempt 5)"
         },
         {
           "kind": "interact",
@@ -589,7 +589,257 @@
               0
             ]
           },
-          "comment": "Squeeze through the rubble into the lower cavern"
+          "comment": "Squeeze through Cave in (attempt 6)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave in",
+          "action": "Search",
+          "tile": [
+            2887,
+            9373,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll wriggle through."
+          ],
+          "skip_if": {
+            "in_area": [
+              2880,
+              9280,
+              2943,
+              9343,
+              0
+            ]
+          },
+          "comment": "Squeeze through Cave in (attempt 7)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave in",
+          "action": "Search",
+          "tile": [
+            2887,
+            9373,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll wriggle through."
+          ],
+          "skip_if": {
+            "in_area": [
+              2880,
+              9280,
+              2943,
+              9343,
+              0
+            ]
+          },
+          "comment": "Squeeze through Cave in (attempt 8)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave in",
+          "action": "Search",
+          "tile": [
+            2887,
+            9373,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll wriggle through."
+          ],
+          "skip_if": {
+            "in_area": [
+              2880,
+              9280,
+              2943,
+              9343,
+              0
+            ]
+          },
+          "comment": "Squeeze through Cave in (attempt 9)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave in",
+          "action": "Search",
+          "tile": [
+            2887,
+            9373,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll wriggle through."
+          ],
+          "skip_if": {
+            "in_area": [
+              2880,
+              9280,
+              2943,
+              9343,
+              0
+            ]
+          },
+          "comment": "Squeeze through Cave in (attempt 10)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave in",
+          "action": "Search",
+          "tile": [
+            2887,
+            9373,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll wriggle through."
+          ],
+          "skip_if": {
+            "in_area": [
+              2880,
+              9280,
+              2943,
+              9343,
+              0
+            ]
+          },
+          "comment": "Squeeze through Cave in (attempt 11)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave in",
+          "action": "Search",
+          "tile": [
+            2887,
+            9373,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll wriggle through."
+          ],
+          "skip_if": {
+            "in_area": [
+              2880,
+              9280,
+              2943,
+              9343,
+              0
+            ]
+          },
+          "comment": "Squeeze through Cave in (attempt 12)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave in",
+          "action": "Search",
+          "tile": [
+            2887,
+            9373,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll wriggle through."
+          ],
+          "skip_if": {
+            "in_area": [
+              2880,
+              9280,
+              2943,
+              9343,
+              0
+            ]
+          },
+          "comment": "Squeeze through Cave in (attempt 13)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave in",
+          "action": "Search",
+          "tile": [
+            2887,
+            9373,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll wriggle through."
+          ],
+          "skip_if": {
+            "in_area": [
+              2880,
+              9280,
+              2943,
+              9343,
+              0
+            ]
+          },
+          "comment": "Squeeze through Cave in (attempt 14)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave in",
+          "action": "Search",
+          "tile": [
+            2887,
+            9373,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll wriggle through."
+          ],
+          "skip_if": {
+            "in_area": [
+              2880,
+              9280,
+              2943,
+              9343,
+              0
+            ]
+          },
+          "comment": "Squeeze through Cave in (attempt 15)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave in",
+          "action": "Search",
+          "tile": [
+            2887,
+            9373,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll wriggle through."
+          ],
+          "skip_if": {
+            "in_area": [
+              2880,
+              9280,
+              2943,
+              9343,
+              0
+            ]
+          },
+          "comment": "Squeeze through Cave in (attempt 16)"
         },
         {
           "kind": "interact",
@@ -670,58 +920,6 @@
           "comment": "Search the gallows for Zadimus' remains",
           "until_item": "zqzadimusbones",
           "until_qty": 1
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Cave in",
-          "action": "Search",
-          "tile": [
-            2886,
-            9283,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "Yes, I'll wriggle through."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              2880,
-              9280,
-              2943,
-              9343,
-              0
-            ]
-          },
-          "comment": "Return to the upper cavern",
-          "id": 2220
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Cave in",
-          "action": "Search",
-          "tile": [
-            2886,
-            9283,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "Yes, I'll wriggle through."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              2880,
-              9280,
-              2943,
-              9343,
-              0
-            ]
-          },
-          "comment": "Return to the upper cavern",
-          "id": 2220
         },
         {
           "kind": "interact",
@@ -1243,7 +1441,7 @@
             0
           ],
           "radius": 15,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 500,
           "comment": "Defeat Nazastarool's zombie form"
@@ -1263,7 +1461,7 @@
             0
           ],
           "radius": 15,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 500,
           "comment": "Defeat Nazastarool's skeleton form"
@@ -1283,7 +1481,7 @@
             0
           ],
           "radius": 15,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 500,
           "comment": "Defeat Nazastarool's ghost form"

@@ -722,8 +722,8 @@
           "name": "Staircase",
           "action": "Climb-down",
           "tile": [
-            2506,
-            3641,
+            2442,
+            4601,
             2
           ],
           "radius": 4,
@@ -739,8 +739,8 @@
           "name": "Staircase",
           "action": "Climb-down",
           "tile": [
-            2506,
-            3640,
+            2442,
+            4600,
             1
           ],
           "radius": 4,
@@ -974,7 +974,7 @@
             0
           ],
           "radius": 10,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 200,
           "skip_if": {
@@ -992,7 +992,7 @@
             0
           ],
           "radius": 10,
-          "neural": true,
+          "neural": false,
           "loot": "horror_casket",
           "kill_count": 1,
           "budget_ticks": 300,

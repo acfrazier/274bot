@@ -149,11 +149,11 @@
         {
           "kind": "walk",
           "tile": [
-            2879,
-            3594,
+            2880,
+            3592,
             0
           ],
-          "radius": 2,
+          "radius": 1,
           "skip_if": {
             "any": [
               {
@@ -170,7 +170,7 @@
               }
             ]
           },
-          "comment": "Walk south of Death Plateau rocks 3723 before climbing"
+          "comment": "Stand immediately south of Death Plateau rocks 3723"
         },
         {
           "kind": "interact",

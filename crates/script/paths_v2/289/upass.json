@@ -203,7 +203,7 @@
             1
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 180
         },

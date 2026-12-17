@@ -185,7 +185,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 240,
           "skip_if": {

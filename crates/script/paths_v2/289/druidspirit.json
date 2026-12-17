@@ -731,6 +731,52 @@
       ],
       "steps": [
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3443,
+          "name": "Holy barrier",
+          "action": "Pass-through",
+          "tile": [
+            3440,
+            9886,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3400,
+              3150,
+              3700,
+              3600,
+              0
+            ]
+          },
+          "comment": "Pass back through the Holy barrier into Morytania"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3507,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3444,
+            3458,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3400,
+              3150,
+              3700,
+              3457,
+              0
+            ]
+          },
+          "comment": "Open the Mort Myre Swamp gate south of Canifis"
+        },
+        {
           "kind": "walk",
           "tile": [
             3443,
@@ -1140,7 +1186,7 @@
             0
           ],
           "radius": 12,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 200,
           "comment": "Kill the first ghast bound by the druid pouch"
@@ -1155,7 +1201,7 @@
             0
           ],
           "radius": 12,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 200,
           "comment": "Kill the second ghast"
@@ -1170,7 +1216,7 @@
             0
           ],
           "radius": 12,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 200,
           "comment": "Kill the third ghast"

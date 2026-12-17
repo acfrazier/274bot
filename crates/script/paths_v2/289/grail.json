@@ -436,7 +436,7 @@
             0
           ],
           "radius": 6,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 800,
           "skip_if": {
@@ -991,7 +991,7 @@
             0
           ],
           "radius": 6,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 800,
           "skip_if": {

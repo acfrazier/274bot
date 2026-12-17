@@ -23,7 +23,20 @@ const PANNING_POINT_TILE: WorldTile = WorldTile {
 const ROCK_SAMPLE2_ID: i32 = 672;
 const TRAY_EMPTY_ID: i32 = 677;
 const TRAY_MUD_ID: i32 = 679;
+const TROWEL_ID: i32 = 676;
+const DIG_TALISMAN_ID: i32 = 681;
+const LEVEL3_SOIL_ID: i32 = 2376;
+const LEVEL3_SOIL_TILE: WorldTile = WorldTile {
+    x: 3355,
+    z: 3408,
+    level: 0,
+};
+const DIG_JUNK_IDS: &[i32] = &[
+    684, 686, 687, 688, 689, 690, 694, 697, 698, 2313, 1237, 526, 1733, 1625, 1984, 1203, 882,
+    1931, 1923,
+];
 
+#[derive(Default)]
 pub struct DigsitePanExec {
     approach: ApproachState,
     emit: PendingEmit,
@@ -31,14 +44,6 @@ pub struct DigsitePanExec {
 }
 
 impl DigsitePanExec {
-    pub fn new() -> Self {
-        Self {
-            approach: ApproachState::default(),
-            emit: PendingEmit::new(),
-            cooldown_until: 0,
-        }
-    }
-
     pub fn poll(
         &mut self,
         tick: &mut NativeTick<'_>,
@@ -154,4 +159,131 @@ fn find_item_slot(snapshot: &SnapshotView<'_>, item_id: i32) -> Option<i32> {
 
 fn has_item_id(snapshot: &SnapshotView<'_>, item_id: i32) -> bool {
     find_item_slot(snapshot, item_id).is_some()
+}
+
+#[derive(Default)]
+pub struct DigsiteDigExec {
+    approach: ApproachState,
+    emit: PendingEmit,
+    cooldown_until: u64,
+}
+
+impl DigsiteDigExec {
+    pub fn poll(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+        walk_opts: WalkOptions,
+    ) -> Result<StepPoll, ActionError> {
+        if self.emit.busy() {
+            self.emit.poll(tick.actions, &mut tick.cx);
+            return Ok(idle());
+        }
+        let now = tick.cx.evidence().tick;
+        let (done, chat_open, junk, trowel_slot) = {
+            let snap = tick.cx.snapshot();
+            (
+                has_item_id(&snap, DIG_TALISMAN_ID),
+                chat_is_open(&snap),
+                find_dig_junk(&snap),
+                find_item_slot(&snap, TROWEL_ID),
+            )
+        };
+        if done {
+            return Ok(StepPoll::Done);
+        }
+        if chat_open {
+            self.emit.send(
+                tick.actions,
+                &mut tick.cx,
+                InteractReq::ContinueDialog { component_id: None },
+            );
+            return Ok(idle());
+        }
+        if now < self.cooldown_until {
+            return Ok(idle());
+        }
+        if let Some((slot, id, name)) = junk {
+            let req = InteractReq::Held {
+                name,
+                action: "Drop".to_owned(),
+                target_item_id: Some(id),
+                slot: Some(slot),
+            };
+            if self.emit.send(tick.actions, &mut tick.cx, req) {
+                self.cooldown_until = now.saturating_add(2);
+            }
+            return Ok(idle());
+        }
+        self.dig_soil(trowel_slot, now, tick, walk_opts)
+    }
+
+    fn dig_soil(
+        &mut self,
+        trowel_slot: Option<i32>,
+        now: u64,
+        tick: &mut NativeTick<'_>,
+        walk_opts: WalkOptions,
+    ) -> Result<StepPoll, ActionError> {
+        let Some(slot) = trowel_slot else {
+            return Err(ActionError::Blocked(Arc::from(
+                "digsite_dig requires a Trowel in inventory",
+            )));
+        };
+        let loc_tile = find_nearest_loc(
+            &tick.cx.snapshot(),
+            None,
+            Some(LEVEL3_SOIL_ID),
+            Some("Soil"),
+            None,
+            Some(LEVEL3_SOIL_TILE),
+        )
+        .map(|l| l.tile);
+        let goal = ApproachGoal {
+            tile: loc_tile.or(Some(LEVEL3_SOIL_TILE)),
+            radius: 3,
+            require_reach: true,
+            loc_id: Some(LEVEL3_SOIL_ID),
+        };
+        if !poll_approach(
+            &mut self.approach,
+            goal,
+            tick.actions,
+            &mut tick.cx,
+            walk_opts,
+        )? {
+            return Ok(idle());
+        }
+        if let Some(tile) = loc_tile {
+            let req = InteractReq::UseOn {
+                name: "Trowel".to_owned(),
+                kind: "loc".to_owned(),
+                target_name: Some("Soil".to_owned()),
+                x: tile.x,
+                z: tile.z,
+                level: tile.level,
+                index: None,
+                source_item_id: Some(TROWEL_ID),
+                source_item_slot: Some(slot),
+                target_item_id: Some(LEVEL3_SOIL_ID),
+                target_item_slot: None,
+            };
+            if self.emit.send(tick.actions, &mut tick.cx, req) {
+                self.cooldown_until = now.saturating_add(5);
+            }
+        }
+        Ok(idle())
+    }
+}
+
+fn find_dig_junk(snapshot: &SnapshotView<'_>) -> Option<(i32, i32, String)> {
+    let inv = snapshot.inventory()?.value;
+    let occupied = inv.iter().filter(|r| r.count > 0).count();
+    if occupied < 22 {
+        return None;
+    }
+    let row = inv
+        .iter()
+        .find(|r| r.count > 0 && DIG_JUNK_IDS.contains(&r.def.id))?;
+    let name = row.def.name.as_deref().unwrap_or("Item").to_owned();
+    Some((row.slot, row.def.id, name))
 }

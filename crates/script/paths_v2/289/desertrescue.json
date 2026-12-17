@@ -261,7 +261,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "metal_key",
           "kill_count": 1,
           "budget_ticks": 500,
@@ -476,8 +476,8 @@
         {
           "kind": "walk",
           "tile": [
-            3279,
-            3020,
+            3274,
+            3016,
             0
           ],
           "radius": 2,
@@ -509,7 +509,7 @@
               }
             ]
           },
-          "comment": "Walk south of the aggressive Rowdy Guard before approaching the south-east Male slave"
+          "comment": "Walk along the far south-west wall to avoid the Rowdy Guard"
         },
         {
           "kind": "walk",
@@ -1414,6 +1414,31 @@
             "Yeah I'll give it another go.",
             "Yes, I'll trade."
           ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Male slave",
+          "npc_id": 825,
+          "tile": [
+            3287,
+            3016,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "Yes, I'll trade."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "slave_shirt"
+              },
+              {
+                "worn_item": "slave_shirt"
+              }
+            ]
+          },
+          "comment": "Recover slave clothes trade if interrupted mid-dialogue"
         },
         {
           "kind": "equip",

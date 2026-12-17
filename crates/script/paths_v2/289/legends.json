@@ -685,7 +685,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 240,
           "comment": "Defeat the fire form of Nezikchened"
@@ -1018,7 +1018,7 @@
             0
           ],
           "radius": 10,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 180,
           "comment": "Clear the death wings in the trial room"
@@ -1178,7 +1178,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 180,
           "comment": "Slay Viyeldi with the black dagger"
@@ -1303,7 +1303,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 300,
           "comment": "Defeat the final form of Nezikchened"

@@ -270,6 +270,9 @@ impl EquipExec {
         if self.poll_in_flight(tick)? {
             return Ok(idle());
         }
+        if tick.cx.snapshot().inventory().is_none() {
+            return Ok(idle());
+        }
         let now = tick.cx.evidence().tick;
         let busy_local = self.has_local_equipment_step(&tick.cx.snapshot())
             && (close_open_modal(&mut self.emit, tick.actions, &mut tick.cx)
