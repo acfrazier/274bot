@@ -116,16 +116,12 @@
           ],
           "comment": "Start Tai Bwo Wannai Trio with Timfraku"
         }
-      ]
+      ],
+      "stage_max": 2
     },
     {
-      "stage": 1,
-      "comment": "Meet the three sons: Tamayu (hunt), Tiadeche (karambwan), Lubufu (bait/apprentice)",
-      "journal_markers": [
-        "I need to find the three sons of",
-        "I have found the three sons of",
-        "I need to convince them to return to the village"
-      ],
+      "stage": 3,
+      "comment": "Complete Tamayu, Tiadeche, Lubufu, and Tinsay brother tasks",
       "steps": [
         {
           "kind": "talk",
@@ -488,18 +484,7 @@
             ]
           },
           "comment": "Give Tiadeche the baited Karambwan vessel so he can catch a Karambwan"
-        }
-      ]
-    },
-    {
-      "stage": 2,
-      "comment": "Repair the tribal statue for Tinsay: banana in rum, seaweed sandwich, marinated burnt Jogre bones",
-      "journal_markers": [
-        "He requires banana in Karamja rum",
-        "He requires a seaweed in monkey skin sandwich",
-        "He requires burnt Jogre bones marinated in Karambwanji"
-      ],
-      "steps": [
+        },
         {
           "kind": "acquire",
           "item": "banana",
@@ -1004,19 +989,7 @@
             ]
           },
           "comment": "Climb back down from Tinsay's cairn"
-        }
-      ]
-    },
-    {
-      "stage": 3,
-      "comment": "Help Tamayu: agility potions, Karambwan poisoned spear, then the Shaikahan hunt",
-      "journal_markers": [
-        "He appears to be having difficulty in the hunt",
-        "I have increased his agility to match",
-        "I have give him a stronger and Karambwan poisoned spear",
-        "Tamayu has slain the Shaikahan"
-      ],
-      "steps": [
+        },
         {
           "kind": "acquire",
           "item": "4dose1agility",
@@ -1403,7 +1376,8 @@
           ],
           "comment": "Report all three sons returned and claim the gold reward"
         }
-      ]
+      ],
+      "stage_max": 5
     }
   ]
 }

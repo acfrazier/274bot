@@ -308,6 +308,19 @@
       ],
       "steps": [
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Mound of earth",
+          "action": "Look-at",
+          "tile": [
+            2921,
+            2999,
+            0
+          ],
+          "radius": 4,
+          "comment": "Reveal Ah Za Rhoon fissure before using/entering (reverts after 50 ticks)"
+        },
+        {
           "kind": "use",
           "item": "tinderbox",
           "target_kind": "item",
@@ -341,6 +354,19 @@
       ],
       "steps": [
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Mound of earth",
+          "action": "Look-at",
+          "tile": [
+            2921,
+            2999,
+            0
+          ],
+          "radius": 4,
+          "comment": "Reveal Ah Za Rhoon fissure before using/entering (reverts after 50 ticks)"
+        },
+        {
           "kind": "use",
           "item": "rope",
           "target_kind": "loc",
@@ -363,6 +389,19 @@
         "identify"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Mound of earth",
+          "action": "Look-at",
+          "tile": [
+            2921,
+            2999,
+            0
+          ],
+          "radius": 4,
+          "comment": "Reveal Ah Za Rhoon fissure before using/entering (reverts after 50 ticks)"
+        },
         {
           "kind": "interact",
           "target_kind": "loc",

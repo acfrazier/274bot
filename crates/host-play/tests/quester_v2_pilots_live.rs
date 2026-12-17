@@ -915,7 +915,7 @@ fn build_sweep_seed_plan(
                         }
                     }
                     script::prep::preflight::PreflightShortage::Food { need_hp, .. } => {
-                        shark_qty = shark_qty.max((need_hp + 19) / 20);
+                        shark_qty = shark_qty.max(((need_hp + 19) / 20 + 6).min(60));
                     }
                     _ => {}
                 }

@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 const MAX_ACTION_RETRIES: u8 = 6;
 const MISSING_TARGET_TICKS: u64 = 45;
-const MISSING_GATHER_TARGET_TICKS: u64 = 120;
+const MISSING_GATHER_TARGET_TICKS: u64 = 250;
 
 pub struct TalkExec {
     pub npc: Option<String>,
@@ -472,6 +472,7 @@ impl InteractExec {
             },
         };
         self.opening_container = opening;
+        self.arrived_tick = None;
         self.accepted_chat_seq = latest_chat_seq(&snapshot);
         self.emit.send(actions, cx, req);
         Ok(idle_working())

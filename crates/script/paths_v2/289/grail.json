@@ -304,8 +304,8 @@
           "locked_slots": {
             "righthand": "excalibur"
           },
-          "food_hp": 400,
-          "reserved_slots": 4,
+          "food_hp": 500,
+          "reserved_slots": 3,
           "skip_if": {
             "on_level": 0,
             "in_area": [
@@ -646,8 +646,8 @@
           "locked_slots": {
             "righthand": "excalibur"
           },
-          "food_hp": 400,
-          "reserved_slots": 4,
+          "food_hp": 500,
+          "reserved_slots": 3,
           "skip_if": {
             "on_level": 0,
             "in_area": [

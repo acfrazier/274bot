@@ -443,14 +443,21 @@
         },
         {
           "kind": "equip",
+          "locked_slots": {
+            "righthand": "silverlight"
+          },
+          "min_free_slots": 26,
+          "comment": "Bank rune scimitar so Neural PvE stays on Silverlight"
+        },
+        {
+          "kind": "equip",
           "style": "melee",
           "locked_slots": {
             "righthand": "silverlight"
           },
           "food_hp": 120,
           "reserved_slots": 12,
-          "comment": "Wield Silverlight; Delrith can only be damaged with it equipped",
-          "min_free_slots": 18
+          "comment": "Wield Silverlight; Delrith can only be damaged with it equipped"
         },
         {
           "kind": "combat",

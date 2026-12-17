@@ -271,6 +271,46 @@
           "comment": "Ignore the Fortress Guard's warning and enter the Black Knights' meeting room"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1747,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            3021,
+            3510,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "on_level": 1
+          },
+          "comment": "Climb up from the meeting room to the first-floor walkway"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2339,
+          "name": "Sturdy door",
+          "action": "Open",
+          "tile": [
+            3025,
+            3511,
+            1
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              3026,
+              3505,
+              3032,
+              3515,
+              1
+            ]
+          },
+          "comment": "Open the first-floor fortress door to reach the east secret wall"
+        },
+        {
           "kind": "walk",
           "tile": [
             3030,

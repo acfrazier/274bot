@@ -114,14 +114,14 @@ impl WidgetExec {
         if self.dialogue.is_some() {
             return self.poll_dialogue(actions, cx);
         }
-        let Some(accepted) = self.accepted_tick else {
-            return Ok(None);
-        };
         let snapshot = cx.snapshot();
         if chat_is_open(&snapshot) {
             self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
             return Ok(Some(idle()));
         }
+        let Some(accepted) = self.accepted_tick else {
+            return Ok(None);
+        };
         if cx.evidence().tick.saturating_sub(accepted) >= 3 {
             return Ok(Some(self.after_cycle()));
         }
@@ -140,7 +140,12 @@ impl WidgetExec {
             DialoguePoll::Working => Ok(Some(idle())),
             DialoguePoll::Done => {
                 self.dialogue = None;
-                Ok(Some(self.after_cycle()))
+                let next = if self.accepted_tick.is_some() {
+                    self.after_cycle()
+                } else {
+                    idle()
+                };
+                Ok(Some(next))
             }
             DialoguePoll::TimedOut => {
                 self.dialogue = None;

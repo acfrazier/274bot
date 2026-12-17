@@ -176,7 +176,8 @@
         {
           "kind": "equip",
           "locked_slots": {
-            "feet": "ikov_bootsoflightness"
+            "feet": "ikov_bootsoflightness",
+            "neck": "ikov_pendantoflucien"
           },
           "forbid_slots": [
             "torso",

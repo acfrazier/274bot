@@ -219,12 +219,25 @@
           ],
           "radius": 3,
           "skip_if": {
-            "in_area": [
-              3395,
-              9896,
-              3412,
-              9912,
-              0
+            "any": [
+              {
+                "not_in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9920,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9896,
+                  3412,
+                  9912,
+                  0
+                ]
+              }
             ]
           },
           "comment": "Open the first Paterdomus underground gate heading north to the ladder"

@@ -116,7 +116,7 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 400,
+          "food_hp": 500,
           "skip_if": {
             "any": [
               {
@@ -131,7 +131,7 @@
             ]
           },
           "comment": "Gear up for the Ice Queen before climbing White Wolf Mountain",
-          "reserved_slots": 6
+          "reserved_slots": 3
         },
         {
           "kind": "interact",
@@ -674,12 +674,12 @@
         {
           "kind": "equip",
           "style": "ranged",
-          "food_hp": 400,
+          "food_hp": 500,
           "skip_if": {
             "has_item": "petecandlestick"
           },
           "comment": "Gear up ranged for Grip",
-          "reserved_slots": 6
+          "reserved_slots": 3
         },
         {
           "kind": "combat",

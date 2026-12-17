@@ -8,7 +8,7 @@
   "min_qp": 0,
   "prereqs": [],
   "skills": [],
-  "extra_coins": 2,
+  "extra_coins": 3000,
   "must_keep": [
     "death_entrancecert",
     "death_secretwaymap",

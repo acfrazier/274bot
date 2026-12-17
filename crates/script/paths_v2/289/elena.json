@@ -1156,6 +1156,28 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2540,
+            9672,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2534,
+              9669,
+              2539,
+              9675,
+              0
+            ]
+          },
+          "comment": "Open Elena's cell door to reach the basement stairs"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "plaguehousestairsup",
           "action": "Walk-Up",
           "tile": [

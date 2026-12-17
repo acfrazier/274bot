@@ -301,12 +301,12 @@
         {
           "kind": "walk",
           "tile": [
-            3474,
-            3282,
+            3495,
+            3488,
             0
           ],
-          "radius": 2,
-          "comment": "Step away from attacking Mort'ton shades before reading Diary of Herbi Flax"
+          "radius": 4,
+          "comment": "Walk to safe Canifis square (no Shades/Ghasts) before reading Diary of Herbi Flax"
         },
         {
           "kind": "interact",

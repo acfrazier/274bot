@@ -253,10 +253,7 @@ fn check_lacks_item(
     data: &SelectedGameData,
 ) -> Option<bool> {
     let item = skip.lacks_item.as_deref()?;
-    Some(
-        resolve_item_id(data, item)
-            .is_some_and(|id| snapshot.stock().carried(id).unwrap_or(0) == 0),
-    )
+    Some(resolve_item_id(data, item).is_some_and(|id| snapshot.stock().carried(id) == Some(0)))
 }
 
 fn check_worn_item(

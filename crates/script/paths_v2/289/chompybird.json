@@ -217,11 +217,11 @@
           "name": "Achey Tree",
           "action": "Chop",
           "tile": [
-            2626,
-            2986,
+            2625,
+            2974,
             0
           ],
-          "radius": 25,
+          "radius": 6,
           "until_item": "achey_tree_logs",
           "until_qty": 4,
           "skip_if": {

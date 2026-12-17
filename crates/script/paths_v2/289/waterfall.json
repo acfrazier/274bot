@@ -505,7 +505,7 @@
           "kind": "use",
           "item": "rope",
           "target_kind": "loc",
-          "target": "Tree",
+          "target": "Dead tree",
           "tile": [
             2512,
             3465,

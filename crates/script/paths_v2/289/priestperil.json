@@ -928,6 +928,25 @@
           "comment": "Open Drezel's unlocked cell door before speaking to him"
         },
         {
+          "kind": "walk",
+          "tile": [
+            3417,
+            3489,
+            2
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              3416,
+              3486,
+              3420,
+              3492,
+              2
+            ]
+          },
+          "comment": "Step inside Drezel's cell before talking to Drezel"
+        },
+        {
           "kind": "talk",
           "npc": "Drezel",
           "tile": [
@@ -1006,6 +1025,25 @@
             ]
           },
           "comment": "Open Drezel's unlocked cell door before reporting the trapped vampire"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3417,
+            3489,
+            2
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              3416,
+              3486,
+              3420,
+              3492,
+              2
+            ]
+          },
+          "comment": "Step inside Drezel's cell before talking to Drezel"
         },
         {
           "kind": "talk",
