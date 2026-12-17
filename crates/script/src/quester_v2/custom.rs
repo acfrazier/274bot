@@ -2,6 +2,7 @@
 
 use super::custom_ball::BallGardenExec;
 use super::custom_death::DeathDiceExec;
+use super::custom_digsite::DigsitePanExec;
 use super::custom_lock::ComboLockExec;
 use super::custom_mm::MmPuzzleExec;
 use super::custom_mortton::MorttonTempleExec;
@@ -18,6 +19,7 @@ pub enum CustomExec {
     MmPuzzle(MmPuzzleExec),
     MorttonTemple(MorttonTempleExec),
     DeathDice(DeathDiceExec),
+    DigsitePan(DigsitePanExec),
     BallGarden(BallGardenExec),
     SheepHerd(SheepHerdExec),
     VikingDraugen(VikingDraugenExec),
@@ -44,6 +46,7 @@ impl CustomExec {
                 args,
                 ctx.selected,
             )?)),
+            "digsite_pan" => Ok(Self::DigsitePan(DigsitePanExec::new())),
             "ball_garden_stealth" => Ok(Self::BallGarden(BallGardenExec::from_args(args)?)),
             "sheep_herd" => Ok(Self::SheepHerd(SheepHerdExec::from_args(args)?)),
             "viking_draugen" => Ok(Self::VikingDraugen(VikingDraugenExec::new(ctx.selected)?)),
@@ -64,6 +67,7 @@ impl CustomExec {
             Self::MmPuzzle(exec) => exec.poll(tick),
             Self::MorttonTemple(exec) => exec.poll(tick, ctx.walk_opts),
             Self::DeathDice(exec) => exec.poll(tick, ctx.selected, ctx.walk_opts),
+            Self::DigsitePan(exec) => exec.poll(tick, ctx.walk_opts),
             Self::BallGarden(exec) => exec.poll(tick, ctx.walk_opts),
             Self::SheepHerd(exec) => exec.poll(tick, ctx.walk_opts),
             Self::VikingDraugen(exec) => exec.poll(tick, ctx.selected, ctx.walk_opts),

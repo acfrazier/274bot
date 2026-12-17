@@ -310,6 +310,10 @@ pub enum QuestStep {
     Widget {
         component_id: i32,
         #[serde(default)]
+        make_slot: Option<i32>,
+        #[serde(default)]
+        make_item_id: Option<i32>,
+        #[serde(default)]
         target_kind: Option<TargetKind>,
         #[serde(default)]
         target: Option<String>,

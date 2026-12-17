@@ -499,8 +499,32 @@
             0
           ],
           "radius": 6,
-          "comment": "Give the journal back to Filliman"
+          "comment": "Give the journal back to Filliman",
+          "choices": [
+            "How can I help?",
+            "Ok thanks."
+          ]
         },
+        {
+          "kind": "talk",
+          "npc": "Filliman Tarlock",
+          "tile": [
+            3440,
+            3336,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "How can I help?",
+            "Ok thanks."
+          ],
+          "comment": "Offer to help Filliman become a nature spirit and receive the bloom spell"
+        }
+      ]
+    },
+    {
+      "stage": 30,
+      "steps": [
         {
           "kind": "talk",
           "npc": "Filliman Tarlock",

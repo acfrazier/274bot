@@ -434,6 +434,8 @@ fn start_use(step: &QuestStep) -> StepExec {
 fn start_widget(step: &QuestStep) -> StepExec {
     let QuestStep::Widget {
         component_id,
+        make_slot,
+        make_item_id,
         target_kind,
         target,
         target_id,
@@ -448,6 +450,8 @@ fn start_widget(step: &QuestStep) -> StepExec {
     };
     StepExec::Widget(WidgetExec {
         component_id: *component_id,
+        make_slot: *make_slot,
+        make_item_id: *make_item_id,
         target_kind: *target_kind,
         target: target.clone(),
         target_id: *target_id,

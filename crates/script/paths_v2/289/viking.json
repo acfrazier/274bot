@@ -764,13 +764,13 @@
           "item": "viking_golden_fleece",
           "target_kind": "loc",
           "target": "Spinning wheel",
-          "target_id": 4309,
+          "target_id": 2644,
           "tile": [
-            2617,
-            3659,
-            0
+            2711,
+            3471,
+            1
           ],
-          "radius": 3,
+          "radius": 4,
           "skip_if": {
             "any": [
               {

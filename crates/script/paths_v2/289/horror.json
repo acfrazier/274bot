@@ -574,6 +574,28 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "name": "Doorway",
+          "action": "Walk-through",
+          "tile": [
+            2509,
+            3636,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2435,
+              4590,
+              2460,
+              4615,
+              0
+            ]
+          },
+          "comment": "Enter the lighthouse if stage advanced on unlock before walking through"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Staircase",
           "action": "Climb-up",
           "tile": [

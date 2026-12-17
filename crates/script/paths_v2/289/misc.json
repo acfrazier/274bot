@@ -18,7 +18,11 @@
     "misc_giant_nib",
     "misc_giant_pen",
     "flowers_waterfall_quest_mixed",
-    "bronze_axe"
+    "bronze_axe",
+    "bronze_pickaxe",
+    "gold_ring",
+    "shortbow",
+    "cake"
   ],
   "items": [
     {
@@ -117,6 +121,23 @@
             "has_item": "bronze_pickaxe"
           },
           "comment": "Pickaxe for Miscellania coal mining approval"
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_axe",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bronze_axe"
+              },
+              {
+                "worn_item": "bronze_axe"
+              }
+            ]
+          },
+          "comment": "Withdraw axe before sailing to Miscellania (no bank on island)"
         },
         {
           "kind": "talk",

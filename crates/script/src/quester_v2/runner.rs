@@ -473,7 +473,10 @@ impl QuesterV2 {
         step: &QuestStep,
         tick: &mut NativeTick<'_>,
     ) -> Result<ScriptFlow, ScriptFailure> {
-        let in_combat = matches!(self.active_step, Some(StepExec::Combat(_)));
+        let in_combat = matches!(
+            self.active_step.as_ref(),
+            Some(StepExec::Combat(c)) if c.is_actively_fighting()
+        );
         if self.passive_eat.poll(&self.selected, doc, in_combat, tick) {
             return Ok(ScriptFlow::Continue);
         }

@@ -122,7 +122,8 @@ impl SheepHerdExec {
         }
         let stand = push_tile(sheep.tile, goal_wp, self.push_mode);
         let here = tick.cx.snapshot().here().map(|h| h.value);
-        if here != Some(stand) {
+        let ready = here.is_some_and(|h| h == stand || is_pushing_side(h, sheep.tile, goal_wp));
+        if !ready {
             if self.walk_to(stand, 0, tick, walk_opts).is_err() {
                 self.push_mode = (self.push_mode + 1) % 3;
                 self.approach.reset();
@@ -132,10 +133,14 @@ impl SheepHerdExec {
         let now = tick.cx.evidence().tick;
         if self
             .last_prod_tick
-            .is_some_and(|t| now.saturating_sub(t) < 2)
+            .is_none_or(|t| now.saturating_sub(t) >= 2)
         {
-            return Ok(idle());
+            self.send_prod(sheep, now, tick);
         }
+        Ok(idle())
+    }
+
+    fn send_prod(&mut self, sheep: NpcView, now: u64, tick: &mut NativeTick<'_>) {
         let req = InteractReq::Npc {
             index: Some(sheep.index as i32),
             name: sheep.name.unwrap_or_else(|| "Diseased sheep".to_owned()),
@@ -146,7 +151,6 @@ impl SheepHerdExec {
             self.push_mode = 0;
             self.approach.reset();
         }
-        Ok(idle())
     }
 
     fn walk_to(
@@ -174,18 +178,44 @@ impl SheepHerdExec {
 }
 
 fn push_tile(sheep: WorldTile, gate: WorldTile, mode: u8) -> WorldTile {
-    let dx = (gate.x - sheep.x).signum();
-    let dz = (gate.z - sheep.z).signum();
+    let diff_x = gate.x - sheep.x;
+    let diff_z = gate.z - sheep.z;
+    let dx = diff_x.signum();
+    let dz = diff_z.signum();
+    let (primary, secondary) = if diff_x.abs() >= diff_z.abs() && dx != 0 {
+        ((-dx, 0), if dz != 0 { (0, -dz) } else { (-dx, -dz) })
+    } else if dz != 0 {
+        ((0, -dz), if dx != 0 { (-dx, 0) } else { (-dx, -dz) })
+    } else {
+        ((-dx, -dz), (-dx, -dz))
+    };
     let (step_x, step_z) = match mode {
-        1 if dx != 0 => (-dx, 0),
-        2 if dz != 0 => (0, -dz),
-        _ => (-dx, -dz),
+        1 => secondary,
+        2 => (-dx, -dz),
+        _ => primary,
     };
     WorldTile {
         x: sheep.x + step_x,
         z: sheep.z + step_z,
         level: sheep.level,
     }
+}
+
+fn is_pushing_side(here: WorldTile, sheep: WorldTile, gate: WorldTile) -> bool {
+    if here.level != sheep.level {
+        return false;
+    }
+    let rx = sheep.x - here.x;
+    let rz = sheep.z - here.z;
+    let cheb = rx.abs().max(rz.abs());
+    if cheb != 1 {
+        return false;
+    }
+    let dx = (gate.x - sheep.x).signum();
+    let dz = (gate.z - sheep.z).signum();
+    (rx == 0 || rx == dx)
+        && (rz == 0 || rz == dz)
+        && ((dx != 0 && rx == dx) || (dz != 0 && rz == dz))
 }
 
 fn find_sheep(snapshot: &SnapshotView<'_>, npc_id: i32) -> Option<NpcView> {

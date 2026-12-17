@@ -22,12 +22,21 @@
   "must_keep": [
     "troll_key_prison",
     "troll_key_godric",
-    "troll_key_eadgar"
+    "troll_key_eadgar",
+    "death_climbingboots",
+    "4doseprayerrestore",
+    "3doseprayerrestore",
+    "2doseprayerrestore",
+    "1doseprayerrestore"
   ],
   "items": [
     {
       "item": "death_climbingboots",
       "qty": 1
+    },
+    {
+      "item": "4doseprayerrestore",
+      "qty": 2
     }
   ],
   "gear": {
@@ -113,14 +122,25 @@
           "comment": "Buy a pair of climbing boots from Tenzing for 12 coins"
         },
         {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 2,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "4doseprayerrestore",
+            "has_qty": 2
+          },
+          "comment": "Withdraw prayer potions for Protect from Melee against Dad"
+        },
+        {
           "kind": "equip",
+          "style": "melee",
           "locked_slots": {
             "feet": "death_climbingboots"
           },
-          "skip_if": {
-            "worn_item": "death_climbingboots"
-          },
-          "comment": "Wear the climbing boots - required to climb the rocks"
+          "food_hp": 280,
+          "reserved_slots": 6,
+          "comment": "Wear melee gear + climbing boots and carry food before climbing Death Plateau rocks"
         },
         {
           "kind": "interact",
@@ -202,13 +222,6 @@
             "I accept your challenge!"
           ],
           "comment": "Accept the Troll Champion's challenge"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 120,
-          "reserved_slots": 8,
-          "comment": "Gear up for the level 101 Troll Champion"
         },
         {
           "kind": "combat",

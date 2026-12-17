@@ -567,7 +567,9 @@
           "skip_if": {
             "has_item": "zqzadimusbones"
           },
-          "comment": "Search the gallows for Zadimus' remains"
+          "comment": "Search the gallows for Zadimus' remains",
+          "until_item": "zqzadimusbones",
+          "until_qty": 1
         },
         {
           "kind": "interact",
@@ -641,6 +643,25 @@
             "has_item": "zqboneshard"
           },
           "comment": "Bury Zadimus' remains to receive the bone shard"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2793,
+            2979,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2791,
+              3007,
+              0
+            ]
+          },
+          "comment": "Stand adjacent to the Cairn Isle climbing rocks"
         },
         {
           "kind": "interact",

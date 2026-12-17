@@ -717,8 +717,10 @@
       "steps": [
         {
           "kind": "equip",
-          "min_free_slots": 22,
-          "comment": "Bank leftover combat sharks before withdrawing Flamtaer temple repair supplies"
+          "style": "melee",
+          "food_hp": 160,
+          "reserved_slots": 16,
+          "comment": "Wear melee armour and bring 8 sharks to survive Loar Shades while rebuilding Flamtaer temple"
         },
         {
           "kind": "acquire",
@@ -733,7 +735,7 @@
         {
           "kind": "acquire",
           "item": "limestonebrick",
-          "qty": 8,
+          "qty": 5,
           "method": "bank",
           "skip_if": {
             "has_item": "limestonebrick",
@@ -744,7 +746,7 @@
         {
           "kind": "acquire",
           "item": "woodplank",
-          "qty": 8,
+          "qty": 5,
           "method": "bank",
           "skip_if": {
             "has_item": "woodplank",
@@ -755,7 +757,7 @@
         {
           "kind": "acquire",
           "item": "swamppaste",
-          "qty": 40,
+          "qty": 25,
           "method": "bank",
           "skip_if": {
             "has_item": "swamppaste",

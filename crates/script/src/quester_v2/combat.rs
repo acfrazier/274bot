@@ -115,6 +115,17 @@ impl CombatStepRunner {
         }
     }
 
+    pub fn is_actively_fighting(&self) -> bool {
+        #[cfg(feature = "neural-combat")]
+        if matches!(
+            self.phase,
+            Some(CombatPhase::OfferNeural { .. } | CombatPhase::RunningNeural { .. })
+        ) {
+            return true;
+        }
+        matches!(self.phase, Some(CombatPhase::Legacy(_)))
+    }
+
     #[cfg(feature = "neural-combat")]
     pub fn neural_token(&self) -> Option<u64> {
         match self.phase {

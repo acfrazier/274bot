@@ -249,7 +249,10 @@
           "radius": 2,
           "repeat": 0,
           "comment": "Fit the lever into the bracket",
-          "target_id": 86
+          "target_id": 86,
+          "skip_if": {
+            "lacks_item": "ikov_lever"
+          }
         },
         {
           "kind": "interact",

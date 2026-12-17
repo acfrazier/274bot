@@ -347,7 +347,7 @@
           ],
           "skip_if": {
             "not_in_area": [
-              3283,
+              3284,
               3032,
               3290,
               3038,
@@ -356,6 +356,101 @@
           },
           "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
           "id": 2683
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2694,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3280,
+            3038,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll give it a try."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              3280,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb from the cell window ledge onto rock 1"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2695,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3278,
+            3039,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3278,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb to rock 2 along the prison escarpment"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2696,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3276,
+            3040,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3276,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb to rock 3 along the prison escarpment"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2697,
+          "name": "Rock",
+          "action": "Climb down",
+          "tile": [
+            3274,
+            3039,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3273,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb down rock 4 back into the desert outside the mining camp"
         },
         {
           "kind": "talk",
@@ -406,7 +501,7 @@
           ],
           "skip_if": {
             "not_in_area": [
-              3283,
+              3284,
               3032,
               3290,
               3038,
@@ -415,6 +510,101 @@
           },
           "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
           "id": 2683
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2694,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3280,
+            3038,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll give it a try."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              3280,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb from the cell window ledge onto rock 1"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2695,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3278,
+            3039,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3278,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb to rock 2 along the prison escarpment"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2696,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3276,
+            3040,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3276,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb to rock 3 along the prison escarpment"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2697,
+          "name": "Rock",
+          "action": "Climb down",
+          "tile": [
+            3274,
+            3039,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3273,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb down rock 4 back into the desert outside the mining camp"
         },
         {
           "kind": "talk",
@@ -465,7 +655,7 @@
           ],
           "skip_if": {
             "not_in_area": [
-              3283,
+              3284,
               3032,
               3290,
               3038,
@@ -474,6 +664,101 @@
           },
           "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
           "id": 2683
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2694,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3280,
+            3038,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll give it a try."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              3280,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb from the cell window ledge onto rock 1"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2695,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3278,
+            3039,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3278,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb to rock 2 along the prison escarpment"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2696,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3276,
+            3040,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3276,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb to rock 3 along the prison escarpment"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2697,
+          "name": "Rock",
+          "action": "Climb down",
+          "tile": [
+            3274,
+            3039,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3273,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb down rock 4 back into the desert outside the mining camp"
         },
         {
           "kind": "talk",
@@ -524,7 +809,7 @@
           ],
           "skip_if": {
             "not_in_area": [
-              3283,
+              3284,
               3032,
               3290,
               3038,
@@ -533,6 +818,101 @@
           },
           "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
           "id": 2683
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2694,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3280,
+            3038,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll give it a try."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              3280,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb from the cell window ledge onto rock 1"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2695,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3278,
+            3039,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3278,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb to rock 2 along the prison escarpment"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2696,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3276,
+            3040,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3276,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb to rock 3 along the prison escarpment"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2697,
+          "name": "Rock",
+          "action": "Climb down",
+          "tile": [
+            3274,
+            3039,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3273,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb down rock 4 back into the desert outside the mining camp"
         },
         {
           "kind": "talk",
@@ -583,7 +963,7 @@
           ],
           "skip_if": {
             "not_in_area": [
-              3283,
+              3284,
               3032,
               3290,
               3038,
@@ -592,6 +972,101 @@
           },
           "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
           "id": 2683
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2694,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3280,
+            3038,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll give it a try."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              3280,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb from the cell window ledge onto rock 1"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2695,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3278,
+            3039,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3278,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb to rock 2 along the prison escarpment"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2696,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3276,
+            3040,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3276,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb to rock 3 along the prison escarpment"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2697,
+          "name": "Rock",
+          "action": "Climb down",
+          "tile": [
+            3274,
+            3039,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3273,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb down rock 4 back into the desert outside the mining camp"
         },
         {
           "kind": "talk",
@@ -642,7 +1117,7 @@
           ],
           "skip_if": {
             "not_in_area": [
-              3283,
+              3284,
               3032,
               3290,
               3038,
@@ -651,6 +1126,101 @@
           },
           "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
           "id": 2683
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2694,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3280,
+            3038,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll give it a try."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              3280,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb from the cell window ledge onto rock 1"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2695,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3278,
+            3039,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3278,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb to rock 2 along the prison escarpment"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2696,
+          "name": "Rock",
+          "action": "Climb-to",
+          "tile": [
+            3276,
+            3040,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3276,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb to rock 3 along the prison escarpment"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2697,
+          "name": "Rock",
+          "action": "Climb down",
+          "tile": [
+            3274,
+            3039,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3273,
+              3031,
+              3283,
+              3042,
+              0
+            ]
+          },
+          "comment": "Climb down rock 4 back into the desert outside the mining camp"
         },
         {
           "kind": "talk",

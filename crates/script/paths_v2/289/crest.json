@@ -33,7 +33,12 @@
     "perfect_gold_bar",
     "perfect_ruby_ring",
     "perfect_ruby_necklace",
-    "steel_gauntlets"
+    "steel_gauntlets",
+    "bronze_pickaxe",
+    "perfect_gold_ore",
+    "ring_mould",
+    "necklace_mould",
+    "ruby"
   ],
   "items": [
     {
@@ -78,6 +83,10 @@
     },
     {
       "item": "1doseantipoison",
+      "qty": 1
+    },
+    {
+      "item": "bronze_pickaxe",
       "qty": 1
     }
   ],
@@ -365,61 +374,40 @@
       "steps": [
         {
           "kind": "acquire",
-          "item": "ruby",
+          "item": "bronze_pickaxe",
           "qty": 1,
-          "method": "shop",
+          "method": "bank",
           "skip_if": {
             "any": [
               {
-                "has_item": "ruby"
+                "has_item": "bronze_pickaxe"
               },
               {
-                "has_item": "perfect_ruby_ring"
+                "worn_item": "bronze_pickaxe"
+              },
+              {
+                "any": [
+                  {
+                    "has_item": "perfect_gold_ore",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_gold_bar",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_ruby_necklace"
+                  }
+                ]
               }
             ]
           },
-          "comment": "Buy a ruby from the Gem Merchant in East Ardougne"
-        },
-        {
-          "kind": "acquire",
-          "item": "perfect_gold_bar",
-          "qty": 1,
-          "method": "gather",
-          "allow_wilderness": true,
-          "skip_if": {
-            "has_item": "perfect_gold_bar"
-          },
-          "comment": "Mine perfect gold in the underground mine east of Ardougne"
+          "comment": "Withdraw pickaxe to mine perfect gold ore"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Lever",
-          "action": "Pull",
-          "tile": [
-            2722,
-            9718,
-            0
-          ],
-          "radius": 2,
-          "comment": "Pull the north room lever up"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Lever",
-          "action": "Pull",
-          "tile": [
-            2722,
-            9710,
-            0
-          ],
-          "radius": 2,
-          "comment": "Pull the north lever up"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
+          "id": 2423,
           "name": "Lever",
           "action": "Pull",
           "tile": [
@@ -428,11 +416,250 @@
             0
           ],
           "radius": 2,
-          "comment": "Pull the south lever up"
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2728,
+                  9680,
+                  2746,
+                  9705,
+                  0
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "has_item": "perfect_gold_ore",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_gold_bar",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_ruby_necklace"
+                  }
+                ]
+              }
+            ]
+          },
+          "comment": "1. Pull south lever down (leverh)"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2431,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2723,
+            9711,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2728,
+                  9680,
+                  2746,
+                  9705,
+                  0
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "has_item": "perfect_gold_ore",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_gold_bar",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_ruby_necklace"
+                  }
+                ]
+              }
+            ]
+          },
+          "comment": "2. Open north-room door (famcrest_doorh2g1)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2425,
+          "name": "Lever",
+          "action": "Pull",
+          "tile": [
+            2722,
+            9718,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2728,
+                  9680,
+                  2746,
+                  9705,
+                  0
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "has_item": "perfect_gold_ore",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_gold_bar",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_ruby_necklace"
+                  }
+                ]
+              }
+            ]
+          },
+          "comment": "3. Pull north-room lever down (leveri)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2431,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2723,
+            9711,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2728,
+                  9680,
+                  2746,
+                  9705,
+                  0
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "has_item": "perfect_gold_ore",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_gold_bar",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_ruby_necklace"
+                  }
+                ]
+              }
+            ]
+          },
+          "comment": "4. Exit north room (famcrest_doorh2g1)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2421,
+          "name": "Lever",
+          "action": "Pull",
+          "tile": [
+            2722,
+            9710,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2728,
+                  9680,
+                  2746,
+                  9705,
+                  0
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "has_item": "perfect_gold_ore",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_gold_bar",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_ruby_necklace"
+                  }
+                ]
+              }
+            ]
+          },
+          "comment": "5. Pull north corridor lever down (leverg)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2424,
+          "name": "Lever",
+          "action": "Pull",
+          "tile": [
+            2724,
+            9669,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2728,
+                  9680,
+                  2746,
+                  9705,
+                  0
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "has_item": "perfect_gold_ore",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_gold_bar",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_ruby_necklace"
+                  }
+                ]
+              }
+            ]
+          },
+          "comment": "6. Pull south lever back up (leverh2)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2430,
           "name": "Door",
           "action": "Open",
           "tile": [
@@ -441,7 +668,158 @@
             0
           ],
           "radius": 2,
-          "comment": "Open the mechanism door beyond the levers"
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2728,
+                  9680,
+                  2746,
+                  9705,
+                  0
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "has_item": "perfect_gold_ore",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_gold_bar",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_ruby_necklace"
+                  }
+                ]
+              }
+            ]
+          },
+          "comment": "7. Open perfect gold chamber door (famcrest_doori2h1)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2099,
+          "name": "Rocks",
+          "action": "Mine",
+          "tile": [
+            2737,
+            9689,
+            0
+          ],
+          "radius": 4,
+          "until_item": "perfect_gold_ore",
+          "until_qty": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "perfect_gold_ore",
+                "has_qty": 2
+              },
+              {
+                "has_item": "perfect_gold_bar",
+                "has_qty": 2
+              },
+              {
+                "has_item": "perfect_ruby_necklace"
+              }
+            ]
+          },
+          "comment": "Mine 2 perfect gold ores"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2430,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2727,
+            9690,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2728,
+              9680,
+              2746,
+              9705,
+              0
+            ]
+          },
+          "comment": "Exit the perfect gold chamber"
+        },
+        {
+          "kind": "acquire",
+          "item": "ring_mould",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ring_mould"
+              },
+              {
+                "has_item": "perfect_ruby_ring"
+              }
+            ]
+          },
+          "comment": "Withdraw ring mould"
+        },
+        {
+          "kind": "acquire",
+          "item": "necklace_mould",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "necklace_mould"
+              },
+              {
+                "has_item": "perfect_ruby_necklace"
+              }
+            ]
+          },
+          "comment": "Withdraw necklace mould"
+        },
+        {
+          "kind": "acquire",
+          "item": "ruby",
+          "qty": 2,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ruby",
+                "has_qty": 2
+              },
+              {
+                "has_item": "perfect_ruby_necklace"
+              }
+            ]
+          },
+          "comment": "Withdraw 2 rubies for the perfect gold jewelry"
+        },
+        {
+          "kind": "use",
+          "item": "perfect_gold_ore",
+          "target_kind": "loc",
+          "target": "Furnace",
+          "tile": [
+            3274,
+            3186,
+            0
+          ],
+          "radius": 4,
+          "repeat": 2,
+          "skip_if": {
+            "lacks_item": "perfect_gold_ore"
+          },
+          "comment": "Smelt 2 perfect gold ores into perfect gold bars at Al Kharid furnace"
         },
         {
           "kind": "use",
@@ -449,72 +827,67 @@
           "target_kind": "loc",
           "target": "Furnace",
           "tile": [
-            3226,
-            3255,
+            3274,
+            3186,
             0
           ],
-          "radius": 5,
-          "comment": "Use the furnace to smith the perfect gold bar"
+          "radius": 4,
+          "skip_if": {
+            "has_item": "perfect_ruby_ring"
+          },
+          "comment": "Open gold jewelry crafting interface for perfect ruby ring"
         },
         {
-          "kind": "acquire",
-          "item": "ring_mould",
-          "qty": 1,
-          "method": "bank",
+          "kind": "widget",
+          "component_id": 4233,
+          "make_slot": 3,
+          "make_item_id": 1651,
           "skip_if": {
-            "has_item": "ring_mould"
+            "has_item": "perfect_ruby_ring"
           },
-          "comment": "Withdraw ring_mould from bank before use"
+          "comment": "Craft the perfect ruby ring (crafting_jewelry:rings_inv slot 3)"
+        },
+        {
+          "kind": "wait",
+          "ticks": 4,
+          "skip_if": {
+            "has_item": "perfect_ruby_ring"
+          },
+          "comment": "Wait for perfect ruby ring crafting animation"
         },
         {
           "kind": "use",
-          "item": "ring_mould",
+          "item": "perfect_gold_bar",
           "target_kind": "loc",
           "target": "Furnace",
           "tile": [
-            3226,
-            3255,
+            3274,
+            3186,
             0
           ],
-          "radius": 5,
-          "comment": "Smith a perfect gold ring"
-        },
-        {
-          "kind": "use",
-          "item": "ruby",
-          "target_kind": "item",
-          "target": "perfect_ruby_ring",
-          "comment": "Add the ruby to the perfect gold ring"
-        },
-        {
-          "kind": "acquire",
-          "item": "necklace_mould",
-          "qty": 1,
-          "method": "bank",
+          "radius": 4,
           "skip_if": {
-            "has_item": "necklace_mould"
+            "has_item": "perfect_ruby_necklace"
           },
-          "comment": "Withdraw necklace_mould from bank before use"
+          "comment": "Open gold jewelry crafting interface for perfect ruby necklace"
         },
         {
-          "kind": "use",
-          "item": "necklace_mould",
-          "target_kind": "loc",
-          "target": "Furnace",
-          "tile": [
-            3226,
-            3255,
-            0
-          ],
-          "radius": 5,
-          "comment": "Smith a perfect gold necklace"
+          "kind": "widget",
+          "component_id": 4239,
+          "make_slot": 3,
+          "make_item_id": 1670,
+          "skip_if": {
+            "has_item": "perfect_ruby_necklace"
+          },
+          "comment": "Craft the perfect ruby necklace (crafting_jewelry:necklaces_inv slot 3)"
         },
         {
-          "kind": "use",
-          "item": "ruby",
-          "target_kind": "item",
-          "target": "perfect_ruby_necklace",
-          "comment": "Add the ruby to the perfect gold necklace"
+          "kind": "wait",
+          "ticks": 4,
+          "skip_if": {
+            "has_item": "perfect_ruby_necklace"
+          },
+          "comment": "Wait for perfect ruby necklace crafting animation"
         }
       ]
     },

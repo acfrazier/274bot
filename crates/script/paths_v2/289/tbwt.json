@@ -586,11 +586,11 @@
         {
           "kind": "walk",
           "tile": [
-            2794,
+            2793,
             2979,
             0
           ],
-          "radius": 1,
+          "radius": 0,
           "skip_if": {
             "in_area": [
               2752,
@@ -1007,6 +1007,25 @@
             "chat_contains": "I have given him a burnt Jogre bones marinated in"
           },
           "comment": "Give Tinsay the marinated burnt Jogre bones"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2793,
+            2979,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2791,
+              3007,
+              0
+            ]
+          },
+          "comment": "Stand adjacent to the Cairn Isle climbing rocks"
         },
         {
           "kind": "interact",

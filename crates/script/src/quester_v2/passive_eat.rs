@@ -67,7 +67,7 @@ fn find_passive_food_req(
     snap: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
     let hp = snap.stats()?.value.iter().find(|s| s.index == 3)?;
-    if hp.effective <= 0 || hp.base <= 0 || (hp.effective * 2 > hp.base && hp.effective > 6) {
+    if hp.effective <= 0 || hp.base <= 0 || (hp.effective * 3 > hp.base * 2 && hp.effective > 6) {
         return None;
     }
     let inv = snap.inventory()?.value;

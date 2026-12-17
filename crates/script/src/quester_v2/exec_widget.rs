@@ -19,6 +19,8 @@ const MISSING_TARGET_TICKS: u64 = 45;
 
 pub struct WidgetExec {
     pub component_id: i32,
+    pub make_slot: Option<i32>,
+    pub make_item_id: Option<i32>,
     pub target_kind: Option<TargetKind>,
     pub target: Option<String>,
     pub target_id: Option<i32>,
@@ -252,6 +254,14 @@ fn build_widget_req(
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
     let Some(kind) = exec.target_kind else {
+        if let (Some(slot), Some(id)) = (exec.make_slot, exec.make_item_id) {
+            return Some(InteractReq::MakePanel {
+                id,
+                slot,
+                component: exec.component_id,
+                operation: 1,
+            });
+        }
         return Some(InteractReq::IfButton {
             component_id: exec.component_id,
         });

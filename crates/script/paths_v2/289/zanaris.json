@@ -24,7 +24,11 @@
   "must_keep": [
     "knife",
     "dramen_branch",
-    "dramen_staff"
+    "dramen_staff",
+    "4doseprayerrestore",
+    "3doseprayerrestore",
+    "2doseprayerrestore",
+    "1doseprayerrestore"
   ],
   "items": [
     {
@@ -50,6 +54,10 @@
     {
       "item": "chaosrune",
       "qty": 32
+    },
+    {
+      "item": "4doseprayerrestore",
+      "qty": 2
     }
   ],
   "gear": {
@@ -148,6 +156,17 @@
       ],
       "steps": [
         {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 2,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "4doseprayerrestore",
+            "has_qty": 2
+          },
+          "comment": "Withdraw prayer potions for Protect from Melee against the Tree Spirit (potions allowed on Entrana)"
+        },
+        {
           "kind": "equip",
           "forbid_slots": [
             "hat",
@@ -185,7 +204,9 @@
               }
             ]
           },
-          "comment": "Monk of Entrana forbids weapons and armour on the island"
+          "comment": "Monk of Entrana forbids weapons and armour on the island",
+          "food_hp": 440,
+          "reserved_slots": 4
         },
         {
           "kind": "acquire",

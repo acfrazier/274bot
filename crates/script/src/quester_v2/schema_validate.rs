@@ -41,6 +41,7 @@ const VALID_CUSTOM_HANDLERS: &[&str] = &[
     "mm_puzzle",
     "mortton_temple_repair",
     "death_harold_dice",
+    "digsite_pan",
     "ball_garden_stealth",
     "sheep_herd",
     "viking_draugen",

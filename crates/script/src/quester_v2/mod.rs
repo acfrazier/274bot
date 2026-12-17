@@ -8,6 +8,7 @@ pub mod combat;
 mod custom;
 mod custom_ball;
 mod custom_death;
+mod custom_digsite;
 mod custom_lock;
 mod custom_mm;
 mod custom_mortton;
