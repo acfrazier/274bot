@@ -123,28 +123,50 @@
           "comment": "Wear the climbing boots - required to climb the rocks"
         },
         {
-          "kind": "walk",
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3723,
+          "name": "Rocks",
+          "action": "Climb",
           "tile": [
-            2896,
-            3618,
+            2880,
+            3594,
             0
           ],
           "radius": 3,
-          "comment": "Head north-east out of Burthorpe to the Troll Arena rocks"
+          "skip_if": {
+            "in_area": [
+              2840,
+              3595,
+              2930,
+              3700,
+              0
+            ]
+          },
+          "comment": "Climb Death Plateau rocks north toward Trollheim"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 3791,
           "name": "Rocks",
           "action": "Climb",
           "tile": [
-            2879,
+            2878,
             3622,
             0
           ],
           "radius": 3,
-          "comment": "Climb the agility rocks up to the Troll Arena",
-          "id": 3790
+          "skip_if": {
+            "in_area": [
+              2879,
+              3600,
+              2930,
+              3660,
+              0
+            ]
+          },
+          "comment": "Climb the eastern Trollheim arena rocks toward Dad"
         },
         {
           "kind": "walk",

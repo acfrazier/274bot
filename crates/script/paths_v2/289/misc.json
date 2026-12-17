@@ -16,7 +16,9 @@
     "misc_good_anthem",
     "misc_treaty",
     "misc_giant_nib",
-    "misc_giant_pen"
+    "misc_giant_pen",
+    "flowers_waterfall_quest_mixed",
+    "bronze_axe"
   ],
   "items": [
     {
@@ -41,6 +43,14 @@
     },
     {
       "item": "bronze_pickaxe",
+      "qty": 1
+    },
+    {
+      "item": "flowers_waterfall_quest_mixed",
+      "qty": 1
+    },
+    {
+      "item": "bronze_axe",
       "qty": 1
     }
   ],
@@ -604,25 +614,69 @@
       ],
       "steps": [
         {
-          "kind": "talk",
-          "npc": "King Vargas",
-          "tile": [
-            2501,
-            3859,
-            1
-          ],
-          "radius": 3,
-          "comment": "King Vargas signs the treaty"
-        }
-      ]
-    },
-    {
-      "stage": 91,
-      "comment": "Court Princess Astrid (male player): dialogue, flowers, dance emote, bow, ring",
-      "journal_markers": [
-        "I need to get the Princess to agree to marry me"
-      ],
-      "steps": [
+          "kind": "acquire",
+          "item": "flowers_waterfall_quest_mixed",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "flowers_waterfall_quest_mixed"
+          },
+          "comment": "Withdraw flowers for Princess Astrid"
+        },
+        {
+          "kind": "acquire",
+          "item": "shortbow",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "shortbow"
+          },
+          "comment": "Withdraw shortbow for Princess Astrid"
+        },
+        {
+          "kind": "acquire",
+          "item": "gold_ring",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "gold_ring"
+          },
+          "comment": "Withdraw gold ring to propose to Princess Astrid"
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_pickaxe",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bronze_pickaxe"
+              },
+              {
+                "worn_item": "bronze_pickaxe"
+              }
+            ]
+          },
+          "comment": "Withdraw pickaxe for Miscellania coal approval"
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_axe",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bronze_axe"
+              },
+              {
+                "worn_item": "bronze_axe"
+              }
+            ]
+          },
+          "comment": "Withdraw axe for Miscellania maple approval"
+        },
         {
           "kind": "talk",
           "npc": "Princess Astrid",
@@ -779,182 +833,7 @@
             "Yes"
           ],
           "comment": "Propose to Princess Astrid with a ring"
-        }
-      ]
-    },
-    {
-      "stage": 92,
-      "comment": "Court Prince Brand (female player): dialogue, flowers, cheer emote, cake, ring",
-      "journal_markers": [
-        "I need to get the Prince to agree to marry me"
-      ],
-      "steps": [
-        {
-          "kind": "talk",
-          "npc": "Prince Brand",
-          "tile": [
-            2502,
-            3852,
-            1
-          ],
-          "radius": 3,
-          "comment": "Begin courtship with Prince Brand"
         },
-        {
-          "kind": "talk",
-          "npc": "Prince Brand",
-          "tile": [
-            2502,
-            3852,
-            1
-          ],
-          "radius": 3,
-          "choices": [
-            "Be still, my heart.",
-            "They don't understand your poetry as I do.",
-            "You will be the greatest bard!"
-          ],
-          "comment": "Answer Brand's stage 1 questions correctly"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2502,
-            3852,
-            1
-          ],
-          "radius": 1,
-          "comment": "Stand in the Brand emote zone"
-        },
-        {
-          "kind": "widget",
-          "component_id": 171,
-          "comment": "Cheer emote for Brand stage 1"
-        },
-        {
-          "kind": "talk",
-          "npc": "Prince Brand",
-          "tile": [
-            2502,
-            3852,
-            1
-          ],
-          "radius": 3,
-          "continue_only": true,
-          "comment": "Continue Brand's cheer reply"
-        },
-        {
-          "kind": "use",
-          "item": "flowers_waterfall_quest_mixed",
-          "target_kind": "npc",
-          "target": "Prince Brand",
-          "tile": [
-            2502,
-            3852,
-            1
-          ],
-          "radius": 4,
-          "choices": [
-            "Yes"
-          ],
-          "skip_if": {
-            "lacks_item": "flowers_waterfall_quest_mixed"
-          },
-          "comment": "Give Brand flowers"
-        },
-        {
-          "kind": "talk",
-          "npc": "Prince Brand",
-          "tile": [
-            2502,
-            3852,
-            1
-          ],
-          "radius": 3,
-          "choices": [
-            "A much nobler pursuit, to be sure.",
-            "How inspiring!",
-            "How poetic."
-          ],
-          "comment": "Answer Brand's stage 2 questions"
-        },
-        {
-          "kind": "use",
-          "item": "cake",
-          "target_kind": "npc",
-          "target": "Prince Brand",
-          "tile": [
-            2502,
-            3852,
-            1
-          ],
-          "radius": 4,
-          "choices": [
-            "Yes"
-          ],
-          "skip_if": {
-            "lacks_item": "cake"
-          },
-          "comment": "Give Brand a cake"
-        },
-        {
-          "kind": "talk",
-          "npc": "Prince Brand",
-          "tile": [
-            2502,
-            3852,
-            1
-          ],
-          "radius": 3,
-          "choices": [
-            "That was lovely. I'm touched!",
-            "I wouldn't presume to have the skill...",
-            "I'm glad to hear it."
-          ],
-          "comment": "Answer Brand's stage 3 questions"
-        },
-        {
-          "kind": "widget",
-          "component_id": 11100,
-          "comment": "Blow Kiss emote for Brand stage 3"
-        },
-        {
-          "kind": "talk",
-          "npc": "Prince Brand",
-          "tile": [
-            2502,
-            3852,
-            1
-          ],
-          "radius": 3,
-          "continue_only": true,
-          "comment": "Continue Brand's blow kiss reply"
-        },
-        {
-          "kind": "use",
-          "item": "gold_ring",
-          "target_kind": "npc",
-          "target": "Prince Brand",
-          "tile": [
-            2502,
-            3852,
-            1
-          ],
-          "radius": 4,
-          "choices": [
-            "Yes"
-          ],
-          "comment": "Propose to Prince Brand with a ring"
-        }
-      ]
-    },
-    {
-      "stage": 93,
-      "comment": "Gain population support by helping Miscellania subjects, then claim regency",
-      "journal_markers": [
-        "I need to get the support of the population"
-      ],
-      "steps": [
         {
           "kind": "interact",
           "target_kind": "loc",
@@ -967,7 +846,7 @@
           ],
           "radius": 4,
           "until_item": "coal",
-          "until_qty": 5,
+          "until_qty": 12,
           "comment": "Mine coal to raise approval"
         },
         {
@@ -983,7 +862,7 @@
           ],
           "radius": 4,
           "until_item": "maple_logs",
-          "until_qty": 5,
+          "until_qty": 12,
           "comment": "Chop maple logs to raise approval"
         },
         {

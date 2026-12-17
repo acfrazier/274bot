@@ -115,13 +115,13 @@ fn hop_is_safe(
         return true;
     };
     let same_side = (here.z < 3463 && target.z < 3463) || (here.z > 3463 && target.z > 3463);
-    let in_cover = |z: i32| z <= 3459 || z >= 3466;
+    let in_cover = |z: i32| z >= 3466;
     if same_side && !in_cover(here.z) && in_cover(target.z) {
         return true;
     }
     let min_x = here.x.min(target.x) - clear;
     let max_x = here.x.max(target.x) + clear;
-    let crosses_patrol = (here.z - 3463).abs() <= 3 || (target.z - 3463).abs() <= 3;
+    let crosses_patrol = (here.z - 3463).abs() <= 4 || (target.z - 3463).abs() <= 4;
     if !crosses_patrol {
         return true;
     }

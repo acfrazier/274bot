@@ -43,7 +43,7 @@
     },
     {
       "item": "cabbage",
-      "qty": 1
+      "qty": 3
     },
     {
       "item": "potato",
@@ -361,12 +361,13 @@
         {
           "kind": "acquire",
           "item": "cabbage",
-          "qty": 1,
+          "qty": 2,
           "method": "bank",
           "skip_if": {
             "any": [
               {
-                "has_item": "cabbage"
+                "has_item": "cabbage",
+                "has_qty": 2
               },
               {
                 "has_item": "viking_golden_fleece"
@@ -669,6 +670,32 @@
             "lacks_item": "onion"
           },
           "comment": "Add onion to Lalli's cauldron stew"
+        },
+        {
+          "kind": "acquire",
+          "item": "cabbage",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "cabbage"
+              },
+              {
+                "has_item": "viking_golden_fleece"
+              },
+              {
+                "has_item": "viking_golden_wool"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Ensure a fresh cabbage is held right before Lalli's Stew"
         },
         {
           "kind": "use",

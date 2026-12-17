@@ -417,6 +417,64 @@
         },
         {
           "kind": "talk",
+          "npc": "Lady Keli",
+          "npc_id": 919,
+          "tile": [
+            3128,
+            3244,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Heard of you? You are famous in RuneScape!",
+            "What is your latest plan then?",
+            "Can you be sure they will not try to get him out?",
+            "Could I see the key please?",
+            "Could I touch the key for a moment?"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "keyprint"
+              },
+              {
+                "has_item": "princeskey"
+              }
+            ]
+          },
+          "comment": "Press Lady Keli's cell key into soft clay"
+        },
+        {
+          "kind": "talk",
+          "npc": "Lady Keli",
+          "npc_id": 919,
+          "tile": [
+            3128,
+            3244,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Heard of you? You are famous in RuneScape!",
+            "What is your latest plan then?",
+            "Can you be sure they will not try to get him out?",
+            "Could I see the key please?",
+            "Could I touch the key for a moment?"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "keyprint"
+              },
+              {
+                "has_item": "princeskey"
+              }
+            ]
+          },
+          "comment": "Press Lady Keli's cell key into soft clay"
+        },
+        {
+          "kind": "talk",
           "npc": "Osman",
           "npc_id": 924,
           "tile": [
@@ -470,7 +528,8 @@
           ],
           "radius": 6,
           "choices": [
-            "I hoped to get him drunk."
+            "I hoped to get him drunk.",
+            "I will go and get the rest of the escape equipment."
           ],
           "comment": "Tell Leela you plan to get Joe drunk (advances to stage 30)"
         }
@@ -568,5 +627,6 @@
         }
       ]
     }
-  ]
+  ],
+  "food_hp": 40
 }

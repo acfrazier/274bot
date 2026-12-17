@@ -469,6 +469,31 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "name": "Cave in",
+          "action": "Search",
+          "tile": [
+            2887,
+            9373,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll wriggle through."
+          ],
+          "skip_if": {
+            "in_area": [
+              2880,
+              9280,
+              2943,
+              9343,
+              0
+            ]
+          },
+          "comment": "Squeeze through the rubble into the lower cavern"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Loose rocks",
           "action": "Search",
           "tile": [

@@ -248,7 +248,8 @@
           ],
           "radius": 2,
           "repeat": 0,
-          "comment": "Fit the lever into the bracket"
+          "comment": "Fit the lever into the bracket",
+          "target_id": 86
         },
         {
           "kind": "interact",
@@ -261,7 +262,8 @@
             0
           ],
           "radius": 2,
-          "comment": "Pull the mended lever to open the gate"
+          "comment": "Pull the mended lever to open the gate",
+          "id": 87
         },
         {
           "kind": "equip",

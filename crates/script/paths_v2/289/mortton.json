@@ -716,6 +716,11 @@
       ],
       "steps": [
         {
+          "kind": "equip",
+          "min_free_slots": 22,
+          "comment": "Bank leftover combat sharks before withdrawing Flamtaer temple repair supplies"
+        },
+        {
           "kind": "acquire",
           "item": "hammer",
           "qty": 1,

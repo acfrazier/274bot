@@ -479,13 +479,14 @@
             3338,
             0
           ],
-          "radius": 5,
+          "radius": 3,
           "until_item": "filliman_journal",
           "until_qty": 1,
           "skip_if": {
             "has_item": "filliman_journal"
           },
-          "comment": "Search the grotto tree for Filliman's journal"
+          "comment": "Search the grotto tree for Filliman's journal",
+          "id": 3517
         },
         {
           "kind": "use",

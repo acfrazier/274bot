@@ -273,10 +273,10 @@
           "kind": "use",
           "item": "bucket_empty",
           "target_kind": "loc",
-          "target": "sandpit",
+          "target": "Sand pit",
           "tile": [
-            2816,
-            3441,
+            2542,
+            3103,
             0
           ],
           "radius": 3,
@@ -290,7 +290,8 @@
               }
             ]
           },
-          "comment": "Fill the bucket with sand at the Catherby sandpit"
+          "comment": "Fill the bucket with sand at the Catherby sandpit",
+          "target_id": 2645
         },
         {
           "kind": "use",

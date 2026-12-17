@@ -362,6 +362,314 @@
           "comment": "Search the muddy tray for the orange rock sample"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Panning point",
+          "action": "Look",
+          "tile": [
+            3376,
+            3372,
+            0
+          ],
+          "radius": 3,
+          "until_item": "tray_mud",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tray_mud"
+              },
+              {
+                "has_item": "rock_sample2"
+              }
+            ]
+          },
+          "comment": "Pan at the panning point to fill the tray with mud"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Panning tray",
+          "action": "Search",
+          "until_item": "rock_sample2",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "rock_sample2"
+              },
+              {
+                "lacks_item": "tray_mud"
+              }
+            ]
+          },
+          "comment": "Search the muddy tray for the orange rock sample"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Panning point",
+          "action": "Look",
+          "tile": [
+            3376,
+            3372,
+            0
+          ],
+          "radius": 3,
+          "until_item": "tray_mud",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tray_mud"
+              },
+              {
+                "has_item": "rock_sample2"
+              }
+            ]
+          },
+          "comment": "Pan at the panning point to fill the tray with mud"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Panning tray",
+          "action": "Search",
+          "until_item": "rock_sample2",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "rock_sample2"
+              },
+              {
+                "lacks_item": "tray_mud"
+              }
+            ]
+          },
+          "comment": "Search the muddy tray for the orange rock sample"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Panning point",
+          "action": "Look",
+          "tile": [
+            3376,
+            3372,
+            0
+          ],
+          "radius": 3,
+          "until_item": "tray_mud",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tray_mud"
+              },
+              {
+                "has_item": "rock_sample2"
+              }
+            ]
+          },
+          "comment": "Pan at the panning point to fill the tray with mud"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Panning tray",
+          "action": "Search",
+          "until_item": "rock_sample2",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "rock_sample2"
+              },
+              {
+                "lacks_item": "tray_mud"
+              }
+            ]
+          },
+          "comment": "Search the muddy tray for the orange rock sample"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Panning point",
+          "action": "Look",
+          "tile": [
+            3376,
+            3372,
+            0
+          ],
+          "radius": 3,
+          "until_item": "tray_mud",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tray_mud"
+              },
+              {
+                "has_item": "rock_sample2"
+              }
+            ]
+          },
+          "comment": "Pan at the panning point to fill the tray with mud"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Panning tray",
+          "action": "Search",
+          "until_item": "rock_sample2",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "rock_sample2"
+              },
+              {
+                "lacks_item": "tray_mud"
+              }
+            ]
+          },
+          "comment": "Search the muddy tray for the orange rock sample"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Panning point",
+          "action": "Look",
+          "tile": [
+            3376,
+            3372,
+            0
+          ],
+          "radius": 3,
+          "until_item": "tray_mud",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tray_mud"
+              },
+              {
+                "has_item": "rock_sample2"
+              }
+            ]
+          },
+          "comment": "Pan at the panning point to fill the tray with mud"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Panning tray",
+          "action": "Search",
+          "until_item": "rock_sample2",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "rock_sample2"
+              },
+              {
+                "lacks_item": "tray_mud"
+              }
+            ]
+          },
+          "comment": "Search the muddy tray for the orange rock sample"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Panning point",
+          "action": "Look",
+          "tile": [
+            3376,
+            3372,
+            0
+          ],
+          "radius": 3,
+          "until_item": "tray_mud",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tray_mud"
+              },
+              {
+                "has_item": "rock_sample2"
+              }
+            ]
+          },
+          "comment": "Pan at the panning point to fill the tray with mud"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Panning tray",
+          "action": "Search",
+          "until_item": "rock_sample2",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "rock_sample2"
+              },
+              {
+                "lacks_item": "tray_mud"
+              }
+            ]
+          },
+          "comment": "Search the muddy tray for the orange rock sample"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Panning point",
+          "action": "Look",
+          "tile": [
+            3376,
+            3372,
+            0
+          ],
+          "radius": 3,
+          "until_item": "tray_mud",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tray_mud"
+              },
+              {
+                "has_item": "rock_sample2"
+              }
+            ]
+          },
+          "comment": "Pan at the panning point to fill the tray with mud"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Panning tray",
+          "action": "Search",
+          "until_item": "rock_sample2",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "rock_sample2"
+              },
+              {
+                "lacks_item": "tray_mud"
+              }
+            ]
+          },
+          "comment": "Search the muddy tray for the orange rock sample"
+        },
+        {
           "kind": "talk",
           "npc": "Student",
           "npc_id": 615,

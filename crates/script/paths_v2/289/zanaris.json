@@ -197,47 +197,6 @@
           "comment": "Knife is needed to carve the Dramen branch into a staff"
         },
         {
-          "kind": "equip",
-          "food_hp": 400,
-          "reserved_slots": 6,
-          "skip_if": {
-            "any": [
-              {
-                "in_area": [
-                  2816,
-                  3328,
-                  2879,
-                  3391,
-                  0
-                ]
-              },
-              {
-                "in_area": [
-                  2816,
-                  9728,
-                  2879,
-                  9791,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Food for the Tree spirit fight without re-equipping weapons or armour",
-          "forbid_slots": [
-            "hat",
-            "cape",
-            "neck",
-            "righthand",
-            "torso",
-            "lefthand",
-            "legs",
-            "hands",
-            "feet",
-            "ring",
-            "quiver"
-          ]
-        },
-        {
           "kind": "acquire",
           "item": "mindrune",
           "qty": 45,
@@ -280,6 +239,47 @@
             "has_item": "chaosrune"
           },
           "comment": "Buy chaos runes from Betty for Fire Bolt"
+        },
+        {
+          "kind": "equip",
+          "food_hp": 400,
+          "reserved_slots": 6,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2816,
+                  3328,
+                  2879,
+                  3391,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2816,
+                  9728,
+                  2879,
+                  9791,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Food for the Tree spirit fight without re-equipping weapons or armour",
+          "forbid_slots": [
+            "hat",
+            "cape",
+            "neck",
+            "righthand",
+            "torso",
+            "lefthand",
+            "legs",
+            "hands",
+            "feet",
+            "ring",
+            "quiver"
+          ]
         },
         {
           "kind": "talk",
