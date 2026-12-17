@@ -174,7 +174,7 @@
             3555,
             0
           ],
-          "radius": 3,
+          "radius": 1,
           "skip_if": {
             "in_area": [
               2818,
@@ -184,7 +184,8 @@
               0
             ]
           },
-          "comment": "Knock on Tenzing's front door"
+          "comment": "Knock on Tenzing's front door",
+          "id": 3745
         },
         {
           "kind": "talk",
@@ -290,7 +291,7 @@
             3555,
             0
           ],
-          "radius": 3,
+          "radius": 1,
           "skip_if": {
             "any": [
               {
@@ -307,7 +308,8 @@
               }
             ]
           },
-          "comment": "Re-enter Tenzing's hut with the supplies"
+          "comment": "Re-enter Tenzing's hut with the supplies",
+          "id": 3745
         },
         {
           "kind": "talk",
@@ -331,10 +333,10 @@
           "action": "Open",
           "tile": [
             2820,
-            3557,
+            3556,
             0
           ],
-          "radius": 3,
+          "radius": 1,
           "skip_if": {
             "any": [
               {
@@ -357,7 +359,8 @@
               }
             ]
           },
-          "comment": "Use Tenzing's back door to reach the fenced garden"
+          "comment": "Use Tenzing's back door to reach the fenced garden",
+          "id": 3746
         },
         {
           "kind": "interact",

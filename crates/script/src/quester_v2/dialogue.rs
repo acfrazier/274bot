@@ -35,6 +35,7 @@ pub struct DialogueDrive {
     saw_open: bool,
     start_tick: Option<u64>,
     last_send_tick: Option<u64>,
+    last_chat_seq: i32,
     last_options: Vec<String>,
     closed_since_tick: Option<u64>,
     turns: u16,
@@ -57,6 +58,7 @@ impl DialogueDrive {
             saw_open: false,
             start_tick: None,
             last_send_tick: None,
+            last_chat_seq: 0,
             last_options: Vec::new(),
             closed_since_tick: None,
             turns: 0,
@@ -78,22 +80,26 @@ impl DialogueDrive {
         }
         let tick = cx.evidence().tick;
         let start = *self.start_tick.get_or_insert(tick);
+        let chat_seq = super::exec::latest_chat_seq(&cx.snapshot());
         let action = self.inspect_chat(cx);
         match action {
             ChatAction::Answer(pick, used_idx, opts) => {
+                self.last_chat_seq = chat_seq;
                 self.send_answer(actions, cx, tick, pick, used_idx, opts);
                 DialoguePoll::Working
             }
             ChatAction::Continue(comp) => {
+                self.last_chat_seq = chat_seq;
                 self.send_continue(actions, cx, tick, comp);
                 DialoguePoll::Working
             }
             ChatAction::Wait => {
                 self.saw_open = true;
+                self.last_chat_seq = chat_seq;
                 self.closed_since_tick = None;
                 DialoguePoll::Working
             }
-            ChatAction::Closed => self.poll_closed(tick, start),
+            ChatAction::Closed => self.poll_closed(tick, start, chat_seq),
         }
     }
 
@@ -170,8 +176,13 @@ impl DialogueDrive {
         }
     }
 
-    fn poll_closed(&mut self, tick: u64, start: u64) -> DialoguePoll {
+    fn poll_closed(&mut self, tick: u64, start: u64, chat_seq: i32) -> DialoguePoll {
         if self.saw_open {
+            if chat_seq > self.last_chat_seq {
+                self.last_chat_seq = chat_seq;
+                self.closed_since_tick = Some(tick);
+                return DialoguePoll::Working;
+            }
             let since = *self.closed_since_tick.get_or_insert(tick);
             if tick.saturating_sub(since) >= CLOSE_QUIET_TICKS {
                 return DialoguePoll::Done;

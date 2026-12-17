@@ -1,0 +1,98 @@
+//! Passive low-HP food eating for Quester v2 outside combat steps.
+//!
+//! Protects low-HP accounts against non-combat chip damage (e.g. Dwarf Cannon
+//! railing cuts, Underground Pass traps, or aggressive mobs while walking)
+//! without ever consuming items listed in `doc.must_keep` or `doc.items`.
+
+use super::emit::PendingEmit;
+use super::exec_lookup::chat_is_open;
+use super::schema::{resolve_item_id, QuestDoc};
+use crate::interact::InteractReq;
+use crate::native::NativeTick;
+use crate::prep::food::food_hp_per_slot;
+use api::game_data::SelectedGameData;
+use api::snapshot::SnapshotView;
+
+#[derive(Default)]
+pub(super) struct PassiveEat {
+    emit: PendingEmit,
+    last_eat_tick: Option<u64>,
+}
+
+impl PassiveEat {
+    pub(super) fn new() -> Self {
+        Self {
+            emit: PendingEmit::new(),
+            last_eat_tick: None,
+        }
+    }
+
+    pub(super) fn poll(
+        &mut self,
+        selected: &SelectedGameData,
+        doc: &QuestDoc,
+        in_combat_step: bool,
+        tick: &mut NativeTick<'_>,
+    ) -> bool {
+        if self.emit.busy() {
+            self.emit.poll(tick.actions, &mut tick.cx);
+            return true;
+        }
+        let now = tick.cx.evidence().tick;
+        let cooled = self
+            .last_eat_tick
+            .is_none_or(|t| now.saturating_sub(t) >= 3);
+        if in_combat_step || !cooled {
+            return false;
+        }
+        let req = {
+            let snap = tick.cx.snapshot();
+            let modal_open =
+                chat_is_open(&snap) || snap.main_modal().is_some_and(|m| m.value.root >= 0);
+            (!modal_open)
+                .then(|| find_passive_food_req(selected, doc, &snap))
+                .flatten()
+        };
+        let sent = req.is_some_and(|r| self.emit.send(tick.actions, &mut tick.cx, r));
+        if sent {
+            self.last_eat_tick = Some(now);
+        }
+        sent
+    }
+}
+
+fn find_passive_food_req(
+    selected: &SelectedGameData,
+    doc: &QuestDoc,
+    snap: &SnapshotView<'_>,
+) -> Option<InteractReq> {
+    let hp = snap.stats()?.value.iter().find(|s| s.index == 3)?;
+    if hp.effective <= 0 || hp.base <= 0 || (hp.effective * 2 > hp.base && hp.effective > 6) {
+        return None;
+    }
+    let inv = snap.inventory()?.value;
+    let best = inv
+        .iter()
+        .filter(|r| r.count > 0 && !is_protected_quest_item(selected, doc, r.def.id))
+        .filter_map(|r| Some((food_hp_per_slot(selected, r.def.id, true)?, r)))
+        .max_by_key(|(heal, _)| *heal)?
+        .1;
+    Some(InteractReq::Held {
+        name: best.def.name.clone().unwrap_or_default(),
+        action: "Eat".to_owned(),
+        target_item_id: Some(best.def.id),
+        slot: Some(best.slot),
+    })
+}
+
+fn is_protected_quest_item(selected: &SelectedGameData, doc: &QuestDoc, id: i32) -> bool {
+    doc.must_keep
+        .iter()
+        .filter_map(|name| resolve_item_id(selected, name))
+        .any(|k| k == id)
+        || doc
+            .items
+            .iter()
+            .filter_map(|req| resolve_item_id(selected, &req.item))
+            .any(|k| k == id)
+}

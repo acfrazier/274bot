@@ -242,6 +242,23 @@
       ],
       "steps": [
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2884,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2466,
+            3495,
+            2
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 3
+          },
+          "comment": "Climb grandtree_laddermiddle (2884) so ~grandtree_spawn_charlie spawns Charlie"
+        },
+        {
           "kind": "talk",
           "npc": "Charlie",
           "tile": [

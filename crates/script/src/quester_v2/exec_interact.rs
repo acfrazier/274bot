@@ -237,11 +237,22 @@ impl InteractExec {
         let goal = {
             let snap = cx.snapshot();
             let loc = self.preview_loc(selected, &snap);
-            ApproachGoal {
-                tile: loc.map(|l| l.tile).or(self.tile),
-                radius: self.radius,
-                require_reach: matches!(self.kind, TargetKind::Loc | TargetKind::Ground),
-                loc_id: loc.map(|l| l.id).or(self.id),
+            let is_door_op = self.kind == TargetKind::Loc
+                && (op_matches(&self.action, "Open") || op_matches(&self.action, "Knock-at"));
+            if is_door_op && self.tile.is_some() {
+                ApproachGoal {
+                    tile: self.tile,
+                    radius: self.radius,
+                    require_reach: false,
+                    loc_id: None,
+                }
+            } else {
+                ApproachGoal {
+                    tile: loc.map(|l| l.tile).or(self.tile),
+                    radius: self.radius,
+                    require_reach: matches!(self.kind, TargetKind::Loc | TargetKind::Ground),
+                    loc_id: loc.map(|l| l.id).or(self.id),
+                }
             }
         };
         if !poll_approach(&mut self.approach, goal, actions, cx, walk_opts)? {
@@ -294,7 +305,6 @@ impl InteractExec {
             Some(true) => {
                 let snap = cx.snapshot();
                 self.accepted_tick = Some(cx.evidence().tick);
-                self.accepted_chat_seq = latest_chat_seq(&snap);
                 self.last_tile = snap.here().map(|h| h.value);
                 if !self.choices.is_empty() {
                     self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
@@ -454,6 +464,7 @@ impl InteractExec {
             },
         };
         self.opening_container = opening;
+        self.accepted_chat_seq = latest_chat_seq(&snapshot);
         self.emit.send(actions, cx, req);
         Ok(idle_working())
     }
@@ -554,7 +565,6 @@ impl UseExec {
             Some(true) => {
                 let snap = cx.snapshot();
                 self.accepted_tick = Some(cx.evidence().tick);
-                self.accepted_chat_seq = latest_chat_seq(&snap);
                 self.last_tile = snap.here().map(|h| h.value);
                 self.uses_done = self.uses_done.saturating_add(1);
                 if !self.choices.is_empty() {
@@ -696,6 +706,7 @@ impl UseExec {
             return Ok(());
         };
         self.pre_use_count = Some(source_item_count(selected, &self.item, &snapshot));
+        self.accepted_chat_seq = latest_chat_seq(&snapshot);
         self.emit.send(actions, cx, req);
         Ok(())
     }

@@ -304,6 +304,17 @@
           "name": "Diary",
           "action": "Read",
           "comment": "Flip through to the final page to start the quest"
+        },
+        {
+          "kind": "widget",
+          "component_id": 841,
+          "repeat": 12,
+          "comment": "Flip through all 12 pages of Diary of Herbi Flax to start the quest"
+        },
+        {
+          "kind": "widget",
+          "component_id": 10162,
+          "comment": "Close Diary of Herbi Flax"
         }
       ]
     },

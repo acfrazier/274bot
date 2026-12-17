@@ -187,6 +187,29 @@
           "comment": "Wear Boots of Lightness and strip heavy armour so the lava bridge holds"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1754,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2677,
+            3405,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2620,
+              9750,
+              2751,
+              9919,
+              0
+            ]
+          },
+          "comment": "Re-enter the Temple of Ikov dungeon after banking at Seers' Village"
+        },
+        {
           "kind": "walk",
           "tile": [
             2647,

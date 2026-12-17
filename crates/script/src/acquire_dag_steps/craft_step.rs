@@ -353,7 +353,7 @@ impl DagCraftStep {
             )));
         };
         self.active_station = Some(anchor);
-        if stations::tile_dist_sq(here, anchor) > 36 {
+        if stations::tile_dist_sq(here, anchor) > 4 {
             self.station_wait_deadline = None;
             self.walk = Some(PrereqWalk::begin(
                 station_walk(request, anchor, tick),

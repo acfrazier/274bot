@@ -387,7 +387,7 @@
       "steps": [
         {
           "kind": "wait",
-          "ticks": 30,
+          "ticks": 12,
           "comment": "Continue General Khazard's dialogue and wait for Bouncer's cage gate to open"
         },
         {

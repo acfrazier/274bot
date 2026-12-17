@@ -52,6 +52,12 @@
       ],
       "steps": [
         {
+          "kind": "equip",
+          "food_hp": 120,
+          "reserved_slots": 14,
+          "comment": "Withdraw food so railing repair failures never kill the character"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Railing",

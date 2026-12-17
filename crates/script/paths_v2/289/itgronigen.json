@@ -80,35 +80,13 @@
         {
           "kind": "acquire",
           "item": "woodplank",
-          "qty": 1,
-          "method": "ground",
-          "skip_if": {
-            "has_item": "woodplank",
-            "has_qty": 1
-          },
-          "comment": "Plank spawn west of the barbarian outpost"
-        },
-        {
-          "kind": "acquire",
-          "item": "woodplank",
-          "qty": 1,
-          "method": "ground",
-          "skip_if": {
-            "has_item": "woodplank",
-            "has_qty": 2
-          },
-          "comment": "Second plank spawn"
-        },
-        {
-          "kind": "acquire",
-          "item": "woodplank",
-          "qty": 1,
+          "qty": 3,
           "method": "ground",
           "skip_if": {
             "has_item": "woodplank",
             "has_qty": 3
           },
-          "comment": "Third plank spawn"
+          "comment": "Gather three planks from the plank spawn west of the Barbarian Outpost"
         },
         {
           "kind": "talk",

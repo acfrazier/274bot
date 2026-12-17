@@ -911,7 +911,7 @@
           "name": "Cell door",
           "action": "Open",
           "tile": [
-            3415,
+            3414,
             3489,
             2
           ],
@@ -983,6 +983,29 @@
           "radius": 4,
           "repeat": 0,
           "comment": "Pour the blessed water over the vampire's coffin"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3463,
+          "name": "Cell door",
+          "action": "Open",
+          "tile": [
+            3414,
+            3489,
+            2
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              3416,
+              3486,
+              3420,
+              3492,
+              2
+            ]
+          },
+          "comment": "Open Drezel's unlocked cell door before reporting the trapped vampire"
         },
         {
           "kind": "talk",

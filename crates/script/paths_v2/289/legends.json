@@ -196,22 +196,6 @@
       "comment": "Enter the Legends' Guild and accept the quest from Radimus Erkle",
       "steps": [
         {
-          "kind": "talk",
-          "npc": "Legends Guard",
-          "tile": [
-            2726,
-            3349,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "How do I get in here?",
-            "Can I go on the quest?",
-            "Yes, I'd like to talk to Grand Vizier Erkle."
-          ],
-          "comment": "Guard admits eligible players into the Legends' Guild"
-        },
-        {
           "kind": "interact",
           "target_kind": "loc",
           "id": 2391,
@@ -219,10 +203,15 @@
           "action": "Open",
           "tile": [
             2728,
-            3349,
+            3348,
             0
           ],
           "radius": 2,
+          "choices": [
+            "What is this place?",
+            "Can I go on the quest?",
+            "Yes, I'd like to talk to Grand Vizier Erkle."
+          ],
           "skip_if": {
             "in_area": [
               2715,
@@ -232,7 +221,7 @@
               0
             ]
           },
-          "comment": "Open the Legends' Guild gates to enter the courtyard"
+          "comment": "Open Legends' Guild gate 2391 so the Guard admits you through into the courtyard"
         },
         {
           "kind": "talk",

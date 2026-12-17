@@ -583,7 +583,7 @@
           "name": "Door",
           "action": "Open",
           "tile": [
-            2530,
+            2529,
             3314,
             0
           ],
@@ -600,15 +600,34 @@
           "comment": "Open Bravek's office door"
         },
         {
+          "kind": "walk",
+          "tile": [
+            2533,
+            3314,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2530,
+              3312,
+              2539,
+              3316,
+              0
+            ]
+          },
+          "comment": "Step inside Bravek's office after opening door 2528"
+        },
+        {
           "kind": "talk",
           "npc": "Bravek",
           "npc_id": 711,
           "tile": [
-            2536,
+            2535,
             3314,
             0
           ],
-          "radius": 4,
+          "radius": 2,
           "choices": [
             "This is really important though!",
             "Do you know what is in the cure?"
@@ -966,11 +985,11 @@
           "name": "Door",
           "action": "Open",
           "tile": [
-            2530,
+            2529,
             3314,
             0
           ],
-          "radius": 2,
+          "radius": 1,
           "skip_if": {
             "in_area": [
               2530,
@@ -983,15 +1002,34 @@
           "comment": "Open Bravek's office door before delivering the hangover cure"
         },
         {
+          "kind": "walk",
+          "tile": [
+            2533,
+            3314,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2530,
+              3312,
+              2539,
+              3316,
+              0
+            ]
+          },
+          "comment": "Step inside Bravek's office after opening door 2528"
+        },
+        {
           "kind": "talk",
           "npc": "Bravek",
           "npc_id": 711,
           "tile": [
-            2536,
+            2535,
             3314,
             0
           ],
-          "radius": 4,
+          "radius": 2,
           "choices": [
             "Try this."
           ],
@@ -1002,11 +1040,11 @@
           "npc": "Bravek",
           "npc_id": 711,
           "tile": [
-            2536,
+            2535,
             3314,
             0
           ],
-          "radius": 4,
+          "radius": 2,
           "choices": [
             "They won't listen to me!"
           ],

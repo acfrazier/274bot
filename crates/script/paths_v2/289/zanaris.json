@@ -198,8 +198,8 @@
         },
         {
           "kind": "equip",
-          "food_hp": 240,
-          "reserved_slots": 10,
+          "food_hp": 400,
+          "reserved_slots": 6,
           "skip_if": {
             "any": [
               {

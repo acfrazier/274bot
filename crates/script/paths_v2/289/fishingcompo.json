@@ -344,6 +344,19 @@
       ],
       "steps": [
         {
+          "kind": "walk",
+          "tile": [
+            2637,
+            3446,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "lacks_item": "garlic"
+          },
+          "comment": "Stand directly on [2637, 3446, 0] in front of the shape-5 Wall Pipe"
+        },
+        {
           "kind": "use",
           "item": "garlic",
           "target_kind": "loc",
@@ -354,7 +367,7 @@
             3446,
             0
           ],
-          "radius": 2,
+          "radius": 0,
           "repeat": 0,
           "skip_if": {
             "lacks_item": "garlic"
@@ -377,6 +390,19 @@
       ],
       "steps": [
         {
+          "kind": "walk",
+          "tile": [
+            2637,
+            3446,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "lacks_item": "garlic"
+          },
+          "comment": "Stand directly on [2637, 3446, 0] in front of the shape-5 Wall Pipe"
+        },
+        {
           "kind": "use",
           "item": "garlic",
           "target_kind": "loc",
@@ -387,7 +413,7 @@
             3446,
             0
           ],
-          "radius": 2,
+          "radius": 0,
           "repeat": 0,
           "skip_if": {
             "lacks_item": "garlic"

@@ -16,10 +16,7 @@
     "glarials_amulet_waterfall_quest",
     "glarials_urn_full_waterfall_quest",
     "baxtorian_key_waterfall_quest",
-    "rope",
-    "airrune",
-    "earthrune",
-    "waterrune"
+    "rope"
   ],
   "items": [
     {
@@ -312,7 +309,7 @@
             "ring",
             "quiver"
           ],
-          "min_free_slots": 20,
+          "min_free_slots": 25,
           "comment": "Unequip all worn gear and bank non-essential items before entering Glarial's tomb"
         },
         {

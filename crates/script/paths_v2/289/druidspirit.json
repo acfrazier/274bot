@@ -45,6 +45,30 @@
       "comment": "Start Nature Spirit with Drezel in the Mausoleum beneath Paterdomus",
       "steps": [
         {
+          "kind": "talk",
+          "npc": "Father Urhney",
+          "tile": [
+            3147,
+            3175,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I've lost the Amulet of Ghostspeak."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "amulet_of_ghostspeak"
+              },
+              {
+                "worn_item": "amulet_of_ghostspeak"
+              }
+            ]
+          },
+          "comment": "Obtain a Ghostspeak amulet from Father Urhney before heading to Mort Myre"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Trapdoor",
@@ -136,6 +160,29 @@
         "I need to look for Filliman Tarlock"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3443,
+          "name": "Holy barrier",
+          "action": "Pass-through",
+          "tile": [
+            3440,
+            9886,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              3395,
+              9875,
+              3455,
+              9920,
+              0
+            ]
+          },
+          "comment": "Pass through the Holy barrier into Morytania"
+        },
         {
           "kind": "interact",
           "target_kind": "loc",

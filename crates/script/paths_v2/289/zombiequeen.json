@@ -256,7 +256,7 @@
             3426,
             0
           ],
-          "radius": 4,
+          "radius": 2,
           "skip_if": {
             "has_item": "bronzecraftwire"
           },

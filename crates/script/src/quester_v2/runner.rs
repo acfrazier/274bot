@@ -5,6 +5,7 @@
 use super::bank_scan::{BankScan, ScanPoll};
 use super::card::{PreparedV2, CARD};
 use super::exec::{latest_chat_seq, should_skip, start_step, StepCtx, StepExec, StepPoll};
+use super::passive_eat::PassiveEat;
 use super::schema::{QuestDoc, QuestStep};
 use super::ui_state::{clear_ui_state, publish_ui_state, QuesterUiSnapshot};
 use crate::acquire::dag::SnapshotQuests;
@@ -71,6 +72,7 @@ pub struct QuesterV2 {
     seq_retries: u8,
     active_step: Option<StepExec>,
     shortages: Vec<String>,
+    passive_eat: PassiveEat,
 }
 
 impl QuesterV2 {
@@ -98,6 +100,7 @@ impl QuesterV2 {
             seq_retries: 0,
             active_step: None,
             shortages: Vec::new(),
+            passive_eat: PassiveEat::new(),
         }
     }
 
@@ -470,6 +473,10 @@ impl QuesterV2 {
         step: &QuestStep,
         tick: &mut NativeTick<'_>,
     ) -> Result<ScriptFlow, ScriptFailure> {
+        let in_combat = matches!(self.active_step, Some(StepExec::Combat(_)));
+        if self.passive_eat.poll(&self.selected, doc, in_combat, tick) {
+            return Ok(ScriptFlow::Continue);
+        }
         let ctx = StepCtx {
             selected: &self.selected,
             banks: &self.banks,

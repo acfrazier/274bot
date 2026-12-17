@@ -221,14 +221,14 @@
             2986,
             0
           ],
-          "radius": 10,
+          "radius": 25,
           "until_item": "achey_tree_logs",
-          "until_qty": 5,
+          "until_qty": 4,
           "skip_if": {
             "any": [
               {
                 "has_item": "achey_tree_logs",
-                "has_qty": 5
+                "has_qty": 4
               },
               {
                 "has_item": "ogre_arrow",

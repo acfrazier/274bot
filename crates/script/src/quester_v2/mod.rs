@@ -23,6 +23,7 @@ mod exec_lookup;
 #[cfg(test)]
 mod exec_tests;
 mod exec_widget;
+mod passive_eat;
 pub mod registry;
 pub mod runner;
 pub mod schema;
