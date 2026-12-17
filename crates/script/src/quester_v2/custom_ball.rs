@@ -112,6 +112,10 @@ fn hop_is_safe(
     let Some(nora) = find_nora(snapshot) else {
         return true;
     };
+    let in_cover = |z: i32| z <= 3460 || z >= 3466;
+    if !in_cover(here.z) && in_cover(target.z) {
+        return true;
+    }
     let min_x = here.x.min(target.x) - clear;
     let max_x = here.x.max(target.x) + clear;
     let crosses_patrol = (here.z - 3463).abs() <= 4 || (target.z - 3463).abs() <= 4;

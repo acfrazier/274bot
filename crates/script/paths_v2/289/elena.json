@@ -960,6 +960,29 @@
           }
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2528,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2530,
+            3314,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2530,
+              3312,
+              2539,
+              3316,
+              0
+            ]
+          },
+          "comment": "Open Bravek's office door before delivering the hangover cure"
+        },
+        {
           "kind": "talk",
           "npc": "Bravek",
           "npc_id": 711,

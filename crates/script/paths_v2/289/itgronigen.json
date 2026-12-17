@@ -643,14 +643,10 @@
           "comment": "Look through the repaired telescope"
         },
         {
-          "kind": "walk",
-          "tile": [
-            2442,
-            3161,
-            0
-          ],
-          "radius": 0,
-          "comment": "Step away to close the telescope interface and trigger the constellation dialogue"
+          "kind": "wait",
+          "ticks": 4,
+          "close_modal": true,
+          "comment": "Close the telescope interface to trigger the queued constellation dialogue"
         },
         {
           "kind": "talk",

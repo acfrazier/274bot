@@ -189,8 +189,18 @@
           "handler": "sheep_herd",
           "args": {
             "npc_id": 292,
-            "spawn_tile": [2614, 3347, 0],
-            "waypoints": [[2613, 3367, 0]]
+            "spawn_tile": [
+              2614,
+              3347,
+              0
+            ],
+            "waypoints": [
+              [
+                2613,
+                3367,
+                0
+              ]
+            ]
           },
           "skip_if": {
             "has_item": "sheepbonesa"
@@ -295,7 +305,11 @@
           "handler": "sheep_herd",
           "args": {
             "npc_id": 293,
-            "spawn_tile": [2621, 3367, 0]
+            "spawn_tile": [
+              2621,
+              3367,
+              0
+            ]
           },
           "skip_if": {
             "has_item": "sheepbonesb"
@@ -400,7 +414,11 @@
           "handler": "sheep_herd",
           "args": {
             "npc_id": 294,
-            "spawn_tile": [2561, 3388, 0]
+            "spawn_tile": [
+              2561,
+              3388,
+              0
+            ]
           },
           "skip_if": {
             "has_item": "sheepbonesc"
@@ -505,7 +523,11 @@
           "handler": "sheep_herd",
           "args": {
             "npc_id": 295,
-            "spawn_tile": [2611, 3390, 0]
+            "spawn_tile": [
+              2611,
+              3390,
+              0
+            ]
           },
           "skip_if": {
             "has_item": "sheepbonesd"
@@ -628,5 +650,6 @@
         }
       ]
     }
-  ]
+  ],
+  "food_hp": 80
 }

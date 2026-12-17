@@ -380,6 +380,21 @@
       ],
       "steps": [
         {
+          "kind": "wait",
+          "ticks": 20,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silverlight"
+              },
+              {
+                "worn_item": "silverlight"
+              }
+            ]
+          },
+          "comment": "Wait for Sir Prysin's Silverlight unlock cutscene to finish"
+        },
+        {
           "kind": "talk",
           "npc": "Sir Prysin",
           "tile": [

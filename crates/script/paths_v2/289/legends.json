@@ -212,6 +212,29 @@
           "comment": "Guard admits eligible players into the Legends' Guild"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2391,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2728,
+            3349,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2715,
+              3350,
+              2742,
+              3385,
+              0
+            ]
+          },
+          "comment": "Open the Legends' Guild gates to enter the courtyard"
+        },
+        {
           "kind": "talk",
           "npc": "Radimus Erkle",
           "tile": [

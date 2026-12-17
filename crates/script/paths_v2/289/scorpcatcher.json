@@ -217,9 +217,18 @@
             0
           ],
           "radius": 2,
-          "repeat": 0,
+          "repeat": 1,
           "skip_if": {
             "any": [
+              {
+                "in_area": [
+                  2926,
+                  9684,
+                  2934,
+                  9689,
+                  0
+                ]
+              },
               {
                 "has_item": "dusty_key"
               },

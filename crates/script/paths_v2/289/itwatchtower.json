@@ -119,6 +119,23 @@
           "comment": "Climb the wall (Agility 18) and squeeze through the Watchtower window"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2796,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2549,
+            3111,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Climb the Watchtower inner ladder from level 1 to level 2"
+        },
+        {
           "kind": "talk",
           "npc": "Watchtower wizard",
           "tile": [
@@ -190,6 +207,23 @@
             "on_level": 2
           },
           "comment": "Climb back up to the Watchtower wizard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2796,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2549,
+            3111,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Climb the Watchtower inner ladder from level 1 to level 2"
         },
         {
           "kind": "talk",
@@ -468,6 +502,23 @@
           "comment": "Give Grew Gorad's tooth for relic part 2 and crystal 1"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2796,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2549,
+            3111,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Climb the Watchtower inner ladder from level 1 to level 2"
+        },
+        {
           "kind": "use",
           "item": "relicpart1",
           "target_kind": "npc",
@@ -484,6 +535,23 @@
           "comment": "Give relic part 1 to the wizard"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2796,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2549,
+            3111,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Climb the Watchtower inner ladder from level 1 to level 2"
+        },
+        {
           "kind": "use",
           "item": "relicpart2",
           "target_kind": "npc",
@@ -498,6 +566,23 @@
             "lacks_item": "relicpart2"
           },
           "comment": "Give relic part 2 to the wizard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2796,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2549,
+            3111,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Climb the Watchtower inner ladder from level 1 to level 2"
         },
         {
           "kind": "use",
@@ -951,6 +1036,23 @@
           "comment": "Leave the mad Skavid cave with crystal 2"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2796,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2549,
+            3111,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Climb the Watchtower inner ladder from level 1 to level 2"
+        },
+        {
           "kind": "talk",
           "npc": "Watchtower wizard",
           "tile": [
@@ -1126,6 +1228,23 @@
           "comment": "Add ground bat bones to make the ogre potion (Herblore 14)"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2796,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2549,
+            3111,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Climb the Watchtower inner ladder from level 1 to level 2"
+        },
+        {
           "kind": "use",
           "item": "ogre_potion",
           "target_kind": "npc",
@@ -1210,6 +1329,23 @@
       ],
       "steps": [
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2796,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2549,
+            3111,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Climb the Watchtower inner ladder from level 1 to level 2"
+        },
+        {
           "kind": "use",
           "item": "powering_crystal1",
           "target_kind": "npc",
@@ -1224,6 +1360,23 @@
             "lacks_item": "powering_crystal1"
           },
           "comment": "Return crystal 1 to the wizard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2796,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2549,
+            3111,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Climb the Watchtower inner ladder from level 1 to level 2"
         },
         {
           "kind": "use",
@@ -1242,6 +1395,23 @@
           "comment": "Return crystal 2 to the wizard"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2796,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2549,
+            3111,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Climb the Watchtower inner ladder from level 1 to level 2"
+        },
+        {
           "kind": "use",
           "item": "powering_crystal3",
           "target_kind": "npc",
@@ -1256,6 +1426,23 @@
             "lacks_item": "powering_crystal3"
           },
           "comment": "Return crystal 3 to the wizard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2796,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2549,
+            3111,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Climb the Watchtower inner ladder from level 1 to level 2"
         },
         {
           "kind": "use",

@@ -519,7 +519,11 @@ fn withdraw_slots_needed(
     }
 }
 
-fn bank_walk(request: &AcquireRequest, target: WorldTile, tick: &NativeTick<'_>) -> WalkRequest {
+pub(super) fn bank_walk(
+    request: &AcquireRequest,
+    target: WorldTile,
+    tick: &NativeTick<'_>,
+) -> WalkRequest {
     WalkRequest {
         dialogue_prefer: None,
         target,

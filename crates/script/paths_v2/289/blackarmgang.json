@@ -276,6 +276,52 @@
           "comment": "Open and search the Phoenix Gang weapons store chest for half of the Shield of Arrav"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2397,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3247,
+            9779,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              3230,
+              9755,
+              3255,
+              9778,
+              0
+            ]
+          },
+          "comment": "Leave the Phoenix Gang hideout via the door behind Straven"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2405,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            3244,
+            9783,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              3228,
+              9755,
+              3260,
+              9790,
+              0
+            ]
+          },
+          "comment": "Climb out of the Phoenix Gang cellar to surface Varrock"
+        },
+        {
           "kind": "acquire",
           "item": "arravshield2",
           "qty": 1,

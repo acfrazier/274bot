@@ -482,7 +482,7 @@ impl EquipExec {
             bank: BankChoice {
                 bank: None,
                 explicit: None,
-                required: true,
+                required: false,
             },
             stage: BankStage::Planned,
             partial_ok: false,

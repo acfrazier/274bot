@@ -222,7 +222,10 @@
           "skip_if": {
             "has_item": "baxtorian_book_waterfall_quest"
           },
-          "comment": "Search the tourist office bookcase upstairs for the Book on Baxtorian"
+          "comment": "Search the tourist office bookcase upstairs for the Book on Baxtorian",
+          "id": 1989,
+          "until_item": "baxtorian_book_waterfall_quest",
+          "until_qty": 1
         },
         {
           "kind": "interact",

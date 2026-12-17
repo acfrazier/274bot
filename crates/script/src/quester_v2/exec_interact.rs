@@ -715,7 +715,20 @@ impl UseExec {
         snapshot: &SnapshotView<'_>,
     ) -> StepPoll {
         let continue_repeat = match self.repeat {
-            None | Some(1) => false,
+            None | Some(1) => {
+                if self.target_kind == TargetKind::Item && self.retries < MAX_ACTION_RETRIES {
+                    let held = source_item_count(selected, &self.item, snapshot);
+                    let unconsumed = self.pre_use_count.is_some_and(|before| held >= before);
+                    if unconsumed && held > 0 {
+                        self.retries = self.retries.saturating_add(1);
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            }
             Some(0) => {
                 let held = source_item_count(selected, &self.item, snapshot);
                 let consumed = self.pre_use_count.is_some_and(|before| held < before);

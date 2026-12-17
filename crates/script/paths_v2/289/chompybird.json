@@ -441,14 +441,15 @@
           "target": "Swamp bubbles",
           "tile": [
             2598,
-            2965,
+            2963,
             0
           ],
-          "radius": 4,
+          "radius": 2,
           "skip_if": {
             "has_item": "filled_ogre_bellow3"
           },
-          "comment": "Fill the bellows with swamp gas"
+          "comment": "Fill the bellows with swamp gas",
+          "repeat": 0
         },
         {
           "kind": "use",

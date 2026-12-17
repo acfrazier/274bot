@@ -251,6 +251,29 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2705,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2634,
+            3323,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2626,
+              3319,
+              2633,
+              3326,
+              0
+            ]
+          },
+          "comment": "Open the unlocked combination door into Lord Handelmort's mansion"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Stairs",
           "action": "Investigate",
           "tile": [

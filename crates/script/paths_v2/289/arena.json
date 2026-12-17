@@ -386,15 +386,37 @@
       ],
       "steps": [
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "fightarena_door2",
+          "action": "Open",
+          "tile": [
+            2606,
+            3152,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2583,
+              3152,
+              2606,
+              3170,
+              0
+            ]
+          },
+          "comment": "Re-enter the Fight Arena before fighting Bouncer"
+        },
+        {
           "kind": "combat",
           "npc": "Bouncer",
           "npc_id": 269,
           "tile": [
             2602,
-            3154,
+            3160,
             0
           ],
-          "radius": 14,
+          "radius": 10,
           "neural": true,
           "kill_count": 1,
           "budget_ticks": 700,

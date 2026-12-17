@@ -905,17 +905,14 @@
           "comment": "Climb to the cell floor"
         },
         {
-          "kind": "use",
-          "item": "bucket_murkywater",
-          "target_kind": "npc",
-          "target": "Drezel",
+          "kind": "talk",
+          "npc": "Drezel",
           "tile": [
             3417,
             3489,
             2
           ],
           "radius": 2,
-          "repeat": 0,
           "skip_if": {
             "has_item": "bucket_blessedwater"
           },

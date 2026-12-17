@@ -808,8 +808,11 @@ fn build_sweep_seed_plan(
     if has_fight {
         for (alias, qty) in [
             ("rune_scimitar", 1),
+            ("rune_full_helm", 1),
             ("rune_chainbody", 1),
-            ("adamant_platelegs", 1),
+            ("rune_platelegs", 1),
+            ("rune_kiteshield", 1),
+            ("amulet_of_power", 1),
         ] {
             bank_items.push((alias.to_owned(), qty));
         }

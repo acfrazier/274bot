@@ -733,21 +733,5 @@ fn held_on_loc_req(
 }
 
 fn station_walk(request: &AcquireRequest, target: WorldTile, tick: &NativeTick<'_>) -> WalkRequest {
-    WalkRequest {
-        dialogue_prefer: None,
-        target,
-        candidate_goals: None,
-        loc_id: None,
-        radius: 4,
-        arrival: nav_planner::contract::ArrivalKind::Area,
-        options: request.walk,
-        required_after: tick.cx.evidence(),
-        evidence: None,
-        cross: Box::default(),
-        avoid: Box::new([]),
-        protect: false,
-        food_guard: false,
-        cure_guard: false,
-        allow: Default::default(),
-    }
+    super::batch_bank::bank_walk(request, target, tick)
 }
