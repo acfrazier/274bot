@@ -1,6 +1,7 @@
 //! Tests of [`super`]: the tree for an empty app and a populated one, and
 //! the events Tern sends back reaching the app's own paths.
 
+use crate::app::TerminalAction;
 use serde_json::{json, Value};
 use tern_sdk::{Input, SurfaceOptions, View};
 
@@ -196,7 +197,7 @@ fn a_watched_action_puts_a_confirm_strip_in_the_dock_with_both_buttons() {
         .expect("a row");
     assert_eq!(
         apply(&mut app, Intent::TargetRow(hans, index, label)),
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     );
     assert!(matches!(app.modal, Some(Modal::Confirm(_))));
     let (_, dock) = regions(&build(&Cockpit::of(&app, &viewport), Some(scope())));
@@ -265,7 +266,7 @@ fn a_chip_menu_pick_in_watch_reaches_the_app_as_a_prompt_and_never_as_a_game_act
     );
     assert_eq!(
         apply(&mut app, intent),
-        AppAction::None,
+        AppAction::Terminal(TerminalAction::None),
         "WATCH sends no game wire"
     );
     assert!(

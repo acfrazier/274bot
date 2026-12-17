@@ -6,6 +6,7 @@
 //! draws the responsive layout, `overlay` owns help, the palette and
 //! confirmations, and CI renders the panes with `TestBackend`.
 
+mod actions;
 mod arrange;
 mod chat;
 mod compass;
@@ -27,6 +28,7 @@ mod script_browse;
 mod types;
 mod walk;
 
+pub use actions::*;
 pub use compass::wasd_step;
 pub use draw::ServersOverlay;
 pub(crate) use draw::{draw_map_inactive, map_info_lines, render_info};

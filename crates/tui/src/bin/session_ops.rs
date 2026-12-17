@@ -2,6 +2,9 @@
 //! input, and the play-class helpers.
 
 use super::*;
+use frontend_core::command::{
+    CatalogCommand, MapCommand, RunCommand, ScriptsCommand, SessionCommand,
+};
 
 use crate::chat::ChatAction;
 use frontend_core::scripts::PaintFrame;
@@ -12,11 +15,17 @@ impl TuiSession {
     /// on.
     pub(super) fn load_and_login(&mut self, name: &str) -> bool {
         let failure = self
-            .submit(OperatorCommand::Load, Targets::Profile(name))
+            .submit(
+                OperatorCommand::Session(SessionCommand::Load),
+                Targets::Profile(name),
+            )
             .err()
             .or_else(|| {
-                self.submit(OperatorCommand::Login, Targets::Profile(name))
-                    .err()
+                self.submit(
+                    OperatorCommand::Session(SessionCommand::Login),
+                    Targets::Profile(name),
+                )
+                .err()
             });
         match failure {
             Some(error) => {
@@ -34,7 +43,10 @@ impl TuiSession {
         let last = self.last_focused.clone();
         self.core.set_focus_hint(last.as_deref());
         let mut added = 0;
-        let failure = match self.submit_raw(OperatorCommand::Load, Targets::Everyone) {
+        let failure = match self.submit_raw(
+            OperatorCommand::Session(SessionCommand::Load),
+            Targets::Everyone,
+        ) {
             Ok(load) => {
                 added = load.added();
                 load.operation().and_then(|op| self.core.failure(op))
@@ -51,7 +63,10 @@ impl TuiSession {
 
     #[cfg(feature = "memory-profile")]
     fn submit_login_failure(&mut self) -> Option<String> {
-        match self.submit_raw(OperatorCommand::Login, Targets::Everyone) {
+        match self.submit_raw(
+            OperatorCommand::Session(SessionCommand::Login),
+            Targets::Everyone,
+        ) {
             Ok(login) => login.operation().and_then(|op| self.core.failure(op)),
             Err(SubmitError::NoTarget(_)) => None,
             Err(error) => Some(error.to_string()),
@@ -65,7 +80,10 @@ impl TuiSession {
             return;
         };
         app.error = self
-            .submit(OperatorCommand::Login, Targets::Profile(&name))
+            .submit(
+                OperatorCommand::Session(SessionCommand::Login),
+                Targets::Profile(&name),
+            )
             .err();
     }
 
@@ -75,13 +93,16 @@ impl TuiSession {
             self.scripts.stage_cancel_queued("logged out");
             if let Err(error) = self.submit_with(
                 app,
-                OperatorCommand::CancelQueuedStart,
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::CancelQueuedStart)),
                 Targets::Profile(&name),
             ) {
                 app.error = Some(error);
             }
             self.apply_script_notice(app);
-            if let Err(error) = self.submit(OperatorCommand::Logout, Targets::Profile(&name)) {
+            if let Err(error) = self.submit(
+                OperatorCommand::Session(SessionCommand::Logout),
+                Targets::Profile(&name),
+            ) {
                 app.error = Some(error);
             }
         }
@@ -104,14 +125,17 @@ impl TuiSession {
         self.scripts.stage_cancel_queued("logged out");
         if let Err(error) = self.submit_with(
             app,
-            OperatorCommand::CancelQueuedStart,
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::CancelQueuedStart)),
             Targets::Profile(name),
         ) {
             app.error = Some(error);
         }
         self.apply_script_notice(app);
         app.error = self
-            .submit(OperatorCommand::RelogNow, Targets::Profile(name))
+            .submit(
+                OperatorCommand::Session(SessionCommand::RelogNow),
+                Targets::Profile(name),
+            )
             .err();
     }
 
@@ -121,14 +145,17 @@ impl TuiSession {
         self.scripts.stage_cancel_queued("removed");
         if let Err(error) = self.submit_with(
             app,
-            OperatorCommand::CancelQueuedStart,
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::CancelQueuedStart)),
             Targets::Profile(name),
         ) {
             app.error = Some(error);
         }
         self.apply_script_notice(app);
         let startup_identity = self.core.profile_identity(name);
-        let submitted = match self.submit(OperatorCommand::Remove, Targets::Profile(name)) {
+        let submitted = match self.submit(
+            OperatorCommand::Session(SessionCommand::Remove),
+            Targets::Profile(name),
+        ) {
             Ok(submitted) => submitted,
             Err(error) => {
                 app.error = Some(error);
@@ -158,7 +185,10 @@ impl TuiSession {
     /// load and login.
     pub(super) fn focus(&mut self, name: &str) {
         self.cancel_startup_focus();
-        if let Err(error) = self.submit(OperatorCommand::Select, Targets::Profile(name)) {
+        if let Err(error) = self.submit(
+            OperatorCommand::Session(SessionCommand::Select),
+            Targets::Profile(name),
+        ) {
             self.error = Some(error);
         }
     }
@@ -169,7 +199,10 @@ impl TuiSession {
         if !self.map_desk.stage_game_input(event) {
             return Some("game input frame is full".into());
         }
-        match self.submit(OperatorCommand::GameInput, Targets::Profile(name)) {
+        match self.submit(
+            OperatorCommand::Map(MapCommand::GameInput),
+            Targets::Profile(name),
+        ) {
             Err(error) => Some(error),
             Ok(submitted) => self
                 .core
@@ -243,7 +276,7 @@ impl TuiSession {
         app.error = self
             .submit_with(
                 app,
-                OperatorCommand::ScriptPaintInput,
+                OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ScriptPaintInput)),
                 Targets::Profile(name),
             )
             .err();
@@ -262,7 +295,7 @@ impl TuiSession {
         app.error = self
             .submit_with(
                 app,
-                OperatorCommand::ScriptPaintInput,
+                OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ScriptPaintInput)),
                 Targets::Profile(name),
             )
             .err();

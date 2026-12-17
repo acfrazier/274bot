@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Frontend parity census: which `OperatorCommand` variants each surface submits.
 
-Reads the variant list of `OperatorCommand` in `crates/frontend-core/src/command/kinds.rs`
-and finds `OperatorCommand::<Variant>` in the product sources (test files and
+Reads the variant list of `OperatorCommand` in `crates/frontend-core/src/command/kinds.rs`.
+When a variant carries a nested sub-enum payload (e.g. `Session(SessionCommand)`),
+discovery recurses into that enum and reports its leaf variants instead of the
+group name. Finds each leaf's qualified use in the product sources (test files and
 `#[cfg(test)]` modules excluded) of `crates/panel` and `crates/tui`. A variant
 that only one surface names, or that neither names, must be listed in
 `allowlist.toml` with the exact coverage it has. A new gap, a stale entry and a
@@ -37,7 +39,8 @@ DEFAULT_ROOT = HERE.parents[1]
 COMMAND_REL = "crates/frontend-core/src/command/kinds.rs"
 SURFACES = ("panel", "tui")
 TEST_PATH_RE = re.compile(r"(^|/)tests?/|_tests?\.rs$|(^|/)tests?\.rs$|test_support|test_alloc")
-USE_RE = re.compile(r"\bOperatorCommand::([A-Z][A-Za-z0-9]*)")
+USE_RE = re.compile(r"\b([A-Z][A-Za-z0-9]*)::([A-Z][A-Za-z0-9]*)")
+ENUM_RE = re.compile(r"\benum\s+([A-Z][A-Za-z0-9]*)(?:\s*<[^>{}]*>)?\s*\{")
 
 # Comments and literals: matched in one pass so a `//` inside a string, or a
 # brace inside a literal, cannot confuse the later scans.
@@ -72,30 +75,87 @@ def balanced_end(text: str, open_index: int) -> int:
     return index
 
 
-def operator_variants(source: str) -> list[str]:
-    clean = strip_noise(source)
-    header = re.search(r"\bpub enum OperatorCommand\s*\{", clean)
-    if header is None:
-        raise ValueError("`pub enum OperatorCommand` not found")
-    open_index = header.end() - 1
-    body = clean[open_index + 1 : balanced_end(clean, open_index) - 1]
+def enum_declarations(clean: str) -> dict[str, str]:
+    """Map each enum declared in `clean` to its body, keyed by variant-safe name."""
+    declarations = {}
+    for match in ENUM_RE.finditer(clean):
+        open_index = match.end() - 1
+        declarations[match.group(1)] = clean[open_index + 1 : balanced_end(clean, open_index) - 1]
+    return declarations
+
+
+def split_variants(body: str) -> list[str]:
+    """Top-level comma-separated variant pieces, with attributes blanked out."""
     body = re.sub(r"#\s*\[", "#[", body)
     while (attr := body.find("#[")) != -1:
-        body = body[:attr] + " " * (balanced_end(body, attr + 1) - attr) + body[balanced_end(body, attr + 1) :]
-    variants, depth, piece = [], 0, ""
+        end = balanced_end(body, attr + 1)
+        body = body[:attr] + " " * (end - attr) + body[end:]
+    pieces, depth, piece = [], 0, ""
     for char in body + ",":
         if char in "({[":
             depth += 1
         elif char in ")}]":
             depth -= 1
         if char == "," and depth == 0:
-            name = re.match(r"\s*([A-Z][A-Za-z0-9]*)", piece)
-            if name:
-                variants.append(name.group(1))
+            pieces.append(piece)
             piece = ""
         else:
             piece += char
+    return pieces
+
+
+def variant_parts(piece: str) -> tuple[str, str | None] | None:
+    """Variant name and nested enum name, or None for non-variant pieces.
+
+    The nested enum name is returned only for the group shape `Name(EnumType)`:
+    a single tuple payload that is exactly one declared enum type. Struct
+    payloads, multi-field tuples and plain scalar payloads are leaves.
+    """
+    name = re.match(r"\s*([A-Z][A-Za-z0-9]*)", piece)
+    if name is None:
+        return None
+    rest = piece[name.end() :].lstrip()
+    if not rest.startswith("("):
+        return name.group(1), None
+    payload = rest[1 : balanced_end(rest, 0) - 1]
+    nested = re.fullmatch(r"\s*([A-Z][A-Za-z0-9]*)\s*", payload)
+    return name.group(1), nested.group(1) if nested else None
+
+
+def command_leaves(source: str) -> list[tuple[str, str]]:
+    """Leaf variant names reachable from `OperatorCommand`, depth first.
+
+    A variant of the group shape `Name(EnumType)` — a single tuple payload that
+    is a command enum declared in the same source — is expanded: discovery
+    continues into that enum (e.g. `Session(SessionCommand)` yields
+    `SessionCommand`'s variants). Any other variant is reported by its own name.
+    Enums not reachable from `OperatorCommand` are never scanned.
+    """
+    clean = strip_noise(source)
+    declarations = enum_declarations(clean)
+    if not re.search(r"\bpub enum OperatorCommand\s*(?:<[^>{}]*>)?\s*\{", clean):
+        raise ValueError("`pub enum OperatorCommand` not found")
+    variants: list[tuple[str, str]] = []
+
+    def collect(enum: str, active: frozenset[str]) -> None:
+        if enum in active:
+            raise ValueError(f"cyclic enum payload involving `{enum}`")
+        for piece in split_variants(declarations[enum]):
+            parts = variant_parts(piece)
+            if parts is None:
+                continue
+            name, nested = parts
+            if nested and nested.endswith("Command") and nested in declarations:
+                collect(nested, active | {enum})
+            else:
+                variants.append((enum, name))
+
+    collect("OperatorCommand", frozenset())
     return variants
+
+
+def operator_variants(source: str) -> list[str]:
+    return [name for _, name in command_leaves(source)]
 
 
 def drop_test_modules(clean: str) -> str:
@@ -110,8 +170,8 @@ def drop_test_modules(clean: str) -> str:
     return "".join(out)
 
 
-def surface_uses(root: Path, surface: str) -> set[str]:
-    used: set[str] = set()
+def surface_uses(root: Path, surface: str) -> set[tuple[str, str]]:
+    used: set[tuple[str, str]] = set()
     base = root / "crates" / surface / "src"
     for path in sorted(base.rglob("*.rs")):
         if TEST_PATH_RE.search(path.relative_to(base).as_posix()):
@@ -122,9 +182,10 @@ def surface_uses(root: Path, surface: str) -> set[str]:
 
 
 def coverage(root: Path) -> dict[str, dict[str, bool]]:
-    variants = operator_variants((root / COMMAND_REL).read_text(encoding="utf-8"))
+    leaves = command_leaves((root / COMMAND_REL).read_text(encoding="utf-8"))
     uses = {surface: surface_uses(root, surface) for surface in SURFACES}
-    return {name: {surface: name in uses[surface] for surface in SURFACES} for name in variants}
+    return {name: {surface: (owner, name) in uses[surface] for surface in SURFACES}
+            for owner, name in leaves}
 
 
 def load_allowlist(path: Path) -> dict[str, dict]:
@@ -208,6 +269,50 @@ pub enum OperatorCommand {
 
     def test_variants(self) -> None:
         self.assertEqual(operator_variants(self.ENUM), ["Load", "Pick", "Struct", "Quit"])
+
+    def test_nested_enum_variants(self) -> None:
+        source = """
+pub enum OperatorCommand {
+    Session(SessionCommand),
+    Vault(VaultCommand),
+    Quit,
+}
+pub enum SessionCommand {
+    Load,
+    SetAutoLogin(bool),
+    Close { reason: FormClose },
+}
+pub enum VaultCommand {
+    Unlock(VaultInnerCommand),
+    Lock,
+}
+pub enum VaultInnerCommand {
+    Reveal,
+}
+pub enum FormClose {
+    Cancel,
+}
+pub enum Unrelated {
+    Ghost,
+}
+"""
+        self.assertEqual(
+            operator_variants(source),
+            ["Load", "SetAutoLogin", "Close", "Reveal", "Lock", "Quit"],
+        )
+
+    def test_nested_payload_plain_types_stay_leaf(self) -> None:
+        source = """
+pub enum OperatorCommand {
+    Pick(u16, Vec<(u8, u8)>),
+    Struct { a: u8, b: Option<(u8, u8)> },
+    SetMode(Other),
+}
+pub enum Other {
+    Padding(u8),
+}
+"""
+        self.assertEqual(operator_variants(source), ["Pick", "Struct", "SetMode"])
 
     def test_coverage_ignores_noise_and_tests(self) -> None:
         self.write("crates/panel/src/a.rs", 'fn f() { c(OperatorCommand::Load); c(OperatorCommand::Quit); }\n')

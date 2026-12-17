@@ -3,6 +3,7 @@
 //! column under them. Everything here slices borrowed text and allocates
 //! nothing per frame beyond the rows' own labels.
 
+use frontend_core::nav_prefs::{NavInterface, NavWalk};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -34,17 +35,25 @@ const ROW_SETTINGS: [Option<&'static [Setting]>; ROWS] = [
     None,
     None,
     None,
-    Some(&[Setting::Nav(frontend_core::NavPreference::AllowTeleports)]),
-    Some(&[Setting::Nav(frontend_core::NavPreference::AllowWilderness)]),
-    Some(&[Setting::Nav(frontend_core::NavPreference::AllowBankFetch)]),
+    Some(&[Setting::Nav(frontend_core::NavPreference::Walk(
+        NavWalk::AllowTeleports,
+    ))]),
+    Some(&[Setting::Nav(frontend_core::NavPreference::Walk(
+        NavWalk::AllowWilderness,
+    ))]),
+    Some(&[Setting::Nav(frontend_core::NavPreference::Walk(
+        NavWalk::AllowBankFetch,
+    ))]),
     Some(&[Setting::DangerRouting]),
-    Some(&[Setting::Nav(
-        frontend_core::NavPreference::AllowPrereqDialogue,
-    )]),
-    Some(&[Setting::Nav(frontend_core::NavPreference::AllowQuestStart)]),
-    Some(&[Setting::Nav(
-        frontend_core::NavPreference::PauseScriptOnManualWalkAbort,
-    )]),
+    Some(&[Setting::Nav(frontend_core::NavPreference::Walk(
+        NavWalk::AllowPrereqDialogue,
+    ))]),
+    Some(&[Setting::Nav(frontend_core::NavPreference::Walk(
+        NavWalk::AllowQuestStart,
+    ))]),
+    Some(&[Setting::Nav(frontend_core::NavPreference::Interface(
+        NavInterface::PauseScriptOnManualWalkAbort,
+    ))]),
     Some(&[Setting::MapBake]),
     None,
     Some(&[Setting::QuesterPaths]),

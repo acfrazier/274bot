@@ -3,6 +3,7 @@
 //! file, settling queued writes, and recording saved-setting transitions for
 //! a watching front end.
 
+use crate::nav_prefs::NavInterface;
 use std::time::Instant;
 
 #[cfg(any(test, feature = "test-support"))]
@@ -20,7 +21,7 @@ use crate::walk_permissions::WalkGlobalsView;
 use crate::OperatorSession;
 
 impl<Io> OperatorSession<Io> {
-    /// Stage the notice the next [`crate::command::OperatorCommand::AcknowledgeNotice`]
+    /// Stage the notice the next [`crate::command::command::NoticesCommand::AcknowledgeNotice`]
     /// answers.
     pub fn stage_notice(&mut self, notice: Notice) {
         self.commands.stage_notice(notice);
@@ -120,7 +121,7 @@ impl<Io> OperatorSession<Io> {
         }
         let pause = crate::nav_prefs::nav_preference(
             preferences,
-            NavPreference::PauseScriptOnManualWalkAbort,
+            NavPreference::Interface(NavInterface::PauseScriptOnManualWalkAbort),
         )
         .unwrap_or(true);
         self.set_pause_script_on_manual_walk_abort(pause);

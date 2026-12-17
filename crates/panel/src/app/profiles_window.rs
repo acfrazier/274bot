@@ -1,6 +1,7 @@
 //! The Profiles window: list, editor and form.
 
 use super::*;
+use frontend_core::command::{FormCommand, ProfileCommand};
 
 /// Consume an opener's one-shot focus request for `window` (see
 /// [`Session::open_window`]). Call immediately before its `Begin`: an
@@ -499,7 +500,9 @@ fn profile_form_body(ui: &Ui, session: &mut Session) {
         .build();
     if username_changed {
         let _ = session.submit(
-            OperatorCommand::EditProfileDraft(frontend_core::command::ProfileDraftField::Username),
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(
+                frontend_core::command::ProfileDraftField::Username,
+            ))),
             Targets::Application,
         );
     }
@@ -511,7 +514,9 @@ fn profile_form_body(ui: &Ui, session: &mut Session) {
         .build()
     {
         let _ = session.submit(
-            OperatorCommand::EditProfileDraft(frontend_core::command::ProfileDraftField::Password),
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(
+                frontend_core::command::ProfileDraftField::Password,
+            ))),
             Targets::Application,
         );
     }

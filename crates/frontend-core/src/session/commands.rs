@@ -21,6 +21,10 @@
 //! show; the command report is the typed, request-correlated record over
 //! them.
 
+use crate::command::{
+    CatalogCommand, DisplayCommand, MapCommand, PreferencesCommand, ScriptsCommand, SessionCommand,
+    VaultCommand,
+};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -95,7 +99,7 @@ impl<Io> OperatorSession<Io> {
         if let Err(error) = &submitted {
             let bots = self.refused_bots(targets);
             self.record_refusal(command, &bots, &error.to_string());
-            if command == OperatorCommand::Quit {
+            if command == OperatorCommand::Session(SessionCommand::Quit) {
                 self.close_play();
             }
         }
@@ -175,7 +179,7 @@ impl<Io> OperatorSession<Io> {
     /// end's refusal before it can submit ([`Self::refuse_unsubmitted`]). Never
     /// for `GameInput`, which is staged every frame.
     fn record_refusal(&mut self, command: OperatorCommand, bots: &str, reason: &str) {
-        if command == OperatorCommand::GameInput {
+        if command == OperatorCommand::Map(MapCommand::GameInput) {
             return;
         }
         self.commands.refusals += 1;
@@ -385,7 +389,9 @@ impl<Io> OperatorSession<Io> {
         targets: Targets<'_>,
         surface: &mut S,
     ) -> OperatorCommand {
-        if command != OperatorCommand::ScriptPaintInput {
+        if command
+            != OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ScriptPaintInput))
+        {
             return command;
         }
         let mut models = surface.models();
@@ -555,25 +561,27 @@ impl<Io> OperatorSession<Io> {
 
     /// The members of a row's "all".
     fn everyone(&self, command: OperatorCommand, names: &mut Vec<String>) {
-        match command {
-            OperatorCommand::Load => {
-                for name in self.profile_names() {
-                    if !self.fleet.members().contains(&name) && !names.contains(&name) {
-                        names.push(name);
+        if command == OperatorCommand::Session(SessionCommand::Load) {
+            for name in self.profile_names() {
+                if !self.fleet.members().contains(&name) && !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            return;
+        }
+        names.extend(self.fleet.members().iter().cloned());
+        if matches!(
+            command,
+            OperatorCommand::Session(SessionCommand::Logout)
+                | OperatorCommand::Session(SessionCommand::Quit)
+        ) {
+            if let Some(play) = self.play.as_ref() {
+                for status in play.statuses() {
+                    if !names.contains(&status.username) {
+                        names.push(status.username);
                     }
                 }
             }
-            OperatorCommand::Logout | OperatorCommand::Quit => {
-                names.extend(self.fleet.members().iter().cloned());
-                if let Some(play) = self.play.as_ref() {
-                    for status in play.statuses() {
-                        if !names.contains(&status.username) {
-                            names.push(status.username);
-                        }
-                    }
-                }
-            }
-            _ => names.extend(self.fleet.members().iter().cloned()),
         }
     }
 
@@ -687,13 +695,15 @@ impl<Io> OperatorSession<Io> {
 const fn needs_surface(command: OperatorCommand) -> bool {
     matches!(
         command,
-        OperatorCommand::Load
-            | OperatorCommand::Login
-            | OperatorCommand::RelogNow
-            | OperatorCommand::Remove
-            | OperatorCommand::SetDraw(..)
-            | OperatorCommand::UnlockVault
-            | OperatorCommand::CreateVault
+        OperatorCommand::Session(SessionCommand::Load)
+            | OperatorCommand::Session(SessionCommand::Login)
+            | OperatorCommand::Session(SessionCommand::RelogNow)
+            | OperatorCommand::Session(SessionCommand::Remove)
+            | OperatorCommand::Preferences(PreferencesCommand::Display(DisplayCommand::SetDraw(
+                ..
+            )))
+            | OperatorCommand::Vault(VaultCommand::UnlockVault)
+            | OperatorCommand::Vault(VaultCommand::CreateVault)
     )
 }
 

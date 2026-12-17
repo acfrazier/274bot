@@ -8,6 +8,7 @@
 //!
 //! The per-profile heap stays separately bounded by `fleet_model_alloc.rs`
 //! (1,024 B fixed + 400 B per row); this gate bounds the per-frame cost.
+use frontend_core::command::SessionCommand;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -105,7 +106,11 @@ fn session(label: &str, loaded: usize, unloaded: usize) -> OperatorSession<()> {
     let names: Vec<String> = (0..loaded).map(|index| format!("bot{index:04}")).collect();
     if !names.is_empty() {
         session
-            .submit(OperatorCommand::Load, Targets::Profiles(&names), &mut Bare)
+            .submit(
+                OperatorCommand::Session(SessionCommand::Load),
+                Targets::Profiles(&names),
+                &mut Bare,
+            )
             .expect("load");
     }
     session.poll();

@@ -1,6 +1,7 @@
 //! Play start and startup focus handling.
 
 use super::*;
+use frontend_core::command::VaultCommand;
 
 impl Session {
     /// Build the hook with the panel's per-session state and launch template.
@@ -37,11 +38,11 @@ impl Session {
         let row = if path.is_file() {
             self.core
                 .stage_vault_unlock(path.to_path_buf(), pass, launch);
-            OperatorCommand::UnlockVault
+            OperatorCommand::Vault(VaultCommand::UnlockVault)
         } else {
             self.core
                 .stage_vault_create(path.to_path_buf(), pass, launch);
-            OperatorCommand::CreateVault
+            OperatorCommand::Vault(VaultCommand::CreateVault)
         };
         let (core, mut surface) = self.core_and_surface();
         surface.frame_hook = Some(hook);

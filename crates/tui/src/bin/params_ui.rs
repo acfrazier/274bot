@@ -1,6 +1,8 @@
 //! Script parameter, loadout and server modals: key handling and settings sync.
 
 use super::*;
+use crate::app::TerminalAction;
+use frontend_core::command::{LoadoutCommand, ParametersCommand, ScriptsCommand, ServerCommand};
 
 impl TuiSession {
     fn params_bag(
@@ -25,7 +27,9 @@ impl TuiSession {
         let Some(profile) = app.focused_name() else {
             self.refuse_command(
                 app,
-                OperatorCommand::SaveScriptSettings(frontend_core::command::CardKind::Native),
+                OperatorCommand::Scripts(ScriptsCommand::Parameters(
+                    ParametersCommand::SaveScriptSettings(frontend_core::command::CardKind::Native),
+                )),
                 &[],
                 Unavailable::NoFocusedBot.need(),
                 "parameters: no focused profile",
@@ -48,7 +52,7 @@ impl TuiSession {
     ) -> AppAction {
         let (Some(profile), Some(selection)) = (app.focused_name(), app.params_card()) else {
             app.params_state.open = false;
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         };
         let was_open = app.params_state.open;
         let was_editing = app.params_state.editing;
@@ -107,17 +111,24 @@ impl TuiSession {
             LoadoutsIntent::SelectNext => {
                 self.loadouts
                     .stage_selection((self.loadouts.selected() + 1) % count);
-                self.submit_loadout(app, OperatorCommand::SelectLoadout);
+                self.submit_loadout(app, OperatorCommand::Loadout(LoadoutCommand::SelectLoadout));
             }
             LoadoutsIntent::Save => {
                 self.loadouts.stage_draft(app.loadouts_state.text_loadout());
-                self.submit_loadout(app, OperatorCommand::SaveLoadout);
+                self.submit_loadout(app, OperatorCommand::Loadout(LoadoutCommand::SaveLoadout));
             }
-            LoadoutsIntent::Create => self.submit_loadout(app, OperatorCommand::CreateLoadout),
+            LoadoutsIntent::Create => {
+                self.submit_loadout(app, OperatorCommand::Loadout(LoadoutCommand::CreateLoadout))
+            }
             LoadoutsIntent::Duplicate => {
-                self.submit_loadout(app, OperatorCommand::DuplicateLoadout);
+                self.submit_loadout(
+                    app,
+                    OperatorCommand::Loadout(LoadoutCommand::DuplicateLoadout),
+                );
             }
-            LoadoutsIntent::Delete => self.submit_loadout(app, OperatorCommand::DeleteLoadout),
+            LoadoutsIntent::Delete => {
+                self.submit_loadout(app, OperatorCommand::Loadout(LoadoutCommand::DeleteLoadout))
+            }
         }
         if self.loadouts.generation() != generation {
             app.loadouts_state.fill(&self.loadouts);
@@ -132,7 +143,7 @@ impl TuiSession {
             return;
         }
         self.loadouts.stage_selection(0);
-        self.submit_loadout(app, OperatorCommand::SelectLoadout);
+        self.submit_loadout(app, OperatorCommand::Loadout(LoadoutCommand::SelectLoadout));
         app.loadouts_state.fill(&self.loadouts);
     }
 
@@ -263,7 +274,9 @@ impl TuiSession {
             .stage_settings_sync_prepare(&profile, &selection);
         match self.submit_with(
             app,
-            OperatorCommand::ApplySettingsToMarked(kind),
+            OperatorCommand::Scripts(ScriptsCommand::Parameters(
+                ParametersCommand::ApplySettingsToMarked(kind),
+            )),
             Targets::Profile(&profile),
         ) {
             Ok(_) => match self.scripts.prepared_settings_sync() {
@@ -283,7 +296,9 @@ impl TuiSession {
         if let Some(kind) = self.scripts.stage_settings_sync_apply() {
             if let Err(error) = self.submit_with(
                 app,
-                OperatorCommand::ApplySettingsToMarked(kind),
+                OperatorCommand::Scripts(ScriptsCommand::Parameters(
+                    ParametersCommand::ApplySettingsToMarked(kind),
+                )),
                 Targets::Everyone,
             ) {
                 app.error = Some(error);
@@ -319,7 +334,9 @@ fn save_param_setting(session: &mut TuiSession, app: &mut TuiApp, save: ParamSav
         .stage_setting(Some(save.profile), save.selection, &save.field, save.value);
     if let Err(error) = session.submit_with(
         app,
-        OperatorCommand::SaveScriptSettings(kind),
+        OperatorCommand::Scripts(ScriptsCommand::Parameters(
+            ParametersCommand::SaveScriptSettings(kind),
+        )),
         Targets::Profile(save.profile),
     ) {
         app.params_state = save.rollback.clone();
@@ -345,7 +362,9 @@ fn discard_param_edit(
         session.scripts.stage_parameter_discard(edit_key);
         if let Err(error) = session.submit_with(
             app,
-            OperatorCommand::DiscardParameterText,
+            OperatorCommand::Scripts(ScriptsCommand::Parameters(
+                ParametersCommand::DiscardParameterText,
+            )),
             Targets::Application,
         ) {
             app.error = Some(error);
@@ -384,7 +403,7 @@ fn servers_save_edit(session: &mut TuiSession, app: &mut TuiApp) {
             let target = app.servers_state.target_name.clone();
             app.servers_state.local_error = None;
             session.core.stage_edit_server(expected, target, profile);
-            session.submit_server_roster(app, OperatorCommand::EditServer);
+            session.submit_server_roster(app, OperatorCommand::Server(ServerCommand::EditServer));
         }
         Err(error) => app.servers_state.local_error = Some(error),
     }
@@ -399,7 +418,7 @@ fn servers_add_custom(session: &mut TuiSession, app: &mut TuiApp) {
             };
             app.servers_state.local_error = None;
             session.core.stage_add_server(expected, profile);
-            session.submit_server_roster(app, OperatorCommand::AddServer);
+            session.submit_server_roster(app, OperatorCommand::Server(ServerCommand::AddServer));
         }
         Err(error) => app.servers_state.local_error = Some(error),
     }
@@ -412,7 +431,7 @@ fn servers_remove(session: &mut TuiSession, app: &mut TuiApp) {
     } else if let Some(expected) = expected_server_version(session, app) {
         app.servers_state.local_error = None;
         session.core.stage_remove_server(expected, target);
-        session.submit_server_roster(app, OperatorCommand::RemoveServer);
+        session.submit_server_roster(app, OperatorCommand::Server(ServerCommand::RemoveServer));
     } else {
         app.servers_state.local_error = Some("server roster is still loading".into());
     }
@@ -435,7 +454,7 @@ fn servers_add_preset(
     };
     app.servers_state.local_error = None;
     session.core.stage_add_server_preset(expected, &preset.name);
-    session.submit_server_roster(app, OperatorCommand::AddServerPreset);
+    session.submit_server_roster(app, OperatorCommand::Server(ServerCommand::AddServerPreset));
 }
 
 fn expected_server_version(

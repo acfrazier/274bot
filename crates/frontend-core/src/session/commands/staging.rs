@@ -71,7 +71,7 @@ impl<Io> OperatorSession<Io> {
         }
     }
 
-    /// Stage a new custom server profile for the next [`OperatorCommand::AddServer`],
+    /// Stage a new custom server profile for the next [`crate::command::ServerCommand::AddServer`],
     /// checked against the `expected` roster version the operator loaded.
     pub fn stage_add_server(
         &mut self,
@@ -81,7 +81,7 @@ impl<Io> OperatorSession<Io> {
         self.commands.servers.staged_add = Some((expected, profile));
     }
 
-    /// Stage a shipped preset name for the next [`OperatorCommand::AddServerPreset`],
+    /// Stage a shipped preset name for the next [`crate::command::ServerCommand::AddServerPreset`],
     /// checked against the `expected` roster version the operator loaded.
     pub fn stage_add_server_preset(
         &mut self,
@@ -91,7 +91,7 @@ impl<Io> OperatorSession<Io> {
         self.commands.servers.staged_preset = Some((expected, preset.into()));
     }
 
-    /// Stage an edit replacing `target` for the next [`OperatorCommand::EditServer`],
+    /// Stage an edit replacing `target` for the next [`crate::command::ServerCommand::EditServer`],
     /// checked against the `expected` roster version the operator loaded.
     pub fn stage_edit_server(
         &mut self,
@@ -102,7 +102,7 @@ impl<Io> OperatorSession<Io> {
         self.commands.servers.staged_edit = Some((expected, target.into(), profile));
     }
 
-    /// Stage a server name to remove for the next [`OperatorCommand::RemoveServer`],
+    /// Stage a server name to remove for the next [`crate::command::ServerCommand::RemoveServer`],
     /// checked against the `expected` roster version the operator loaded.
     pub fn stage_remove_server(
         &mut self,
@@ -152,7 +152,7 @@ impl<Io> OperatorSession<Io> {
     }
 
     /// Stage a new profile with `username`, `password`, a fresh uid and
-    /// default settings for the next [`OperatorCommand::CreateProfile`].
+    /// default settings for the next [`crate::command::AccountCommand::CreateProfile`].
     pub fn stage_new_profile(&mut self, username: &str, password: &str) {
         let uid = self.fresh_uid();
         let profile = vault::Profile {
@@ -170,7 +170,7 @@ impl<Io> OperatorSession<Io> {
         ));
     }
 
-    /// Stage `profile` as the write the next [`OperatorCommand::SaveProfile`]
+    /// Stage `profile` as the write the next [`crate::command::AccountCommand::SaveProfile`]
     /// commits, `mirror` applied to a running slot when it is durable
     /// (tests: the profile form stages this for the panel).
     #[cfg(any(test, feature = "test-support"))]
@@ -183,19 +183,19 @@ impl<Io> OperatorSession<Io> {
         self.stage_profile_write(StagedProfileWrite::new(profile, None, false, mirror, label));
     }
 
-    /// Stage the guardian edit the next [`OperatorCommand::SetGuardian`]
+    /// Stage the guardian edit the next [`crate::command::AccountCommand::SetGuardian`]
     /// commits.
     pub fn stage_guardian(&mut self, edit: GuardianEdit) {
         self.commands.guardian = Some(edit);
     }
 
-    /// Stage the survival edit the next [`OperatorCommand::SetSurvival`]
+    /// Stage the survival edit the next [`crate::command::AccountCommand::SetSurvival`]
     /// commits.
     pub fn stage_survival(&mut self, edit: SurvivalEdit) {
         self.commands.survival = Some(edit);
     }
 
-    /// Stage that the next [`OperatorCommand::Select`] also brings the
+    /// Stage that the next [`crate::command::SessionCommand::Select`] also brings the
     /// member's worker up without changing its login intent (the panel's
     /// chooser pick; a TUI focus change only selects). The submit needs
     /// the surface's slot devices.
@@ -203,13 +203,13 @@ impl<Io> OperatorSession<Io> {
         self.commands.select_opens_slot = true;
     }
 
-    /// Stage an external friendly character name for [`OperatorCommand::AddExtraFriendlyName`]
-    /// or [`OperatorCommand::RemoveExtraFriendlyName`].
+    /// Stage an external friendly character name for [`crate::command::CombatCommand::AddExtraFriendlyName`]
+    /// or [`crate::command::CombatCommand::RemoveExtraFriendlyName`].
     pub fn stage_extra_friendly_name(&mut self, name: impl Into<String>) {
         self.commands.stage_extra_friendly_name(name.into());
     }
 
-    /// Stage the combat-engine choice for [`OperatorCommand::SetCombatEngine`].
+    /// Stage the combat-engine choice for [`crate::command::CombatCommand::SetCombatEngine`].
     pub fn stage_combat_engine(
         &mut self,
         preference: crate::combat_engine_prefs::CombatEnginePreference,

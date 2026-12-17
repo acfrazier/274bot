@@ -172,7 +172,7 @@ pub trait SlotSurface {
     /// while it dispatches.
     fn models(&mut self) -> crate::models::Models<'_>;
 
-    /// A draw-policy switch changed ([`crate::OperatorCommand::SetDraw`]):
+    /// A draw-policy switch changed ([`crate::command::DisplayCommand::SetDraw`]):
     /// apply it to the surface's own render and input devices (the panel's
     /// render mirror and capture channel). The session already holds and
     /// saved the new value.
@@ -183,8 +183,8 @@ pub trait SlotSurface {
     fn residency_changed(&mut self, _residency: crate::ViewportResidency) {}
 
     /// The front end's per-frame client work for the play that
-    /// [`crate::OperatorCommand::UnlockVault`] or
-    /// [`crate::OperatorCommand::CreateVault`] starts. The session asks for
+    /// [`crate::command::VaultCommand::UnlockVault`] or
+    /// [`crate::command::VaultCommand::CreateVault`] starts. The session asks for
     /// it only while it dispatches one of those rows and never keeps it
     /// apart from the play. `None` (the default): the surface does no
     /// per-frame client work (headless).

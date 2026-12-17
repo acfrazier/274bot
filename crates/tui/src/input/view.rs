@@ -1,3 +1,4 @@
+use crate::app::TerminalAction;
 use crossterm::event::{KeyCode, KeyEvent};
 
 use crate::app::{AppAction, TuiApp};
@@ -19,7 +20,7 @@ impl TuiApp {
             return self.scene_key(&key);
         }
         if !self.view_hosts_map() {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         if let Some(command) = table_command(MAP_KEYS, &key) {
             return self.run_command(command);
@@ -31,7 +32,7 @@ impl TuiApp {
     /// the zoom is the viewport's own.
     fn scene_key(&mut self, key: &KeyEvent) -> AppAction {
         if !is_text(key) {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         match key.code {
             KeyCode::Left => self.orbit_view(-YAW_STEP, 0),
@@ -41,7 +42,7 @@ impl TuiApp {
             KeyCode::Char('0') => self.reset_view(),
             KeyCode::Char('x') => {
                 self.scene.toggle_xray();
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             KeyCode::Char('+' | '=') => self.zoom_view(1),
             KeyCode::Char('-' | '_') => self.zoom_view(-1),
@@ -57,15 +58,15 @@ impl TuiApp {
             KeyCode::Char('m') => self.scene_menu_key(),
             KeyCode::Char('g') => {
                 self.toggle_control();
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             KeyCode::Char('W') => self.scene_walk_key(),
             KeyCode::Char('w' | 'a' | 's' | 'd') => self.scene_step_key(code),
             KeyCode::Esc => {
                 self.clear_pointing();
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
-            _ => AppAction::None,
+            _ => AppAction::Terminal(TerminalAction::None),
         }
     }
 
@@ -85,12 +86,12 @@ impl TuiApp {
             _ => return None,
         };
         self.step_target(forward);
-        Some(AppAction::None)
+        Some(AppAction::Terminal(TerminalAction::None))
     }
 
     fn zoom_view(&mut self, steps: i32) -> AppAction {
         self.scene.camera.zoom_by(steps);
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 
     /// The keys every Inspector tab shares.

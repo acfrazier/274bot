@@ -1,6 +1,11 @@
 //! Script start, polling, reload, pause/stop and load.
 
 use super::*;
+#[cfg(any(feature = "js", feature = "luau"))]
+use frontend_core::command::CatalogCommand;
+#[cfg(feature = "js")]
+use frontend_core::command::ProfileCommand;
+use frontend_core::command::{RunCommand, ScriptsCommand};
 
 impl TuiSession {
     /// Show the script coordinator's latest notice on the strip.
@@ -16,7 +21,7 @@ impl TuiSession {
         let Some(name) = app.focused_name() else {
             self.refuse_command(
                 app,
-                OperatorCommand::StartScript,
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::StartScript)),
                 &[],
                 Unavailable::NoFocusedBot.need(),
                 "script: no focused profile",
@@ -35,9 +40,11 @@ impl TuiSession {
                 return;
             }
         }
-        if let Err(error) =
-            self.submit_with(app, OperatorCommand::StartScript, Targets::Profile(&name))
-        {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::StartScript)),
+            Targets::Profile(&name),
+        ) {
             app.error = Some(format!("script: {error}"));
             self.apply_script_notice(app);
             return;
@@ -55,10 +62,14 @@ impl TuiSession {
         name: &str,
     ) -> Result<(), String> {
         self.scripts.stage_browse_pick(sel.duplicate());
-        self.submit_with(app, OperatorCommand::PickBrowseCard, Targets::Application)?;
         self.submit_with(
             app,
-            OperatorCommand::SelectScriptCard,
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::PickBrowseCard)),
+            Targets::Application,
+        )?;
+        self.submit_with(
+            app,
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::SelectScriptCard)),
             Targets::Profile(name),
         )?;
         Ok(())
@@ -123,7 +134,9 @@ impl TuiSession {
         self.profile_import_preview_pending = false;
         if let Err(error) = self.submit_with(
             app,
-            OperatorCommand::PreviewProfileImport,
+            OperatorCommand::Profile(ProfileCommand::Import(
+                frontend_core::command::ImportCommand::PreviewProfileImport,
+            )),
             Targets::Application,
         ) {
             app.error = Some(error);
@@ -201,9 +214,9 @@ impl TuiSession {
             self.scripts
                 .reload_target(&self.core, focused.as_deref(), app.script_sel.as_ref());
         let command = if self.scripts.reload_confirmation_pending(target.as_ref()) {
-            OperatorCommand::ConfirmReload
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ConfirmReload))
         } else {
-            OperatorCommand::ReloadScripts
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ReloadScripts))
         };
         self.scripts.stage_reload_target(target);
         if let Err(error) = self.submit_with(app, command, Targets::Application) {
@@ -215,9 +228,11 @@ impl TuiSession {
 
     #[cfg(feature = "js")]
     pub(super) fn script_reload_cancel(&mut self, app: &mut TuiApp) {
-        if let Err(error) =
-            self.submit_with(app, OperatorCommand::CancelReload, Targets::Application)
-        {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::CancelReload)),
+            Targets::Application,
+        ) {
             app.error = Some(error);
         }
         app.reload_confirm = false;
@@ -228,9 +243,9 @@ impl TuiSession {
     pub(super) fn script_toggle_pause(&mut self, app: &mut TuiApp) {
         if let Some(name) = app.focused_name() {
             let row = if self.core.script_paused(&name) {
-                OperatorCommand::ResumeScript
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::ResumeScript))
             } else {
-                OperatorCommand::PauseScript
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::PauseScript))
             };
             if let Err(error) = self.submit(row, Targets::Profile(&name)) {
                 app.error = Some(error);
@@ -244,13 +259,16 @@ impl TuiSession {
             self.scripts.stage_cancel_queued("cancelled");
             if let Err(error) = self.submit_with(
                 app,
-                OperatorCommand::CancelQueuedStart,
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::CancelQueuedStart)),
                 Targets::Profile(&name),
             ) {
                 app.error = Some(error);
             }
             self.apply_script_notice(app);
-            if let Err(error) = self.submit(OperatorCommand::StopScript, Targets::Profile(&name)) {
+            if let Err(error) = self.submit(
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::StopScript)),
+                Targets::Profile(&name),
+            ) {
                 app.error = Some(error);
             }
         }
@@ -261,7 +279,11 @@ impl TuiSession {
     #[cfg(any(feature = "js", feature = "luau"))]
     pub(super) fn script_load(&mut self, app: &mut TuiApp, path: &Path) {
         self.scripts.stage_load_file(path.to_path_buf());
-        match self.submit_with(app, OperatorCommand::LoadScriptFile, Targets::Application) {
+        match self.submit_with(
+            app,
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::LoadScriptFile)),
+            Targets::Application,
+        ) {
             Ok(_) => {
                 app.script_sel = self.scripts.browse_selection().map(ScriptChoice::duplicate);
                 app.browse_changed = true;

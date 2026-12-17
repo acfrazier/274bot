@@ -2,6 +2,7 @@
 //! the fixture-boot identity path.
 
 use super::*;
+use frontend_core::command::VaultCommand;
 
 impl Session {
     /// Configure the optional prepare / run-prepared fixture path for the next live boot.
@@ -40,7 +41,7 @@ impl Session {
             Ok(path) => path,
             Err(error) => {
                 self.refuse_command(
-                    OperatorCommand::CreateVault,
+                    OperatorCommand::Vault(VaultCommand::CreateVault),
                     &[],
                     None,
                     &format!("server profile: {error}"),
@@ -72,7 +73,7 @@ impl Session {
     pub fn reset_vault_at(&mut self, path: &Path) -> bool {
         if self.core.vault_open() {
             self.refuse_command(
-                OperatorCommand::ResetVault,
+                OperatorCommand::Vault(VaultCommand::ResetVault),
                 &[],
                 None,
                 "reset vault: unlock / close the session first",
@@ -83,7 +84,7 @@ impl Session {
             Ok(server) => server,
             Err(error) => {
                 self.refuse_command(
-                    OperatorCommand::ResetVault,
+                    OperatorCommand::Vault(VaultCommand::ResetVault),
                     &[],
                     None,
                     &format!("server profile: {error}"),
@@ -92,7 +93,10 @@ impl Session {
             }
         };
         self.core.stage_vault_reset(path.to_path_buf(), &server);
-        let Some(submitted) = self.submit(OperatorCommand::ResetVault, Targets::Application) else {
+        let Some(submitted) = self.submit(
+            OperatorCommand::Vault(VaultCommand::ResetVault),
+            Targets::Application,
+        ) else {
             return false;
         };
         match self.core.command_failure(submitted.request()) {
@@ -114,7 +118,7 @@ impl Session {
             Ok(path) => path,
             Err(error) => {
                 self.refuse_command(
-                    OperatorCommand::ResetVault,
+                    OperatorCommand::Vault(VaultCommand::ResetVault),
                     &[],
                     None,
                     &format!("server profile: {error}"),
@@ -132,9 +136,9 @@ impl Session {
             .and_then(|()| self.require_bot_operation())
         {
             let command = if path.is_file() {
-                OperatorCommand::UnlockVault
+                OperatorCommand::Vault(VaultCommand::UnlockVault)
             } else {
-                OperatorCommand::CreateVault
+                OperatorCommand::Vault(VaultCommand::CreateVault)
             };
             self.refuse_command(command, &[], None, &msg.to_string());
             return false;

@@ -1,5 +1,6 @@
 use super::*;
 use crate::command::OperatorCommand;
+use crate::command::{CombatCommand, PreferencesCommand};
 use crate::pref_test_session::{open_ready_session, scratch_root, submit_and_wait};
 use crate::Setting;
 
@@ -66,7 +67,9 @@ fn a_saved_choice_survives_a_reopened_store_with_its_policy_path() {
         session.stage_combat_engine(saved.clone());
         submit_and_wait(
             &mut session,
-            OperatorCommand::SetCombatEngine,
+            OperatorCommand::Preferences(PreferencesCommand::Combat(
+                CombatCommand::SetCombatEngine,
+            )),
             Setting::CombatEngine,
         );
         assert_eq!(session.combat_engine_preference(), saved);
@@ -91,7 +94,9 @@ fn selecting_the_neural_engine_is_refused_without_the_feature() {
     });
     let request = session
         .submit(
-            OperatorCommand::SetCombatEngine,
+            OperatorCommand::Preferences(PreferencesCommand::Combat(
+                CombatCommand::SetCombatEngine,
+            )),
             Targets::Application,
             &mut BareSurface,
         )

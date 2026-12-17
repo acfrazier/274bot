@@ -1,3 +1,6 @@
+use crate::app::{
+    MarkAction, ProfileAction, ScriptSettingsAction, ScriptsAction, SessionAction, TerminalAction,
+};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use nav_planner::tile::Tile;
@@ -88,10 +91,13 @@ fn confirm_scroll(scroll: u16, code: KeyCode) -> u16 {
 impl TuiApp {
     pub(crate) fn modal_key(&mut self, key: KeyEvent) -> AppAction {
         let Some(modal) = self.modal.take() else {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         };
         let (keep, action) = match modal {
-            Modal::Help(state) => (self.help_key(state, key), AppAction::None),
+            Modal::Help(state) => (
+                self.help_key(state, key),
+                AppAction::Terminal(TerminalAction::None),
+            ),
             Modal::Palette(state) => self.palette_key(state, key),
             Modal::Confirm(confirm) => self.confirm_key(confirm, key),
             Modal::FleetCard(picker) => self.fleet_card_key(picker, key),
@@ -115,10 +121,11 @@ impl TuiApp {
             Modal::Manual => self.manual_key(key),
             #[cfg(feature = "js")]
             Modal::ProfileImport(view) => self.profile_import_key(view, key),
-            Modal::NewProfile(view) => {
-                (Some(Modal::NewProfile(view)), AppAction::NewProfileKey(key))
-            }
-            _ => (None, AppAction::None),
+            Modal::NewProfile(view) => (
+                Some(Modal::NewProfile(view)),
+                AppAction::Profile(ProfileAction::NewProfileKey(key)),
+            ),
+            _ => (None, AppAction::Terminal(TerminalAction::None)),
         }
     }
 
@@ -145,7 +152,7 @@ impl TuiApp {
     ) -> (Option<Modal>, AppAction) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
-            KeyCode::Esc => return (None, AppAction::None),
+            KeyCode::Esc => return (None, AppAction::Terminal(TerminalAction::None)),
             KeyCode::Enter => return self.palette_run(state),
             KeyCode::Char('p') if ctrl => state.cursor = state.cursor.saturating_sub(1),
             KeyCode::Char('n') if ctrl => state.cursor = state.cursor.saturating_add(1),
@@ -163,13 +170,19 @@ impl TuiApp {
         }
         let len = palette_commands(self, &state.query).len();
         state.cursor = state.cursor.min(len.saturating_sub(1));
-        (Some(Modal::Palette(state)), AppAction::None)
+        (
+            Some(Modal::Palette(state)),
+            AppAction::Terminal(TerminalAction::None),
+        )
     }
 
     fn palette_run(&mut self, mut state: PaletteState) -> (Option<Modal>, AppAction) {
         let commands = palette_commands(self, &state.query);
         let Some(&command) = commands.get(state.cursor) else {
-            return (Some(Modal::Palette(state)), AppAction::None);
+            return (
+                Some(Modal::Palette(state)),
+                AppAction::Terminal(TerminalAction::None),
+            );
         };
         match command.availability(self) {
             Ok(()) => (None, self.run_command(command)),
@@ -189,21 +202,38 @@ impl TuiApp {
             KeyCode::Esc | KeyCode::Char('n') | KeyCode::Char('N') => self.cancel_confirm(confirm),
             _ => {
                 confirm.scroll = confirm_scroll(confirm.scroll, key.code);
-                (Some(Modal::Confirm(confirm)), AppAction::None)
+                (
+                    Some(Modal::Confirm(confirm)),
+                    AppAction::Terminal(TerminalAction::None),
+                )
             }
         }
     }
 
     pub(super) fn run_confirm(&mut self, confirm: Confirm) -> (Option<Modal>, AppAction) {
         match &confirm.kind {
-            ConfirmKind::Remove(name) => (None, AppAction::Remove(name.clone())),
-            ConfirmKind::MemoryRelog(name) => (None, AppAction::MemoryRelogNow(name.clone())),
+            ConfirmKind::Remove(name) => (
+                None,
+                AppAction::Session(SessionAction::Remove(name.clone())),
+            ),
+            ConfirmKind::MemoryRelog(name) => (
+                None,
+                AppAction::Session(SessionAction::MemoryRelogNow(name.clone())),
+            ),
             ConfirmKind::Quit => {
                 self.quit = true;
-                (None, AppAction::Quit)
+                (None, AppAction::Session(SessionAction::Quit))
             }
-            ConfirmKind::RestartSettings { .. } => (None, AppAction::ScriptRestartSettings),
-            ConfirmKind::FleetPlan { action, .. } => (None, AppAction::RunFleetPlan(*action)),
+            ConfirmKind::RestartSettings { .. } => (
+                None,
+                AppAction::Scripts(ScriptsAction::Settings(
+                    ScriptSettingsAction::ScriptRestartSettings,
+                )),
+            ),
+            ConfirmKind::FleetPlan { action, .. } => (
+                None,
+                AppAction::Fleet(crate::app::FleetAction::RunFleetPlan(*action)),
+            ),
             ConfirmKind::TakeControl { act, .. } => {
                 let action = self.take_control_and_send(act);
                 (None, action)
@@ -213,29 +243,36 @@ impl TuiApp {
 
     pub(super) fn cancel_confirm(&mut self, confirm: Confirm) -> (Option<Modal>, AppAction) {
         let action = match &confirm.kind {
-            ConfirmKind::RestartSettings { .. } => AppAction::ScriptRestartLater,
-            ConfirmKind::FleetPlan { .. } => AppAction::CancelFleetPlan,
-            _ => AppAction::None,
+            ConfirmKind::RestartSettings { .. } => AppAction::Scripts(ScriptsAction::Settings(
+                ScriptSettingsAction::ScriptRestartLater,
+            )),
+            ConfirmKind::FleetPlan { .. } => {
+                AppAction::Fleet(crate::app::FleetAction::CancelFleetPlan)
+            }
+            _ => AppAction::Terminal(TerminalAction::None),
         };
         (None, action)
     }
 
     fn context_key(&mut self, mut menu: ContextMenu, key: KeyEvent) -> (Option<Modal>, AppAction) {
         match key.code {
-            KeyCode::Esc => return (None, AppAction::None),
+            KeyCode::Esc => return (None, AppAction::Terminal(TerminalAction::None)),
             KeyCode::Up | KeyCode::Char('k') => menu.cursor = menu.cursor.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') => {
                 menu.cursor = (menu.cursor + 1).min(menu.items.len().saturating_sub(1));
             }
             KeyCode::Enter => {
                 let Some(item) = menu.items.get(menu.cursor).cloned() else {
-                    return (None, AppAction::None);
+                    return (None, AppAction::Terminal(TerminalAction::None));
                 };
                 return (None, self.run_context_item(item));
             }
             _ => {}
         }
-        (Some(Modal::Context(menu)), AppAction::None)
+        (
+            Some(Modal::Context(menu)),
+            AppAction::Terminal(TerminalAction::None),
+        )
     }
 
     pub(super) fn run_context_item(&mut self, item: ContextItem) -> AppAction {
@@ -245,7 +282,9 @@ impl TuiApp {
                 .fleet_model
                 .index_of_name(&name)
                 .and_then(|index| crate::fleet::toggled_mark(&self.fleet_model, index))
-                .map_or(AppAction::None, |(name, on)| AppAction::SetMark(name, on)),
+                .map_or(AppAction::Terminal(TerminalAction::None), |(name, on)| {
+                    AppAction::Marks(MarkAction::SetMark(name, on))
+                }),
             ContextItem::Open(name, screen) => {
                 let select = self.select_bot(&name);
                 let show = self.show_screen(screen);
@@ -261,7 +300,7 @@ impl TuiApp {
 
     fn manual_key(&mut self, key: KeyEvent) -> (Option<Modal>, AppAction) {
         let code = match key.code {
-            KeyCode::Esc => return (None, AppAction::None),
+            KeyCode::Esc => return (None, AppAction::Terminal(TerminalAction::None)),
             KeyCode::Up => KeyCode::Char('w'),
             KeyCode::Down => KeyCode::Char('s'),
             KeyCode::Left => KeyCode::Char('a'),
@@ -270,11 +309,13 @@ impl TuiApp {
         };
         let yaw = self.camera_yaw();
         let action = match self.here {
-            Some(here) => wasd_step((here.x, here.z, here.level), code, yaw)
-                .map_or(AppAction::None, |(x, z, level)| {
-                    AppAction::WalkTile(Tile { x, z, level })
-                }),
-            None => AppAction::None,
+            Some(here) => wasd_step((here.x, here.z, here.level), code, yaw).map_or(
+                AppAction::Terminal(TerminalAction::None),
+                |(x, z, level)| {
+                    AppAction::Map(crate::app::MapAction::WalkTile(Tile { x, z, level }))
+                },
+            ),
+            None => AppAction::Terminal(TerminalAction::None),
         };
         (Some(Modal::Manual), action)
     }
@@ -293,7 +334,7 @@ impl TuiApp {
                     title,
                     text,
                 }),
-                AppAction::None,
+                AppAction::Terminal(TerminalAction::None),
             ),
             KeyCode::Down | KeyCode::Char('j') => (
                 Some(Modal::Message {
@@ -301,16 +342,18 @@ impl TuiApp {
                     title,
                     text,
                 }),
-                AppAction::None,
+                AppAction::Terminal(TerminalAction::None),
             ),
-            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => (None, AppAction::None),
+            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => {
+                (None, AppAction::Terminal(TerminalAction::None))
+            }
             _ => (
                 Some(Modal::Message {
                     scroll,
                     title,
                     text,
                 }),
-                AppAction::None,
+                AppAction::Terminal(TerminalAction::None),
             ),
         }
     }
@@ -322,12 +365,18 @@ impl TuiApp {
         key: KeyEvent,
     ) -> (Option<Modal>, AppAction) {
         match view.on_key(key) {
-            Some(ImportAction::Close) => (None, AppAction::ProfileImport(ImportAction::Close)),
+            Some(ImportAction::Close) => (
+                None,
+                AppAction::Profile(ProfileAction::ProfileImport(ImportAction::Close)),
+            ),
             Some(action) => (
                 Some(Modal::ProfileImport(view)),
-                AppAction::ProfileImport(action),
+                AppAction::Profile(ProfileAction::ProfileImport(action)),
             ),
-            None => (Some(Modal::ProfileImport(view)), AppAction::None),
+            None => (
+                Some(Modal::ProfileImport(view)),
+                AppAction::Terminal(TerminalAction::None),
+            ),
         }
     }
 
@@ -338,13 +387,22 @@ impl TuiApp {
     ) -> (Option<Modal>, AppAction) {
         match key.code {
             KeyCode::Enter => match picker.highlighted() {
-                Some(card) => (None, AppAction::PickFleetCard(card)),
-                None => (Some(Modal::FleetCard(picker)), AppAction::None),
+                Some(card) => (
+                    None,
+                    AppAction::Fleet(crate::app::FleetAction::PickFleetCard(card)),
+                ),
+                None => (
+                    Some(Modal::FleetCard(picker)),
+                    AppAction::Terminal(TerminalAction::None),
+                ),
             },
-            KeyCode::Esc => (None, AppAction::None),
+            KeyCode::Esc => (None, AppAction::Terminal(TerminalAction::None)),
             other => {
                 move_picker(&mut picker, other);
-                (Some(Modal::FleetCard(picker)), AppAction::None)
+                (
+                    Some(Modal::FleetCard(picker)),
+                    AppAction::Terminal(TerminalAction::None),
+                )
             }
         }
     }
@@ -356,10 +414,13 @@ impl TuiApp {
     ) -> (Option<Modal>, AppAction) {
         match key.code {
             KeyCode::Enter => (None, picker.pick(picker.cursor())),
-            KeyCode::Esc => (None, AppAction::None),
+            KeyCode::Esc => (None, AppAction::Terminal(TerminalAction::None)),
             other => {
                 move_picker(&mut picker, other);
-                (Some(Modal::WorldPicker(picker)), AppAction::None)
+                (
+                    Some(Modal::WorldPicker(picker)),
+                    AppAction::Terminal(TerminalAction::None),
+                )
             }
         }
     }

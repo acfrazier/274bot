@@ -1,4 +1,4 @@
-//! Switch world (`OperatorCommand::SwitchWorld`): the owner of each
+//! Switch world (`crate::command::SessionCommand::SwitchWorld`): the owner of each
 //! member from its world save to its relog.
 //!
 //! A member first saves the profile's world (the profile form's world
@@ -13,6 +13,7 @@
 //! turnover and an operator Pause stays paused (the host's session
 //! boundary, not this owner, decides that).
 
+use crate::command::{AccountCommand, ProfileCommand};
 use api::identity::{Cancellation, RequestId, SessionKey, Settlement};
 use api::lifecycle::{Intent, ParkReason, WorldChoice};
 use host::LoginLatchReason;
@@ -373,7 +374,9 @@ fn failed_save_settlement(
     outcome: &crate::operations::Outcome,
 ) -> (Settlement<Completion, CommandFailure>, String) {
     let terminal = super::commands::terminal_of(
-        crate::OperatorCommand::SetWorld(WorldChoice::World(world)),
+        crate::OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetWorld(
+            WorldChoice::World(world),
+        ))),
         outcome,
     )
     .unwrap_or(Settlement::Failed(CommandFailure::Failed(

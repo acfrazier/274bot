@@ -1,6 +1,7 @@
 //! WalkTo send-to-fleet state and the session methods that drive it.
 
 use super::*;
+use frontend_core::command::FleetCommand;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WalkSendMode {
@@ -141,7 +142,10 @@ impl Session {
                 .map(|row| row.identity)
                 .collect::<Vec<_>>();
             self.core.stage_mark_all(identities);
-            self.submit(OperatorCommand::MarkAll, Targets::Application);
+            self.submit(
+                OperatorCommand::Fleet(FleetCommand::MarkAll),
+                Targets::Application,
+            );
         }
         self.walk_send.sync_walk_label(self.fleet_model.marks());
     }
@@ -155,7 +159,10 @@ impl Session {
             .map(|row| row.identity)
             .collect::<Vec<_>>();
         self.core.stage_mark_all(identities);
-        self.submit(OperatorCommand::MarkAll, Targets::Application);
+        self.submit(
+            OperatorCommand::Fleet(FleetCommand::MarkAll),
+            Targets::Application,
+        );
         self.walk_send.sync_walk_label(self.fleet_model.marks());
     }
 
@@ -174,7 +181,10 @@ impl Session {
     }
 
     pub fn walk_send_none(&mut self) {
-        self.submit(OperatorCommand::ClearMarks, Targets::Application);
+        self.submit(
+            OperatorCommand::Fleet(FleetCommand::ClearMarks),
+            Targets::Application,
+        );
         self.walk_send.sync_walk_label(self.fleet_model.marks());
     }
 
@@ -188,7 +198,10 @@ impl Session {
             .filter(|row| row.status.is_eligible())
             .map(|row| row.name.clone());
         if let Some(name) = name {
-            self.submit(OperatorCommand::SetMark(checked), Targets::Profile(&name));
+            self.submit(
+                OperatorCommand::Fleet(FleetCommand::SetMark(checked)),
+                Targets::Profile(&name),
+            );
         }
         self.walk_send.sync_walk_label(self.fleet_model.marks());
     }

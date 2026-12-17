@@ -1,6 +1,7 @@
 //! Live-harness preparation of the session (null raster, stress, script and file runs).
 
 use super::*;
+use frontend_core::command::{CatalogCommand, ScriptsCommand, SessionCommand};
 
 impl Session {
     /// Live `null_raster` setup: temp vault with `test`/`test2`, multibox
@@ -62,7 +63,10 @@ impl Session {
             .map_err(|error| error.to_string())?;
         self.set_multibox(true);
         for name in run.names() {
-            self.submit_reporting(OperatorCommand::Load, Targets::Profile(name));
+            self.submit_reporting(
+                OperatorCommand::Session(SessionCommand::Load),
+                Targets::Profile(name),
+            );
         }
         self.sync_wall_focus();
         self.wall.chooser_open = false;
@@ -131,7 +135,10 @@ impl Session {
         }
         self.set_render_all(full_rate);
         for name in profiles.names() {
-            self.submit_reporting(OperatorCommand::Load, Targets::Profile(name));
+            self.submit_reporting(
+                OperatorCommand::Session(SessionCommand::Load),
+                Targets::Profile(name),
+            );
         }
         self.sync_wall_focus();
         self.wall.chooser_open = false;
@@ -684,7 +691,10 @@ impl Session {
     ) -> Result<(), String> {
         self.scripts.stage_load_file(fixture);
         let submitted = self
-            .submit_script_command(OperatorCommand::LoadScriptFile, Targets::Application)
+            .submit_script_command(
+                OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::LoadScriptFile)),
+                Targets::Application,
+            )
             .ok_or_else(|| format!("load {card_name} fixture: command was not submitted"))?;
         if let Some(error) = self.core.command_failure(submitted.request()) {
             return Err(format!("load {card_name} fixture: {error}"));

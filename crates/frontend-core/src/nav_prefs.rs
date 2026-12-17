@@ -8,10 +8,12 @@ use crate::prefs::{PreferenceError, PreferencePatch, UiPreferences};
 /// A boolean inside the shared `panel-ui.json` `nav` object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavPreference {
-    /// Whether the TUI map paints the content-defined special areas.
-    ShowSpecialAreas,
-    /// Whether qualifying manual movement pauses the owning script.
-    PauseScriptOnManualWalkAbort,
+    Walk(NavWalk),
+    Interface(NavInterface),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavWalk {
     /// Global permission for every walk to use teleports.
     AllowTeleports,
     /// Global permission for every walk to enter the wilderness.
@@ -26,34 +28,48 @@ pub enum NavPreference {
     AllowQuestStart,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavInterface {
+    /// Whether the TUI map paints the content-defined special areas.
+    ShowSpecialAreas,
+    /// Whether qualifying manual movement pauses the owning script.
+    PauseScriptOnManualWalkAbort,
+}
+
 impl NavPreference {
     fn key_and_default(self) -> (&'static str, bool) {
         match self {
-            Self::ShowSpecialAreas => ("show_special_areas", false),
-            Self::PauseScriptOnManualWalkAbort => ("pause_script_on_manual_walk_abort", true),
-            Self::AllowTeleports => ("allow_teleports", false),
-            Self::AllowWilderness => ("allow_wilderness", false),
-            Self::AllowBankFetch => ("allow_bank_fetch", false),
-            Self::AllowDangerZones => (
+            NavPreference::Interface(NavInterface::ShowSpecialAreas) => {
+                ("show_special_areas", false)
+            }
+            NavPreference::Interface(NavInterface::PauseScriptOnManualWalkAbort) => {
+                ("pause_script_on_manual_walk_abort", true)
+            }
+            NavPreference::Walk(NavWalk::AllowTeleports) => ("allow_teleports", false),
+            NavPreference::Walk(NavWalk::AllowWilderness) => ("allow_wilderness", false),
+            NavPreference::Walk(NavWalk::AllowBankFetch) => ("allow_bank_fetch", false),
+            NavPreference::Walk(NavWalk::AllowDangerZones) => (
                 "allow_danger_zones",
                 DangerLevel::default() == DangerLevel::Always,
             ),
-            Self::AllowPrereqDialogue => ("allow_prereq_dialogue", true),
-            Self::AllowQuestStart => ("allow_quest_start", true),
+            NavPreference::Walk(NavWalk::AllowPrereqDialogue) => ("allow_prereq_dialogue", true),
+            NavPreference::Walk(NavWalk::AllowQuestStart) => ("allow_quest_start", true),
         }
     }
 
     /// Stable recorder identity for this shared navigation setting.
     pub(crate) const fn setting_identity(self) -> &'static str {
         match self {
-            Self::ShowSpecialAreas => "nav.show_special_areas",
-            Self::PauseScriptOnManualWalkAbort => "nav.pause_script_on_manual_walk_abort",
-            Self::AllowTeleports => "nav.allow_teleports",
-            Self::AllowWilderness => "nav.allow_wilderness",
-            Self::AllowBankFetch => "nav.allow_bank_fetch",
-            Self::AllowDangerZones => "nav.allow_danger_zones",
-            Self::AllowPrereqDialogue => "nav.allow_prereq_dialogue",
-            Self::AllowQuestStart => "nav.allow_quest_start",
+            NavPreference::Interface(NavInterface::ShowSpecialAreas) => "nav.show_special_areas",
+            NavPreference::Interface(NavInterface::PauseScriptOnManualWalkAbort) => {
+                "nav.pause_script_on_manual_walk_abort"
+            }
+            NavPreference::Walk(NavWalk::AllowTeleports) => "nav.allow_teleports",
+            NavPreference::Walk(NavWalk::AllowWilderness) => "nav.allow_wilderness",
+            NavPreference::Walk(NavWalk::AllowBankFetch) => "nav.allow_bank_fetch",
+            NavPreference::Walk(NavWalk::AllowDangerZones) => "nav.allow_danger_zones",
+            NavPreference::Walk(NavWalk::AllowPrereqDialogue) => "nav.allow_prereq_dialogue",
+            NavPreference::Walk(NavWalk::AllowQuestStart) => "nav.allow_quest_start",
         }
     }
 }

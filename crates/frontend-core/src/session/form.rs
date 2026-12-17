@@ -1,5 +1,6 @@
 //! Profile-form and rs2b0t profile-import rows of the command seam.
 
+use crate::command::{FormCommand, ProfileCommand};
 use api::identity::RequestId;
 
 use super::commands::{Applied, Submitted};
@@ -37,12 +38,24 @@ pub(crate) enum FormRow {
 impl FormRow {
     fn command(self) -> OperatorCommand {
         match self {
-            Self::Open => OperatorCommand::OpenProfileForm,
-            Self::OpenNew => OperatorCommand::OpenNewProfileForm,
-            Self::Edit(field) => OperatorCommand::EditProfileDraft(field),
-            Self::Discard => OperatorCommand::DiscardProfileEdits,
-            Self::KeepEditing => OperatorCommand::KeepEditing,
-            Self::Close(close) => OperatorCommand::CloseProfileForm(close),
+            Self::Open => {
+                OperatorCommand::Profile(ProfileCommand::Form(FormCommand::OpenProfileForm))
+            }
+            Self::OpenNew => {
+                OperatorCommand::Profile(ProfileCommand::Form(FormCommand::OpenNewProfileForm))
+            }
+            Self::Edit(field) => {
+                OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(field)))
+            }
+            Self::Discard => {
+                OperatorCommand::Profile(ProfileCommand::Form(FormCommand::DiscardProfileEdits))
+            }
+            Self::KeepEditing => {
+                OperatorCommand::Profile(ProfileCommand::Form(FormCommand::KeepEditing))
+            }
+            Self::Close(close) => {
+                OperatorCommand::Profile(ProfileCommand::Form(FormCommand::CloseProfileForm(close)))
+            }
             Self::ImportPath
             | Self::ImportPreview
             | Self::ImportPolicy(_)
@@ -57,13 +70,27 @@ impl FormRow {
     /// import row through here.
     fn import_command(self) -> OperatorCommand {
         match self {
-            Self::ImportPath => OperatorCommand::EditProfileImportPath,
-            Self::ImportPreview => OperatorCommand::PreviewProfileImport,
-            Self::ImportPolicy(policy) => OperatorCommand::SetProfileImportPolicy(policy),
-            Self::ImportIncludeUnusable(on) => OperatorCommand::SetProfileImportIncludeUnusable(on),
-            Self::ImportBack => OperatorCommand::ReturnToProfileImportPath,
-            Self::ImportDeletePrompt(on) => OperatorCommand::SetProfileImportDeletePrompt(on),
-            Self::ImportDeleteExport => OperatorCommand::DeleteProfileImportExport,
+            Self::ImportPath => OperatorCommand::Profile(ProfileCommand::Import(
+                crate::command::ImportCommand::EditProfileImportPath,
+            )),
+            Self::ImportPreview => OperatorCommand::Profile(ProfileCommand::Import(
+                crate::command::ImportCommand::PreviewProfileImport,
+            )),
+            Self::ImportPolicy(policy) => OperatorCommand::Profile(ProfileCommand::Import(
+                crate::command::ImportCommand::SetProfileImportPolicy(policy),
+            )),
+            Self::ImportIncludeUnusable(on) => OperatorCommand::Profile(ProfileCommand::Import(
+                crate::command::ImportCommand::SetProfileImportIncludeUnusable(on),
+            )),
+            Self::ImportBack => OperatorCommand::Profile(ProfileCommand::Import(
+                crate::command::ImportCommand::ReturnToProfileImportPath,
+            )),
+            Self::ImportDeletePrompt(on) => OperatorCommand::Profile(ProfileCommand::Import(
+                crate::command::ImportCommand::SetProfileImportDeletePrompt(on),
+            )),
+            Self::ImportDeleteExport => OperatorCommand::Profile(ProfileCommand::Import(
+                crate::command::ImportCommand::DeleteProfileImportExport,
+            )),
             Self::Open
             | Self::OpenNew
             | Self::Edit(_)

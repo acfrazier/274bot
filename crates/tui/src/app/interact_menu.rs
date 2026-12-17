@@ -3,6 +3,7 @@
 //! the bot is only watched, or when it runs a script whose interruption was
 //! not agreed to.
 
+use crate::app::TerminalAction;
 use api::snapshot::WorldTile;
 use frontend_core::OpRef;
 use nav_planner::tile::Tile;
@@ -225,22 +226,22 @@ impl TuiApp {
     pub(super) fn first_action(&mut self, target: Target) -> AppAction {
         match self.menu_rows(target).into_iter().next() {
             Some(row) => self.run_scene_act(row.act),
-            None => AppAction::None,
+            None => AppAction::Terminal(TerminalAction::None),
         }
     }
 
     /// Run what a minimenu row, a click or a key chose.
     pub(crate) fn run_scene_act(&mut self, act: SceneAct) -> AppAction {
         match act {
-            SceneAct::Cancel => AppAction::None,
+            SceneAct::Cancel => AppAction::Terminal(TerminalAction::None),
             SceneAct::Game(act) => self.run_game(act),
             SceneAct::Follow(target) => {
                 self.scene.follow(Some(target));
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             SceneAct::Examine(target) => {
                 self.error = Some(self.examine_text(target));
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
         }
     }
@@ -274,7 +275,7 @@ impl TuiApp {
             return self.send_game(&act);
         }
         self.confirm(ConfirmKind::TakeControl { act, watch, script });
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 
     fn interruption_note(&self) -> String {
@@ -301,12 +302,16 @@ impl TuiApp {
 
     fn send_game(&mut self, act: &GameAct) -> AppAction {
         match act.kind {
-            ActKind::Op { target, operation } => AppAction::Op(target, operation),
-            ActKind::Walk(tile) => AppAction::WalkNearest(tile_of(tile)),
-            ActKind::Step(tile) => AppAction::WalkTile(tile_of(tile)),
+            ActKind::Op { target, operation } => {
+                AppAction::Map(crate::app::MapAction::Op(target, operation))
+            }
+            ActKind::Walk(tile) => {
+                AppAction::Map(crate::app::MapAction::WalkNearest(tile_of(tile)))
+            }
+            ActKind::Step(tile) => AppAction::Map(crate::app::MapAction::WalkTile(tile_of(tile))),
             ActKind::Routed(tile) => {
                 self.map_model.clear_selection();
-                AppAction::ArmWalk(tile_of(tile))
+                AppAction::Map(crate::app::MapAction::ArmWalk(tile_of(tile)))
             }
         }
     }

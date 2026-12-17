@@ -25,10 +25,7 @@ mod reports;
 mod rows;
 
 pub use book::{CommandBook, SETTLED_REPORT_CAP};
-pub use kinds::{
-    CardKind, DrawSwitch, FleetOrder, FormClose, LoadoutField, OperatorCommand, ProfileDraftField,
-    RasterMode, Settles, Subject, SubjectKind,
-};
+pub use kinds::*;
 pub use reports::{
     CommandError, CommandFailure, CommandReport, Completion, FailureKind, LoginAttempt,
     MemberReport, Pending, Rejection, SkipReason, Stage,

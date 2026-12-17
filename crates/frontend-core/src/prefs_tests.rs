@@ -1,3 +1,4 @@
+use crate::command::{DisplayCommand, PreferencesCommand};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -179,7 +180,9 @@ fn settle_residency_command(
 ) {
     let submitted = session
         .submit(
-            OperatorCommand::SetViewportResidency(residency),
+            OperatorCommand::Preferences(PreferencesCommand::Display(
+                DisplayCommand::SetViewportResidency(residency),
+            )),
             Targets::Application,
             surface,
         )
@@ -212,7 +215,9 @@ fn set_viewport_residency_persists_updates_capacity_policy_and_logs_once() {
 
     session
         .submit(
-            OperatorCommand::SetRenderAll(true),
+            OperatorCommand::Preferences(PreferencesCommand::Display(
+                DisplayCommand::SetRenderAll(true),
+            )),
             Targets::Application,
             &mut surface,
         )
@@ -348,7 +353,9 @@ fn failed_viewport_residency_write_keeps_prior_residency_without_audit_log() {
     service.set_write_fault_for_test(Arc::new(|| true));
     let submitted = session
         .submit(
-            OperatorCommand::SetViewportResidency(ViewportResidency::Headless),
+            OperatorCommand::Preferences(PreferencesCommand::Display(
+                DisplayCommand::SetViewportResidency(ViewportResidency::Headless),
+            )),
             Targets::Application,
             &mut surface,
         )

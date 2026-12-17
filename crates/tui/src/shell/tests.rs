@@ -1,6 +1,7 @@
 //! Command surfaces: the keybar and the Fleet action bar are drawn from the
 //! per-pane command lists with the fit rules, so `N` is always on screen.
 
+use crate::app::{ProfileAction, SessionAction, TerminalAction};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -173,7 +174,11 @@ fn a_wide_fleet_bar_carries_start_and_stop_and_a_click_runs_them() {
             .unwrap_or_else(|| panic!("{label} is on the 160-column bar"));
         let clicked = app.on_click(rect.x, rect.y);
         assert!(
-            matches!(clicked, AppAction::Refused(_) | AppAction::PlanFleet(_)),
+            matches!(
+                clicked,
+                AppAction::Session(SessionAction::Refused(_))
+                    | AppAction::Fleet(crate::app::FleetAction::PlanFleet(_))
+            ),
             "{label} runs the fleet command: {clicked:?}"
         );
     }
@@ -186,8 +191,10 @@ fn t_and_e_work_directly_on_the_fleet() {
         assert_eq!(app.key_focus, Pane::Fleet);
         let result = press(&mut app, KeyCode::Char(key));
         match result {
-            AppAction::PlanFleet(planned) => assert_eq!(planned, action),
-            AppAction::Refused(refusal) => assert!(
+            AppAction::Fleet(crate::app::FleetAction::PlanFleet(planned)) => {
+                assert_eq!(planned, action)
+            }
+            AppAction::Session(SessionAction::Refused(refusal)) => assert!(
                 refusal.reason.contains("pick a card"),
                 "{key} reaches the fleet command and is refused for its card: {}",
                 refusal.reason
@@ -233,7 +240,7 @@ fn n_in_the_fleet_opens_the_new_profile_form_even_at_80_columns() {
     let mut app = fleet_app(&["ada"]);
     draw(&mut app, 80, 24);
     let action = app.on_key(KeyEvent::new(KeyCode::Char('N'), KeyModifiers::SHIFT));
-    assert_eq!(action, AppAction::OpenNewProfile);
+    assert_eq!(action, AppAction::Profile(ProfileAction::OpenNewProfile));
     assert!(matches!(app.modal, Some(Modal::NewProfile(_))));
 }
 
@@ -243,7 +250,7 @@ fn n_in_the_fleet_opens_the_new_profile_form_even_at_80_columns() {
 fn pressing_n_sends_no_character_to_the_form_and_username_stays_empty() {
     let mut app = fleet_app(&["ada"]);
     let opened = app.on_key(KeyEvent::new(KeyCode::Char('N'), KeyModifiers::SHIFT));
-    assert_eq!(opened, AppAction::OpenNewProfile);
+    assert_eq!(opened, AppAction::Profile(ProfileAction::OpenNewProfile));
     let Some(Modal::NewProfile(view)) = &app.modal else {
         panic!("the form is open");
     };
@@ -262,7 +269,10 @@ fn the_form_that_is_already_open_takes_n_as_text_and_the_first_run_form_says_why
         ..Default::default()
     }));
     let typed = app.on_key(KeyEvent::new(KeyCode::Char('N'), KeyModifiers::SHIFT));
-    assert!(matches!(typed, AppAction::NewProfileKey(_)), "{typed:?}");
+    assert!(
+        matches!(typed, AppAction::Profile(ProfileAction::NewProfileKey(_))),
+        "{typed:?}"
+    );
     let Some(Modal::NewProfile(view)) = &app.modal else {
         panic!("the form is open");
     };
@@ -288,11 +298,17 @@ fn the_theme_and_simple_layout_commands_change_the_look_and_say_so() {
     let mut app = TuiApp::new("test");
     assert_eq!(app.look.theme, frontend_core::ThemePreset::Amber);
     assert!(Command::CycleTheme.label(&app).contains("amber"));
-    assert_eq!(app.run_command(Command::CycleTheme), AppAction::None);
+    assert_eq!(
+        app.run_command(Command::CycleTheme),
+        AppAction::Terminal(TerminalAction::None)
+    );
     assert_eq!(app.look.theme, frontend_core::ThemePreset::Green);
     assert!(Command::CycleTheme.label(&app).contains("green"));
     assert!(!app.look.simple_mode);
-    assert_eq!(app.run_command(Command::ToggleSimpleMode), AppAction::None);
+    assert_eq!(
+        app.run_command(Command::ToggleSimpleMode),
+        AppAction::Terminal(TerminalAction::None)
+    );
     assert!(app.look.simple_mode);
     assert!(Command::ToggleSimpleMode.label(&app).contains("on"));
 }

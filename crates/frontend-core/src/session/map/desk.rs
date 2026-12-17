@@ -3,6 +3,7 @@
 //! holds them, and the command-boundary methods that commit a row to the host
 //! and settle every admitted member.
 
+use crate::command::MapCommand;
 use api::identity::{RequestId, Settlement};
 use nav_planner::router::FindOptions;
 use nav_planner::tile::Tile;
@@ -42,15 +43,15 @@ impl MapRow {
     pub(crate) fn command(self) -> OperatorCommand {
         use OperatorCommand as C;
         match self {
-            Self::WalkTo => C::WalkTo,
-            Self::GroupWalk => C::GroupWalk,
-            Self::Teleport => C::Teleport,
-            Self::DebugCommand => C::DebugCommand,
-            Self::GameInput => C::GameInput,
-            Self::OpenDemand => C::OpenMapDemand,
-            Self::ReleaseDemand => C::ReleaseMapDemand,
-            Self::BakeNow => C::BakeMapNow,
-            Self::DeclineBake => C::DeclineMapBake,
+            Self::WalkTo => C::Map(MapCommand::WalkTo),
+            Self::GroupWalk => C::Map(MapCommand::GroupWalk),
+            Self::Teleport => C::Map(MapCommand::Teleport),
+            Self::DebugCommand => C::Map(MapCommand::DebugCommand),
+            Self::GameInput => C::Map(MapCommand::GameInput),
+            Self::OpenDemand => C::Map(MapCommand::OpenMapDemand),
+            Self::ReleaseDemand => C::Map(MapCommand::ReleaseMapDemand),
+            Self::BakeNow => C::Map(MapCommand::BakeMapNow),
+            Self::DeclineBake => C::Map(MapCommand::DeclineMapBake),
         }
     }
 }
@@ -441,7 +442,7 @@ impl<Io> OperatorSession<Io> {
         request: RequestId,
         submitted: &mut Submitted,
     ) {
-        let command = OperatorCommand::GroupWalk;
+        let command = OperatorCommand::Map(MapCommand::GroupWalk);
         if !matches!(targets, Targets::Marked) {
             self.settle_all_members(
                 names,

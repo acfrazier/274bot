@@ -13,6 +13,7 @@
 //! durable snapshot ([`crate::OperatorSession::poll_preferences`]); this
 //! book only reports whether a write for it is pending or failed.
 
+use crate::nav_prefs::{NavInterface, NavWalk};
 use std::time::Instant;
 
 use crate::command::DrawSwitch;
@@ -57,14 +58,16 @@ impl Setting {
         Self::Draw(DrawSwitch::SidecarFullRate),
         Self::Draw(DrawSwitch::FocusedFullRate),
         Self::ViewportResidency,
-        Self::Nav(NavPreference::ShowSpecialAreas),
-        Self::Nav(NavPreference::PauseScriptOnManualWalkAbort),
-        Self::Nav(NavPreference::AllowTeleports),
-        Self::Nav(NavPreference::AllowWilderness),
-        Self::Nav(NavPreference::AllowBankFetch),
-        Self::Nav(NavPreference::AllowDangerZones),
-        Self::Nav(NavPreference::AllowPrereqDialogue),
-        Self::Nav(NavPreference::AllowQuestStart),
+        Self::Nav(NavPreference::Interface(NavInterface::ShowSpecialAreas)),
+        Self::Nav(NavPreference::Interface(
+            NavInterface::PauseScriptOnManualWalkAbort,
+        )),
+        Self::Nav(NavPreference::Walk(NavWalk::AllowTeleports)),
+        Self::Nav(NavPreference::Walk(NavWalk::AllowWilderness)),
+        Self::Nav(NavPreference::Walk(NavWalk::AllowBankFetch)),
+        Self::Nav(NavPreference::Walk(NavWalk::AllowDangerZones)),
+        Self::Nav(NavPreference::Walk(NavWalk::AllowPrereqDialogue)),
+        Self::Nav(NavPreference::Walk(NavWalk::AllowQuestStart)),
         Self::DangerRouting,
         Self::SessionLog,
         Self::PvpStartFights,

@@ -1,6 +1,7 @@
 //! rs2b0t catalog browsing and profile import.
 
 use super::*;
+use frontend_core::command::{AccountCommand, CatalogCommand, ProfileCommand, ScriptsCommand};
 
 impl TuiSession {
     #[cfg(feature = "js")]
@@ -53,7 +54,12 @@ impl TuiSession {
             self.scripts
                 .stage_catalog_action(CatalogActionKind::Fill, None);
             let submitted = self
-                .submit_raw(OperatorCommand::ImportCatalog, Targets::Application)
+                .submit_raw(
+                    OperatorCommand::Scripts(ScriptsCommand::Catalog(
+                        CatalogCommand::ImportCatalog,
+                    )),
+                    Targets::Application,
+                )
                 .map_err(|error| error.to_string())?;
             if let Some(error) = self.core.command_failure(submitted.request()) {
                 return Err(error.to_string());
@@ -80,9 +86,11 @@ impl TuiSession {
         };
         self.scripts
             .stage_catalog_action(CatalogActionKind::Fill, root);
-        if let Err(error) =
-            self.submit_with(app, OperatorCommand::ImportCatalog, Targets::Application)
-        {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ImportCatalog)),
+            Targets::Application,
+        ) {
             app.error = Some(error);
         }
         self.apply_script_notice(app);
@@ -104,9 +112,11 @@ impl TuiSession {
         };
         self.scripts
             .stage_catalog_action(CatalogActionKind::Fill, root.clone());
-        if let Err(error) =
-            self.submit_with(app, OperatorCommand::ImportCatalog, Targets::Application)
-        {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ImportCatalog)),
+            Targets::Application,
+        ) {
             app.error = Some(error);
             return;
         }
@@ -136,7 +146,7 @@ impl TuiSession {
         self.scripts.stage_defer_catalog(true);
         if let Err(error) = self.submit_with(
             app,
-            OperatorCommand::DeferCatalogImport,
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::DeferCatalogImport)),
             Targets::Application,
         ) {
             app.error = Some(error);
@@ -170,7 +180,9 @@ impl TuiSession {
         self.profile_import.path_mut().clone_from(path);
         if let Err(error) = self.submit_with(
             app,
-            OperatorCommand::EditProfileImportPath,
+            OperatorCommand::Profile(ProfileCommand::Import(
+                frontend_core::command::ImportCommand::EditProfileImportPath,
+            )),
             Targets::Application,
         ) {
             app.error = Some(error);
@@ -184,9 +196,13 @@ impl TuiSession {
                         frontend_core::scripts::CatalogActionKind::Fill,
                         Some(root),
                     );
-                    if let Err(error) =
-                        self.submit_with(app, OperatorCommand::ImportCatalog, Targets::Application)
-                    {
+                    if let Err(error) = self.submit_with(
+                        app,
+                        OperatorCommand::Scripts(ScriptsCommand::Catalog(
+                            CatalogCommand::ImportCatalog,
+                        )),
+                        Targets::Application,
+                    ) {
                         app.error = Some(error);
                     }
                     if self.scripts.catalog_work_pending() {
@@ -210,19 +226,32 @@ impl TuiSession {
     #[cfg(feature = "js")]
     fn dispatch_import_action(&mut self, app: &mut TuiApp, action: ImportAction) -> bool {
         match &action {
-            ImportAction::Preview(_) => {
-                self.submit_import(app, OperatorCommand::PreviewProfileImport)
-            }
-            ImportAction::Policy(policy) => {
-                self.submit_import(app, OperatorCommand::SetProfileImportPolicy(*policy))
-            }
+            ImportAction::Preview(_) => self.submit_import(
+                app,
+                OperatorCommand::Profile(ProfileCommand::Import(
+                    frontend_core::command::ImportCommand::PreviewProfileImport,
+                )),
+            ),
+            ImportAction::Policy(policy) => self.submit_import(
+                app,
+                OperatorCommand::Profile(ProfileCommand::Import(
+                    frontend_core::command::ImportCommand::SetProfileImportPolicy(*policy),
+                )),
+            ),
             ImportAction::IncludeUnusable(include) => self.submit_import(
                 app,
-                OperatorCommand::SetProfileImportIncludeUnusable(*include),
+                OperatorCommand::Profile(ProfileCommand::Import(
+                    frontend_core::command::ImportCommand::SetProfileImportIncludeUnusable(
+                        *include,
+                    ),
+                )),
             ),
-            ImportAction::Back => {
-                self.submit_import(app, OperatorCommand::ReturnToProfileImportPath)
-            }
+            ImportAction::Back => self.submit_import(
+                app,
+                OperatorCommand::Profile(ProfileCommand::Import(
+                    frontend_core::command::ImportCommand::ReturnToProfileImportPath,
+                )),
+            ),
             ImportAction::Confirm => self.stage_import_confirmation(app),
             ImportAction::AskDelete | ImportAction::CancelDelete | ImportAction::ConfirmDelete => {
                 self.submit_import(app, delete_prompt_command(&action))
@@ -255,23 +284,26 @@ impl TuiSession {
                     .map(|(index, name, command)| (index, name.to_owned(), command))
                     .collect::<Vec<_>>();
                 for (index, name, planned_command) in planned {
-                    let staged = match planned_command {
-                        OperatorCommand::CreateProfile => {
-                            self.profile_import.stage_create_account(index)
-                        }
-                        OperatorCommand::SaveProfile => {
-                            self.profile_import.stage_save_account(index)
-                        }
-                        _ => {
-                            self.refuse_command(
-                                app,
-                                planned_command,
-                                &[&name],
-                                None,
-                                &format!("profile import account {name} has an unsupported writer"),
-                            );
-                            break;
-                        }
+                    let staged = if planned_command
+                        == OperatorCommand::Profile(ProfileCommand::Account(
+                            AccountCommand::CreateProfile,
+                        )) {
+                        self.profile_import.stage_create_account(index)
+                    } else if planned_command
+                        == OperatorCommand::Profile(ProfileCommand::Account(
+                            AccountCommand::SaveProfile,
+                        ))
+                    {
+                        self.profile_import.stage_save_account(index)
+                    } else {
+                        self.refuse_command(
+                            app,
+                            planned_command,
+                            &[&name],
+                            None,
+                            &format!("profile import account {name} has an unsupported writer"),
+                        );
+                        break;
                     };
                     if let Err(error) = staged {
                         self.refuse_command(
@@ -283,7 +315,10 @@ impl TuiSession {
                         );
                         break;
                     }
-                    let targets = if planned_command == OperatorCommand::CreateProfile {
+                    let targets = if planned_command
+                        == OperatorCommand::Profile(ProfileCommand::Account(
+                            AccountCommand::CreateProfile,
+                        )) {
                         Targets::Application
                     } else {
                         Targets::Profile(&name)
@@ -296,7 +331,9 @@ impl TuiSession {
             }
             Err(error) => self.refuse_command(
                 app,
-                OperatorCommand::PreviewProfileImport,
+                OperatorCommand::Profile(ProfileCommand::Import(
+                    frontend_core::command::ImportCommand::PreviewProfileImport,
+                )),
                 &[],
                 None,
                 &format!("profile import: {error}"),
@@ -364,7 +401,11 @@ impl TuiSession {
         }
         self.scripts
             .stage_catalog_action(CatalogActionKind::Import, Some(root.to_path_buf()));
-        self.submit_with(app, OperatorCommand::ImportCatalog, Targets::Application)?;
+        self.submit_with(
+            app,
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ImportCatalog)),
+            Targets::Application,
+        )?;
         self.apply_script_notice(app);
         Ok(())
     }
@@ -382,8 +423,14 @@ impl TuiSession {
 
 fn delete_prompt_command(action: &ImportAction) -> OperatorCommand {
     match action {
-        ImportAction::AskDelete => OperatorCommand::SetProfileImportDeletePrompt(true),
-        ImportAction::CancelDelete => OperatorCommand::SetProfileImportDeletePrompt(false),
-        _ => OperatorCommand::DeleteProfileImportExport,
+        ImportAction::AskDelete => OperatorCommand::Profile(ProfileCommand::Import(
+            frontend_core::command::ImportCommand::SetProfileImportDeletePrompt(true),
+        )),
+        ImportAction::CancelDelete => OperatorCommand::Profile(ProfileCommand::Import(
+            frontend_core::command::ImportCommand::SetProfileImportDeletePrompt(false),
+        )),
+        _ => OperatorCommand::Profile(ProfileCommand::Import(
+            frontend_core::command::ImportCommand::DeleteProfileImportExport,
+        )),
     }
 }

@@ -1,6 +1,7 @@
 //! Fleet actions: marks, ordering, sorting, filtering and world picks.
 
 use super::*;
+use frontend_core::command::FleetCommand;
 
 impl TuiSession {
     /// A fleet action: core freezes the plan (targets, card, skips), runs it
@@ -27,7 +28,7 @@ impl TuiSession {
         }
         if let Err(error) = self.submit_with(
             app,
-            OperatorCommand::PlanFleetAction(action),
+            OperatorCommand::Fleet(FleetCommand::PlanFleetAction(action)),
             Targets::Application,
         ) {
             app.error = Some(error);
@@ -85,7 +86,7 @@ impl TuiSession {
         let Some(plan) = self.core.fleet_plan() else {
             self.refuse_command(
                 app,
-                OperatorCommand::PlanFleetAction(action),
+                OperatorCommand::Fleet(FleetCommand::PlanFleetAction(action)),
                 &[],
                 None,
                 "fleet: no plan is waiting",
@@ -120,9 +121,11 @@ impl TuiSession {
 
     /// Drop the waiting fleet plan without running it (`CancelFleetPlan`).
     pub(super) fn cancel_fleet_plan(&mut self, app: &mut TuiApp) {
-        if let Err(error) =
-            self.submit_with(app, OperatorCommand::CancelFleetPlan, Targets::Application)
-        {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Fleet(FleetCommand::CancelFleetPlan),
+            Targets::Application,
+        ) {
             app.error = Some(error);
         }
     }
@@ -131,9 +134,11 @@ impl TuiSession {
 impl TuiSession {
     /// Mark or unmark `name`'s fleet row (`SetMark`).
     pub(super) fn set_mark(&mut self, app: &mut TuiApp, name: &str, on: bool) {
-        if let Err(error) =
-            self.submit_with(app, OperatorCommand::SetMark(on), Targets::Profile(name))
-        {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Fleet(FleetCommand::SetMark(on)),
+            Targets::Profile(name),
+        ) {
             app.error = Some(error);
         }
     }
@@ -145,15 +150,22 @@ impl TuiSession {
         identities: Vec<frontend_core::ProfileIdentity>,
     ) {
         self.core.stage_mark_all(identities);
-        if let Err(error) = self.submit_with(app, OperatorCommand::MarkAll, Targets::Application) {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Fleet(FleetCommand::MarkAll),
+            Targets::Application,
+        ) {
             app.error = Some(error);
         }
     }
 
     /// Clear every row mark (`ClearMarks`).
     pub(super) fn clear_marks(&mut self, app: &mut TuiApp) {
-        if let Err(error) = self.submit_with(app, OperatorCommand::ClearMarks, Targets::Application)
-        {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Fleet(FleetCommand::ClearMarks),
+            Targets::Application,
+        ) {
             app.error = Some(error);
         }
     }
@@ -161,9 +173,11 @@ impl TuiSession {
     /// Mark, unmark or invert the shown rows, or mark the shown rows in a
     /// status (`MarkFleet`). Core decides which rows; hidden marks stay.
     pub(super) fn mark_fleet(&mut self, app: &mut TuiApp, op: frontend_core::MarkOp) {
-        if let Err(error) =
-            self.submit_with(app, OperatorCommand::MarkFleet(op), Targets::Application)
-        {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Fleet(FleetCommand::MarkFleet(op)),
+            Targets::Application,
+        ) {
             app.error = Some(error);
         }
     }
@@ -172,9 +186,11 @@ impl TuiSession {
     /// core changes nothing else: no Browse pick, form, assignment or run.
     pub(super) fn pick_fleet_card(&mut self, app: &mut TuiApp, card: frontend_core::FleetCard) {
         app.fleet_model.stage_card(card);
-        if let Err(error) =
-            self.submit_with(app, OperatorCommand::SetFleetCard, Targets::Application)
-        {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Fleet(FleetCommand::SetFleetCard),
+            Targets::Application,
+        ) {
             app.error = Some(error);
         }
         app.fleet_model.sync_card_label(&self.scripts, &self.core);
@@ -214,9 +230,11 @@ impl TuiSession {
     pub(super) fn reorder_profiles(&mut self, app: &mut TuiApp, op: frontend_core::ReorderOp) {
         self.core
             .stage_reorder(op, frontend_core::ReorderSurface::Fleet);
-        if let Err(error) =
-            self.submit_with(app, OperatorCommand::ReorderProfiles, Targets::Application)
-        {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Fleet(FleetCommand::ReorderProfiles),
+            Targets::Application,
+        ) {
             app.error = Some(error);
         }
         app.fleet_model.refresh(&self.core);
@@ -228,7 +246,7 @@ impl TuiSession {
     pub(super) fn set_fleet_sort(&mut self, app: &mut TuiApp, order: frontend_core::FleetOrder) {
         if let Err(error) = self.submit_with(
             app,
-            OperatorCommand::SetFleetSort(order),
+            OperatorCommand::Fleet(FleetCommand::SetFleetSort(order)),
             Targets::Application,
         ) {
             app.error = Some(error);
@@ -247,9 +265,11 @@ impl TuiSession {
             }
             crate::fleet::FilterEdit::Clear => staged.clear(),
         }
-        if let Err(error) =
-            self.submit_with(app, OperatorCommand::SetFleetFilter, Targets::Application)
-        {
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::Fleet(FleetCommand::SetFleetFilter),
+            Targets::Application,
+        ) {
             app.error = Some(error);
         }
         app.table.sync(&app.fleet_model);

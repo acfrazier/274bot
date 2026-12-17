@@ -1,6 +1,9 @@
 //! Operator command submission, login/logout, profile loading and removal.
 
 use super::*;
+use frontend_core::command::{
+    AccountCommand, FleetCommand, ProfileCommand, RunCommand, ScriptsCommand, SessionCommand,
+};
 
 /// Guardian settings written as one upsert: whether random events fire,
 /// the lamp skill and whether the lamp runs on auto.
@@ -101,8 +104,10 @@ impl Session {
         surface: frontend_core::ReorderSurface,
     ) {
         self.core.stage_reorder(op, surface);
-        let Some(submitted) = self.submit(OperatorCommand::ReorderProfiles, Targets::Application)
-        else {
+        let Some(submitted) = self.submit(
+            OperatorCommand::Fleet(FleetCommand::ReorderProfiles),
+            Targets::Application,
+        ) else {
             return;
         };
         if let Some(reason) = self.core.command_failure(submitted.request()) {
@@ -115,7 +120,10 @@ impl Session {
     /// Credentials Log in: clear the logout latch, arm an explicit one-shot
     /// handshake, then select (spawn if needed).
     pub fn login(&mut self, name: &str) {
-        self.submit_reporting(OperatorCommand::Login, Targets::Profile(name));
+        self.submit_reporting(
+            OperatorCommand::Session(SessionCommand::Login),
+            Targets::Profile(name),
+        );
         self.select(name);
     }
 
@@ -123,16 +131,25 @@ impl Session {
     /// arm a clean IF logout. The slot stays up and focused.
     pub fn logout(&mut self, name: &str) {
         self.scripts.stage_cancel_queued("logged out");
-        self.submit(OperatorCommand::CancelQueuedStart, Targets::Profile(name));
+        self.submit(
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::CancelQueuedStart)),
+            Targets::Profile(name),
+        );
         self.apply_script_notice();
-        self.submit(OperatorCommand::Logout, Targets::Profile(name));
+        self.submit(
+            OperatorCommand::Session(SessionCommand::Logout),
+            Targets::Profile(name),
+        );
     }
 
     /// Persist the focused profile's auto-login checkbox to the vault
     /// (`ProfileSettings.auto_login`) and mirror it onto a running slot's
     /// `arm.auto_login`. Never spawns or stops a slot.
     pub fn set_auto_login(&mut self, name: &str, on: bool) -> bool {
-        let result = self.submit_profile_write(OperatorCommand::SetAutoLogin(on), name);
+        let result = self.submit_profile_write(
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetAutoLogin(on))),
+            name,
+        );
         self.apply_result(result)
     }
 
@@ -176,7 +193,10 @@ impl Session {
                 lamp_skill: random.lamp_skill.to_string(),
                 lamp_auto: random.lamp_auto,
             }));
-        let result = self.submit_profile_write(OperatorCommand::SetGuardian, name);
+        let result = self.submit_profile_write(
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetGuardian)),
+            name,
+        );
         self.apply_result(result)
     }
 
@@ -188,7 +208,10 @@ impl Session {
     ) -> bool {
         self.core
             .stage_guardian(GuardianEdit::policy(event, policy));
-        let result = self.submit_profile_write(OperatorCommand::SetGuardian, name);
+        let result = self.submit_profile_write(
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetGuardian)),
+            name,
+        );
         self.apply_result(result)
     }
 
@@ -198,7 +221,10 @@ impl Session {
     pub fn set_survival(&mut self, name: &str, cure_poison: CurePoison) -> bool {
         self.core
             .stage_survival(SurvivalEdit::cure_poison(cure_poison));
-        let result = self.submit_profile_write(OperatorCommand::SetSurvival, name);
+        let result = self.submit_profile_write(
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetSurvival)),
+            name,
+        );
         self.apply_result(result)
     }
 
@@ -208,11 +234,14 @@ impl Session {
     /// spawned holding the title screen until [`Session::login_all`].
     /// Returns whether the name was newly added to the wall.
     pub fn load(&mut self, name: &str) -> bool {
-        if self.refuse_saving(OperatorCommand::Load, name) {
+        if self.refuse_saving(OperatorCommand::Session(SessionCommand::Load), name) {
             return false;
         }
         let added = self
-            .submit_reporting(OperatorCommand::Load, Targets::Profile(name))
+            .submit_reporting(
+                OperatorCommand::Session(SessionCommand::Load),
+                Targets::Profile(name),
+            )
             .is_some_and(|submitted| submitted.added() > 0);
         self.apply_focus(name);
         self.restore_script_heading(name);
@@ -233,7 +262,11 @@ impl Session {
         self.core.set_focus_hint(last.as_deref());
         let added = {
             let (core, mut surface) = self.core_and_surface();
-            core.submit(OperatorCommand::Load, Targets::Everyone, &mut surface)
+            core.submit(
+                OperatorCommand::Session(SessionCommand::Load),
+                Targets::Everyone,
+                &mut surface,
+            )
         };
         let added = match added {
             Ok(submitted) => {
@@ -265,8 +298,10 @@ impl Session {
     /// chooser (credentials Save re-creates it). Returns whether a row was
     /// removed; failures set [`Session::error`].
     pub fn vault_remove(&mut self, name: &str) -> bool {
-        let Some(submitted) = self.submit(OperatorCommand::DeleteProfile, Targets::Profile(name))
-        else {
+        let Some(submitted) = self.submit(
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::DeleteProfile)),
+            Targets::Profile(name),
+        ) else {
             return false;
         };
         let terminal = self

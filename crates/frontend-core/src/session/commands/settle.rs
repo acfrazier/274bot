@@ -2,6 +2,7 @@
 //! marked Log in/out, Quit, and the world preference.
 
 use super::*;
+use crate::command::SessionCommand;
 
 impl<Io> OperatorSession<Io> {
     /// Settle the application member of `request` as `applied` says.
@@ -231,7 +232,7 @@ impl<Io> OperatorSession<Io> {
                 ));
                 self.settle_member(
                     request,
-                    OperatorCommand::Login,
+                    OperatorCommand::Session(SessionCommand::Login),
                     &name,
                     Applied::Skipped(reason),
                     submitted,
@@ -302,7 +303,13 @@ impl<Io> OperatorSession<Io> {
                 crate::BulkOutcome::skipped(LogoutEligibility::REFUSAL),
             ));
             let skipped = Applied::Skipped(SkipReason::NotLoggedIn);
-            self.settle_member(request, OperatorCommand::Logout, &name, skipped, submitted);
+            self.settle_member(
+                request,
+                OperatorCommand::Session(SessionCommand::Logout),
+                &name,
+                skipped,
+                submitted,
+            );
         }
     }
 

@@ -1,6 +1,7 @@
 //! Debug catalog, debug command dispatch and tutorial skip.
 
 use super::*;
+use frontend_core::command::{AccountCommand, MapCommand, ProfileCommand};
 
 impl Session {
     /// Attach the opt-in Debug catalog from the immutable server profile.
@@ -54,7 +55,10 @@ impl Session {
             .map_err(String::from)?;
         self.map_desk.stage_debug_command(cmd, None);
         let submitted = self
-            .submit(OperatorCommand::DebugCommand, Targets::Profile(&name))
+            .submit(
+                OperatorCommand::Map(MapCommand::DebugCommand),
+                Targets::Profile(&name),
+            )
             .ok_or_else(|| self.debug_send_refusal())?;
 
         if let Some(error) = self.core.command_failure(submitted.request()) {
@@ -91,8 +95,10 @@ impl Session {
         snapshot: Vec<(frontend_core::ProfileIdentity, String)>,
     ) -> frontend_core::MarkedCommandReport {
         self.map_desk.stage_debug_command(cmd, Some(snapshot));
-        let Some(mut submitted) = self.submit(OperatorCommand::DebugCommand, Targets::Marked)
-        else {
+        let Some(mut submitted) = self.submit(
+            OperatorCommand::Map(MapCommand::DebugCommand),
+            Targets::Marked,
+        ) else {
             return frontend_core::MarkedCommandReport::from_parts(0, Vec::new());
         };
         submitted
@@ -156,7 +162,7 @@ impl Session {
             Err(refusal) => {
                 let bot = self.focused_name();
                 self.core.refuse_unsubmitted(
-                    OperatorCommand::SkipTutorial,
+                    OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SkipTutorial)),
                     bot.as_deref().as_slice(),
                     refusal.line(),
                 );
@@ -166,7 +172,7 @@ impl Session {
         };
         let (core, mut surface) = self.core_and_surface();
         let submitted = core.submit(
-            OperatorCommand::SkipTutorial,
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SkipTutorial)),
             Targets::Profile(&name),
             &mut surface,
         );

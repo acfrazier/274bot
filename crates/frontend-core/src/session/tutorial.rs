@@ -7,7 +7,7 @@
 //! answers with `messageGame("get tutorial: N")` (engine
 //! `ClientCheatHandler.ts:279-318`), which the core reads from the slot's
 //! chat head. The operator's skip is one command,
-//! [`crate::OperatorCommand::SkipTutorial`]: it queues `setvar tutorial 1000`
+//! [`crate::command::AccountCommand::SkipTutorial`]: it queues `setvar tutorial 1000`
 //! (`ClientCheatHandler.ts:192-245`) and saves the profile as skipped, and it
 //! saves nothing when the cheat cannot be queued.
 //!
@@ -269,7 +269,7 @@ impl<Io> OperatorSession<Io> {
     /// ([`TutorialSkipRefusal::shows_control`]); a click or key asks it again,
     /// then either refuses with [`TutorialSkipRefusal::line`] through
     /// [`Self::refuse_unsubmitted`] (one line at the command boundary) or
-    /// submits [`crate::OperatorCommand::SkipTutorial`] for the bot it names and
+    /// submits [`crate::command::AccountCommand::SkipTutorial`] for the bot it names and
     /// shows [`Self::tutorial_skip_outcome`].
     pub fn tutorial_skip(&self, class: ProfileClass) -> Result<&str, TutorialSkipRefusal> {
         if class != ProfileClass::Local {
@@ -288,7 +288,7 @@ impl<Io> OperatorSession<Io> {
     }
 
     /// What a front end shows for a submitted
-    /// [`crate::OperatorCommand::SkipTutorial`]: `Ok` when the cheat went out and the
+    /// [`crate::command::AccountCommand::SkipTutorial`]: `Ok` when the cheat went out and the
     /// save was queued, else `Skip tutorial: <reason>` (the refused
     /// submission, or the owner's refusal of the cheat, which saves nothing).
     /// The command boundary already logged either refusal.
@@ -306,7 +306,7 @@ impl<Io> OperatorSession<Io> {
         Err(format!("{TUTORIAL_SKIP_LABEL}: {reason}"))
     }
 
-    /// One admitted member of [`crate::OperatorCommand::SkipTutorial`]: `Err` is
+    /// One admitted member of [`crate::command::AccountCommand::SkipTutorial`]: `Err` is
     /// the owner's refusal (the profile is not known to be in the tutorial,
     /// or the cheat could not be queued: nothing is saved); `Ok` is the
     /// profile write that records the skip. The slot then waits for the

@@ -5,6 +5,9 @@
 //! public controls and their existing behavior.
 
 #[cfg(any(feature = "js", feature = "luau"))]
+use frontend_core::command::CatalogCommand;
+use frontend_core::command::{RunCommand, ScriptsCommand};
+#[cfg(any(feature = "js", feature = "luau"))]
 use std::path::Path;
 #[cfg(feature = "js")]
 use std::path::PathBuf;
@@ -95,10 +98,15 @@ impl Session {
             Ok(root) => {
                 self.scripts
                     .stage_catalog_action(CatalogActionKind::Fill, root);
-                self.submit_script_command(OperatorCommand::ImportCatalog, Targets::Application);
+                self.submit_script_command(
+                    OperatorCommand::Scripts(ScriptsCommand::Catalog(
+                        CatalogCommand::ImportCatalog,
+                    )),
+                    Targets::Application,
+                );
             }
             Err(error) => self.refuse_command(
-                OperatorCommand::ImportCatalog,
+                OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ImportCatalog)),
                 &[],
                 None,
                 &format!("catalog root: {error}"),
@@ -117,7 +125,9 @@ impl Session {
             Ok(selected) => selected,
             Err(error) => {
                 self.refuse_command(
-                    OperatorCommand::ImportCatalog,
+                    OperatorCommand::Scripts(ScriptsCommand::Catalog(
+                        CatalogCommand::ImportCatalog,
+                    )),
                     &[],
                     None,
                     &format!("catalog root: {error}"),
@@ -128,7 +138,10 @@ impl Session {
         if selected.is_some() {
             self.scripts
                 .stage_catalog_action(CatalogActionKind::Fill, selected);
-            self.submit_script_command(OperatorCommand::ImportCatalog, Targets::Application);
+            self.submit_script_command(
+                OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ImportCatalog)),
+                Targets::Application,
+            );
             return;
         }
         self.rs2b0t_browse_prompted = true;
@@ -158,7 +171,10 @@ impl Session {
     #[cfg(feature = "js")]
     pub fn defer_rs2b0t_catalog(&mut self) {
         self.scripts.stage_defer_catalog(true);
-        self.submit_script_command(OperatorCommand::DeferCatalogImport, Targets::Application);
+        self.submit_script_command(
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::DeferCatalogImport)),
+            Targets::Application,
+        );
         self.rs2b0t_catalog_open = false;
     }
 
@@ -172,14 +188,20 @@ impl Session {
                 "no catalog at {}",
                 paths::registry_index_path(root).display()
             );
-            self.refuse_command(OperatorCommand::ImportCatalog, &[], None, &reason);
+            self.refuse_command(
+                OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ImportCatalog)),
+                &[],
+                None,
+                &reason,
+            );
             return Err(reason);
         }
         self.scripts
             .stage_catalog_action(CatalogActionKind::Import, Some(root.to_path_buf()));
-        let Some(submitted) =
-            self.submit_script_command(OperatorCommand::ImportCatalog, Targets::Application)
-        else {
+        let Some(submitted) = self.submit_script_command(
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ImportCatalog)),
+            Targets::Application,
+        ) else {
             return Err(self
                 .error
                 .clone()
@@ -210,9 +232,10 @@ impl Session {
             return;
         }
         self.scripts.stage_browse_pick(sel.duplicate());
-        let Some(picked) =
-            self.submit_script_command(OperatorCommand::PickBrowseCard, Targets::Application)
-        else {
+        let Some(picked) = self.submit_script_command(
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::PickBrowseCard)),
+            Targets::Application,
+        ) else {
             return;
         };
         if self.core.command_failure(picked.request()).is_some() {
@@ -221,14 +244,17 @@ impl Session {
         self.script_sel = Some(sel.duplicate());
         if let Some(profile) = self.focused_name() {
             self.submit_script_command(
-                OperatorCommand::SelectScriptCard,
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::SelectScriptCard)),
                 Targets::Profile(&profile),
             );
         }
         #[cfg(feature = "js")]
         if let Some((source, lookup)) = sel.loaded_card().filter(|_| !self.is_luau_card(&sel)) {
             self.scripts.stage_transpile_target(source, lookup);
-            self.submit_script_command(OperatorCommand::PrepareScriptCard, Targets::Application);
+            self.submit_script_command(
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::PrepareScriptCard)),
+                Targets::Application,
+            );
         }
     }
 
@@ -250,7 +276,10 @@ impl Session {
     /// Operator opted into warming every unwarmed card.
     #[cfg(feature = "js")]
     pub fn queue_transpile_all(&mut self) {
-        self.submit_script_command(OperatorCommand::TranspileAll, Targets::Application);
+        self.submit_script_command(
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::TranspileAll)),
+            Targets::Application,
+        );
     }
 
     /// Load a local JS/TS or Luau file, select its Browse card for Start,
@@ -259,13 +288,19 @@ impl Session {
     pub fn load_script_file(&mut self, path: &Path) {
         if !path.is_file() {
             let reason = format!("script: not a file: {}", path.display());
-            self.refuse_command(OperatorCommand::LoadScriptFile, &[], None, &reason);
+            self.refuse_command(
+                OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::LoadScriptFile)),
+                &[],
+                None,
+                &reason,
+            );
             return;
         }
         self.scripts.stage_load_file(path.to_path_buf());
-        let Some(submitted) =
-            self.submit_script_command(OperatorCommand::LoadScriptFile, Targets::Application)
-        else {
+        let Some(submitted) = self.submit_script_command(
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::LoadScriptFile)),
+            Targets::Application,
+        ) else {
             return;
         };
         if self.core.command_failure(submitted.request()).is_some() {
@@ -278,7 +313,7 @@ impl Session {
         self.script_sel = Some(selection.duplicate());
         if let Some(profile) = self.focused_name() {
             self.submit_script_command(
-                OperatorCommand::SelectScriptCard,
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::SelectScriptCard)),
                 Targets::Profile(&profile),
             );
         }

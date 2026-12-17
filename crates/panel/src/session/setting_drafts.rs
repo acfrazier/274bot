@@ -1,6 +1,7 @@
 //! Walk-permission, PvP and capture-device settings: drafts, notices and devices.
 
 use super::*;
+use frontend_core::command::{CombatCommand, PreferencesCommand};
 
 impl Session {
     /// Refresh the durable policy before rendering or admitting a manual walk.
@@ -24,7 +25,9 @@ impl Session {
     pub(crate) fn set_pvp_start_fights(&mut self, on: bool) {
         self.pvp_start_fights.begin(on);
         let Some(submitted) = self.submit(
-            frontend_core::OperatorCommand::SetPvpStartFights(on),
+            frontend_core::OperatorCommand::Preferences(PreferencesCommand::Combat(
+                CombatCommand::SetPvpStartFights(on),
+            )),
             frontend_core::Targets::Application,
         ) else {
             self.pvp_start_fights.refuse();
@@ -39,7 +42,9 @@ impl Session {
         self.setting_drafts.treat_vault_friendly = Some(on);
         if self
             .submit(
-                frontend_core::OperatorCommand::SetTreatVaultProfilesAsFriendly(on),
+                frontend_core::OperatorCommand::Preferences(PreferencesCommand::Combat(
+                    CombatCommand::SetTreatVaultProfilesAsFriendly(on),
+                )),
                 frontend_core::Targets::Application,
             )
             .is_none()
@@ -55,7 +60,9 @@ impl Session {
         self.setting_drafts.combat_engine = Some(preference);
         if self
             .submit(
-                frontend_core::OperatorCommand::SetCombatEngine,
+                frontend_core::OperatorCommand::Preferences(PreferencesCommand::Combat(
+                    CombatCommand::SetCombatEngine,
+                )),
                 frontend_core::Targets::Application,
             )
             .is_none()
@@ -70,7 +77,9 @@ impl Session {
         self.core.stage_extra_friendly_name(raw);
         if self
             .submit(
-                frontend_core::OperatorCommand::AddExtraFriendlyName,
+                frontend_core::OperatorCommand::Preferences(PreferencesCommand::Combat(
+                    CombatCommand::AddExtraFriendlyName,
+                )),
                 frontend_core::Targets::Application,
             )
             .is_some()
@@ -83,7 +92,9 @@ impl Session {
     pub(crate) fn remove_extra_friendly_name(&mut self, name: &str) {
         self.core.stage_extra_friendly_name(name.to_owned());
         let _ = self.submit(
-            frontend_core::OperatorCommand::RemoveExtraFriendlyName,
+            frontend_core::OperatorCommand::Preferences(PreferencesCommand::Combat(
+                CombatCommand::RemoveExtraFriendlyName,
+            )),
             frontend_core::Targets::Application,
         );
     }

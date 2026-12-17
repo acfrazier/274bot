@@ -1,6 +1,7 @@
 //! Own test binary (it installs a counting global allocator): the settings
 //! popup's save notice costs a drawn frame no allocation, whatever it says.
 use api::test_support::CountingAllocator;
+use frontend_core::nav_prefs::NavWalk;
 
 use frontend_core::SettingsDraft;
 use frontend_core::{FormNotice, MapBakeChoice, NavPreference, Setting, WalkGlobals};
@@ -100,7 +101,7 @@ fn a_pending_or_failed_setting_adds_no_allocation_to_a_drawn_frame() {
         "Not saved: preferences at /home/someone/.274bot/preferences.json: {}(end)",
         "the store is busy; try again later ".repeat(5)
     );
-    let teleports = Setting::Nav(NavPreference::AllowTeleports);
+    let teleports = Setting::Nav(NavPreference::Walk(NavWalk::AllowTeleports));
     let bake = Setting::MapBake;
     let none: Vec<(Setting, SettingFeedback)> = Vec::new();
     let pending = vec![

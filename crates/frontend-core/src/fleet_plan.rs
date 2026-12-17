@@ -1,14 +1,14 @@
 //! Fleet decisions: a fleet action resolved to a frozen plan before it
 //! runs, and the one result view the action then settles into.
 //!
-//! [`crate::OperatorCommand::PlanFleetAction`] freezes the target
+//! [`crate::command::FleetCommand::PlanFleetAction`] freezes the target
 //! identities (every marked profile, hidden ones included; with no marks,
 //! the loaded rows the filter shows), the resolved fleet card, the bots it
 //! would interrupt, the rows it skips and why, and the prompt text. A plan
 //! that needs no confirmation runs at once; otherwise the front end shows
 //! [`FleetPlan::prompt`] and either submits [`FleetPlan::command`] with
 //! [`crate::Targets::Plan`] (Confirm) or
-//! [`crate::OperatorCommand::CancelFleetPlan`]. A run never re-reads the
+//! [`crate::command::FleetCommand::CancelFleetPlan`]. A run never re-reads the
 //! marks or the filter: a profile marked, loaded or made ready after the
 //! plan does not join it, and a frozen profile that changed is skipped
 //! with its new reason.
@@ -16,6 +16,7 @@
 use crate::bulk::BulkRow;
 use crate::command::CardKind;
 use crate::command::OperatorCommand;
+use crate::command::{ParametersCommand, RunCommand, ScriptsCommand, SessionCommand};
 use crate::scripts::{QuesterStartZones, ScriptChoice};
 use crate::selection::{MarkedSelection, ProfileIdentity};
 /// A fleet button's action.
@@ -174,16 +175,28 @@ impl FleetPlan {
     /// The command that runs the plan (with [`crate::Targets::Plan`]).
     pub fn command(&self) -> OperatorCommand {
         match self.action {
-            FleetAction::Start => OperatorCommand::StartScript,
-            FleetAction::Stop => OperatorCommand::StopScript,
-            FleetAction::Assign => OperatorCommand::AssignScript,
-            FleetAction::AssignRestart => OperatorCommand::AssignAndRestart,
-            FleetAction::Login => OperatorCommand::Login,
-            FleetAction::Logout => OperatorCommand::Logout,
-            FleetAction::CopySettings => {
-                OperatorCommand::ApplySettingsToMarked(self.copy_kind.unwrap_or(CardKind::Native))
+            FleetAction::Start => {
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::StartScript))
             }
-            FleetAction::SwitchWorld(world) => OperatorCommand::SwitchWorld(world),
+            FleetAction::Stop => {
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::StopScript))
+            }
+            FleetAction::Assign => {
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::AssignScript))
+            }
+            FleetAction::AssignRestart => {
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::AssignAndRestart))
+            }
+            FleetAction::Login => OperatorCommand::Session(SessionCommand::Login),
+            FleetAction::Logout => OperatorCommand::Session(SessionCommand::Logout),
+            FleetAction::CopySettings => OperatorCommand::Scripts(ScriptsCommand::Parameters(
+                ParametersCommand::ApplySettingsToMarked(
+                    self.copy_kind.unwrap_or(CardKind::Native),
+                ),
+            )),
+            FleetAction::SwitchWorld(world) => {
+                OperatorCommand::Session(SessionCommand::SwitchWorld(world))
+            }
         }
     }
 

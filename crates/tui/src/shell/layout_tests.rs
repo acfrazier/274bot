@@ -3,6 +3,7 @@
 //! simple layout, the map in the View pane, and the hit regions after a
 //! resize.
 
+use crate::app::{SessionAction, TerminalAction};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -39,7 +40,10 @@ fn rects(app: &TuiApp) -> crate::layout::ShellRects {
 
 fn simple_app(names: &[&str]) -> TuiApp {
     let mut app = fleet_app(names);
-    assert_eq!(app.run_command(Command::ToggleSimpleMode), AppAction::None);
+    assert_eq!(
+        app.run_command(Command::ToggleSimpleMode),
+        AppAction::Terminal(TerminalAction::None)
+    );
     app
 }
 
@@ -87,7 +91,7 @@ fn the_f_keys_sweep_left_to_right() {
             "F{key}"
         );
         assert_eq!(
-            action == AppAction::MapOpen,
+            action == AppAction::Map(crate::app::MapAction::MapOpen),
             screen == Screen::Map,
             "F{key}: only the Map tab opens the catalogue"
         );
@@ -141,7 +145,10 @@ fn the_large_minimap_sits_above_the_inspector_tab_and_m_hides_it() {
     assert_eq!(found.minimap, Rect::new(120, 2, 40, 16));
     assert!(col_of(&buf, 2, "MINIMAP").is_some());
     app.focus_pane(Pane::Detail);
-    assert_eq!(shift(&mut app, 'M'), AppAction::None);
+    assert_eq!(
+        shift(&mut app, 'M'),
+        AppAction::Terminal(TerminalAction::None)
+    );
     draw(&mut app, 160, 45);
     assert!(rects(&app).minimap.is_empty());
     assert_eq!(rects(&app).detail.y, 2);
@@ -155,7 +162,7 @@ fn the_minimap_is_refused_below_large_and_in_the_simple_layout() {
     let mut app = fleet_app(&["ada"]);
     draw(&mut app, 120, 40);
     app.focus_pane(Pane::Detail);
-    let AppAction::Refused(refusal) = shift(&mut app, 'M') else {
+    let AppAction::Session(SessionAction::Refused(refusal)) = shift(&mut app, 'M') else {
         panic!("M below Large is refused");
     };
     assert!(refusal.reason.contains("Large"), "{}", refusal.reason);
@@ -163,7 +170,7 @@ fn the_minimap_is_refused_below_large_and_in_the_simple_layout() {
     draw(&mut app, 160, 45);
     assert!(matches!(
         app.run_command(Command::ToggleMinimap),
-        AppAction::Refused(_)
+        AppAction::Session(SessionAction::Refused(_))
     ));
 }
 
@@ -332,7 +339,7 @@ fn the_simple_layout_is_fleet_and_the_active_tab_with_all_the_command_surfaces()
 fn the_simple_layout_has_no_view_pane_to_focus() {
     let mut app = simple_app(&["ada"]);
     draw(&mut app, 120, 40);
-    let AppAction::Refused(refusal) = press(&mut app, f(3)) else {
+    let AppAction::Session(SessionAction::Refused(refusal)) = press(&mut app, f(3)) else {
         panic!("F3 has no View pane to show");
     };
     assert!(
@@ -411,7 +418,10 @@ fn every_bot_tab_key_still_works_on_its_tab() {
 #[test]
 fn the_view_pane_hosts_the_map_while_the_map_tab_holds_its_controls() {
     let mut app = fleet_app(&["ada"]);
-    assert_eq!(press(&mut app, f(6)), AppAction::MapOpen);
+    assert_eq!(
+        press(&mut app, f(6)),
+        AppAction::Map(crate::app::MapAction::MapOpen)
+    );
     let buf = draw(&mut app, 120, 40);
     let found = rects(&app);
     assert!(col_of(&buf, found.view.y, "Map · plane")
@@ -439,7 +449,10 @@ fn v_cycles_the_view_mode_and_the_map_follows_wherever_it_is_hosted() {
     let mut app = fleet_app(&["ada"]);
     draw(&mut app, 120, 40);
     press(&mut app, f(3));
-    assert_eq!(press(&mut app, KeyCode::Char('v')), AppAction::MapOpen);
+    assert_eq!(
+        press(&mut app, KeyCode::Char('v')),
+        AppAction::Map(crate::app::MapAction::MapOpen)
+    );
     assert_eq!((app.screen, app.key_focus), (Screen::Map, Pane::View));
     draw(&mut app, 120, 40);
     assert!(app.map_split());

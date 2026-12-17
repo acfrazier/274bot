@@ -1,6 +1,7 @@
 //! Live-harness helpers: live prepare/status/exit handling.
 
 use super::*;
+use frontend_core::command::{CatalogCommand, ScriptsCommand};
 
 /// The owned inputs `--live script_*` reads from its scenario view.
 struct LiveViewInputs {
@@ -370,7 +371,10 @@ impl TuiSession {
             .expect("the caller checked for a live file fixture");
         self.scripts.stage_load_file(fixture);
         let submitted = self
-            .submit_raw(OperatorCommand::LoadScriptFile, Targets::Application)
+            .submit_raw(
+                OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::LoadScriptFile)),
+                Targets::Application,
+            )
             .map_err(|error| format!("load {card_name} fixture: {error}"))?;
         if let Some(error) = self.core.command_failure(submitted.request()) {
             return Err(format!("load {card_name} fixture: {error}"));

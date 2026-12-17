@@ -1,6 +1,9 @@
 //! Quester paths and script run control of the focused slot.
 
 use super::*;
+use frontend_core::command::{
+    CatalogCommand, NavigationCommand, PreferencesCommand, RunCommand, ScriptsCommand,
+};
 
 /// Whether a Quest Paths submit reads the folder from the edit buffer (a
 /// commit) or keeps the last submitted/saved folder (a checkbox toggle).
@@ -55,7 +58,12 @@ impl Session {
     ) -> Result<(), String> {
         let selected = self.selected_game_data();
         self.core.stage_quester_paths(after, true, selected);
-        match self.submit(OperatorCommand::SetQuesterPaths, Targets::Application) {
+        match self.submit(
+            OperatorCommand::Preferences(PreferencesCommand::Navigation(
+                NavigationCommand::SetQuesterPaths,
+            )),
+            Targets::Application,
+        ) {
             Some(submitted) => match self.core.command_failure(submitted.request()) {
                 Some(error) => Err(error.to_string()),
                 None => Ok(()),
@@ -74,7 +82,12 @@ impl Session {
     pub(crate) fn start_quester_paths_reload(&mut self) {
         let selected = self.selected_game_data();
         self.core.stage_quester_reload(selected);
-        self.submit(OperatorCommand::ReloadQuesterPaths, Targets::Application);
+        self.submit(
+            OperatorCommand::Preferences(PreferencesCommand::Navigation(
+                NavigationCommand::ReloadQuesterPaths,
+            )),
+            Targets::Application,
+        );
     }
 
     pub(crate) fn poll_quester_paths_reload(&mut self) {
@@ -165,7 +178,7 @@ impl Session {
     pub fn script_start_selected(&mut self) {
         let Some(name) = self.focused_name() else {
             self.refuse_command(
-                OperatorCommand::StartScript,
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::StartScript)),
                 &[],
                 Some(ErrorNeed::FocusedBot),
                 "script: no focused profile",
@@ -186,9 +199,9 @@ impl Session {
         };
         if self.core.has_play() {
             let row = if self.core.script_paused(&name) {
-                OperatorCommand::ResumeScript
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::ResumeScript))
             } else {
-                OperatorCommand::PauseScript
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::PauseScript))
             };
             self.submit(row, Targets::Profile(&name));
         }
@@ -201,10 +214,16 @@ impl Session {
             return;
         };
         self.scripts.stage_cancel_queued("cancelled");
-        self.submit(OperatorCommand::CancelQueuedStart, Targets::Profile(&name));
+        self.submit(
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::CancelQueuedStart)),
+            Targets::Profile(&name),
+        );
         self.apply_script_notice();
         if self.core.has_play() {
-            self.submit(OperatorCommand::StopScript, Targets::Profile(&name));
+            self.submit(
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::StopScript)),
+                Targets::Profile(&name),
+            );
         }
     }
 
@@ -218,7 +237,10 @@ impl Session {
             return;
         };
         self.scripts.stage_paint_input(input);
-        self.submit(OperatorCommand::ScriptPaintInput, Targets::Profile(&name));
+        self.submit(
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ScriptPaintInput)),
+            Targets::Profile(&name),
+        );
     }
 
     /// Persistent strip/rail/tabs selection; the paint exists only for the focused bot.
@@ -232,7 +254,10 @@ impl Session {
                 select_name.to_owned(),
                 generation,
             ));
-        self.submit(OperatorCommand::ScriptPaintInput, Targets::Profile(&name));
+        self.submit(
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ScriptPaintInput)),
+            Targets::Profile(&name),
+        );
     }
 
     /// Overlay generation for the path overlay's rising-edge refresh.

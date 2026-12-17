@@ -20,6 +20,8 @@
 //! its reads first asks another variable, so the tutorial reply it waits for
 //! is its own and not an earlier identical head.
 
+use crate::app::SettingsAction;
+use frontend_core::command::SessionCommand;
 use std::env;
 use std::fs;
 use std::path::PathBuf;
@@ -353,7 +355,7 @@ fn run_tutorial_skip() -> Result<(), String> {
 
     let refusals = session.core.refusals();
     let action = app.on_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE));
-    if action != super::AppAction::SkipTutorial {
+    if action != super::AppAction::Settings(SettingsAction::SkipTutorial) {
         return Err(format!("the Bot key did not skip: {action:?}"));
     }
     let skip_at = trail.0.len();
@@ -419,7 +421,7 @@ fn run_tutorial_skip() -> Result<(), String> {
         ));
     }
     let logout = session.submit(
-        frontend_core::OperatorCommand::Logout,
+        frontend_core::OperatorCommand::Session(SessionCommand::Logout),
         frontend_core::Targets::Profile(&name),
     )?;
     if let Some(reason) = session.core.command_failure(logout.request()) {

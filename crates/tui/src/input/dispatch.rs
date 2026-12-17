@@ -1,3 +1,4 @@
+use crate::app::{MarkAction, ProfileAction, SessionAction, SettingsAction, TerminalAction};
 use frontend_core::{MarkOp, ReorderOp};
 
 use crate::app::{AppAction, TuiApp};
@@ -98,7 +99,7 @@ fn dispatch_rest(app: &mut TuiApp, command: Command) -> AppAction {
         | Command::ScriptFailures
         | Command::ScriptReload
         | Command::ScriptReloadCancel => script_command(app, command),
-        _ => AppAction::None,
+        _ => AppAction::Terminal(TerminalAction::None),
     }
 }
 
@@ -106,11 +107,11 @@ fn modal_command(app: &mut TuiApp, command: Command) -> AppAction {
     match command {
         Command::Help => {
             app.open_modal(Modal::Help(HelpState::default()));
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         Command::Palette => {
             app.open_modal(Modal::Palette(PaletteState::default()));
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         Command::ShowMessage => {
             let text = app.error.clone().unwrap_or_default();
@@ -119,7 +120,7 @@ fn modal_command(app: &mut TuiApp, command: Command) -> AppAction {
                 title: "Message".into(),
                 text,
             });
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         Command::ShowReason => {
             let text = app
@@ -131,22 +132,22 @@ fn modal_command(app: &mut TuiApp, command: Command) -> AppAction {
                 title: "Reason".into(),
                 text,
             });
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         Command::ManualWalk => {
             app.open_modal(Modal::Manual);
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         Command::NewProfile => {
             app.open_modal(Modal::NewProfile(NewProfileView::default()));
-            AppAction::OpenNewProfile
+            AppAction::Profile(ProfileAction::OpenNewProfile)
         }
         #[cfg(feature = "js")]
         Command::ImportProfiles => {
             app.open_modal(Modal::ProfileImport(ImportView::default()));
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
-        _ => AppAction::None,
+        _ => AppAction::Terminal(TerminalAction::None),
     }
 }
 
@@ -163,26 +164,26 @@ fn layout_command(app: &mut TuiApp, command: Command) -> AppAction {
         Command::ToggleInspector => app.toggle_inspector(),
         _ => {}
     }
-    AppAction::None
+    AppAction::Terminal(TerminalAction::None)
 }
 
 fn view_command(app: &mut TuiApp, command: Command) -> AppAction {
     match command {
         Command::FocusNext => {
             app.cycle_focus(true);
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         Command::FocusPrev => {
             app.cycle_focus(false);
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         Command::SelectNextBot => app.select_step(1),
         Command::SelectPrevBot => app.select_step(-1),
         Command::ToggleMouse => {
             app.mouse_capture = !app.mouse_capture;
-            AppAction::MouseCapture(app.mouse_capture)
+            AppAction::Terminal(TerminalAction::MouseCapture(app.mouse_capture))
         }
-        _ => AppAction::None,
+        _ => AppAction::Terminal(TerminalAction::None),
     }
 }
 
@@ -192,17 +193,17 @@ fn pane_look_command(app: &mut TuiApp, command: Command) -> AppAction {
         Command::PaneMenu => {
             let menu = app.pane_menu();
             app.open_modal(Modal::Context(menu));
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         Command::CycleTheme => {
             app.look.cycle_theme();
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         Command::ToggleSimpleMode => {
             app.look.toggle_simple_mode();
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
-        _ => AppAction::None,
+        _ => AppAction::Terminal(TerminalAction::None),
     }
 }
 
@@ -226,50 +227,56 @@ fn fleet_sort_command(app: &mut TuiApp, command: Command) -> AppAction {
     match command {
         Command::PickFleetCard => {
             app.open_modal(Modal::FleetCard(CardPicker::open(app)));
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
-        Command::CycleFleetSort => AppAction::SetFleetSort(next_order(app.fleet_model.order())),
+        Command::CycleFleetSort => AppAction::Fleet(crate::app::FleetAction::SetFleetSort(
+            next_order(app.fleet_model.order()),
+        )),
         Command::FilterFleet => {
             app.focus_pane(Pane::Fleet);
             app.table.editing = true;
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         Command::PickWorld => {
             let Some(name) = app.cursor_profile() else {
-                return AppAction::None;
+                return AppAction::Terminal(TerminalAction::None);
             };
-            AppAction::PickWorld(Some(name.to_owned()))
+            AppAction::Fleet(crate::app::FleetAction::PickWorld(Some(name.to_owned())))
         }
-        Command::PickWorldMarked => AppAction::PickWorld(None),
-        _ => AppAction::None,
+        Command::PickWorldMarked => AppAction::Fleet(crate::app::FleetAction::PickWorld(None)),
+        _ => AppAction::Terminal(TerminalAction::None),
     }
 }
 
 fn fleet_mark_command(command: Command) -> AppAction {
     match command {
-        Command::MarkAllShown => AppAction::MarkFleet(MarkOp::Shown),
-        Command::UnmarkShown => AppAction::MarkFleet(MarkOp::UnmarkShown),
-        Command::InvertShown => AppAction::MarkFleet(MarkOp::InvertShown),
-        Command::MarkWhere(predicate) => AppAction::MarkFleet(MarkOp::Where(predicate)),
-        Command::ClearMarks => AppAction::ClearMarks,
-        _ => AppAction::None,
+        Command::MarkAllShown => AppAction::Marks(MarkAction::MarkFleet(MarkOp::Shown)),
+        Command::UnmarkShown => AppAction::Marks(MarkAction::MarkFleet(MarkOp::UnmarkShown)),
+        Command::InvertShown => AppAction::Marks(MarkAction::MarkFleet(MarkOp::InvertShown)),
+        Command::MarkWhere(predicate) => {
+            AppAction::Marks(MarkAction::MarkFleet(MarkOp::Where(predicate)))
+        }
+        Command::ClearMarks => AppAction::Marks(MarkAction::ClearMarks),
+        _ => AppAction::Terminal(TerminalAction::None),
     }
 }
 
 fn fleet_action_command(app: &mut TuiApp, command: Command) -> AppAction {
     match command {
         Command::MoveProfileUp | Command::MoveProfileDown => fleet_reorder_profiles(app, &command),
-        Command::MoveMarkedToTop => AppAction::ReorderProfiles(ReorderOp::MarkedToTop),
-        Command::Login => AppAction::Login,
-        Command::Logout => AppAction::Logout,
+        Command::MoveMarkedToTop => AppAction::Fleet(crate::app::FleetAction::ReorderProfiles(
+            ReorderOp::MarkedToTop,
+        )),
+        Command::Login => AppAction::Session(SessionAction::Login),
+        Command::Logout => AppAction::Session(SessionAction::Logout),
         Command::Remove => {
             if let Some(name) = app.focused_name() {
                 app.confirm(ConfirmKind::Remove(name));
             }
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
-        Command::Fleet(action) => AppAction::PlanFleet(action),
-        _ => AppAction::None,
+        Command::Fleet(action) => AppAction::Fleet(crate::app::FleetAction::PlanFleet(action)),
+        _ => AppAction::Terminal(TerminalAction::None),
     }
 }
 
@@ -280,9 +287,9 @@ fn fleet_reorder_profiles(app: &mut TuiApp, command: &Command) -> AppAction {
         1
     };
     if let Some(op) = app.table.reorder_step(&app.fleet_model, delta) {
-        return AppAction::ReorderProfiles(op);
+        return AppAction::Fleet(crate::app::FleetAction::ReorderProfiles(op));
     }
-    AppAction::None
+    AppAction::Terminal(TerminalAction::None)
 }
 
 fn popup_command(app: &mut TuiApp, command: Command) -> AppAction {
@@ -297,14 +304,14 @@ fn popup_command(app: &mut TuiApp, command: Command) -> AppAction {
                 app.settings_title.clear();
                 app.settings_title.push_str(crate::settings::TITLE);
             }
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         Command::Loadouts => {
             app.modal = None;
             app.settings_state.open = false;
             app.params_state.open = false;
             app.loadouts_state.reopen();
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         Command::Servers => {
             app.modal = None;
@@ -312,9 +319,9 @@ fn popup_command(app: &mut TuiApp, command: Command) -> AppAction {
             app.loadouts_state.open = false;
             app.params_state.open = false;
             app.servers_state.reopen();
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
-        _ => AppAction::None,
+        _ => AppAction::Terminal(TerminalAction::None),
     }
 }
 
@@ -341,13 +348,13 @@ fn script_command(app: &mut TuiApp, command: Command) -> AppAction {
         }
         #[cfg(feature = "js")]
         Command::ScriptReload | Command::ScriptReloadCancel => app.script_run(command),
-        _ => AppAction::None,
+        _ => AppAction::Terminal(TerminalAction::None),
     }
 }
 
 fn script_show_run(app: &mut TuiApp, command: Command) -> AppAction {
     let show = if app.screen == Screen::Script {
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     } else {
         app.show_screen(Screen::Script)
     };
@@ -359,22 +366,22 @@ fn map_command(app: &mut TuiApp, command: Command) -> AppAction {
     match command {
         Command::MapSearch => {
             app.open_map_search();
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         Command::MapRecenter => {
             app.recenter_map();
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         Command::MapGroup => app.toggle_walk_send_mode(),
         Command::MapWilderness => app.toggle_map_wilderness(),
         Command::MapWalk => app.map_enter(),
         Command::MapTeleport => {
             if let Some(pending) = app.map_model.pending() {
-                return AppAction::MapTeleport(pending.requested());
+                return AppAction::Map(crate::app::MapAction::MapTeleport(pending.requested()));
             }
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
-        _ => AppAction::None,
+        _ => AppAction::Terminal(TerminalAction::None),
     }
 }
 
@@ -382,20 +389,22 @@ fn misc_command(app: &mut TuiApp, command: Command) -> AppAction {
     match command {
         Command::Quit if app.names.is_empty() => {
             app.quit = true;
-            AppAction::Quit
+            AppAction::Session(SessionAction::Quit)
         }
         Command::Quit => {
             app.confirm(ConfirmKind::Quit);
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
-        Command::DismissNotice => AppAction::AckBackground,
-        Command::SkipTutorial => AppAction::SkipTutorial,
+        Command::DismissNotice => AppAction::Settings(SettingsAction::AckBackground),
+        Command::SkipTutorial => AppAction::Settings(SettingsAction::SkipTutorial),
         Command::ToggleGameChat => {
             app.chat_data.show_game_chat = !app.chat_data.show_game_chat;
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
-        Command::LogSave => AppAction::SaveLog,
-        Command::LogSessionFile => AppAction::SetSessionLog(LogPaneState::session_file_toggled()),
-        _ => AppAction::None,
+        Command::LogSave => AppAction::Terminal(TerminalAction::SaveLog),
+        Command::LogSessionFile => AppAction::Terminal(TerminalAction::SetSessionLog(
+            LogPaneState::session_file_toggled(),
+        )),
+        _ => AppAction::Terminal(TerminalAction::None),
     }
 }

@@ -2,6 +2,7 @@
 //! moved) allocates nothing, a rebuild of an unchanged universe reuses its
 //! buffers, and the model's live heap grows with the profile count only
 //! (a few hundred bytes per profile row), never per frame.
+use frontend_core::command::SessionCommand;
 use std::path::PathBuf;
 
 use api::test_support::CountingAllocator;
@@ -96,7 +97,11 @@ fn session(label: &str, loaded: usize, unloaded: usize) -> OperatorSession<()> {
     let names: Vec<String> = (0..loaded).map(|index| format!("bot{index:04}")).collect();
     if !names.is_empty() {
         session
-            .submit(OperatorCommand::Load, Targets::Profiles(&names), &mut Bare)
+            .submit(
+                OperatorCommand::Session(SessionCommand::Load),
+                Targets::Profiles(&names),
+                &mut Bare,
+            )
             .expect("load");
     }
     session.poll();

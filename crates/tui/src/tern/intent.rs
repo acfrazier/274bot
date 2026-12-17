@@ -3,6 +3,7 @@
 //! call, so a WATCH bot stays unmoved without the take-control prompt, a
 //! refusal is worded the same and the session dispatches the same action.
 
+use crate::app::TerminalAction;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use frontend_core::{OpRef, ThemePreset};
 
@@ -98,12 +99,12 @@ fn apply_chrome(app: &mut TuiApp, intent: Intent) -> AppAction {
         Intent::Quit => return app.run_command(Command::Quit),
         _ => {}
     }
-    AppAction::None
+    AppAction::Terminal(TerminalAction::None)
 }
 
 fn apply_confirm(app: &mut TuiApp, intent: &Intent) -> AppAction {
     if !matches!(app.modal, Some(Modal::Confirm(_))) {
-        return AppAction::None;
+        return AppAction::Terminal(TerminalAction::None);
     }
     let code = if *intent == Intent::ConfirmYes {
         KeyCode::Enter
@@ -126,11 +127,11 @@ fn apply_target(app: &mut TuiApp, intent: Intent) -> AppAction {
                 Some(row) => app.run_scene_act(row.act),
                 None => {
                     app.error = Some("The target changed: pick its action again".to_owned());
-                    AppAction::None
+                    AppAction::Terminal(TerminalAction::None)
                 }
             }
         }
-        _ => AppAction::None,
+        _ => AppAction::Terminal(TerminalAction::None),
     }
 }
 
@@ -138,7 +139,7 @@ fn apply_script(app: &mut TuiApp, intent: Intent) -> AppAction {
     match intent {
         Intent::Script(index) => {
             app.pick_script_card(index);
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
         Intent::ScriptStart => app.run_command(Command::ScriptStart),
         Intent::ScriptPause => app.run_command(Command::ScriptPause),
@@ -147,7 +148,7 @@ fn apply_script(app: &mut TuiApp, intent: Intent) -> AppAction {
         _ => {
             app.map_model.clear_selection();
             app.walk_dest = None;
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
     }
 }
@@ -159,7 +160,7 @@ fn import_catalog(app: &mut TuiApp) -> AppAction {
 
 #[cfg(not(feature = "js"))]
 fn import_catalog(_app: &mut TuiApp) -> AppAction {
-    AppAction::None
+    AppAction::Terminal(TerminalAction::None)
 }
 
 #[cfg(test)]

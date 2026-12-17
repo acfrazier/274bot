@@ -1,6 +1,7 @@
 //! Settings and debug-panel windows and per-slot random-event, clue and survival sections.
 
 use super::*;
+use frontend_core::command::{AccountCommand, FormCommand, ProfileCommand};
 
 pub(super) fn settings_window(ui: &Ui, session: &mut Session) {
     if !session.global_settings_open {
@@ -83,7 +84,9 @@ pub(super) fn slot_clue_section(ui: &Ui, session: &mut Session) {
         .build()
     {
         let _ = session.submit(
-            OperatorCommand::EditProfileDraft(frontend_core::command::ProfileDraftField::Settings),
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(
+                frontend_core::command::ProfileDraftField::Settings,
+            ))),
             Targets::Application,
         );
     }
@@ -116,9 +119,10 @@ fn stage_guardian_and_save(session: &mut Session, edit: frontend_core::GuardianE
         .map(str::to_owned)
     {
         session.core.stage_guardian(edit);
-        if let Some(submitted) =
-            session.submit(OperatorCommand::SetGuardian, Targets::Profile(&name))
-        {
+        if let Some(submitted) = session.submit(
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetGuardian)),
+            Targets::Profile(&name),
+        ) {
             session.error = session
                 .core
                 .command_failure(submitted.request())
@@ -126,7 +130,9 @@ fn stage_guardian_and_save(session: &mut Session, edit: frontend_core::GuardianE
         }
     }
     let _ = session.submit(
-        OperatorCommand::EditProfileDraft(frontend_core::command::ProfileDraftField::Settings),
+        OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(
+            frontend_core::command::ProfileDraftField::Settings,
+        ))),
         Targets::Application,
     );
 }
@@ -278,9 +284,10 @@ pub(super) fn slot_survival_section(ui: &Ui, session: &mut Session) {
             session
                 .core
                 .stage_survival(frontend_core::SurvivalEdit::cure_poison(policy));
-            if let Some(submitted) =
-                session.submit(OperatorCommand::SetSurvival, Targets::Profile(&name))
-            {
+            if let Some(submitted) = session.submit(
+                OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetSurvival)),
+                Targets::Profile(&name),
+            ) {
                 session.error = session
                     .core
                     .command_failure(submitted.request())
@@ -288,7 +295,9 @@ pub(super) fn slot_survival_section(ui: &Ui, session: &mut Session) {
             }
         }
         let _ = session.submit(
-            OperatorCommand::EditProfileDraft(frontend_core::command::ProfileDraftField::Settings),
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(
+                frontend_core::command::ProfileDraftField::Settings,
+            ))),
             Targets::Application,
         );
     }

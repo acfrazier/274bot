@@ -1,6 +1,7 @@
 //! TUI session construction and the command/submission plumbing.
 
 use super::*;
+use frontend_core::command::{MapCommand, VaultCommand};
 
 use frontend_core::load_map_bake_choice;
 use frontend_core::scripts::LoadoutForm;
@@ -153,11 +154,11 @@ impl TuiSession {
         let command = if path.is_file() {
             self.core
                 .stage_vault_unlock(path.to_path_buf(), pass, launch);
-            OperatorCommand::UnlockVault
+            OperatorCommand::Vault(VaultCommand::UnlockVault)
         } else {
             self.core
                 .stage_vault_create(path.to_path_buf(), pass, launch);
-            OperatorCommand::CreateVault
+            OperatorCommand::Vault(VaultCommand::CreateVault)
         };
         let (core, mut surface) = self.core_and_surface();
         surface.frame_hook = Some(hook);
@@ -297,9 +298,9 @@ impl TuiSession {
         let submitted =
             core.submit(command, targets, &mut surface)
                 .map_err(|error| match error {
-                    frontend_core::SubmitError::NoTarget(OperatorCommand::GroupWalk) => {
-                        "no bots selected".to_string()
-                    }
+                    frontend_core::SubmitError::NoTarget(OperatorCommand::Map(
+                        MapCommand::GroupWalk,
+                    )) => "no bots selected".to_string(),
                     error => error.to_string(),
                 })?;
 

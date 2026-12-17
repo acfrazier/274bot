@@ -1,3 +1,7 @@
+use crate::app::{
+    ScriptRunAction, ScriptSettingsAction, ScriptsAction, SessionAction, TerminalAction,
+};
+use frontend_core::command::{RunCommand, ScriptsCommand};
 use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -22,11 +26,11 @@ impl TuiApp {
         key: KeyEvent,
     ) -> AppAction {
         if !self.params_state.open {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         if self.params_card().is_none() {
             self.params_state.open = false;
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         self.refresh_walk_permissions();
         let mut pane = ParamsPane {
@@ -40,12 +44,18 @@ impl TuiApp {
         match pane.on_key(key.code) {
             ParamsKey::Close => {
                 self.params_state.open = false;
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
-            ParamsKey::SyncPrepare => AppAction::ScriptSyncPrepare,
-            ParamsKey::SyncApply => AppAction::ScriptSyncApply,
-            ParamsKey::SyncCancel => AppAction::ScriptSyncCancel,
-            _ => AppAction::None,
+            ParamsKey::SyncPrepare => AppAction::Scripts(ScriptsAction::Settings(
+                ScriptSettingsAction::ScriptSyncPrepare,
+            )),
+            ParamsKey::SyncApply => AppAction::Scripts(ScriptsAction::Settings(
+                ScriptSettingsAction::ScriptSyncApply,
+            )),
+            ParamsKey::SyncCancel => AppAction::Scripts(ScriptsAction::Settings(
+                ScriptSettingsAction::ScriptSyncCancel,
+            )),
+            _ => AppAction::Terminal(TerminalAction::None),
         }
     }
 
@@ -158,13 +168,13 @@ impl TuiApp {
         match self.browse_cursor_stop() {
             Some(BrowseStop::Card(index)) => {
                 self.pick_script_card(index);
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             #[cfg(feature = "js")]
             Some(BrowseStop::Import) => self.run_command(Command::ImportCatalog),
             None => {
                 self.script_browse_open = false;
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
         }
     }
@@ -176,7 +186,7 @@ impl TuiApp {
             return self.browse_run_cursor();
         }
         self.browse_cursor = Some(stop);
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 
     /// Whether the script popup is open.
@@ -221,7 +231,7 @@ impl TuiApp {
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER);
         if self.browse_filter_editing {
             self.browse_filter_key(key, text);
-            Some(AppAction::None)
+            Some(AppAction::Terminal(TerminalAction::None))
         } else {
             Some(self.browse_nav_key(key, text))
         }
@@ -260,7 +270,7 @@ impl TuiApp {
 
     fn browse_nav_key(&mut self, key: KeyEvent, text: bool) -> AppAction {
         if self.browse_move_key(key, text) {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         match key.code {
             KeyCode::Char('/') if text => self.browse_filter_editing = true,
@@ -268,7 +278,7 @@ impl TuiApp {
             KeyCode::Esc => self.script_browse_open = false,
             _ => {}
         }
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 
     /// Handle clicks while a Script popup is open.
@@ -278,7 +288,7 @@ impl TuiApp {
         }
         #[cfg(feature = "js")]
         if self.rs2b0t_catalog_open {
-            return AppAction::None;
+            return AppAction::Terminal(TerminalAction::None);
         }
         #[cfg(any(feature = "js", feature = "luau"))]
         {
@@ -289,7 +299,7 @@ impl TuiApp {
             self.script_failures_open = false;
         }
         self.script_browse_open = false;
-        AppAction::None
+        AppAction::Terminal(TerminalAction::None)
     }
 
     /// Move the open script picker on wheel input.
@@ -412,19 +422,20 @@ impl TuiApp {
     fn script_pane_click(&mut self, col: u16, row: u16) -> AppAction {
         let pane = self.script_pane();
         match pane.on_click(self.script_area, col, row) {
-            ScriptClick::Button(label) => {
-                script_command(label).map_or(AppAction::None, |command| self.run_command(command))
-            }
+            ScriptClick::Button(label) => script_command(label)
+                .map_or(AppAction::Terminal(TerminalAction::None), |command| {
+                    self.run_command(command)
+                }),
             ScriptClick::Params => self.run_command(Command::ScriptParams),
             #[cfg(feature = "js")]
             ScriptClick::Failures => self.run_command(Command::ScriptFailures),
             #[cfg(not(feature = "js"))]
-            ScriptClick::Failures => AppAction::None,
+            ScriptClick::Failures => AppAction::Terminal(TerminalAction::None),
             ScriptClick::Reason => self.run_command(Command::ShowReason),
             #[cfg(feature = "js")]
             ScriptClick::ImportCatalog => self.browse_click_stop(BrowseStop::Import),
             ScriptClick::Pick(idx) => self.browse_click_stop(BrowseStop::Card(idx)),
-            ScriptClick::None => AppAction::None,
+            ScriptClick::None => AppAction::Terminal(TerminalAction::None),
         }
     }
 
@@ -441,9 +452,15 @@ impl TuiApp {
         match command {
             Command::ScriptBrowse => self.script_browse_command(),
             Command::ScriptStart => self.script_start_command(),
-            Command::ScriptPause => AppAction::ScriptPause,
-            Command::ScriptStop => AppAction::ScriptStop,
-            Command::ScriptParams => AppAction::ScriptParams,
+            Command::ScriptPause => {
+                AppAction::Scripts(ScriptsAction::Runs(ScriptRunAction::ScriptPause))
+            }
+            Command::ScriptStop => {
+                AppAction::Scripts(ScriptsAction::Runs(ScriptRunAction::ScriptStop))
+            }
+            Command::ScriptParams => {
+                AppAction::Scripts(ScriptsAction::Runs(ScriptRunAction::ScriptParams))
+            }
             other => self.script_run_extra(other),
         }
     }
@@ -454,9 +471,9 @@ impl TuiApp {
         if opening {
             self.browse_cursor = self.browse_start_cursor();
             self.browse_scroll = 0;
-            AppAction::ScriptBrowse
+            AppAction::Scripts(ScriptsAction::Runs(ScriptRunAction::ScriptBrowse))
         } else {
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
     }
 
@@ -465,16 +482,20 @@ impl TuiApp {
             == Some(frontend_core::scripts::CompiledCardId::QUESTER);
         if quester_selected && self.script_browse_open {
             self.script_browse_open = false;
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         } else {
             match self.script_sel.as_ref().map(ScriptChoice::duplicate) {
-                Some(sel) => AppAction::ScriptStart(sel),
-                None => AppAction::Refused(Refusal {
-                    command: Some(OperatorCommand::StartScript),
+                Some(sel) => {
+                    AppAction::Scripts(ScriptsAction::Runs(ScriptRunAction::ScriptStart(sel)))
+                }
+                None => AppAction::Session(SessionAction::Refused(Refusal {
+                    command: Some(OperatorCommand::Scripts(ScriptsCommand::Run(
+                        RunCommand::StartScript,
+                    ))),
                     bot: self.focused_name(),
                     reason: "script: browse to pick one first".into(),
                     need: Unavailable::NoScriptPicked.need(),
-                }),
+                })),
             }
         }
     }
@@ -485,7 +506,7 @@ impl TuiApp {
             Command::ScriptLoad => {
                 let last = self.script_load_last_dir.clone();
                 self.open_script_load_browser(last.as_deref());
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             #[cfg(feature = "js")]
             Command::ScriptFailures => {
@@ -493,15 +514,21 @@ impl TuiApp {
                 self.script_failures_open = true;
                 self.failure_sel = 0;
                 self.failure_scroll = 0;
-                AppAction::None
+                AppAction::Terminal(TerminalAction::None)
             }
             #[cfg(feature = "js")]
-            Command::ScriptReload => AppAction::ScriptReload,
+            Command::ScriptReload => {
+                AppAction::Scripts(ScriptsAction::Runs(ScriptRunAction::ScriptReload))
+            }
             #[cfg(feature = "js")]
-            Command::ScriptReloadCancel => AppAction::ScriptReloadCancel,
+            Command::ScriptReloadCancel => {
+                AppAction::Scripts(ScriptsAction::Runs(ScriptRunAction::ScriptReloadCancel))
+            }
             #[cfg(feature = "js")]
-            Command::ImportCatalog => AppAction::ScriptImportCatalog,
-            _ => AppAction::None,
+            Command::ImportCatalog => AppAction::Scripts(ScriptsAction::Catalog(
+                crate::app::ScriptCatalogAction::ScriptImportCatalog,
+            )),
+            _ => AppAction::Terminal(TerminalAction::None),
         }
     }
 }

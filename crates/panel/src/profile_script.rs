@@ -6,6 +6,9 @@
 //! refresh and Apply to all are the coordinator's.
 
 #[cfg(feature = "js")]
+use frontend_core::command::CatalogCommand;
+use frontend_core::command::{ParametersCommand, RunCommand, ScriptsCommand};
+#[cfg(feature = "js")]
 use frontend_core::scripts::SchemaRef;
 use std::path::Path;
 #[cfg(feature = "js")]
@@ -123,7 +126,9 @@ impl Session {
         self.scripts
             .stage_setting(Some(profile), &selection, id, value);
         let Some(submitted) = self.submit_script_command(
-            OperatorCommand::SaveScriptSettings(kind),
+            OperatorCommand::Scripts(ScriptsCommand::Parameters(
+                ParametersCommand::SaveScriptSettings(kind),
+            )),
             Targets::Profile(profile),
         ) else {
             return false;
@@ -146,7 +151,10 @@ impl Session {
         #[cfg(feature = "js")]
         self.scripts.stage_start_catalog_root(root);
         let submitted = self
-            .submit_script_command(OperatorCommand::StartScript, Targets::Profile(profile))
+            .submit_script_command(
+                OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::StartScript)),
+                Targets::Profile(profile),
+            )
             .ok_or_else(|| self.start_not_submitted())?;
         self.apply_script_notice();
         self.core
@@ -214,9 +222,9 @@ impl Session {
         let confirming = self.scripts.reload_confirmation_pending(target.as_ref());
         self.scripts.stage_reload_target(target);
         let command = if confirming {
-            OperatorCommand::ConfirmReload
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ConfirmReload))
         } else {
-            OperatorCommand::ReloadScripts
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ReloadScripts))
         };
         self.submit_script_command(command, Targets::Application);
         self.apply_script_notice();
@@ -231,7 +239,10 @@ impl Session {
     /// Discard the prepared candidate without touching any execution.
     #[cfg(feature = "js")]
     pub fn cancel_reload(&mut self) {
-        self.submit_script_command(OperatorCommand::CancelReload, Targets::Application);
+        self.submit_script_command(
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::CancelReload)),
+            Targets::Application,
+        );
         self.apply_script_notice();
     }
 
@@ -244,7 +255,12 @@ impl Session {
             Ok(None) => "Refresh catalog: no catalog configured".to_owned(),
             Err(error) => format!("Refresh catalog: {error}"),
         };
-        self.refuse_command(OperatorCommand::ImportCatalog, &[], None, &reason);
+        self.refuse_command(
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ImportCatalog)),
+            &[],
+            None,
+            &reason,
+        );
     }
 
     #[cfg(feature = "js")]
@@ -253,7 +269,10 @@ impl Session {
             frontend_core::scripts::CatalogActionKind::Refresh,
             Some(root.to_path_buf()),
         );
-        self.submit_script_command(OperatorCommand::ImportCatalog, Targets::Application);
+        self.submit_script_command(
+            OperatorCommand::Scripts(ScriptsCommand::Catalog(CatalogCommand::ImportCatalog)),
+            Targets::Application,
+        );
         self.apply_script_notice();
     }
 
@@ -268,12 +287,22 @@ impl Session {
         };
         #[cfg(feature = "js")]
         self.scripts.stage_start_catalog_root(root);
-        self.submit_script_command(OperatorCommand::RestartForSettings, Targets::Application);
+        self.submit_script_command(
+            OperatorCommand::Scripts(ScriptsCommand::Parameters(
+                ParametersCommand::RestartForSettings,
+            )),
+            Targets::Application,
+        );
         self.apply_script_notice();
     }
 
     pub fn defer_settings_restart(&mut self) {
-        self.submit_script_command(OperatorCommand::DeferSettingsRestart, Targets::Application);
+        self.submit_script_command(
+            OperatorCommand::Scripts(ScriptsCommand::Parameters(
+                ParametersCommand::DeferSettingsRestart,
+            )),
+            Targets::Application,
+        );
         self.apply_script_notice();
     }
 }

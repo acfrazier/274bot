@@ -20,6 +20,7 @@
 //!
 //! alice never logs in and is never eligible.
 
+use frontend_core::command::{FleetCommand, SessionCommand};
 use std::net::{SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -99,7 +100,10 @@ fn one_path(
 ) {
     let base = attempts.load(Ordering::SeqCst);
     driver
-        .submit(OperatorCommand::Login, Targets::Profile("bob"))
+        .submit(
+            OperatorCommand::Session(SessionCommand::Login),
+            Targets::Profile("bob"),
+        )
         .expect("the login command is accepted for bob");
     let mut states = vec![];
     poll_until(
@@ -209,10 +213,16 @@ fn log_out_stops_a_login_that_keeps_retrying_for_the_single_command_and_the_flee
         )
         .unwrap();
     driver
-        .submit(OperatorCommand::Load, Targets::Everyone)
+        .submit(
+            OperatorCommand::Session(SessionCommand::Load),
+            Targets::Everyone,
+        )
         .unwrap();
     driver
-        .submit(OperatorCommand::Select, Targets::Profile("bob"))
+        .submit(
+            OperatorCommand::Session(SessionCommand::Select),
+            Targets::Profile("bob"),
+        )
         .unwrap();
     poll_until(
         &mut driver,
@@ -226,14 +236,17 @@ fn log_out_stops_a_login_that_keeps_retrying_for_the_single_command_and_the_flee
 
     one_path(&mut driver, &attempts, "single", |driver| {
         driver
-            .submit(OperatorCommand::Logout, Targets::Profile("bob"))
+            .submit(
+                OperatorCommand::Session(SessionCommand::Logout),
+                Targets::Profile("bob"),
+            )
             .unwrap();
     });
 
     one_path(&mut driver, &attempts, "fleet", |driver| {
         let planned = driver
             .submit(
-                OperatorCommand::PlanFleetAction(FleetAction::Logout),
+                OperatorCommand::Fleet(FleetCommand::PlanFleetAction(FleetAction::Logout)),
                 Targets::Application,
             )
             .unwrap();

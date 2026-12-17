@@ -2,6 +2,7 @@
 //! it.
 
 use super::*;
+use crate::command::{RunCommand, ScriptsCommand};
 
 impl<Io> OperatorSession<Io> {
     pub(super) fn dispatch<S: SlotSurface<Io = Io>>(
@@ -498,12 +499,16 @@ impl<Io> OperatorSession<Io> {
                 .play
                 .as_ref()
                 .is_some_and(|play| play.script_state(name) == script::RunState::Paused);
-            let applies = (command == OperatorCommand::ResumeScript) == paused;
+            let applies = (command
+                == OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::ResumeScript)))
+                == paused;
             if applies {
                 let op = self.toggle_pause(name);
                 self.own_member(request, command, name, op);
             } else {
-                let reason = if command == OperatorCommand::PauseScript {
+                let reason = if command
+                    == OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::PauseScript))
+                {
                     SkipReason::NoRunningScript
                 } else {
                     SkipReason::NoScript

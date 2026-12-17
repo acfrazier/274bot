@@ -1,6 +1,7 @@
 //! Focus and selection of slots, background acknowledgement and startup-focus cancellation.
 
 use super::*;
+use frontend_core::command::{NoticesCommand, PreferencesCommand, SessionCommand};
 
 impl Session {
     /// Frames for the Game pane: the focused slot's mailbox, else the first spawned slot.
@@ -44,11 +45,14 @@ impl Session {
     ///
     /// Clicking a member is pure focus: no socket is swapped and every slot keeps running.
     pub fn select(&mut self, name: &str) {
-        if self.refuse_saving(OperatorCommand::Select, name) {
+        if self.refuse_saving(OperatorCommand::Session(SessionCommand::Select), name) {
             return;
         }
         self.core.stage_select_opens_slot();
-        if let Some(submitted) = self.submit(OperatorCommand::Select, Targets::Profile(name)) {
+        if let Some(submitted) = self.submit(
+            OperatorCommand::Session(SessionCommand::Select),
+            Targets::Profile(name),
+        ) {
             if let Some(error) = self.core.command_failure(submitted.request()) {
                 self.error = Some(error.to_string());
             }
@@ -83,7 +87,12 @@ impl Session {
         if self.persist_ui {
             self.core
                 .stage_notice(frontend_core::OperatorNotice::BackgroundBots);
-            self.submit(OperatorCommand::AcknowledgeNotice, Targets::Application);
+            self.submit(
+                OperatorCommand::Preferences(PreferencesCommand::Notices(
+                    NoticesCommand::AcknowledgeNotice,
+                )),
+                Targets::Application,
+            );
             frontend_core::resources::clear_background_bots_ack_error(&mut self.error);
         } else {
             self.background_ack_open = false;
@@ -124,7 +133,10 @@ impl Session {
                 if attach {
                     self.ensure_capture_attached(name);
                 }
-                self.submit(OperatorCommand::Select, Targets::Profile(name));
+                self.submit(
+                    OperatorCommand::Session(SessionCommand::Select),
+                    Targets::Profile(name),
+                );
                 return;
             }
             (focus.focused.clone(), focus.capture, focus.game_pane_open)
@@ -140,7 +152,10 @@ impl Session {
         self.sync_render_focus();
         self.route_gen += 1;
         self.transfer_capture(old, capture && pane_open, name);
-        self.submit(OperatorCommand::Select, Targets::Profile(name));
+        self.submit(
+            OperatorCommand::Session(SessionCommand::Select),
+            Targets::Profile(name),
+        );
         self.mirror_profile_display(name);
     }
 

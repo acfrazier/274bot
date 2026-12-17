@@ -1,3 +1,4 @@
+use crate::app::{SessionAction, TerminalAction};
 use crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 use ratatui::Frame;
@@ -16,7 +17,7 @@ impl TuiApp {
             action @ (ChatAction::Continue
             | ChatAction::Answer(_)
             | ChatAction::PaintButton(_)
-            | ChatAction::PaintChrome(_)) => Some(AppAction::Chat(action)),
+            | ChatAction::PaintChrome(_)) => Some(AppAction::Session(SessionAction::Chat(action))),
             ChatAction::None => None,
         }
     }
@@ -30,8 +31,8 @@ impl TuiApp {
             action @ (ChatAction::Continue
             | ChatAction::Answer(_)
             | ChatAction::PaintButton(_)
-            | ChatAction::PaintChrome(_)) => AppAction::Chat(action),
-            ChatAction::None => AppAction::None,
+            | ChatAction::PaintChrome(_)) => AppAction::Session(SessionAction::Chat(action)),
+            ChatAction::None => AppAction::Terminal(TerminalAction::None),
         }
     }
 

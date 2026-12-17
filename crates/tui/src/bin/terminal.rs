@@ -1,6 +1,7 @@
 //! Terminal raw-mode state, the run loop and headless/headed frames.
 
 use super::*;
+use crate::app::TerminalAction;
 
 /// Raw mode was enabled for this process. `restore_terminal` clears it.
 pub(crate) static RAW_MODE: AtomicBool = AtomicBool::new(false);
@@ -247,9 +248,9 @@ fn read_app_event(app: &mut TuiApp) -> Result<AppAction, String> {
         Event::Resize(_, _) => {
             app.radar.scope = Default::default();
             app.minimap_radar.scope = Default::default();
-            AppAction::None
+            AppAction::Terminal(TerminalAction::None)
         }
-        _ => AppAction::None,
+        _ => AppAction::Terminal(TerminalAction::None),
     })
 }
 

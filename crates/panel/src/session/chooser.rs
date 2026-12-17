@@ -3,6 +3,7 @@
 //! (the window open, the focus request, the rs2b0t import sharing the editor
 //! pane, MultiBox off) around the form's staging and saves.
 
+use frontend_core::command::{AccountCommand, FormCommand, ProfileCommand};
 use frontend_core::command::{FormClose, ProfileDraftField};
 use frontend_core::{FormLeave, OperatorCommand, Submitted, Targets};
 
@@ -43,8 +44,14 @@ impl Session {
     /// Save the credentials form through its profile-writer command.
     pub fn save_credentials(&mut self) -> bool {
         let (command, target) = match self.profile_editor.target() {
-            Some("") | None => (OperatorCommand::CreateProfile, None),
-            Some(name) => (OperatorCommand::SaveProfile, Some(name.to_owned())),
+            Some("") | None => (
+                OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::CreateProfile)),
+                None,
+            ),
+            Some(name) => (
+                OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SaveProfile)),
+                Some(name.to_owned()),
+            ),
         };
         let targets = target
             .as_deref()
@@ -77,11 +84,15 @@ impl Session {
         self.profile_editor.username_mut().clear();
         self.profile_editor.password_mut().clear();
         let _ = self.submit(
-            OperatorCommand::EditProfileDraft(ProfileDraftField::Username),
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(
+                ProfileDraftField::Username,
+            ))),
             Targets::Application,
         );
         let _ = self.submit(
-            OperatorCommand::EditProfileDraft(ProfileDraftField::Password),
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(
+                ProfileDraftField::Password,
+            ))),
             Targets::Application,
         );
     }
@@ -99,8 +110,14 @@ impl Session {
             self.close_profile_import();
         }
         let (command, targets) = match name {
-            Some(name) => (OperatorCommand::OpenProfileForm, Targets::Profile(name)),
-            None => (OperatorCommand::OpenNewProfileForm, Targets::Application),
+            Some(name) => (
+                OperatorCommand::Profile(ProfileCommand::Form(FormCommand::OpenProfileForm)),
+                Targets::Profile(name),
+            ),
+            None => (
+                OperatorCommand::Profile(ProfileCommand::Form(FormCommand::OpenNewProfileForm)),
+                Targets::Application,
+            ),
         };
         if let Some(submitted) = self.submit(command, targets) {
             if self.command_staged(&submitted) {
@@ -118,9 +135,12 @@ impl Session {
         if self.profile_import_open {
             return;
         }
-        let Some(submitted) =
-            self.submit(OperatorCommand::EditProfileImportPath, Targets::Application)
-        else {
+        let Some(submitted) = self.submit(
+            OperatorCommand::Profile(ProfileCommand::Import(
+                frontend_core::command::ImportCommand::EditProfileImportPath,
+            )),
+            Targets::Application,
+        ) else {
             return;
         };
         if self.command_done(&submitted) {
@@ -152,12 +172,16 @@ impl Session {
             .pending()
             .map(|prompt| (prompt.leave(), prompt.target().to_owned()))
         else {
-            let _ = self.submit(OperatorCommand::DiscardProfileEdits, Targets::Application);
+            let _ = self.submit(
+                OperatorCommand::Profile(ProfileCommand::Form(FormCommand::DiscardProfileEdits)),
+                Targets::Application,
+            );
             return;
         };
-        let Some(submitted) =
-            self.submit(OperatorCommand::DiscardProfileEdits, Targets::Application)
-        else {
+        let Some(submitted) = self.submit(
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::DiscardProfileEdits)),
+            Targets::Application,
+        ) else {
             return;
         };
         if !self.command_done(&submitted) {
@@ -180,14 +204,19 @@ impl Session {
 
     /// Keep editing: drop the pending prompt, the form untouched.
     pub fn cancel_pending_edit_switch(&mut self) {
-        let _ = self.submit(OperatorCommand::KeepEditing, Targets::Application);
+        let _ = self.submit(
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::KeepEditing)),
+            Targets::Application,
+        );
     }
 
     /// The form's Cancel: closes the form, unless its save is still being
     /// written (the prompt is staged instead). Returns whether it closed.
     pub fn request_cancel_edit(&mut self) -> bool {
         let Some(submitted) = self.submit(
-            OperatorCommand::CloseProfileForm(FormClose::Form),
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::CloseProfileForm(
+                FormClose::Form,
+            ))),
             Targets::Application,
         ) else {
             return false;
@@ -205,7 +234,9 @@ impl Session {
     /// Close Profiles (its Close button and its ✕), and the form with it.
     pub fn request_close_profiles(&mut self) -> bool {
         let Some(submitted) = self.submit(
-            OperatorCommand::CloseProfileForm(FormClose::Window),
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::CloseProfileForm(
+                FormClose::Window,
+            ))),
             Targets::Application,
         ) else {
             return false;
@@ -240,7 +271,9 @@ impl Session {
     /// Close the form through its command row.
     pub fn cancel_edit_profile(&mut self) {
         let _ = self.submit(
-            OperatorCommand::CloseProfileForm(FormClose::Window),
+            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::CloseProfileForm(
+                FormClose::Window,
+            ))),
             Targets::Application,
         );
     }

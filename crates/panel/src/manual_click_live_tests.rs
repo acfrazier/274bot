@@ -5,6 +5,7 @@
 //! both M5's paused carry and the post-Resume takeover window with production
 //! script APIs.
 
+use frontend_core::command::{FleetCommand, MapCommand, RunCommand, ScriptsCommand};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -456,7 +457,7 @@ fn stage_capture_event(session: &mut Session, event: InputEv) -> Result<(), Stri
 fn submit_capture_frame(session: &mut Session) -> Result<(), String> {
     let submitted = session
         .submit(
-            frontend_core::OperatorCommand::GameInput,
+            frontend_core::OperatorCommand::Map(MapCommand::GameInput),
             frontend_core::Targets::Selected,
         )
         .ok_or_else(|| {
@@ -476,9 +477,9 @@ fn submit_capture_frame(session: &mut Session) -> Result<(), String> {
 /// seam: the row the panel's Pause/Resume button submits for that member.
 fn toggle_pause(session: &mut Session, name: &str) {
     let row = if session.core.script_paused(name) {
-        frontend_core::OperatorCommand::ResumeScript
+        frontend_core::OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::ResumeScript))
     } else {
-        frontend_core::OperatorCommand::PauseScript
+        frontend_core::OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::PauseScript))
     };
     session.submit(row, frontend_core::Targets::Profile(name));
 }
@@ -487,7 +488,7 @@ fn toggle_pause(session: &mut Session, name: &str) {
 /// Stop `name`'s script through the command seam.
 fn stop_script(session: &mut Session, name: &str) {
     session.submit(
-        frontend_core::OperatorCommand::StopScript,
+        frontend_core::OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::StopScript)),
         frontend_core::Targets::Profile(name),
     );
 }
@@ -1685,7 +1686,7 @@ fn run_stop_retires_script_walks_and_keeps_the_manual_walk() -> Result<(), Strin
 
     for name in &walkers {
         session.submit(
-            frontend_core::OperatorCommand::SetMark(true),
+            frontend_core::OperatorCommand::Fleet(FleetCommand::SetMark(true)),
             frontend_core::Targets::Profile(name),
         );
     }
@@ -1754,7 +1755,7 @@ fn run_stop_retires_script_walks_and_keeps_the_manual_walk() -> Result<(), Strin
         }
     }
     session.submit(
-        frontend_core::OperatorCommand::ClearMarks,
+        frontend_core::OperatorCommand::Fleet(FleetCommand::ClearMarks),
         frontend_core::Targets::Application,
     );
     session.fleet_model.set_filter_for_test("running");
@@ -1773,7 +1774,7 @@ fn run_stop_retires_script_walks_and_keeps_the_manual_walk() -> Result<(), Strin
     session.fleet_model.set_filter_for_test("");
 
     session.submit(
-        frontend_core::OperatorCommand::SetMark(true),
+        frontend_core::OperatorCommand::Fleet(FleetCommand::SetMark(true)),
         frontend_core::Targets::Profile(&manual),
     );
     session.error = None;

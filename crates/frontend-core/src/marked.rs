@@ -4,6 +4,7 @@
 //! the running Start report), and a row that cannot take the command is
 //! skipped with its reason.
 
+use crate::command::{RunCommand, ScriptsCommand};
 use std::fmt::Write as _;
 use std::path::Path;
 #[cfg(feature = "js")]
@@ -597,7 +598,10 @@ fn enqueue_assigned_restarts<Io>(
         }
     }
     if !stopping.is_empty() {
-        let _ = core.submit_detached(OperatorCommand::StopScript, Targets::Profiles(&stopping));
+        let _ = core.submit_detached(
+            OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::StopScript)),
+            Targets::Profiles(&stopping),
+        );
     }
     scripts.admit_starts(core, catalog_root);
     scripts.publish_bulk();

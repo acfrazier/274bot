@@ -2,6 +2,7 @@
 //! recording posts and resolutions, applying slot events and mailbox
 //! snapshots, and filing settled reports.
 
+use crate::command::{RunCommand, ScriptsCommand};
 use std::collections::VecDeque;
 
 use api::identity::{Cancellation, Event, RequestId, RequestNamespace, Scope, Settlement, SlotKey};
@@ -393,17 +394,18 @@ impl CommandBook {
     pub fn slot_retired(&mut self, slot: SlotKey) -> usize {
         let mut settled = 0;
         for report in &mut self.pending {
-            let terminal = match report.command {
-                command if command.retirement_dependent() => {
-                    Settlement::Completed(Completion::Done)
-                }
-                OperatorCommand::PauseScript => {
-                    Settlement::Completed(Completion::Skipped(SkipReason::NoRunningScript))
-                }
-                OperatorCommand::ResumeScript => {
-                    Settlement::Completed(Completion::Skipped(SkipReason::NoScript))
-                }
-                _ => Settlement::Cancelled(Cancellation::ScopeInvalidated),
+            let terminal = if report.command.retirement_dependent() {
+                Settlement::Completed(Completion::Done)
+            } else if report.command
+                == OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::PauseScript))
+            {
+                Settlement::Completed(Completion::Skipped(SkipReason::NoRunningScript))
+            } else if report.command
+                == OperatorCommand::Scripts(ScriptsCommand::Run(RunCommand::ResumeScript))
+            {
+                Settlement::Completed(Completion::Skipped(SkipReason::NoScript))
+            } else {
+                Settlement::Cancelled(Cancellation::ScopeInvalidated)
             };
             for member in &mut report.members {
                 if matches!(member.state, MemberState::Pending(_)) && member.on_slot(slot) {

@@ -50,7 +50,7 @@ pub(crate) enum PrefRow {
     SaveLog,
 }
 
-/// The one-time notices [`OperatorCommand::AcknowledgeNotice`] answers
+/// The one-time notices [`crate::command::NoticesCommand::AcknowledgeNotice`] answers
 /// (staged with [`OperatorSession::stage_notice`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Notice {
@@ -122,7 +122,7 @@ impl SettingEvent {
 
 /// The panel's draw policy: the saved draw switches and the run-only full
 /// rate. A front end reads it to mirror the switches onto its renderer; it
-/// changes only through [`OperatorCommand::SetDraw`].
+/// changes only through [`crate::command::DisplayCommand::SetDraw`].
 #[derive(Debug, PartialEq, Eq)]
 pub struct DrawPolicy {
     capture: bool,

@@ -7,6 +7,7 @@
 //! is [`Session::select`]. Unlock spawns one Client (the focused profile);
 //! MultiBox spawns the rest.
 
+use frontend_core::command::SessionCommand;
 pub use std::collections::{HashMap, HashSet};
 pub use std::env;
 pub use std::path::{Path, PathBuf};
@@ -177,7 +178,11 @@ impl Session {
         }
         self.play_retired = true;
         let (core, mut surface) = self.core_and_surface();
-        let _ = core.submit(OperatorCommand::Quit, Targets::Everyone, &mut surface);
+        let _ = core.submit(
+            OperatorCommand::Session(SessionCommand::Quit),
+            Targets::Everyone,
+            &mut surface,
+        );
     }
 }
 

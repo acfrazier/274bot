@@ -1,5 +1,6 @@
 //! The parked memory notice and real login packet must agree on dirty exits.
 
+use frontend_core::command::{AccountCommand, ProfileCommand, SessionCommand};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -114,14 +115,14 @@ fn dirty_drop_notice_and_explicit_login_preserve_mode_until_clean_logout() {
     let mut surface = HeadlessSurface::new();
     session
         .submit(
-            OperatorCommand::Load,
+            OperatorCommand::Session(SessionCommand::Load),
             Targets::Profile("alice"),
             &mut surface,
         )
         .unwrap();
     session
         .submit(
-            OperatorCommand::Login,
+            OperatorCommand::Session(SessionCommand::Login),
             Targets::Profile("alice"),
             &mut surface,
         )
@@ -132,7 +133,9 @@ fn dirty_drop_notice_and_explicit_login_preserve_mode_until_clean_logout() {
     });
     session
         .submit_detached(
-            OperatorCommand::SetMemoryMode(api::lifecycle::MemoryMode::High),
+            OperatorCommand::Profile(ProfileCommand::Account(AccountCommand::SetMemoryMode(
+                api::lifecycle::MemoryMode::High,
+            ))),
             Targets::Profile("alice"),
         )
         .unwrap();
@@ -149,7 +152,7 @@ fn dirty_drop_notice_and_explicit_login_preserve_mode_until_clean_logout() {
     assert!(!arm.wants_login(), "the dropped one-shot session is parked");
     session
         .submit(
-            OperatorCommand::Login,
+            OperatorCommand::Session(SessionCommand::Login),
             Targets::Profile("alice"),
             &mut surface,
         )
@@ -162,7 +165,7 @@ fn dirty_drop_notice_and_explicit_login_preserve_mode_until_clean_logout() {
 
     session
         .submit(
-            OperatorCommand::Logout,
+            OperatorCommand::Session(SessionCommand::Logout),
             Targets::Profile("alice"),
             &mut surface,
         )
@@ -177,7 +180,7 @@ fn dirty_drop_notice_and_explicit_login_preserve_mode_until_clean_logout() {
     release_tx.send(()).unwrap();
     session
         .submit(
-            OperatorCommand::Login,
+            OperatorCommand::Session(SessionCommand::Login),
             Targets::Profile("alice"),
             &mut surface,
         )

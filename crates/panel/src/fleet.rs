@@ -14,6 +14,7 @@
 //! before touching projections or formatting, and a hidden column reads
 //! nothing from the host.
 
+use frontend_core::command::FleetCommand;
 use std::cell::RefCell;
 
 use dear_imgui_rs::{
@@ -337,7 +338,10 @@ fn table(ui: &Ui, session: &mut Session) {
 /// click and a name click (focus).
 fn submit_row_events(session: &mut Session, header_op: Option<MarkOp>, clicks: RowClicks) {
     if let Some(op) = header_op {
-        session.submit(OperatorCommand::MarkFleet(op), Targets::Application);
+        session.submit(
+            OperatorCommand::Fleet(FleetCommand::MarkFleet(op)),
+            Targets::Application,
+        );
     }
     if let Some((index, marked)) = clicks.mark {
         let name = session
@@ -346,7 +350,10 @@ fn submit_row_events(session: &mut Session, header_op: Option<MarkOp>, clicks: R
             .get(index)
             .map(|row| row.name().to_string());
         if let Some(name) = name {
-            session.submit(OperatorCommand::SetMark(marked), Targets::Profile(&name));
+            session.submit(
+                OperatorCommand::Fleet(FleetCommand::SetMark(marked)),
+                Targets::Profile(&name),
+            );
         }
     }
     if let Some((moving, target)) = clicks.dropped {

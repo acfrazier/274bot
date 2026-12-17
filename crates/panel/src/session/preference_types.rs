@@ -1,6 +1,7 @@
 //! Panel preference write bookkeeping: pending members, launch previews, write errors and setting drafts.
 
 use super::*;
+use frontend_core::nav_prefs::{NavInterface, NavWalk};
 
 /// One accepted panel-owned write: the request that carries it (its
 /// identity, unique in this session), the member it changes, the value it
@@ -203,14 +204,16 @@ pub(crate) struct SettingDrafts {
 pub(super) fn nav_member_setting(key: &str) -> frontend_core::Setting {
     use frontend_core::{NavPreference as N, Setting};
     match key {
-        "allow_teleports" => Setting::Nav(N::AllowTeleports),
-        "allow_wilderness" => Setting::Nav(N::AllowWilderness),
-        "allow_bank_fetch" => Setting::Nav(N::AllowBankFetch),
-        "allow_prereq_dialogue" => Setting::Nav(N::AllowPrereqDialogue),
-        "allow_quest_start" => Setting::Nav(N::AllowQuestStart),
+        "allow_teleports" => Setting::Nav(N::Walk(NavWalk::AllowTeleports)),
+        "allow_wilderness" => Setting::Nav(N::Walk(NavWalk::AllowWilderness)),
+        "allow_bank_fetch" => Setting::Nav(N::Walk(NavWalk::AllowBankFetch)),
+        "allow_prereq_dialogue" => Setting::Nav(N::Walk(NavWalk::AllowPrereqDialogue)),
+        "allow_quest_start" => Setting::Nav(N::Walk(NavWalk::AllowQuestStart)),
         "allow_danger_zones" => Setting::DangerRouting,
-        "show_special_areas" => Setting::Nav(N::ShowSpecialAreas),
-        "pause_script_on_manual_walk_abort" => Setting::Nav(N::PauseScriptOnManualWalkAbort),
+        "show_special_areas" => Setting::Nav(N::Interface(NavInterface::ShowSpecialAreas)),
+        "pause_script_on_manual_walk_abort" => {
+            Setting::Nav(N::Interface(NavInterface::PauseScriptOnManualWalkAbort))
+        }
         _ => unreachable!("only shared Nav members are retained"),
     }
 }
