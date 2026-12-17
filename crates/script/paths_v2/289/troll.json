@@ -36,7 +36,7 @@
     },
     {
       "item": "4doseprayerrestore",
-      "qty": 2
+      "qty": 3
     }
   ],
   "gear": {
@@ -124,11 +124,11 @@
         {
           "kind": "acquire",
           "item": "4doseprayerrestore",
-          "qty": 2,
+          "qty": 3,
           "method": "bank",
           "skip_if": {
             "has_item": "4doseprayerrestore",
-            "has_qty": 2
+            "has_qty": 3
           },
           "comment": "Withdraw prayer potions for Protect from Melee against Dad"
         },
@@ -138,8 +138,8 @@
           "locked_slots": {
             "feet": "death_climbingboots"
           },
-          "food_hp": 280,
-          "reserved_slots": 6,
+          "food_hp": 380,
+          "reserved_slots": 5,
           "comment": "Wear melee gear + climbing boots and carry food before climbing Death Plateau rocks"
         },
         {

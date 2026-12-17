@@ -647,7 +647,7 @@
         {
           "kind": "walk",
           "tile": [
-            2793,
+            2795,
             2979,
             0
           ],
@@ -669,11 +669,11 @@
           "name": "Rocks",
           "action": "Climb",
           "tile": [
-            2792,
+            2794,
             2979,
             0
           ],
-          "radius": 3,
+          "radius": 2,
           "skip_if": {
             "in_area": [
               2752,
@@ -683,7 +683,8 @@
               0
             ]
           },
-          "comment": "Climb the cairn island rocks"
+          "comment": "Climb the cairn island rocks",
+          "id": 2231
         },
         {
           "kind": "interact",
@@ -1213,11 +1214,11 @@
           "name": "Rocks",
           "action": "Climb",
           "tile": [
-            2792,
+            2794,
             2979,
             0
           ],
-          "radius": 3,
+          "radius": 2,
           "skip_if": {
             "in_area": [
               2752,
@@ -1227,7 +1228,8 @@
               0
             ]
           },
-          "comment": "Climb the cairn island rocks back to the surface"
+          "comment": "Climb the cairn island rocks back to the surface",
+          "id": 2231
         },
         {
           "kind": "interact",

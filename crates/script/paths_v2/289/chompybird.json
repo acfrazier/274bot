@@ -351,7 +351,7 @@
           "item": "wolfbone_arrowheads",
           "target_kind": "item",
           "target": "ogre_headless_arrow",
-          "repeat": 18,
+          "repeat": 0,
           "skip_if": {
             "has_item": "ogre_arrow",
             "has_qty": 18
@@ -568,6 +568,28 @@
       "stage_max": 39,
       "comment": "Tell Rantz the toad is placed and wait for him to shoot and miss",
       "steps": [
+        {
+          "kind": "use",
+          "item": "wolfbone_arrowheads",
+          "target_kind": "item",
+          "target": "ogre_headless_arrow",
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ogre_arrow",
+                "has_qty": 18
+              },
+              {
+                "lacks_item": "wolfbone_arrowheads"
+              },
+              {
+                "lacks_item": "ogre_headless_arrow"
+              }
+            ]
+          },
+          "comment": "Finish fletching at least 18 ogre arrows before handing 6 to Rantz"
+        },
         {
           "kind": "talk",
           "npc": "Rantz",

@@ -479,6 +479,46 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "name": "Swamp Boaty",
+          "action": "Board",
+          "tile": [
+            3522,
+            3284,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll pay ten gold."
+          ],
+          "skip_if": {
+            "in_area": [
+              3490,
+              3370,
+              3530,
+              3460,
+              0
+            ]
+          },
+          "comment": "Board Cyreg's Swamp Boaty to the Hollows if still in Mort'ton"
+        },
+        {
+          "kind": "wait",
+          "ticks": 20,
+          "close_modal": false,
+          "skip_if": {
+            "in_area": [
+              3490,
+              3370,
+              3530,
+              3460,
+              0
+            ]
+          },
+          "comment": "Wait for the Swamp Boaty journey to the Hollows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "harmless_dead_palm_mid",
           "action": "Climb up",
           "tile": [

@@ -16,7 +16,13 @@
   ],
   "extra_coins": 6000,
   "must_keep": [
-    "horror_key"
+    "horror_key",
+    "nails",
+    "woodplank",
+    "hammer",
+    "swamp_tar",
+    "molten_glass",
+    "tinderbox"
   ],
   "items": [
     {
@@ -25,7 +31,7 @@
     },
     {
       "item": "nails",
-      "qty": 8
+      "qty": 60
     },
     {
       "item": "hammer",
@@ -103,11 +109,11 @@
         {
           "kind": "acquire",
           "item": "nails",
-          "qty": 8,
+          "qty": 60,
           "comment": "Four nails per bridge half",
           "skip_if": {
             "has_item": "nails",
-            "has_qty": 8
+            "has_qty": 60
           }
         },
         {

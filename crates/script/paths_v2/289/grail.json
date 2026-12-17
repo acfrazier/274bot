@@ -1282,18 +1282,12 @@
           "target_kind": "item",
           "name": "Magic whistle",
           "action": "Blow",
-          "tile": [
-            2741,
-            3235,
-            0
-          ],
-          "radius": 2,
           "skip_if": {
-            "not_in_area": [
-              2624,
-              4672,
-              2687,
-              4735,
+            "in_area": [
+              2400,
+              3100,
+              3200,
+              3700,
               0
             ]
           },

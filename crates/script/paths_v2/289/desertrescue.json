@@ -1255,6 +1255,70 @@
           ]
         },
         {
+          "kind": "talk",
+          "npc": "Male slave",
+          "npc_id": 825,
+          "tile": [
+            3293,
+            3018,
+            0
+          ],
+          "radius": 15,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "slave_shirt"
+              },
+              {
+                "worn_item": "slave_shirt"
+              }
+            ]
+          },
+          "comment": "Trade the desert robes for the slaves' used clothes",
+          "choices": [
+            "I've just arrived.",
+            "Oh yes, that sounds interesting.",
+            "What's that then?",
+            "I can try to undo them for you.",
+            "It's funny you should say that...",
+            "Yeah, okay, let's give it a go.",
+            "Yeah I'll give it another go.",
+            "Yes, I'll trade."
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Male slave",
+          "npc_id": 825,
+          "tile": [
+            3293,
+            3018,
+            0
+          ],
+          "radius": 15,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "slave_shirt"
+              },
+              {
+                "worn_item": "slave_shirt"
+              }
+            ]
+          },
+          "comment": "Trade the desert robes for the slaves' used clothes",
+          "choices": [
+            "I've just arrived.",
+            "Oh yes, that sounds interesting.",
+            "What's that then?",
+            "I can try to undo them for you.",
+            "It's funny you should say that...",
+            "Yeah, okay, let's give it a go.",
+            "Yeah I'll give it another go.",
+            "Yes, I'll trade."
+          ]
+        },
+        {
           "kind": "equip",
           "locked_slots": {
             "torso": "slave_shirt",

@@ -741,18 +741,6 @@
           "comment": "Dance emote for Astrid stage 1"
         },
         {
-          "kind": "talk",
-          "npc": "Princess Astrid",
-          "tile": [
-            2502,
-            3868,
-            1
-          ],
-          "radius": 3,
-          "continue_only": true,
-          "comment": "Continue Astrid's dance reply"
-        },
-        {
           "kind": "use",
           "item": "flowers_waterfall_quest_mixed",
           "target_kind": "npc",
@@ -826,18 +814,6 @@
           "kind": "widget",
           "component_id": 11100,
           "comment": "Blow Kiss emote for Astrid stage 3"
-        },
-        {
-          "kind": "talk",
-          "npc": "Princess Astrid",
-          "tile": [
-            2502,
-            3868,
-            1
-          ],
-          "radius": 3,
-          "continue_only": true,
-          "comment": "Continue Astrid's blow kiss reply"
         },
         {
           "kind": "use",

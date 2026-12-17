@@ -167,48 +167,6 @@
           "comment": "Withdraw prayer potions for Protect from Melee against the Tree Spirit (potions allowed on Entrana)"
         },
         {
-          "kind": "equip",
-          "forbid_slots": [
-            "hat",
-            "cape",
-            "neck",
-            "righthand",
-            "torso",
-            "lefthand",
-            "legs",
-            "hands",
-            "feet",
-            "ring",
-            "quiver"
-          ],
-          "min_free_slots": 24,
-          "skip_if": {
-            "any": [
-              {
-                "in_area": [
-                  2816,
-                  3328,
-                  2879,
-                  3391,
-                  0
-                ]
-              },
-              {
-                "in_area": [
-                  2816,
-                  9728,
-                  2879,
-                  9791,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Monk of Entrana forbids weapons and armour on the island",
-          "food_hp": 440,
-          "reserved_slots": 4
-        },
-        {
           "kind": "acquire",
           "item": "knife",
           "qty": 1,
@@ -260,6 +218,48 @@
             "has_item": "chaosrune"
           },
           "comment": "Buy chaos runes from Betty for Fire Bolt"
+        },
+        {
+          "kind": "equip",
+          "forbid_slots": [
+            "hat",
+            "cape",
+            "neck",
+            "righthand",
+            "torso",
+            "lefthand",
+            "legs",
+            "hands",
+            "feet",
+            "ring",
+            "quiver"
+          ],
+          "min_free_slots": 24,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2816,
+                  3328,
+                  2879,
+                  3391,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2816,
+                  9728,
+                  2879,
+                  9791,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Monk of Entrana forbids weapons and armour on the island",
+          "food_hp": 360,
+          "reserved_slots": 8
         },
         {
           "kind": "equip",

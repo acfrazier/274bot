@@ -3,6 +3,7 @@
 use super::custom_ball::BallGardenExec;
 use super::custom_death::DeathDiceExec;
 use super::custom_digsite::DigsitePanExec;
+use super::custom_ikov::IkovArrowsExec;
 use super::custom_lock::ComboLockExec;
 use super::custom_mm::MmPuzzleExec;
 use super::custom_mortton::MorttonTempleExec;
@@ -20,6 +21,7 @@ pub enum CustomExec {
     MorttonTemple(MorttonTempleExec),
     DeathDice(DeathDiceExec),
     DigsitePan(DigsitePanExec),
+    IkovArrows(IkovArrowsExec),
     BallGarden(BallGardenExec),
     SheepHerd(SheepHerdExec),
     VikingDraugen(VikingDraugenExec),
@@ -31,29 +33,15 @@ impl CustomExec {
         args: &serde_json::Value,
         ctx: StepCtx<'_>,
     ) -> Result<Self, ActionError> {
-        match handler {
-            "upass_grid" => Ok(Self::UpassGrid(UpassGridExec::new(
-                ctx.selected,
-                ctx.walk_opts,
-            ))),
-            "combination_lock" => Ok(Self::ComboLock(ComboLockExec::from_args(
-                args,
-                ctx.selected,
-            )?)),
-            "mm_puzzle" => Ok(Self::MmPuzzle(MmPuzzleExec::from_args(args, ctx.selected)?)),
-            "mortton_temple_repair" => Ok(Self::MorttonTemple(MorttonTempleExec::new())),
-            "death_harold_dice" => Ok(Self::DeathDice(DeathDiceExec::from_args(
-                args,
-                ctx.selected,
-            )?)),
-            "digsite_pan" => Ok(Self::DigsitePan(DigsitePanExec::new())),
-            "ball_garden_stealth" => Ok(Self::BallGarden(BallGardenExec::from_args(args)?)),
-            "sheep_herd" => Ok(Self::SheepHerd(SheepHerdExec::from_args(args)?)),
-            "viking_draugen" => Ok(Self::VikingDraugen(VikingDraugenExec::new(ctx.selected)?)),
-            _ => Err(ActionError::Blocked(Arc::from(format!(
-                "custom handler `{handler}` is not yet bound in quester_v2"
-            )))),
+        if let Some(exec) = start_puzzle(handler, args, ctx)? {
+            return Ok(exec);
         }
+        if let Some(exec) = start_loop(handler, args, ctx)? {
+            return Ok(exec);
+        }
+        Err(ActionError::Blocked(Arc::from(format!(
+            "custom handler `{handler}` is not yet bound in quester_v2"
+        ))))
     }
 
     pub fn poll(
@@ -68,9 +56,42 @@ impl CustomExec {
             Self::MorttonTemple(exec) => exec.poll(tick, ctx.walk_opts),
             Self::DeathDice(exec) => exec.poll(tick, ctx.selected, ctx.walk_opts),
             Self::DigsitePan(exec) => exec.poll(tick, ctx.walk_opts),
+            Self::IkovArrows(exec) => exec.poll(tick, ctx.walk_opts),
             Self::BallGarden(exec) => exec.poll(tick, ctx.walk_opts),
             Self::SheepHerd(exec) => exec.poll(tick, ctx.walk_opts),
             Self::VikingDraugen(exec) => exec.poll(tick, ctx.selected, ctx.walk_opts),
         }
     }
+}
+
+fn start_puzzle(
+    handler: &str,
+    args: &serde_json::Value,
+    ctx: StepCtx<'_>,
+) -> Result<Option<CustomExec>, ActionError> {
+    let exec = match handler {
+        "upass_grid" => CustomExec::UpassGrid(UpassGridExec::new(ctx.selected, ctx.walk_opts)),
+        "combination_lock" => CustomExec::ComboLock(ComboLockExec::from_args(args, ctx.selected)?),
+        "mm_puzzle" => CustomExec::MmPuzzle(MmPuzzleExec::from_args(args, ctx.selected)?),
+        "death_harold_dice" => CustomExec::DeathDice(DeathDiceExec::from_args(args, ctx.selected)?),
+        "viking_draugen" => CustomExec::VikingDraugen(VikingDraugenExec::new(ctx.selected)?),
+        _ => return Ok(None),
+    };
+    Ok(Some(exec))
+}
+
+fn start_loop(
+    handler: &str,
+    args: &serde_json::Value,
+    _ctx: StepCtx<'_>,
+) -> Result<Option<CustomExec>, ActionError> {
+    let exec = match handler {
+        "mortton_temple_repair" => CustomExec::MorttonTemple(MorttonTempleExec::new()),
+        "digsite_pan" => CustomExec::DigsitePan(DigsitePanExec::new()),
+        "ikov_ice_arrows" => CustomExec::IkovArrows(IkovArrowsExec::new()),
+        "ball_garden_stealth" => CustomExec::BallGarden(BallGardenExec::from_args(args)?),
+        "sheep_herd" => CustomExec::SheepHerd(SheepHerdExec::from_args(args)?),
+        _ => return Ok(None),
+    };
+    Ok(Some(exec))
 }

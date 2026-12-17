@@ -717,10 +717,8 @@
       "steps": [
         {
           "kind": "equip",
-          "style": "melee",
-          "food_hp": 160,
-          "reserved_slots": 16,
-          "comment": "Wear melee armour and bring 8 sharks to survive Loar Shades while rebuilding Flamtaer temple"
+          "min_free_slots": 16,
+          "comment": "Free 16 inventory slots before withdrawing Flamtaer temple supplies"
         },
         {
           "kind": "acquire",
@@ -784,6 +782,13 @@
             "has_item": "oliveoil4"
           },
           "comment": "Withdraw olive oil for sanctifying"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 140,
+          "reserved_slots": 18,
+          "comment": "Wear melee armour and bring 8 sharks to survive Loar Shades while rebuilding Flamtaer temple"
         },
         {
           "kind": "walk",

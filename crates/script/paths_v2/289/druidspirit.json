@@ -526,6 +526,20 @@
       "stage": 30,
       "steps": [
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3516,
+          "name": "Grotto",
+          "action": "Enter",
+          "tile": [
+            3440,
+            3337,
+            0
+          ],
+          "radius": 3,
+          "comment": "Click Grotto entrance to respawn Filliman Tarlock if his 100-tick timer expired"
+        },
+        {
           "kind": "talk",
           "npc": "Filliman Tarlock",
           "tile": [

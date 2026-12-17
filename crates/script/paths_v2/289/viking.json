@@ -840,9 +840,10 @@
         {
           "kind": "interact",
           "target_kind": "item",
-          "name": "Lyre",
+          "name": "Enchanted lyre",
           "action": "Play",
-          "comment": "Play the enchanted lyre on stage to win Olaf's vote"
+          "comment": "Play the enchanted lyre on stage to win Olaf's vote",
+          "id": 3690
         },
         {
           "kind": "wait",

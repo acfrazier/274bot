@@ -1,12 +1,12 @@
 //! Diseased sheep herding handler for Sheep Herder (`custom: "sheep_herd"`).
 //!
 //! Each `Prod` pushes a diseased sheep 1 tile in `coord_direction(player, sheep)`.
-//! This handler tracks the live sheep tile, steps onto the opposite side from
-//! the pen gate, and prods until the sheep jumps over the gate into the pen.
+//! Uses direct tile steps (`WalkTo`) near the sheep so moving targets never stall
+//! behind cached nav-planner routes, and prods immediately from any pushing side.
 
 use super::emit::PendingEmit;
 use super::exec::{idle, latest_chat_seq, StepPoll};
-use super::exec_interact::{poll_approach, ApproachGoal, ApproachState};
+use super::exec_approach::{poll_approach, ApproachGoal, ApproachState};
 use super::exec_lookup::chat_is_open;
 use super::schema::tile_from_array;
 use crate::interact::InteractReq;
@@ -46,6 +46,7 @@ pub struct SheepHerdExec {
     emit: PendingEmit,
     start_chat_seq: Option<i32>,
     last_prod_tick: Option<u64>,
+    last_step_tick: Option<u64>,
     push_mode: u8,
 }
 
@@ -67,6 +68,7 @@ impl SheepHerdExec {
             emit: PendingEmit::new(),
             start_chat_seq: None,
             last_prod_tick: None,
+            last_step_tick: None,
             push_mode: 0,
         })
     }
@@ -96,7 +98,7 @@ impl SheepHerdExec {
             return Ok(idle());
         }
         let Some(sheep) = find_sheep(&snapshot, self.npc_id) else {
-            return self.walk_to(self.spawn_tile, 4, tick, walk_opts);
+            return self.walk_far(self.spawn_tile, 4, tick, walk_opts);
         };
         if in_pen(sheep.tile, self.pen_area) {
             return Ok(StepPoll::Done);
@@ -110,32 +112,60 @@ impl SheepHerdExec {
         tick: &mut NativeTick<'_>,
         walk_opts: WalkOptions,
     ) -> Result<StepPoll, ActionError> {
-        let mut goal_wp = self.waypoints[self.wp_index.min(self.waypoints.len() - 1)];
-        if self.wp_index + 1 < self.waypoints.len()
-            && (sheep.tile.x - goal_wp.x)
-                .abs()
-                .max((sheep.tile.z - goal_wp.z).abs())
-                <= 2
-        {
-            self.wp_index += 1;
-            goal_wp = self.waypoints[self.wp_index];
-        }
+        let goal_wp = self.current_waypoint(sheep.tile);
         let stand = push_tile(sheep.tile, goal_wp, self.push_mode);
         let here = tick.cx.snapshot().here().map(|h| h.value);
+        let now = tick.cx.evidence().tick;
         let ready = here.is_some_and(|h| h == stand || is_pushing_side(h, sheep.tile, goal_wp));
         if !ready {
-            if self.walk_to(stand, 0, tick, walk_opts).is_err() {
-                self.push_mode = (self.push_mode + 1) % 3;
-                self.approach.reset();
-            }
-            return Ok(idle());
+            return self.step_to_stand(here, stand, now, tick, walk_opts);
         }
-        let now = tick.cx.evidence().tick;
         if self
             .last_prod_tick
             .is_none_or(|t| now.saturating_sub(t) >= 2)
         {
             self.send_prod(sheep, now, tick);
+        }
+        Ok(idle())
+    }
+
+    fn current_waypoint(&mut self, sheep_tile: WorldTile) -> WorldTile {
+        let mut goal_wp = self.waypoints[self.wp_index.min(self.waypoints.len() - 1)];
+        if self.wp_index + 1 < self.waypoints.len() && cheb_dist(sheep_tile, goal_wp) <= 2 {
+            self.wp_index += 1;
+            goal_wp = self.waypoints[self.wp_index];
+        }
+        goal_wp
+    }
+
+    fn step_to_stand(
+        &mut self,
+        here: Option<WorldTile>,
+        stand: WorldTile,
+        now: u64,
+        tick: &mut NativeTick<'_>,
+        walk_opts: WalkOptions,
+    ) -> Result<StepPoll, ActionError> {
+        if here.is_some_and(|h| h.level == stand.level && cheb_dist(h, stand) <= 14) {
+            if self
+                .last_step_tick
+                .is_none_or(|t| now.saturating_sub(t) >= 2)
+            {
+                let req = InteractReq::WalkTo {
+                    x: stand.x,
+                    z: stand.z,
+                    level: stand.level,
+                };
+                if self.emit.send(tick.actions, &mut tick.cx, req) {
+                    self.last_step_tick = Some(now);
+                    self.push_mode = (self.push_mode + 1) % 3;
+                }
+            }
+            return Ok(idle());
+        }
+        if self.walk_far(stand, 0, tick, walk_opts).is_err() {
+            self.push_mode = (self.push_mode + 1) % 3;
+            self.approach.reset();
         }
         Ok(idle())
     }
@@ -153,7 +183,7 @@ impl SheepHerdExec {
         }
     }
 
-    fn walk_to(
+    fn walk_far(
         &mut self,
         target: WorldTile,
         radius: i32,
@@ -174,6 +204,16 @@ impl SheepHerdExec {
             walk_opts,
         )?;
         Ok(idle())
+    }
+}
+
+const fn cheb_dist(a: WorldTile, b: WorldTile) -> i32 {
+    let dx = (a.x - b.x).abs();
+    let dz = (a.z - b.z).abs();
+    if dx > dz {
+        dx
+    } else {
+        dz
     }
 }
 
@@ -202,15 +242,11 @@ fn push_tile(sheep: WorldTile, gate: WorldTile, mode: u8) -> WorldTile {
 }
 
 fn is_pushing_side(here: WorldTile, sheep: WorldTile, gate: WorldTile) -> bool {
-    if here.level != sheep.level {
+    if here.level != sheep.level || cheb_dist(here, sheep) != 1 {
         return false;
     }
     let rx = sheep.x - here.x;
     let rz = sheep.z - here.z;
-    let cheb = rx.abs().max(rz.abs());
-    if cheb != 1 {
-        return false;
-    }
     let dx = (gate.x - sheep.x).signum();
     let dz = (gate.z - sheep.z).signum();
     (rx == 0 || rx == dx)

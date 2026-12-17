@@ -407,6 +407,48 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 1754,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2696,
+            3282,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2688,
+                  9664,
+                  2751,
+                  9727,
+                  0
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "has_item": "perfect_gold_ore",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_gold_bar",
+                    "has_qty": 2
+                  },
+                  {
+                    "has_item": "perfect_ruby_necklace"
+                  }
+                ]
+              }
+            ]
+          },
+          "comment": "Climb down the Witchaven dungeon ladder to the Family Crest lever maze"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "id": 2423,
           "name": "Lever",
           "action": "Pull",
@@ -751,6 +793,28 @@
             ]
           },
           "comment": "Exit the perfect gold chamber"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2696,
+            9682,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2688,
+              9664,
+              2751,
+              9727,
+              0
+            ]
+          },
+          "comment": "Climb up the Witchaven dungeon ladder back to the surface"
         },
         {
           "kind": "acquire",

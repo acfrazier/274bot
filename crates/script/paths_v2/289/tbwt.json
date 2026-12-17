@@ -586,7 +586,7 @@
         {
           "kind": "walk",
           "tile": [
-            2793,
+            2795,
             2979,
             0
           ],
@@ -608,11 +608,11 @@
           "name": "Rocks",
           "action": "Climb",
           "tile": [
-            2792,
+            2794,
             2979,
             0
           ],
-          "radius": 3,
+          "radius": 2,
           "skip_if": {
             "in_area": [
               2752,
@@ -1011,7 +1011,7 @@
         {
           "kind": "walk",
           "tile": [
-            2793,
+            2795,
             2979,
             0
           ],
@@ -1033,11 +1033,11 @@
           "name": "Rocks",
           "action": "Climb",
           "tile": [
-            2792,
+            2794,
             2979,
             0
           ],
-          "radius": 3,
+          "radius": 2,
           "skip_if": {
             "not_in_area": [
               2752,
