@@ -130,9 +130,23 @@ fn check_xtask_step(
     }
 }
 
-fn check_missing_steps(step_specs: &[Step], called: &HashSet<String>, problems: &mut Vec<String>) {
+const LOCAL_ONLY_STEPS: &[&str] = &["test-no-local-data"];
+
+pub(super) fn check_missing_steps(
+    step_specs: &[Step],
+    called: &HashSet<String>,
+    problems: &mut Vec<String>,
+) {
+    let matrix_lanes: HashSet<&str> = TEST_LANES.iter().map(|(lane, _)| *lane).collect();
     for step in step_specs {
-        if !step.name.starts_with("test-") && !called.contains(step.name.as_str()) {
+        let covered_by_matrix = step
+            .name
+            .strip_prefix("test-")
+            .is_some_and(|lane| matrix_lanes.contains(lane));
+        if covered_by_matrix || LOCAL_ONLY_STEPS.contains(&step.name.as_str()) {
+            continue;
+        }
+        if !called.contains(step.name.as_str()) {
             problems.push(format!("CI does not call xtask CI step `{}`", step.name));
         }
     }

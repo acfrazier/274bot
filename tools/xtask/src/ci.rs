@@ -108,6 +108,10 @@ const PYTHON_STEPS: &[(&str, &str)] = &[
     ),
     ("no-anyhow", "tools/ci/policy_guards.py no-anyhow"),
     ("js-thinness", "tools/ci/policy_guards.py js-thinness"),
+    (
+        "script-js-rust-ratchet",
+        "tools/ci/policy_guards.py script-js-rust-ratchet",
+    ),
     ("secrets-scan", "tools/ci/policy_guards.py secrets-scan"),
     (
         "comment-policy-selftest",

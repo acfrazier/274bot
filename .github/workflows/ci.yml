@@ -187,6 +187,8 @@ jobs:
         run: cargo run --locked -p xtask -- ci no-anyhow
       - name: JS shim thinness
         run: cargo run --locked -p xtask -- ci js-thinness
+      - name: Script-JS Rust ratchet
+        run: cargo run --locked -p xtask -- ci script-js-rust-ratchet
       - name: Secrets scan
         run: cargo run --locked -p xtask -- ci secrets-scan
       - name: Frontend parity census self-test

@@ -17,17 +17,20 @@ from policy_guards import (
     JS_SHIM_REL,
     JS_THIN_BASELINE_REL,
     KNOWN_FAILURES_REL,
+    SCRIPT_JS_RUST_BASELINE_REL,
     _DASHES,
     check_branch_name,
     check_gitignore,
     check_js_thinness,
     check_known_failures,
     check_no_anyhow,
+    check_script_js_rust_ratchet,
     check_versions,
     current_branch,
     measure_shim,
     scan_secrets,
     update_js_thinness,
+    update_script_js_rust_ratchet,
 )
 
 
@@ -146,6 +149,85 @@ class GuardTests(unittest.TestCase):
             problems, _ = check_js_thinness(self.root)
             self.assertEqual(len(problems), 1, source)
             self.assertIn("bad.js:1", problems[0])
+
+    def script_js_rust_fixture(self, extra_files=0, families=("Alpha", "Beta"), bytes_per_file=1000) -> None:
+        for index in range(extra_files):
+            self.write(f"crates/script-js/src/compat/extra{index}.rs", "pub fn extra() {}\n")
+        self.write("crates/script-js/src/compat/alpha.rs", "impl Family for Alpha {\n}\n")
+        self.write("crates/script-js/src/compat/beta.rs", "impl Family for Beta {\n}\n")
+        self.write("crates/script-js/src/compat/nomachine.rs", "pub fn helper() {}\n")
+        baseline = {
+            "scope": "crates/script-js/src/{compat}/**/*.rs",
+            "files": 3 + extra_files,
+            "total_bytes": (3 + extra_files) * bytes_per_file,
+            "family_impls": list(families),
+        }
+        self.write(SCRIPT_JS_RUST_BASELINE_REL, json.dumps(baseline))
+
+    def test_script_js_rust_ratchet_passes(self) -> None:
+        self.script_js_rust_fixture()
+        problems, notes = check_script_js_rust_ratchet(self.root)
+        self.assertEqual(problems, [])
+        self.assertIn("baseline 3 files", notes[0])
+
+    def test_script_js_rust_ratchet_rejects_growth(self) -> None:
+        self.script_js_rust_fixture(bytes_per_file=10)
+        self.write("crates/script-js/src/compat/extra.rs", "pub fn extra() {}\n")
+        problems, _ = check_script_js_rust_ratchet(self.root)
+        self.assertTrue(any("above the baseline" in problem for problem in problems), problems)
+        self.assertTrue(any("4 gameplay .rs files" in problem for problem in problems), problems)
+
+    def test_script_js_rust_ratchet_rejects_new_family(self) -> None:
+        self.script_js_rust_fixture()
+        self.write(
+            "crates/script-js/src/compat/gamma.rs",
+            "impl<T: Into<Vec<u8>>> /* hidden */\n    ::crate::machine::Family for nested::r#Gamma<Option<T>>\nwhere\n    T: Copy,\n{\n}\n",
+        )
+        problems, _ = check_script_js_rust_ratchet(self.root)
+        self.assertTrue(any("`impl Family for Gamma`" in problem for problem in problems), problems)
+
+    def test_script_js_rust_ratchet_catches_root_and_new_dirs(self) -> None:
+        self.script_js_rust_fixture()
+        self.write("crates/script-js/src/sneaky_root.rs", "pub fn nope() {}\n")
+        problems, _ = check_script_js_rust_ratchet(self.root)
+        self.assertTrue(any("4 gameplay .rs files" in problem for problem in problems), problems)
+
+    def test_script_js_rust_ratchet_ignores_outside_directories(self) -> None:
+        self.script_js_rust_fixture(families=("Alpha", "Beta", "Delta"))
+        self.write("crates/script-js/src/runtime/other.rs", "impl Family for Delta {\n}\n")
+        self.write("crates/script-js/src/lib.rs", "pub mod compat;\n")
+        self.write("crates/script-js/src/shim/b.js", "const x = 1;\n")
+        problems, _ = check_script_js_rust_ratchet(self.root)
+        self.assertEqual(problems, [])
+
+    def test_script_js_rust_ratchet_scans_all_script_js(self) -> None:
+        self.script_js_rust_fixture()
+        self.write("crates/script-js/src/library/other.rs", "impl Family for Outside {\n}\n")
+        problems, _ = check_script_js_rust_ratchet(self.root)
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(any("`impl Family for Outside`" in problem for problem in problems), problems)
+
+    def test_script_js_rust_ratchet_update_moves_down_only(self) -> None:
+        self.script_js_rust_fixture()
+        self.assertEqual(update_script_js_rust_ratchet(self.root), [])
+        baseline = json.loads((self.root / SCRIPT_JS_RUST_BASELINE_REL).read_text())
+        self.assertEqual(baseline["files"], 3)
+        self.assertEqual(baseline["family_impls"], ["Alpha", "Beta"])
+        self.write("crates/script-js/src/compat/alpha.rs", "impl Family for Alpha {\n}\n" + "x" * 20_000 + "\n")
+        problems = update_script_js_rust_ratchet(self.root)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("refusing to raise", problems[0])
+        self.write("crates/script-js/src/compat/alpha.rs", "impl Family for Alpha {\n}\n")
+        self.write("crates/script-js/src/compat/beta.rs", "impl Family for Gam {\n}\n")
+        problems = update_script_js_rust_ratchet(self.root)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("refusing to add", problems[0])
+
+    def test_script_js_rust_ratchet_rejects_bad_baseline(self) -> None:
+        self.script_js_rust_fixture()
+        self.write(SCRIPT_JS_RUST_BASELINE_REL, json.dumps({"files": "3", "total_bytes": 3000, "family_impls": ["Alpha"]}))
+        with self.assertRaises(Exception):
+            check_script_js_rust_ratchet(self.root)
 
     def test_secrets_scan(self) -> None:
         setup_path = "/Volumes/" + "dev-scratch/evidence"

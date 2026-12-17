@@ -10,6 +10,7 @@ Python 3.11+ stdlib (`tomllib`, `unittest`).
     python3 -B tools/ci/policy_guards.py gitignore-hygiene
     python3 -B tools/ci/policy_guards.py no-anyhow
     python3 -B tools/ci/policy_guards.py js-thinness [--update]
+    python3 -B tools/ci/policy_guards.py script-js-rust-ratchet [--update]
     python3 -B tools/ci/policy_guards.py secrets-scan
     python3 -B tools/ci/policy_guards.py --self-test
 
@@ -332,6 +333,158 @@ def update_js_thinness(root: Path) -> list[str]:
     return []
 
 
+# ---------------------------------------------------------- script-js-rust-ratchet
+
+SCRIPT_JS_RUST_BASELINE_REL = "tools/architecture/script-js-rust-baseline.json"
+SCRIPT_JS_PLUMBING_ENTRIES = frozenset({
+    "lib.rs",
+    "surface.rs",
+    "library",
+    "materialize",
+    "runtime",
+    "shim",
+    "surface",
+    "tooling",
+    "wire",
+})
+SCRIPT_JS_GAMEPLAY_REL = "crates/script-js/src"
+# Matches `impl Family for Name`, generic (including nested `<>`), path-qualified, and multiline forms.
+_LINE_COMMENT_RE = re.compile(r"//[^\n]*")
+_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+_GENERICS_RE = r"(?:<(?:[^<>]|<(?:[^<>]|<[^<>]*>)*>)*>)?"
+_RUST_PATH_RE = r"(?:::\s*)?(?:(?:r#)?[A-Za-z0-9_]+\s*::\s*)*"
+FAMILY_IMPL_RE = re.compile(
+    rf"\bimpl\s*{_GENERICS_RE}\s+{_RUST_PATH_RE}Family\s+for\s+"
+    rf"{_RUST_PATH_RE}(?:r#)?([A-Za-z0-9_]+)\s*{_GENERICS_RE}(?:\s+where\b[^{{;]*)?\s*[{{;]"
+)
+
+
+def _strip_rust_comments(text: str) -> str:
+    return _LINE_COMMENT_RE.sub("", _BLOCK_COMMENT_RE.sub(" ", text))
+
+
+def script_js_gameplay_files(root: Path) -> list[Path]:
+    base = root / SCRIPT_JS_GAMEPLAY_REL
+    if not base.is_dir():
+        return []
+    files: list[Path] = []
+    for path in base.rglob("*.rs"):
+        rel_parts = path.relative_to(base).parts
+        if rel_parts and rel_parts[0] not in SCRIPT_JS_PLUMBING_ENTRIES:
+            files.append(path)
+    return sorted(files)
+
+
+def measure_script_js_rust(root: Path) -> tuple[int, int]:
+    files = script_js_gameplay_files(root)
+    return len(files), sum(path.stat().st_size for path in files)
+
+
+def script_js_family_impls(root: Path) -> list[str]:
+    """Sorted unique `impl Family for <Type>` names found across all of script-js."""
+    base = root / SCRIPT_JS_GAMEPLAY_REL
+    names: set[str] = set()
+    for path in base.rglob("*.rs"):
+        source = _strip_rust_comments(path.read_text(encoding="utf-8", errors="replace"))
+        for match in FAMILY_IMPL_RE.finditer(source):
+            names.add(match.group(1))
+    return sorted(names)
+
+
+def load_script_js_rust_baseline(root: Path) -> dict:
+    path = root / SCRIPT_JS_RUST_BASELINE_REL
+    try:
+        baseline = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise SetupError(f"cannot read {SCRIPT_JS_RUST_BASELINE_REL}: {error}") from error
+    if not isinstance(baseline, dict):
+        raise SetupError(f"{SCRIPT_JS_RUST_BASELINE_REL}: expected a JSON object")
+    for key in ("files", "total_bytes"):
+        value = baseline.get(key)
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise SetupError(f"{SCRIPT_JS_RUST_BASELINE_REL}: {key} must be a non-negative integer")
+    family_impls = baseline.get("family_impls")
+    if not isinstance(family_impls, list) or not all(isinstance(name, str) for name in family_impls):
+        raise SetupError(f"{SCRIPT_JS_RUST_BASELINE_REL}: family_impls must be a list of strings")
+    return baseline
+
+
+def check_script_js_rust_ratchet(root: Path) -> tuple[list[str], list[str]]:
+    """Return (problems, notes)."""
+    problems: list[str] = []
+    notes: list[str] = []
+    baseline = load_script_js_rust_baseline(root)
+    count, total = measure_script_js_rust(root)
+    found = script_js_family_impls(root)
+    allowed_families = set(baseline["family_impls"])
+    new_families = [name for name in found if name not in allowed_families]
+    notes.append(
+        f"script-js-rust-ratchet: {count} gameplay .rs files, {total} bytes, "
+        f"{len(found)} Family impls, baseline {baseline['files']} files / {baseline['total_bytes']} bytes"
+    )
+    if total > baseline["total_bytes"]:
+        problems.append(
+            f"{SCRIPT_JS_GAMEPLAY_REL}: gameplay Rust is {total} bytes, above the baseline of "
+            f"{baseline['total_bytes']} by {total - baseline['total_bytes']}; extract shared logic instead of growing script-js"
+        )
+    if count > baseline["files"]:
+        problems.append(
+            f"{SCRIPT_JS_GAMEPLAY_REL}: {count} gameplay .rs files, above the baseline of "
+            f"{baseline['files']} by {count - baseline['files']}; move new files out of these directories"
+        )
+    for name in new_families:
+        problems.append(
+            f"script-js gameplay: `impl Family for {name}` is not in the baseline; "
+            "new Families belong outside these directories"
+        )
+    if not problems and (
+        total < baseline["total_bytes"]
+        or count < baseline["files"]
+        or len(found) < len(allowed_families)
+    ):
+        notes.append(
+            "script-js-rust-ratchet: gameplay Rust shrank; lower the baseline with "
+            "`python3 -B tools/ci/policy_guards.py script-js-rust-ratchet --update`"
+        )
+    return problems, notes
+
+
+def update_script_js_rust_ratchet(root: Path) -> list[str]:
+    baseline_path = root / SCRIPT_JS_RUST_BASELINE_REL
+    baseline = load_script_js_rust_baseline(root)
+    count, total = measure_script_js_rust(root)
+    found = script_js_family_impls(root)
+    if total > baseline["total_bytes"]:
+        return [
+            f"refusing to raise the baseline from {baseline['total_bytes']} to {total} bytes; "
+            "the ratchet only moves down. Edit the file by hand if growth is approved."
+        ]
+    if count > baseline["files"]:
+        return [
+            f"refusing to raise the baseline from {baseline['files']} to {count} files; "
+            "the ratchet only moves down. Edit the file by hand if growth is approved."
+        ]
+    added = [name for name in found if name not in baseline["family_impls"]]
+    if added:
+        return [
+            "refusing to add `family_impls` entries for " + ", ".join(added) +
+            "; the ratchet only moves down. Edit the file by hand if these Families are approved."
+        ]
+    baseline_path.write_text(
+        json.dumps(
+            {
+                "scope": f"{SCRIPT_JS_GAMEPLAY_REL}/**/*.rs (excluding plumbing)",
+                "files": count,
+                "total_bytes": total,
+                "family_impls": found,
+            },
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
+    )
+    return []
+
+
 # ----------------------------------------------------------------- secrets-scan
 
 SECRETS_ALLOWLIST_REL = "tools/ci/secrets-scan-allowlist.toml"
@@ -456,6 +609,17 @@ def _js_thinness_report(root: Path, guard: str, update: bool) -> int:
     return report(guard, problems, notes)
 
 
+def _script_js_rust_ratchet_report(root: Path, guard: str, update: bool) -> int:
+    if update:
+        problems = update_script_js_rust_ratchet(root)
+        if not problems:
+            count, total = measure_script_js_rust(root)
+            print(f"script-js-rust-ratchet: baseline rewritten to {count} files, {total} bytes")
+        return report(guard, problems)
+    problems, notes = check_script_js_rust_ratchet(root)
+    return report(guard, problems, notes)
+
+
 GUARD_REPORTS = {
     "branch-names": lambda root, guard, args: _branch_names_report(root, guard),
     "versions": lambda root, guard, args: report(guard, check_versions(root)),
@@ -463,6 +627,9 @@ GUARD_REPORTS = {
     "gitignore-hygiene": lambda root, guard, args: report(guard, check_gitignore(root)),
     "no-anyhow": lambda root, guard, args: report(guard, check_no_anyhow(root)),
     "js-thinness": lambda root, guard, args: _js_thinness_report(root, guard, args.update),
+    "script-js-rust-ratchet": lambda root, guard, args: _script_js_rust_ratchet_report(
+        root, guard, args.update
+    ),
     "secrets-scan": lambda root, guard, args: report(
         guard, *scan_secrets(root, tracked_files(root), load_secrets_allowlist(root))
     ),
@@ -491,10 +658,11 @@ def self_test() -> int:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Repository policy guards.")
     parser.add_argument("guard", nargs="?", choices=(
-        "branch-names", "versions", "known-failures", "gitignore-hygiene", "no-anyhow", "js-thinness", "secrets-scan",
+        "branch-names", "versions", "known-failures", "gitignore-hygiene", "no-anyhow", "js-thinness",
+        "script-js-rust-ratchet", "secrets-scan",
     ))
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
-    parser.add_argument("--update", action="store_true", help="js-thinness: lower the baseline to the current size")
+    parser.add_argument("--update", action="store_true", help="js-thinness/script-js-rust-ratchet: lower the baseline to the current size")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(argv)
     if args.self_test:

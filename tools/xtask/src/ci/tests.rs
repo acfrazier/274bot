@@ -6,10 +6,10 @@ use std::process::Command;
 use super::cli::copy_log_tail;
 use super::env::{clear_cargo_run_package_environment, first_python_311_or_later};
 use super::flatc::flatc_version_from_manifest;
-use super::kiss::{KISS_TOOL_PACKAGES, kiss_targets};
+use super::kiss::{KISS_CROSS_CRATE_GROUPS, KISS_TOOL_PACKAGES, kiss_targets};
 use super::test_files::{inline_test_violations, layout_violations};
-use super::workflow::{inspect_workflow, is_setup_only, parse_run_steps};
-use super::{CLIPPY_COMMANDS, TEST_LANES, steps};
+use super::workflow::{check_missing_steps, inspect_workflow, is_setup_only, parse_run_steps};
+use super::{CLIPPY_COMMANDS, Step, StepKind, TEST_LANES, steps};
 
 #[test]
 fn python_selection_skips_missing_interpreters() {
@@ -163,6 +163,9 @@ fn kiss_targets_check_each_crate_and_tool_package_on_its_own() {
     for package in KISS_TOOL_PACKAGES {
         assert!(names.contains(package), "missing tool package {package}");
     }
+    for (group, _) in KISS_CROSS_CRATE_GROUPS {
+        assert!(names.contains(group), "missing cross-crate group {group}");
+    }
     for entry in std::fs::read_dir(root.join("crates")).expect("crates dir") {
         let name = entry
             .expect("crate entry")
@@ -243,6 +246,21 @@ fn tests_inside_sibling_test_files_are_accepted() {
     let text = "use super::*;\n\n#[test]\nfn value_is_one() {\n    assert_eq!(value(), 1);\n}\n";
     assert!(inline_test_violations("tools/seed-calc/src/fight_tests.rs", text).is_empty());
     assert!(inline_test_violations("crates/api/tests/support.rs", text).is_empty());
+}
+
+#[test]
+fn missing_steps_rejects_unlisted_test_step() {
+    let specs = vec![Step {
+        name: "test-unregistered-orphan".to_owned(),
+        kind: StepKind::Shell("true"),
+    }];
+    let called = std::collections::HashSet::new();
+    let mut problems = Vec::new();
+    check_missing_steps(&specs, &called, &mut problems);
+    assert_eq!(
+        problems,
+        ["CI does not call xtask CI step `test-unregistered-orphan`"]
+    );
 }
 
 #[test]
