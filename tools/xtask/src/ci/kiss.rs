@@ -42,7 +42,11 @@ pub(super) const KISS_CROSS_CRATE_GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "cross-crate/nav",
-        &["crates/nav-bake", "crates/nav-planner", "crates/nav-executor"],
+        &[
+            "crates/nav-bake",
+            "crates/nav-planner",
+            "crates/nav-executor",
+        ],
     ),
 ];
 
@@ -137,10 +141,14 @@ pub(super) fn kiss_targets(root: &Path, raw: Option<&str>) -> Result<Vec<KissTar
         }]);
     }
     let mut targets = crate_targets(root)?;
-    targets.extend(KISS_CROSS_CRATE_GROUPS.iter().map(|(name, paths)| KissTarget {
-        name: (*name).to_owned(),
-        paths: paths.iter().map(|path| (*path).to_owned()).collect(),
-    }));
+    targets.extend(
+        KISS_CROSS_CRATE_GROUPS
+            .iter()
+            .map(|(name, paths)| KissTarget {
+                name: (*name).to_owned(),
+                paths: paths.iter().map(|path| (*path).to_owned()).collect(),
+            }),
+    );
     targets.extend(KISS_TOOL_PACKAGES.iter().map(|package| KissTarget {
         name: (*package).to_owned(),
         paths: vec![(*package).to_owned()],
