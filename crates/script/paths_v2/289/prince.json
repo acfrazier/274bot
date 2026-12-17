@@ -61,7 +61,10 @@
             0
           ],
           "radius": 4,
-          "comment": "Receive quest details from Osman the spy master"
+          "comment": "Receive quest details from Osman the spy master",
+          "choices": [
+            "Okay, I better go find some things."
+          ]
         }
       ]
     },
@@ -81,7 +84,10 @@
             0
           ],
           "radius": 6,
-          "comment": "Get rescue advice from Leela near Draynor Village"
+          "comment": "Get rescue advice from Leela near Draynor Village",
+          "choices": [
+            "I will go and get the rest of the escape equipment."
+          ]
         }
       ]
     },
@@ -168,7 +174,8 @@
           ],
           "radius": 6,
           "choices": [
-            "I hoped to get him drunk."
+            "I hoped to get him drunk.",
+            "I will go and get the rest of the escape equipment."
           ],
           "comment": "Report the guard is drunk to Leela"
         }

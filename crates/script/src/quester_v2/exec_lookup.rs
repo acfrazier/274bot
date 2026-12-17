@@ -265,17 +265,18 @@ fn build_interact_item(
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
     let rows = snapshot.inventory()?;
-    let resolved_id = match (exec.id, exec.name.as_deref()) {
-        (Some(id), _) => Some(id),
-        (None, Some(n)) => resolve_item_id(selected, n),
-        (None, None) => None,
-    };
+    let alias_id = exec
+        .id
+        .is_none()
+        .then(|| resolve_item_id(selected, exec.name.as_deref()?))
+        .flatten();
     let item = rows.value.iter().find(|r| {
         r.count > 0
             && matches_id_or_name(
                 r.def.id,
                 r.def.name.as_deref(),
-                resolved_id,
+                exec.id,
+                alias_id,
                 exec.name.as_deref(),
             )
     })?;
@@ -427,10 +428,14 @@ fn build_use_on_item(
 fn matches_id_or_name(
     row_id: i32,
     row_name: Option<&str>,
-    want_id: Option<i32>,
+    explicit_id: Option<i32>,
+    alias_id: Option<i32>,
     want_name: Option<&str>,
 ) -> bool {
-    if want_id == Some(row_id) {
+    if let Some(id) = explicit_id {
+        return row_id == id;
+    }
+    if alias_id == Some(row_id) {
         return true;
     }
     match (want_name, row_name) {
@@ -453,13 +458,19 @@ pub(super) fn find_nearest_ground<'a>(
         Some(tile) => Some(tile),
         None => snapshot.here().map(|h| h.value),
     };
-    let resolved_id = want_id.or_else(|| {
+    let alias_id = want_id.is_none().then(|| {
         let data = selected?;
         resolve_item_id(data, want_name?)
-    });
+    }).flatten();
     let mut best: Option<(&GroundItemView, i32)> = None;
     for obj in rows {
-        if !matches_id_or_name(obj.def.id, obj.def.name.as_deref(), resolved_id, want_name) {
+        if !matches_id_or_name(
+            obj.def.id,
+            obj.def.name.as_deref(),
+            want_id,
+            alias_id,
+            want_name,
+        ) {
             continue;
         }
         let dist = origin.map_or(0, |o| loc_dist(obj.tile, o));
@@ -486,10 +497,19 @@ pub(super) fn find_nearest_loc<'a>(
         Some(tile) => Some(tile),
         None => snapshot.here().map(|h| h.value),
     };
-    let resolved_id = want_id.or_else(|| resolve_loc_config_id(selected, want_name));
+    let alias_id = want_id
+        .is_none()
+        .then(|| resolve_loc_config_id(selected, want_name))
+        .flatten();
     let mut best: Option<(&LocView, i32)> = None;
     for loc in rows {
-        if !matches_id_or_name(loc.id, loc.name.as_deref(), resolved_id, want_name) {
+        if !matches_id_or_name(
+            loc.id,
+            loc.name.as_deref(),
+            want_id,
+            alias_id,
+            want_name,
+        ) {
             continue;
         }
         if let Some(act) = want_action.filter(|a| !a.is_empty()) {

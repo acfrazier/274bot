@@ -83,8 +83,8 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 80,
-          "reserved_slots": 12,
+          "food_hp": 40,
+          "reserved_slots": 26,
           "skip_if": {
             "has_item": "silverlight_key_1"
           },

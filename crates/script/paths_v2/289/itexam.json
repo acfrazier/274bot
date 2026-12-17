@@ -68,6 +68,10 @@
     {
       "item": "leather_boots",
       "qty": 1
+    },
+    {
+      "item": "cup_of_tea",
+      "qty": 1
     }
   ],
   "food_hp": 60,
@@ -240,7 +244,7 @@
           "kind": "acquire",
           "item": "cup_of_tea",
           "qty": 1,
-          "method": "shop",
+          "method": "auto",
           "skip_if": {
             "any": [
               {

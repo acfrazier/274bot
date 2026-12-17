@@ -26,6 +26,10 @@
     {
       "item": "coins",
       "qty": 1000
+    },
+    {
+      "item": "excalibur",
+      "qty": 1
     }
   ],
   "gear": {
@@ -329,6 +333,33 @@
           "comment": "Stand at the point of realm crossing"
         },
         {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": {
+            "righthand": "excalibur"
+          },
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "skip_if": {
+            "any": [
+              {
+                "worn_item": "excalibur"
+              },
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4712,
+                  2790,
+                  4727,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Wield Excalibur, the only thing that can defeat the Titan"
+        },
+        {
           "kind": "interact",
           "target_kind": "item",
           "name": "Magic whistle",
@@ -364,33 +395,6 @@
             ]
           },
           "comment": "Blow the whistle to cross into the Realm of the Fisher King"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "locked_slots": {
-            "righthand": "excalibur"
-          },
-          "food_hp": 120,
-          "reserved_slots": 12,
-          "skip_if": {
-            "any": [
-              {
-                "worn_item": "excalibur"
-              },
-              {
-                "on_level": 0,
-                "in_area": [
-                  2752,
-                  4712,
-                  2790,
-                  4727,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Wield Excalibur, the only thing that can defeat the Titan"
         },
         {
           "kind": "combat",
@@ -678,6 +682,33 @@
           "comment": "Stand at the point of realm crossing"
         },
         {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": {
+            "righthand": "excalibur"
+          },
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "skip_if": {
+            "any": [
+              {
+                "worn_item": "excalibur"
+              },
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4712,
+                  2790,
+                  4727,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Wield Excalibur"
+        },
+        {
           "kind": "interact",
           "target_kind": "item",
           "name": "Magic whistle",
@@ -713,33 +744,6 @@
             ]
           },
           "comment": "Cross into the Realm of the Fisher King"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "locked_slots": {
-            "righthand": "excalibur"
-          },
-          "food_hp": 120,
-          "reserved_slots": 12,
-          "skip_if": {
-            "any": [
-              {
-                "worn_item": "excalibur"
-              },
-              {
-                "on_level": 0,
-                "in_area": [
-                  2752,
-                  4712,
-                  2790,
-                  4727,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Wield Excalibur"
         },
         {
           "kind": "combat",

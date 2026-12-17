@@ -205,9 +205,8 @@
       "steps": [
         {
           "kind": "interact",
-          "target_kind": "item",
+          "target_kind": "ground",
           "name": "Picture",
-          "id": 0,
           "action": "Take",
           "tile": [
             2576,
@@ -221,9 +220,8 @@
         },
         {
           "kind": "interact",
-          "target_kind": "item",
+          "target_kind": "ground",
           "name": "Spade",
-          "id": 0,
           "action": "Take",
           "tile": [
             2574,
@@ -284,7 +282,7 @@
         },
         {
           "kind": "interact",
-          "target_kind": "item",
+          "target_kind": "ground",
           "name": "Picture",
           "action": "Take",
           "tile": [
@@ -445,7 +443,7 @@
         },
         {
           "kind": "interact",
-          "target_kind": "item",
+          "target_kind": "ground",
           "name": "Picture",
           "action": "Take",
           "tile": [
@@ -1025,7 +1023,7 @@
         },
         {
           "kind": "interact",
-          "target_kind": "item",
+          "target_kind": "ground",
           "name": "Spade",
           "action": "Take",
           "tile": [

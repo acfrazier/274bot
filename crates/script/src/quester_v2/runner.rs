@@ -473,7 +473,7 @@ impl QuesterV2 {
         let ctx = StepCtx {
             selected: &self.selected,
             banks: &self.banks,
-            walk_opts: self.walk_opts,
+            walk_opts: step_walk_opts(self.walk_opts, step),
             must_keep: &doc.must_keep,
             quest_items: &doc.items,
         };
@@ -726,6 +726,17 @@ fn missing_stage_error(display: &str, stage: i32) -> ScriptFailure {
         code: "missing-stage".into(),
         message: Arc::from(format!("{display}: no sequence for stage {stage}")),
     }
+}
+
+fn step_walk_opts(mut base: WalkOptions, step: &QuestStep) -> WalkOptions {
+    if let Some(allow) = step.allow_wilderness() {
+        base.allow_wilderness = if allow {
+            WalkBit::Allow
+        } else {
+            WalkBit::Forbid
+        };
+    }
+    base
 }
 
 fn is_transient_action_err(err: &ActionError) -> bool {

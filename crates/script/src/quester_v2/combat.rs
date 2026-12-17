@@ -7,13 +7,11 @@
 //! fails or `neural: false`, and handles optional loot pickup after the kill.
 
 use super::emit::PendingEmit;
-use super::exec::walk_near;
-use super::exec_approach::is_recoverable_walk_err;
+use super::exec_approach::{poll_approach, ApproachGoal, ApproachState};
 use super::exec_lookup::find_nearest_ground;
 use super::schema::{resolve_item_id, tile_from_array};
 use crate::combat::{Combat, CombatEnd, CombatRequest, CombatTables, Pick, Target};
 use crate::interact::InteractReq;
-use crate::native::walk::Walk;
 use crate::native::{
     ActionContext, ActionError, ActionHandle, NativeActions, PvpGlobals, WalkOptions,
 };
@@ -48,7 +46,6 @@ pub enum CombatStepPoll {
 }
 
 enum CombatPhase {
-    Approach(ActionHandle<Walk>),
     #[cfg(feature = "neural-combat")]
     OfferNeural {
         token: u64,
@@ -67,7 +64,7 @@ enum CombatPhase {
 }
 
 const MAX_COMBAT_RETRIES: u8 = 5;
-const MAX_LOOT_REKILLS: u8 = 3;
+const MAX_LOOT_REKILLS: u8 = 15;
 
 pub struct CombatStepRunner {
     npc_name: Option<String>,
@@ -85,6 +82,7 @@ pub struct CombatStepRunner {
     timeout_retries: u8,
     loot_rekills: u8,
     pending_failure: Option<&'static str>,
+    approach: ApproachState,
     phase: Option<CombatPhase>,
     emit: PendingEmit,
     last_loot_tick: Option<u64>,
@@ -108,6 +106,7 @@ impl CombatStepRunner {
             timeout_retries: 0,
             loot_rekills: 0,
             pending_failure: None,
+            approach: ApproachState::default(),
             phase: None,
             emit: PendingEmit::new(),
             last_loot_tick: None,
@@ -249,30 +248,22 @@ impl CombatStepRunner {
         selected: &Arc<SelectedGameData>,
         walk_opts: WalkOptions,
     ) -> Result<CombatStepPoll, ActionError> {
-        let (live_npc, here, alive) = {
-            let snapshot = cx.snapshot();
-            (
-                self.find_live_npc(&snapshot),
-                snapshot.here().map(|o| o.value),
-                current_hitpoints(&snapshot) > 0,
-            )
-        };
-        if !alive {
+        if current_hitpoints(&cx.snapshot()) <= 0 {
             return Ok(POLL_IDLE);
         }
+        let goal = ApproachGoal {
+            tile: self.tile,
+            radius: self.radius.min(4),
+            require_reach: true,
+            loc_id: None,
+        };
+        if !poll_approach(&mut self.approach, goal, actions, cx, walk_opts)? {
+            return Ok(POLL_IDLE);
+        }
+        let live_npc = self.find_live_npc(&cx.snapshot());
         if let Some(npc_id) = live_npc {
             return self.engage_npc(npc_id, actions, cx, selected);
         }
-        let Some(dest) = self.tile else {
-            return Ok(POLL_IDLE);
-        };
-        let approach_radius = self.radius.min(4);
-        if here.is_some_and(|h| chebyshev(h, dest) <= approach_radius) {
-            return Ok(POLL_IDLE);
-        }
-        let req = walk_near(dest, approach_radius, walk_opts, cx.evidence());
-        let handle = actions.begin::<Walk>(req, cx)?;
-        self.phase = Some(CombatPhase::Approach(handle));
         Ok(POLL_IDLE)
     }
 
@@ -305,7 +296,6 @@ impl CombatStepRunner {
         selected: &Arc<SelectedGameData>,
     ) -> Result<CombatStepPoll, ActionError> {
         match self.phase.take() {
-            Some(CombatPhase::Approach(handle)) => self.poll_approach(handle, actions, cx),
             #[cfg(feature = "neural-combat")]
             Some(phase @ (CombatPhase::OfferNeural { .. } | CombatPhase::RunningNeural { .. })) => {
                 self.phase = Some(phase);
@@ -318,23 +308,6 @@ impl CombatStepRunner {
                 start_tick,
             }) => self.poll_loot(actions, cx, item_id, pre_held, start_tick),
             None => Ok(CombatStepPoll::Done),
-        }
-    }
-
-    fn poll_approach(
-        &mut self,
-        handle: ActionHandle<Walk>,
-        actions: &mut NativeActions,
-        cx: &mut ActionContext<'_>,
-    ) -> Result<CombatStepPoll, ActionError> {
-        match actions.poll(&handle, cx) {
-            Poll::Pending => {
-                self.phase = Some(CombatPhase::Approach(handle));
-                Ok(POLL_IDLE)
-            }
-            Poll::Ready(Ok(_)) => Ok(POLL_IDLE),
-            Poll::Ready(Err(err)) if is_recoverable_walk_err(&err) => Ok(POLL_IDLE),
-            Poll::Ready(Err(err)) => Err(err),
         }
     }
 
@@ -361,6 +334,7 @@ impl CombatStepRunner {
             }
             Poll::Ready(Ok(_)) => {
                 self.timeout_retries = self.timeout_retries.saturating_add(1);
+                self.approach.reset();
                 if self.timeout_retries > MAX_COMBAT_RETRIES {
                     Ok(CombatStepPoll::Failed("combat did not defeat target"))
                 } else {
@@ -432,7 +406,8 @@ impl CombatStepRunner {
             .unwrap_or(0)
     }
 
-    fn loot_finished(&self) -> CombatStepPoll {
+    fn loot_finished(&mut self) -> CombatStepPoll {
+        self.loot_rekills = 0;
         if self.kills_left == 0 {
             CombatStepPoll::Done
         } else {
@@ -442,10 +417,17 @@ impl CombatStepRunner {
 
     fn find_live_npc(&self, snapshot: &SnapshotView<'_>) -> Option<i32> {
         let npcs = snapshot.npcs()?.value;
+        let max_dist = self.radius.max(12);
         for npc in npcs {
             let Some(npc_type) = npc.r#type.and_then(|t| i32::try_from(t).ok()) else {
                 continue;
             };
+            if self
+                .tile
+                .is_some_and(|dest| chebyshev(npc.tile, dest) > max_dist)
+            {
+                continue;
+            }
             if let Some(want_id) = self.npc_id {
                 if npc_type == want_id {
                     return Some(npc_type);

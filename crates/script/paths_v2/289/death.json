@@ -564,31 +564,6 @@
           ],
           "radius": 3,
           "choices": [
-            "Can I buy you a drink?"
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "death_iou"
-              },
-              {
-                "has_item": "death_combination"
-              }
-            ]
-          },
-          "comment": "Give Harold the cocktail to make him very drunk"
-        },
-        {
-          "kind": "talk",
-          "npc": "Harold",
-          "npc_id": 1078,
-          "tile": [
-            2905,
-            3539,
-            1
-          ],
-          "radius": 3,
-          "choices": [
             "Would you like to gamble?"
           ],
           "skip_if": {
@@ -602,21 +577,6 @@
             ]
           },
           "comment": "Open the dice game with Harold"
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "death_iou"
-              },
-              {
-                "has_item": "death_combination"
-              }
-            ]
-          },
-          "comment": "Answer Harold's bet pages and continue to the dice interface"
         },
         {
           "kind": "widget",

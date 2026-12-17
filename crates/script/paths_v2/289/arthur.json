@@ -338,10 +338,10 @@
         },
         {
           "kind": "talk",
-          "npc": "Arhein",
+          "npc": "Candle maker",
           "tile": [
-            2803,
-            3430,
+            2798,
+            3439,
             0
           ],
           "radius": 4,
@@ -362,10 +362,10 @@
         },
         {
           "kind": "talk",
-          "npc": "Arhein",
+          "npc": "Candle maker",
           "tile": [
-            2803,
-            3430,
+            2798,
+            3439,
             0
           ],
           "radius": 4,
@@ -452,7 +452,8 @@
             0
           ],
           "radius": 2,
-          "comment": "Walk to the Chaos Altar in the Wilderness"
+          "comment": "Walk to the Chaos Altar in the Wilderness",
+          "allow_wilderness": true
         },
         {
           "kind": "interact",
@@ -465,7 +466,8 @@
             0
           ],
           "radius": 4,
-          "comment": "Read the inscription for the words of binding"
+          "comment": "Read the inscription for the words of binding",
+          "allow_wilderness": true
         },
         {
           "kind": "walk",

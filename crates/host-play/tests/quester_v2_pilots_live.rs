@@ -505,11 +505,16 @@ fn collect_prereq_cheats(
 
 fn doc_has_fight(doc: &script::quester_v2::schema::QuestDoc) -> bool {
     for seq in &doc.sequences {
-        if seq
-            .steps
-            .iter()
-            .any(|step| matches!(step, script::quester_v2::schema::QuestStep::Combat { .. }))
-        {
+        if seq.steps.iter().any(|step| {
+            matches!(
+                step,
+                script::quester_v2::schema::QuestStep::Combat { .. }
+                    | script::quester_v2::schema::QuestStep::Equip {
+                        food_hp: Some(1..),
+                        ..
+                    }
+            )
+        }) {
             return true;
         }
     }

@@ -221,6 +221,22 @@
       ],
       "steps": [
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 240,
+          "reserved_slots": 6,
+          "skip_if": {
+            "in_area": [
+              2585,
+              3145,
+              2612,
+              3167,
+              0
+            ]
+          },
+          "comment": "Equip melee gear and food before the Fight Arena bosses"
+        },
+        {
           "kind": "use",
           "item": "khazard_cellkeys",
           "target_kind": "loc",
@@ -237,11 +253,11 @@
           "kind": "talk",
           "npc": "Jeremy Servil",
           "tile": [
-            2616,
-            3168,
+            2602,
+            3154,
             0
           ],
-          "radius": 4,
+          "radius": 8,
           "comment": "Talk to Jeremy after freeing him"
         }
       ]

@@ -162,10 +162,10 @@
           "action": "Swim to",
           "tile": [
             2512,
-            3468,
+            3481,
             0
           ],
-          "radius": 2,
+          "radius": 16,
           "skip_if": {
             "has_item": "baxtorian_book_waterfall_quest"
           },

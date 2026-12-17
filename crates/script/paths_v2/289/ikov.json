@@ -52,17 +52,6 @@
           "comment": "Wear melee gear and carry food for the hobgoblin root farm"
         },
         {
-          "kind": "acquire",
-          "item": "limpwurt_root",
-          "qty": 20,
-          "method": "ground",
-          "skip_if": {
-            "has_item": "limpwurt_root",
-            "has_qty": 20
-          },
-          "comment": "Gather 20 limpwurt roots (hobgoblin drops) for Winelda"
-        },
-        {
           "kind": "talk",
           "npc": "Lucien",
           "npc_id": 273,

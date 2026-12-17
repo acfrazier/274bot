@@ -62,8 +62,8 @@
           "name": "Crate",
           "action": "Investigate",
           "tile": [
-            2649,
-            3271,
+            2650,
+            3273,
             0
           ],
           "radius": 4,
@@ -72,7 +72,8 @@
           "skip_if": {
             "has_item": "tribal_totem_label"
           },
-          "comment": "Peel the 'To Lord Handelmort' address label off the horn crate"
+          "comment": "Peel the 'To Lord Handelmort' address label off the horn crate",
+          "id": 2707
         },
         {
           "kind": "use",
@@ -86,7 +87,8 @@
           ],
           "radius": 4,
           "repeat": 0,
-          "comment": "Place the Handelmort label over the Wizards' Tower teleport crate"
+          "comment": "Place the Handelmort label over the Wizards' Tower teleport crate",
+          "target_id": 2708
         }
       ]
     },

@@ -13,7 +13,7 @@ use api::snapshot::ChatOptionView;
 /// Quiet ticks after the chat box closes before a conversation counts as done.
 /// Must exceed 3 ticks so dialogues that `if_close; p_delay(3);` before the
 /// next menu (e.g. Luthas paying for the banana crate) stay alive.
-const CLOSE_QUIET_TICKS: u64 = 4;
+const CLOSE_QUIET_TICKS: u64 = 8;
 /// Maximum ticks to wait for an initial chat page after clicking Talk-to.
 const OPEN_TIMEOUT_TICKS: u64 = 16;
 /// Upper bound on total dialogue answers/continues before timing out a looping menu.

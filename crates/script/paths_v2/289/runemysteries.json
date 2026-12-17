@@ -84,7 +84,27 @@
           "choices": [
             "I have been sent here with a package for you."
           ],
+          "skip_if": {
+            "lacks_item": "research_package"
+          },
           "comment": "Deliver the research package to Aubury in Varrock"
+        },
+        {
+          "kind": "talk",
+          "npc": "Aubury",
+          "tile": [
+            3253,
+            3402,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I have been sent here with a package for you."
+          ],
+          "skip_if": {
+            "lacks_item": "research_package"
+          },
+          "comment": "Retry delivering the research package if interrupted"
         }
       ]
     },
@@ -105,7 +125,25 @@
           ],
           "radius": 4,
           "choices": [],
+          "skip_if": {
+            "has_item": "research_notes"
+          },
           "comment": "Talk to Aubury again to collect his research notes"
+        },
+        {
+          "kind": "talk",
+          "npc": "Aubury",
+          "tile": [
+            3253,
+            3402,
+            0
+          ],
+          "radius": 4,
+          "choices": [],
+          "skip_if": {
+            "has_item": "research_notes"
+          },
+          "comment": "Retry collecting research notes if interrupted"
         }
       ]
     },

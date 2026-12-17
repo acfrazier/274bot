@@ -378,7 +378,9 @@
           "skip_if": {
             "has_item": "torch_lit"
           },
-          "comment": "Rub the dry sticks together to light the torch (Firemaking 30)"
+          "comment": "Rub the dry sticks together to light the torch (Firemaking 30)",
+          "until_item": "torch_lit",
+          "until_qty": 1
         }
       ]
     },

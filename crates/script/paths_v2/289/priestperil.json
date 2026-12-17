@@ -363,6 +363,28 @@
           "comment": "Equip melee gear for the Zamorakian monks"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Large door",
+          "action": "Open",
+          "tile": [
+            3408,
+            3488,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3409,
+              3482,
+              3420,
+              3496,
+              0
+            ]
+          },
+          "comment": "Open the Paterdomus temple door to reach the Monk of Zamorak"
+        },
+        {
           "kind": "combat",
           "npc": "Monk of Zamorak",
           "npc_id": 1046,

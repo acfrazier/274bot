@@ -242,7 +242,7 @@ impl InteractExec {
             ApproachGoal {
                 tile: loc.map(|l| l.tile).or(self.tile),
                 radius: self.radius,
-                require_reach: self.kind == TargetKind::Loc,
+                require_reach: matches!(self.kind, TargetKind::Loc | TargetKind::Ground),
                 loc_id: loc.map(|l| l.id).or(self.id),
             }
         };

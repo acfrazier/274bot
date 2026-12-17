@@ -212,6 +212,8 @@ pub enum QuestStep {
         #[serde(default = "default_one")]
         until_qty: i32,
         #[serde(default)]
+        allow_wilderness: Option<bool>,
+        #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
         comment: Option<String>,
@@ -296,6 +298,8 @@ pub enum QuestStep {
         #[serde(default = "default_walk_radius")]
         radius: i32,
         #[serde(default)]
+        allow_wilderness: Option<bool>,
+        #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
         comment: Option<String>,
@@ -372,6 +376,21 @@ fn default_combat_budget() -> u16 {
 }
 
 impl QuestStep {
+    pub fn allow_wilderness(&self) -> Option<bool> {
+        match self {
+            Self::Acquire {
+                allow_wilderness, ..
+            }
+            | Self::Walk {
+                allow_wilderness, ..
+            }
+            | Self::Interact {
+                allow_wilderness, ..
+            } => *allow_wilderness,
+            _ => None,
+        }
+    }
+
     pub fn summary(&self) -> String {
         if let Some(comment) = self.comment() {
             if !comment.trim().is_empty() {

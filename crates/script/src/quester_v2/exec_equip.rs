@@ -331,7 +331,7 @@ impl EquipExec {
         let stock = snapshot.stock();
         self.locked_ids
             .iter()
-            .all(|&id| stock.held(id).unwrap_or(0) > 0)
+            .all(|&id| stock.carried(id).unwrap_or(0) > 0)
     }
 
     fn begin_next_bank_step(

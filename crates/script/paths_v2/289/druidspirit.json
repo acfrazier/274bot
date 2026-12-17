@@ -47,14 +47,14 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "pipeastsidetrapdoor",
-          "action": "Open",
+          "name": "Trapdoor",
+          "action": "Climb-down",
           "tile": [
-            3422,
-            3485,
+            3405,
+            3507,
             0
           ],
-          "radius": 4,
+          "radius": 3,
           "skip_if": {
             "in_area": [
               3395,
@@ -64,29 +64,53 @@
               0
             ]
           },
-          "comment": "Open the east Paterdomus trapdoor to reach Drezel underground"
+          "comment": "Climb down the west Paterdomus trapdoor"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "pipeastsidetrapdoor_open",
-          "action": "Climb-down",
+          "id": 3444,
+          "name": "Gate",
+          "action": "Open",
           "tile": [
-            3422,
-            3485,
+            3405,
+            9895,
             0
           ],
-          "radius": 4,
+          "radius": 3,
           "skip_if": {
             "in_area": [
               3395,
+              9875,
+              3455,
+              9894,
+              0
+            ]
+          },
+          "comment": "Open the first Paterdomus underground gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3445,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3431,
+            9897,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3432,
               9875,
               3455,
               9920,
               0
             ]
           },
-          "comment": "Climb down into the Paterdomus dungeon to reach Drezel"
+          "comment": "Open the second Paterdomus underground gate to Drezel"
         },
         {
           "kind": "talk",

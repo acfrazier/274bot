@@ -204,10 +204,42 @@
           "comment": "Take the rubber tube from the closet"
         },
         {
-          "kind": "acquire",
-          "item": "poison",
-          "qty": 1,
-          "method": "ground",
+          "kind": "use",
+          "item": "closet_key",
+          "target_kind": "loc",
+          "target": "Door",
+          "tile": [
+            3107,
+            3367,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "not_in_area": [
+              3108,
+              3365,
+              3113,
+              3369,
+              0
+            ]
+          },
+          "comment": "Unlock the closet door to exit the closet"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "id": 273,
+          "name": "Poison",
+          "action": "Take",
+          "tile": [
+            3097,
+            3366,
+            0
+          ],
+          "radius": 3,
+          "until_item": "poison",
+          "until_qty": 1,
           "skip_if": {
             "any": [
               {
@@ -224,10 +256,19 @@
           "comment": "Take the poison from the manor ground spawn"
         },
         {
-          "kind": "acquire",
-          "item": "fish_food",
-          "qty": 1,
-          "method": "ground",
+          "kind": "interact",
+          "target_kind": "ground",
+          "id": 272,
+          "name": "Fish food",
+          "action": "Take",
+          "tile": [
+            3108,
+            3356,
+            1
+          ],
+          "radius": 3,
+          "until_item": "fish_food",
+          "until_qty": 1,
           "skip_if": {
             "any": [
               {

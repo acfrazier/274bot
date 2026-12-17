@@ -463,11 +463,11 @@
         {
           "kind": "walk",
           "tile": [
-            3305,
-            3504,
+            3308,
+            3508,
             0
           ],
-          "radius": 1,
+          "radius": 4,
           "skip_if": {
             "has_item": "gertrudekittens"
           },
@@ -484,8 +484,6 @@
             0
           ],
           "radius": 1,
-          "until_item": "gertrudekittens",
-          "until_qty": 1,
           "skip_if": {
             "has_item": "gertrudekittens"
           },
@@ -502,8 +500,6 @@
             0
           ],
           "radius": 1,
-          "until_item": "gertrudekittens",
-          "until_qty": 1,
           "skip_if": {
             "has_item": "gertrudekittens"
           },
@@ -520,8 +516,6 @@
             0
           ],
           "radius": 1,
-          "until_item": "gertrudekittens",
-          "until_qty": 1,
           "skip_if": {
             "has_item": "gertrudekittens"
           },
@@ -538,8 +532,6 @@
             0
           ],
           "radius": 1,
-          "until_item": "gertrudekittens",
-          "until_qty": 1,
           "skip_if": {
             "has_item": "gertrudekittens"
           },
@@ -556,8 +548,6 @@
             0
           ],
           "radius": 1,
-          "until_item": "gertrudekittens",
-          "until_qty": 1,
           "skip_if": {
             "has_item": "gertrudekittens"
           },
@@ -574,8 +564,6 @@
             0
           ],
           "radius": 1,
-          "until_item": "gertrudekittens",
-          "until_qty": 1,
           "skip_if": {
             "has_item": "gertrudekittens"
           },
@@ -709,11 +697,11 @@
         {
           "kind": "walk",
           "tile": [
-            3305,
-            3504,
+            3308,
+            3508,
             0
           ],
-          "radius": 1,
+          "radius": 4,
           "skip_if": {
             "not_in_area": [
               3288,
