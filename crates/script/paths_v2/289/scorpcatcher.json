@@ -871,6 +871,29 @@
           "comment": "Catch the second Kharid Scorpion in the outpost"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2116,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2545,
+            3569,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2546,
+              3556,
+              2560,
+              3582,
+              0
+            ]
+          },
+          "comment": "Exit Barbarian Outpost gate before heading to the Monastery"
+        },
+        {
           "kind": "talk",
           "npc": "Abbot Langley",
           "tile": [

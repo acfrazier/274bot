@@ -125,7 +125,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Door",
+          "name": "Sturdy door",
           "action": "Open",
           "tile": [
             3016,
@@ -133,7 +133,8 @@
             0
           ],
           "radius": 2,
-          "comment": "Open the guard entrance door; the Fortress Guard accepts the disguise"
+          "comment": "Open the guard entrance door; the Fortress Guard accepts the disguise",
+          "id": 2337
         },
         {
           "kind": "interact",

@@ -1225,8 +1225,80 @@
         {
           "kind": "acquire",
           "item": "blankrune",
-          "qty": 50,
-          "comment": "Gather or withdraw fifty rune essences"
+          "qty": 25,
+          "skip_if": {
+            "has_item": "blankrune",
+            "has_qty": 25
+          },
+          "comment": "Withdraw 25 rune essence from bank"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3405,
+            3507,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3395,
+              9875,
+              3455,
+              9915,
+              0
+            ]
+          },
+          "comment": "Climb down the west Paterdomus trapdoor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3444,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3395,
+              9875,
+              3455,
+              9894,
+              0
+            ]
+          },
+          "comment": "Open the first Paterdomus underground gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3445,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3431,
+            9897,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3432,
+              9875,
+              3455,
+              9915,
+              0
+            ]
+          },
+          "comment": "Open the second Paterdomus underground gate to Drezel"
         },
         {
           "kind": "talk",
@@ -1237,7 +1309,177 @@
             0
           ],
           "radius": 3,
-          "comment": "Deliver the rune essences to Drezel and receive Wolfbane"
+          "comment": "Deliver 25 rune essences to Drezel"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3445,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3431,
+            9897,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              3432,
+              9875,
+              3455,
+              9915,
+              0
+            ]
+          },
+          "comment": "Open second gate heading west for trip 2"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3444,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "not_in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9920,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9896,
+                  3412,
+                  9912,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open first gate heading north for trip 2"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "ladder_from_cellar",
+          "action": "Climb-up",
+          "tile": [
+            3405,
+            9907,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3395,
+              9875,
+              3455,
+              9920,
+              0
+            ]
+          },
+          "comment": "Climb out of Paterdomus dungeon for second essence trip"
+        },
+        {
+          "kind": "acquire",
+          "item": "blankrune",
+          "qty": 25,
+          "skip_if": {
+            "has_item": "blankrune",
+            "has_qty": 25
+          },
+          "comment": "Withdraw 25 rune essence from bank"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3405,
+            3507,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3395,
+              9875,
+              3455,
+              9915,
+              0
+            ]
+          },
+          "comment": "Climb down the west Paterdomus trapdoor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3444,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3395,
+              9875,
+              3455,
+              9894,
+              0
+            ]
+          },
+          "comment": "Open the first Paterdomus underground gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3445,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3431,
+            9897,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3432,
+              9875,
+              3455,
+              9915,
+              0
+            ]
+          },
+          "comment": "Open the second Paterdomus underground gate to Drezel"
+        },
+        {
+          "kind": "talk",
+          "npc": "Drezel",
+          "tile": [
+            3440,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "comment": "Deliver 25 rune essences to Drezel"
         }
       ]
     }

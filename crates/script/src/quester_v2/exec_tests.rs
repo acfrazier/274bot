@@ -169,6 +169,7 @@ fn use_exec_repeat_zero_stops_when_unconsumed_without_skip_if() {
         repeat: Some(0),
         has_skip_if: false,
         pre_use_count: Some(1),
+        pre_target_count: None,
         uses_done: 1,
         emit: PendingEmit::new(),
     };

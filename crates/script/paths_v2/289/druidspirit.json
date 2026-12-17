@@ -54,7 +54,7 @@
           ],
           "radius": 6,
           "choices": [
-            "I've lost the Amulet of Ghostspeak."
+            "I've lost the amulet."
           ],
           "skip_if": {
             "any": [

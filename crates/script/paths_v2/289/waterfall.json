@@ -511,7 +511,7 @@
             3465,
             0
           ],
-          "radius": 10,
+          "radius": 2,
           "skip_if": {
             "in_area": [
               2509,

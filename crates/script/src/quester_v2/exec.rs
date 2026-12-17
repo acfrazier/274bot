@@ -425,6 +425,7 @@ fn start_use(step: &QuestStep) -> StepExec {
         repeat: *repeat,
         has_skip_if: skip_if.is_some(),
         pre_use_count: None,
+        pre_target_count: None,
         uses_done: 0,
         emit: PendingEmit::new(),
     })

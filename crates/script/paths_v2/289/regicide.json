@@ -86,6 +86,14 @@
       "comment": "Receive the King's summons from King Lathas's messenger in East Ardougne castle",
       "steps": [
         {
+          "kind": "wait",
+          "ticks": 1300,
+          "skip_if": {
+            "has_item": "regicide_quest_kings_summons"
+          },
+          "comment": "Wait for King Lathas's messenger to spawn and deliver the summons"
+        },
+        {
           "kind": "talk",
           "npc": "Kings messenger",
           "tile": [

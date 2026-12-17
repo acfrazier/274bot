@@ -475,12 +475,6 @@
           "comment": "Weaken Delrith at the stone circle south of Varrock"
         },
         {
-          "kind": "wait",
-          "until_chat": "Now what was that incantation again?",
-          "close_modal": true,
-          "comment": "Wait for the incantation prompt after Delrith is weakened"
-        },
-        {
           "kind": "talk",
           "npc": "Weakened Delrith",
           "action": "",

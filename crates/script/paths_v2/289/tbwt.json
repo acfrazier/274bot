@@ -541,6 +541,9 @@
               },
               {
                 "chat_contains": "I have given him sliced banana in Karamja rum"
+              },
+              {
+                "has_item": "tbwt_sliced_banana"
               }
             ]
           },

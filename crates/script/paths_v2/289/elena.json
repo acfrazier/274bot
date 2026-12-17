@@ -619,6 +619,29 @@
           "comment": "Step inside Bravek's office after opening door 2528"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2528,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2529,
+            3314,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2530,
+              3312,
+              2539,
+              3316,
+              0
+            ]
+          },
+          "comment": "Re-open Bravek's office door if it closed"
+        },
+        {
           "kind": "talk",
           "npc": "Bravek",
           "npc_id": 711,

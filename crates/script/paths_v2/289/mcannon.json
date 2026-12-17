@@ -545,6 +545,25 @@
           "id": 3
         },
         {
+          "kind": "walk",
+          "tile": [
+            3012,
+            3453,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              3008,
+              3449,
+              3014,
+              3454,
+              0
+            ]
+          },
+          "comment": "Step inside Nulodion's armoury after opening door 3"
+        },
+        {
           "kind": "talk",
           "npc": "Nulodion",
           "npc_id": 209,

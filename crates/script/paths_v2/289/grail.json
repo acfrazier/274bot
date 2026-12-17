@@ -300,6 +300,24 @@
         },
         {
           "kind": "equip",
+          "locked_slots": {
+            "righthand": "excalibur"
+          },
+          "min_free_slots": 26,
+          "skip_if": {
+            "on_level": 0,
+            "in_area": [
+              2752,
+              4672,
+              2815,
+              4735,
+              0
+            ]
+          },
+          "comment": "Bank rune scimitar so Neural PvE stays on Excalibur for Black Knight Titan"
+        },
+        {
+          "kind": "equip",
           "style": "melee",
           "locked_slots": {
             "righthand": "excalibur"
@@ -639,6 +657,24 @@
             ]
           },
           "comment": "Have Excalibur reissued for 500 coins"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "righthand": "excalibur"
+          },
+          "min_free_slots": 26,
+          "skip_if": {
+            "on_level": 0,
+            "in_area": [
+              2752,
+              4672,
+              2815,
+              4735,
+              0
+            ]
+          },
+          "comment": "Bank rune scimitar so Neural PvE stays on Excalibur for Black Knight Titan"
         },
         {
           "kind": "equip",

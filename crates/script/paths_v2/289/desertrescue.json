@@ -415,6 +415,7 @@
             "Oh yes, that sounds interesting.",
             "What's that then?",
             "I can try to undo them for you.",
+            "It's funny you should say that...",
             "Yeah, okay, let's give it a go.",
             "Yeah I'll give it another go.",
             "Yes, I'll trade."
@@ -472,6 +473,7 @@
             "Oh yes, that sounds interesting.",
             "What's that then?",
             "I can try to undo them for you.",
+            "It's funny you should say that...",
             "Yeah, okay, let's give it a go.",
             "Yeah I'll give it another go.",
             "Yes, I'll trade."
@@ -529,6 +531,7 @@
             "Oh yes, that sounds interesting.",
             "What's that then?",
             "I can try to undo them for you.",
+            "It's funny you should say that...",
             "Yeah, okay, let's give it a go.",
             "Yeah I'll give it another go.",
             "Yes, I'll trade."
@@ -570,7 +573,8 @@
           "radius": 3,
           "comment": "Enter the mine and descend underground"
         }
-      ]
+      ],
+      "stage_max": 7
     },
     {
       "stage": 8,

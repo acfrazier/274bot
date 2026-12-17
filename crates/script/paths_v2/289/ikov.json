@@ -341,15 +341,616 @@
       ],
       "steps": [
         {
-          "kind": "acquire",
-          "item": "ice_arrow",
-          "qty": 125,
-          "method": "ground",
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2710,
+            9850,
+            0
+          ],
+          "radius": 3,
           "skip_if": {
             "has_item": "ice_arrow",
-            "has_qty": 125
+            "has_qty": 20
           },
-          "comment": "Search the ice cavern chests for ice arrows (only weapon that hurts the Fire Warrior)"
+          "comment": "Search ice cavern chest (round 1) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2719,
+            9838,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 1) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2729,
+            9850,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 1) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2747,
+            9848,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 1) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2738,
+            9835,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 1) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2745,
+            9821,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 1) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2710,
+            9850,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 2) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2719,
+            9838,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 2) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2729,
+            9850,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 2) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2747,
+            9848,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 2) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2738,
+            9835,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 2) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2745,
+            9821,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 2) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2710,
+            9850,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 3) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2719,
+            9838,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 3) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2729,
+            9850,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 3) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2747,
+            9848,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 3) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2738,
+            9835,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 3) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2745,
+            9821,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 3) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2710,
+            9850,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 4) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2719,
+            9838,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 4) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2729,
+            9850,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 4) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2747,
+            9848,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 4) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2738,
+            9835,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 4) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2745,
+            9821,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 4) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2710,
+            9850,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 5) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2719,
+            9838,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 5) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2729,
+            9850,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 5) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2747,
+            9848,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 5) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2738,
+            9835,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 5) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2745,
+            9821,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 5) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2710,
+            9850,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 6) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2719,
+            9838,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 6) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2729,
+            9850,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 6) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2747,
+            9848,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 6) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2738,
+            9835,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 6) for 20+ ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2745,
+            9821,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 20
+          },
+          "comment": "Search ice cavern chest (round 6) for 20+ ice arrows"
         },
         {
           "kind": "equip",
