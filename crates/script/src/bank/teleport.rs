@@ -285,7 +285,7 @@ pub fn free_slots<R: BankRow>(inventory: Option<&[R]>, size: Option<i32>) -> i64
 
 fn occupied_count<R: BankRow>(rows: &[R]) -> usize {
     rows.iter()
-        .filter(|row| row.name().is_some_and(|name| !name.is_empty()))
+        .filter(|row| !row.name().unwrap_or_default().is_empty())
         .count()
 }
 

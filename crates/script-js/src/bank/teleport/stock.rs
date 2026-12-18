@@ -28,7 +28,14 @@ impl Stock {
             Ok(None) => return Start::Done(()),
             Ok(Some(pick)) => pick,
         };
-        let stockable = host.observe(|scene| stock_possible(scene, &pick));
+        let stockable = host.observe(|scene| {
+            policy::stock_possible(
+                &pick,
+                scene.magic(),
+                quest_complete(scene),
+                stock_pages(scene),
+            )
+        });
         match stockable {
             Err(MagicUnposted) => Start::Refuse(MAGIC_UNPOSTED.into()),
             Ok(false) => Start::Done(()),
@@ -54,8 +61,8 @@ impl Stock {
                 return Ok(Tick::Done(()));
             };
             self.next += 1;
-            let missing =
-                i64::from(need.count()) - host.observe(|scene| inventory_count(scene, need.item()));
+            let missing = i64::from(need.count())
+                - host.observe(|scene| policy::count_named(scene.inv(), need.item()));
             if missing > 0 {
                 match bank.start(
                     host,

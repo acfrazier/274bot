@@ -69,18 +69,18 @@ pub(super) fn access_core(args: &mut OpeningArgs) -> Result<Core, ActionError> {
             .map_or_else(immediate_false, |access| {
                 Core::Access(AccessOpen::Npc(NpcOpen::new(access)))
             }),
-        BankSeatOperation::OpenAccess => {
-            Core::Access(AccessOpen::new(request.npc_access.take(), || {
-                request
-                    .object_access
-                    .take()
-                    .or_else(|| request.fallback_access.take())
-                    .unwrap_or_else(|| {
-                        default_access(api::domain::BANK_BOOTH_NAME, api::domain::BANK_QUICK_ACTION)
-                    })
-            }))
-        }
+        BankSeatOperation::OpenAccess => Core::Access(request_access(request)),
         _ => return Err(unavailable_operation()),
+    })
+}
+
+fn request_access(request: &mut BankSeatArgs) -> AccessOpen {
+    let object = request
+        .object_access
+        .take()
+        .or_else(|| request.fallback_access.take());
+    AccessOpen::new(request.npc_access.take(), object, || {
+        default_access(api::domain::BANK_BOOTH_NAME, api::domain::BANK_QUICK_ACTION)
     })
 }
 

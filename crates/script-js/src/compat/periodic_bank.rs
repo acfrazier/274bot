@@ -64,7 +64,7 @@ fn update_freeze(update: impl FnOnce(&mut Freeze)) {
         update(&mut freeze);
         let frozen_at = clock.frozen_at;
         clock.set_freeze(freeze);
-        if let Some(at) = frozen_at.filter(|_| !clock.frozen()) {
+        if let (Some(at), false) = (frozen_at, clock.frozen()) {
             clocks.last_run += clock.now().saturating_duration_since(at);
         }
     });

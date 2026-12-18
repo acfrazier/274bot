@@ -11,12 +11,12 @@ pub fn name_matches(actual: &str, expected: &str) -> bool {
 }
 
 /// Whether a row's posted name matches a hunt item name.
-pub fn row_named<R: BankRow>(row: &R, name: &str) -> bool {
+pub fn ascii_row_named<R: BankRow>(row: &R, name: &str) -> bool {
     row.name().is_some_and(|actual| name_matches(actual, name))
 }
 
 /// Total positive count of one item id, matching the hunt snapshot policy.
-pub fn count_id<R: BankRow>(rows: &[R], id: i32) -> i32 {
+pub fn positive_count_id<R: BankRow>(rows: &[R], id: i32) -> i32 {
     rows.iter()
         .filter(|row| row.id() == id && row.count() > 0)
         .map(BankRow::count)
@@ -26,7 +26,7 @@ pub fn count_id<R: BankRow>(rows: &[R], id: i32) -> i32 {
 /// Total positive count of rows whose names match a hunt item name.
 pub fn named_count<R: BankRow>(rows: &[R], name: &str) -> i32 {
     rows.iter()
-        .filter(|row| row.count() > 0 && row_named(*row, name))
+        .filter(|row| row.count() > 0 && ascii_row_named(*row, name))
         .map(BankRow::count)
         .sum()
 }
@@ -58,20 +58,20 @@ pub fn slotted_has_id<R: BankRow>(rows: &[R], id: i32) -> bool {
 /// Total positive count of a name in slotted rows.
 pub fn slotted_named_count<R: BankRow>(rows: &[R], name: &str) -> i32 {
     slotted(rows)
-        .filter(|row| row_named(*row, name))
+        .filter(|row| ascii_row_named(*row, name))
         .map(BankRow::count)
         .sum()
 }
 
 /// Whether any slotted row has this name.
 pub fn slotted_has_name<R: BankRow>(rows: &[R], name: &str) -> bool {
-    slotted(rows).any(|row| row_named(row, name))
+    slotted(rows).any(|row| ascii_row_named(row, name))
 }
 
 /// Whether a positive-count row in an equipment page has this name.
 pub fn equipped_has_name<R: BankRow>(rows: &[R], name: &str) -> bool {
     rows.iter()
-        .any(|row| row.count() > 0 && row_named(row, name))
+        .any(|row| row.count() > 0 && ascii_row_named(row, name))
 }
 
 /// Whether an item is equipped, on the open bank-side page, or in a slotted pack row.
@@ -88,11 +88,11 @@ pub fn held_name<R: BankRow>(
 
 /// The first positive-count, named bank row matching the hunt item name.
 pub fn find_named<'a, R: BankRow>(rows: &'a [R], name: &str) -> Option<&'a R> {
-    rows.iter().find(|row| {
-        row.count() > 0
-            && row.name().is_some_and(|actual| !actual.is_empty())
-            && row_named(*row, name)
-    })
+    if name.is_empty() {
+        return None;
+    }
+    rows.iter()
+        .find(|row| row.count() > 0 && ascii_row_named(*row, name))
 }
 
 /// Whether any item action contains the hunt's Wear or Wield verb.
@@ -239,11 +239,11 @@ pub fn operation_state<R: BankRow>(
             observed.generation == baseline.generation
                 && observed.result
                 && observed.sequence > baseline.sequence
-                && count_id(observed.bank_side, baseline.id) < baseline.before_side
+                && positive_count_id(observed.bank_side, baseline.id) < baseline.before_side
         }
         OperationKind::Withdraw => {
             let landed = slotted_count_id(observed.inventory, baseline.id) > baseline.before_inv
-                || count_id(observed.bank, baseline.id) < baseline.before_bank
+                || positive_count_id(observed.bank, baseline.id) < baseline.before_bank
                 || observed
                     .bank_side
                     .iter()
@@ -256,7 +256,7 @@ pub fn operation_state<R: BankRow>(
         }
         OperationKind::WithdrawX => {
             let landed = slotted_count_id(observed.inventory, baseline.id) > baseline.before_inv
-                || count_id(observed.bank, baseline.id) < baseline.before_bank;
+                || positive_count_id(observed.bank, baseline.id) < baseline.before_bank;
             observed.generation == baseline.generation
                 && observed.x_result
                 && observed.x_sequence > baseline.x_sequence

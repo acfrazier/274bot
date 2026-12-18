@@ -248,7 +248,9 @@ impl BankingOpen {
     }
 
     pub(super) fn default_access(&self) -> AccessOpen {
-        AccessOpen::new(None, || default_access(&self.booth_name, &self.booth_op))
+        AccessOpen::new(None, None, || {
+            default_access(&self.booth_name, &self.booth_op)
+        })
     }
 
     pub(super) fn queue_access_log_after_walk(
@@ -308,8 +310,8 @@ impl BankingOpen {
                 let (npc, object) = access
                     .map(|access| (access.npc, access.object))
                     .unwrap_or((None, None));
-                BankingPhase::Access(AccessOpen::new(npc, || {
-                    object.unwrap_or_else(|| default_access(&self.booth_name, &self.booth_op))
+                BankingPhase::Access(AccessOpen::new(npc, object, || {
+                    default_access(&self.booth_name, &self.booth_op)
                 }))
             }
             WorldTarget::Preset(stand) => BankingPhase::Booth(BoothOpen::new(

@@ -388,11 +388,11 @@ impl BankMagic {
 
     /// `pickFireStaff(name => count(name) > 0)`.
     fn pick<H: Host>(&self, count: usize, host: &mut H) -> Result<Option<String>, H::Halt> {
-        policy::first_matching_staff(&self.staves, |name| {
-            host.ask(count, &[json!(name)])
-                .map(|value| positive(&value))
-        })
-        .map(|staff| staff.map(str::to_owned))
+        let staff = policy::first_matching_staff(&self.staves, |name| -> Result<_, H::Halt> {
+            let value = host.ask(count, &[json!(name)])?;
+            Ok(positive(&value))
+        })?;
+        Ok(staff.map(str::to_owned))
     }
 
     fn equip_withdrew<X, Halt>(

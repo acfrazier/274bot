@@ -23,11 +23,12 @@ pub(super) enum AccessOpen {
 impl AccessOpen {
     pub(super) fn new(
         npc: Option<BankSeatNpcAccess>,
-        object: impl FnOnce() -> BankSeatObjectAccess,
+        object: Option<BankSeatObjectAccess>,
+        default: impl FnOnce() -> BankSeatObjectAccess,
     ) -> Self {
         match npc {
             Some(npc) => Self::Npc(NpcOpen::new(npc)),
-            None => Self::Object(ObjectOpen::new(object())),
+            None => Self::Object(ObjectOpen::new(object.unwrap_or_else(default))),
         }
     }
 

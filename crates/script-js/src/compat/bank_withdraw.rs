@@ -99,58 +99,75 @@ impl WithdrawTo {
                 .map(|v| js_number(&v));
         }
         Ok(observed::with(|scene| {
-            scene.since_login().inv().map_or(0.0, |rows| {
-                named_counts(rows, &self.name).map(f64::from).sum()
-            })
+            let session = scene.since_login();
+            let rows = session.inv().map_or(&[][..], Vec::as_slice);
+            named_counts(rows, &self.name).map(f64::from).sum()
         }))
     }
 
     fn advance(&mut self, cx: &mut Cx<'_>) -> Result<(), Step<Value>> {
-        if let Phase::Await {
-            child,
-            before,
-            delta,
-        } = &mut self.phase
-        {
-            let value = child.poll_value(cx)?;
-            let before = *before;
-            self.phase = if !*delta {
-                cx.clock().arm(LAND_MS);
-                Phase::Land(before)
-            } else if value == Value::Bool(true) {
-                Phase::AfterX(before)
-            } else {
-                self.fallback(cx, before)?
-            };
-            return Ok(());
-        }
         if matches!(self.phase, Phase::Check) && self.round >= ROUNDS {
             self.phase = Phase::Finish;
         }
-        let count = self.count(cx)?;
-        self.phase = self.counted(cx, count)?;
+        self.phase = match self.phase {
+            Phase::Start => {
+                self.start = self.count(cx)?;
+                Phase::Check
+            }
+            Phase::Check => {
+                if self.count(cx)? < self.target && !observed::with(inventory_full) {
+                    Phase::Before
+                } else {
+                    Phase::Finish
+                }
+            }
+            Phase::Before => {
+                let count = self.count(cx)?;
+                self.withdraw(cx, count, next_chunk(self.target - count))?
+            }
+            Phase::Await {
+                ref mut child,
+                before,
+                delta,
+            } => {
+                let value = child.poll_value(cx)?;
+                self.settled(cx, before, delta, value)?
+            }
+            Phase::AfterX(before) | Phase::Land(before) => self.landing(cx, before)?,
+            Phase::Finish => return Err(Step::Done(json!(self.count(cx)? - self.start))),
+        };
         Ok(())
     }
 
-    fn counted(&mut self, cx: &mut Cx<'_>, count: f64) -> Result<Phase, Step<Value>> {
-        Ok(match self.phase {
-            Phase::Start => {
-                self.start = count;
-                Phase::Check
-            }
-            Phase::Check if count < self.target && !observed::with(inventory_full) => Phase::Before,
-            Phase::Check => Phase::Finish,
-            Phase::Before => return self.withdraw(cx, count, next_chunk(self.target - count)),
-            Phase::AfterX(before) | Phase::Land(before) if count > before => {
-                self.round += 1;
-                Phase::Check
-            }
-            Phase::AfterX(before) => return self.fallback(cx, before),
-            Phase::Land(_) if cx.clock().bound_reached() => Phase::Finish,
-            Phase::Land(_) => return Err(Step::Wait),
-            Phase::Finish => return Err(Step::Done(json!(count - self.start))),
-            Phase::Await { .. } => unreachable!("withdrawal must settle before reading the count"),
-        })
+    fn settled(
+        &self,
+        cx: &mut Cx<'_>,
+        before: f64,
+        delta: bool,
+        value: Value,
+    ) -> Result<Phase, Step<Value>> {
+        if !delta {
+            cx.clock().arm(LAND_MS);
+            return Ok(Phase::Land(before));
+        }
+        if value == Value::Bool(true) {
+            return Ok(Phase::AfterX(before));
+        }
+        self.fallback(cx, before)
+    }
+
+    fn landing(&mut self, cx: &mut Cx<'_>, before: f64) -> Result<Phase, Step<Value>> {
+        if self.count(cx)? > before {
+            self.round += 1;
+            return Ok(Phase::Check);
+        }
+        if matches!(self.phase, Phase::AfterX(_)) {
+            return self.fallback(cx, before);
+        }
+        if cx.clock().bound_reached() {
+            return Ok(Phase::Finish);
+        }
+        Err(Step::Wait)
     }
 
     fn fallback(&self, cx: &Cx<'_>, before: f64) -> Result<Phase, Step<Value>> {

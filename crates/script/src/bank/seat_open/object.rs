@@ -76,8 +76,14 @@ pub(super) enum DialogPhase {
     },
 }
 
+fn open_first(args: &BankSeatObjectAccess) -> Option<(&String, &String)> {
+    args.open_first_name
+        .as_ref()
+        .zip(args.open_first_op.as_ref())
+}
+
 pub(super) fn object_start_phase(args: &BankSeatObjectAccess, target_present: bool) -> ObjectPhase {
-    if args.open_first_name.is_some() && !target_present {
+    if !target_present && open_first(args).is_some() {
         ObjectPhase::Opener(OpenerPhase::Find(0))
     } else {
         ObjectPhase::Near(NearPhase::Find(0))
@@ -98,7 +104,7 @@ impl ObjectOpen {
     }
 
     pub(super) fn default_booth(&self) -> bool {
-        self.args.open_first_name.is_none()
+        open_first(&self.args).is_none()
             && self
                 .args
                 .name
@@ -288,12 +294,10 @@ impl ObjectOpen {
             self.phase = ObjectPhase::Opener(OpenerPhase::Gate);
             return Flow::Again;
         }
-        let (name, op) = self
-            .args
-            .open_first_name
-            .as_ref()
-            .zip(self.args.open_first_op.as_ref())
-            .expect("opener phase requires a validated name and action");
+        let Some((name, op)) = open_first(&self.args) else {
+            self.phase = ObjectPhase::Near(NearPhase::Find(0));
+            return Flow::Again;
+        };
         let Some(loc) = loc_with_action(cx, name, op) else {
             let until = cx.evidence().tick.saturating_add(1);
             return self.queue_flow(

@@ -85,9 +85,12 @@ impl Cast {
         let tile = host.observe(SceneView::here).ok_or(Start::Done(false))?;
         let open = host
             .observe(|scene| {
-                policy::unlocked(scene.magic(), pick.level(), pick.quest(), |quest| {
-                    quest_complete(scene, quest)
-                })
+                policy::unlocked(
+                    scene.magic(),
+                    pick.level(),
+                    pick.quest(),
+                    quest_complete(scene),
+                )
             })
             .map_err(|MagicUnposted| Start::Refuse(MAGIC_UNPOSTED.into()))?;
         if !open {
@@ -95,7 +98,7 @@ impl Cast {
         }
         let to = pick.to();
         let landed = tile.level == to.level && distance_to(tile, to) < NEAR_LANDING_TILES;
-        if landed || host.observe(|scene| short_of(scene, pick.needs())) {
+        if landed || host.observe(|scene| policy::short_of(scene.inv(), pick.needs())) {
             return Err(Start::Done(false));
         }
         Ok(tile)

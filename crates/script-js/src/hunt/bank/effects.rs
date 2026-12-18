@@ -4,7 +4,7 @@ use super::{APPROACH_RADIUS, BANK_RUNTIMES, CLOSE_MS, OPEN_MS, WALK_LEG_MS, WITH
 pub(super) use crate::hunt::effect::walk_wait_settled;
 use crate::hunt::fight::Tile;
 pub(super) use crate::hunt::token::alloc_token;
-use script::bank::hunt::{count_id, next_withdraw_action, WithdrawAction};
+use script::bank::hunt::{next_withdraw_action, positive_count_id, WithdrawAction};
 use serde_json::{json, Value};
 
 pub(super) fn with_bank<T>(token: u64, f: impl FnOnce(&mut BankRuntime) -> T) -> Option<T> {
@@ -134,7 +134,7 @@ pub(super) fn emit_named_withdraw(
 pub(super) fn emit_deposit(rt: &mut BankRuntime, name: &str, id: i32, kind: OpKind) -> Value {
     let obs = observation();
     let mut op = pending(&obs, kind, name, id, kind == OpKind::SlotFree);
-    op.before_side = count_id(&obs.bank_side, id);
+    op.before_side = positive_count_id(&obs.bank_side, id);
     post(
         rt,
         op,

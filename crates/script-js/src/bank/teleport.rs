@@ -1,13 +1,5 @@
-//! `api/bank/BankTeleport.ts` (rs2b0t `2fb49e8`): the spellbook-teleport spec built from the
-//! selected content, `unlocked`, and the `stock`, `cast` and `depart` tasks.
-//!
-//! Upstream writes its seven spells out in `teleportCatalog.ts:50-137`. Here the selected
-//! `teleports` carry the Magic level, members flag, runes and landing; `script::bank::teleport`
-//! supplies the catalog's spell labels, cast names and quest gates.
-//!
-//! `depart` stops where upstream asks `Navigator.findPath` for a route limited to the affordable
-//! teleport ids (`BankTeleport.ts:43-48`). The host router has no teleport id filter, so that step
-//! is refused rather than walked, as the boat fare refuses `policy.allowTeleportIds`.
+//! `BankTeleport.ts` tasks over the native spell catalog. `depart` refuses the
+//! filtered route at `BankTeleport.ts:43-48`: the host cannot limit teleport ids.
 
 use crate::task::{
     distance_to, posted_tick, BankChild, Children, Host, ResilientWalk, SceneView, Start, Tick,
@@ -68,43 +60,30 @@ pub fn with_spell<R>(
     Ok(policy::spell_by_id(&data, id).map(|spell| with(&spell)))
 }
 
-fn quest_complete<S: SceneView>(scene: &S, quest: &str) -> bool {
-    scene.quest_status(quest) == Some("complete")
+fn quest_complete<S: SceneView>(scene: &S) -> impl Fn(&str) -> bool + '_ {
+    |quest| scene.quest_status(quest) == Some("complete")
 }
 
 /// `BankTeleport.unlocked`: Magic first, then the quest; members is not checked upstream.
 pub fn unlocked<S: SceneView>(scene: &S, spell: &Spell<'_>) -> Result<bool, MagicUnposted> {
-    policy::unlocked(scene.magic(), spell.level(), spell.quest(), |quest| {
-        quest_complete(scene, quest)
-    })
+    policy::unlocked(
+        scene.magic(),
+        spell.level(),
+        spell.quest(),
+        quest_complete(scene),
+    )
 }
 
 fn allowed_from(wilderness: &dyn Fn(WorldTile) -> i32, tile: WorldTile) -> bool {
     policy::allowed_from(wilderness(tile))
 }
 
-fn inventory_count<S: SceneView>(scene: &S, item: &str) -> i64 {
-    policy::count_named(scene.inv(), item)
-}
-
-fn bank_count<S: SceneView>(scene: &S, item: &str) -> i64 {
-    policy::count_named(scene.bank(), item)
-}
-
-fn stock_possible<S: SceneView>(scene: &S, pick: &SpellPick) -> Result<bool, MagicUnposted> {
-    policy::stock_possible(
-        pick,
-        scene.magic(),
-        |quest| quest_complete(scene, quest),
-        policy::Stock {
-            inventory: scene.inv(),
-            inventory_size: scene.inv_size(),
-            bank: scene.bank(),
-        },
-    )
-}
-fn short_of<S: SceneView>(scene: &S, needs: &[Need]) -> bool {
-    policy::short_of(scene.inv(), needs)
+fn stock_pages<S: SceneView>(scene: &S) -> policy::Stock<'_, S::Item> {
+    policy::Stock {
+        inventory: scene.inv(),
+        inventory_size: scene.inv_size(),
+        bank: scene.bank(),
+    }
 }
 
 #[derive(Clone, Copy, Deserialize)]

@@ -26,13 +26,9 @@ fn some_spell_affordable<S: SceneView>(
         policy::affordable(
             &spell,
             scene.magic(),
-            |quest| quest_complete(scene, quest),
+            quest_complete(scene),
             wilderness(tile),
-            policy::Stock {
-                inventory: scene.inv(),
-                inventory_size: scene.inv_size(),
-                bank: scene.bank(),
-            },
+            stock_pages(scene),
             keep,
         )
     })
@@ -68,7 +64,7 @@ impl Depart {
         };
         let magic = host.observe(SceneView::magic).ok_or(MAGIC_UNPOSTED)?;
         if magic < DEPART_MIN_MAGIC
-            || host.observe(|scene| bank_count(scene, "Law rune")) == 0
+            || host.observe(|scene| policy::count_named(scene.bank(), "Law rune")) == 0
             || distance_to(tile, args.to.world()) <= DEPART_WALK_TILES
         {
             return Ok(true);
