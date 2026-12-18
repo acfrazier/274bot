@@ -4,7 +4,7 @@ pub(crate) use ardy_thiever::{
     ardy_thiever_fight_scenario, ardy_thiever_knight_scenario, ardy_thiever_scenario,
 };
 pub(crate) const THIEVING_STAT: i32 = 17;
-const ARDY_CAKES_BALLAST_KNIVES: i32 = 22;
+use crate::catalog_constants::ARDY_CAKES_BALLAST_KNIVES;
 // The content-and-live model in `crate::lib.rs:680-718` gives a 305-game-tick
 // 95th percentile for the first cake fill and bank walk; round up to 320.
 pub(crate) const ARDY_CAKES_BANK_WATCH_TICKS: u32 = 320;
@@ -24,16 +24,8 @@ pub(crate) const CHOCOLATE_CAKE_ID: i32 = 1897;
 /// steal rolls is a chance outcome, so the steal/bank witnesses accept any
 /// item from the table rather than gating on Cake alone.
 pub(crate) const ARDY_STALL_FOOD_IDS: &[i32] = &[CAKE_ID, BREAD_ID, CHOCOLATE_SLICE_ID];
-const ARDY_CAKES_STAND: WorldTile = WorldTile {
-    x: 2668,
-    z: 3312,
-    level: 0,
-};
-pub(crate) const ARDY_BANK: WorldTile = WorldTile {
-    x: 2655,
-    z: 3286,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::ARDY_BANK;
+use crate::catalog_constants::ARDY_CAKES_STAND;
 const ARDY_CAKES_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
         id: "guardResponse",

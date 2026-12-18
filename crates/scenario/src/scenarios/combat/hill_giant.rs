@@ -1,11 +1,6 @@
 use super::*;
-pub(crate) const HILL_GIANT_FOOD: i32 = 8;
-const HILL_GIANT_BANK_RESTOCK: i32 = 4;
-const HILL_GIANT_PIT: WorldTile = WorldTile {
-    x: 3110,
-    z: 9832,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::HILL_GIANT_FOOD;
+use crate::catalog_constants::{HILL_GIANT_BANK_RESTOCK, HILL_GIANT_PIT};
 pub(super) const HILL_GIANT_FIXTURE_LOADOUTS: &[FixtureLoadout] = &[FixtureLoadout {
     name: "Scenario Hill Giant food",
     carry: &[("Trout", HILL_GIANT_FOOD as u32)],

@@ -1,37 +1,40 @@
 //! RangingGuild family observers. Qualifies post-Start work only; seeded
 //! tickets or arrows cannot satisfy a spend, payout, or shop-then-bank.
 
+use crate::catalog_core::catalog_tile;
+use scenario::catalog_constants as shared;
 use serde::Serialize;
 
 use super::{catalog_item_id, near, Observation};
 
 /// Selected 289 `obj.pack` / `289.json` `archery_ticket`.
-pub const ARCHERY_TICKET_ID: i32 = 1464;
+pub use scenario::catalog_constants::ARCHERY_TICKET_ID;
 /// Packed `varp.pack`: `156=targetcount`.
-pub const VARP_TARGET_COUNT: i32 = 156;
+pub use scenario::catalog_constants::VARP_TARGET_COUNT;
 /// Packed `varp.pack`: `157=targetscore`.
 pub const VARP_TARGET_SCORE: i32 = 157;
 /// Packed `varp.pack`: `158=targethit`.
 pub const VARP_TARGET_HIT: i32 = 158;
 /// `RangingGuildLogic` / `competition_judge.rs2`.
-pub const ENTRY_FEE: i32 = 200;
-/// Frozen live / Logic / `tickets_shop:com_90`.
-pub const TICKETS_PER_TRADE: i32 = 2000;
-pub const RUNE_ARROWS_PER_TRADE: i32 = 50;
+pub use scenario::catalog_constants::ENTRY_FEE;
 /// Frozen live `RANGED = 70`. Door needs 40; Magic shortbow needs 50.
-pub const RANGED_LIVE: i32 = 70;
+pub use scenario::catalog_constants::RANGED_LIVE;
+/// Frozen live / Logic / `tickets_shop:com_90`.
+pub use scenario::catalog_constants::{RUNE_ARROWS_PER_TRADE, TICKETS_PER_TRADE};
 /// Logic `STAND` / live `--phase round` seat.
-pub const RANGING_GUILD_STAND: (i32, i32, i32) = (2672, 3419, 0);
+pub const RANGING_GUILD_STAND: (i32, i32, i32) = catalog_tile(shared::RANGING_GUILD_STAND);
 /// Logic `MERCHANT_STAND` / live `--phase redeem` seat.
-pub const RANGING_GUILD_MERCHANT_STAND: (i32, i32, i32) = (2659, 3430, 0);
+pub const RANGING_GUILD_MERCHANT_STAND: (i32, i32, i32) =
+    catalog_tile(shared::RANGING_GUILD_MERCHANT_STAND);
 /// Logic `SEERS_BANK` / live `--phase full` booth stand. Live `teleTo` r6.
-pub const RANGING_GUILD_SEERS_BANK: (i32, i32, i32) = (2725, 3491, 0);
+pub const RANGING_GUILD_SEERS_BANK: (i32, i32, i32) =
+    catalog_tile(shared::RANGING_GUILD_SEERS_BANK);
 /// Live `--phase full` `teleTo(SEERS_BANK, 6)` and Fire Camelot Seers radius.
 pub const SEERS_BANK_RADIUS: i32 = 6;
-/// Live `--phase full` seeds `TICKETS_PER_TRADE - 1` so redeem is not first.
-pub const SEED_KEEP_TICKETS: i32 = TICKETS_PER_TRADE - 1;
 /// Live full `coinsPerTrip` / two-round funding. Bank withdraw-X target.
-pub const COINS_PER_TRIP: i32 = ENTRY_FEE * 2;
+pub use scenario::catalog_constants::COINS_PER_TRIP;
+/// Live `--phase full` seeds `TICKETS_PER_TRADE - 1` so redeem is not first.
+pub use scenario::catalog_constants::SEED_KEEP_TICKETS;
 /// Logic `TARGET_RESULT_MODAL` / selected-289 `interface.pack`. Not the
 /// ticket shop (`4461`) and not a bank root.
 pub const TARGET_RESULT_MODAL: i32 = 446;

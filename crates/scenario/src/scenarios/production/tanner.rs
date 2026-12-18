@@ -2,11 +2,7 @@ use super::*;
 pub(crate) const COW_HIDE_ID: i32 = 1739;
 pub(crate) const TANNER_HIDE_SEED: i32 = 28;
 pub(crate) const TANNER_COIN_SEED: i32 = 5000;
-const TANNER_STAND: WorldTile = WorldTile {
-    x: 3277,
-    z: 3191,
-    level: 0,
-};
+use crate::catalog_constants::TANNER_STAND;
 const TANNER_BOT_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
         id: "hideType",

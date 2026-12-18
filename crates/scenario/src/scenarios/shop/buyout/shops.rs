@@ -4,47 +4,18 @@
 
 use super::*;
 
-pub(crate) const AEMAD_STAND: WorldTile = WorldTile {
-    x: 2613,
-    z: 3294,
-    level: 0,
-};
-pub(crate) const AUBURY_STAND: WorldTile = WorldTile {
-    x: 3253,
-    z: 3401,
-    level: 0,
-};
-/// Frozen shopPresets Lowe stand (Varrock Archery Emporium).
-pub(crate) const LOWE_STAND: WorldTile = WorldTile {
-    x: 3231,
-    z: 3421,
-    level: 0,
-};
-/// Frozen shopPresets Hickton stand (Catherby Archery Emporium).
-pub(crate) const HICKTON_STAND: WorldTile = WorldTile {
-    x: 2821,
-    z: 3442,
-    level: 0,
-};
-/// Frozen shopPresets Harry stand (Catherby Fishing Shop).
-pub(crate) const HARRY_STAND: WorldTile = WorldTile {
-    x: 2833,
-    z: 3443,
-    level: 0,
-};
 /// Frozen shopPresets Betty stand (Port Sarim Magic Emporium). Distinct from
 /// herblore `BETTY_SHOP` 3012,3259 — ShopBuyout pin is shopPresets 3012,3258.
-pub(crate) const BETTY_STAND: WorldTile = WorldTile {
-    x: 3012,
-    z: 3258,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::BETTY_STAND;
 /// Frozen shopPresets Gerrant stand (Port Sarim Fishy Business).
-pub(crate) const GERRANT_STAND: WorldTile = WorldTile {
-    x: 3013,
-    z: 3224,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::GERRANT_STAND;
+/// Frozen shopPresets Harry stand (Catherby Fishing Shop).
+pub(crate) use crate::catalog_constants::HARRY_STAND;
+/// Frozen shopPresets Hickton stand (Catherby Archery Emporium).
+pub(crate) use crate::catalog_constants::HICKTON_STAND;
+/// Frozen shopPresets Lowe stand (Varrock Archery Emporium).
+pub(crate) use crate::catalog_constants::LOWE_STAND;
+pub(crate) use crate::catalog_constants::{AEMAD_STAND, AUBURY_STAND};
 /// Frozen shopPresets Bob stand (Lumbridge Axe Shop).
 pub(crate) const BOB_STAND: WorldTile = WorldTile {
     x: 3231,
@@ -149,7 +120,7 @@ pub(crate) const FALADOR_WEST_BANK_BOOTH: WorldTile = FALADOR_WEST_BOOTH;
 pub(crate) const FALADOR_WEST_BANK_BOOTH_ID: i32 = 2213;
 /// ShopBuyout coin seed: enough banked gp for two+ trips under the injected
 /// budgets without product/ballast seed. Deposited through the ordinary booth.
-pub(crate) const SHOP_BUYOUT_COIN_SEED: i32 = 20_000;
+pub(crate) use crate::catalog_constants::SHOP_BUYOUT_COIN_SEED;
 /// Aemad nonstackable representative: shopdb adventurershop `vial_water`
 /// baseline 500 cost 2 sell 1300 → ~2gp/unit at stock; 28-slot pack fill is
 /// the natural bank trigger (needSpaceFor). perTrip covers one pack + margin;

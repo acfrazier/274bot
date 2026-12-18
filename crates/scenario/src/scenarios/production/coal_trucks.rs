@@ -4,21 +4,13 @@ pub(crate) const RUNE_PICKAXE_ID: i32 = 1275;
 pub(crate) const NOTED_COAL_ID: i32 = 454;
 /// A Rune pickaxe plus 26 unstackable Knives leaves one slot for Coal.
 /// CoalTrucks keeps non-coal items when it empties the pack into a truck.
-pub(crate) const COAL_BALLAST_KNIVES: i32 = 26;
+pub(crate) use crate::catalog_constants::COAL_BALLAST_KNIVES;
 /// With the ordinary prayer/ranged/magic defaults, 48 in each melee/HP stat
 /// yields native combat level 55 without over-leveling the fixture.
 const COAL_MELEE_LEVEL: i32 = 48;
 
-const COAL_MINE: WorldTile = WorldTile {
-    x: 2582,
-    z: 3481,
-    level: 0,
-};
-pub(crate) const COAL_MINE_TRUCK_STAND: WorldTile = WorldTile {
-    x: 2575,
-    z: 3486,
-    level: 0,
-};
+use crate::catalog_constants::COAL_MINE;
+pub(crate) use crate::catalog_constants::COAL_MINE_TRUCK_STAND;
 /// Seed Mining 60, ordinary combat-55 melee stats, Rune pickaxe 1275, and
 /// 26 retained nonproduct Knives on the safe initial tile. The one free slot
 /// makes the first mined Coal fill the pack. Observe real mining XP and exact

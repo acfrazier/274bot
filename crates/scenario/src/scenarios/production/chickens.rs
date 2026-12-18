@@ -1,7 +1,7 @@
 use super::*;
 
 /// Maximum further bank returns accepted by the ChickenKiller bank check.
-const CHICKEN_BANK_MAX_RESTARTS: u8 = 3;
+use crate::catalog_constants::CHICKEN_BANK_MAX_RESTARTS;
 
 /// Lumbridge chicken pen (east of the castle). ChickenKiller anchors at
 /// Start — host tele lands here after mainland/tutskip/relog, then Start.
@@ -77,11 +77,7 @@ pub(crate) fn chicken_killer_scenario() -> Scenario {
 /// Chebyshev. This interior is Chebyshev 61 from Falador East vs 64 from
 /// Draynor, so nearest packed booth stays Falador East. ChickenKiller
 /// `destination()` is null; return radius is the reviewed service 6.
-const FALADOR_CHICKENS: WorldTile = WorldTile {
-    x: 3029,
-    z: 3294,
-    level: 0,
-};
+use crate::catalog_constants::FALADOR_CHICKENS;
 const CHICKEN_KILLER_BANK_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
         id: "bankStrategy",

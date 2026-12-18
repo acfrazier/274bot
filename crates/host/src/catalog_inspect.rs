@@ -1,7 +1,9 @@
 use super::*;
+use crate::catalog_core::catalog_tile;
+use scenario::catalog_constants as shared;
 /// Frozen `config.ts` @ rs2b0t `beecd912` Ardougne SE bank / Barnaby pier / field.
-pub const BRIMHAVEN_INSPECT_BANK: (i32, i32, i32) = (2655, 3283, 0);
-pub const BRIMHAVEN_INSPECT_PIER: (i32, i32, i32) = (2683, 3272, 0);
+pub const BRIMHAVEN_INSPECT_BANK: (i32, i32, i32) = catalog_tile(shared::BRIMHAVEN_INSPECT_BANK);
+pub const BRIMHAVEN_INSPECT_PIER: (i32, i32, i32) = catalog_tile(shared::BRIMHAVEN_INSPECT_PIER);
 pub const BRIMHAVEN_INSPECT_FIELD: (i32, i32, i32) = (2698, 3206, 0);
 pub const BRIMHAVEN_INSPECT_BANK_RADIUS: i32 = 6;
 pub const BRIMHAVEN_INSPECT_PIER_RADIUS: i32 = 8;

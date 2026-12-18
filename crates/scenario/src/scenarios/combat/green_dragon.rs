@@ -72,8 +72,9 @@ fn prepare_safe_empty_food_escape_before_hostile_teleport(scenario: &mut Scenari
     );
 }
 
-const GREEN_DRAGON_BANK_PREPARED_FOOD: i32 = 26;
-const GREEN_DRAGON_BANK_PREPARED_RESTOCK: i32 = 27;
+use crate::catalog_constants::{
+    GREEN_DRAGON_BANK_PREPARED_FOOD, GREEN_DRAGON_BANK_PREPARED_RESTOCK,
+};
 /// Whole-cell cap for `green_dragon_bank_prepared`. Completed passes 539.5 and
 /// 539.7 s (`NIGHTLY-QUAL-1025/report.md`, cell 2) and 556.543, 542.680 and
 /// 546.270 s (`NIGHTLY-QUAL-1025/deadlines/report.md`): slowest completed pass
@@ -97,14 +98,12 @@ const GREEN_DRAGON_TELE_QUALIFICATION_WATCH_TICKS: u32 = 1200;
 /// The pinned GreenDragon source only enters `Escape` when it is both foodless
 /// and below `panicHp`. At 70/99 HP and a configured 98% threshold the branch
 /// is deterministic while retaining enough absolute health for the south run.
-const GREEN_DRAGON_TELE_PREPARED_LEVEL: i32 = 99;
-const GREEN_DRAGON_TELE_PREPARED_HP: i32 = 70;
+use crate::catalog_constants::{GREEN_DRAGON_TELE_PREPARED_HP, GREEN_DRAGON_TELE_PREPARED_LEVEL};
 const GREEN_DRAGON_TELE_PANIC_PERCENT: i32 = 98;
 pub(crate) const DRAGONFIRE_SHIELD_ID: i32 = 1540;
 const DRAGON_DAGGER_ID: i32 = 1215;
 const DRAGON_DAGGER_ATTACK_LEVEL: i32 = 60;
-const SPECIAL_ENERGY_VARP: i32 = 300;
-const DRAGON_DAGGER_SPECIAL_COST: i32 = 250;
+use crate::catalog_constants::{DRAGON_DAGGER_SPECIAL_COST, SPECIAL_ENERGY_VARP};
 const SUPER_ATTACK_3_ID: i32 = 145;
 const SUPER_ATTACK_2_ID: i32 = 147;
 const SUPER_STRENGTH_3_ID: i32 = 157;
@@ -113,22 +112,13 @@ pub(crate) const DRAGON_BONES_ID: i32 = 536;
 const NOTED_DRAGON_BONES_ID: i32 = 537;
 pub(crate) const GREEN_DRAGONHIDE_ID: i32 = 1753;
 const NOTED_GREEN_DRAGONHIDE_ID: i32 = 1754;
-const GREEN_DRAGON_FIELD: WorldTile = WorldTile {
-    x: 3096,
-    z: 3814,
-    level: 0,
-};
-pub(crate) const VARROCK_TELE_LAND: WorldTile = WorldTile {
-    x: 3213,
-    z: 3424,
-    level: 0,
-};
+use crate::catalog_constants::GREEN_DRAGON_FIELD;
+pub(crate) use crate::catalog_constants::VARROCK_TELE_LAND;
 pub(crate) const FIRE_RUNE_ID: i32 = 554;
-pub(crate) const VARROCK_TELE_MAGIC: i32 = 25;
-const VARROCK_TELE_LAW: i32 = 3;
-const VARROCK_TELE_AIR: i32 = 9;
-const VARROCK_TELE_FIRE: i32 = 3;
-const GREEN_DRAGON_BANK_RESTOCK: i32 = 20;
+pub(crate) use crate::catalog_constants::VARROCK_TELE_MAGIC;
+use crate::catalog_constants::{
+    GREEN_DRAGON_BANK_RESTOCK, VARROCK_TELE_AIR, VARROCK_TELE_FIRE, VARROCK_TELE_LAW,
+};
 /// Food-leg cap in observed game ticks (one per `PLAYER_INFO`). Engine A
 /// 2026-10-19 measured 270 (`FIX-024/combat-bank/diagA2`) and 208 (`fixB1`)
 /// old dirty snapshots; `diagA1` ate nine of twelve in its first 150 dirty

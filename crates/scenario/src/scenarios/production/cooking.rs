@@ -11,13 +11,9 @@ pub(crate) const NOTED_LOBSTER_ID: i32 = 380;
 const BURNT_LOBSTER_ID: i32 = 381;
 const BURNT_FISH_1_ID: i32 = 323;
 const BURNT_FISH_2_ID: i32 = 343;
-pub(crate) const COOKING_FIXTURE_LEVEL: i32 = 80;
+pub(crate) use crate::catalog_constants::COOKING_FIXTURE_LEVEL;
 pub(crate) const COOK_RAW_SEED: i32 = 56;
-pub(crate) const CATHERBY_RANGE_STAND: WorldTile = WorldTile {
-    x: 2817,
-    z: 3443,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::CATHERBY_RANGE_STAND;
 const COOK_BOT_SALMON_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
         id: "fish",

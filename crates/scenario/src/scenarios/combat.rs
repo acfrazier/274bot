@@ -38,24 +38,20 @@ const NOTED_BIG_BONES_ID: i32 = 533;
 pub(crate) const LIMPWURT_ROOT_ID: i32 = 225;
 const NOTED_LIMPWURT_ROOT_ID: i32 = 226;
 pub(crate) const LAW_RUNE_ID: i32 = 563;
-const AUTO_FIGHTER_MAGE_CASTS: i32 = 150;
-const AUTO_FIGHTER_MAGE_AIR_RUNES: i32 = AUTO_FIGHTER_MAGE_CASTS * 2;
-const AUTOCAST_MAGIC_VARP: i32 = 108;
-const AUTOCAST_ARMED_VALUE: i32 = 3;
+use crate::catalog_constants::{
+    AUTOCAST_ARMED_VALUE, AUTOCAST_MAGIC_VARP, AUTO_FIGHTER_MAGE_AIR_RUNES, AUTO_FIGHTER_MAGE_CASTS,
+};
 const RANGED_STAT: i32 = 4;
-const COMBAT_MODE_VARP: i32 = 43;
-const RAPID_COMBAT_MODE: i32 = 1;
+use crate::catalog_constants::{COMBAT_MODE_VARP, RAPID_COMBAT_MODE};
 const MAPLE_SHORTBOW_ID: i32 = 853;
 pub(crate) const BRONZE_ARROW_ID: i32 = 882;
 const RANGE_AMMO: i32 = 200;
 /// Spare bank stock so the keep-list deposit can withdraw teleStock+1 again.
 const CAMELOT_BANK_AIR: i32 = 20;
 const CAMELOT_BANK_LAW: i32 = 5;
-const GREEN_DRAGON_BASE_FOOD: i32 = 20;
-const GREEN_DRAGON_FOOD: i32 = 12;
-pub(crate) const COMBAT_ATTACK_LEVEL: i32 = 40;
-const REMAINING_COMBAT_PREPARED_LEVEL: i32 = 70;
-const BANK_PRESSURE_PREPARED_LEVEL: i32 = 99;
+pub(crate) use crate::catalog_constants::COMBAT_ATTACK_LEVEL;
+use crate::catalog_constants::{BANK_PRESSURE_PREPARED_LEVEL, REMAINING_COMBAT_PREPARED_LEVEL};
+use crate::catalog_constants::{GREEN_DRAGON_BASE_FOOD, GREEN_DRAGON_FOOD};
 const COMBAT_QUALIFICATION_DEADLINE: Duration = Duration::from_secs(300);
 /// Observed game-tick cap (one per `PLAYER_INFO`, about 600ms on 289). The
 /// 750-game-tick wait allows 450s, so the 300s whole-run wall stays controlling
@@ -71,16 +67,8 @@ const RUNE_PLATELEGS_ID: i32 = 1079;
 const RUNE_FULL_HELM_ID: i32 = 1163;
 pub(crate) const BRASS_KEY_ID: i32 = 983;
 
-const ROCK_CRAB_SPOT: WorldTile = WorldTile {
-    x: 2704,
-    z: 3726,
-    level: 0,
-};
-pub(super) const SEERS_BANK: WorldTile = WorldTile {
-    x: 2725,
-    z: 3491,
-    level: 0,
-};
+use crate::catalog_constants::ROCK_CRAB_SPOT;
+pub(super) use crate::catalog_constants::SEERS_BANK;
 
 const GREEN_DRAGON_FIXTURE_LOADOUTS: &[FixtureLoadout] = &[
     FixtureLoadout {

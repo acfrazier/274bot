@@ -11,43 +11,30 @@ use crate::*;
 /// Selected 289 `obj.pack` / `289.json`.
 pub(crate) const COINS_ID: i32 = 995;
 pub(crate) const MAGIC_SHORTBOW_ID: i32 = 861;
-pub(crate) const ARCHERY_TICKET_ID: i32 = 1464;
+pub(crate) use crate::catalog_constants::ARCHERY_TICKET_ID;
 pub(crate) const RUNE_ARROW_ID: i32 = 892;
 /// Snapshot skill table: Ranged. Distinct from [`Proof::Stat`] energy id 16.
 pub(crate) const RANGED_STAT: i32 = 4;
 /// Packed `varp.pack`: `156=targetcount`.
-pub(crate) const VARP_TARGET_COUNT: i32 = 156;
+pub(crate) use crate::catalog_constants::VARP_TARGET_COUNT;
 
-/// Frozen live `--phase round` stand and Logic `STAND`.
-pub(crate) const RANGING_GUILD_STAND: WorldTile = WorldTile {
-    x: 2672,
-    z: 3419,
-    level: 0,
-};
 /// Frozen live merchant seat and Logic `MERCHANT_STAND`. Script `walkTo` r3.
-pub(crate) const RANGING_GUILD_MERCHANT_STAND: WorldTile = WorldTile {
-    x: 2659,
-    z: 3430,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::RANGING_GUILD_MERCHANT_STAND;
 /// Logic `SEERS_BANK` / live `--phase full` `teleTo` r6.
-pub(crate) const RANGING_GUILD_SEERS_BANK: WorldTile = WorldTile {
-    x: 2725,
-    z: 3491,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::RANGING_GUILD_SEERS_BANK;
+/// Frozen live `--phase round` stand and Logic `STAND`.
+pub(crate) use crate::catalog_constants::RANGING_GUILD_STAND;
 
-/// `RangingGuildLogic` / `competition_judge.rs2` entry fee.
-pub(crate) const ENTRY_FEE: i32 = 200;
 /// Live full `coinsPerTrip` and two-round funding (`2 * ENTRY_FEE`).
-pub(crate) const COINS_FOR_TWO_ROUNDS: i32 = 400;
+pub(crate) use crate::catalog_constants::COINS_PER_TRIP as COINS_FOR_TWO_ROUNDS;
+/// `RangingGuildLogic` / `competition_judge.rs2` entry fee.
+pub(crate) use crate::catalog_constants::ENTRY_FEE;
 /// Frozen live `RANGED = 70` (door 40, Magic shortbow 50).
-pub(crate) const RANGED_LIVE: i32 = 70;
-/// Logic / `ticket_merchant.rs2` `tickets_shop:com_90`.
-pub(crate) const TICKETS_PER_TRADE: i32 = 2000;
-pub(crate) const RUNE_ARROWS_PER_TRADE: i32 = 50;
+pub(crate) use crate::catalog_constants::RANGED_LIVE;
 /// Live `--phase full` `give archery_ticket ${TICKETS_PER_TRADE - 1}`.
-pub(crate) const SEED_KEEP_TICKETS: i32 = TICKETS_PER_TRADE - 1;
+pub(crate) use crate::catalog_constants::SEED_KEEP_TICKETS;
+/// Logic / `ticket_merchant.rs2` `tickets_shop:com_90`.
+pub(crate) use crate::catalog_constants::{RUNE_ARROWS_PER_TRADE, TICKETS_PER_TRADE};
 
 /// `SHOT_MS`(6000)×10×2 + `CHAT_MS`(20000)×5 enter/collect/second-enter.
 /// Not the 15-minute live-full harness budget (bank walk is out of scope).

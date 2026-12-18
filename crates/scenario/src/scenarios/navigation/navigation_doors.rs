@@ -236,8 +236,9 @@ const OPEN_DOOR: WorldTile = WorldTile {
     z: DOOR.z + 1,
     ..DOOR
 };
-pub(crate) const CLOSED_ID: i32 = 1530;
-pub(crate) const OPEN_ID: i32 = 1531;
+pub(crate) use crate::catalog_constants::{
+    WOODEN_DOOR_CLOSED_ID as CLOSED_ID, WOODEN_DOOR_OPEN_ID as OPEN_ID,
+};
 /// Briefed outside stand (west of pack origin 2816; on-pack fallback is
 /// (2816,3436), the walkable tile south of the door).
 const OUTSIDE: WorldTile = WorldTile {

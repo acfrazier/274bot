@@ -1,16 +1,12 @@
 use super::*;
-pub(crate) const ROCK_CRAB_FOOD: i32 = 8;
+pub(crate) use crate::catalog_constants::ROCK_CRAB_FOOD;
 const CASKET_ID: i32 = 405;
 const NOTED_CASKET_ID: i32 = 406;
 const NOTED_UNCUT_SAPPHIRE_ID: i32 = 1624;
 
 /// Default source-script reset tile: inside the native visibility window but
 /// outside the wake radius, so dormant `Rocks` can be observed before Start.
-const ROCK_CRAB_SAFE_STAND: WorldTile = WorldTile {
-    x: 2712,
-    z: 3707,
-    level: 0,
-};
+use crate::catalog_constants::ROCK_CRAB_SAFE_STAND;
 const ROCK_CRAB_BANK_RET: WorldTile = WorldTile {
     x: 2710,
     z: 3717,

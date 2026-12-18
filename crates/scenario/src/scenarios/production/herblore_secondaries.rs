@@ -14,11 +14,7 @@ pub(crate) const HERBLORE_EGG_FOOD_CARRY: i32 = 10;
 /// e2e seeds (`e2e/herblore-secondaries-test.ts:128-130`, frozen `90a69240a`).
 const HERBLORE_EGG_COMBAT_SEED: i32 = 40;
 pub(crate) const HERBLORE_NEWT_COIN_SEED: i32 = 5000;
-const EGG_FIELD: WorldTile = WorldTile {
-    x: 3120,
-    z: 9952,
-    level: 0,
-};
+use crate::catalog_constants::EGG_FIELD;
 /// Safe native approach stand for the selected Edgeville booth. Headed shots
 /// for both selected revision packs show this south-adjacent tile as
 /// walkable, immediately next to booth 2213, without changing bank APIs.
@@ -35,11 +31,7 @@ pub(crate) const EDGEVILLE_BANK_BOOTH: WorldTile = WorldTile {
     level: 0,
 };
 pub(crate) const EDGEVILLE_BANK_BOOTH_ID: i32 = 2213;
-pub(super) const BETTY_SHOP: WorldTile = WorldTile {
-    x: 3012,
-    z: 3259,
-    level: 0,
-};
+pub(super) use crate::catalog_constants::BETTY_SHOP;
 const HERBLORE_EGGS_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
         id: "secondary",

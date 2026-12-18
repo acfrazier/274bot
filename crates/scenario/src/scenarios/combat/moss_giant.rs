@@ -1,5 +1,4 @@
 use super::*;
-pub(crate) const MOSS_GIANT_FOOD: i32 = 10;
 /// Bank-cell preparation: MossGiant only banks once the pack's food is gone, so
 /// the bank cell carries a shortfall instead of a full pack (restock line 20).
 /// The count is sized so the first giant dies before the food does. With no
@@ -11,10 +10,11 @@ pub(crate) const MOSS_GIANT_FOOD: i32 = 10;
 /// kill (median 94 ticks) lost that race in 21 % of modelled draws. Five absorb
 /// about 90 HP and lose it in 0.13 %. The arithmetic and content file:lines are
 /// in `MOSS-GIANT-DEADLINE-1026/r2/report.md`.
-const MOSS_GIANT_BANK_FOOD: i32 = 5;
+use crate::catalog_constants::MOSS_GIANT_BANK_FOOD;
 /// Restock lines the cards themselves withdraw to (MossGiant's declared
 /// `foodWithdraw` default 20, AutoFighter's 10, HillGiant's 12).
-const MOSS_GIANT_BANK_RESTOCK: i32 = 20;
+use crate::catalog_constants::MOSS_GIANT_BANK_RESTOCK;
+pub(crate) use crate::catalog_constants::MOSS_GIANT_FOOD;
 /// Frozen `Fight` can own the task for 120s (200 game ticks at the 600ms
 /// script cadence) before `BankRun` gets the bank walk. Historical sizing
 /// converted 200 game ticks at 1.25 runner dirty snapshots per game tick
@@ -25,20 +25,12 @@ const MOSS_GIANT_BANK_RESTOCK: i32 = 20;
 /// ticks of walking to the booth), so the cap is 400 game ticks (240s).
 const MOSS_GIANT_BANK_LOOT_WATCH_TICKS: u32 = 400;
 const RUNE_ARROW_ID: i32 = 892;
-const MOSS_GIANT_DART_SUPPLY: i32 = 80;
-const MOSS_GIANT_DART_BANK_FOOD: i32 = 15;
-const MOSS_GIANT_DART_RANGED: i32 = 50;
-const MOSS_GIANT_DART_FOOD_WITHDRAW: i32 = 10;
-const MOSS_GIANT_DART_FIELD_RADIUS: i32 = 12;
-const MOSS_GIANT_SAFESPOT: WorldTile = WorldTile {
-    x: 2553,
-    z: 3406,
-    level: 0,
+use crate::catalog_constants::{
+    MOSS_GIANT_DART_BANK_FOOD, MOSS_GIANT_DART_RANGED, MOSS_GIANT_DART_SUPPLY,
 };
-const MOSS_GIANT_BANK: WorldTile = WorldTile {
-    x: 2615,
-    z: 3332,
-    level: 0,
+const MOSS_GIANT_DART_FOOD_WITHDRAW: i32 = 10;
+use crate::catalog_constants::{
+    MOSS_GIANT_BANK, MOSS_GIANT_DART_FIELD_RADIUS, MOSS_GIANT_SAFESPOT,
 };
 const MOSS_GIANT_BANK_BOOTH: WorldTile = WorldTile {
     x: 2615,

@@ -3,21 +3,9 @@ use crate::*;
 mod buyout;
 pub(crate) use buyout::*;
 
-const LUMBRIDGE_BANK: WorldTile = WorldTile {
-    x: 3092,
-    z: 3245,
-    level: 0,
-};
-pub(crate) const FALADOR_TELE_LAND: WorldTile = WorldTile {
-    x: 2965,
-    z: 3378,
-    level: 0,
-};
-pub(super) const VARROCK_ANVIL: WorldTile = WorldTile {
-    x: 3188,
-    z: 3425,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::FALADOR_TELE_LAND;
+use crate::catalog_constants::LUMBRIDGE_BANK;
+pub(super) use crate::catalog_constants::VARROCK_ANVIL;
 
 const AIO_TELEPORT_INJECT: &[ScriptSettingInject] = &[];
 const AIO_TELEPORT_FALADOR_INJECT: &[ScriptSettingInject] = &[ScriptSettingInject {
