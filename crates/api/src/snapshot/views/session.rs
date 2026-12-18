@@ -165,12 +165,15 @@ impl QuestListStatus {
 }
 
 impl QuestStatusView {
+    /// Decoded green used by the client for completed quest rows.
+    pub const COMPLETE_COLOUR: i32 = 0x00F800;
+
     /// Resolve only the three display colours documented by the script API.
     pub const fn status(&self) -> QuestListStatus {
         match self.colour {
             0xF80000 => QuestListStatus::NotStarted,
             0xF8F800 => QuestListStatus::InProgress,
-            0x00F800 => QuestListStatus::Complete,
+            Self::COMPLETE_COLOUR => QuestListStatus::Complete,
             _ => QuestListStatus::Unknown,
         }
     }

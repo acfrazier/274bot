@@ -11,7 +11,7 @@ use api::selected::RunKey;
 use api::snapshot::{GameSnapshot, QuestStatusView, SnapshotView};
 use nav_planner::quest_gates::QuestEvidence;
 use nav_planner::router::{find_blocking_zones, FindOptions};
-use nav_planner::world_state::{WorldState, QUEST_COMPLETE_COLOUR};
+use nav_planner::world_state::WorldState;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -638,7 +638,7 @@ fn heroes_guild_cases(corpus: &Corpus) -> Result<Vec<Value>, String> {
     for (account, colour) in [
         ("not_started", 0xF80000),
         ("in_progress", 0xF8F800),
-        ("complete", QUEST_COMPLETE_COLOUR),
+        ("complete", QuestStatusView::COMPLETE_COLOUR),
     ] {
         let mut snapshot = GameSnapshot::new();
         snapshot.seed_ingame(2);

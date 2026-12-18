@@ -92,8 +92,7 @@ pub(in crate::clue) struct Ground<'a> {
 }
 
 /// The frozen `collectReward` ground scan: the first posted row on the posted
-/// `here` tile whose actions carry `Take` and whose id is neither the frozen
-/// `SHARK_ID` nor an id this collect already Dropped.
+/// `here` tile whose actions carry `Take` and whose id is not excluded.
 ///
 /// A same-tile row is at Chebyshev zero from `here`, so nearest-then-posted is
 /// posted order. A row that is not the marshalled
@@ -445,7 +444,7 @@ fn ground_candidate<'a>(row: GroundRef<'a>, here: Tile, discarded: &[i32]) -> Op
     let (Some(id), Some(tile)) = (row.id, row.tile) else {
         return None;
     };
-    if id == SHARK_ID || discarded.contains(&id) || tile != here {
+    if discarded.contains(&id) || tile != here {
         return None;
     }
     let name = non_empty_name(row.name)?;

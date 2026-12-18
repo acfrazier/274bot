@@ -64,7 +64,7 @@ use scene::*;
 use talk::*;
 
 use crate::clue_logic::{identify_step, NONE_HELD};
-use crate::clue_pack::SHARK_ID;
+use crate::clue_pack::shark_id;
 use crate::food_policy::food_forms_for;
 use crate::sliding_puzzle::{self, Board, PuzzleRow};
 use crate::task_clock::{Freeze, InstantTaskClock};
@@ -226,7 +226,7 @@ struct ClueRuntime {
     /// The casket Open dispatched for this step: `Some(hard)` is both the
     /// collect's entry permit and its food policy.
     open: Option<bool>,
-    /// `SHARK_ID` plus every id this collect Dropped; a Take never picks that
+    /// The selected shark plus every id this collect Dropped; a Take never picks that
     /// food back up.
     discarded: Vec<i32>,
     /// The Take awaiting its posted ground row's departure, one call later.
@@ -401,15 +401,17 @@ impl ClueRuntime {
     }
 
     /// Enter the trail-end collect: `arm` the one frozen reward window here
-    /// and nowhere else, and start the discarded set at the frozen `SHARK_ID`.
-    fn enter_collect(&mut self) {
+    /// and nowhere else, and exclude sharks from the first Take.
+    fn enter_collect(&mut self, selected: Option<&SelectedGameData>) -> Option<()> {
         if self.phase == Phase::Collecting {
-            return;
+            return Some(());
         }
+        let shark = shark_id(selected?)?;
         self.phase = Phase::Collecting;
         self.clock.arm(COLLECT_WAIT_MS);
         self.discarded.clear();
-        self.discarded.push(SHARK_ID);
+        self.discarded.push(shark);
+        Some(())
     }
 
     fn aborted(&mut self, reason: &str) -> Value {
@@ -541,7 +543,9 @@ impl ClueRuntime {
         };
         self.abandon_seen(row.map(|row| row.id));
         let Some(row) = row else {
-            self.enter_collect();
+            if self.enter_collect(selected).is_none() {
+                return self.aborted("family-unavailable:shark");
+            }
             return self.collect(selected, pages);
         };
         if let Some(refusal) = self.row_refusal(row) {

@@ -8,6 +8,88 @@ use script_js::{LoadIsolate, LoadShape};
 mod local_api_asset;
 #[path = "common/local_game_data.rs"]
 mod local_game_data;
+
+#[test]
+fn melee_weapon_274_respects_metal_gates_and_ties() {
+    if !local_game_data::local_game_data_available(274) {
+        return;
+    }
+    let src = r#"
+import { bestMeleeWeapon } from '../../api/combat/meleeWeapons.js';
+const weapons = ['Bronze scimitar', 'Iron sword', 'Steel dagger', 'Black sword',
+    'Mithril sword', 'Adamant sword', 'Rune longsword', 'Rune scimitar', 'Dragon dagger(p)'];
+const pick = (attack, preferStab = false) => bestMeleeWeapon(weapons, { attack, preferStab });
+globalThis.__probe = [pick(0), pick(1), pick(5), pick(10), pick(20), pick(30),
+    pick(39), pick(40), pick(59, true), pick(60)];
+export default class T extends LoopingBot { async loop() {} }
+"#;
+    let iso = LoadIsolate::spawn_with_game_data(
+        src.into(),
+        LoadShape::CompatClass,
+        vec![],
+        api::game_data::for_revision(api::ClientRevision::R274).unwrap(),
+    )
+    .expect("274 melee card loads");
+    let picks = iso.probe("globalThis.__probe").expect("weapon picks");
+    iso.join();
+    assert_eq!(
+        picks,
+        serde_json::json!([
+            null,
+            "Iron sword",
+            "Steel dagger",
+            "Black sword",
+            "Mithril sword",
+            "Adamant sword",
+            "Adamant sword",
+            "Rune scimitar",
+            "Rune longsword",
+            "Dragon dagger(p)"
+        ])
+    );
+}
+
+#[test]
+fn bound_boost_potions_expose_dose_ladders_across_revisions() {
+    use api::ClientRevision::{R274, R289, R377};
+    let src = r#"
+import { SUPER_SET, RANGING_POTION, EMPTY_VIAL } from '../../api/combat/boostPotions.js';
+globalThis.__probe = [EMPTY_VIAL, ...[...SUPER_SET, RANGING_POTION].map(p => [p.flask, p.doses])];
+export default class T extends LoopingBot { async loop() {} }
+"#;
+    for (number, revision) in [(274, R274), (289, R289), (377, R377)] {
+        if !local_game_data::local_game_data_available(number) {
+            continue;
+        }
+        let iso = LoadIsolate::spawn_with_game_data(
+            src.into(),
+            LoadShape::CompatClass,
+            vec![],
+            api::game_data::for_revision(revision).unwrap(),
+        )
+        .expect("bound potion card loads");
+        let rows = iso.probe("globalThis.__probe").expect("potion exports");
+        iso.join();
+        assert_eq!(rows[0], "Vial", "{revision:?}");
+        for (index, stem) in [
+            "Super attack",
+            "Super strength",
+            "Super defence",
+            "Ranging potion",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let doses = [4, 3, 2, 1].map(|n| format!("{stem}({n})"));
+            assert_eq!(
+                rows[index + 1],
+                serde_json::json!([doses[1], doses]),
+                "{revision:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn melee_weapon_and_partner_trade_exports_answer_from_rust() {
     if !crate::local_game_data::local_game_data_available(289) {

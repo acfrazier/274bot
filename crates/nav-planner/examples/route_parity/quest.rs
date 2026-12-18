@@ -97,10 +97,10 @@ fn seed_quest_selected(
 }
 
 fn quest_colour(colours: &[(&str, i32)], quest_id: &str) -> i32 {
-    colours.iter().find(|(id, _)| quest_id == *id).map_or(
-        nav_planner::world_state::QUEST_COMPLETE_COLOUR,
-        |(_, colour)| *colour,
-    )
+    colours
+        .iter()
+        .find(|(id, _)| quest_id == *id)
+        .map_or(QuestStatusView::COMPLETE_COLOUR, |(_, colour)| *colour)
 }
 
 pub fn quest_state_with_ranges(
@@ -190,7 +190,7 @@ pub fn completed_quest_state(
     let green = ["zombiequeen", "grandtree", "ikov", "priestperil", "death"];
     let colours: Vec<_> = green
         .iter()
-        .map(|quest| (*quest, nav_planner::world_state::QUEST_COMPLETE_COLOUR))
+        .map(|quest| (*quest, QuestStatusView::COMPLETE_COLOUR))
         .collect();
     let mut state = quest_state_with_colours(data, &[], &colours, false)?;
     state.quests = data

@@ -68,7 +68,7 @@ fn completed_state() -> WorldState {
             .map(|(index, quest)| QuestStatusView {
                 component_id: index as i32,
                 name: quest.display.to_string(),
-                colour: nav_planner::world_state::QUEST_COMPLETE_COLOUR,
+                colour: QuestStatusView::COMPLETE_COLOUR,
             })
             .collect(),
         true,

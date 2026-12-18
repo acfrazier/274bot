@@ -4,6 +4,72 @@ use super::{unavailable, validate_delay, CombatStat, PotionDose, PotionFamily, P
 use crate::native::ActionError;
 use api::game_data::{ConsumptionFact, SelectedGameData};
 
+pub struct CombatPotions<'a> {
+    selected: &'a SelectedGameData,
+    families: [Option<PotionFamily>; 9],
+}
+
+impl<'a> CombatPotions<'a> {
+    pub fn build(selected: &'a SelectedGameData) -> Result<Self, ActionError> {
+        Ok(Self {
+            selected,
+            families: build_potions(selected, selected.consumption_facts())?,
+        })
+    }
+}
+
+pub struct BoostPotion<'a> {
+    pub skill: &'static str,
+    pub short: &'static str,
+    pub doses: [&'a str; 4],
+    pub vial: &'a str,
+}
+
+macro_rules! dose_labels {
+    ($stem:literal) => {
+        [
+            concat!($stem, "(4)"),
+            concat!($stem, "(3)"),
+            concat!($stem, "(2)"),
+            concat!($stem, "(1)"),
+        ]
+    };
+}
+
+impl<'a> BoostPotion<'a> {
+    /// Unbound imports expose the frozen display vocabulary, never item IDs.
+    pub fn descriptor(kind: PotionKind, tables: Option<&CombatPotions<'a>>) -> Option<Self> {
+        let (skill, short, doses) = match kind {
+            PotionKind::SuperAttack => ("attack", "Att", dose_labels!("Super attack")),
+            PotionKind::SuperStrength => ("strength", "Str", dose_labels!("Super strength")),
+            PotionKind::SuperDefence => ("defence", "Def", dose_labels!("Super defence")),
+            PotionKind::Ranging => ("ranged", "Rng", dose_labels!("Ranging potion")),
+            _ => return None,
+        };
+        let Some(tables) = tables else {
+            return Some(Self {
+                skill,
+                short,
+                doses,
+                vial: "Vial",
+            });
+        };
+        let [one, two, three, four] = tables.families[kind.index()]?.doses;
+        let name = |id| tables.selected.item_by_id(id)?.name.as_deref();
+        Some(BoostPotion {
+            skill,
+            short,
+            doses: [
+                name(four?.id)?,
+                name(three?.id)?,
+                name(two?.id)?,
+                name(one?.id)?,
+            ],
+            vial: name(one?.next_id)?,
+        })
+    }
+}
+
 /// Dose ladders, stat effects and presence of the combat potion families,
 /// built up one consumption fact at a time.
 struct DoseTable {

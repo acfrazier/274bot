@@ -3,10 +3,10 @@
 use super::cases::QuestAccounts;
 use super::{first, many, quest, tile, Case, Corpus};
 use api::selected::InclusiveRange;
-use api::snapshot::WorldTile;
+use api::snapshot::{QuestStatusView, WorldTile};
 use nav_planner::router::{find_blocking_zones, FindOptions};
 use nav_planner::transport::EdgeFacts;
-use nav_planner::world_state::{WorldState, QUEST_COMPLETE_COLOUR};
+use nav_planner::world_state::WorldState;
 use nav_planner::zones::ZoneExempt;
 use serde_json::{json, Value};
 
@@ -58,7 +58,7 @@ pub fn ikov_cases(corpus: &Corpus, accounts: &QuestAccounts) -> Result<Vec<Value
     let mut ikov_accounts = Vec::new();
     for stage in [0, 9, 10, 80, 90] {
         let colours = if stage >= 80 {
-            vec![("ikov", QUEST_COMPLETE_COLOUR)]
+            vec![("ikov", QuestStatusView::COMPLETE_COLOUR)]
         } else {
             Vec::new()
         };
@@ -69,7 +69,7 @@ pub fn ikov_cases(corpus: &Corpus, accounts: &QuestAccounts) -> Result<Vec<Value
     }
     for (account, colour) in [
         ("yellow_colour_only", 0xF8F800),
-        ("green_colour_only", QUEST_COMPLETE_COLOUR),
+        ("green_colour_only", QuestStatusView::COMPLETE_COLOUR),
     ] {
         ikov_accounts.push((
             account.to_string(),
