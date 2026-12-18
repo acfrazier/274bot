@@ -1,7 +1,7 @@
 //! `Shop.buy` / `sell` / `sellAll`: the 10/5/1 batching, the packet-per-tick
 //! bound, the restock wait and the held-count settlement.
 
-use super::rows::{plan, row_count};
+use super::rows::row_count;
 use super::{
     candidates, find_row, held, requested, trace, trade_emitted_on, Container, Kind, Phase, Probe,
     Row, Shop, ShopArgs, PICK, SETTLE_MS,
@@ -10,11 +10,8 @@ use crate::economy::Host;
 use crate::economy::Poll;
 use crate::task::{Start, Tick};
 use script::interact::InteractReq;
+use script::native_shop::transfer::Observation;
 use serde_json::Value;
-
-/// Frozen `src/bot/api/shop/Shop.ts:151-176,203-205`: sale attempts stop
-/// after 40 clicks even if the shop keeps accepting stock.
-const SELL_ALL_CLICKS: usize = 40;
 
 /// The amount a transfer asks for: `SellAll` every unit, `"all"` the row's
 /// count, else a positive whole count.
@@ -31,7 +28,7 @@ impl Shop {
     /// (our Sell identity) for Sell; `Err` refuses the call.
     fn container(&self, probe: &Probe) -> Result<Container, &'static str> {
         match self.kind {
-            Kind::Buy if !probe.has_stock && self.restock_ticks.is_none() => {
+            Kind::Buy if !probe.has_stock && !self.transfer.can_restock() => {
                 Err("missing shop stock")
             }
             Kind::Buy => Ok(Container::Stock),
@@ -59,7 +56,7 @@ impl Shop {
         }
         let row = find_row(host, container, name);
         if self.kind == Kind::Buy
-            && self.restock_ticks.is_some()
+            && self.transfer.can_restock()
             && row.as_ref().is_none_or(|row| row.count <= 0)
         {
             return self.begin_restocking(args, probe);
@@ -98,7 +95,7 @@ impl Shop {
         };
         self.name.clone_from(&row.name);
         self.requested = requested;
-        self.held_now = held(host, &row.name);
+        self.transfer.baseline(held(host, &row.name));
         match self.send_batch(&row, probe, host) {
             Tick::Done(_) if self.begin_restock_wait(probe, false) => Start::Run(self),
             Tick::Done(value) => Start::Done(value),
@@ -135,15 +132,12 @@ impl Shop {
     /// `Shop.ts:13–24` makes at most one retry after a zero purchase. Stock
     /// arrives on configured stockrate ticks (engine `World.ts:1170–1200`).
     pub(super) fn begin_restock_wait(&mut self, probe: &Probe, watch_stock: bool) -> bool {
-        let Some(ticks) = self.restock_ticks.take().filter(|ticks| *ticks > 0) else {
-            return false;
-        };
-        let Some(tick) = probe.tick else {
+        let Some(deadline) = self.transfer.restock_deadline(probe.tick) else {
             return false;
         };
         self.phase = Phase::WaitRestock {
             watch_stock,
-            deadline: tick.saturating_add(ticks),
+            deadline,
         };
         true
     }
@@ -151,25 +145,13 @@ impl Shop {
     /// This tick already sent a shop batch or a Trade: a button now would
     /// race the Trade's modal close (`OpNpcHandler.ts:47`).
     fn tick_spent(&self, probe: &Probe) -> bool {
-        self.last_dispatch_tick == Some(probe.scene_tick)
-            || trade_emitted_on(probe.epoch, probe.scene_tick)
+        self.transfer.spent(probe.scene_tick) || trade_emitted_on(probe.epoch, probe.scene_tick)
     }
 
     /// Hold the batch for a later server cycle.
     fn hold_batch(&mut self) -> Poll<Value> {
         self.phase = Phase::ReadyBatch;
         Tick::Wait
-    }
-
-    /// The next button chunks: one Sell 10 per settled `SellAll` click
-    /// (frozen `Shop.ts:151-176`: re-read the player pack and re-run `pick`
-    /// before the next one), else the 10/5/1 plan of the remainder.
-    fn chunks(&mut self) -> Vec<i32> {
-        if self.kind == Kind::SellAll {
-            self.clicks += 1;
-            return vec![10];
-        }
-        plan(self.requested - self.transferred)
     }
 
     /// Emit the next batch of Buy/Sell ops for the outstanding remainder and
@@ -183,25 +165,24 @@ impl Shop {
         if self.tick_spent(probe) {
             return self.hold_batch();
         }
-        if self.kind == Kind::SellAll && self.clicks >= SELL_ALL_CLICKS {
+        let Some(batch) =
+            self.transfer
+                .dispatch(probe.scene_tick, self.requested, self.kind == Kind::SellAll)
+        else {
             return self.done(false);
-        }
-        let chunks = self.chunks();
-        if chunks.is_empty() {
-            return self.done(self.transferred >= self.requested);
-        }
+        };
+        let chunks = batch.chunks();
         let kind = if self.kind == Kind::Buy {
             "buy"
         } else {
             "sell"
         };
-        self.last_dispatch_tick = Some(probe.scene_tick);
         trace(
             "button",
             Some(probe.scene_tick),
             format_args!("kind={kind} item={} chunks={chunks:?}", row.name),
         );
-        for chunk in chunks {
+        for &chunk in chunks {
             host.emit(InteractReq::ShopButton {
                 kind: kind.into(),
                 name: row.name.clone(),
@@ -211,8 +192,6 @@ impl Shop {
                 chunk,
             });
         }
-        self.batch_delta = 0;
-        self.batch_baseline = self.held_now;
         self.phase = Phase::WaitBatch;
         host.clock().arm(SETTLE_MS);
         Tick::Wait
@@ -257,14 +236,12 @@ impl Shop {
     /// again: a successful last click can remove the row entirely. `true`
     /// once the request is met.
     fn count_held(&mut self, host: &dyn Host) -> bool {
-        let held = held(host, &self.name);
-        let delta = match self.kind {
-            Kind::Buy => (held - self.held_now).max(0),
-            _ => (self.held_now - held).max(0),
-        };
-        self.transferred = self.transferred.saturating_add(delta);
-        self.held_now = held;
-        self.transferred >= self.requested
+        self.transfer.observe(
+            held(host, &self.name),
+            self.kind == Kind::Buy,
+            Observation::Ready,
+        );
+        self.transfer.moved() >= self.requested
     }
 
     /// The final tick still checks the predicate before expiry
@@ -282,7 +259,7 @@ impl Shop {
             .then(|| find_row(host, Container::Stock, &self.name))
             .flatten()
         {
-            self.held_now = held(host, &self.name);
+            self.transfer.baseline(held(host, &self.name));
             return self.send_batch(&row, probe, host);
         }
         if probe.tick.is_some_and(|tick| tick >= deadline) {
@@ -300,18 +277,16 @@ impl Shop {
         probe: &Probe,
         host: &mut dyn Host,
     ) -> Poll<Value> {
-        let delta = self.batch_delta(host);
-        self.batch_delta = self.batch_delta.max(delta);
-        if self.batch_delta == 0 {
+        if !self.transfer.observe(
+            held(host, &self.name),
+            self.kind == Kind::Buy,
+            Observation::Outstanding,
+        ) {
             return self.stalled(container, probe, host);
         }
-        let transferred = self.transferred.saturating_add(self.batch_delta);
-        self.transferred = transferred;
-        self.batch_delta = 0;
-        if transferred >= self.requested {
+        if self.transfer.moved() >= self.requested {
             return self.done(true);
         }
-        self.held_now = held(host, &self.name);
         if self.pick {
             return self.repick(container, probe, host);
         }
@@ -324,7 +299,7 @@ impl Shop {
             return Tick::Wait;
         }
         let empty = row_count(host, container, &self.name).is_none_or(|count| count <= 0);
-        if self.transferred == 0 && self.begin_restock_wait(probe, empty) {
+        if self.transfer.moved() == 0 && self.begin_restock_wait(probe, empty) {
             return Tick::Wait;
         }
         self.done(false)
@@ -379,15 +354,5 @@ impl Shop {
             return self.pick_step(probe, None, host);
         }
         self.next_batch(container, probe, host)
-    }
-
-    /// The items this batch moved, read from the posted backpack counts: Buy
-    /// adds to the pack, Sell takes from it.
-    fn batch_delta(&self, host: &dyn Host) -> i32 {
-        let held = held(host, &self.name);
-        match self.kind {
-            Kind::Buy => (held - self.batch_baseline).max(0),
-            _ => (self.batch_baseline - held).max(0),
-        }
     }
 }

@@ -6,8 +6,10 @@ use super::hook::{GATE, MATCH, ON_MISSING, SET_STATUS};
 use super::{Count, MetricFor, Next, PartnerTrade, ReceiverState, Screen, State, Tally};
 use crate::economy::js::{js_number, js_string, truthy};
 use crate::economy::scene::Pages;
-use crate::economy::trade::partner::is_configured_partner;
 use crate::economy::{with_scene, Host};
+use script::pair::partner::{
+    decide_receiver_offer_screen, is_configured_partner, ReceiverOfferDecision,
+};
 use serde_json::{json, Value};
 use std::ops::ControlFlow;
 
@@ -134,7 +136,10 @@ impl PartnerTrade {
     }
 
     fn decline_stranger(&mut self, who: &str) -> Next {
-        let reason = format!("not a configured partner ({who})");
+        self.decline_offer(format!("not a configured partner ({who})"))
+    }
+
+    fn decline_offer(&mut self, reason: String) -> Next {
         let status = self.label("declining", "mule: declining trade");
         self.decline(
             status,
@@ -146,22 +151,21 @@ impl PartnerTrade {
     /// Frozen `decideReceiverOfferScreen` with a posted header; `theirN` is
     /// counted again for the gate.
     fn decide(&mut self, who: String, their_count: f64, host: &mut dyn Host) -> Next {
-        if !is_configured_partner(Some(&who), &self.partners) {
-            return self.decline_stranger(&who);
-        }
-        if Screen::read(host).mine_len > 0 {
-            let status = self.label("declining", "mule: declining trade");
-            return self.decline(
-                status,
-                "trade: declining (safety: own offer not empty)".into(),
-                json!("safety: own offer not empty"),
-            );
-        }
-        if their_count <= 0.0 {
-            let status = self.label("waitOffer", "mule: waiting for product offer");
-            self.say(SET_STATUS, status);
-            self.state = State::WaitTick;
-            return Next::Wait;
+        match decide_receiver_offer_screen(
+            Some(&who),
+            &self.partners,
+            Screen::read(host).mine_len as f64,
+            their_count,
+        ) {
+            ReceiverOfferDecision::Decline(reason) => return self.decline_offer(reason),
+            ReceiverOfferDecision::WaitOffer => {
+                let status = self.label("waitOffer", "mule: waiting for product offer");
+                self.say(SET_STATUS, status);
+                self.state = State::WaitTick;
+                return Next::Wait;
+            }
+            ReceiverOfferDecision::WaitHeader => return self.missing(false),
+            ReceiverOfferDecision::Accept => {}
         }
         self.state = State::Receiver(ReceiverState::Counting(Tally {
             why: Count::Gate,

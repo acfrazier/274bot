@@ -8,7 +8,7 @@ pub mod cake_stall;
 pub(crate) mod climb_ladder;
 pub(crate) mod clue;
 pub(crate) mod clue_host;
-pub(crate) mod cook_locations;
+pub(crate) use script::production::cook_locations;
 pub(crate) mod cross_teleport_door;
 pub(crate) mod death_recovery;
 pub(crate) mod eating;
@@ -28,7 +28,7 @@ pub(crate) mod hunt;
 pub(crate) mod hunt_host;
 pub mod keep_list;
 /// Frozen market catalog facts over the selected revision's items.
-pub(crate) mod market_catalog;
+pub(crate) use script::native_shop::market_catalog;
 pub(crate) mod modals;
 pub(crate) mod nearest_bank;
 pub(crate) mod periodic_bank;

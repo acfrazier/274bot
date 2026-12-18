@@ -1,8 +1,5 @@
 use super::*;
 
-/// Frozen `gen-namecollisions.ts` membership: a named, tradeable, unnoted
-/// obj with a debugname. Pile models carry a generated name, not a content
-/// one, and are left out.
 fn collides(item: &GameItem) -> Option<(&str, &str)> {
     if item.is_certificate() || !item.tradeable || item.stack_variant {
         return None;
@@ -23,9 +20,6 @@ pub(super) fn derive_aliases(items: &[GameItem]) -> Aliases {
     groups.into_values().flat_map(distinguish).collect()
 }
 
-/// Frozen `distinguish` + `usable` + `titled` over one same-name group: the
-/// debugname tokens every member shares are dropped, and what is left (minus
-/// digits and single letters) names the member.
 fn distinguish(mut members: Vec<Member>) -> Vec<(i32, ItemAlias)> {
     if members.len() < 2 {
         return Vec::new();
@@ -56,7 +50,6 @@ fn tokens_of(debugname: &str) -> Vec<&str> {
     debugname.split('_').filter(|t| !t.is_empty()).collect()
 }
 
-/// Whether every member's debugname carries `token`.
 fn is_shared(token: &&str, tokens: &[Vec<&str>]) -> bool {
     tokens.iter().all(|other| other.contains(token))
 }

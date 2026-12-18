@@ -19,7 +19,7 @@ use aliases::derive_aliases;
 /// Frozen `ItemAlias`: the words that separate an obj from its same-named
 /// siblings and the label the shop says back.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ItemAlias {
+pub struct ItemAlias {
     pub words: Vec<String>,
     normalized_words: Vec<String>,
     pub label: String,
@@ -104,19 +104,19 @@ const NAME_SYNONYMS: &[(&str, &[&str])] = &[
 
 /// Frozen `tradeable(id)`: an id the selected data does not know is not
 /// marked untradeable.
-pub(crate) fn tradeable(data: &SelectedGameData, id: i32) -> bool {
+pub fn tradeable(data: &SelectedGameData, id: i32) -> bool {
     data.item_by_id(id).is_none_or(|item| item.tradeable)
 }
 
 /// Frozen `clientName(cat, id)`: the client's own name, the only one a click
 /// can be aimed by.
-pub(crate) fn client_name(data: &SelectedGameData, id: i32) -> Option<&str> {
+pub fn client_name(data: &SelectedGameData, id: i32) -> Option<&str> {
     data.item_by_id(id)?.name.as_deref()
 }
 
 /// Frozen `displayName(cat, id)`: the alias label, else the plain name, else
 /// `item <id>`.
-pub(crate) fn display_name(data: &Arc<SelectedGameData>, id: i32) -> String {
+pub fn display_name(data: &Arc<SelectedGameData>, id: i32) -> String {
     if let Some(alias) = market_index(data).aliases.get(&id) {
         return alias.label.clone();
     }
@@ -127,28 +127,28 @@ pub(crate) fn display_name(data: &Arc<SelectedGameData>, id: i32) -> String {
 }
 
 /// Frozen `unnotedId(cat, id)`: the base item of a note, else the id itself.
-pub(crate) fn unnoted_id(data: &SelectedGameData, id: i32) -> i32 {
+pub fn unnoted_id(data: &SelectedGameData, id: i32) -> i32 {
     data.item_by_id(id)
         .filter(|item| item.is_certificate() && item.certificate_link >= 0)
         .map_or(id, |item| item.certificate_link)
 }
 
 /// Frozen `notedId(cat, id)`: the note of a base item, if it has one.
-pub(crate) fn noted_id(data: &SelectedGameData, id: i32) -> Option<i32> {
+pub fn noted_id(data: &SelectedGameData, id: i32) -> Option<i32> {
     data.item_by_id(id)
         .filter(|item| !item.is_certificate() && item.certificate_link >= 0)
         .map(|item| item.certificate_link)
 }
 
 /// Frozen `ObjRecord` rows: every named obj, notes and pile models included.
-pub(crate) fn records(items: &[GameItem]) -> impl Iterator<Item = (&GameItem, &str)> {
+pub fn records(items: &[GameItem]) -> impl Iterator<Item = (&GameItem, &str)> {
     items
         .iter()
         .filter_map(|item| Some((item, item.name.as_deref()?)))
 }
 
 /// Frozen `equippable`: the obj has a worn model (`manwear != -1`).
-pub(crate) fn equippable(item: &GameItem) -> bool {
+pub fn equippable(item: &GameItem) -> bool {
     item.worn_model
 }
 
@@ -161,10 +161,7 @@ fn listed_name(item: &GameItem) -> Option<&str> {
     .then_some(name)
 }
 
-/// Frozen `buildCatalog(...).items`: named unnoted objs that are not a pile
-/// model, trade, and a shop would stock as their own row, in name then id
-/// order. The name order is a case-folded byte order, not ICU collation.
-pub(crate) fn listed(items: &[GameItem]) -> Vec<(&GameItem, &str)> {
+fn listed(items: &[GameItem]) -> Vec<(&GameItem, &str)> {
     let mut out: Vec<_> = items.iter().filter_map(listed_pair).collect();
     out.sort_by(|(a, an), (b, bn)| name_order(an, bn).then(a.id.cmp(&b.id)));
     out
@@ -174,7 +171,6 @@ fn listed_pair(item: &GameItem) -> Option<(&GameItem, &str)> {
     listed_name(item).map(|name| (item, name))
 }
 
-/// Case-folded first; on a fold tie lowercase sorts ahead, as collation does.
 fn name_order(a: &str, b: &str) -> Ordering {
     fn folded(s: &str) -> impl Iterator<Item = u8> + '_ {
         s.bytes().map(|c| c.to_ascii_lowercase())
@@ -185,7 +181,7 @@ fn name_order(a: &str, b: &str) -> Ordering {
 /// Frozen `worthStocking(name)`: poisoned ammo and fire/lit arrows are not
 /// their own shelf row (`/(arrow|bolt|dart|javelin|knife)s?\(p\)$|fire
 /// arrows?$|^(un)?lit arrows?$/i`).
-pub(crate) fn worth_stocking(name: &str) -> bool {
+pub fn worth_stocking(name: &str) -> bool {
     let name = name.trim().to_ascii_lowercase();
     let singular = |s: &str| s.strip_suffix('s').unwrap_or(s).to_string();
     if let Some(stem) = name.strip_suffix("(p)") {
@@ -208,7 +204,7 @@ type Member<'a> = (i32, &'a str, &'a str);
 type Aliases = HashMap<i32, ItemAlias>;
 
 /// One cached, name-sorted market view per selected-data revision.
-pub(crate) struct MarketIndex {
+pub struct MarketIndex {
     pub aliases: Aliases,
     listed: Vec<ListedItem>,
     listed_ids: HashSet<i32>,
@@ -225,11 +221,11 @@ struct ListedItem {
 }
 
 impl MarketIndex {
-    pub(crate) fn listed_len(&self) -> usize {
+    pub fn listed_len(&self) -> usize {
         self.listed.len()
     }
 
-    pub(crate) fn ordered_listed_ids(&self) -> impl Iterator<Item = i32> + '_ {
+    pub fn ordered_listed_ids(&self) -> impl Iterator<Item = i32> + '_ {
         self.listed.iter().map(|item| item.id)
     }
 }
@@ -238,7 +234,7 @@ static MARKET_INDEXES: Mutex<Vec<(Weak<SelectedGameData>, Arc<MarketIndex>)>> =
     Mutex::new(Vec::new());
 
 /// Every selected-revision fact needed by catalog-name resolution.
-pub(crate) fn market_index(data: &Arc<SelectedGameData>) -> Arc<MarketIndex> {
+pub fn market_index(data: &Arc<SelectedGameData>) -> Arc<MarketIndex> {
     let mut cache = MARKET_INDEXES
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
@@ -319,7 +315,7 @@ fn display_key(id: i32, name: &str, aliases: &Aliases) -> String {
 
 /// Frozen `resolveByName` over the same name-sorted rows returned by
 /// `liveCatalog`, including hand-written aliases and the frozen synonyms.
-pub(crate) fn resolve_by_name(index: &MarketIndex, query: &str, exact_only: bool) -> Vec<i32> {
+pub fn resolve_by_name(index: &MarketIndex, query: &str, exact_only: bool) -> Vec<i32> {
     if let Some(id) = numeric_id(query.trim()) {
         return index
             .listed_ids
@@ -336,7 +332,6 @@ pub(crate) fn resolve_by_name(index: &MarketIndex, query: &str, exact_only: bool
     resolve_keyed(index, &query, exact_only)
 }
 
-/// A `#<digits>` item id query.
 fn numeric_id(trimmed: &str) -> Option<i32> {
     trimmed
         .strip_prefix('#')

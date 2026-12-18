@@ -1,3 +1,5 @@
+pub mod handshake;
+
 /// Frozen `DUEL_FIGHT_ARENAS` as `(minX, maxX, minZ, maxZ)`.
 pub const PENS: [(i32, i32, i32, i32); 6] = [
     (3333, 3357, 3244, 3258),

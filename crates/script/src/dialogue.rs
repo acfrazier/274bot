@@ -72,6 +72,7 @@ mod state;
 mod talk;
 
 pub(crate) use approach::*;
+pub use drive::combat_interrupted;
 pub use machine::*;
 pub(crate) use matching::*;
 pub(crate) use observe::*;

@@ -13,13 +13,13 @@ mod facts;
 
 use super::scene::Pages;
 use super::{with_scene, Host, Poll};
-use crate::task::dialog::{pick_preferred, CHOICE_TICKS, CONTINUE_TICKS, PAGE_ACK_MS};
+use crate::task::dialog::{pick_preferred, CHOICE_TICKS, CONTINUE_TICKS};
 use crate::task::{Start, Tick};
 use crate::travel::NpcLeg;
-use api::snapshot::{AttackEvidence, AttackMarks, CombatWitness};
+use api::snapshot::{AttackMarks, CombatWitness};
 use facts::Facts;
-use script::dialogue::PageAcknowledgement;
-use script::dialogue_outcome::{CombatSignal, DialogueOutcome};
+use script::dialogue::{combat_interrupted, PageAcknowledgement, PAGE_ACK_MS};
+use script::dialogue_outcome::CombatSignal;
 use script::interact::InteractReq;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -30,7 +30,7 @@ pub const DIALOG_GAP_MS: u64 = 1_500;
 /// Frozen `openDialogue` wait for the first chat page.
 pub const DIALOGUE_OPEN_MS: u64 = 8_000;
 /// Frozen drive loop bound (`for (let i = 0; i < 120; i++)`).
-pub const DRIVE_STEPS: u32 = 120;
+pub use script::dialogue::DRIVE_STEPS;
 
 /// The caller's `log` hook.
 pub const LOG: usize = 0;
@@ -324,49 +324,20 @@ impl Dialog {
         Tick::Wait
     }
 
-    /// Latch a witnessed combat close: the chat was open earlier and is now
-    /// closed while the player is in combat, a visible actor targets the
-    /// local player, and an attack reached the player after this dialogue
-    /// began (`attack_after`). The compat contract stays the frozen bool.
-    /// This only changes a would-be success to the failure value `false`.
-    /// The native Quester dialogue applies the same rule
-    /// (`script::dialogue`).
     fn note_facts(&mut self, facts: &Facts) {
-        let landed = self.attack_after(facts);
-        self.fight_going = AttackMarks::fight_going(
-            self.fight_going,
-            CombatWitness {
-                in_combat: facts.in_combat,
-                attacker: facts.attacker,
-            },
-        );
-        if facts.dialog_ready() {
-            self.chat_seen = true;
-        } else if self.chat_seen
-            && DialogueOutcome::combat_interrupted(CombatSignal {
-                chat_open: facts.dialog_ready(),
-                in_combat: facts.in_combat,
-                attacker_evidence: facts.attacker_evidence && landed,
-            })
-        {
-            self.combat_close_seen = true;
-        }
-    }
-
-    /// Whether an attack reached the local player after this dialogue began:
-    /// `api::snapshot::AttackMarks::attack_landed`, the rule that the Quester
-    /// shares. A closed chat with no attack is the content's own close. With
-    /// no baseline or no observation the answer is `true`: the earlier rule
-    /// holds.
-    fn attack_after(&self, facts: &Facts) -> bool {
-        AttackMarks::attack_landed(
+        let interrupted = combat_interrupted(
+            &mut self.fight_going,
             self.attack_baseline,
             facts.attack_marks,
-            AttackEvidence {
-                fight_going: self.fight_going,
-                attacker: facts.attacker,
+            facts.attacker,
+            CombatSignal {
+                chat_open: facts.dialog_ready(),
+                in_combat: facts.in_combat,
+                attacker_evidence: facts.attacker_evidence,
             },
-        )
+        );
+        self.chat_seen |= facts.dialog_ready();
+        self.combat_close_seen |= self.chat_seen && interrupted;
     }
 
     /// The frozen closed-chat success, minus a witnessed combat close.

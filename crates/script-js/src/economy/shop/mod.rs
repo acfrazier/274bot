@@ -13,7 +13,7 @@
 //! container counts moved. The keeper lookup is [`keeper`]'s and the
 //! buyout helper [`buyout`]'s.
 
-pub mod buyout;
+pub use script::native_shop::buyout;
 mod keeper;
 pub mod rows;
 mod transfer;
@@ -25,6 +25,7 @@ use crate::task::{Start, Tick};
 use crate::travel::walk::{Resilient, BAKED_TIMEOUT_MS, HOP_ATTEMPTS};
 use rows::{candidates, find_row, held, requested, Container, Row};
 use script::interact::InteractReq;
+use script::native_shop::transfer::Transfer;
 use script::shop_open::{self, Decision, Facts, Keeper, OpenCore, Session};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -102,11 +103,7 @@ impl Probe {
     fn of(scene: &dyn Scene) -> Self {
         let pages = scene.since_login();
         let (chat_seq, cant_reach_seq) = chat_marks(pages);
-        let mut stocked = false;
-        pages.for_each_shop_stock(&mut |_| {
-            stocked = true;
-            ControlFlow::Break(())
-        });
+        let stock = pages.shop_stock();
         Self {
             tick: scene.session_tick(),
             scene_tick: scene.tick().unwrap_or(0),
@@ -116,9 +113,9 @@ impl Probe {
             cant_reach_seq,
             ingame: pages.ingame().unwrap_or(false),
             shop_open: pages.shop_open().unwrap_or(false),
-            has_stock: pages.has_shop_stock(),
-            stocked,
-            has_player: pages.has_shop_player(),
+            has_stock: stock.is_some(),
+            stocked: stock.is_some_and(|rows| !rows.is_empty()),
+            has_player: pages.shop_player().is_some(),
         }
     }
 
@@ -217,22 +214,9 @@ pub struct Shop {
     all: bool,
     /// `Shop.sell` or `Shop.sellAll` was given a `pick`.
     pick: bool,
-    /// Number of SellAll button clicks emitted so far (not transferred items).
-    clicks: usize,
     /// Same-name shop player rows `pick` has not answered yet, in order.
     candidates: Vec<Row>,
-    /// Amount observed to have moved so far.
-    transferred: i32,
-    /// Largest observed amount moved by the outstanding batch.
-    batch_delta: i32,
-    /// The observed held count when the outstanding batch was sent.
-    batch_baseline: i32,
-    /// The remaining one-shot restock wait, if the caller requested it.
-    restock_ticks: Option<u64>,
-    /// Last observed game tick in which this row emitted a shop batch.
-    last_dispatch_tick: Option<u64>,
-    /// The observed held count now (kept for the next batch baseline).
-    held_now: i32,
+    transfer: Transfer,
     /// `Shop.open`'s shared core state.
     open: OpenCore,
     /// The nav walk to an unreachable keeper, while one is out.
@@ -249,13 +233,7 @@ impl Shop {
             all: false,
             pick: false,
             candidates: Vec::new(),
-            transferred: 0,
-            batch_delta: 0,
-            last_dispatch_tick: None,
-            batch_baseline: 0,
-            restock_ticks: None,
-            held_now: 0,
-            clicks: 0,
+            transfer: Transfer::default(),
             open: OpenCore::default(),
             walk: None,
         }
@@ -270,7 +248,7 @@ impl Shop {
         }
         let mut shop = Self::new(kind);
         if kind == Kind::Buy {
-            shop.restock_ticks = args.max_ticks.map(|ticks| ticks.floor().max(0.0) as u64);
+            shop.transfer = Transfer::with_restock(args.max_ticks);
         }
         match kind {
             Kind::Open => shop.begin_open(args.name.trim(), &probe, host),
@@ -406,12 +384,12 @@ impl Shop {
                 row.count
             };
         }
-        self.held_now = held(host, &self.name);
+        self.transfer.baseline(held(host, &self.name));
         self.send_batch(&row, probe, host)
     }
 
     fn done(&self, result: bool) -> Poll<Value> {
-        Tick::Done(self.kind.value(result, self.transferred))
+        Tick::Done(self.kind.value(result, self.transfer.moved()))
     }
 
     /// `Shop.open` ends false with `reason` in the slot log.

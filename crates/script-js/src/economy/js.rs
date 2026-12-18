@@ -4,7 +4,7 @@
 
 use serde_json::{json, Value};
 
-pub use crate::bank::compat::truthy;
+pub use script::bank::ops::truthy;
 
 /// A whole JS number, which reaches Rust as a float beyond int32.
 pub fn whole(value: &Value) -> Option<i64> {
@@ -18,13 +18,10 @@ pub fn whole(value: &Value) -> Option<i64> {
 /// JS `ToNumber` for metric values. The shim passes `inventoryMetric` and
 /// `baseline` results as `String(Number(v))` so `NaN` crosses intact.
 pub fn to_number(value: &Value) -> f64 {
-    match value {
-        Value::Null => 0.0,
-        Value::Bool(b) => f64::from(u8::from(*b)),
-        Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
-        Value::String(s) if s.trim().is_empty() => 0.0,
-        Value::String(s) => s.trim().parse().unwrap_or(f64::NAN),
-        Value::Array(_) | Value::Object(_) => f64::NAN,
+    if value.is_null() {
+        0.0
+    } else {
+        crate::bank::compat::js_number(value)
     }
 }
 
