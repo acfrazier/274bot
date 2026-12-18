@@ -298,7 +298,7 @@ impl Combat {
                 hp,
                 hp_max: max,
                 tables: &self.tables,
-                gate: Some(recovery.gate),
+                gate: (recovery.gate < max).then_some(recovery.gate),
                 protected_items,
             },
             frame.inventory.iter().map(|row| (row.def.id, row.count)),
@@ -409,11 +409,18 @@ impl Combat {
         } else {
             hp
         };
-        if projected > recovery.gate {
+        let urgent_potion = matches!(kind, PotionKind::Prayer | PotionKind::Antifire);
+        if projected > recovery.gate || (urgent_potion && projected >= max) {
             self.push(plan, PlanRow::new(RowKind::Drink, id, kind as u8));
             return;
         }
-        if !matches!(kind, PotionKind::Prayer | PotionKind::Antifire) || eat.is_some() {
+        if !urgent_potion {
+            return;
+        }
+        if eat.is_some() {
+            if reached(tick, self.eat_ready) {
+                self.push(plan, PlanRow::new(RowKind::Drink, id, kind as u8));
+            }
             return;
         }
         if let Some(food) = self.plain_food(frame, tick, recovery, protected_items) {
@@ -421,6 +428,8 @@ impl Combat {
             {
                 self.push(plan, PlanRow::new(RowKind::Drink, id, kind as u8));
             }
+        } else {
+            self.push(plan, PlanRow::new(RowKind::Drink, id, kind as u8));
         }
     }
     pub(super) fn advance_prayer_ready(&mut self, tick: u16) {

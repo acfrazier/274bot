@@ -583,7 +583,7 @@ pub fn has_unattackable_allowed(
 }
 
 fn corpse(npc: &NpcView) -> bool {
-    npc.total_health > 0 && npc.health == 0
+    npc.total_health > 0 && npc.health == 0 && npc.in_combat && npc.target.is_none()
 }
 
 fn tile_distance(a: api::WorldTile, b: api::WorldTile) -> u32 {
