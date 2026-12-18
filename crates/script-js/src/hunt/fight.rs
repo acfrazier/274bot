@@ -33,7 +33,9 @@ pub use walk_spot::{
 };
 
 use super::{Ended, Host, Kind as HuntKind};
+use crate::hunt::clock::{clock_remaining, remaining_from};
 use crate::hunt::scene;
+use crate::hunt::token::alloc_token;
 use effect::{begin, next_effect};
 use field::{blocks_loot_inner, validate_inner};
 use hold::HoldRuntime;
@@ -88,7 +90,6 @@ thread_local! {
     static HOLD_RUNTIMES: RefCell<HashMap<u64, HoldRuntime>> = RefCell::new(HashMap::new());
     static RETREAT_RUNTIMES: RefCell<HashMap<u64, RetreatRuntime>> = RefCell::new(HashMap::new());
     static WALK_RUNTIMES: RefCell<HashMap<u64, WalkRuntime>> = RefCell::new(HashMap::new());
-    static NEXT_TOKEN: RefCell<u64> = const { RefCell::new(1) };
     static ANTIFIRE: RefCell<HuntAntifire> = RefCell::new(HuntAntifire::default());
 }
 fn hunt_combat_tables() -> Result<Arc<CombatTables>, ActionError> {
@@ -107,15 +108,6 @@ fn token_u64(t: &Value) -> Option<u64> {
         return Some(u);
     }
     t.as_i64().map(|i| i as u64)
-}
-
-fn alloc_token() -> u64 {
-    NEXT_TOKEN.with(|n| {
-        let mut n = n.borrow_mut();
-        let t = *n;
-        *n = t.wrapping_add(1).max(1);
-        t
-    })
 }
 
 fn with_runtime<T>(token: u64, f: impl FnOnce(&mut FightRuntime) -> T) -> Option<T> {
@@ -241,18 +233,6 @@ fn unknown_token() -> Value {
     json!({ "kind": "aborted", "reason": "unknown token" })
 }
 
-/// The frozen deadline remainder: the milliseconds left on `deadline`, or
-/// `0` once it has passed.
-fn remaining_from(deadline: Option<Instant>, now: Instant) -> Option<i64> {
-    deadline.map(|d| {
-        if d > now {
-            d.saturating_duration_since(now).as_millis() as i64
-        } else {
-            0
-        }
-    })
-}
-
 pub fn skip_remaining_ms(token: u64, index: i32) -> Option<i64> {
     with_runtime(token, |rt| skip_remaining_at(rt, index)).flatten()
 }
@@ -274,7 +254,7 @@ fn sighting_age_at(rt: &FightRuntime, index: i32) -> Option<u64> {
 }
 
 pub fn fight_deadline_remaining_ms(token: u64) -> Option<i64> {
-    with_runtime(token, |rt| remaining_from(rt.clock.deadline, rt.now())).flatten()
+    with_runtime(token, |rt| clock_remaining(&rt.clock)).flatten()
 }
 
 pub fn last_hp(token: u64) -> Option<i32> {

@@ -2,9 +2,10 @@
 //! predicates over them (lair, cell, key holding, the Velrak and door
 //! picks).
 
-use super::super::fight::{in_area_body, SiteBox, Tile};
+use super::super::fight::{in_area_body, Tile};
 use super::super::geometry::live_dist;
 use super::super::scene::{self, Scene};
+use super::super::{CELL, KBD_LOCS};
 use super::{
     CellInv, CellLoc, CellNpc, CellObservation, CellProj, DUSTY_KEY_ID, JAIL_KEY_ID, VELRAK_NAME,
 };
@@ -13,14 +14,6 @@ use std::rc::Rc;
 
 const DOOR_LOC_ID: i32 = 2631;
 const DOOR_WITHIN: i32 = 5;
-const KBD_LOCS: [i32; 4] = [1765, 1766, 1816, 1817];
-const CELL: SiteBox = SiteBox {
-    min_x: 2928,
-    max_x: 2934,
-    min_z: 9683,
-    max_z: 9689,
-    level: 0,
-};
 
 pub(super) fn observation() -> CellObservation {
     scene::with_scene(CellObservation::from_scene)

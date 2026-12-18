@@ -13,7 +13,7 @@ mod scene;
 mod velrak;
 
 use super::Kind as HuntKind;
-use crate::hunt::clock::deadline_ms;
+use crate::hunt::clock::clock_remaining;
 use crate::hunt::fight::{Area, Tile};
 use crate::hunt::token::alloc_token;
 use crate::hunt::wire::token_of;
@@ -24,12 +24,9 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-pub const DOOR_MS: u64 = 8_000;
+pub use super::{DOOR_MS, WALK_LEG_MS};
+use super::{DUSTY_KEY_ID, JAIL_KEY_ID};
 pub const VELRAK_WALK_MS: u64 = 20_000;
-pub const WALK_LEG_MS: u64 = 300_000;
-
-const DUSTY_KEY_ID: i32 = 1590;
-const JAIL_KEY_ID: i32 = 1591;
 const VELRAK_NAME: &str = "Velrak the explorer";
 const VELRAK_PREFER: [&str; 2] = ["So... do you know anywhere good to explore?", "Yes please!"];
 const JAIL_DOOR: Tile = Tile {
@@ -122,12 +119,7 @@ pub fn cell_token_alive(token: u64) -> bool {
 }
 
 pub fn cell_deadline_remaining_ms(token: u64) -> Option<i64> {
-    with_cell(token, deadline_remaining).flatten()
-}
-
-/// The deadline's remaining milliseconds, `0` once it has passed.
-fn deadline_remaining(rt: &mut CellRuntime) -> Option<i64> {
-    rt.clock.deadline.map(|d| deadline_ms(d, rt.clock.now()))
+    with_cell(token, |rt| clock_remaining(&rt.clock)).flatten()
 }
 
 pub fn cell_force_bound_reached(token: u64) -> bool {

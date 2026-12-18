@@ -8,36 +8,27 @@ mod machine;
 mod scene;
 
 use super::Kind as HuntKind;
-use crate::hunt::clock::deadline_ms;
-use crate::hunt::fight::{Area, SiteBox, Tile};
+use crate::hunt::clock::clock_remaining;
+use crate::hunt::fight::{Area, Tile};
 use crate::hunt::token::alloc_token;
+use crate::hunt::wire::token_of;
 use machine::{next_effect, KeyRuntime};
-use scene::{parse_proj, token_of, KeyProj};
+use scene::{parse_proj, KeyProj};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 pub const KILL_MS: u64 = 90_000;
-pub const DOOR_MS: u64 = 8_000;
+use super::{CELL, JAIL_KEY_ID, KBD_LOCS};
+pub use super::{DOOR_MS, WALK_LEG_MS};
 pub const JAILER_RESPAWN_MS: u64 = 75_000;
-pub const WALK_LEG_MS: u64 = 300_000;
-
-const JAIL_KEY_ID: i32 = 1591;
 const DROP_RADIUS: i32 = 12;
 const JAILER_RADIUS: i32 = 14;
 const PICKUP_RADIUS: i32 = 1;
 const TAKE_CAP: u32 = 3;
-const KBD_LOCS: [i32; 4] = [1765, 1766, 1816, 1817];
 const CORRIDOR: Tile = Tile {
     x: 2931,
     z: 9690,
-    level: 0,
-};
-const CELL: SiteBox = SiteBox {
-    min_x: 2928,
-    max_x: 2934,
-    min_z: 9683,
-    max_z: 9689,
     level: 0,
 };
 
@@ -72,12 +63,7 @@ pub fn key_token_alive(token: u64) -> bool {
 }
 
 pub fn key_deadline_remaining_ms(token: u64) -> Option<i64> {
-    with_key(token, deadline_remaining).flatten()
-}
-
-/// The deadline's remaining milliseconds, `0` once it has passed.
-fn deadline_remaining(rt: &mut KeyRuntime) -> Option<i64> {
-    rt.clock.deadline.map(|d| deadline_ms(d, rt.clock.now()))
+    with_key(token, |rt| clock_remaining(&rt.clock)).flatten()
 }
 
 pub fn key_force_bound_reached(token: u64) -> bool {

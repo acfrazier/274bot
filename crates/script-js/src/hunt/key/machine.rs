@@ -10,6 +10,7 @@ use crate::hunt::effect::walk_wait_settled;
 use crate::hunt::fight::{in_area_body, Tile};
 use crate::hunt::geometry::live_dist;
 use crate::hunt::scene;
+use crate::hunt::wire::reply_u64;
 use crate::hunt::InstantTaskClock;
 use serde_json::{json, Value};
 
@@ -309,7 +310,7 @@ fn ack_walk(rt: &mut KeyRuntime, proj: &KeyProj, reply: Option<&Value>) -> Value
     if let Some(stop) = gate(rt, proj, &obs) {
         return stop;
     }
-    if let Some(token) = super::scene::reply_u64(reply, "walkToken") {
+    if let Some(token) = reply_u64(reply, "walkToken") {
         rt.walk_token = Some(token);
     }
     let Some(walk_token) = rt.walk_token else {

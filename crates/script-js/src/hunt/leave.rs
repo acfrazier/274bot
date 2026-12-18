@@ -11,18 +11,19 @@ mod projection;
 pub use projection::{LeaveInv, LeaveLoc, LeaveObservation, LeaveProj};
 
 use super::{hook, strict_true, Ended, Host, Kind as HuntKind};
+use crate::hunt::clock::clock_remaining;
 use crate::hunt::fight::Area;
 use crate::hunt::scene;
 use crate::hunt::token::alloc_token;
+use crate::hunt::wire::token_of;
 use api::game_data::SelectedGameData;
 use machine::{next_effect, LeaveRuntime};
-use projection::{parse_proj, token_of};
+use projection::parse_proj;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-pub const DOOR_MS: u64 = 8_000;
-pub const WALK_LEG_MS: u64 = 300_000;
+pub use super::{DOOR_MS, WALK_LEG_MS};
 
 thread_local! {
     static LEAVE_RUNTIMES: RefCell<HashMap<u64, LeaveRuntime>> = RefCell::new(HashMap::new());
@@ -30,16 +31,6 @@ thread_local! {
 
 fn with_leave<T>(token: u64, f: impl FnOnce(&mut LeaveRuntime) -> T) -> Option<T> {
     LEAVE_RUNTIMES.with(|m| m.borrow_mut().get_mut(&token).map(f))
-}
-
-fn deadline_remaining_from(rt: &LeaveRuntime) -> Option<i64> {
-    rt.clock.deadline.map(|d| {
-        if d > rt.clock.now() {
-            d.saturating_duration_since(rt.clock.now()).as_millis() as i64
-        } else {
-            0
-        }
-    })
 }
 
 pub fn on_pause() {
@@ -90,7 +81,7 @@ pub fn leave_token_alive(token: u64) -> bool {
 }
 
 pub fn leave_deadline_remaining_ms(token: u64) -> Option<i64> {
-    with_leave(token, |rt| deadline_remaining_from(rt)).flatten()
+    with_leave(token, |rt| clock_remaining(&rt.clock)).flatten()
 }
 
 pub fn leave_force_bound_reached(token: u64) -> bool {

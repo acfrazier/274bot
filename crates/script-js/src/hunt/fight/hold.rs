@@ -3,8 +3,10 @@ use super::mode::Freeze;
 use super::observation::{observation, FightObservation};
 use super::projection::{parse_projection, refresh_projection, Area, Projection, Style};
 use super::protect::{protect_click_for, PendingProtect};
-use super::{alloc_token, remaining_from, token_of, unknown_token, Tile, HOLD_RUNTIMES, RETURN_MS};
+use super::{alloc_token, token_of, unknown_token, Tile, HOLD_RUNTIMES, RETURN_MS};
+use crate::hunt::clock::clock_remaining;
 pub(super) use crate::hunt::effect::walk_wait_settled;
+use crate::hunt::wire::reply_u64;
 use crate::hunt::InstantTaskClock;
 use crate::hunt::{Ended, Host, Kind as HuntKind};
 use script::combat::tables::CombatTables;
@@ -12,7 +14,6 @@ use script::combat::threats::ThreatSet;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HoldMode {
@@ -56,10 +57,6 @@ impl HoldRuntime {
             deferred_effect: None,
             tables: None,
         }
-    }
-
-    fn now(&self) -> Instant {
-        self.clock.now()
     }
 
     pub(super) fn apply_freeze(&mut self, freeze: Freeze) {
@@ -114,15 +111,6 @@ fn hold_validate_inner(proj: &Projection, obs: &FightObservation) -> bool {
         return false;
     }
     proj.hp_fraction >= proj.panic_hp
-}
-
-pub(super) fn reply_u64(reply: Option<&Value>, key: &str) -> Option<u64> {
-    let v = reply?.get(key)?;
-    v.as_u64().or_else(|| v.as_i64().and_then(u64_of_i64))
-}
-
-fn u64_of_i64(i: i64) -> Option<u64> {
-    u64::try_from(i).ok()
 }
 
 fn hold_rotate_index(proj: &Projection) -> i32 {
@@ -330,7 +318,7 @@ pub fn hold_dispatch(input: &Value) -> Value {
 }
 
 pub fn hold_deadline_remaining_ms(token: u64) -> Option<i64> {
-    with_hold(token, |rt| remaining_from(rt.clock.deadline, rt.now())).flatten()
+    with_hold(token, |rt| clock_remaining(&rt.clock)).flatten()
 }
 
 pub fn hold_token_alive(token: u64) -> bool {

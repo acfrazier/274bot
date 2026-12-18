@@ -136,6 +136,21 @@ pub const EFFECTS_PER_STEP: usize = 64;
 /// Predicate answers one site keeps; past this the cache starts over.
 const AREA_CACHE: usize = 8192;
 
+/// Frozen door wait shared by the hunt run machines.
+pub const DOOR_MS: u64 = 8_000;
+/// Frozen outer walk deadline shared by the hunt run machines.
+pub const WALK_LEG_MS: u64 = 300_000;
+const CELL: fight::SiteBox = fight::SiteBox {
+    min_x: 2928,
+    max_x: 2934,
+    min_z: 9683,
+    max_z: 9689,
+    level: 0,
+};
+const DUSTY_KEY_ID: i32 = 1590;
+const JAIL_KEY_ID: i32 = 1591;
+const KBD_LOCS: [i32; 4] = [1765, 1766, 1816, 1817];
+
 /// A [`Host::ask`] that ended its row; the surface returns at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ended;

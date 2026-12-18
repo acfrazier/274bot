@@ -79,6 +79,11 @@ pub(super) fn push_loc_ids(ids: &mut Vec<i32>, v: &Value) {
     }
 }
 
+/// Whether a posted value is present and non-null.
+pub(super) fn present(v: Option<&Value>) -> bool {
+    v.is_some_and(|v| !v.is_null())
+}
+
 /// A reply's whole-number field, `None` when absent or negative.
 pub(super) fn reply_u64(reply: Option<&Value>, key: &str) -> Option<u64> {
     let v = reply?.get(key)?;
