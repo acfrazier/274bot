@@ -7,63 +7,10 @@ use api::quest_progress::{EvidenceStamp, JournalRead};
 use api::selected::{ClientRevision, FactKey};
 use std::{sync::Arc, task::Poll, time::Duration};
 
-#[path = "native_377.rs"]
-mod revision_377;
-
-#[derive(Clone, Copy)]
-enum Layout {
-    R289,
-    R377,
-}
-
-impl Layout {
-    fn root(self) -> i32 {
-        match self {
-            Self::R289 => ROOT_289,
-            Self::R377 => revision_377::ROOT,
-        }
-    }
-
-    fn title(self) -> i32 {
-        match self {
-            Self::R289 => TITLE_289,
-            Self::R377 => revision_377::TITLE,
-        }
-    }
-
-    fn capture<'a>(
-        self,
-        snapshot: api::snapshot::SnapshotView<'_>,
-        page_lines: impl Iterator<Item = &'a str>,
-    ) -> Result<Arc<[Arc<str>]>, ActionError> {
-        match self {
-            Self::R289 => Ok(page_lines.map(Arc::<str>::from).collect()),
-            Self::R377 => Ok(revision_377::body(snapshot)?
-                .into_iter()
-                .filter(|line| !line.is_empty())
-                .map(Arc::<str>::from)
-                .collect()),
-        }
-    }
-
-    fn unchanged<'a>(
-        self,
-        snapshot: api::snapshot::SnapshotView<'_>,
-        page_lines: impl Iterator<Item = &'a str>,
-        lines: &[Arc<str>],
-    ) -> Result<bool, ActionError> {
-        Ok(match self {
-            Self::R289 => page_lines.eq(lines.iter().map(AsRef::as_ref)),
-            Self::R377 => revision_377::body(snapshot)?
-                .into_iter()
-                .filter(|line| !line.is_empty())
-                .eq(lines.iter().map(AsRef::as_ref)),
-        })
-    }
-}
-
-pub const ROOT_289: i32 = 8134;
-pub const TITLE_289: i32 = 8144;
+#[path = "layout.rs"]
+mod layout;
+use layout::{layout_for, JournalLayout};
+pub use layout::{ROOT_289, TITLE_289};
 /// Each phase's window in observed game ticks (5 × 600 ms = the former 3 s).
 /// A host hitch that freezes the snapshot does not spend it.
 const WINDOW_TICKS: u64 = 5;
@@ -89,7 +36,7 @@ pub struct JournalMachine {
     title: Arc<str>,
     component: i32,
     colour: i32,
-    layout: Layout,
+    layout: &'static JournalLayout,
     lease: Option<QuietReadLease>,
     phase: Phase,
     deadline_tick: u64,
@@ -103,7 +50,7 @@ fn failure(reason: &'static str) -> ActionError {
 }
 
 pub fn title_matches(actual: &str, expected: &str) -> bool {
-    actual.strip_prefix("@dre@").unwrap_or(actual).trim() == expected
+    display_title(actual) == expected
 }
 
 fn strictly_later(actual: EvidenceStamp, before: EvidenceStamp) -> bool {
@@ -180,20 +127,10 @@ fn close_guard_blocks(snapshot: api::snapshot::SnapshotView<'_>) -> bool {
         .is_none_or(|dialog| dialog.value)
 }
 
-fn layout_for(revision: ClientRevision) -> Result<Layout, ActionError> {
-    match revision {
-        ClientRevision::R289 => Ok(Layout::R289),
-        ClientRevision::R377 => Ok(Layout::R377),
-        _ => Err(ActionError::Unavailable(Arc::from(
-            "journal interface unavailable for selected revision",
-        ))),
-    }
-}
-
 /// The phase a click starts from, given the modals the snapshot shows.
 fn initial_phase(
     snapshot: api::snapshot::SnapshotView<'_>,
-    layout: Layout,
+    layout: &'static JournalLayout,
     title: &str,
 ) -> Result<Phase, ActionError> {
     let pair = snapshot.main_modal().ok_or(ActionError::Busy)?;
@@ -204,8 +141,8 @@ fn initial_phase(
     {
         return Err(ActionError::Busy);
     }
-    if pair.value.root == layout.root() {
-        return match snapshot.journal_widgets(layout.root(), layout.title()) {
+    if pair.value.root == layout.root {
+        return match snapshot.journal_widgets(layout.root, layout.title) {
             Some(page) if title_matches(page.value.title, title) => {
                 Ok(Phase::Adopt { before: page.stamp })
             }
@@ -216,7 +153,7 @@ fn initial_phase(
             None => Err(ActionError::Busy),
         };
     }
-    if passive_modal_closeable(snapshot, layout.root(), pair.value.root) {
+    if passive_modal_closeable(snapshot, layout.root, pair.value.root) {
         if snapshot
             .count_dialog_open()
             .is_none_or(|dialog| dialog.value)
@@ -267,11 +204,7 @@ impl NativeMachine for JournalMachine {
             .journal_title
             .as_ref()
             .ok_or_else(|| failure("journal title unavailable"))?;
-        let expected_component = if matches!(layout, Layout::R377) {
-            Some(revision_377::admit(facts)?)
-        } else {
-            None
-        };
+        let expected_component = layout.admit(facts)?;
 
         let snapshot = cx.snapshot();
         let phase = initial_phase(snapshot, layout, title)?;
@@ -358,7 +291,7 @@ impl JournalMachine {
             self.arm_window(cx);
             return None;
         }
-        if !passive_modal_closeable(snapshot, self.layout.root(), modal.root) {
+        if !passive_modal_closeable(snapshot, self.layout.root, modal.root) {
             return Some(Poll::Ready(Err(foreign_modal_failure(
                 modal.root,
                 modal.texts,
@@ -432,7 +365,7 @@ impl JournalMachine {
             self.arm_window(cx);
             return None;
         }
-        if passive_modal_closeable(snapshot, self.layout.root(), modal.root) {
+        if passive_modal_closeable(snapshot, self.layout.root, modal.root) {
             self.phase = Phase::ClosePassiveModal;
             self.arm_window(cx);
             return None;
@@ -500,19 +433,19 @@ impl JournalMachine {
         modal: MainModal<'_>,
         cx: &mut ActionContext<'_>,
     ) -> Step {
-        if passive_modal_closeable(snapshot, self.layout.root(), modal.root) {
+        if passive_modal_closeable(snapshot, self.layout.root, modal.root) {
             self.phase = Phase::ClosePassiveModal;
             self.arm_window(cx);
             return None;
         }
-        if modal.root != self.layout.root() {
+        if modal.root != self.layout.root {
             return Some(Poll::Ready(Err(foreign_modal_failure(
                 modal.root,
                 modal.texts,
             )
             .unwrap_or(failure("journal root changed")))));
         }
-        let Some(page) = snapshot.journal_widgets(self.layout.root(), self.layout.title()) else {
+        let Some(page) = snapshot.journal_widgets(self.layout.root, self.layout.title) else {
             return Some(Poll::Pending);
         };
         if !title_matches(page.value.title, &self.title) {
@@ -532,7 +465,7 @@ impl JournalMachine {
                 "journal ownership lost before close",
             ))));
         }
-        let Some(page) = snapshot.journal_widgets(self.layout.root(), self.layout.title()) else {
+        let Some(page) = snapshot.journal_widgets(self.layout.root, self.layout.title) else {
             return Some(Poll::Ready(Err(failure(
                 "journal ownership lost before close",
             ))));
@@ -577,7 +510,7 @@ impl JournalMachine {
         if chat_occupied(snapshot) {
             return Err(lost());
         }
-        let Some(page) = snapshot.journal_widgets(self.layout.root(), self.layout.title()) else {
+        let Some(page) = snapshot.journal_widgets(self.layout.root, self.layout.title) else {
             return Err(lost());
         };
         if !title_matches(page.value.title, &self.title) {
@@ -585,7 +518,9 @@ impl JournalMachine {
         }
         let unchanged = self
             .layout
-            .unchanged(snapshot, page.value.lines(), &self.lines)?;
+            .with_lines(snapshot, page.value.lines(), |lines| {
+                lines.eq(self.lines.iter().map(AsRef::as_ref))
+            })?;
         if unchanged {
             Ok(())
         } else {
@@ -616,7 +551,7 @@ impl JournalMachine {
         }
         if modal.root == -1 && modal.texts.is_empty() {
             Some(Poll::Ready(Ok(self.finish_read(modal.stamp, cx))))
-        } else if modal.root != self.layout.root() {
+        } else if modal.root != self.layout.root {
             Some(Poll::Ready(Err(failure(
                 "journal ownership lost while closing",
             ))))
@@ -632,7 +567,7 @@ impl JournalMachine {
         }
         JournalRead {
             quest: self.quest.clone(),
-            root: self.layout.root(),
+            root: self.layout.root,
             lines: Arc::clone(&self.lines),
             colour: Some(self.colour),
             acquired: self.acquired.expect("captured before close"),
@@ -644,12 +579,14 @@ impl JournalMachine {
     /// observed the journal page.
     fn enter_close_phase<'a>(
         &mut self,
-        snapshot: api::snapshot::SnapshotView<'_>,
+        snapshot: api::snapshot::SnapshotView<'a>,
         stamp: EvidenceStamp,
         page_lines: impl Iterator<Item = &'a str>,
         cx: &mut ActionContext<'_>,
     ) -> Step {
-        self.lines = match self.layout.capture(snapshot, page_lines) {
+        self.lines = match self.layout.with_lines(snapshot, page_lines, |lines| {
+            lines.map(Arc::<str>::from).collect()
+        }) {
             Ok(lines) => lines,
             Err(error) => return Some(Poll::Ready(Err(error))),
         };

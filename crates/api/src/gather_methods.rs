@@ -4,6 +4,11 @@
 
 use crate::selected::{EntityId, Gap, Knowledge, SourceSpan};
 use serde_json::{json, Value};
+use smallvec::{smallvec, SmallVec};
+
+#[cfg(all(test, feature = "embedded-game-data", not(no_local_game_data)))]
+#[path = "gather_methods_tests.rs"]
+mod gather_methods_tests;
 
 mod cache;
 mod catalog;
@@ -127,10 +132,12 @@ pub const ROCK_TYPE_IDS: [(&str, &[i32]); 10] = [
     ("Runite", &[2106, 2107]),
 ];
 
+const LIMESTONE_IDS: &[i32] = &[4027, 4028, 4029];
+
 /// Quest-only rock loc ids: Blurite is `loc.pack:2111`; limestone is
 /// `rocks.loc:742-780` and `mine.dbrow:175-202`.
 pub const QUEST_ROCK_TYPE_IDS: [(&str, &[i32]); 2] =
-    [("Blurite", &[2110]), ("Limestone", &[4027, 4028, 4029])];
+    [("Blurite", &[2110]), ("Limestone", LIMESTONE_IDS)];
 
 /// Macro gas duration from R289 `scripts/macro events/scripts/mining/macro_event_gas.rs2:11-18`.
 pub const GAS_ROCK_TICKS: i32 = 60;
@@ -149,12 +156,54 @@ pub fn rock_tier_by_id(id: i32) -> i32 {
         .map_or(-1, |tier| tier as i32)
 }
 
+/// Revision-independent compatibility lookup for callers without selected data.
 pub fn rock_ids_for_name(name: &str) -> Option<&'static [i32]> {
     let wanted = name.trim();
     ROCK_TYPE_IDS
         .iter()
         .find(|(candidate, _)| candidate.eq_ignore_ascii_case(wanted))
         .map(|(_, ids)| *ids)
+}
+
+/// Selected mining targets, excluding gas variants. Missing or incomplete mappings return `None`.
+pub fn selected_rock_ids_for_name(
+    data: &crate::game_data::SelectedGameData,
+    name: &str,
+) -> Option<SmallVec<[i32; 3]>> {
+    let resource = data.gather_option("mining", name)?;
+    match resource.key.as_str() {
+        "blurite" => Some(smallvec![data.loc_by_config("bluriterock")?.id]),
+        "limestone" if matches!(data.revision(), 274 | 289) => {
+            let rows = &data.loc_names()?.rows;
+            for id in LIMESTONE_IDS {
+                let row = rows.iter().find(|row| row.id == *id)?;
+                if !row.ops.iter().any(|op| op == "Mine") {
+                    return None;
+                }
+            }
+            Some(SmallVec::from_slice(LIMESTONE_IDS))
+        }
+        key if is_mining_rock_label(resource) => ordinary_rock_ids(&data.loc_names()?.rows, key),
+        _ => None,
+    }
+}
+
+fn ordinary_rock_ids(
+    rows: &[crate::game_data::LocNameRow],
+    key: &str,
+) -> Option<SmallVec<[i32; 3]>> {
+    let mut ids = [None; 2];
+    for row in rows {
+        match row.config.strip_prefix(key) {
+            Some("rock1") => ids[0] = Some(row.id),
+            Some("rock2") => ids[1] = Some(row.id),
+            _ => continue,
+        }
+        if let [Some(first), Some(second)] = ids {
+            return Some(smallvec![first, second]);
+        }
+    }
+    None
 }
 
 /// Gas-event rock loc ids, derived from the selected mining methods' hazard targets rather than copied from the
