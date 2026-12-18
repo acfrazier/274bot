@@ -8,7 +8,7 @@ use frontend_core::{FormNotice, MapBakeChoice, NavPreference, Setting, WalkGloba
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::widgets::Widget;
-use tui::settings::{SettingsPane, SettingsState};
+use tui::settings::{SettingsPane, SettingsRow, SettingsState};
 use tui::SettingFeedback;
 
 #[global_allocator]
@@ -79,7 +79,7 @@ fn draw_feedback(feedback: &[(Setting, SettingFeedback)], area: Rect) -> (usize,
     let mut bake = MapBakeChoice::Ask;
     let mut state = SettingsState {
         open: true,
-        row: 5,
+        row: SettingsRow::Teleports,
         ..Default::default()
     };
     let mut pane = SettingsPane::new(&settings, &mut nav, &mut bake, &mut state);
@@ -158,7 +158,7 @@ fn danger_routing_levels_cost_the_same_allocations_to_draw() {
         let mut bake = MapBakeChoice::Ask;
         let mut state = SettingsState {
             open: true,
-            row: 8,
+            row: SettingsRow::DangerZones,
             ..Default::default()
         };
         let pane = SettingsPane::new(&settings, &mut nav, &mut bake, &mut state);

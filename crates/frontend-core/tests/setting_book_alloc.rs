@@ -115,6 +115,7 @@ fn steady_polls_and_status_reads_allocate_nothing() {
             assert!(session.setting_failure(setting).is_none());
         }
         assert!(session.next_setting_expiry().is_none());
+        assert!(session.pending_settings().is_empty());
     }
     assert_eq!(events() - before, 0, "a steady poll allocated");
 }

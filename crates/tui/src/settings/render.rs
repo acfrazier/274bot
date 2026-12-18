@@ -1,79 +1,30 @@
-//! The settings popup's drawing: the 20 rows, their saved-state feedback,
+//! The settings popup's drawing: the rows, their saved-state feedback,
 //! the lead-in headers, the selected row's scroll window, and the notice
 //! column under them. Everything here slices borrowed text and allocates
 //! nothing per frame beyond the rows' own labels.
 
-use frontend_core::nav_prefs::{NavInterface, NavWalk};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
 use ratatui::widgets::{Block, Borders, Clear, Widget};
 
-use frontend_core::quester_paths::{LOAD_PATHS_LABEL, RELOAD_PATHS_LABEL};
-use frontend_core::{MemoryNotice, Setting};
+use frontend_core::Setting;
 
 use crate::app::SettingFeedback;
 
+use super::row_text::{row_context, row_texts, RowContext};
+use super::rows::{RowHeader, SETTINGS_ROWS};
 use super::text::{
     draw_scrolled_block, draw_wrapped, draw_wrapped_parts, wrapped_rows, wrapped_rows_parts,
     NoticeArea, ScrolledBlock,
 };
 use super::{
-    SettingsPane, SettingsState, MORE_ABOVE, MORE_ABOVE_AND_BELOW, MORE_BELOW, NOTICES_ABOVE,
-    NOTICES_ABOVE_AND_BELOW, NOTICES_BELOW, NOTICES_CUT, PREFERENCES_NOT_LOADED,
+    SettingsPane, SettingsRow, SettingsState, MORE_ABOVE, MORE_ABOVE_AND_BELOW, MORE_BELOW,
+    NOTICES_ABOVE, NOTICES_ABOVE_AND_BELOW, NOTICES_BELOW, NOTICES_CUT, PREFERENCES_NOT_LOADED,
 };
 
-/// Number of rows in the settings popup.
-const ROWS: usize = 23;
-
-/// The saved settings a popup row changes (the core shows their pending
-/// and failed state beside the row).
-const ROW_SETTINGS: [Option<&'static [Setting]>; ROWS] = [
-    None,
-    None,
-    None,
-    None,
-    None,
-    Some(&[Setting::Nav(frontend_core::NavPreference::Walk(
-        NavWalk::AllowTeleports,
-    ))]),
-    Some(&[Setting::Nav(frontend_core::NavPreference::Walk(
-        NavWalk::AllowWilderness,
-    ))]),
-    Some(&[Setting::Nav(frontend_core::NavPreference::Walk(
-        NavWalk::AllowBankFetch,
-    ))]),
-    Some(&[Setting::DangerRouting]),
-    Some(&[Setting::Nav(frontend_core::NavPreference::Walk(
-        NavWalk::AllowPrereqDialogue,
-    ))]),
-    Some(&[Setting::Nav(frontend_core::NavPreference::Walk(
-        NavWalk::AllowQuestStart,
-    ))]),
-    Some(&[Setting::Nav(frontend_core::NavPreference::Interface(
-        NavInterface::PauseScriptOnManualWalkAbort,
-    ))]),
-    Some(&[Setting::MapBake]),
-    None,
-    Some(&[Setting::QuesterPaths]),
-    Some(&[Setting::QuesterPaths]),
-    None,
-    None,
-    Some(&[Setting::PvpStartFights]),
-    Some(&[Setting::CombatEngine]),
-    Some(&[Setting::ViewportResidency]),
-    Some(&[Setting::FriendlyTargets]),
-    Some(&[Setting::FriendlyTargets]),
-];
-
-/// The saved settings a popup row changes.
-fn row_settings(row: usize) -> &'static [Setting] {
-    match ROW_SETTINGS.get(row) {
-        Some(Some(settings)) => settings,
-        _ => &[],
-    }
-}
+const ROWS: usize = SettingsRow::COUNT;
 
 /// What follows a row's text: nothing, or the separator and the state of the
 /// row's setting (pending, or its retained failure).
@@ -103,21 +54,6 @@ struct Content<'fb, 'hd> {
     headers: [Option<(&'hd str, Style)>; ROWS],
 }
 
-/// Everything the row drawing reads, bundled to keep the draw helpers'
-/// signatures short.
-struct RowContext {
-    danger_level: frontend_core::DangerLevel,
-    selected_row: usize,
-    path_folder: String,
-    paths_enabled: bool,
-    reload: String,
-    folder_hint: &'static str,
-    event_key: &'static str,
-    event_label: &'static str,
-    event_policy: &'static str,
-    memory_note: &'static str,
-}
-
 /// The measured heights the layout and the notice column read.
 struct Sizes {
     row_heights: [u16; ROWS],
@@ -144,234 +80,12 @@ struct Frame {
     notice_max: u16,
 }
 
-/// The scalars the rows and the notice column read off the pane.
-fn row_context(pane: &SettingsPane<'_>) -> RowContext {
-    let danger_level = pane.nav.danger_level();
-    let selected_row = pane.state.row.min(ROWS - 1);
-    let path_folder = pane
-        .quester_paths
-        .as_deref()
-        .map(|paths| paths.folder().display().to_string())
-        .unwrap_or_else(|| "unavailable".into());
-    let paths_enabled = pane
-        .quester_paths
-        .as_deref()
-        .is_some_and(|paths| paths.enabled());
-    let reload = if pane.quester_paths_reloading {
-        format!("{} (reloading…)", RELOAD_PATHS_LABEL)
-    } else {
-        RELOAD_PATHS_LABEL.to_string()
-    };
-    let folder_hint = if pane.state.folder_editing {
-        " [type path; Enter/Esc done]"
-    } else {
-        " [Enter edit]"
-    };
-    let event_index = pane.state.random_event_index % frontend_core::GUARDIAN_EVENTS.len();
-    let (event_key, event_label) = frontend_core::GUARDIAN_EVENTS[event_index];
-    let event_policy = pane.settings.random_event_policy(event_key).label();
-    let memory_note = pane
-        .memory
-        .filter(|n| n.differs())
-        .map_or(MemoryNotice::NEXT_LOGIN_NOTE, |n| n.notice_text());
-    RowContext {
-        danger_level,
-        selected_row,
-        path_folder,
-        paths_enabled,
-        reload,
-        folder_hint,
-        event_key,
-        event_label,
-        event_policy,
-        memory_note,
-    }
-}
-
-/// The combat engine row: the selected engine, the policy file while the neural engine is
-/// selected, and the keys that change them.
-fn format_combat_engine_row(mark: &str, pane: &SettingsPane<'_>) -> String {
-    use frontend_core::CombatEngineMode;
-
-    let Some(engine) = pane.combat_engine.as_deref() else {
-        return format!("{mark}{}: unavailable", frontend_core::COMBAT_ENGINE_LABEL);
-    };
-    if pane.state.combat_path_editing {
-        return format!(
-            "{mark}{}: {}▍ [Enter/Esc: done]",
-            frontend_core::NEURAL_POLICY_PATH_LABEL,
-            engine.neural_policy_path
-        );
-    }
-    let label = frontend_core::engine_mode_label(engine.mode);
-    match engine.mode {
-        CombatEngineMode::Legacy if frontend_core::neural_combat_available() => format!(
-            "{mark}{}: {label} [Enter: switch to neural]",
-            frontend_core::COMBAT_ENGINE_LABEL
-        ),
-        CombatEngineMode::Legacy => format!(
-            "{mark}{}: {label} ({})",
-            frontend_core::COMBAT_ENGINE_LABEL,
-            frontend_core::NEURAL_UNAVAILABLE_NOTE
-        ),
-        CombatEngineMode::NeuralPolicy => {
-            let path = if engine.neural_policy_path.is_empty() {
-                frontend_core::NEURAL_POLICY_PATH_HINT
-            } else {
-                engine.neural_policy_path.as_str()
-            };
-            format!(
-                "{mark}{}: {label}, {path} [Enter: switch to legacy · e: edit path]",
-                frontend_core::COMBAT_ENGINE_LABEL
-            )
-        }
-    }
-}
-/// The rows' text, each with its selection marker.
-fn row_texts(pane: &SettingsPane<'_>, ctx: &RowContext) -> [String; ROWS] {
-    let marks: [&str; ROWS] = std::array::from_fn(|index| {
-        if index == ctx.selected_row {
-            "> "
-        } else {
-            "  "
-        }
-    });
-    [
-        format!(
-            "{}random events: {}",
-            marks[0],
-            pane.settings.random_events()
-        ),
-        format!("{}lamp skill: {}", marks[1], pane.settings.lamp_skill()),
-        format!("{}lamp auto: {}", marks[2], pane.settings.lamp_auto()),
-        format!("{}event: {}", marks[3], ctx.event_label),
-        format!("{}event policy: {}", marks[4], ctx.event_policy),
-        format!(
-            "{}{}: {}",
-            marks[5],
-            frontend_core::GLOBAL_PERMISSION_LABELS[0].1,
-            pane.nav.allow_teleports()
-        ),
-        format!(
-            "{}{}: {}",
-            marks[6],
-            frontend_core::GLOBAL_PERMISSION_LABELS[1].1,
-            pane.nav.allow_wilderness()
-        ),
-        format!(
-            "{}{}: {} · {}",
-            marks[7],
-            frontend_core::GLOBAL_PERMISSION_LABELS[2].1,
-            pane.nav.allow_bank_fetch(),
-            frontend_core::BANK_FETCH_PERMISSION_SCOPE
-        ),
-        [
-            marks[8],
-            frontend_core::GLOBAL_PERMISSION_LABELS[3].1,
-            ": ",
-            ctx.danger_level.label(),
-            " — ",
-            frontend_core::danger_routing_tooltip(ctx.danger_level),
-        ]
-        .concat(),
-        format!(
-            "{}{}: {}",
-            marks[9],
-            frontend_core::PREREQ_PERMISSION_LABELS[0].1,
-            pane.nav.allow_prereq_dialogue()
-        ),
-        format!(
-            "{}{}: {}",
-            marks[10],
-            frontend_core::PREREQ_PERMISSION_LABELS[1].1,
-            pane.nav.allow_quest_start()
-        ),
-        format!(
-            "{}Pause script on manual movement: {}",
-            marks[11],
-            pane.pause_script_on_manual_walk_abort
-                .as_deref()
-                .copied()
-                .unwrap_or(true)
-        ),
-        format!("{}map bake: {}", marks[12], pane.map_bake.as_str()),
-        format!(
-            "{}memory: {}",
-            marks[13],
-            MemoryNotice::status_text(pane.settings.lowmem(), pane.memory)
-        ),
-        format!("{}{}: {}", marks[14], LOAD_PATHS_LABEL, ctx.paths_enabled),
-        format!(
-            "{}Paths folder: {}{}",
-            marks[15], ctx.path_folder, ctx.folder_hint
-        ),
-        format!("{}{}", marks[16], ctx.reload),
-        format!(
-            "{}cure poison: {}",
-            marks[17],
-            pane.settings.survival().cure_poison().label()
-        ),
-        format!(
-            "{}{}: {}",
-            marks[18],
-            frontend_core::START_FIGHTS_LABEL,
-            pane.pvp_start_fights
-                .as_deref()
-                .is_some_and(frontend_core::PvpSettingView::shown)
-        ),
-        format_combat_engine_row(marks[19], pane),
-        [
-            marks[20],
-            "viewport residency: ",
-            pane.viewport_residency
-                .as_deref()
-                .copied()
-                .unwrap_or_default()
-                .label(),
-        ]
-        .concat(),
-        format!(
-            "{}{}: {}",
-            marks[21],
-            frontend_core::TREAT_VAULT_FRIENDLY_LABEL,
-            pane.friendly_targets
-                .as_deref()
-                .is_none_or(|cfg| cfg.treat_vault_profiles_as_friendly())
-        ),
-        format_extra_friendly_row(marks[22], pane),
-    ]
-}
-
-fn format_extra_friendly_row(mark: &str, pane: &SettingsPane<'_>) -> String {
-    if pane.state.friendly_editing {
-        let typed = pane.friendly_edit_buf.as_deref().map_or("", String::as_str);
-        return format!(
-            "{mark}{}: {typed}▍ [Enter: add · Esc: cancel]",
-            frontend_core::EXTRA_FRIENDLY_LABEL
-        );
-    }
-    let list = pane
-        .friendly_targets
-        .as_deref()
-        .map(|cfg| cfg.extra_friendly_names())
-        .unwrap_or(&[]);
-    let summary = if list.is_empty() {
-        "none".to_owned()
-    } else {
-        list.join(", ")
-    };
-    format!(
-        "{mark}{}: {summary} [Enter: add · Backspace: remove last]",
-        frontend_core::EXTRA_FRIENDLY_LABEL
-    )
-}
-
 /// What follows each row while its setting is pending or failed: pieces
 /// borrowed from the retained feedback, so a frame copies none of it.
 fn row_feedback<'a>(pane: &SettingsPane<'a>) -> [Feedback<'a>; ROWS] {
     let mut out: [Feedback<'a>; ROWS] = [NO_FEEDBACK; ROWS];
     for (index, slot) in out.iter_mut().enumerate() {
-        for setting in row_settings(index) {
+        for setting in SETTINGS_ROWS[index].settings {
             if let Some(parts) = feedback_parts(pane.feedback, *setting) {
                 *slot = parts;
                 break;
@@ -390,31 +104,14 @@ fn row_headers<'a>(
 ) -> [Option<(&'a str, Style)>; ROWS] {
     let note_style = Style::default().fg(Color::DarkGray);
     let heading_style = Style::default().add_modifier(Modifier::BOLD);
-    [
-        None,
-        None,
-        None,
-        None,
-        Some((policy_help, note_style)),
-        Some((frontend_core::ROUTING_SCOPE_NOTE, note_style)),
-        None,
-        None,
-        None,
-        Some((frontend_core::PREREQ_SCOPE_NOTE, note_style)),
-        None,
-        None,
-        None,
-        None,
-        Some((quester_heading, heading_style)),
-        None,
-        None,
-        Some(("Survival and supplies", heading_style)),
-        Some((combat_note, note_style)),
-        Some((frontend_core::COMBAT_ENGINE_NOTE, note_style)),
-        Some(("3D viewport and world residency across slots", note_style)),
-        Some((frontend_core::TREAT_VAULT_FRIENDLY_NOTE, note_style)),
-        Some((frontend_core::EXTRA_FRIENDLY_NOTE, note_style)),
-    ]
+    SETTINGS_ROWS.map(|spec| match spec.header {
+        RowHeader::None => None,
+        RowHeader::Note(text) => Some((text, note_style)),
+        RowHeader::Heading(text) => Some((text, heading_style)),
+        RowHeader::PolicyHelp => Some((policy_help, note_style)),
+        RowHeader::QuesterHeading => Some((quester_heading, heading_style)),
+        RowHeader::CombatNote => Some((combat_note, note_style)),
+    })
 }
 
 /// The measured heights of the rows, the headers, and every notice.
@@ -569,7 +266,9 @@ fn draw_sign(frame: &Frame, buf: &mut Buffer) {
 
 /// The danger row paints red while the global danger level is `Always`.
 fn row_style(index: usize, danger_level: frontend_core::DangerLevel) -> Style {
-    if index == 8 && danger_level == frontend_core::DangerLevel::Always {
+    if index == SettingsRow::DangerZones.index()
+        && danger_level == frontend_core::DangerLevel::Always
+    {
         Style::default().fg(Color::Red)
     } else {
         Style::default()
@@ -586,12 +285,11 @@ fn draw_rows(
     frame: &Frame,
     buf: &mut Buffer,
 ) {
-    let selected = state.row.min(ROWS - 1);
-    if state.detail_row != selected {
-        state.detail_row = selected;
+    if state.detail_row != state.row {
+        state.detail_row = state.row;
         state.detail_scroll = 0;
     }
-    if sizes.block_heights[selected] > frame.rows_height {
+    if sizes.block_heights[state.row.index()] > frame.rows_height {
         draw_selected_row(state, content, sizes, frame, buf);
         return;
     }
@@ -608,7 +306,7 @@ fn draw_selected_row(
     frame: &Frame,
     buf: &mut Buffer,
 ) {
-    let selected = state.row.min(ROWS - 1);
+    let selected = state.row.index();
     let window = frame.rows_height - 1;
     let max_scroll = sizes.block_heights[selected] - window;
     let scroll = state.detail_scroll.min(max_scroll);
@@ -653,7 +351,7 @@ fn draw_row_list(
     frame: &Frame,
     buf: &mut Buffer,
 ) {
-    let selected = state.row.min(ROWS - 1);
+    let selected = state.row.index();
     state.detail_scroll = 0;
     state.detail_max = 0;
     let mut first = 0;

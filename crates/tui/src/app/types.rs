@@ -313,21 +313,14 @@ pub enum SettingFeedback {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct PendingSettings {
     pub(crate) all: bool,
-    pub(crate) teleports: bool,
-    pub(crate) wilderness: bool,
-    pub(crate) bank_fetch: bool,
-    pub(crate) prereq_dialogue: bool,
-    pub(crate) quest_start: bool,
-    pub(crate) danger: bool,
-    pub(crate) pause: bool,
-    pub(crate) special_areas: bool,
-    pub(crate) map_bake: bool,
-    pub(crate) viewport_residency: bool,
-    pub(crate) quester: bool,
-    /// The saved Load order (it has no popup row: the message line says so).
-    pub(crate) load_order: bool,
-    pub(crate) friendly_targets: bool,
-    pub(crate) combat_engine: bool,
+    pub(crate) settings: frontend_core::PendingSettingMap,
+}
+
+impl PendingSettings {
+    /// Whether the draft of `setting` is held while its write settles.
+    pub(crate) fn holds(self, setting: frontend_core::Setting) -> bool {
+        self.all || self.settings.contains(setting)
+    }
 }
 
 /// Staged settings-popup mutation for `friendly_targets`.

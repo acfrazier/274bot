@@ -6,32 +6,39 @@
 //! [`super`] routes a row to its helper.
 
 use frontend_core::nav_prefs::NavWalk;
-use frontend_core::{GuardianPolicy, GUARDIAN_EVENTS};
+use frontend_core::{GuardianPolicy, NavPreference, GUARDIAN_EVENTS};
 
-use super::{SettingsEdit, SettingsKey, SettingsPane, LAMP_SKILLS};
+use super::{SettingsEdit, SettingsKey, SettingsPane, SettingsRow};
 
-/// The global walk permission each of rows 5-10 toggles, in row order.
-const WALK_ROW_PERMISSIONS: [frontend_core::NavPreference; 6] = [
-    frontend_core::NavPreference::Walk(NavWalk::AllowTeleports),
-    frontend_core::NavPreference::Walk(NavWalk::AllowWilderness),
-    frontend_core::NavPreference::Walk(NavWalk::AllowBankFetch),
-    frontend_core::NavPreference::Walk(NavWalk::AllowDangerZones),
-    frontend_core::NavPreference::Walk(NavWalk::AllowPrereqDialogue),
-    frontend_core::NavPreference::Walk(NavWalk::AllowQuestStart),
-];
+/// The global walk permission a walk row toggles.
+fn walk_permission(row: SettingsRow) -> Option<NavWalk> {
+    match row {
+        SettingsRow::Teleports => Some(NavWalk::AllowTeleports),
+        SettingsRow::Wilderness => Some(NavWalk::AllowWilderness),
+        SettingsRow::BankFetch => Some(NavWalk::AllowBankFetch),
+        SettingsRow::DangerZones => Some(NavWalk::AllowDangerZones),
+        SettingsRow::PrereqDialogue => Some(NavWalk::AllowPrereqDialogue),
+        SettingsRow::QuestStart => Some(NavWalk::AllowQuestStart),
+        _ => None,
+    }
+}
 
 impl SettingsPane<'_> {
     pub(super) fn activate_profile_row(&mut self) -> SettingsKey {
         match self.state.row {
-            0 => SettingsKey::Changed(SettingsEdit::RandomEvents(!self.settings.random_events())),
-            1 => self.cycle_lamp_skill(),
-            2 => SettingsKey::Changed(SettingsEdit::LampAuto(!self.settings.lamp_auto())),
+            SettingsRow::RandomEvents => {
+                SettingsKey::Changed(SettingsEdit::RandomEvents(!self.settings.random_events()))
+            }
+            SettingsRow::LampSkill => self.cycle_lamp_skill(),
+            SettingsRow::LampAuto => {
+                SettingsKey::Changed(SettingsEdit::LampAuto(!self.settings.lamp_auto()))
+            }
             _ => SettingsKey::Consumed,
         }
     }
 
     pub(super) fn activate_event_row(&mut self) -> SettingsKey {
-        if self.state.row == 3 {
+        if self.state.row == SettingsRow::Event {
             self.cycle_random_event();
             SettingsKey::Consumed
         } else {
@@ -40,12 +47,15 @@ impl SettingsPane<'_> {
     }
 
     pub(super) fn activate_global_row(&mut self) -> SettingsKey {
+        let Some(walk) = walk_permission(self.state.row) else {
+            return SettingsKey::Consumed;
+        };
         self.activate_value();
-        SettingsKey::WalkGlobal(WALK_ROW_PERMISSIONS[self.state.row - 5])
+        SettingsKey::WalkGlobal(NavPreference::Walk(walk))
     }
 
     pub(super) fn activate_shared_row(&mut self) -> SettingsKey {
-        if self.state.row == 11 {
+        if self.state.row == SettingsRow::ManualWalkPause {
             if self.pause_script_on_manual_walk_abort.is_some() {
                 self.activate_value();
                 SettingsKey::PauseScriptOnManualWalkAbort
@@ -60,7 +70,9 @@ impl SettingsPane<'_> {
 
     pub(super) fn activate_survival_edit(&mut self) -> SettingsKey {
         match self.state.row {
-            13 => SettingsKey::Changed(SettingsEdit::Lowmem(!self.settings.lowmem())),
+            SettingsRow::Memory => {
+                SettingsKey::Changed(SettingsEdit::Lowmem(!self.settings.lowmem()))
+            }
             _ => SettingsKey::Changed(SettingsEdit::CurePoison(
                 self.settings.survival().cure_poison().next(),
             )),
@@ -69,14 +81,14 @@ impl SettingsPane<'_> {
 
     pub(super) fn activate_quester_row(&mut self) -> SettingsKey {
         match self.state.row {
-            14 => {
+            SettingsRow::PathsEnabled => {
                 let Some(paths) = self.quester_paths.as_deref_mut() else {
                     return SettingsKey::Consumed;
                 };
                 paths.set_enabled(!paths.enabled());
                 SettingsKey::QuesterPathsChanged
             }
-            15 => {
+            SettingsRow::PathsFolder => {
                 if self.quester_paths.is_none() {
                     return SettingsKey::Consumed;
                 }
@@ -84,18 +96,18 @@ impl SettingsPane<'_> {
                 self.state.folder_changed = false;
                 SettingsKey::Consumed
             }
-            16 => SettingsKey::ReloadPaths,
+            SettingsRow::ReloadPaths => SettingsKey::ReloadPaths,
             _ => SettingsKey::Consumed,
         }
     }
 
     pub(super) fn activate_optional_row(&mut self) -> SettingsKey {
         match self.state.row {
-            18 => self.activate_pvp_row(),
-            19 => self.activate_combat_engine_row(),
-            20 => self.activate_viewport_residency_row(),
-            21 => self.activate_treat_vault_friendly_row(),
-            22 => self.activate_extra_friendly_row(),
+            SettingsRow::StartFights => self.activate_pvp_row(),
+            SettingsRow::CombatEngine => self.activate_combat_engine_row(),
+            SettingsRow::ViewportResidency => self.activate_viewport_residency_row(),
+            SettingsRow::TreatVaultFriendly => self.activate_treat_vault_friendly_row(),
+            SettingsRow::ExtraFriendly => self.activate_extra_friendly_row(),
             _ => SettingsKey::Consumed,
         }
     }
@@ -151,12 +163,13 @@ impl SettingsPane<'_> {
     }
 
     fn cycle_lamp_skill(&mut self) -> SettingsKey {
-        let next = LAMP_SKILLS
+        let skills = frontend_core::lamp_skill_names();
+        let next = skills
             .iter()
             .position(|skill| *skill == self.settings.lamp_skill())
-            .map(|index| (index + 1) % LAMP_SKILLS.len())
+            .map(|index| (index + 1) % skills.len())
             .unwrap_or(0);
-        SettingsKey::Changed(SettingsEdit::LampSkill(LAMP_SKILLS[next]))
+        SettingsKey::Changed(SettingsEdit::LampSkill(skills[next]))
     }
 
     fn cycle_random_event(&mut self) {
@@ -178,47 +191,34 @@ impl SettingsPane<'_> {
 
     fn activate_value(&mut self) {
         match self.state.row {
-            5..=7 | 9..=10 => self.flip_walk_permission(),
-            8 => {
+            SettingsRow::DangerZones => {
                 let next = self.nav.danger_level().next();
                 *self.nav = self.nav.with_danger_level(next);
             }
-            11 => {
+            SettingsRow::ManualWalkPause => {
                 if let Some(pause) = self.pause_script_on_manual_walk_abort.as_deref_mut() {
                     *pause = !*pause;
                 }
             }
-            12 => *self.map_bake = self.map_bake.toggled(),
-            _ => {}
+            SettingsRow::MapBake => *self.map_bake = self.map_bake.toggled(),
+            row => {
+                if let Some(walk) = walk_permission(row) {
+                    self.flip_walk_permission(walk);
+                }
+            }
         }
     }
 
-    fn flip_walk_permission(&mut self) {
-        let nav = *self.nav;
-        let mut next = [
-            nav.allow_teleports(),
-            nav.allow_wilderness(),
-            nav.allow_bank_fetch(),
-            nav.allow_danger_zones(),
-            nav.allow_prereq_dialogue(),
-            nav.allow_quest_start(),
-        ];
-        let index = match self.state.row {
-            5 => 0,
-            6 => 1,
-            7 => 2,
-            9 => 4,
-            10 => 5,
-            _ => return,
+    fn flip_walk_permission(&mut self, walk: NavWalk) {
+        let nav = &mut *self.nav;
+        let flag = match walk {
+            NavWalk::AllowTeleports => &mut nav.allow_teleports,
+            NavWalk::AllowWilderness => &mut nav.allow_wilderness,
+            NavWalk::AllowBankFetch => &mut nav.allow_bank_fetch,
+            NavWalk::AllowPrereqDialogue => &mut nav.allow_prereq_dialogue,
+            NavWalk::AllowQuestStart => &mut nav.allow_quest_start,
+            NavWalk::AllowDangerZones => return,
         };
-        next[index] = !next[index];
-        *self.nav = frontend_core::WalkGlobals {
-            allow_teleports: next[0],
-            allow_wilderness: next[1],
-            allow_bank_fetch: next[2],
-            allow_danger_zones: next[3],
-            allow_prereq_dialogue: next[4],
-            allow_quest_start: next[5],
-        };
+        *flag = !*flag;
     }
 }

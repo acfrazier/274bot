@@ -74,6 +74,7 @@ pub mod selection;
 pub mod server_roster;
 pub mod session;
 pub mod setting;
+pub mod setting_registry;
 pub mod slot_view;
 pub mod surface;
 #[cfg(any(test, feature = "test-support"))]
@@ -180,6 +181,9 @@ pub use session::{
     TUTORIAL_SKIP_CHEAT, TUTORIAL_SKIP_LABEL,
 };
 pub use setting::{Setting, SettingStatus};
+pub use setting_registry::{
+    lamp_skill_names, PendingSettingMap, SettingSpec, SETTING_COUNT, SETTING_SPECS,
+};
 pub use slot_view::{SlotView, StatusBuf};
 pub use surface::{HeadlessSurface, SlotAttach, SlotSurface, SpawnProfile};
 pub use views::{

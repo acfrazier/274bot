@@ -200,6 +200,28 @@ pub(crate) struct SettingDrafts {
     pub(crate) combat_policy_path_dirty: bool,
 }
 
+impl SettingDrafts {
+    /// Drop each unsettled draft whose write is no longer pending.
+    pub(crate) fn settle(&mut self, pending: frontend_core::PendingSettingMap) {
+        use frontend_core::Setting;
+        pending.settle_draft(Setting::Draw(DrawSwitch::CaptureInput), &mut self.capture);
+        pending.settle_draft(
+            Setting::Draw(DrawSwitch::SidecarFullRate),
+            &mut self.sidecar_50,
+        );
+        pending.settle_draft(
+            Setting::Draw(DrawSwitch::FocusedFullRate),
+            &mut self.focused_50,
+        );
+        pending.settle_draft(Setting::QuesterPaths, &mut self.quester_enabled);
+        pending.settle_draft(Setting::MapBake, &mut self.map_bake);
+        pending.settle_draft(Setting::ViewportResidency, &mut self.viewport_residency);
+        pending.settle_draft(Setting::SessionLog, &mut self.session_log);
+        pending.settle_draft(Setting::FriendlyTargets, &mut self.treat_vault_friendly);
+        pending.settle_draft(Setting::CombatEngine, &mut self.combat_engine);
+    }
+}
+
 /// The saved setting a shared Nav member belongs to.
 pub(super) fn nav_member_setting(key: &str) -> frontend_core::Setting {
     use frontend_core::{NavPreference as N, Setting};

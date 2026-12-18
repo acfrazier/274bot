@@ -16,6 +16,7 @@ use crate::command::{CommandFailure, Completion, DrawSwitch, FailureKind, Subjec
 use crate::nav_prefs::NavPreference;
 use crate::quester_paths::QuesterPathsView;
 use crate::setting::{Setting, SettingStatus};
+use crate::setting_registry::PendingSettingMap;
 use crate::surface::SlotSurface;
 use crate::walk_permissions::WalkGlobalsView;
 use crate::OperatorSession;
@@ -32,6 +33,12 @@ impl<Io> OperatorSession<Io> {
     /// Core state: closing and reopening a window or popup reconstructs it.
     pub fn setting_status(&self, setting: Setting) -> SettingStatus<'_> {
         self.settings.status(setting)
+    }
+
+    /// Every setting whose accepted write has no terminal result yet, read
+    /// once per poll instead of one status read per setting.
+    pub fn pending_settings(&self) -> PendingSettingMap {
+        self.settings.pending()
     }
 
     /// The retained failure text of `setting`, if any.
