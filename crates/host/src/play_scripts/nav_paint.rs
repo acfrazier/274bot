@@ -53,7 +53,7 @@ impl ScriptNavPaint {
         let navs = self.navs.lock().ok()?;
         let bot = navs.get(name)?;
         bot.native_walk.as_ref().filter(|owner| owner.live())?;
-        bot.walk_guard.as_ref()?;
-        bot.has_route().then_some(bot.cure_poison)
+        bot.guard.walk_guard.as_ref()?;
+        bot.has_route().then_some(bot.guard.cure_poison)
     }
 }

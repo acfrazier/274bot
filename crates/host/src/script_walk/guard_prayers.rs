@@ -14,14 +14,14 @@ impl WalkGuardOff {
 }
 
 pub(in super::super) fn owe_walk_guard_off(bot: &mut NavBot) {
-    bot.manual_guard_generation = None;
-    if let Some(guard) = bot.walk_guard.take() {
+    bot.guard.manual_guard_generation = None;
+    if let Some(guard) = bot.guard.walk_guard.take() {
         let awaiting_on = guard.pending_protect().is_some();
         let admitted_tick = guard.pending_protect_tick().unwrap_or_default();
         let (end, fallback_component) = guard.end();
         if let GuardOp::IfButton { component } = end {
-            if component > 0 && bot.walk_guard_off.is_none() {
-                bot.walk_guard_off = Some(WalkGuardOff {
+            if component > 0 && bot.guard.walk_guard_off.is_none() {
+                bot.guard.walk_guard_off = Some(WalkGuardOff {
                     component,
                     fallback_component,
                     admitted_tick,
@@ -44,11 +44,11 @@ pub(crate) fn owe_combat_prayers_off(
     if owned.is_empty() {
         return;
     }
-    if let Some(debt) = bot.combat_prayer_off.as_mut() {
+    if let Some(debt) = bot.guard.combat_prayer_off.as_mut() {
         debt.owned.merge(owned);
         debt.awaiting_on.merge(owned);
     } else {
-        bot.combat_prayer_off = Some(CombatPrayerOff {
+        bot.guard.combat_prayer_off = Some(CombatPrayerOff {
             owned,
             awaiting_on: owned,
             admitted_tick: tick,
@@ -63,14 +63,14 @@ pub(crate) fn finish_combat_prayers(
     bot: &mut NavBot,
     account: Option<&str>,
 ) {
-    if bot.combat_prayer_off.is_none() {
+    if bot.guard.combat_prayer_off.is_none() {
         return;
     }
     if player_dead(snapshot) {
-        bot.combat_prayer_off = None;
+        bot.guard.combat_prayer_off = None;
         return;
     }
-    let Some(debt) = bot.combat_prayer_off.as_mut() else {
+    let Some(debt) = bot.guard.combat_prayer_off.as_mut() else {
         return;
     };
     let Some(data) = prayer_cleanup_data(driver.revision()) else {
@@ -86,7 +86,7 @@ pub(crate) fn finish_combat_prayers(
             .iter()
             .find(|fact| debt.owned.contains(fact.varp))
         else {
-            bot.combat_prayer_off = None;
+            bot.guard.combat_prayer_off = None;
             return;
         };
         debt.current = Some(WalkGuardOff {
@@ -111,7 +111,7 @@ pub(crate) fn finish_combat_prayers(
         }
         debt.current = None;
         if debt.owned.is_empty() {
-            bot.combat_prayer_off = None;
+            bot.guard.combat_prayer_off = None;
         }
     }
 }
@@ -167,9 +167,9 @@ pub(crate) fn finish_walk_guard<D: Driver>(
     bot: &mut NavBot,
     account: Option<&str>,
 ) {
-    if let Some(off) = bot.walk_guard_off.as_mut() {
+    if let Some(off) = bot.guard.walk_guard_off.as_mut() {
         if !finish_prayer_off(driver, snapshot, off, account) {
-            bot.walk_guard_off = None;
+            bot.guard.walk_guard_off = None;
         }
     }
 }

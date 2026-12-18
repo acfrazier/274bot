@@ -19,7 +19,7 @@ pub(super) fn step_follow_and_publish<D: Driver>(
         abort_walk_on_bot(bot);
     }
     if bot.has_route() {
-        if arrival.arrived && bot.bank_fetch.is_none() && bot.requested_route == armed.armed {
+        if arrival.arrived && bot.aux.bank_fetch.is_none() && bot.requested_route == armed.armed {
             let guard_locked = guard_owns_input(bot, cx.snapshot.tick() as u16);
             owe_walk_guard_off(bot);
             if !guard_locked {
@@ -45,7 +45,8 @@ pub(super) fn step_follow_and_publish<D: Driver>(
         bot,
         cx.here,
         cx.snapshot.tick(),
-        bot.walk_guard
+        bot.guard
+            .walk_guard
             .as_ref()
             .is_some_and(|guard| guard.blocks_follow(cx.snapshot.tick() as u16))
             .then_some(WalkWaitReason::WalkGuard),
@@ -65,6 +66,7 @@ pub(super) fn follow_bot_route<D: Driver>(
     tick_compat_guard(driver, cx, bot);
     let skip_follow = !bot.has_route()
         || bot
+            .guard
             .walk_guard
             .as_ref()
             .is_some_and(|guard| guard.blocks_follow(cx.snapshot.tick() as u16));
@@ -79,7 +81,7 @@ pub(super) fn follow_bot_route<D: Driver>(
         let owned_estimated_end = arrival.estimated_endpoint
             && bot.requested_route == armed.armed
             && bot.route_request_id == bot.walk_request_id
-            && bot.bank_fetch.is_none();
+            && bot.aux.bank_fetch.is_none();
         let reached_endpoint = follow_outcome
             .as_ref()
             .is_some_and(|outcome| matches!(outcome, nav_executor::TravelOutcome::Arrived { .. }));
@@ -98,7 +100,7 @@ pub(super) fn follow_bot_route<D: Driver>(
 
 /// Whether the route is the Walk step of a bank session's stand.
 fn stand_walk_route(bot: &NavBot, route: &crate::walk_plan::RoutePath) -> bool {
-    bot.bank_fetch.as_ref().is_some_and(|p| {
+    bot.aux.bank_fetch.as_ref().is_some_and(|p| {
         matches!(
             p.steps.front(),
             Some(BankStep::Walk { x, z, level })
@@ -115,19 +117,20 @@ fn tick_compat_guard<D: Driver>(driver: &mut D, cx: &NavStepContext<'_>, bot: &m
         .admission
         .as_ref()
         .is_some_and(|admission| admission.compat_v1)
-        || bot.walk_guard_off.is_some()
+        || bot.guard.walk_guard_off.is_some()
     {
         return;
     }
     let op = tick_walk_guard(
         driver,
         cx.snapshot,
-        &mut bot.walk_guard,
-        bot.condition
+        &mut bot.guard.walk_guard,
+        bot.guard
+            .condition
             .current()
             .filter(|fact| fact.tick == cx.snapshot.tick()),
         Some(cx.name),
-        bot.cure_poison,
+        bot.guard.cure_poison,
     );
     record_unprotectable(bot, cx.snapshot.tick(), op.as_ref());
 }

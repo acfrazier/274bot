@@ -211,7 +211,7 @@ fn publish_cure_poison(
 ) {
     let mut navs = navs.lock().expect("navs mutex poisoned");
     if let Some(bot) = navs.get_mut(name) {
-        bot.cure_poison = cure_poison;
+        bot.guard.cure_poison = cure_poison;
     }
 }
 
@@ -632,7 +632,7 @@ fn apply_prayer_cleanup(
     }
     if let Some(bot) = bots.get_mut(frame.name) {
         super::super::script_walk::finish_combat_prayers(driver, snapshot, bot, Some(frame.name));
-        bot.combat_prayer_off.is_some()
+        bot.guard.combat_prayer_off.is_some()
     } else {
         false
     }
@@ -722,7 +722,7 @@ fn deliver_slot_nav_outcomes(
                     }
                 })
         };
-        host_results_dirty |= slot.observe_walk_outcome(bot.walk_outcome_seq, terminal_request);
+        host_results_dirty |= slot.observe_walk_outcome(bot.outcome.seq, terminal_request);
     }
     host_results_dirty
 }

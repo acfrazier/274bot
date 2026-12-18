@@ -23,7 +23,11 @@ pub(super) fn sample_bank_pick_burst_owners(
         let observations: Vec<_> = runs
             .iter()
             .filter_map(|(_, account)| {
-                let owner = navs.get(account)?.bank_pick.work_observation_for_test()?;
+                let owner = navs
+                    .get(account)?
+                    .aux
+                    .bank_pick
+                    .work_observation_for_test()?;
                 Some((account.clone(), owner))
             })
             .collect();
@@ -31,9 +35,9 @@ pub(super) fn sample_bank_pick_burst_owners(
             && observations.len() == BANK_PICK_BURST_GUESTS
             && match observations.first() {
                 Some((account, _)) => {
-                    let first = &navs[account].bank_pick;
+                    let first = &navs[account].aux.bank_pick;
                     observations.iter().all(|(account, _)| {
-                        first.query_inputs_match_for_test(&navs[account].bank_pick)
+                        first.query_inputs_match_for_test(&navs[account].aux.bank_pick)
                     })
                 }
                 None => false,

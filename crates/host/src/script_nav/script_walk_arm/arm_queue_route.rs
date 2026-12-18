@@ -461,7 +461,7 @@ impl ScriptWalkArm {
             .lock()
             .expect("navs mutex poisoned")
             .get(&self.name)
-            .and_then(|bot| bot.condition.current().copied());
+            .and_then(|bot| bot.guard.condition.current().copied());
         Some(crate::admission::capture_excluding(
             snapshot,
             crate::admission::CaptureFlags {
@@ -725,8 +725,8 @@ fn walk_admission(bot: &NavBot, walk: &WalkDraft, same_owner: bool) -> crate::ad
 
 /// Clears the bot's bank pick and walk-route ticket that a new walk replaces.
 fn reset_superseded_walk_work(bot: &mut NavBot) {
-    if bot.bank_pick.walking(bot.route_generation) {
-        bot.bank_pick.reset();
+    if bot.aux.bank_pick.walking(bot.route_generation) {
+        bot.aux.bank_pick.reset();
     }
     if bot
         .route_ticket
@@ -744,15 +744,17 @@ fn stamp_admission(
     admission: &mut crate::admission::Admission,
     zones: ZoneExempt,
 ) {
-    admission.input.set_off_debt(bot.walk_guard_off.is_some());
+    admission
+        .input
+        .set_off_debt(bot.guard.walk_guard_off.is_some());
     admission.grants = zones;
     admission.generation = bot.route_generation.wrapping_add(1);
     match bot.admission.as_deref_mut() {
         Some(pending) => *pending = *admission,
         None => bot.admission = Some(Box::new(*admission)),
     }
-    if bot.bank_pick.walking(bot.route_generation) {
-        bot.bank_pick.reset_for_route_replacement();
+    if bot.aux.bank_pick.walking(bot.route_generation) {
+        bot.aux.bank_pick.reset_for_route_replacement();
     }
     bot.route_generation = admission.generation;
 }
@@ -771,7 +773,7 @@ fn retarget_compat_walk(bot: &mut NavBot, request_id: u64) {
 
 /// Records the request's identity and its exclusions and owner on the bot.
 fn record_walk_request(bot: &mut NavBot, walk: &WalkDraft) {
-    bot.manual_walk_cancelled_detail = false;
+    bot.outcome.manual_cancelled_detail = false;
     bot.walk_request_id = walk.request_id;
     bot.native_walk_blocked = None;
     bot.walk_outcome_detail = None;

@@ -645,7 +645,7 @@ struct ScriptWalk {
 fn script_walk(play: &super::Play, account: &str, world: &NavWorld) -> ScriptWalk {
     let navs = play.nav.navs.lock().unwrap();
     let bot = navs.get(account);
-    let pending = bot.and_then(|bot| bot.bank_fetch.as_ref());
+    let pending = bot.and_then(|bot| bot.aux.bank_fetch.as_ref());
     let final_route = pending
         .map(|pending| final_route_lines(&pending.final_route, world))
         .or_else(|| {
@@ -674,16 +674,10 @@ fn script_walk(play: &super::Play, account: &str, world: &NavWorld) -> ScriptWal
         final_route,
         routed: bot.is_some_and(|bot| bot.has_route() || bot.route_work_pending()),
         quest_evidence_truth,
-        failed: bot.is_some_and(|bot| bot.walk_outcome_failed),
-        outcome_seq: bot.map_or(0, |bot| bot.walk_outcome_seq),
-        outcome_target: bot.map(|bot| {
-            [
-                bot.walk_outcome_x,
-                bot.walk_outcome_z,
-                bot.walk_outcome_level,
-            ]
-        }),
-        no_path: bot.is_some_and(|bot| bot.walk_outcome_no_path),
+        failed: bot.is_some_and(|bot| bot.outcome.failed),
+        outcome_seq: bot.map_or(0, |bot| bot.outcome.seq),
+        outcome_target: bot.map(|bot| [bot.outcome.x, bot.outcome.z, bot.outcome.level]),
+        no_path: bot.is_some_and(|bot| bot.outcome.no_path),
         failure_detail: bot.and_then(|bot| bot.walk_outcome_detail.clone()),
     }
 }

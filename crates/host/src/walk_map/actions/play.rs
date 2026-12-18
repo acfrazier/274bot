@@ -223,7 +223,7 @@ impl Play {
             .clone();
         let mut navs = self.nav.navs.lock().expect("navs mutex poisoned");
         let bot = navs.entry(name.to_string()).or_default();
-        bot.manual_arm = Some(std::sync::Arc::downgrade(&manual));
+        bot.guard.manual_arm = Some(std::sync::Arc::downgrade(&manual));
     }
 
     /// Consume a destination plan into one `map_walk` per requested slot.

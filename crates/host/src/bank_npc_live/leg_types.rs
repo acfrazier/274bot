@@ -217,7 +217,7 @@ impl Live {
                 .lock()
                 .expect("navs mutex poisoned")
                 .get(&self.name)
-                .and_then(|bot| bot.bank_fetch.as_ref())
+                .and_then(|bot| bot.aux.bank_fetch.as_ref())
                 .map(|p| p.steps.front().cloned()),
             Owner::Panel => self
                 .arm

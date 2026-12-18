@@ -300,7 +300,7 @@ fn finish_native_approach(
 fn post_native_clock_progress(slot: &mut script::SlotScript, bot: &mut NavBot, tick: u64) {
     let clock = match (
         bot.traveller.take_clock_progress(),
-        bot.bank_fetch_clock_progress.take(),
+        bot.aux.bank_fetch_clock_progress.take(),
     ) {
         (Some(a), Some(b)) => Some(a.max(b)),
         (a, b) => a.or(b),
@@ -379,11 +379,11 @@ fn outcome_end(bot: &NavBot, request_id: u64) -> script::native::WalkEnd {
         .filter(|(request, _)| *request == request_id)
         .map(|(_, end)| end.clone());
     typed_failure.unwrap_or({
-        if bot.walk_outcome_no_path {
+        if bot.outcome.no_path {
             script::native::WalkEnd::NoPath
-        } else if bot.walk_outcome_blocked {
+        } else if bot.outcome.blocked {
             script::native::WalkEnd::Blocked
-        } else if bot.walk_outcome_failed {
+        } else if bot.outcome.failed {
             script::native::WalkEnd::Failed
         } else {
             script::native::WalkEnd::RouteEnded
@@ -399,11 +399,11 @@ fn outcome_goal(bot: &NavBot, end: &script::native::WalkEnd) -> Option<api::snap
         script::native::WalkEnd::Arrived | script::native::WalkEnd::RouteEnded
     ) && bot.route_arrival == nav_planner::contract::ArrivalKind::Area
         && bot.route_loc_id.is_none()
-        && bot.walk_outcome_radius == 0)
+        && bot.outcome.radius == 0)
         .then_some(api::snapshot::WorldTile {
-            x: bot.walk_outcome_x,
-            z: bot.walk_outcome_z,
-            level: bot.walk_outcome_level,
+            x: bot.outcome.x,
+            z: bot.outcome.z,
+            level: bot.outcome.level,
         })
 }
 
@@ -413,7 +413,7 @@ fn outcome_goal(bot: &NavBot, end: &script::native::WalkEnd) -> Option<api::snap
 /// the owner still holds. A revoked owner receives neither.
 pub(super) fn deliver_native_walk_end(slot: &mut script::SlotScript, bot: &mut NavBot, tick: u64) {
     post_native_clock_progress(slot, bot, tick);
-    for (owner, event) in bot.walk_guard_events.drain(..) {
+    for (owner, event) in bot.guard.walk_guard_events.drain(..) {
         slot.notify_native_walk(&owner, event);
     }
     deliver_terminal_walk_end(slot, bot, tick);
@@ -421,8 +421,8 @@ pub(super) fn deliver_native_walk_end(slot: &mut script::SlotScript, bot: &mut N
         return;
     };
     if !owner.live()
-        || bot.walk_outcome_seq == 0
-        || bot.native_receipt_seq == bot.walk_outcome_seq
+        || bot.outcome.seq == 0
+        || bot.native_receipt_seq == bot.outcome.seq
         || bot.walk_outcome_request_id != owner.request_id().get()
         || bot.walk_outcome_generation != bot.route_generation
     {
@@ -471,7 +471,7 @@ pub(super) fn deliver_native_walk_end(slot: &mut script::SlotScript, bot: &mut N
             prereq_allow: None,
         },
     );
-    bot.native_receipt_seq = bot.walk_outcome_seq;
+    bot.native_receipt_seq = bot.outcome.seq;
     bot.native_walk_blocked = None;
     bot.walk_outcome_detail = None;
 }
@@ -482,11 +482,11 @@ pub(super) fn deliver_native_advice(
     tick: u64,
 ) -> bool {
     let mut completed = false;
-    if let Some((authority, receipt)) = bot.bank_pick.take_native_receipt() {
+    if let Some((authority, receipt)) = bot.aux.bank_pick.take_native_receipt() {
         slot.complete_native_bank_pick(&authority, receipt);
         completed = true;
     }
-    if let Some((authority, receipt)) = bot.bank_pick.take_service_receipt() {
+    if let Some((authority, receipt)) = bot.aux.bank_pick.take_service_receipt() {
         slot.complete_native_service_pick(&authority, receipt);
         completed = true;
     }
@@ -518,10 +518,10 @@ pub(super) fn host_completion_changed(
     let Some(last) = slot.posted_snapshot_facts() else {
         return false;
     };
-    let inspect = &bot.inspect;
+    let inspect = &bot.aux.inspect;
     let route = last.route_inspect;
     last.bank_selection != bank_selection
-        || last.walk_outcome_seq != bot.walk_outcome_seq
+        || last.walk_outcome_seq != bot.outcome.seq
         || route.latest
             != inspect
                 .latest

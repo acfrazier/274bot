@@ -130,7 +130,7 @@ impl Play {
                 "route_work_pending": bot.route_work_pending(),
                 "pending": bot.pending_route.is_some(),
                 "requested": bot.requested_route.is_some(),
-                "bank_fetch": bot.bank_fetch.is_some(),
+                "bank_fetch": bot.aux.bank_fetch.is_some(),
                 "carry": bot.carried_walk.is_some(),
                 "route_generation": bot.route_generation,
                 "request_id": bot.walk_request_id,
@@ -140,22 +140,22 @@ impl Play {
                 "requested_destination": bot.requested_route.as_ref().map(|(tile, ..)| [
                     tile.x, tile.z, tile.level,
                 ]),
-                "outcome_radius": bot.walk_outcome_radius,
+                "outcome_radius": bot.outcome.radius,
                 "route_destination": bot.route_destination().map(|route| [
                     route.x, route.z, route.level,
                 ]),
                 "follow_aim": bot.traveller.current_aim().map(|aim| [
                     aim.x, aim.z, aim.level,
                 ]),
-                "outcome_seq": bot.walk_outcome_seq,
+                "outcome_seq": bot.outcome.seq,
                 "outcome_generation": bot.walk_outcome_generation,
                 "outcome_request_id": bot.walk_outcome_request_id,
-                "failed": bot.walk_outcome_failed,
-                "blocked": bot.walk_outcome_blocked,
-                "reason": format!("{:?}", bot.walk_outcome_cancel_reason),
+                "failed": bot.outcome.failed,
+                "blocked": bot.outcome.blocked,
+                "reason": format!("{:?}", bot.outcome.cancel_reason),
                 "compat_v1": bot.compat_v1,
-                "guard_active": bot.walk_guard.is_some(),
-                "off_debt": bot.walk_guard_off.is_some(),
+                "guard_active": bot.guard.walk_guard.is_some(),
+                "off_debt": bot.guard.walk_guard_off.is_some(),
                 "admission": bot.admission.as_deref().map(|admission| serde_json::json!({
                     "policy": format!("{:?}", admission.decision.policy),
                     "prayer": admission.allow.prayer,
@@ -168,8 +168,8 @@ impl Play {
                         "crossings": assessment.plan.intervals.len(),
                     })
                 }),
-                "user_move_intent_seq": bot.user_move_intent_seq,
-                "destination": [bot.walk_outcome_x, bot.walk_outcome_z, bot.walk_outcome_level],
+                "user_move_intent_seq": bot.outcome.user_move_intent_seq,
+                "destination": [bot.outcome.x, bot.outcome.z, bot.outcome.level],
             })
         });
         serde_json::json!({ "script": script, "nav": nav })

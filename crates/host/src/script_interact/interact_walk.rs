@@ -540,6 +540,7 @@ pub(super) fn dispatch_duel_accept(
         let offer = &mut navs
             .entry(context.name.to_string())
             .or_default()
+            .aux
             .duel_offer_partner;
         validated_duel_accept(context.snapshot, &controls, offer, screen, partner, rules)
     });
@@ -573,7 +574,7 @@ pub(super) fn dispatch_duel_accept(
             .expect("navs mutex poisoned")
             .get_mut(context.name)
         {
-            bot.duel_offer_partner = None;
+            bot.aux.duel_offer_partner = None;
         }
     }
     sent

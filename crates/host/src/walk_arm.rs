@@ -517,7 +517,10 @@ fn latch_refused_arm(
 fn with_walk_arm_bot<R>(arm: &mut WalkArm, run: impl FnOnce(&mut NavBot) -> R) -> R {
     let mut bot = NavBot {
         route: arm.route.take(),
-        bank_fetch: arm.bank_fetch.take(),
+        aux: crate::script_runtime::AuxNavJobs {
+            bank_fetch: arm.bank_fetch.take(),
+            ..Default::default()
+        },
         traveller: std::mem::take(&mut arm.traveller),
         route_generation: arm.route_generation,
         admission: arm.admission.take(),
@@ -528,7 +531,7 @@ fn with_walk_arm_bot<R>(arm: &mut WalkArm, run: impl FnOnce(&mut NavBot) -> R) -
     };
     let result = run(&mut bot);
     arm.route = bot.route.take();
-    arm.bank_fetch = bot.bank_fetch.take();
+    arm.bank_fetch = bot.aux.bank_fetch.take();
     arm.traveller = std::mem::take(&mut bot.traveller);
     arm.admission = bot.admission.take();
     arm.assessment = bot.assessment.take();

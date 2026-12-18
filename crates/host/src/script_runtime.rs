@@ -16,7 +16,7 @@ pub(crate) use script_nav::pump_route_work;
 #[cfg(any(feature = "js", feature = "luau"))]
 pub(super) use script_nav::PostedWalkOutcome;
 pub(super) use script_nav::{
-    blocked_zone_detail, hold_script_nav, reset_script_nav, zone_witness_items, NavBot,
+    blocked_zone_detail, hold_script_nav, reset_script_nav, zone_witness_items, AuxNavJobs, NavBot,
     ScriptRouteExclusions, ScriptWalkArm,
 };
 use script_nav::{log_walk_arm_bot, take_carried_walk};

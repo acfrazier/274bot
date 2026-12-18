@@ -214,8 +214,8 @@ fn reserve_admission<L, E>(
             return None;
         }
     };
-    let generation = bot.inspect.generation;
-    let Some(revision) = bot.inspect.next_revision() else {
+    let generation = bot.aux.inspect.generation;
+    let Some(revision) = bot.aux.inspect.next_revision() else {
         refuse_locked(bot, req.request_id, "spawn-failed");
         return None;
     };
@@ -235,11 +235,11 @@ fn reserve_admission<L, E>(
 /// Rejects a duplicate request, or one the bot cannot admit, and records the
 /// refusal. Returns `true` when the request may proceed.
 fn admission_gate(bot: &mut NavBot, request_id: u64) -> bool {
-    if bot.inspect.is_duplicate(request_id) {
+    if bot.aux.inspect.is_duplicate(request_id) {
         return false;
     }
-    if !bot.inspect.can_admit(bot.inspect.pending.is_some()) {
-        bot.inspect.refuse_unreserved(request_id);
+    if !bot.aux.inspect.can_admit(bot.aux.inspect.pending.is_some()) {
+        bot.aux.inspect.refuse_unreserved(request_id);
         return false;
     }
     true
@@ -265,29 +265,29 @@ fn install_pending(
             .lock()
             .expect("inspection navigation state mutex poisoned");
         let bot = all.entry(name.to_string()).or_default();
-        if bot.inspect.generation != generation || bot.inspect.is_duplicate(request_id) {
+        if bot.aux.inspect.generation != generation || bot.aux.inspect.is_duplicate(request_id) {
             return false;
         }
-        if !bot.inspect.can_admit(bot.inspect.pending.is_some()) {
-            bot.inspect.refuse_unreserved(request_id);
+        if !bot.aux.inspect.can_admit(bot.aux.inspect.pending.is_some()) {
+            bot.aux.inspect.refuse_unreserved(request_id);
             return false;
         }
-        let replaced = bot.inspect.pending.take();
+        let replaced = bot.aux.inspect.pending.take();
         if let Some(old) = replaced.as_ref() {
             let old_capture = old.capture_ref();
-            bot.inspect.note_replaced(old_capture.request_id);
-            bot.inspect.publish(InspectTerminal::refusal(
+            bot.aux.inspect.note_replaced(old_capture.request_id);
+            bot.aux.inspect.publish(InspectTerminal::refusal(
                 old_capture.request_id,
                 old_capture.generation,
                 "stale",
             ));
         }
         if request_id != 0 {
-            bot.inspect.accepted_id = request_id;
+            bot.aux.inspect.accepted_id = request_id;
         }
-        bot.inspect.live_world = Some(Arc::clone(&pending.capture_ref().world));
-        bot.inspect.pending_id = request_id;
-        bot.inspect.pending = Some(pending);
+        bot.aux.inspect.live_world = Some(Arc::clone(&pending.capture_ref().world));
+        bot.aux.inspect.pending_id = request_id;
+        bot.aux.inspect.pending = Some(pending);
         replaced
     };
     drop(replaced);
@@ -316,13 +316,13 @@ pub(in crate::script_runtime::route_inspect) fn refuse_current(
     let Some(bot) = all.get_mut(name) else {
         return;
     };
-    if bot.inspect.generation != generation || bot.inspect.is_duplicate(request_id) {
+    if bot.aux.inspect.generation != generation || bot.aux.inspect.is_duplicate(request_id) {
         return;
     }
-    if bot.inspect.can_admit(bot.inspect.pending.is_some()) {
+    if bot.aux.inspect.can_admit(bot.aux.inspect.pending.is_some()) {
         refuse_locked(bot, request_id, reason);
     } else {
-        bot.inspect.refuse_unreserved(request_id);
+        bot.aux.inspect.refuse_unreserved(request_id);
     }
 }
 
@@ -345,18 +345,21 @@ fn claim_pending(
         .lock()
         .expect("inspection navigation state mutex poisoned");
     let bot = all.get_mut(name)?;
-    if bot.inspect.active_ticket.is_some() || bot.inspect.polling || bot.inspect.submitting {
+    if bot.aux.inspect.active_ticket.is_some()
+        || bot.aux.inspect.polling
+        || bot.aux.inspect.submitting
+    {
         return None;
     }
-    let pending = bot.inspect.pending.take()?;
+    let pending = bot.aux.inspect.pending.take()?;
     let capture = pending.capture_ref();
     let request_id = capture.request_id;
     let generation = capture.generation;
     let world = Arc::downgrade(&capture.world);
-    bot.inspect.pending_id = 0;
-    bot.inspect.submitting_id = request_id;
-    bot.inspect.submitting = true;
-    bot.inspect.executing = true;
+    bot.aux.inspect.pending_id = 0;
+    bot.aux.inspect.submitting_id = request_id;
+    bot.aux.inspect.submitting = true;
+    bot.aux.inspect.executing = true;
     Some((pending, generation, request_id, world))
 }
 
@@ -417,16 +420,16 @@ fn settle_submission(
     let Some(bot) = all.get_mut(name) else {
         return discard_attempt(attempt);
     };
-    if bot.inspect.generation != generation || bot.inspect.submitting_id != request_id {
-        if bot.inspect.submitting_id == request_id {
-            bot.inspect.submitting = false;
-            bot.inspect.submitting_id = 0;
-            bot.inspect.executing = bot.inspect.active_ticket.is_some();
+    if bot.aux.inspect.generation != generation || bot.aux.inspect.submitting_id != request_id {
+        if bot.aux.inspect.submitting_id == request_id {
+            bot.aux.inspect.submitting = false;
+            bot.aux.inspect.submitting_id = 0;
+            bot.aux.inspect.executing = bot.aux.inspect.active_ticket.is_some();
         }
         return discard_attempt(attempt);
     }
-    bot.inspect.submitting = false;
-    bot.inspect.submitting_id = 0;
+    bot.aux.inspect.submitting = false;
+    bot.aux.inspect.submitting_id = 0;
     settle_current(bot, (generation, request_id, world), attempt)
 }
 
@@ -450,49 +453,49 @@ fn settle_current(
             ticket,
             cancellation,
         } => {
-            bot.inspect.active_ticket = Some(InspectTicketRef::new(ticket));
-            bot.inspect.cancellation = cancellation;
-            bot.inspect.active_world = Some(world);
-            bot.inspect.active_generation = Some(generation);
-            bot.inspect.running_id = request_id;
-            bot.inspect.executing = true;
+            bot.aux.inspect.active_ticket = Some(InspectTicketRef::new(ticket));
+            bot.aux.inspect.cancellation = cancellation;
+            bot.aux.inspect.active_world = Some(world);
+            bot.aux.inspect.active_generation = Some(generation);
+            bot.aux.inspect.running_id = request_id;
+            bot.aux.inspect.executing = true;
             (None, None)
         }
         SubmitAttempt::Full(pending) => {
-            let discard = if bot.inspect.pending.is_none() {
-                bot.inspect.pending_id = pending.capture_ref().request_id;
-                bot.inspect.pending = Some(pending);
+            let discard = if bot.aux.inspect.pending.is_none() {
+                bot.aux.inspect.pending_id = pending.capture_ref().request_id;
+                bot.aux.inspect.pending = Some(pending);
                 None
             } else {
                 let old = pending.capture_ref();
-                bot.inspect.note_replaced(old.request_id);
-                bot.inspect.publish(InspectTerminal::refusal(
+                bot.aux.inspect.note_replaced(old.request_id);
+                bot.aux.inspect.publish(InspectTerminal::refusal(
                     old.request_id,
                     old.generation,
                     "stale",
                 ));
                 Some(pending)
             };
-            bot.inspect.executing = bot.inspect.active_ticket.is_some();
+            bot.aux.inspect.executing = bot.aux.inspect.active_ticket.is_some();
             (None, discard)
         }
         SubmitAttempt::Failed(pending) => {
             let old = pending.capture_ref();
-            if bot.inspect.pending.is_some() {
-                bot.inspect.note_replaced(old.request_id);
-                bot.inspect.publish(InspectTerminal::refusal(
+            if bot.aux.inspect.pending.is_some() {
+                bot.aux.inspect.note_replaced(old.request_id);
+                bot.aux.inspect.publish(InspectTerminal::refusal(
                     old.request_id,
                     old.generation,
                     "stale",
                 ));
             } else if old.request_id != 0 {
-                bot.inspect.publish(InspectTerminal::refusal(
+                bot.aux.inspect.publish(InspectTerminal::refusal(
                     old.request_id,
                     old.generation,
                     "spawn-failed",
                 ));
             }
-            bot.inspect.executing = bot.inspect.active_ticket.is_some();
+            bot.aux.inspect.executing = bot.aux.inspect.active_ticket.is_some();
             (None, Some(pending))
         }
     }

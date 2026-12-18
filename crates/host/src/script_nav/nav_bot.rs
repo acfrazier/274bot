@@ -31,7 +31,7 @@ impl NavBot {
     pub(crate) fn walk_work_live(&self) -> bool {
         self.has_route()
             || self.route_work_pending()
-            || self.bank_fetch.is_some()
+            || self.aux.bank_fetch.is_some()
             || self.carried_walk.is_some()
     }
 
@@ -39,7 +39,7 @@ impl NavBot {
     /// runs. An advisory or an already-ended owner does not own the guard.
     pub(crate) fn walk_observation_active(&self) -> bool {
         self.has_route()
-            || self.bank_fetch.is_some()
+            || self.aux.bank_fetch.is_some()
             || self.admission_pending
             || self.route_ticket.as_ref().is_some_and(|owner| {
                 owner.active && matches!(owner.kind, RouteDemandKind::Walk { .. })
@@ -205,7 +205,7 @@ impl NavBot {
         self.route_result_custody = Some(custody);
         self.map_route_generation = crate::walk_map::next_map_route_generation();
         self.route_request_id = request_id;
-        self.bank_fetch = pending;
+        self.aux.bank_fetch = pending;
         self.allow_teleports = allow_teleports;
         self.route_quest_evidence = quest_evidence;
         true
@@ -272,19 +272,20 @@ impl NavBot {
         self.compat_walk_handed_over()
             || self.native_walk.as_ref().is_some_and(|owner| owner.live())
             || self.has_route()
-            || self.bank_fetch.is_some()
+            || self.aux.bank_fetch.is_some()
             || self
+                .guard
                 .walk_guard_off
                 .as_ref()
                 .is_some_and(|off| off.blocks_nav(tick))
-            || self.combat_prayer_off.is_some()
+            || self.guard.combat_prayer_off.is_some()
     }
 
     /// Whether a script walk is armed, in flight or following.
     pub(crate) fn script_walk_armed(&self) -> bool {
         self.compat_walk.is_some()
             || self.has_route()
-            || self.bank_fetch.is_some()
+            || self.aux.bank_fetch.is_some()
             || self.route_work_pending()
             || self.requested_route.is_some()
             || self.walk_request_id != 0
@@ -362,7 +363,7 @@ impl NavBot {
         self.compact_route = None;
         self.map_route_generation = crate::walk_map::next_map_route_generation();
         self.route_request_id = request_id;
-        self.bank_fetch = pending;
+        self.aux.bank_fetch = pending;
         self.allow_teleports = allow_teleports;
     }
 }

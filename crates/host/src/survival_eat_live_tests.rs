@@ -830,7 +830,7 @@ fn route_sample(play: &super::Play, account: &str) -> Option<RouteSample> {
     Some(RouteSample {
         request_id: bot.route_request_id,
         generation: bot.route_generation,
-        guard_active: bot.walk_guard.is_some(),
+        guard_active: bot.guard.walk_guard.is_some(),
         native_owner: bot.native_walk.is_some(),
         legs,
         walking_tiles,

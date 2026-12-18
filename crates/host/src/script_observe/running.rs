@@ -98,8 +98,8 @@ fn tick_condition_facts(
     let navs = frame.navs.lock().expect("navs mutex poisoned");
     let bot = navs.get(frame.name);
     (
-        bot.and_then(|bot| bot.condition.current().copied()),
-        bot.map(|bot| bot.condition.unknown_pulse()),
+        bot.and_then(|bot| bot.guard.condition.current().copied()),
+        bot.map(|bot| bot.guard.condition.unknown_pulse()),
         bot.and_then(|bot| bot.walk_globals_store.as_ref())
             .and_then(|preferences| preferences.pvp_globals().ok()),
     )
@@ -491,8 +491,8 @@ fn guardian_condition(
     let navs = frame.navs.lock().expect("navs mutex poisoned");
     let bot = navs.get(frame.name);
     let facts = (
-        bot.and_then(|bot| bot.condition.current().copied()),
-        bot.map(|bot| bot.condition.unknown_pulse()),
+        bot.and_then(|bot| bot.guard.condition.current().copied()),
+        bot.map(|bot| bot.guard.condition.unknown_pulse()),
     );
     facts
 }

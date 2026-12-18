@@ -555,7 +555,7 @@ fn poison_log_tick(message: &str, field: &str) -> Option<u32> {
 fn condition_sample(play: &Play, account: &str) -> Option<Value> {
     let navs = play.nav.navs.lock().unwrap();
     let bot = navs.get(account)?;
-    let condition = bot.condition.published();
+    let condition = bot.guard.condition.published();
     Some(json!({
         "tick": condition.tick,
         "poison": format!("{:?}", condition.poison),

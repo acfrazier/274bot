@@ -82,8 +82,8 @@ impl ScriptWalkArm {
                     policy: None,
                 },
                 |bot| NativeCompat {
-                    off_debt: bot.walk_guard_off.is_some(),
-                    condition: bot.condition.current().copied(),
+                    off_debt: bot.guard.walk_guard_off.is_some(),
+                    condition: bot.guard.condition.current().copied(),
                     compat_v1: bot.compat_v1,
                     policy: bot.compat_walk_native_policy(run),
                 },
@@ -120,6 +120,7 @@ impl ScriptWalkArm {
             .lock()
             .expect("navs mutex poisoned")
             .get(&self.name)?
+            .aux
             .bank_pick
             .walk_grant(assessment, run, nav, target)
     }
@@ -261,8 +262,8 @@ impl ScriptWalkArm {
     ) {
         let mut navs = self.navs.lock().expect("navs mutex poisoned");
         if let Some(bot) = navs.get_mut(&self.name) {
-            if bot.walk_guard.is_none() {
-                bot.walk_guard = guard;
+            if bot.guard.walk_guard.is_none() {
+                bot.guard.walk_guard = guard;
             }
             bot.route_dialogue_prefer = dialogue_prefer;
         }

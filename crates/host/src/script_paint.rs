@@ -43,7 +43,7 @@ fn walk_guard_survival(
     name: &str,
 ) -> Option<script::survival::SurvivalReport> {
     let navs = navs.lock().ok()?;
-    let guard = navs.get(name)?.walk_guard.as_ref()?;
+    let guard = navs.get(name)?.guard.walk_guard.as_ref()?;
     guard.survival_report()
 }
 

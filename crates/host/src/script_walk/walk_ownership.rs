@@ -83,7 +83,10 @@ pub(crate) fn take_manual_walk_ownership(
         let bot = all
             .get_mut(name)
             .expect("the slot intent counter was inserted");
-        bot.user_move_intent_seq = bot.user_move_intent_seq.saturating_add(count as u64);
+        bot.outcome.user_move_intent_seq = bot
+            .outcome
+            .user_move_intent_seq
+            .saturating_add(count as u64);
         let walk_work_live = bot.walk_work_live();
         let native_walk_live = bot.native_walk.as_ref().is_some_and(|owner| owner.live());
         let active_walk = walk_work_live || native_walk_live;
@@ -96,7 +99,7 @@ pub(crate) fn take_manual_walk_ownership(
             "walk outcome=cancelled reason=UserInput request={} generation={} intent_seq={} source={:?} manual_steps={} tick={} active_walk={} pause_owner={} native_walk_live={} walk_work_live={} route={} compact_route={} has_route={} pending_route={} route_ticket={} route_work_pending={} bank_fetch={} carried_walk={}",
             bot.walk_outcome_request_id,
             bot.walk_outcome_generation,
-            bot.user_move_intent_seq,
+            bot.outcome.user_move_intent_seq,
             frame.manual_move_intent,
             frame.manual_steps,
             tick,
@@ -133,7 +136,7 @@ fn host_walk_facts(bot: &NavBot) -> [bool; 8] {
         bot.pending_route.is_some(),
         bot.route_ticket.is_some(),
         bot.route_work_pending(),
-        bot.bank_fetch.is_some(),
+        bot.aux.bank_fetch.is_some(),
         bot.carried_walk.is_some(),
     ]
 }
@@ -311,7 +314,7 @@ pub(super) fn retain_door_crossing(bot: &mut NavBot, crossing: nav_executor::Doo
 pub(super) fn settle_route_end(bot: &mut NavBot, blocked: bool) {
     bot.clear_route();
     bot.crossing_tracker = Default::default();
-    if bot.bank_fetch.is_none() {
+    if bot.aux.bank_fetch.is_none() {
         if let Some((to, radius, allow_teleports, ..)) = bot.requested_route {
             if bot.walk_request_id != 0
                 && bot.route_request_id == bot.walk_request_id
@@ -359,7 +362,7 @@ pub(crate) fn apply_nav_follow_outcome(
                 why: nav_executor::HopFailure::EndBlocked,
                 ..
             },
-        ) if bot.bank_fetch.is_none() => {
+        ) if bot.aux.bank_fetch.is_none() => {
             settle_route_end(bot, true);
             bot.note_native_follow_failure(&failure);
         }
@@ -367,7 +370,7 @@ pub(crate) fn apply_nav_follow_outcome(
             publish_follow_failure(bot, &failure);
             bot.clear_route();
             if walking_stand {
-                bot.bank_fetch = None;
+                bot.aux.bank_fetch = None;
             }
         }
         None => {}

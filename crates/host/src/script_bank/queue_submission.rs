@@ -20,7 +20,7 @@ pub(crate) fn drain_bank_pick_cancellation(
         .lock()
         .expect("navigation state mutex is not poisoned")
         .get_mut(name)
-        .and_then(|bot| bot.bank_pick.pending_cancel.take());
+        .and_then(|bot| bot.aux.bank_pick.pending_cancel.take());
     if let Some((mut cancellation, reason)) = pending {
         let _ = cancellation.abandon(reason);
     }
@@ -34,7 +34,7 @@ pub(crate) fn drain_bank_pick_retired_owner(
         .lock()
         .expect("navigation state mutex is not poisoned")
         .get_mut(name)
-        .and_then(|bot| bot.bank_pick.retired_owner.take());
+        .and_then(|bot| bot.aux.bank_pick.retired_owner.take());
     drop(retired);
 }
 
@@ -59,7 +59,7 @@ fn claim_pending_job(
 ) -> Option<(u64, u64, Box<AdmittedBankPickJob>)> {
     let mut all = navs.lock().expect("navigation state mutex is not poisoned");
     let bot = all.get_mut(name)?;
-    let active = bot.bank_pick.current.as_mut()?;
+    let active = bot.aux.bank_pick.current.as_mut()?;
     if active.scope != scope
         || active.ticket.is_some()
         || active.submitting
@@ -132,7 +132,7 @@ fn apply_submission_attempt(
     let mut submission_ok = false;
     let mut all = navs.lock().expect("navigation state mutex is not poisoned");
     if let Some(bot) = all.get_mut(name) {
-        let pick = &mut bot.bank_pick;
+        let pick = &mut bot.aux.bank_pick;
         let current = pick.current.as_mut().filter(|active| {
             active.job.generation == generation
                 && active.job.request.request_id == request_id

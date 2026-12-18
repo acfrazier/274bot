@@ -100,30 +100,30 @@ fn snapshot_nav_state(
     match all.get_mut(name) {
         Some(b) => {
             #[cfg(feature = "js")]
-            let inspect_posted = b.inspect.posted();
+            let inspect_posted = b.aux.inspect.posted();
             #[cfg(not(feature = "js"))]
             let inspect_posted = route_inspect::PostedInspect::default();
             PostedNavState {
                 teleports_enabled: b.allow_teleports,
                 walk: PostedWalkOutcome {
-                    seq: b.walk_outcome_seq,
+                    seq: b.outcome.seq,
                     generation: b.walk_outcome_generation,
                     request_id: b.walk_outcome_request_id,
-                    failed: b.walk_outcome_failed,
-                    x: b.walk_outcome_x,
-                    z: b.walk_outcome_z,
-                    level: b.walk_outcome_level,
-                    radius: b.walk_outcome_radius,
-                    allow_teleports: b.walk_outcome_allow_teleports,
-                    blocked: b.walk_outcome_blocked,
-                    no_path: b.walk_outcome_no_path,
+                    failed: b.outcome.failed,
+                    x: b.outcome.x,
+                    z: b.outcome.z,
+                    level: b.outcome.level,
+                    radius: b.outcome.radius,
+                    allow_teleports: b.outcome.allow_teleports,
+                    blocked: b.outcome.blocked,
+                    no_path: b.outcome.no_path,
                     remaining_request_id: b.walk_request_id,
                     remaining: b.traveller.remaining() as u64,
-                    cancel_reason: b.walk_outcome_cancel_reason,
-                    user_move_intent_seq: b.user_move_intent_seq,
+                    cancel_reason: b.outcome.cancel_reason,
+                    user_move_intent_seq: b.outcome.user_move_intent_seq,
                 },
                 door_crossing: b.door_crossing.clone(),
-                walk_missing_carry: b.walk_missing_carry.clone(),
+                walk_missing_carry: b.outcome.missing_carry.clone(),
                 inspect_posted,
                 bank_selection,
             }

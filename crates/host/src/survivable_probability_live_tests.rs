@@ -69,13 +69,13 @@ impl Rig {
             let mut navs = self.navs.lock().unwrap();
             let bot = navs.get_mut(&self.name).unwrap();
             if ingame && !self.was_ingame {
-                bot.condition.session_started(
+                bot.guard.condition.session_started(
                     self.snapshot.tick(),
                     self.client.chat_seq as i32,
                     condition_tables(&self.world),
                 );
             }
-            bot.condition.observe_frame(&self.snapshot, &drain);
+            bot.guard.condition.observe_frame(&self.snapshot, &drain);
         }
         self.was_ingame = ingame;
         api::hostlog::set_tick(self.snapshot.tick());
@@ -100,7 +100,7 @@ impl Rig {
             self.last_recorded = self.snapshot.tick();
             let navs = self.navs.lock().unwrap();
             let bot = &navs[&self.name];
-            let fact = bot.condition.published();
+            let fact = bot.guard.condition.published();
             let hits = self.client.local_player.as_ref().map(|player| {
                 json!({
                     "values": player.entity.damage_values,
@@ -219,6 +219,7 @@ impl Rig {
                     .iter()
                     .any(|tab| tab.index == 3 && tab.available)
                 && rig.navs.lock().unwrap()[&rig.name]
+                    .guard
                     .condition
                     .current()
                     .is_some()
@@ -372,7 +373,7 @@ fn prepare(
                 map_members: rig.members,
                 off_debt: false,
             },
-            rig.navs.lock().unwrap()[name].condition.current(),
+            rig.navs.lock().unwrap()[name].guard.condition.current(),
             None,
         );
         input.hp == hp && input.hp_max == hp && input.defence == 40 && !input.missing_facts()
@@ -383,7 +384,7 @@ fn prepare(
             map_members: rig.members,
             off_debt: false,
         },
-        rig.navs.lock().unwrap()[name].condition.current(),
+        rig.navs.lock().unwrap()[name].guard.condition.current(),
         None,
     );
     assert_eq!(input.worn_defence, [188, 202, 198, 190]);
@@ -429,7 +430,10 @@ fn exercise(rig: &mut Rig, cell: Cell, receipt: &mut Value) {
             map_members: rig.members,
             off_debt: false,
         },
-        rig.navs.lock().unwrap()[&rig.name].condition.current(),
+        rig.navs.lock().unwrap()[&rig.name]
+            .guard
+            .condition
+            .current(),
         None,
     );
     let admission = Admission::manual(
@@ -485,7 +489,11 @@ fn exercise(rig: &mut Rig, cell: Cell, receipt: &mut Value) {
     let watchdog = Instant::now() + Duration::from_secs(1200);
     loop {
         rig.frame(true);
-        let hp = rig.navs.lock().unwrap()[&rig.name].condition.published().hp;
+        let hp = rig.navs.lock().unwrap()[&rig.name]
+            .guard
+            .condition
+            .published()
+            .hp;
         if hp == 0 {
             receipt["deaths"] = json!(1);
             panic!("death observed during the accepted walk");
@@ -516,7 +524,13 @@ fn exercise(rig: &mut Rig, cell: Cell, receipt: &mut Value) {
         assert!(Instant::now() < watchdog, "walk watchdog expired");
         std::thread::sleep(Duration::from_millis(20));
     }
-    receipt["arrival_hp"] = json!(rig.navs.lock().unwrap()[&rig.name].condition.published().hp);
+    receipt["arrival_hp"] = json!(
+        rig.navs.lock().unwrap()[&rig.name]
+            .guard
+            .condition
+            .published()
+            .hp
+    );
 }
 
 fn save(directory: &Path, rig: &Rig, receipt: &mut Value, log_start: usize) {

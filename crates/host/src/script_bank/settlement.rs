@@ -63,7 +63,7 @@ fn restore_pending_inline(
     {
         let mut all = navs.lock().expect("navigation state mutex is not poisoned");
         if let Some(bot) = all.get_mut(name) {
-            let pick = &mut bot.bank_pick;
+            let pick = &mut bot.aux.bank_pick;
             if pick.generation
                 == pending
                     .as_ref()
@@ -125,7 +125,7 @@ fn set_active_owner_result_full(
     let mut all = navs.lock().expect("navigation state mutex is not poisoned");
     let Some(active) = all
         .get_mut(name)
-        .and_then(|bot| bot.bank_pick.current.as_mut())
+        .and_then(|bot| bot.aux.bank_pick.current.as_mut())
         .filter(|active| active_ticket_matches(active, identity))
     else {
         return false;
@@ -170,7 +170,7 @@ pub(crate) fn publish_pending_inline(
         .lock()
         .expect("navigation state mutex is not poisoned")
         .get_mut(name)
-        .and_then(|bot| bot.bank_pick.pending_inline.take());
+        .and_then(|bot| bot.aux.bank_pick.pending_inline.take());
     let Some(pending) = pending else {
         return;
     };
@@ -218,7 +218,7 @@ pub(crate) fn expire_bank_pick_deadline(
     let Some(bot) = all.get_mut(name) else {
         return;
     };
-    let pick = &mut bot.bank_pick;
+    let pick = &mut bot.aux.bank_pick;
     let Some(active) = pick.current.as_mut() else {
         return;
     };
@@ -241,7 +241,7 @@ pub(crate) fn expire_bank_pick_deadline(
 /// Whether the commit's ticket still matches the active pick (or the active
 /// pick is gone, for an unticketed commit).
 fn commit_is_current(bot: &crate::NavBot, commit: &PickCommit) -> bool {
-    let pick = &bot.bank_pick;
+    let pick = &bot.aux.bank_pick;
     if pick.generation != commit.generation {
         return false;
     }
@@ -361,7 +361,7 @@ fn apply_bank_pick_result(
                 ApplyRoute::Abort => return,
             }
         }
-        let pick = &mut bot.bank_pick;
+        let pick = &mut bot.aux.bank_pick;
         if !ticket_settles_current(pick, &commit) {
             return;
         }
@@ -445,7 +445,7 @@ fn active_bank_pick_is_current(
     navs.lock()
         .expect("navigation state mutex is not poisoned")
         .get(name)
-        .and_then(|bot| bot.bank_pick.current.as_ref())
+        .and_then(|bot| bot.aux.bank_pick.current.as_ref())
         .is_some_and(|active| active_ticket_matches(active, identity))
 }
 
@@ -494,12 +494,13 @@ pub(crate) fn retire_active_bank_pick(
             return false;
         };
         if bot
+            .aux
             .bank_pick
             .current
             .as_ref()
             .is_some_and(|active| active_ticket_matches(active, identity))
         {
-            bot.bank_pick.current.take()
+            bot.aux.bank_pick.current.take()
         } else {
             None
         }

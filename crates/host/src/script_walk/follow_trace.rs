@@ -147,9 +147,9 @@ pub(super) fn mark_unsupported_continuation(bot: &mut NavBot, cx: &NavStepContex
         return false;
     };
     let unsupported = trace.unsupported_continuation
-        || bot.bank_fetch.is_some()
-        || bot.walk_guard_off.is_some()
-        || bot.combat_prayer_off.is_some()
+        || bot.aux.bank_fetch.is_some()
+        || bot.guard.walk_guard_off.is_some()
+        || bot.guard.combat_prayer_off.is_some()
         || !cx.here.is_some_and(|(x, z, level)| {
             crate::scenario_luau::in_walk_ground(WorldTile { x, z, level })
         })

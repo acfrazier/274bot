@@ -114,8 +114,8 @@ pub(crate) fn queue_native_bank_pick_scoped(
         .get(name)
         .map_or((None, false, false), |bot| {
             (
-                bot.condition.current().copied(),
-                bot.walk_guard_off.is_some(),
+                bot.guard.condition.current().copied(),
+                bot.guard.walk_guard_off.is_some(),
                 bot.compat_v1,
             )
         });

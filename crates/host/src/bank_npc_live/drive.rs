@@ -330,7 +330,10 @@ fn arm_fetch_owner(g: &mut Live, spec: LegSpec, pending: PendingBankFetch) {
             g.navs.lock().expect("navs mutex poisoned").insert(
                 name,
                 NavBot {
-                    bank_fetch: Some(pending),
+                    aux: crate::script_runtime::AuxNavJobs {
+                        bank_fetch: Some(pending),
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
             );

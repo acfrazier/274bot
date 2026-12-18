@@ -12,7 +12,7 @@ pub(super) fn invalidate_bank_pick(
     name: &str,
 ) {
     if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
-        bot.bank_pick.reset();
+        bot.aux.bank_pick.reset();
     }
 }
 

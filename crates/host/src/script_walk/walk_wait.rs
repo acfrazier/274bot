@@ -58,7 +58,7 @@ fn wait_reason_and_target(
     if bot.route_work_pending() || bot.has_route() {
         return (WalkWaitReason::Route, route_target, None);
     }
-    if bot.bank_fetch.is_some() {
+    if bot.aux.bank_fetch.is_some() {
         return (WalkWaitReason::BankStep, route_target, None);
     }
     (WalkWaitReason::Route, route_target, None)

@@ -233,7 +233,7 @@ where
     for req in reqs.as_ref() {
         if let InteractReq::InspectAck { seq, generation } = req {
             if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
-                bot.inspect.apply_ack(*seq, *generation);
+                bot.aux.inspect.apply_ack(*seq, *generation);
             }
         }
     }
