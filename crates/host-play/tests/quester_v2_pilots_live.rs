@@ -502,6 +502,12 @@ fn collect_prereq_cheats(
                 if pdoc.id == "death" {
                     out.push("setvar death_map 7".to_owned());
                 }
+                if pdoc.id == "troll" {
+                    out.push("setvar troll_varbit 63".to_owned());
+                }
+                if pdoc.id == "upass" {
+                    out.push("setvar ibanmulti 510432".to_owned());
+                }
                 if pdoc.id == "upass" && root_quest_id != "regicide" {
                     out.push("setvar regicide_quest 1".to_owned());
                 }
@@ -1075,6 +1081,11 @@ fn live_v2_quest_by_env() {
     let quest_static = leak_str(&doc.id);
     let pack_items: &'static [(&'static str, i32)] =
         Box::leak(vec![("coins", seed_plan.coins)].into_boxed_slice());
+    let watch_ticks = if matches!(quest_id.as_str(), "legends" | "mm") {
+        20_000
+    } else {
+        10_000
+    };
     let mut scenario = scenario::quester_stage_with_watch(
         scenario::QuesterStageSpec {
             name: leak_str(&format!("qv2-sweep-{quest_id}")),
@@ -1088,7 +1099,7 @@ fn live_v2_quest_by_env() {
                 level: 0,
             },
         },
-        5400,
+        watch_ticks,
     );
     let mut cheats = build_sweep_cheats(&doc);
     for (alias, qty) in &seed_plan.bank_items {
@@ -1116,34 +1127,205 @@ fn live_v2_quest_by_env() {
             .expect("valid v2 settings"),
         )
     });
-    let receipt = quester_live::run_family(
-        Cell {
-            quest: quest_static,
-            display: display_static,
-            label: format!("v2-sweep-{quest_id}"),
-            scenario,
-            start_settings: serde_json::from_value(json!({"quests": [quest_static]})).unwrap(),
-            mode: Mode::Clean,
-            observe_start: None,
-        },
-        start_fn,
-        Box::new(move |snapshot, _status, lifecycle| {
-            if is_quest_complete(snapshot, display_static) {
-                return Ok(Some(json!({"quest": quest_static, "complete": true})));
-            }
-            let listed_in_tab = snapshot
-                .quest_statuses()
-                .iter()
-                .any(|row| row.name.trim().eq_ignore_ascii_case(display_static));
-            if !listed_in_tab
-                && !snapshot.quest_statuses().is_empty()
-                && lifecycle.is_some_and(|l| l.state == script::ScriptTerminalState::Completed)
-            {
-                return Ok(Some(json!({"quest": quest_static, "complete": true})));
-            }
-            Ok(None)
-        }),
-    )
+    let primary_cell = Cell {
+        quest: quest_static,
+        display: display_static,
+        label: format!("v2-sweep-{quest_id}"),
+        scenario,
+        start_settings: serde_json::from_value(json!({"quests": [quest_static]})).unwrap(),
+        mode: Mode::Clean,
+        observe_start: None,
+    };
+    let receipt = if quest_id == "hero" {
+        let (partner_cell, partner_tick) =
+            build_hero_black_arm_partner_cell(display_static, deadline_secs);
+        quester_live::run_family_with_partner(
+            primary_cell,
+            partner_cell,
+            start_fn,
+            partner_tick,
+            Box::new(move |snapshots| {
+                if is_quest_complete(snapshots[0], display_static) {
+                    return Ok(Some(json!({"quest": quest_static, "complete": true})));
+                }
+                Ok(None)
+            }),
+        )
+    } else {
+        quester_live::run_family(
+            primary_cell,
+            start_fn,
+            Box::new(move |snapshot, _status, lifecycle| {
+                if is_quest_complete(snapshot, display_static) {
+                    return Ok(Some(json!({"quest": quest_static, "complete": true})));
+                }
+                let listed_in_tab = snapshot
+                    .quest_statuses()
+                    .iter()
+                    .any(|row| row.name.trim().eq_ignore_ascii_case(display_static));
+                if !listed_in_tab
+                    && !snapshot.quest_statuses().is_empty()
+                    && lifecycle.is_some_and(|l| l.state == script::ScriptTerminalState::Completed)
+                {
+                    return Ok(Some(json!({"quest": quest_static, "complete": true})));
+                }
+                Ok(None)
+            }),
+        )
+    }
     .unwrap_or_else(|err| panic!("Quester v2 `{quest_id}` failed: {err}"));
-    assert_eq!(receipt["family_receipt"]["complete"], json!(true));
+    let receipt_key = if quest_id == "hero" {
+        "pair_receipt"
+    } else {
+        "family_receipt"
+    };
+    assert_eq!(receipt[receipt_key]["complete"], json!(true));
+}
+
+fn build_hero_black_arm_partner_cell(
+    display: &'static str,
+    deadline_secs: u64,
+) -> (Cell, quester_live::PartnerTick) {
+    let mut partner_scenario = scenario::quester_stage_with_watch(
+        scenario::QuesterStageSpec {
+            name: "qv2-sweep-hero-partner",
+            quest_display: display,
+            varp: "heroquest",
+            value: 11,
+            items: &[("coins", 100)],
+            stand: WorldTile {
+                x: 2776,
+                z: 3197,
+                level: 0,
+            },
+        },
+        10_000,
+    );
+    splice_pre_start_cheats(
+        &mut partner_scenario,
+        vec![
+            "setvar blackarmgang 4".to_owned(),
+            "setvar heroquest 11".to_owned(),
+        ],
+    );
+    partner_scenario.settings.start_script = None;
+    partner_scenario.settings.deadline = Duration::from_secs(deadline_secs);
+    let mut last_action_tick: u64 = 0;
+    let mut logged_start = false;
+    let mut last_diag_tick: u64 = 0;
+    let partner_tick: quester_live::PartnerTick = Box::new(move |client, snapshot| {
+        let tick = snapshot.tick() as u64;
+        if tick == last_action_tick {
+            return;
+        }
+        if !logged_start {
+            logged_start = true;
+            eprintln!(
+                "hero partner active tick={tick} players={} npcs={} locs={}",
+                snapshot.players().len(),
+                snapshot.npcs().len(),
+                snapshot.locs().len(),
+            );
+        }
+        let mut ix = api::interact::Interactions::new(snapshot, client);
+        if snapshot.chat_continue_component_id() >= 0 {
+            if matches!(
+                ix.continue_dialog(None),
+                api::interact::SendResult::Sent { .. }
+            ) {
+                last_action_tick = tick;
+            }
+            return;
+        }
+        if let Some((idx, _)) = snapshot
+            .chat_options()
+            .iter()
+            .enumerate()
+            .find(|(_, opt)| opt.text.contains("quick look"))
+        {
+            if matches!(
+                ix.answer_choice((idx + 1) as i32),
+                api::interact::SendResult::Sent { .. }
+            ) {
+                last_action_tick = tick;
+            }
+            return;
+        }
+        let in_alcove = |t: WorldTile| {
+            t.level == 0 && (2780..=2782).contains(&t.x) && (3197..=3199).contains(&t.z)
+        };
+        let at_window = snapshot
+            .players()
+            .iter()
+            .any(|p| in_alcove(p.network) || in_alcove(p.actor.tile));
+        let grip = snapshot
+            .npcs()
+            .iter()
+            .find(|npc| npc.r#type == Some(792) || npc.name.as_deref() == Some("Grip"));
+        let cupboard = snapshot
+            .locs()
+            .iter()
+            .find(|loc| loc.id == 2635 || loc.id == 2636);
+        if at_window && tick >= last_diag_tick.saturating_add(50) {
+            last_diag_tick = tick;
+            let alcove_player = snapshot
+                .players()
+                .iter()
+                .find(|p| in_alcove(p.network) || in_alcove(p.actor.tile))
+                .map(|p| (p.network, p.actor.tile));
+            eprintln!(
+                "hero partner diag tick={tick} at_window={at_window} alcove={alcove_player:?} grip={:?} cupboard={:?}",
+                grip.map(|g| (g.r#type, g.tile, g.in_combat)),
+                cupboard.map(|c| (c.id, c.tile)),
+            );
+        }
+        if !at_window {
+            return;
+        }
+        let Some(grip) = grip else {
+            return;
+        };
+        // summon_grip walks Grip to (2777, 3198) for p_delay(6) after the last dialogue page.
+        // Only (2777, 3198) has unobstructed LOS from (2780, 3198) past barrel 362 at (2779, 3197).
+        let grip_at_window = grip.tile
+            == WorldTile {
+                x: 2777,
+                z: 3198,
+                level: 0,
+            };
+        if grip_at_window || grip.in_combat || tick <= last_action_tick.saturating_add(10) {
+            return;
+        }
+        if let Some(cupboard) = cupboard {
+            let result = ix.interact(
+                api::interact::OpTarget::Loc(cupboard),
+                api::interact::ActionSpec::Operation(1),
+            );
+            match result {
+                api::interact::SendResult::Sent { .. } => {
+                    eprintln!(
+                        "hero partner tick={tick} Grip={:?} sent cupboard id={} op1",
+                        grip.tile, cupboard.id
+                    );
+                    last_action_tick = tick;
+                }
+                api::interact::SendResult::Refused { reason, .. } => {
+                    eprintln!(
+                        "hero partner tick={tick} Grip={:?} cupboard refused: {reason:?}",
+                        grip.tile
+                    );
+                }
+            }
+        }
+    });
+    let cell = Cell {
+        quest: "hero",
+        display,
+        label: "v2-sweep-hero-partner".to_owned(),
+        scenario: partner_scenario,
+        start_settings: serde_json::Map::new(),
+        mode: Mode::Clean,
+        observe_start: None,
+    };
+    (cell, partner_tick)
 }

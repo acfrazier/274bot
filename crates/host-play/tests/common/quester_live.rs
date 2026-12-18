@@ -357,6 +357,8 @@ pub type ObservePair = Box<dyn FnMut([&GameSnapshot; 2]) -> Result<Option<Value>
 pub type ObserveTick = Box<dyn FnMut(&GameSnapshot, Option<&ScriptStatus>) -> Option<Value> + Send>;
 /// A worker callback after publishing its snapshot and before scenario dispatch.
 pub type ObserveClientPoll = Box<dyn FnMut(&GameSnapshot) + Send>;
+/// Per-frame callback for a pure-scenario partner account (Role 1) after start.
+pub type PartnerTick = Box<dyn FnMut(&mut dyn api::interact::Driver, &GameSnapshot) + Send>;
 
 /// One live cell.
 pub struct Cell {
@@ -824,6 +826,7 @@ struct ActorShared {
     start_receipt: Option<Value>,
     observe_tick: Option<ObserveTick>,
     observe_client_poll: Option<ObserveClientPoll>,
+    partner_tick: Option<PartnerTick>,
     tick_observations: Vec<Value>,
     tick_mean: TickMean,
     /// `{stage, tick}` at each observed stage change, in observed game ticks.
@@ -1365,7 +1368,7 @@ fn run_inner(
         observe_family,
         observers,
         quester_path,
-        (blocked_policy, profile_control, None),
+        (blocked_policy, profile_control, None, None),
     )
 }
 
@@ -1403,7 +1406,54 @@ pub fn run_pair(pair: PairCell) -> Result<Value, String> {
         None,
         (None, None),
         false,
-        (FamilyBlockedPolicy::Reject, None, None),
+        (FamilyBlockedPolicy::Reject, None, None, None),
+    )
+}
+
+/// Run a primary native family cell alongside a pure-scenario partner account
+/// in the same local world (e.g. Hero's Quest Black Arm Grip-summon helper).
+pub fn run_family_with_partner(
+    primary: Cell,
+    partner: Cell,
+    start: StartFamily,
+    partner_tick: PartnerTick,
+    observe: ObservePair,
+) -> Result<Value, String> {
+    let cells: Vec<LiveCell> = [primary, partner]
+        .into_iter()
+        .map(|cell| {
+            let Cell {
+                quest,
+                display,
+                label,
+                scenario,
+                start_settings,
+                observe_start,
+                ..
+            } = cell;
+            LiveCell {
+                quest,
+                display,
+                label,
+                scenario,
+                start_settings,
+                observe_start,
+            }
+        })
+        .collect();
+    run_cells(
+        cells,
+        RunPlan::Pair(PairMode::Clean),
+        Some(start),
+        None,
+        (None, None),
+        false,
+        (
+            FamilyBlockedPolicy::Reject,
+            None,
+            Some(observe),
+            Some(partner_tick),
+        ),
     )
 }
 
@@ -1442,7 +1492,7 @@ pub fn run_pair_observed(pair: PairCell, observe: ObservePair) -> Result<Value, 
         None,
         (None, None),
         false,
-        (FamilyBlockedPolicy::Reject, None, Some(observe)),
+        (FamilyBlockedPolicy::Reject, None, Some(observe), None),
     )
 }
 
@@ -1461,9 +1511,10 @@ fn run_cells(
         FamilyBlockedPolicy,
         Option<LiveProfileControl>,
         Option<ObservePair>,
+        Option<PartnerTick>,
     ),
 ) -> Result<Value, String> {
-    let (blocked_policy, mut profile_control, mut observe_pair) = controls;
+    let (blocked_policy, mut profile_control, mut observe_pair, mut partner_tick) = controls;
     let (mut observe_tick, mut observe_client_poll) = observers;
     #[cfg(feature = "js")]
     script_js::install_cards().map_err(|error| error.to_string())?;
@@ -1471,14 +1522,20 @@ fn run_cells(
         return Err("Quester live run has the wrong number of roles".into());
     }
     if let RunPlan::Pair(pair_mode) = &mode {
-        validate_pair_gangs(&cells[0].start_settings, &cells[1].start_settings)?;
+        if start_family.is_none() {
+            validate_pair_gangs(&cells[0].start_settings, &cells[1].start_settings)?;
+        }
         validate_pair_mode(pair_mode)?;
         if cells[0].quest != cells[1].quest || cells[0].display != cells[1].display {
             return Err("paired Quester roles must use the same quest identity".into());
         }
     }
-    for cell in &cells {
-        if !has_native_start(cell.scenario.settings.start_script, start_family.is_some()) {
+    for (index, cell) in cells.iter().enumerate() {
+        let scenario_partner =
+            index == 1 && start_family.is_some() && cell.scenario.settings.start_script.is_none();
+        if !scenario_partner
+            && !has_native_start(cell.scenario.settings.start_script, start_family.is_some())
+        {
             return Err(format!("{} has no supported native Start", cell.label));
         }
         if cell.scenario.seed.profiles.len() != 1 {
@@ -1583,11 +1640,18 @@ fn run_cells(
         return Err("could not mint every Quester live account".into());
     }
     if mode.is_pair() {
-        set_pair_name_prefixes(
-            &mut names,
-            &primary_name_prefix,
-            &required("BOT_LIVE_PARTNER_NAME_PREFIX")?,
-        )?;
+        let partner_prefix = match std::env::var("BOT_LIVE_PARTNER_NAME_PREFIX")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+        {
+            Some(prefix) => prefix,
+            None if start_family.is_some() => {
+                let tail: String = primary_name_prefix.chars().take(2).collect();
+                format!("p{tail}")
+            }
+            None => required("BOT_LIVE_PARTNER_NAME_PREFIX")?,
+        };
+        set_pair_name_prefixes(&mut names, &primary_name_prefix, &partner_prefix)?;
     }
     let entries = match fixed_account {
         Some((account, password)) => vec![(account, password)],
@@ -1596,7 +1660,7 @@ fn run_cells(
     if entries.len() != names.len() {
         return Err("could not mint every Quester live credential".into());
     }
-    if mode.is_pair() {
+    if mode.is_pair() && start_family.is_none() {
         cells[0]
             .start_settings
             .insert("partner_account".into(), json!(names[1]));
@@ -1650,11 +1714,12 @@ fn run_cells(
             logout_error: None,
             start_handle: None,
             named_banks: None,
-            start_family: start_family.take(),
+            start_family: (index == 0).then(|| start_family.take()).flatten(),
             observe_start: cell.observe_start,
             start_receipt: None,
             observe_tick: observe_tick.take(),
             observe_client_poll: observe_client_poll.take(),
+            partner_tick: (index == 1).then(|| partner_tick.take()).flatten(),
             tick_observations: Vec::new(),
             tick_mean: TickMean::default(),
             stage_ticks: Vec::new(),
@@ -1826,6 +1891,11 @@ fn run_cells(
                     (Some(handle), Some(banks), Some(start)) => {
                         start(handle, &actor.account, banks)
                     }
+                    (Some(_), _, None)
+                        if actor.role == Some(1) && actor.start_settings.is_empty() =>
+                    {
+                        Ok(())
+                    }
                     (Some(handle), _, None) => handle.start_compiled(
                         &actor.account,
                         script::CompiledId("Quester"),
@@ -1878,6 +1948,11 @@ fn run_cells(
                 actor.runner.tick_with_hold(client, hold.hold);
                 if actor.runner.take_relog_login() {
                     frame_arms[index].arm_explicit_login();
+                }
+            }
+            if actor.starts > 0 && !hold.hold {
+                if let Some(tick_partner) = actor.partner_tick.as_mut() {
+                    tick_partner(client, &actor.snapshot);
                 }
             }
             if let Some(plan) = actor.macro_event.as_mut() {
@@ -2236,9 +2311,12 @@ fn run_cells(
                 Ok(state) => state,
                 Err(_) => break Err("live state poisoned".into()),
             };
+            let start_released = state.initial_start_released;
             for (index, observation) in observations.iter_mut().enumerate() {
                 let actor = &mut state.actors[index];
-                if observation.run_state == script::RunState::Running {
+                if observation.run_state == script::RunState::Running
+                    || (actor.partner_tick.is_some() && start_released)
+                {
                     actor.runner.observe_script_running();
                 }
                 if let Some(status) = observation.status.as_deref() {
