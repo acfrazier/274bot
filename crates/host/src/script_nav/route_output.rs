@@ -22,6 +22,7 @@ pub(crate) struct RouteJobOutput {
     pub(super) opts: FindOptions,
     pub(super) compat_v1: bool,
     pub(super) quest_evidence: Option<nav_planner::quest_gates::QuestEvidence>,
+    pub(super) bypass_quest: Option<api::selected::QuestBypass>,
     pub(super) prereq_content: Option<Arc<RoutePrereqContent>>,
     pub(super) final_prereq_content: Option<Arc<RoutePrereqContent>>,
     pub(super) outcome: RouteJobOutcome,

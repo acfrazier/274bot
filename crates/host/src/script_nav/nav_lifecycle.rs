@@ -216,6 +216,7 @@ fn end_route_follow(nav: &mut NavBot) {
     nav.aux.bank_fetch = None;
     nav.walk_request_id = 0;
     nav.route_quest_evidence = None;
+    nav.route_bypass_quest = None;
     crate::script_runtime::script_walk::owe_walk_guard_off(nav);
     nav.end_native_walk(script::native::WalkEnd::Cancelled);
     nav.admission_pending = false;

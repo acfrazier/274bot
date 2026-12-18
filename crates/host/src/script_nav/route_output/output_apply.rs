@@ -343,6 +343,7 @@ fn publish_walk_route(
             pending,
             custody,
             quest_evidence: output.quest_evidence.clone(),
+            bypass_quest: output.bypass_quest.clone(),
         },
     ) {
         return;

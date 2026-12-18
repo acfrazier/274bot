@@ -91,9 +91,13 @@ impl FollowRun {
                 ));
             }
         }
-        if let Some(outcome) =
-            self.check_transport_gate(edge, here, snapshot, options.quest_evidence)
-        {
+        if let Some(outcome) = self.check_transport_gate(
+            edge,
+            here,
+            snapshot,
+            options.quest_evidence,
+            options.bypass_quest.as_ref(),
+        ) {
             fire_leg(options, &leg, LegPhase::Failed);
             return Some(outcome);
         }
@@ -483,6 +487,7 @@ impl FollowRun {
         at: WorldTile,
         snapshot: &GameSnapshot,
         evidence: Option<&nav_planner::quest_gates::QuestEvidence>,
+        bypass_quest: Option<&api::selected::QuestBypass>,
     ) -> Option<TravelOutcome> {
         if let Some(requirement) =
             nav_planner::world_state::WorldState::snapshot_exclusion_failure(edge, snapshot)
@@ -507,7 +512,7 @@ impl FollowRun {
         use api::selected::Truth;
         let gates = edge.quest_gates.as_ref()?;
         let evidence = evidence?;
-        let verdict = gates.test(Some(evidence));
+        let verdict = gates.test_with_bypass(Some(evidence), bypass_quest);
         if verdict != Truth::False {
             return None;
         }

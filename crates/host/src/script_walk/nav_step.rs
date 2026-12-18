@@ -316,6 +316,7 @@ pub(super) fn prepare_endpoint_refresh(
         exclusions: bot.requested_exclusions.clone(),
         authority: bot.native_walk.clone(),
         quest_evidence: bot.route_quest_evidence.clone(),
+        bypass_quest: bot.route_bypass_quest.clone(),
         compat_tile_intent: bot.route_compat_tile_intent,
         danger: super::super::walk_permissions::DangerDecision::for_refresh(
             bot.admission.as_deref(),
@@ -335,6 +336,7 @@ pub(super) fn dispatch_endpoint_refresh(
 ) {
     let mut state = WorldState::from_snapshot(cx.snapshot).with_map_members(cx.map_members);
     state.quest_evidence = refresh.quest_evidence;
+    state.bypass_quest.clone_from(&refresh.bypass_quest);
     ScriptWalkArm {
         here: cx.here,
         world: cx.world.cloned(),
@@ -353,6 +355,7 @@ pub(super) fn dispatch_endpoint_refresh(
             loc_id: refresh.loc_id,
             arrival: refresh.arrival,
             compat_tile_intent: refresh.compat_tile_intent,
+            bypass_quest: refresh.bypass_quest,
             ..super::super::script_nav::RouteAsk::new(
                 refresh.to.x,
                 refresh.to.z,

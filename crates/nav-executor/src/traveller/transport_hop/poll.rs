@@ -144,7 +144,13 @@ impl FollowRun {
         let Leg::Transport { edge } = &hop.leg else {
             unreachable!("transport approach holds a transport leg");
         };
-        let outcome = self.check_transport_gate(edge, here, snapshot, options.quest_evidence)?;
+        let outcome = self.check_transport_gate(
+            edge,
+            here,
+            snapshot,
+            options.quest_evidence,
+            options.bypass_quest.as_ref(),
+        )?;
         fire_leg(options, &hop.leg, LegPhase::Failed);
         Some(Poll::Terminal(outcome))
     }

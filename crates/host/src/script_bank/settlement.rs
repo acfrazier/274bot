@@ -314,6 +314,7 @@ fn handover_walk_route(
                 pending: None,
                 custody,
                 quest_evidence: job.request.state.quest_evidence.clone(),
+                bypass_quest: job.request.state.bypass_quest.clone(),
             },
         )
     } else {

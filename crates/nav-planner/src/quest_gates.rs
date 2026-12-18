@@ -14,7 +14,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use api::quest_progress::{EvidenceProvider, EvidenceStamp};
-use api::selected::{QuestGate, Truth};
+use api::selected::{InclusiveRange, QuestBypass, QuestGate, Truth};
 
 /// Why a gate list cannot gate an edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,24 +87,47 @@ impl QuestGates {
             None => Truth::Unknown,
         }
     }
+
+    /// Evaluate all gates, treating any active-quest window gate matching `bypass`
+    /// as `Truth::True` while keeping completion-only and unrelated-quest gates
+    /// strictly checked against `evidence`.
+    pub fn test_with_bypass(
+        &self,
+        evidence: Option<&QuestEvidence>,
+        bypass: Option<&QuestBypass>,
+    ) -> Truth {
+        test_gate_list_with_bypass(&self.0.gates, evidence, bypass)
+    }
 }
 
-/// Whether `gate` belongs to the active quest `bypass` (case-insensitive).
-pub(crate) fn gate_matches_bypass(gate: &QuestGate, bypass: Option<&str>) -> bool {
-    let Some(quest_id) = bypass else {
+/// Whether `gate` is satisfied by the active-quest `bypass`.
+pub(crate) fn gate_matches_bypass(gate: &QuestGate, bypass: Option<&QuestBypass>) -> bool {
+    let Some(bypass) = bypass else {
         return false;
     };
-    let gate_quest = match gate {
-        QuestGate::Complete(quest) => &*quest.0,
-        QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => &*window.quest.0,
-    };
-    gate_quest.eq_ignore_ascii_case(quest_id)
+    match gate {
+        QuestGate::Complete(_) => false,
+        QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => {
+            if !window.quest.0.eq_ignore_ascii_case(&bypass.quest) {
+                return false;
+            }
+            match bypass.stage {
+                Some(stage) => {
+                    window.values.test(&InclusiveRange {
+                        min: Some(stage),
+                        max: Some(stage),
+                    }) == Truth::True
+                }
+                None => true,
+            }
+        }
+    }
 }
 
 fn eval_gate_with_bypass(
     gate: &QuestGate,
     evidence: Option<&QuestEvidence>,
-    bypass: Option<&str>,
+    bypass: Option<&QuestBypass>,
 ) -> Truth {
     if gate_matches_bypass(gate, bypass) {
         Truth::True
@@ -117,12 +140,12 @@ fn eval_gate_with_bypass(
 }
 
 /// Evaluate a borrowed canonical gate list without rebuilding its owner,
-/// treating any gate belonging to `bypass` as `Truth::True` while keeping
-/// unrelated quests strictly checked against `evidence`.
+/// treating any active-quest window gate matching `bypass` as `Truth::True`
+/// while keeping completion-only and unrelated quests strictly checked against `evidence`.
 pub(crate) fn test_gate_list_with_bypass(
     gates: &[QuestGate],
     evidence: Option<&QuestEvidence>,
-    bypass: Option<&str>,
+    bypass: Option<&QuestBypass>,
 ) -> Truth {
     if bypass.is_none() {
         return match evidence {

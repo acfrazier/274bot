@@ -155,6 +155,7 @@ pub(in super::super) fn abort_walk_on_bot_with_end(bot: &mut NavBot, end: script
     bot.route_loc_geometry = (false, false);
     bot.route_arrival = ArrivalKind::Reach;
     bot.route_quest_evidence = None;
+    bot.route_bypass_quest = None;
     bot.walk_no_progress.reset();
     bot.walk_request_id = 0;
     if !manual {

@@ -114,6 +114,7 @@ impl RouteJob {
             opts: self.request.opts,
             compat_v1: self.request.admission.compat_v1,
             quest_evidence: self.state.quest_evidence.clone(),
+            bypass_quest: self.state.bypass_quest.clone(),
             prereq_content,
             final_prereq_content,
             outcome,

@@ -84,10 +84,11 @@ pub struct WorldState {
     /// stays closed), so the walk tries the crossing and the server's own
     /// answer decides. Default `false`: only proven gates route.
     pub admit_unknown_quest_gates: bool,
-    /// Quester-only opt-in: quest ID whose own `Complete` / `Window` gates are
-    /// bypassed as `Truth::True` while the Quester is actively running that
-    /// quest. Unrelated unfinished quests stay strictly gated.
-    pub bypass_quest: Option<Arc<str>>,
+    /// Quester-only opt-in: active quest and optional current stage whose
+    /// in-window `Window`/`WindowOrComplete` gates are bypassed as `Truth::True`
+    /// while the Quester is actively running that quest. Completion-only and
+    /// unrelated unfinished quests stay strictly gated.
+    pub bypass_quest: Option<api::selected::QuestBypass>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -575,7 +576,7 @@ impl WorldState {
             test_gate_list_with_bypass(
                 gates,
                 self.quest_evidence.as_ref(),
-                self.bypass_quest.as_deref(),
+                self.bypass_quest.as_ref(),
             )
         }
     }
@@ -590,7 +591,7 @@ impl WorldState {
 
     /// Whether a single gate is proven or can be established.
     fn gate_is_actionable(&self, gate: &QuestGate) -> bool {
-        gate_matches_bypass(gate, self.bypass_quest.as_deref())
+        gate_matches_bypass(gate, self.bypass_quest.as_ref())
             || self
                 .quest_evidence
                 .as_ref()

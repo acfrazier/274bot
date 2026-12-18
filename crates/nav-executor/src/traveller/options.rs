@@ -36,6 +36,8 @@ pub struct TravelOptions<'a> {
     /// Pinned evidence used by route selection, rechecked before gated
     /// transport sends. Missing or undecided evidence fails closed.
     pub quest_evidence: Option<&'a nav_planner::quest_gates::QuestEvidence>,
+    /// Active quest and optional current stage whose in-window gates are bypassed during Quester follow.
+    pub bypass_quest: Option<api::selected::QuestBypass>,
     /// Ordered content refusal literals keyed by exact directed crossing.
     /// `RefusalMatch::text` is the zero-based ordinal within the entries for
     /// its crossing.
@@ -71,6 +73,7 @@ impl Default for TravelOptions<'_> {
             teleports: None,
             edges: None,
             quest_evidence: None,
+            bypass_quest: None,
             refusal_texts: Arc::default(),
             crossing_passes: Arc::default(),
             crossing_dialogues: None,

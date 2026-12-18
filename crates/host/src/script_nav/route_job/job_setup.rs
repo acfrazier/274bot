@@ -135,8 +135,8 @@ impl RouteJob {
         if let Some(catalog) = request.prereq_catalog.as_ref() {
             private.establishable = Some(catalog.establishable_windows());
         }
-        if let Some(quest) = request.bypass_quest.as_ref() {
-            private.bypass_quest = Some(Arc::clone(quest));
+        if let Some(bypass) = request.bypass_quest.as_ref() {
+            private.bypass_quest = Some(bypass.clone());
         }
         Ok(Arc::new(private))
     }

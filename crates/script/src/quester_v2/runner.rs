@@ -494,10 +494,17 @@ impl QuesterV2 {
         if self.passive_eat.poll(&self.selected, doc, eat_mode, tick) {
             return Ok(ScriptFlow::Continue);
         }
+        let active_stage = match self.last_stage {
+            Some(stage) => stage,
+            None => doc
+                .sequences
+                .get(self.seq_index)
+                .map_or(0, |seq| seq.stage_max.unwrap_or(seq.stage)),
+        };
         let ctx = StepCtx {
             selected: &self.selected,
             banks: &self.banks,
-            walk_opts: step_walk_opts(self.walk_opts, step, &doc.id),
+            walk_opts: step_walk_opts(self.walk_opts, step, &doc.id, active_stage),
             must_keep: &doc.must_keep,
             quest_items: &doc.items,
             quest_varp: self.last_stage,
@@ -675,8 +682,13 @@ fn missing_stage_error(display: &str, stage: i32) -> ScriptFailure {
     }
 }
 
-fn step_walk_opts(mut base: WalkOptions, step: &QuestStep, quest_id: &str) -> WalkOptions {
-    base.bypass_quest = super::registry::static_quest_id(quest_id);
+fn step_walk_opts(
+    mut base: WalkOptions,
+    step: &QuestStep,
+    quest_id: &str,
+    stage: i32,
+) -> WalkOptions {
+    base.bypass_quest = super::registry::static_quest_id(quest_id).map(|id| (id, Some(stage)));
     if let Some(allow) = step.allow_wilderness() {
         base.allow_wilderness = if allow {
             WalkBit::Allow

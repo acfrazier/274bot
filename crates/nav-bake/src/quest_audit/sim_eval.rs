@@ -252,7 +252,10 @@ pub fn build_nav_world_state(
 ) -> WorldState {
     let mut ws = WorldState::empty().with_map_members(state.members);
     ws.admit_unknown_quest_gates = true;
-    ws.bypass_quest = Some(std::sync::Arc::from(quest_id));
+    ws.bypass_quest = Some(api::selected::QuestBypass {
+        quest: std::sync::Arc::from(quest_id),
+        stage: None,
+    });
     ws.combat_level = Some(compute_combat_level(&state.stats_base));
     for (idx, &lvl) in state.stats_base.iter().enumerate() {
         ws.stats.insert(idx as i32, lvl.max(1));

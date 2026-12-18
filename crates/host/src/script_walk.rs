@@ -30,6 +30,7 @@ struct LiveRouteRefresh {
     exclusions: Option<Arc<super::script_nav::ScriptRouteExclusions>>,
     authority: Option<script::native::HostAuthority>,
     quest_evidence: Option<nav_planner::quest_gates::QuestEvidence>,
+    bypass_quest: Option<api::selected::QuestBypass>,
     compat_tile_intent: bool,
     /// The walk's own danger decision, from its retained admission.
     danger: super::walk_permissions::DangerDecision,

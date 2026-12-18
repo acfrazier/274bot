@@ -158,6 +158,8 @@ pub(crate) struct NavBot {
     pub(crate) native_end_risk: Option<Box<NativeEndRisk>>,
     /// Evidence retained with the published route, not a newer pending retarget.
     pub(crate) route_quest_evidence: Option<nav_planner::quest_gates::QuestEvidence>,
+    /// Active quest id bypassed by the published route (for follow-time gate checks and live refreshes).
+    pub(crate) route_bypass_quest: Option<api::selected::QuestBypass>,
     /// Preference among answers when the live route reaches a crossing dialogue.
     pub(crate) route_dialogue_prefer: Option<api::crossing_dialogue::AnswerPreference>,
     /// Dest, radius, FindOptions bits, and the per-walk zone exemptions.
@@ -308,6 +310,7 @@ pub(crate) struct CompactRouteHandover {
     pub(crate) pending: Option<PendingBankFetch>,
     pub(crate) custody: Arc<dyn std::any::Any + Send + Sync>,
     pub(crate) quest_evidence: Option<nav_planner::quest_gates::QuestEvidence>,
+    pub(crate) bypass_quest: Option<api::selected::QuestBypass>,
 }
 
 fn walk_arm_outcome_tag(outcome: &RouteOutcome) -> &'static str {

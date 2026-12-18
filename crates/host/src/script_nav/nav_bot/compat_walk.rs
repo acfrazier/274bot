@@ -169,6 +169,7 @@ impl CompatWalkBot for NavBot {
         self.aux.bank_fetch = None;
         self.requested_route = None;
         self.route_quest_evidence = None;
+        self.route_bypass_quest = None;
         self.walk_request_id = 0;
         self.native_walk_failure = None;
         self.clear_walk_outcome();
@@ -204,6 +205,7 @@ impl CompatWalkBot for NavBot {
         self.route_dialogue_prefer = None;
         self.native_walk_failure = None;
         self.route_quest_evidence = None;
+        self.route_bypass_quest = None;
         self.walk_request_id = 0;
         let (target, radius, teleports, ..) = walk.key;
         let blocked = matches!(

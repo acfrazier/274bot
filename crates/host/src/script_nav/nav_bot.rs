@@ -189,6 +189,7 @@ impl NavBot {
             pending,
             custody,
             quest_evidence,
+            bypass_quest,
         } = handover;
         let Some(plan) = route.plan() else {
             return false;
@@ -208,6 +209,7 @@ impl NavBot {
         self.aux.bank_fetch = pending;
         self.allow_teleports = allow_teleports;
         self.route_quest_evidence = quest_evidence;
+        self.route_bypass_quest = bypass_quest;
         true
     }
 

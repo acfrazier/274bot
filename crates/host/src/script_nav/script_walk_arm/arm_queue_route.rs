@@ -52,7 +52,7 @@ struct WalkDraft {
     danger: DangerDecision,
     request_admission: Option<crate::admission::Admission>,
     candidate_goals: Option<script::native::WalkGoals>,
-    bypass_quest: Option<Arc<str>>,
+    bypass_quest: Option<api::selected::QuestBypass>,
     exclusions: Option<Arc<ScriptRouteExclusions>>,
     opts: FindOptions,
     state: Option<Arc<WorldState>>,

@@ -289,6 +289,17 @@ pub enum QuestGate {
     /// Either a window proof or a fresh completed quest-list row admits it.
     WindowOrComplete(StageWindow),
 }
+
+/// Active-quest gate bypass supplied by the caller (e.g. Quester v2).
+///
+/// Only admits `Window` / `WindowOrComplete` gates for the named quest whose
+/// stage window contains `stage` (or any window when `stage` is `None`).
+/// Never admits `Complete` gates or gates for unrelated quests.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestBypass {
+    pub quest: Arc<str>,
+    pub stage: Option<i32>,
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EntityId {
     Npc(i32),

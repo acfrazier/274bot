@@ -158,6 +158,7 @@ fn follow_route_outcome<D: Driver>(
         .tracks_door_crossing()
         .then_some(&mut bot.crossing_tracker);
     options.crossing_dialogue_prefer = bot.route_dialogue_prefer.clone();
+    options.bypass_quest = bot.route_bypass_quest.clone();
     options.on_event = on_event;
     match route.plan_for_follow() {
         Some(plan) => bot

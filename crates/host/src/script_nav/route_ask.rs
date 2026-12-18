@@ -19,7 +19,7 @@ pub(crate) struct RouteAsk {
     pub(crate) request_admission: Option<crate::admission::Admission>,
     pub(crate) compat_tile_intent: bool,
     pub(crate) candidate_goals: Option<script::native::WalkGoals>,
-    pub(crate) bypass_quest: Option<Arc<str>>,
+    pub(crate) bypass_quest: Option<api::selected::QuestBypass>,
 }
 
 impl RouteAsk {
