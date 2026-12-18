@@ -5,6 +5,7 @@
 mod bank_scan;
 mod card;
 pub mod combat;
+mod combat_helpers;
 mod custom;
 mod custom_ball;
 mod custom_death;

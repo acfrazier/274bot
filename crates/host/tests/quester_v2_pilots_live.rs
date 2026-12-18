@@ -1193,7 +1193,7 @@ fn build_hero_black_arm_partner_cell(
             value: 11,
             items: &[("coins", 100)],
             stand: WorldTile {
-                x: 2776,
+                x: 2775,
                 z: 3197,
                 level: 0,
             },
@@ -1285,14 +1285,23 @@ fn build_hero_black_arm_partner_cell(
             return;
         };
         // summon_grip walks Grip to (2777, 3198) for p_delay(6) after the last dialogue page.
-        // Only (2777, 3198) has unobstructed LOS from (2780, 3198) past barrel 362 at (2779, 3197).
-        let grip_at_window = grip.tile
-            == WorldTile {
-                x: 2777,
-                z: 3198,
-                level: 0,
-            };
-        if grip_at_window || grip.in_combat || tick <= last_action_tick.saturating_add(10) {
+        // Both (2777, 3198) and (2777, 3197) have unobstructed LOS from (2780, 3198) past
+        // barrel 362 at (2779, 3197). Skip summoning while another NPC (e.g. a Pirate Guard)
+        // stands in the doorway at (2777, 3197..=3198), because cupboard dialogue freezes the
+        // guard in place and body-blocks Grip at (2777, 3196).
+        let doorway_blocked = snapshot.npcs().iter().any(|npc| {
+            npc.r#type != Some(792)
+                && npc.tile.level == 0
+                && npc.tile.x == 2777
+                && (3197..=3198).contains(&npc.tile.z)
+        });
+        let grip_at_window =
+            grip.tile.level == 0 && grip.tile.x == 2777 && (3197..=3198).contains(&grip.tile.z);
+        if doorway_blocked
+            || grip_at_window
+            || grip.in_combat
+            || tick <= last_action_tick.saturating_add(10)
+        {
             return;
         }
         if let Some(cupboard) = cupboard {
