@@ -155,29 +155,8 @@ pub(super) fn resume_final_route(
     if start == Some(from) {
         return;
     }
-    let mut state = world.attach_loc_state(
-        WorldState::from_snapshot(snapshot).with_map_members(map_members),
-        snapshot,
-    );
-    state.quest_evidence = bot
-        .route_basis
-        .as_ref()
-        .and_then(|basis| basis.quest_evidence.clone());
-    let opts = FindOptions {
-        allow_bank_fetch: false,
-        ..pending.opts
-    };
-    match find_with_avoid(
-        nav_planner::router::SearchEnv {
-            collision: &world.collision,
-            graph: &world.graph,
-            state: &state,
-            avoid: &pending.avoid,
-        },
-        from,
-        pending.dest,
-        opts,
-    ) {
+    let search = bank_route_search(snapshot, bot, world, map_members, pending);
+    match search.find(from, pending.dest) {
         Ok(route) => {
             log_walk_arm_bot(|| {
                 format!(
@@ -282,19 +261,8 @@ fn plan_access_walk<'a>(
         return Err(StepEnd::Waiting);
     };
     let from = WorldTile { x, z, level };
-    let mut state = w.attach_loc_state(
-        WorldState::from_snapshot(snapshot).with_map_members(map_members),
-        snapshot,
-    );
-    state.quest_evidence = bot
-        .route_basis
-        .as_ref()
-        .and_then(|basis| basis.quest_evidence.clone());
-    let opts = FindOptions {
-        allow_bank_fetch: false,
-        ..pending.opts
-    };
-    let outcome = search_bank_access(w, from, dest, opts, &state, pending);
+    let search = bank_route_search(snapshot, bot, w, map_members, pending);
+    let outcome = search_bank_access(from, dest, &search);
     let refusal = assess_access_route(bot, snapshot, map_members, w, &outcome);
     if let crate::RouteOutcome::IncompleteSearch { search_result } = &outcome {
         return Err(refuse_incomplete_access(bot, w, dest, search_result).1);
@@ -309,28 +277,77 @@ fn plan_access_walk<'a>(
     Ok((w, route))
 }
 
+struct BankRouteSearch<'w, 'p> {
+    world: &'w NavWorld,
+    state: WorldState,
+    opts: FindOptions,
+    pending: &'p PendingBankFetch,
+}
+
+impl BankRouteSearch<'_, '_> {
+    fn find(
+        &self,
+        from: WorldTile,
+        dest: WorldTile,
+    ) -> Result<nav_planner::router::Route, RouteError> {
+        find_with_avoid(
+            nav_planner::router::SearchEnv {
+                collision: &self.world.collision,
+                graph: &self.world.graph,
+                state: &self.state,
+                avoid: &self.pending.avoid,
+            },
+            from,
+            dest,
+            self.opts,
+        )
+    }
+}
+
+fn bank_route_search<'w, 'p>(
+    snapshot: &GameSnapshot,
+    bot: &NavBot,
+    world: &'w NavWorld,
+    map_members: bool,
+    pending: &'p PendingBankFetch,
+) -> BankRouteSearch<'w, 'p> {
+    let mut state = world.attach_loc_state(
+        WorldState::from_snapshot(snapshot).with_map_members(map_members),
+        snapshot,
+    );
+    state.quest_evidence = bot
+        .route_basis
+        .as_ref()
+        .and_then(|basis| basis.quest_evidence.clone());
+    BankRouteSearch {
+        world,
+        state,
+        opts: FindOptions {
+            allow_bank_fetch: false,
+            ..pending.opts
+        },
+        pending,
+    }
+}
+
 /// The access search: the planned route, or the nearest routable access tile
 /// of the bank when the planned one is unreachable.
 fn search_bank_access(
-    w: &NavWorld,
     from: WorldTile,
     dest: WorldTile,
-    opts: FindOptions,
-    state: &WorldState,
-    pending: &PendingBankFetch,
+    search: &BankRouteSearch<'_, '_>,
 ) -> crate::RouteOutcome {
-    let fallback = || arm_access_fallback(w, from, dest, opts, state, &pending.avoid);
-    match find_with_avoid(
-        nav_planner::router::SearchEnv {
-            collision: &w.collision,
-            graph: &w.graph,
-            state,
-            avoid: &pending.avoid,
-        },
-        from,
-        dest,
-        opts,
-    ) {
+    let fallback = || {
+        arm_access_fallback(
+            search.world,
+            from,
+            dest,
+            search.opts,
+            &search.state,
+            &search.pending.avoid,
+        )
+    };
+    match search.find(from, dest) {
         Ok(route) => crate::RouteOutcome::Routed(route),
         Err(RouteError::BudgetExhausted) => match fallback() {
             Ok(route) => crate::RouteOutcome::Routed(route),

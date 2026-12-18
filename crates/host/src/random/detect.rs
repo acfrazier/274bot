@@ -2,7 +2,7 @@
 //! `2026-09-01-random-event-guardian-design.md`, the Detect / Ours / Kinds
 //! locks): which event the snapshot shows first, and whether it is ours.
 
-use super::act::{binned, has_lost_tool, lost_gear, GearLoss, PlantActor};
+use super::act::{binned, has_lost_tool, lost_gear, GearLoss, PlantActor, HAZARD_LOCS};
 use super::{CooldownMap, LAMP_OBJ, PICK_NAME, STRANGE_BOX_OBJ};
 use api::random::{DetectedRandom, RandomKind};
 use api::snapshot::{ActorKind, ActorTargetView, GameSnapshot, NpcView, WorldTile};
@@ -200,14 +200,10 @@ fn npc_event(
 
 /// One loc pass candidate: the hazard names, in the spec's pack order.
 fn loc_event(raw: &str) -> Option<DetectedRandom> {
-    if matches_lower_name(raw, "whirlpool") {
-        return Some(no_npc_event(RandomKind::Hazard, "whirlpool"));
-    }
-    if matches_lower_name(raw, "gas chest") {
-        return Some(no_npc_event(RandomKind::Hazard, "poisonous gas"));
-    }
-    if matches_lower_name(raw, "smoking rock") {
-        return Some(no_npc_event(RandomKind::Hazard, "smoking rock"));
+    for &(source, display) in &HAZARD_LOCS {
+        if matches_lower_name(raw, source) {
+            return Some(no_npc_event(RandomKind::Hazard, display.unwrap_or(source)));
+        }
     }
     None
 }

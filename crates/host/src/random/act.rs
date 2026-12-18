@@ -13,6 +13,14 @@ use api::snapshot::{GameSnapshot, ItemView, NpcView, WorldTile};
 /// Ground-search radius for lost tool/gear (rs2b0t `.within(10)`).
 pub const LOST_GEAR_RADIUS: i32 = 10;
 
+/// Hazard loc source names in detection order, with optional display-name
+/// overrides for random-event detection.
+pub(super) const HAZARD_LOCS: [(&str, Option<&str>); 3] = [
+    ("whirlpool", None),
+    ("gas chest", Some("poisonous gas")),
+    ("smoking rock", None),
+];
+
 /// Frozen random-event step distance (`RandomEvents.ts:64-65`).
 pub const HAZARD_STEP: i32 = 4;
 /// `eventEvade.ts:7-16` order, retained for equal-distance hazard choices.
@@ -100,12 +108,13 @@ pub fn tool_part(name: Option<&str>, part: &str) -> Option<bool> {
 
 /// A hazard loc name (the 0.1.2 detect list).
 pub fn is_hazard_loc_name(name: Option<&str>) -> bool {
-    name.is_some_and(|n| {
-        matches!(
-            n.trim().to_lowercase().as_str(),
-            "whirlpool" | "gas chest" | "smoking rock"
-        )
-    })
+    let Some(name) = name else {
+        return false;
+    };
+    let name = name.trim().to_lowercase();
+    HAZARD_LOCS
+        .iter()
+        .any(|&(source, _)| source == name.as_str())
 }
 
 /// Chebyshev distance between two world tiles.
