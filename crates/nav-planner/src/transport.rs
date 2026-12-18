@@ -11,9 +11,7 @@ use crate::quest_gates::QuestGates;
 
 mod compact;
 mod edge_facts;
-mod facts_boxed;
-mod facts_double_ref;
-mod facts_owned;
+mod facts_forward;
 mod facts_ref;
 mod name_list;
 mod state;

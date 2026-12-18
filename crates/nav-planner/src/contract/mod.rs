@@ -41,8 +41,9 @@ pub use reachability::{
 pub use route::{LegView, OperateView, RoutePlanLease, RouteView};
 pub use transport::TransportView;
 pub use zones::{
-    BoundZoneExempt, BoundZoneKey, MultiwayView, WildernessView, ZoneKindView, ZoneTableView,
-    ZoneView,
+    catalog_avoid_rule, BoundZoneExempt, BoundZoneKey, CatalogAvoidError, CatalogAvoidGeometry,
+    CatalogAvoidRule, MultiwayView, WildernessView, ZoneKindView, ZoneTableView, ZoneView,
+    AVOID_CATALOG_RULES,
 };
 
 pub use crate::arrival::ArrivalKind;
