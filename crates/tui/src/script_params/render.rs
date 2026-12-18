@@ -89,7 +89,7 @@ impl<'a> ParamsPane<'a> {
         out: &mut RenderedLines<'b>,
     ) {
         let mut stored_quest = None;
-        if def.options_source() == Some(OptionsSource::GatherSites) && opts.preserved() > 0 {
+        if def.options_from() == Some(OptionsSource::GatherSites) && opts.preserved() > 0 {
             out.detail.unavailable_current = Some(display_value(self.bag, def, &opts));
             out.detail.site_reason_detail = true;
         } else if let Some(stored) = stored_quest_reason(bag, def, &opts) {
@@ -287,7 +287,7 @@ impl<'a> ParamsPane<'a> {
         options: ParameterOptions,
         out: &mut RenderedLines<'b>,
     ) -> (String, Option<String>) {
-        if def.options_source().is_some()
+        if def.options_from().is_some()
             && options.is_empty()
             && !array_editor_enabled(def, self.bag, &options)
         {
@@ -306,7 +306,7 @@ impl<'a> ParamsPane<'a> {
         options: &ParameterOptions,
         out: &mut RenderedLines<'_>,
     ) -> String {
-        if def.options_source() == Some(OptionsSource::Loadouts) {
+        if def.options_from() == Some(OptionsSource::Loadouts) {
             let stored = self
                 .bag
                 .get(def.id())
@@ -321,12 +321,11 @@ impl<'a> ParamsPane<'a> {
         let current = display_value(self.bag, def, options);
         if i == self.state.cursor {
             out.detail.unavailable_current = Some(current);
-            out.detail.site_reason_detail =
-                def.options_source() == Some(OptionsSource::GatherSites);
+            out.detail.site_reason_detail = def.options_from() == Some(OptionsSource::GatherSites);
             out.detail.quest_detail = None;
             return "options unavailable".to_string();
         }
-        if !self.state.editing && def.options_source() == Some(OptionsSource::GatherSites) {
+        if !self.state.editing && def.options_from() == Some(OptionsSource::GatherSites) {
             out.detail.unavailable_current = Some(current.clone());
             out.detail.site_reason_detail = true;
             out.detail.quest_detail = None;
@@ -343,7 +342,7 @@ impl<'a> ParamsPane<'a> {
         out: &mut RenderedLines<'b>,
     ) {
         if !self.state.editing
-            && def.options_source() == Some(OptionsSource::GatherSites)
+            && def.options_from() == Some(OptionsSource::GatherSites)
             && options.preserved() > 0
         {
             out.detail.unavailable_current = Some(display_value(self.bag, def, &options));
@@ -413,7 +412,7 @@ fn push_group_header(group: Option<&str>, out: &mut RenderedLines<'_>) {
 }
 
 fn number_range(def: SettingView<'_>) -> String {
-    if def.param_type() != ParamType::Number {
+    if def.ty() != ParamType::Number {
         return String::new();
     }
     match def.bounds() {
@@ -475,7 +474,7 @@ fn stored_quest_reason<'a>(
     options: &ParameterOptions,
 ) -> Option<&'a serde_json::Value> {
     if !matches!(
-        def.options_source(),
+        def.options_from(),
         Some(OptionsSource::ReleasedPaths | OptionsSource::ReleasedPathOrder)
     ) || options.preserved() == 0
     {

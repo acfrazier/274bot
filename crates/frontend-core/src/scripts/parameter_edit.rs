@@ -19,7 +19,6 @@ pub(in crate::scripts) use manifest::validate_manifest_profile_settings_for_sche
 pub use options::ParameterOptions;
 pub use parse::parse_parameter_text;
 pub use presentation::{
-    array_editor_enabled, OptionsSource, ParamType, INHERITED_WALK_PERMISSION,
-    WALK_PERMISSION_GROUP, WALK_PERMISSION_HINT,
+    array_editor_enabled, INHERITED_WALK_PERMISSION, WALK_PERMISSION_GROUP, WALK_PERMISSION_HINT,
 };
 pub use resolve::resolve_parameter_options;

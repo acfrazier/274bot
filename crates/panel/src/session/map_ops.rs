@@ -103,6 +103,7 @@ impl Session {
         else {
             return;
         };
+        let was_unavailable = self.map_desk.unavailable();
         if let Some(catalogue) = self.map_desk.bind_catalogue(
             &self.core,
             profile,
@@ -111,7 +112,8 @@ impl Session {
             self.map_catalogue.as_deref(),
         ) {
             self.map_catalogue = Some(catalogue);
-        } else if self.map_desk.unavailable() {
+        } else if self.map_desk.unavailable() && (!was_unavailable || self.map_catalogue.is_some())
+        {
             self.map_catalogue = None;
             self.map_model.close();
         }

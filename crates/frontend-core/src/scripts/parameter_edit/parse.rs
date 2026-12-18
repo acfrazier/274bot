@@ -8,7 +8,7 @@ pub fn parse_parameter_text(
     text: &str,
     options: &[String],
 ) -> Result<Value, String> {
-    let value = match def.param_type() {
+    let value = match def.ty() {
         ParamType::Number => parse_number_field(text, def.def())?,
         ParamType::String => Value::String(text.to_owned()),
         ParamType::Tile => parse_tile(text)?,
@@ -16,10 +16,10 @@ pub fn parse_parameter_text(
             script::coerce_setting_value("list", &Value::String(text.into()))
         }
         ParamType::Boolean | ParamType::Invalid(_) => {
-            return Err(format!("unsupported type {}", def.ty()));
+            return Err(format!("unsupported type {}", def.def().ty));
         }
     };
-    validate_against_options(&value, options, def.ty())?;
+    validate_against_options(&value, options, &def.def().ty)?;
     Ok(value)
 }
 

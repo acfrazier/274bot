@@ -14,7 +14,7 @@ impl<'a> ParamsPane<'a> {
         let Some(def) = rows.get(self.state.cursor).copied() else {
             return ParamsKey::None;
         };
-        if def.param_type() == ParamType::Boolean {
+        if def.ty() == ParamType::Boolean {
             return self.activate_boolean(def);
         }
         let opts = match self.resolved_options(def) {
@@ -50,10 +50,10 @@ impl<'a> ParamsPane<'a> {
         enter: bool,
     ) -> ParamsKey {
         let array_editable = array_editor_enabled(def, self.bag, opts);
-        if def.options_source().is_some() && opts.is_empty() && !array_editable {
+        if def.options_from().is_some() && opts.is_empty() && !array_editable {
             return ParamsKey::None;
         }
-        match def.param_type() {
+        match def.ty() {
             ParamType::String if !opts.is_empty() => self.activate_string_choice(def, opts, enter),
             ParamType::StringArray if array_editable => self.activate_array_edit(def, opts),
             ParamType::StringArray => self.activate_text_edit(def),

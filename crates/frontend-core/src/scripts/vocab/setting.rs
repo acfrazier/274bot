@@ -1,6 +1,30 @@
 //! One setting field of a card's settings schema, as the editors read it,
 //! and the parameter value formatting the editors share.
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ParamType<'a> {
+    Boolean,
+    Number,
+    String,
+    StringArray,
+    Tile,
+    List,
+    Invalid(&'a str),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OptionsSource<'a> {
+    Loadouts,
+    NamedBanks,
+    GatherSites,
+    GatherResources(&'a str),
+    GathererFood,
+    GathererTeleports,
+    ReleasedPaths,
+    ReleasedPathOrder,
+    Catalog(&'a str),
+}
+
 /// One setting field of a card's settings schema.
 #[derive(Debug, Clone, Copy)]
 pub struct SettingView<'a>(&'a script::SettingDef);
@@ -35,9 +59,17 @@ impl<'a> SettingView<'a> {
         &self.0.id
     }
 
-    /// The field type (`bool`, `number`, `select`, …).
-    pub fn ty(&self) -> &'a str {
-        &self.0.ty
+    /// The field's declared parameter type.
+    pub fn ty(&self) -> ParamType<'a> {
+        match self.0.ty.as_str() {
+            "boolean" => ParamType::Boolean,
+            "number" => ParamType::Number,
+            "string" => ParamType::String,
+            "string[]" => ParamType::StringArray,
+            "tile" => ParamType::Tile,
+            "list" => ParamType::List,
+            other => ParamType::Invalid(other),
+        }
     }
 
     /// The default value text.
@@ -82,8 +114,20 @@ impl<'a> SettingView<'a> {
     }
 
     /// Where the options come from at run time.
-    pub fn options_from(&self) -> Option<&'a str> {
-        self.0.options_from.as_deref()
+    pub fn options_from(&self) -> Option<OptionsSource<'a>> {
+        Some(match self.0.options_from.as_deref()? {
+            "loadouts" => OptionsSource::Loadouts,
+            "named-banks" => OptionsSource::NamedBanks,
+            "gather:sites" => OptionsSource::GatherSites,
+            "gatherer-food" => OptionsSource::GathererFood,
+            "gatherer-teleports" => OptionsSource::GathererTeleports,
+            "released-paths" => OptionsSource::ReleasedPaths,
+            "released-path-order" => OptionsSource::ReleasedPathOrder,
+            source => match source.strip_prefix("gather:") {
+                Some(skill) => OptionsSource::GatherResources(skill),
+                None => OptionsSource::Catalog(source),
+            },
+        })
     }
 
     /// How a blank (`""`) stored value of a string field reads, when the
@@ -93,12 +137,14 @@ impl<'a> SettingView<'a> {
     /// strict manifest card also reports it as invalid for named-banks).
     /// Blank never reads as "None".
     pub fn blank_label(&self) -> Option<&'static str> {
-        if self.0.ty != "string" {
+        if self.ty() != ParamType::String {
             return None;
         }
-        match self.0.options_from.as_deref() {
-            Some("loadouts") if self.0.id == "loadout" => Some("(default: first loadout)"),
-            Some("loadouts" | "named-banks") => Some("(blank)"),
+        match self.options_from() {
+            Some(OptionsSource::Loadouts) if self.0.id == "loadout" => {
+                Some("(default: first loadout)")
+            }
+            Some(OptionsSource::Loadouts | OptionsSource::NamedBanks) => Some("(blank)"),
             _ => None,
         }
     }

@@ -105,16 +105,16 @@ mod catalog {
 
         let schema = card.schema();
         let policy = schema.get("policy_path").expect("policy_path setting");
-        assert_eq!(policy.param_type(), ParamType::String);
+        assert_eq!(policy.ty(), ParamType::String);
         assert_eq!(policy.default(), Some("pve"));
         let team = schema.get("team").expect("team setting");
-        assert_eq!(team.param_type(), ParamType::String);
+        assert_eq!(team.ty(), ParamType::String);
         assert_eq!(
-            schema.get("finish").expect("finish setting").param_type(),
+            schema.get("finish").expect("finish setting").ty(),
             ParamType::Boolean
         );
         assert_eq!(
-            schema.get("foodCount").expect("foodCount").param_type(),
+            schema.get("foodCount").expect("foodCount").ty(),
             ParamType::Number
         );
 

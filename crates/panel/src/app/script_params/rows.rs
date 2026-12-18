@@ -103,11 +103,11 @@ fn script_parameter_row(
         }
     };
     let array_editable = array_editor_enabled(def, ctx.bag, &resolved);
-    if def.options_source().is_some() && resolved.is_empty() && !array_editable {
+    if def.options_from().is_some() && resolved.is_empty() && !array_editable {
         script_param_unavailable(ctx, def, label, &resolved);
         return;
     }
-    match def.param_type() {
+    match def.ty() {
         ParamType::Boolean => param_boolean_row(ctx, def, label, permission_global),
         ParamType::String if !resolved.is_empty() => param_combo_row(ctx, def, &resolved),
         ParamType::StringArray if array_editable => param_array_row(ctx, def, &resolved),

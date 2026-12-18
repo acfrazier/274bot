@@ -179,7 +179,7 @@ pub(super) fn unavailable_parameter_text(
     bag: &serde_json::Map<String, serde_json::Value>,
     options: &frontend_core::scripts::ParameterOptions,
 ) -> String {
-    if def.options_source() == Some(OptionsSource::Loadouts) {
+    if def.options_from() == Some(OptionsSource::Loadouts) {
         let stored = bag
             .get(def.id())
             .and_then(serde_json::Value::as_str)
@@ -190,7 +190,7 @@ pub(super) fn unavailable_parameter_text(
             None => format!("{label} ({})", def.no_loadouts_text(stored)),
         };
     }
-    if def.param_type() == ParamType::String && options.preserved() > 0 {
+    if def.ty() == ParamType::String && options.preserved() > 0 {
         let current = bag
             .get(def.id())
             .and_then(serde_json::Value::as_str)
@@ -317,7 +317,7 @@ fn script_parameter_commit(req: ParamTextReq<'_>, initial_text: &str, commit: bo
 pub(super) fn script_parameter_label(ui: &Ui, def: SettingView<'_>, text: &mut String) {
     use std::fmt::Write as _;
     ui.text_wrapped(def.display_label());
-    if def.param_type() == ParamType::Number {
+    if def.ty() == ParamType::Number {
         text.clear();
         let _ = match def.bounds() {
             (Some(min), Some(max)) => write!(text, "Valid range: {min}–{max}"),

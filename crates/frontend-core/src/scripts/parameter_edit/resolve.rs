@@ -42,7 +42,7 @@ fn resolve_parameter_options_inner(
     loadouts: &script::LoadoutsStore,
     game_data: Option<&api::game_data::SelectedGameData>,
 ) -> Result<ParameterOptions, api::selected::FactError> {
-    let source = SettingView::new(def).options_source();
+    let source = SettingView::new(def).options_from();
     let gather = match source {
         Some(OptionsSource::ReleasedPaths | OptionsSource::ReleasedPathOrder) => {
             return Ok(resolve_bundled_v2_options(def, bag));
@@ -230,7 +230,7 @@ fn setting_values(def: &script::SettingDef, bag: &serde_json::Map<String, Value>
     let Some(value) = value else {
         return Vec::new();
     };
-    match SettingView::new(def).param_type() {
+    match SettingView::new(def).ty() {
         ParamType::String => value
             .as_str()
             .map(|value| vec![value.to_owned()])
