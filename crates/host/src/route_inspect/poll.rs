@@ -258,22 +258,22 @@ fn claim_poll(
         .lock()
         .expect("inspection navigation state mutex poisoned");
     let bot = all.get_mut(name)?;
-    if bot.inspect.polling {
+    if bot.aux.inspect.polling {
         return None;
     }
-    let Some(ticket) = bot.inspect.active_ticket else {
+    let Some(ticket) = bot.aux.inspect.active_ticket else {
         drop(all);
         drive_pending(navs, name);
         return None;
     };
-    let generation = bot.inspect.active_generation?;
-    let request_id = bot.inspect.running_id;
-    bot.inspect.polling = true;
+    let generation = bot.aux.inspect.active_generation?;
+    let request_id = bot.aux.inspect.running_id;
+    bot.aux.inspect.polling = true;
     Some((
         ticket,
         generation,
         request_id,
-        bot.inspect.active_world.clone(),
+        bot.aux.inspect.active_world.clone(),
     ))
 }
 
@@ -296,17 +296,17 @@ fn settle_poll(
             .lock()
             .expect("inspection navigation state mutex poisoned");
         if let Some(bot) = all.get_mut(name) {
-            let active_matches = bot.inspect.active_ticket == Some(ticket)
-                && bot.inspect.active_generation == Some(generation)
-                && bot.inspect.running_id == request_id;
+            let active_matches = bot.aux.inspect.active_ticket == Some(ticket)
+                && bot.aux.inspect.active_generation == Some(generation)
+                && bot.aux.inspect.running_id == request_id;
             if active_matches {
-                bot.inspect.polling = false;
+                bot.aux.inspect.polling = false;
                 match attempt {
                     InspectPollAttempt::NotReady | InspectPollAttempt::OwnerFull => {}
                     InspectPollAttempt::Unavailable => {
                         cancellation = clear_active_slot(bot);
-                        if bot.inspect.generation == generation {
-                            bot.inspect.publish(InspectTerminal::refusal(
+                        if bot.aux.inspect.generation == generation {
+                            bot.aux.inspect.publish(InspectTerminal::refusal(
                                 request_id,
                                 generation,
                                 "spawn-failed",
@@ -318,7 +318,7 @@ fn settle_poll(
                         let world_matches = active_world
                             .as_ref()
                             .and_then(Weak::upgrade)
-                            .zip(bot.inspect.live_world.as_ref())
+                            .zip(bot.aux.inspect.live_world.as_ref())
                             .is_some_and(|(active, live)| Arc::ptr_eq(&active, live));
                         cancellation = clear_active_slot(bot);
                         discarded = publish_finished(
@@ -342,12 +342,12 @@ fn settle_poll(
 
 /// Clears the bot's active job slot and returns the cancellation it held.
 fn clear_active_slot(bot: &mut NavBot) -> Option<WorkCancellation<InspectWorkFamily>> {
-    bot.inspect.active_ticket = None;
-    bot.inspect.active_world = None;
-    bot.inspect.active_generation = None;
-    bot.inspect.running_id = 0;
-    bot.inspect.executing = bot.inspect.submitting;
-    bot.inspect.cancellation.take()
+    bot.aux.inspect.active_ticket = None;
+    bot.aux.inspect.active_world = None;
+    bot.aux.inspect.active_generation = None;
+    bot.aux.inspect.running_id = 0;
+    bot.aux.inspect.executing = bot.aux.inspect.submitting;
+    bot.aux.inspect.cancellation.take()
 }
 
 /// Publishes a finished attempt for the current generation, or returns the
@@ -358,7 +358,7 @@ fn publish_finished(
     world_matches: bool,
     mut terminal: Option<InspectTerminal>,
 ) -> Option<InspectTerminal> {
-    if bot.inspect.generation != generation {
+    if bot.aux.inspect.generation != generation {
         return terminal;
     }
     let mut discarded = None;
@@ -369,39 +369,39 @@ fn publish_finished(
         terminal = Some(InspectTerminal::refusal(request_id, generation, "stale"));
     }
     if let Some(terminal) = terminal.take() {
-        bot.inspect.publish(terminal);
+        bot.aux.inspect.publish(terminal);
     }
     discarded
 }
 
 pub(super) fn refuse_locked(bot: &mut NavBot, request_id: u64, reason: &'static str) {
     if request_id != 0 {
-        bot.inspect.accepted_id = request_id;
+        bot.aux.inspect.accepted_id = request_id;
     }
-    bot.inspect.publish(InspectTerminal::refusal(
+    bot.aux.inspect.publish(InspectTerminal::refusal(
         request_id,
-        bot.inspect.generation,
+        bot.aux.inspect.generation,
         reason,
     ));
 }
 
 pub(in crate::script_runtime) fn reset_inspect(bot: &mut NavBot) {
-    let submitting = bot.inspect.submitting;
-    let cancellation = bot.inspect.cancellation.take();
-    bot.inspect.generation = bot.inspect.generation.saturating_add(1);
-    bot.inspect.pending = None;
-    bot.inspect.pending_id = 0;
-    bot.inspect.active_ticket = None;
-    bot.inspect.active_world = None;
-    bot.inspect.live_world = None;
-    bot.inspect.active_generation = None;
-    bot.inspect.polling = false;
-    bot.inspect.running_id = 0;
-    bot.inspect.clear_published();
-    bot.inspect.submitting = submitting;
+    let submitting = bot.aux.inspect.submitting;
+    let cancellation = bot.aux.inspect.cancellation.take();
+    bot.aux.inspect.generation = bot.aux.inspect.generation.saturating_add(1);
+    bot.aux.inspect.pending = None;
+    bot.aux.inspect.pending_id = 0;
+    bot.aux.inspect.active_ticket = None;
+    bot.aux.inspect.active_world = None;
+    bot.aux.inspect.live_world = None;
+    bot.aux.inspect.active_generation = None;
+    bot.aux.inspect.polling = false;
+    bot.aux.inspect.running_id = 0;
+    bot.aux.inspect.clear_published();
+    bot.aux.inspect.submitting = submitting;
     if !submitting {
-        bot.inspect.submitting_id = 0;
+        bot.aux.inspect.submitting_id = 0;
     }
-    bot.inspect.executing = submitting;
+    bot.aux.inspect.executing = submitting;
     drop(cancellation);
 }

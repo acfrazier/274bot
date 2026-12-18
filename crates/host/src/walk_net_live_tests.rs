@@ -808,16 +808,16 @@ fn condition_sample(play: &super::Play, account: &str) -> Option<Value> {
         .lock()
         .unwrap_or_else(|error| error.into_inner());
     let bot = navs.get(account)?;
-    let condition = bot.condition.published();
+    let condition = bot.guard.condition.published();
     Some(json!({
         "tick": condition.tick,
         "poison": format!("{:?}", condition.poison),
         "poison_active": matches!(condition.poison, api::condition::PoisonState::Poisoned { .. }),
         "poison_immune": matches!(condition.poison, api::condition::PoisonState::Immune { .. }),
         "antipoison_doses": condition.cures.antipoison,
-        "cure_policy": format!("{:?}", bot.cure_poison),
-        "walk_guard": bot.walk_guard.is_some(),
-        "walk_guard_off": bot.walk_guard_off.is_some(),
+        "cure_policy": format!("{:?}", bot.guard.cure_poison),
+        "walk_guard": bot.guard.walk_guard.is_some(),
+        "walk_guard_off": bot.guard.walk_guard_off.is_some(),
         "native_end": bot.native_end.as_ref().map(|(_, end)| format!("{end:?}")),
     }))
 }
@@ -829,7 +829,7 @@ fn guard_settled(play: &super::Play, account: &str) -> bool {
         .lock()
         .unwrap_or_else(|error| error.into_inner());
     navs.get(account)
-        .is_some_and(|bot| bot.walk_guard.is_none() && bot.walk_guard_off.is_none())
+        .is_some_and(|bot| bot.guard.walk_guard.is_none() && bot.guard.walk_guard_off.is_none())
 }
 
 fn collect_observations(
@@ -873,7 +873,7 @@ fn sync_cure_policy(
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .get(account)
-            .map(|bot| bot.cure_poison);
+            .map(|bot| bot.guard.cure_poison);
         if observed == Some(expected) {
             return Ok(());
         }
@@ -1039,8 +1039,8 @@ fn nav_guard_state(play: &super::Play, account: &str) -> Value {
         return Value::Null;
     };
     json!({
-        "walk_guard": bot.walk_guard.is_some(),
-        "walk_guard_off": bot.walk_guard_off.is_some(),
+        "walk_guard": bot.guard.walk_guard.is_some(),
+        "walk_guard_off": bot.guard.walk_guard_off.is_some(),
         "native_end": bot.native_end.as_ref().map(|(_, end)| format!("{end:?}")),
         "route_generation": bot.route_generation,
         "route_request_id": bot.route_request_id,

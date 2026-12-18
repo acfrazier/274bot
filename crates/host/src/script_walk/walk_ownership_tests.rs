@@ -264,9 +264,9 @@ fn pause_owner_on_cancels_active_walk_without_carrying_it_and_preserves_already_
             "click-cancelled walk must not be carried to Resume"
         );
         assert_eq!(bot.walk_outcome_request_id, 42);
-        assert!(bot.walk_outcome_failed);
-        assert_eq!(bot.walk_outcome_cancel_reason, WalkCancelReason::UserInput);
-        assert_eq!(bot.user_move_intent_seq, 1);
+        assert!(bot.outcome.failed);
+        assert_eq!(bot.outcome.cancel_reason, WalkCancelReason::UserInput);
+        assert_eq!(bot.outcome.user_move_intent_seq, 1);
     }
 
     let wall_carry = ScriptWall::default();
@@ -308,7 +308,7 @@ fn pause_owner_on_cancels_active_walk_without_carrying_it_and_preserves_already_
         "manual movement while already Paused must preserve carried_walk"
     );
     assert_eq!(
-        bob.user_move_intent_seq, 0,
+        bob.outcome.user_move_intent_seq, 0,
         "manual movement while already Paused must not bump script intent seq"
     );
 }
@@ -352,10 +352,10 @@ fn pause_owner_off_leaves_running_scripts_and_walks_untouched() {
     );
     assert_eq!(alice.walk_request_id, 17);
     assert_eq!(
-        alice.user_move_intent_seq, 0,
+        alice.outcome.user_move_intent_seq, 0,
         "intent seq stays 0 so running JS/Luau walks do not self-cancel when pause_owner=false"
     );
-    assert_eq!(alice.walk_outcome_cancel_reason, WalkCancelReason::None);
+    assert_eq!(alice.outcome.cancel_reason, WalkCancelReason::None);
 }
 
 #[test]

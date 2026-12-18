@@ -32,16 +32,17 @@ pub(crate) fn step_bank_fetch_on_bot<D: Driver>(
     here: Option<(i32, i32, i32)>,
     map_members: bool,
 ) -> bool {
-    let Some(pending) = bot.bank_fetch.as_ref() else {
+    let Some(pending) = bot.aux.bank_fetch.as_ref() else {
         return false;
     };
     let Some(_) = pending.steps.front() else {
-        bot.bank_fetch = None;
+        bot.aux.bank_fetch = None;
         return false;
     };
     let drain_limit = pending.steps.len().saturating_add(1);
     for _ in 0..drain_limit {
         let Some(step) = bot
+            .aux
             .bank_fetch
             .as_ref()
             .and_then(|pending| pending.steps.front())
@@ -60,12 +61,13 @@ pub(crate) fn step_bank_fetch_on_bot<D: Driver>(
             ),
             _ => {
                 let pending = bot
+                    .aux
                     .bank_fetch
                     .as_mut()
                     .expect("the session holds the front step");
                 let result = step_bank_action(driver, snapshot, pending, &step, here, world);
                 if result.0 || !matches!(result.1, StepEnd::Waiting) {
-                    bot.bank_fetch_clock_progress = Some(BANK_STEP_ATTEMPTS);
+                    bot.aux.bank_fetch_clock_progress = Some(BANK_STEP_ATTEMPTS);
                 }
                 result
             }
@@ -78,7 +80,7 @@ pub(crate) fn step_bank_fetch_on_bot<D: Driver>(
             }
             StepEnd::Landed(how) => {
                 log_walk_arm_bot(|| format!("bank_fetch phase done {step:?} {how}"));
-                if let Some(pending) = bot.bank_fetch.as_mut() {
+                if let Some(pending) = bot.aux.bank_fetch.as_mut() {
                     pending.pop_step();
                 }
             }
@@ -98,7 +100,11 @@ fn clear_finished_session(
     here: Option<(i32, i32, i32)>,
     map_members: bool,
 ) {
-    let Some(pending) = bot.bank_fetch.take_if(|pending| pending.steps.is_empty()) else {
+    let Some(pending) = bot
+        .aux
+        .bank_fetch
+        .take_if(|pending| pending.steps.is_empty())
+    else {
         return;
     };
     let session_dest = pending.dest;
@@ -116,9 +122,9 @@ fn clear_finished_session(
             snapshot,
             crate::admission::CaptureFlags {
                 map_members,
-                off_debt: bot.walk_guard_off.is_some(),
+                off_debt: bot.guard.walk_guard_off.is_some(),
             },
-            bot.condition.current(),
+            bot.guard.condition.current(),
             Some(world),
             bot.walk_protected_items.as_deref().unwrap_or(&[]),
         );
@@ -183,7 +189,7 @@ pub(super) fn resume_final_route(
 /// End the BankBudget session truthfully: log the step it stopped at and
 /// why, then clear the session and the route it armed.
 pub(super) fn abort_bank_fetch(bot: &mut NavBot, why: &str) {
-    if let Some(pending) = bot.bank_fetch.take() {
+    if let Some(pending) = bot.aux.bank_fetch.take() {
         log_walk_arm_bot(|| {
             format!(
                 "bank_fetch abort front={:?} why={why} session_dest={:?} remaining={}",
@@ -234,6 +240,7 @@ pub(super) fn step_walk(
 fn land_on_access(bot: &mut NavBot) -> (bool, StepEnd) {
     bot.traveller.clear();
     let final_route = bot
+        .aux
         .bank_fetch
         .as_ref()
         .map(|pending| pending.final_route.clone());
@@ -257,7 +264,7 @@ fn plan_access_walk<'a>(
     let Some(w) = world else {
         return Err(StepEnd::Abort("no nav world to route the walk"));
     };
-    let (Some((x, z, level)), Some(pending)) = (here, bot.bank_fetch.as_ref()) else {
+    let (Some((x, z, level)), Some(pending)) = (here, bot.aux.bank_fetch.as_ref()) else {
         return Err(StepEnd::Waiting);
     };
     let from = WorldTile { x, z, level };
@@ -381,9 +388,9 @@ fn assess_access_route(
         snapshot,
         crate::admission::CaptureFlags {
             map_members,
-            off_debt: bot.walk_guard_off.is_some(),
+            off_debt: bot.guard.walk_guard_off.is_some(),
         },
-        bot.condition.current(),
+        bot.guard.condition.current(),
         Some(w),
         bot.walk_protected_items.as_deref().unwrap_or(&[]),
     );
@@ -435,8 +442,11 @@ fn arm_access_route(
     route: nav_planner::router::Route,
 ) -> (bool, StepEnd) {
     let reached = route.dest;
-    if let Some(BankStep::Walk { x, z, level }) =
-        bot.bank_fetch.as_mut().and_then(|p| p.steps.front_mut())
+    if let Some(BankStep::Walk { x, z, level }) = bot
+        .aux
+        .bank_fetch
+        .as_mut()
+        .and_then(|p| p.steps.front_mut())
     {
         *x = reached.x;
         *z = reached.z;

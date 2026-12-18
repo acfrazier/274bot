@@ -61,10 +61,10 @@ pub(super) fn reset_slot_session_work(
         }
     }
     if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
-        bot.walk_guard = None;
-        bot.manual_guard_generation = None;
-        bot.walk_guard_off = None;
-        bot.combat_prayer_off = None;
+        bot.guard.walk_guard = None;
+        bot.guard.manual_guard_generation = None;
+        bot.guard.walk_guard_off = None;
+        bot.guard.combat_prayer_off = None;
     }
 }
 

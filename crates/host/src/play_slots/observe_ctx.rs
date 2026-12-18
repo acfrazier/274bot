@@ -104,7 +104,7 @@ impl<'a> SlotObserveCtx<'a> {
                 .expect("slot_navs mutex poisoned")
                 .get_mut(self.username)
             {
-                bot.condition.session_ended();
+                bot.guard.condition.session_ended();
             }
         }
         self.last_nav_step = None;
@@ -402,10 +402,10 @@ impl<'a> SlotObserveCtx<'a> {
             .get(name)
             .is_some_and(|b| {
                 let action_armed = b.has_route()
-                    || b.bank_fetch.is_some()
-                    || (b.walk_guard.is_some() && b.manual_guard_generation.is_none())
-                    || b.walk_guard_off.is_some()
-                    || b.combat_prayer_off.is_some();
+                    || b.aux.bank_fetch.is_some()
+                    || (b.guard.walk_guard.is_some() && b.guard.manual_guard_generation.is_none())
+                    || b.guard.walk_guard_off.is_some()
+                    || b.guard.combat_prayer_off.is_some();
                 if action_armed {
                     true
                 } else if b.route_work_pending() {
@@ -423,7 +423,7 @@ impl<'a> SlotObserveCtx<'a> {
             .lock()
             .expect("slot_navs mutex poisoned")
             .get(name)
-            .map(|bot| bot.walk_outcome_seq)
+            .map(|bot| bot.outcome.seq)
     }
 
     pub(super) fn neural_combat_running(&self) -> bool {
@@ -465,9 +465,9 @@ impl<'a> SlotObserveCtx<'a> {
                 .get(name)
                 .is_some_and(|b| {
                     b.has_route()
-                        || b.bank_fetch.is_some()
-                        || b.walk_guard_off.is_some()
-                        || b.combat_prayer_off.is_some()
+                        || b.aux.bank_fetch.is_some()
+                        || b.guard.walk_guard_off.is_some()
+                        || b.guard.combat_prayer_off.is_some()
                 })
     }
 }

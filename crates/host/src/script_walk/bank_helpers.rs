@@ -12,7 +12,7 @@ use nav_planner::WorldState;
 /// Withdraw / Withdraw-X / Wear / Close do. Mid-session `final_route` is
 /// never followed.
 pub(crate) fn bank_fetch_freezes_follow(bot: &NavBot) -> bool {
-    session_freezes_follow_destination(bot.bank_fetch.as_ref(), bot.route_destination())
+    session_freezes_follow_destination(bot.aux.bank_fetch.as_ref(), bot.route_destination())
 }
 
 /// [`bank_fetch_freezes_follow`] over a session and the route armed with

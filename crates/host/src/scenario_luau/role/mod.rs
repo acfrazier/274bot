@@ -334,8 +334,8 @@ impl WalkObservation {
             send: trace.send,
             unsupported_continuation: trace.unsupported_continuation,
             outcome: bot.walk_outcome_request_id,
-            failed: bot.walk_outcome_failed || bot.walk_outcome_blocked,
-            pending: bot.has_route() || bot.route_work_pending() || bot.bank_fetch.is_some(),
+            failed: bot.outcome.failed || bot.outcome.blocked,
+            pending: bot.has_route() || bot.route_work_pending() || bot.aux.bank_fetch.is_some(),
             route_owned: bot.has_route() && bot.route_request_id == trace.request,
         })
     }

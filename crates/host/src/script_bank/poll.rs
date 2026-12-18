@@ -44,7 +44,7 @@ fn poll_bank_pick_inner(
         .lock()
         .expect("navigation state mutex is not poisoned")
         .get(name)
-        .and_then(|bot| bot.bank_pick.current.as_ref())
+        .and_then(|bot| bot.aux.bank_pick.current.as_ref())
         .map(|active| active.scope);
     if let (Some(scope), Some(shared)) = (scope, shared) {
         let _ = submit_pending_bank_pick_with_service(navs, name, scope, false, shared);
@@ -55,7 +55,7 @@ fn poll_bank_pick_inner(
         .lock()
         .expect("navigation state mutex is not poisoned")
         .get(name)
-        .and_then(|bot| bot.bank_pick.current.as_ref())
+        .and_then(|bot| bot.aux.bank_pick.current.as_ref())
         .map(|active| {
             (
                 active.scope,
@@ -69,7 +69,7 @@ fn poll_bank_pick_inner(
     navs.lock()
         .expect("navigation state mutex is not poisoned")
         .get(name)
-        .map_or_else(BankSelectionInput::default, |bot| bot.bank_pick.posted)
+        .map_or_else(BankSelectionInput::default, |bot| bot.aux.bank_pick.posted)
 }
 
 fn consume_terminal(

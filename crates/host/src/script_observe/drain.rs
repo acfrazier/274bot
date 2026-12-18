@@ -150,7 +150,7 @@ fn observed_walk_outcome_seq(frame: &ObserveFrame<'_>) -> u64 {
         .lock()
         .expect("navs mutex poisoned")
         .get(frame.name)
-        .map_or(0, |bot| bot.walk_outcome_seq)
+        .map_or(0, |bot| bot.outcome.seq)
 }
 
 #[cfg(feature = "js")]

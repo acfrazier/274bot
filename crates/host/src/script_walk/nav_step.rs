@@ -79,24 +79,25 @@ pub(super) fn step_pre_follow_guards<D: Driver>(driver: &mut D, cx: &NavStepCont
     if let Some(world) = cx.world {
         crate::admission::publish(bot, world, cx.snapshot, cx.map_members, Some(cx.name));
     }
-    let input_available = (bot.walk_guard_off.is_some() || bot.combat_prayer_off.is_some())
+    let input_available = (bot.guard.walk_guard_off.is_some()
+        || bot.guard.combat_prayer_off.is_some())
         && !cx.hold
         && !guard_owns_input(bot, cx.snapshot.tick() as u16)
         && !slot_teleport_owns_input(bot);
     if player_dead(cx.snapshot) {
-        bot.walk_guard = None;
-        bot.walk_guard_off = None;
-        bot.combat_prayer_off = None;
-    } else if bot.walk_guard_off.is_some()
+        bot.guard.walk_guard = None;
+        bot.guard.walk_guard_off = None;
+        bot.guard.combat_prayer_off = None;
+    } else if bot.guard.walk_guard_off.is_some()
         && input_available
         && finish_walk_cleanup(driver, cx, bot)
     {
         return true;
     }
-    if input_available && bot.combat_prayer_off.is_some() {
+    if input_available && bot.guard.combat_prayer_off.is_some() {
         finish_combat_prayers(driver, cx.snapshot, bot, Some(cx.name));
     }
-    if bot.combat_prayer_off.is_some() {
+    if bot.guard.combat_prayer_off.is_some() {
         record_walk_no_progress(
             cx.name,
             bot,
@@ -127,6 +128,7 @@ fn finish_walk_cleanup<D: Driver>(
 ) -> bool {
     finish_walk_guard(driver, cx.snapshot, bot, Some(cx.name));
     if !bot
+        .guard
         .walk_guard_off
         .as_ref()
         .is_some_and(|off| off.blocks_nav(cx.snapshot.tick() as u16))
@@ -162,7 +164,7 @@ pub(super) fn step_disconnected_or_bank_fetch<D: Driver>(
         if bot.native_walk.as_ref().is_some_and(|owner| !owner.live()) {
             abort_walk_on_bot(bot);
         }
-        if bot.bank_fetch.is_some() {
+        if bot.aux.bank_fetch.is_some() {
             if guard_owns_input(bot, cx.snapshot.tick() as u16) {
                 record_walk_no_progress(
                     cx.name,
@@ -200,7 +202,7 @@ pub(super) fn step_disconnected_or_bank_fetch<D: Driver>(
 pub(super) fn read_armed_route(cx: &NavStepContext<'_>) -> ArmedRouteSnapshot {
     let all = lock_navs(cx.navs);
     all.get(cx.name)
-        .filter(|bot| bot.has_route() && bot.bank_fetch.is_none())
+        .filter(|bot| bot.has_route() && bot.aux.bank_fetch.is_none())
         .map(|bot| ArmedRouteSnapshot {
             armed: bot.requested_route,
             endpoint: bot.route_destination(),
@@ -285,7 +287,7 @@ pub(super) fn prepare_endpoint_refresh(
         && bot.route_destination() == armed.endpoint
         && bot.route_loc_id == armed.loc_id
         && bot.route_arrival == armed.arrival
-        && bot.bank_fetch.is_none();
+        && bot.aux.bank_fetch.is_none();
     if !still_owns_endpoint {
         return EndpointRefreshOutcome::Ready {
             suppress_follow: false,

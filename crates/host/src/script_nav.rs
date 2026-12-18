@@ -108,12 +108,9 @@ pub(crate) struct MissingCarry {
 /// BankBudget session freezes follow until its steps finish.
 #[derive(Default)]
 pub(crate) struct NavBot {
-    /// The slot-thread condition owner, also read by admission at arm time.
-    pub(crate) condition: super::slot_condition::SlotCondition,
-    /// The profile's Cure poison policy for this slot, copied from the arm's
-    /// mirror on every observed frame beside the condition fact; native
-    /// machines read the same value through `ActionContext::cure_poison`.
-    pub(crate) cure_poison: script::survival::CurePoison,
+    pub(crate) guard: WalkGuardState,
+    pub(crate) aux: AuxNavJobs,
+    pub(crate) outcome: WalkOutcomeState,
     /// Shared session globals, attached before a production slot starts.
     pub(crate) walk_globals: Option<Arc<Mutex<super::WalkGlobals>>>,
     pub(crate) quest_context: Option<RouteQuestContext>,
@@ -137,7 +134,6 @@ pub(crate) struct NavBot {
     pub(crate) assess_result:
         Option<Box<(script::native::HostAuthority, script::native::AssessReceipt)>>,
     pub(crate) advisory_request_id: u64,
-    pub(crate) manual_arm: Option<std::sync::Weak<crate::SharedMutex<crate::WalkArm>>>,
     pub(crate) route_generation: u64,
     pub(crate) map_route_generation: u64,
     pub(crate) pending_route: Option<Box<RouteDemand>>,
@@ -194,59 +190,79 @@ pub(crate) struct NavBot {
     /// moves the armed id while the old route is still followed; only a route
     /// end owned by the armed walk may settle its wait.
     pub(crate) route_request_id: u64,
-    pub(crate) bank_fetch: Option<PendingBankFetch>,
-    /// Native walk clock progress posted by non-walk bank-fetch steps while follow is frozen.
-    pub(crate) bank_fetch_clock_progress: Option<u32>,
-    /// The clue duel partner this slot's accept gate validated on the offer
-    /// screen: its confirm accepts only that partner, in this session.
-    pub(crate) duel_offer_partner: Option<String>,
     /// Isolate-allocated walk request id for the armed or in-flight find,
     /// distinct from `route_generation` (the route-job token).
     pub(crate) walk_request_id: u64,
-    /// Unpublished current-wait refusal id, distinct from `walk_request_id`:
-    /// older armed-route terminals must not overwrite it before a snapshot
-    /// copies it.
-    pub(crate) walk_live_refusal_id: u64,
     /// Last packed-walk `allow_teleports` opt-in (`Traversal.teleportsEnabled`).
     pub(crate) allow_teleports: bool,
-    /// Bounded published walk outcome. Seq `0` means never published.
-    pub(crate) walk_outcome_seq: u64,
     pub(crate) walk_outcome_generation: u64,
     pub(crate) walk_outcome_request_id: u64,
-    pub(crate) walk_outcome_failed: bool,
-    pub(crate) walk_outcome_x: i32,
-    pub(crate) walk_outcome_z: i32,
-    pub(crate) walk_outcome_level: i32,
-    pub(crate) walk_outcome_radius: i32,
-    pub(crate) walk_outcome_allow_teleports: bool,
-    /// The published route end is frozen `'blocked'`
-    /// ([`nav_executor::HopFailure::EndBlocked`]).
-    pub(crate) walk_outcome_blocked: bool,
-    /// The host proved no route for this outcome.
-    pub(crate) walk_outcome_no_path: bool,
-    pub(crate) walk_outcome_cancel_reason: script::native::WalkCancelReason,
-    pub(crate) manual_walk_cancelled_detail: bool,
-    /// Every qualifying human gesture, including when no route exists.
-    pub(crate) user_move_intent_seq: u64,
-    /// Navigator-named gate shorts of that published outcome: set only on a
-    /// diagnosed `NoPath`, and cleared with the outcome, so the list never
-    /// outlives its failure.
-    pub(crate) walk_missing_carry: Vec<MissingCarry>,
     pub(crate) walk_outcome_detail: Option<Arc<str>>,
-    pub(crate) inspect: route_inspect::InspectNav,
-    pub(crate) bank_pick: super::bank::BankPickState,
     /// A held script walk, or receipt-only identity while the watchdog
     /// replaces its route; only a held walk is eligible for automatic carry
     /// dispatch. Boxed only while held or recovering.
     pub(crate) carried_walk: Option<Box<CarriedWalk>>,
-    /// Exactly one guard per slot, whether the script or the frontend owns the walk.
+    pub(crate) terminal_nav_reset_generation: Option<u64>,
+}
+
+/// Slot protection state; exactly one guard per slot, whether the script or
+/// the frontend owns the walk.
+#[derive(Default)]
+pub(crate) struct WalkGuardState {
+    /// The slot-thread condition owner, also read by admission at arm time.
+    pub(crate) condition: super::slot_condition::SlotCondition,
+    /// The profile's Cure poison policy, copied from the arm's mirror on every
+    /// observed frame; native machines read it through `ActionContext::cure_poison`.
+    pub(crate) cure_poison: script::survival::CurePoison,
     pub(crate) walk_guard: Option<script::combat::WalkGuard>,
     pub(crate) manual_guard_generation: Option<u64>,
     pub(crate) walk_guard_off: Option<super::script_walk::WalkGuardOff>,
     pub(crate) combat_prayer_off: Option<super::script_walk::CombatPrayerOff>,
     /// Non-terminal protection warnings, drained to the correlated owner.
     pub(crate) walk_guard_events: Vec<(script::native::HostAuthority, script::native::WalkEvent)>,
-    pub(crate) terminal_nav_reset_generation: Option<u64>,
+    pub(crate) manual_arm: Option<std::sync::Weak<crate::SharedMutex<crate::WalkArm>>>,
+}
+
+/// Bank pick, route inspect, bank fetch and duel jobs riding the slot's walk.
+#[derive(Default)]
+pub(crate) struct AuxNavJobs {
+    pub(crate) bank_pick: super::bank::BankPickState,
+    pub(crate) inspect: route_inspect::InspectNav,
+    pub(crate) bank_fetch: Option<PendingBankFetch>,
+    /// Native walk clock progress posted by non-walk bank-fetch steps while follow is frozen.
+    pub(crate) bank_fetch_clock_progress: Option<u32>,
+    /// The clue duel partner this slot's accept gate validated on the offer
+    /// screen: its confirm accepts only that partner, in this session.
+    pub(crate) duel_offer_partner: Option<String>,
+}
+
+/// Bounded published walk outcome.
+#[derive(Default)]
+pub(crate) struct WalkOutcomeState {
+    /// Seq `0` means never published.
+    pub(crate) seq: u64,
+    pub(crate) failed: bool,
+    pub(crate) x: i32,
+    pub(crate) z: i32,
+    pub(crate) level: i32,
+    pub(crate) radius: i32,
+    pub(crate) allow_teleports: bool,
+    /// The published route end is frozen `'blocked'`
+    /// ([`nav_executor::HopFailure::EndBlocked`]).
+    pub(crate) blocked: bool,
+    /// The host proved no route for this outcome.
+    pub(crate) no_path: bool,
+    pub(crate) cancel_reason: script::native::WalkCancelReason,
+    pub(crate) manual_cancelled_detail: bool,
+    /// Every qualifying human gesture, including when no route exists.
+    pub(crate) user_move_intent_seq: u64,
+    /// Navigator-named gate shorts: set only on a diagnosed `NoPath` and
+    /// cleared with the outcome, so the list never outlives its failure.
+    pub(crate) missing_carry: Vec<MissingCarry>,
+    /// Unpublished current-wait refusal id, distinct from `walk_request_id`:
+    /// older armed-route terminals must not overwrite it before a snapshot
+    /// copies it.
+    pub(crate) live_refusal_id: u64,
 }
 
 pub(crate) struct NativeEndRisk {

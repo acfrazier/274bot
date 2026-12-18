@@ -25,9 +25,9 @@ pub(crate) fn reset_script_nav(
     end_route_follow(nav);
     nav.reset_walk_outcome();
     route_inspect::reset_inspect(nav);
-    nav.bank_pick.reset();
+    nav.aux.bank_pick.reset();
     nav.carried_walk = None;
-    nav.duel_offer_partner = None;
+    nav.aux.duel_offer_partner = None;
     if let Some(generation) = terminal_generation {
         nav.terminal_nav_reset_generation = Some(generation);
     }
@@ -100,9 +100,9 @@ pub(crate) fn hold_script_nav(
 ) {
     if let Some(nav) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
         let route_generation = nav.route_generation;
-        nav.duel_offer_partner = None;
-        let armed = nav.has_route() || nav.route_work_pending() || nav.bank_fetch.is_some();
-        let picking = nav.bank_pick.walking(nav.route_generation);
+        nav.aux.duel_offer_partner = None;
+        let armed = nav.has_route() || nav.route_work_pending() || nav.aux.bank_fetch.is_some();
+        let picking = nav.aux.bank_pick.walking(nav.route_generation);
         if let (Some(runtime_generation), true, true) = (carry, picking, !armed) {
             nav.carried_walk = Some(Box::new(CarriedWalk {
                 runtime_generation: Some(runtime_generation),
@@ -199,8 +199,8 @@ pub(crate) fn take_carried_walk(
 }
 
 fn end_route_follow(nav: &mut NavBot) {
-    if nav.bank_pick.walking(nav.route_generation) {
-        nav.bank_pick.reset();
+    if nav.aux.bank_pick.walking(nav.route_generation) {
+        nav.aux.bank_pick.reset();
     }
     nav.supersede_walk_route_work();
     nav.route_generation = nav.route_generation.wrapping_add(1);
@@ -213,7 +213,7 @@ fn end_route_follow(nav: &mut NavBot) {
     nav.crossing_tracker = Default::default();
     nav.traveller.clear();
     nav.clear_route();
-    nav.bank_fetch = None;
+    nav.aux.bank_fetch = None;
     nav.walk_request_id = 0;
     nav.route_quest_evidence = None;
     crate::script_runtime::script_walk::owe_walk_guard_off(nav);

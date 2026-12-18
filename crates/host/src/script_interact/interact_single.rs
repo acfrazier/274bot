@@ -179,7 +179,7 @@ fn apply_inspect_ack(context: &InteractContext<'_>, seq: u64, generation: u64) -
         .expect("navs mutex poisoned")
         .get_mut(context.name)
     {
-        bot.inspect.apply_ack(seq, generation);
+        bot.aux.inspect.apply_ack(seq, generation);
     }
     false
 }

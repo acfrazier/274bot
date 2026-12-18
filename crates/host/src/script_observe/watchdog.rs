@@ -129,7 +129,7 @@ pub(super) fn sync_nav_bot_slot_state(
     bot.bank_preferences = slot.bank_preferences();
     bot.compat_v1 = slot.surface_family() == Some(script::surface::SurfaceFamily::JsV1);
     if !for_dispatch {
-        bot.cure_poison = frame.cure_poison;
+        bot.guard.cure_poison = frame.cure_poison;
     }
 }
 

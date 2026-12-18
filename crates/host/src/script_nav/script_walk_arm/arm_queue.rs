@@ -240,9 +240,9 @@ impl ScriptWalkArm {
             snapshot,
             crate::admission::CaptureFlags {
                 map_members: self.state.as_deref().is_some_and(|state| state.map_members),
-                off_debt: bot.is_some_and(|bot| bot.walk_guard_off.is_some()),
+                off_debt: bot.is_some_and(|bot| bot.guard.walk_guard_off.is_some()),
             },
-            bot.and_then(|bot| bot.condition.current()),
+            bot.and_then(|bot| bot.guard.condition.current()),
             Some(world),
             authority.protected_items().unwrap_or(&[]),
         );

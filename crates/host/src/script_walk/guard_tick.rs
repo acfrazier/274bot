@@ -92,10 +92,15 @@ pub(super) fn slot_teleport_owns_input(bot: &NavBot) -> bool {
 /// Whether the manual walk arm of the bot's current guard generation is held
 /// in a teleport wait.
 fn manual_arm_teleport_owns_input(bot: &NavBot) -> bool {
-    let Some(generation) = bot.manual_guard_generation else {
+    let Some(generation) = bot.guard.manual_guard_generation else {
         return false;
     };
-    let Some(arm) = bot.manual_arm.as_ref().and_then(std::sync::Weak::upgrade) else {
+    let Some(arm) = bot
+        .guard
+        .manual_arm
+        .as_ref()
+        .and_then(std::sync::Weak::upgrade)
+    else {
         return false;
     };
     let arm = arm.lock().expect("manual walk arm mutex poisoned");
@@ -103,7 +108,8 @@ fn manual_arm_teleport_owns_input(bot: &NavBot) -> bool {
 }
 
 pub(super) fn guard_owns_input(bot: &NavBot, tick: u16) -> bool {
-    bot.walk_guard
+    bot.guard
+        .walk_guard
         .as_ref()
         .is_some_and(|guard| guard.blocks_follow(tick))
 }
@@ -160,39 +166,41 @@ pub(crate) fn step_manual_walk_guard(
         observe_only,
     } = frame;
     if arm.route.is_none() && arm.bank_fetch.is_none() && !arm.admission_pending {
-        if bot.manual_guard_generation.is_some() {
+        if bot.guard.manual_guard_generation.is_some() {
             owe_walk_guard_off(bot);
         }
         return None;
     }
     let admission = arm.admission.as_deref()?;
     let generation = arm.route_generation;
-    if bot.manual_guard_generation != Some(generation) || bot.walk_guard.is_none() {
+    if bot.guard.manual_guard_generation != Some(generation) || bot.guard.walk_guard.is_none() {
         let guard = observe_slot_walk_guard(world, admission, admission.allow.prayer, None)?;
         owe_walk_guard_off(bot);
-        bot.walk_guard = Some(guard);
-        bot.manual_guard_generation = Some(generation);
+        bot.guard.walk_guard = Some(guard);
+        bot.guard.manual_guard_generation = Some(generation);
     }
     let input = if observe_only || teleport_owns_input(&arm.traveller) {
         WalkInput::ObserveOnly
     } else {
         WalkInput::Upkeep {
-            raise_prayer: bot.walk_guard_off.is_none() && bot.combat_prayer_off.is_none(),
+            raise_prayer: bot.guard.walk_guard_off.is_none()
+                && bot.guard.combat_prayer_off.is_none(),
         }
     };
     tick_followed_walk_guard(
         driver,
         snapshot,
-        bot.walk_guard.as_mut()?,
+        bot.guard.walk_guard.as_mut()?,
         GuardDispatch {
             name,
             generation,
             owner: GuardOwner::Manual,
             condition: bot
+                .guard
                 .condition
                 .current()
                 .filter(|fact| fact.tick == snapshot.tick()),
-            cure_policy: bot.cure_poison,
+            cure_policy: bot.guard.cure_poison,
             route: guard_route(
                 world,
                 arm.route.as_deref(),
@@ -221,12 +229,12 @@ pub(crate) fn step_script_walk_guard(
     {
         return None;
     }
-    if bot.manual_guard_generation.is_some() {
+    if bot.guard.manual_guard_generation.is_some() {
         owe_walk_guard_off(bot);
     }
     let admission = bot.admission.as_deref()?;
-    if bot.walk_guard.is_none() {
-        bot.walk_guard =
+    if bot.guard.walk_guard.is_none() {
+        bot.guard.walk_guard =
             observe_slot_walk_guard(world, admission, false, bot.walk_protected_items.clone());
     }
     let input_held = observe_only || teleport_owns_input(&bot.traveller);
@@ -243,10 +251,11 @@ pub(crate) fn step_script_walk_guard(
         WalkInput::ObserveOnly
     } else {
         WalkInput::Upkeep {
-            raise_prayer: bot.walk_guard_off.is_none() && bot.combat_prayer_off.is_none(),
+            raise_prayer: bot.guard.walk_guard_off.is_none()
+                && bot.guard.combat_prayer_off.is_none(),
         }
     };
-    let guard = bot.walk_guard.as_mut()?;
+    let guard = bot.guard.walk_guard.as_mut()?;
     let observation = tick_followed_walk_guard(
         driver,
         snapshot,
@@ -256,10 +265,11 @@ pub(crate) fn step_script_walk_guard(
             generation: bot.route_generation,
             owner: GuardOwner::Script,
             condition: bot
+                .guard
                 .condition
                 .current()
                 .filter(|fact| fact.tick == snapshot.tick()),
-            cure_policy: bot.cure_poison,
+            cure_policy: bot.guard.cure_poison,
             route: guard_route(
                 world,
                 bot.route.as_deref(),
@@ -277,7 +287,7 @@ pub(crate) fn step_script_walk_guard(
 pub(super) fn record_unprotectable(bot: &mut NavBot, tick: u32, op: Option<&GuardOp>) {
     if let Some(GuardOp::Unprotectable { protect, reason }) = op {
         if let Some(owner) = bot.native_walk.as_ref().filter(|owner| owner.live()) {
-            bot.walk_guard_events.push((
+            bot.guard.walk_guard_events.push((
                 owner.clone(),
                 script::native::WalkEvent {
                     request_id: owner.request_id().get(),

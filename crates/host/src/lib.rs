@@ -497,7 +497,7 @@ impl Play {
             .lock()
             .expect("navs mutex poisoned")
             .get(name)
-            .is_some_and(|bot| bot.manual_walk_cancelled_detail)
+            .is_some_and(|bot| bot.outcome.manual_cancelled_detail)
     }
 
     /// The immutable process profile, absent only for the legacy 274 entry.

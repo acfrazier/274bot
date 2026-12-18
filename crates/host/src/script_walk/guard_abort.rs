@@ -143,8 +143,8 @@ pub(in super::super) fn abort_walk_on_bot(bot: &mut NavBot) {
 
 pub(in super::super) fn abort_walk_on_bot_with_end(bot: &mut NavBot, end: script::native::WalkEnd) {
     let manual = end == script::native::WalkEnd::UserInput;
-    if bot.bank_pick.walking(bot.route_generation) {
-        bot.bank_pick.reset();
+    if bot.aux.bank_pick.walking(bot.route_generation) {
+        bot.aux.bank_pick.reset();
     }
     bot.route_generation = bot.route_generation.wrapping_add(1);
     bot.clear_route();
@@ -161,7 +161,7 @@ pub(in super::super) fn abort_walk_on_bot_with_end(bot: &mut NavBot, end: script
         bot.clear_walk_outcome();
     }
     bot.traveller.clear();
-    bot.bank_fetch = None;
+    bot.aux.bank_fetch = None;
     bot.carried_walk = None;
     owe_walk_guard_off(bot);
 }

@@ -57,7 +57,7 @@ impl CompatWalkBot for NavBot {
     fn compat_walk_direct_terminal(&self) -> bool {
         self.compat_walk.as_ref().is_some_and(|walk| {
             walk.outer.is_some()
-                && self.walk_outcome_seq != 0
+                && self.outcome.seq != 0
                 && walk.generation == self.walk_outcome_generation
                 && walk.request_id == self.walk_outcome_request_id
         })
@@ -166,7 +166,7 @@ impl CompatWalkBot for NavBot {
         self.pending_route = None;
         self.clear_route();
         self.traveller.clear();
-        self.bank_fetch = None;
+        self.aux.bank_fetch = None;
         self.requested_route = None;
         self.route_quest_evidence = None;
         self.walk_request_id = 0;
@@ -198,7 +198,7 @@ impl CompatWalkBot for NavBot {
         self.pending_route = None;
         self.clear_route();
         self.traveller.clear();
-        self.bank_fetch = None;
+        self.aux.bank_fetch = None;
         self.requested_route = None;
         self.native_walk = None;
         self.route_dialogue_prefer = None;
@@ -231,7 +231,7 @@ impl CompatWalkBot for NavBot {
             self.note_failure(self.route_generation, request_id, target, radius, teleports);
         }
         if end == script::native::WalkEnd::UserInput {
-            self.walk_outcome_cancel_reason = script::native::WalkCancelReason::UserInput;
+            self.outcome.cancel_reason = script::native::WalkCancelReason::UserInput;
         }
         self.walk_outcome_detail = detail;
         true

@@ -269,10 +269,10 @@ fn pick_under_lock(all: &mut HashMap<String, crate::NavBot>, mut call: PickCall<
 fn stale_request(bot: &crate::NavBot, call: &PickCall<'_>) -> Result<(), Exit> {
     let request_id = call.queue.request_id;
     if call.queue.walking {
-        if bot.bank_fetch.is_some() {
+        if bot.aux.bank_fetch.is_some() {
             return Err(Exit::Return(false));
         }
-        if let Some(active) = &bot.bank_pick.current {
+        if let Some(active) = &bot.aux.bank_pick.current {
             match active.job.request.walk_generation {
                 None => return Err(Exit::Return(false)),
                 Some(generation) if generation == bot.route_generation => {
@@ -281,7 +281,8 @@ fn stale_request(bot: &crate::NavBot, call: &PickCall<'_>) -> Result<(), Exit> {
                 Some(_) => {}
             }
         }
-    } else if call.native.is_none() && (request_id == 0 || request_id <= bot.bank_pick.last_id) {
+    } else if call.native.is_none() && (request_id == 0 || request_id <= bot.aux.bank_pick.last_id)
+    {
         return Err(Exit::Return(false));
     }
     Ok(())
@@ -289,7 +290,7 @@ fn stale_request(bot: &crate::NavBot, call: &PickCall<'_>) -> Result<(), Exit> {
 
 /// The next pick generation. An exhausted counter refuses the pick.
 fn claim_generation(bot: &mut crate::NavBot, name: &str) -> Result<u64, Exit> {
-    bot.bank_pick.advance_generation().ok_or_else(|| {
+    bot.aux.bank_pick.advance_generation().ok_or_else(|| {
         api::host_log!(
             api::hostlog::Category::NavEvent,
             api::hostlog::Level::Error,
@@ -312,11 +313,11 @@ fn admit_pick<'a>(bot: &mut crate::NavBot, call: &mut PickCall<'a>) -> Result<Ad
     } else {
         call.queue.preferences
     };
-    begin_pick_request(&mut bot.bank_pick, request_id, walking, &call.native);
+    begin_pick_request(&mut bot.aux.bank_pick, request_id, walking, &call.native);
     let facts = pick_facts(&call.native, &call.service, call.slot.world);
     #[cfg(test)]
     let facts = if call.native.is_none() && call.service.is_none() {
-        bot.bank_pick.facts.clone().or(facts)
+        bot.aux.bank_pick.facts.clone().or(facts)
     } else {
         facts
     };
@@ -362,7 +363,7 @@ fn refuse_pick(bot: &mut crate::NavBot, call: &mut PickCall<'_>, generation: u64
     let request_id = call.queue.request_id;
     match call.service.take() {
         Some(input) => settle_inline_service(
-            &mut bot.bank_pick,
+            &mut bot.aux.bank_pick,
             generation,
             request_id,
             call.slot.scope,
@@ -370,7 +371,7 @@ fn refuse_pick(bot: &mut crate::NavBot, call: &mut PickCall<'_>, generation: u64
             ServicePickOutcome::NotSettled,
         ),
         None => admit_without_facts(
-            &mut bot.bank_pick,
+            &mut bot.aux.bank_pick,
             generation,
             request_id,
             call.slot.scope,
@@ -497,7 +498,7 @@ fn judge_candidates(
     candidates_for(call.service.as_ref(), call.native.as_ref(), ready).map_err(|outcome| {
         let service = call.service.take().expect("service input is present");
         settle_inline_service(
-            &mut bot.bank_pick,
+            &mut bot.aux.bank_pick,
             ready.generation,
             call.queue.request_id,
             call.slot.scope,
@@ -544,7 +545,7 @@ fn settle_without_work(
 ) -> Result<BankPickJob, Exit> {
     if job.request.service.is_some() && (target.first.is_none() || target.target_count == 0) {
         let outcome = no_target_outcome(job.request.service_rows.unjudged);
-        bot.bank_pick.pending_inline = Some(Box::new(
+        bot.aux.bank_pick.pending_inline = Some(Box::new(
             job.pending_inline(scope, PickResult::service(outcome)),
         ));
         return Err(Exit::Settled(false));
@@ -563,7 +564,7 @@ fn settle_without_work(
         return Ok(job);
     };
     let index = inline_settle_index(kind, near_index, target.first);
-    bot.bank_pick.pending_inline = Some(Box::new(
+    bot.aux.bank_pick.pending_inline = Some(Box::new(
         job.pending_inline(scope, PickResult::plain(index, None, kind)),
     ));
     Err(Exit::Settled(target.first.is_some()))
@@ -616,11 +617,11 @@ fn queue_work(
             "bank pick request exceeds the bounded work charge"
         );
         let result = work_charge_result(&job.request);
-        bot.bank_pick.pending_inline = Some(Box::new(job.pending_inline(scope, result)));
+        bot.aux.bank_pick.pending_inline = Some(Box::new(job.pending_inline(scope, result)));
         return Exit::Settled(false);
     };
     let deadline = job.deadline;
-    bot.bank_pick.current = Some(ActivePick {
+    bot.aux.bank_pick.current = Some(ActivePick {
         job: job.clone(),
         scope,
         deadline,

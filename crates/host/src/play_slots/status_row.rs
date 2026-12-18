@@ -69,7 +69,8 @@ impl<'a> SlotFrameRunner<'a> {
                 .slot_navs
                 .lock()
                 .expect("slot_navs mutex poisoned");
-            navs.get(name).map(|bot| bot.inspect.published_core_facts())
+            navs.get(name)
+                .map(|bot| bot.aux.inspect.published_core_facts())
         } else {
             None
         };

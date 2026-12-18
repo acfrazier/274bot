@@ -41,13 +41,14 @@ impl ScriptWalkArm {
             ),
             None => bot.note_failure(bot.route_generation, request_id, to, radius, key.2),
         };
-        if bot.bank_fetch.is_some() || (!retarget && (bot.has_route() || bot.route_work_pending()))
+        if bot.aux.bank_fetch.is_some()
+            || (!retarget && (bot.has_route() || bot.route_work_pending()))
         {
             log_walk_arm(&self.name, || {
                 format!(
                     "queue_route refused-in-flight dest={to:?} r={radius} request_id={request_id} \
                      bank_fetch={} retarget={retarget} route={} route_work_pending={}",
-                    bot.bank_fetch.is_some(),
+                    bot.aux.bank_fetch.is_some(),
                     bot.has_route(),
                     bot.route_work_pending()
                 )

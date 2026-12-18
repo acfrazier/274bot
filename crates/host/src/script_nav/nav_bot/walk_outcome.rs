@@ -3,8 +3,8 @@ use super::*;
 impl NavBot {
     /// A plain increment from 1.
     fn bump_walk_outcome_seq(&mut self) {
-        self.manual_walk_cancelled_detail = false;
-        self.walk_outcome_seq += 1;
+        self.outcome.manual_cancelled_detail = false;
+        self.outcome.seq += 1;
     }
 
     /// End the native walk this bot follows: its still-live owner gets `end`
@@ -83,7 +83,7 @@ impl NavBot {
     /// Older armed-route results may publish only after the current wait
     /// refusal has been copied into a snapshot, or when they *are* that wait.
     pub(in crate::script_runtime) fn armed_outcome_may_publish(&self, request_id: u64) -> bool {
-        self.walk_live_refusal_id == 0 || request_id == self.walk_live_refusal_id
+        self.outcome.live_refusal_id == 0 || request_id == self.outcome.live_refusal_id
     }
 
     #[cfg(any(feature = "js", feature = "luau"))]
@@ -91,8 +91,8 @@ impl NavBot {
     /// refusal guard is released only if that was the latest outcome, and a
     /// newer one stays guarded until posted.
     pub(crate) fn mark_walk_outcome_posted(&mut self, posted_seq: u64) {
-        if self.walk_outcome_seq == posted_seq {
-            self.walk_live_refusal_id = 0;
+        if self.outcome.seq == posted_seq {
+            self.outcome.live_refusal_id = 0;
             if self
                 .door_crossing
                 .as_ref()
@@ -152,12 +152,12 @@ impl NavBot {
         allow_teleports: bool,
         kind: FailureKind,
     ) {
-        if request_id == 0 && self.walk_live_refusal_id != 0 {
+        if request_id == 0 && self.outcome.live_refusal_id != 0 {
             log_walk_arm_bot(|| {
                 format!(
                     "note_failure skipped legacy-id dest={to:?} r={radius} request_id={request_id} \
                      live_refusal_id={}",
-                    self.walk_live_refusal_id
+                    self.outcome.live_refusal_id
                 )
             });
             return;
@@ -167,28 +167,28 @@ impl NavBot {
                 "note_failure generation={generation} walk_request_id={} request_id={request_id} \
                  dest={to:?} r={radius} allow_teleports={allow_teleports} seq={}",
                 self.walk_request_id,
-                self.walk_outcome_seq.wrapping_add(1)
+                self.outcome.seq.wrapping_add(1)
             )
         });
         self.bump_walk_outcome_seq();
         self.walk_outcome_generation = generation;
         self.walk_outcome_request_id = request_id;
-        self.walk_outcome_failed = true;
-        self.walk_outcome_blocked = false;
-        self.walk_outcome_no_path = matches!(kind, FailureKind::NoPath);
-        self.walk_outcome_cancel_reason = script::native::WalkCancelReason::None;
-        self.walk_outcome_x = to.x;
-        self.walk_outcome_z = to.z;
-        self.walk_outcome_level = to.level;
-        self.walk_outcome_radius = radius;
-        self.walk_outcome_allow_teleports = allow_teleports;
+        self.outcome.failed = true;
+        self.outcome.blocked = false;
+        self.outcome.no_path = matches!(kind, FailureKind::NoPath);
+        self.outcome.cancel_reason = script::native::WalkCancelReason::None;
+        self.outcome.x = to.x;
+        self.outcome.z = to.z;
+        self.outcome.level = to.level;
+        self.outcome.radius = radius;
+        self.outcome.allow_teleports = allow_teleports;
         self.native_walk_blocked = None;
         self.walk_outcome_detail = None;
-        self.walk_missing_carry.clear();
+        self.outcome.missing_carry.clear();
         if request_id != 0 && request_id != self.walk_request_id {
-            self.walk_live_refusal_id = request_id;
+            self.outcome.live_refusal_id = request_id;
         } else {
-            self.walk_live_refusal_id = 0;
+            self.outcome.live_refusal_id = 0;
         }
     }
 
@@ -212,28 +212,28 @@ impl NavBot {
             format!(
                 "note_route_end generation={generation} request_id={request_id} dest={to:?} \
                  r={radius} seq={}",
-                self.walk_outcome_seq.wrapping_add(1)
+                self.outcome.seq.wrapping_add(1)
             )
         });
         self.bump_walk_outcome_seq();
         self.walk_outcome_generation = generation;
         self.walk_outcome_request_id = request_id;
-        self.walk_outcome_failed = false;
-        self.walk_outcome_blocked = blocked;
-        self.walk_outcome_no_path = false;
-        self.walk_outcome_cancel_reason = script::native::WalkCancelReason::None;
-        self.walk_outcome_x = to.x;
-        self.walk_outcome_z = to.z;
-        self.walk_outcome_level = to.level;
-        self.walk_outcome_radius = radius;
-        self.walk_outcome_allow_teleports = allow_teleports;
+        self.outcome.failed = false;
+        self.outcome.blocked = blocked;
+        self.outcome.no_path = false;
+        self.outcome.cancel_reason = script::native::WalkCancelReason::None;
+        self.outcome.x = to.x;
+        self.outcome.z = to.z;
+        self.outcome.level = to.level;
+        self.outcome.radius = radius;
+        self.outcome.allow_teleports = allow_teleports;
         self.native_walk_blocked = None;
-        self.walk_missing_carry.clear();
-        self.walk_live_refusal_id = 0;
+        self.outcome.missing_carry.clear();
+        self.outcome.live_refusal_id = 0;
     }
 
     pub(crate) fn clear_walk_outcome(&mut self) {
-        if self.walk_outcome_cancel_reason == script::native::WalkCancelReason::UserInput {
+        if self.outcome.cancel_reason == script::native::WalkCancelReason::UserInput {
             return;
         }
         self.reset_walk_outcome();
@@ -241,22 +241,22 @@ impl NavBot {
 
     pub(in crate::script_runtime::script_nav) fn reset_walk_outcome(&mut self) {
         self.bump_walk_outcome_seq();
-        self.walk_outcome_failed = false;
-        self.walk_outcome_blocked = false;
-        self.walk_outcome_no_path = false;
+        self.outcome.failed = false;
+        self.outcome.blocked = false;
+        self.outcome.no_path = false;
         self.walk_outcome_generation = self.route_generation;
         self.walk_outcome_request_id = 0;
-        self.walk_outcome_x = 0;
-        self.walk_outcome_z = 0;
-        self.walk_outcome_level = 0;
-        self.walk_outcome_radius = 0;
+        self.outcome.x = 0;
+        self.outcome.z = 0;
+        self.outcome.level = 0;
+        self.outcome.radius = 0;
         self.route_compat_tile_intent = false;
-        self.walk_outcome_allow_teleports = false;
+        self.outcome.allow_teleports = false;
         self.native_walk_blocked = None;
         self.walk_outcome_detail = None;
-        self.walk_live_refusal_id = 0;
-        self.walk_outcome_cancel_reason = script::native::WalkCancelReason::None;
-        self.walk_missing_carry.clear();
+        self.outcome.live_refusal_id = 0;
+        self.outcome.cancel_reason = script::native::WalkCancelReason::None;
+        self.outcome.missing_carry.clear();
     }
 
     /// Cancel active follow/work without sending anything over the human move.
@@ -335,18 +335,18 @@ impl NavBot {
         {
             self.walk_outcome_generation = generation;
             self.walk_outcome_request_id = request_id;
-            self.walk_outcome_failed = true;
-            self.walk_outcome_blocked = false;
-            self.walk_outcome_no_path = false;
-            self.walk_outcome_cancel_reason = script::native::WalkCancelReason::UserInput;
-            self.walk_outcome_x = to.x;
-            self.walk_outcome_z = to.z;
-            self.walk_outcome_level = to.level;
-            self.walk_outcome_radius = radius;
-            self.walk_outcome_allow_teleports = teleports;
-            self.walk_live_refusal_id = if native_owner { 0 } else { request_id };
+            self.outcome.failed = true;
+            self.outcome.blocked = false;
+            self.outcome.no_path = false;
+            self.outcome.cancel_reason = script::native::WalkCancelReason::UserInput;
+            self.outcome.x = to.x;
+            self.outcome.z = to.z;
+            self.outcome.level = to.level;
+            self.outcome.radius = radius;
+            self.outcome.allow_teleports = teleports;
+            self.outcome.live_refusal_id = if native_owner { 0 } else { request_id };
         }
-        self.manual_walk_cancelled_detail = true;
+        self.outcome.manual_cancelled_detail = true;
     }
 
     /// Record the shopping list of the failure this attempt published. Only
@@ -359,13 +359,13 @@ impl NavBot {
         missing: Vec<MissingCarry>,
     ) {
         if self.route_generation != generation
-            || !self.walk_outcome_failed
+            || !self.outcome.failed
             || self.walk_outcome_generation != generation
             || self.walk_outcome_request_id != request_id
         {
             return;
         }
-        self.walk_missing_carry = missing;
+        self.outcome.missing_carry = missing;
     }
 }
 

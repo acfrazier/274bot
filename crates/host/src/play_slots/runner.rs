@@ -425,6 +425,7 @@ impl<'a> SlotFrameRunner<'a> {
             .expect("slot_navs mutex poisoned")
             .entry(name.to_owned())
             .or_default()
+            .guard
             .condition
             .session_started(
                 self.nav_snapshot.tick(),
@@ -638,9 +639,9 @@ impl<'a> SlotFrameRunner<'a> {
                     .expect("slot_navs mutex poisoned")
                     .get_mut(self.ctx.username)
                 {
-                    if bot.has_route() || bot.walk_guard.is_some() {
+                    if bot.has_route() || bot.guard.walk_guard.is_some() {
                         bot.clear_route();
-                        bot.walk_guard = None;
+                        bot.guard.walk_guard = None;
                     }
                 }
             }

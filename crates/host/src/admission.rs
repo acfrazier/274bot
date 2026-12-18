@@ -689,9 +689,9 @@ pub(crate) fn publish(
         snapshot,
         CaptureFlags {
             map_members,
-            off_debt: bot.walk_guard_off.is_some(),
+            off_debt: bot.guard.walk_guard_off.is_some(),
         },
-        bot.condition.current(),
+        bot.guard.condition.current(),
         Some(world),
         bot.walk_protected_items.as_deref().unwrap_or(&[]),
     );
@@ -761,7 +761,7 @@ pub(crate) fn refuse(
         teleports,
     );
     bot.clear_route();
-    bot.bank_fetch = None;
+    bot.aux.bank_fetch = None;
     bot.traveller.clear();
     bot.risk_refusal = Some(Box::new((request_id, refusal)));
     bot.end_native_walk(script::native::WalkEnd::Refused);

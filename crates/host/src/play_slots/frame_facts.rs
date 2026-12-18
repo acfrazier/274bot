@@ -36,8 +36,8 @@ impl<'a> SlotFrameRunner<'a> {
                 .lock()
                 .expect("slot_navs mutex poisoned");
             if let Some(bot) = navs.get_mut(name) {
-                bot.condition.observe_frame(&self.nav_snapshot, drain);
-                bot.condition.published()
+                bot.guard.condition.observe_frame(&self.nav_snapshot, drain);
+                bot.guard.condition.published()
             } else {
                 api::condition::BotCondition::default()
             }
@@ -216,9 +216,14 @@ impl<'a> SlotFrameRunner<'a> {
                     && !crate::script_runtime::script_movement_owned(script_state)
                     && !bot.walk_observation_active()
                 {
-                    if let Some(arm) = bot.manual_arm.as_ref().and_then(std::sync::Weak::upgrade) {
+                    if let Some(arm) = bot
+                        .guard
+                        .manual_arm
+                        .as_ref()
+                        .and_then(std::sync::Weak::upgrade)
+                    {
                         let arm = arm.lock().expect("manual walk arm mutex poisoned");
-                        bot.cure_poison = self.ctx.args.arm.cure_poison();
+                        bot.guard.cure_poison = self.ctx.args.arm.cure_poison();
                         manual_guard_observed = step_manual_walk_guard(
                             c,
                             bot,
@@ -233,11 +238,11 @@ impl<'a> SlotFrameRunner<'a> {
                         .is_some();
                     }
                 }
-                let manual_input_locked = bot.manual_guard_generation.is_some()
-                    && walk_guard_blocks_follow(&bot.walk_guard, tick);
+                let manual_input_locked = bot.guard.manual_guard_generation.is_some()
+                    && walk_guard_blocks_follow(&bot.guard.walk_guard, tick);
                 (
                     nav_owned || manual_input_locked,
-                    bot.has_route() || bot.bank_fetch.is_some(),
+                    bot.has_route() || bot.aux.bank_fetch.is_some(),
                 )
             });
         NavStepFacts {
