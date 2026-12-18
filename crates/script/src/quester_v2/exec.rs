@@ -12,8 +12,9 @@ use super::exec_interact::{
 };
 use super::exec_lookup::chat_is_open;
 use super::exec_repeat::RepeatExec;
+pub use super::exec_skip::should_skip;
 use super::exec_widget::{WaitExec, WidgetExec};
-use super::schema::{resolve_item_id, tile_from_array, QuestItemReq, QuestStep, SkipCondition};
+use super::schema::{resolve_item_id, tile_from_array, QuestItemReq, QuestStep};
 use crate::acquire::run::AcquireRun;
 use crate::acquire::seat::{evaluate_seat_plan, AcquireSeatArgs};
 use crate::acquire::{AcquireOutcome, AcquireVerdict, OpenGate};
@@ -180,137 +181,6 @@ fn walk_with_arrival(
     }
 }
 
-/// Evaluate whether a step's `skip_if` condition is already satisfied.
-///
-/// Populated fields on one `SkipCondition` object are ANDed together; `any`
-/// succeeds if any child condition holds. An empty `SkipCondition` never skips.
-pub fn should_skip(
-    skip: &SkipCondition,
-    snapshot: &SnapshotView<'_>,
-    data: &SelectedGameData,
-    quest_varp: Option<i32>,
-    since_seq: i32,
-) -> bool {
-    let checks = [
-        check_has_item(skip, snapshot, data),
-        check_lacks_item(skip, snapshot, data),
-        check_worn_item(skip, snapshot, data),
-        check_chat(skip, snapshot, since_seq),
-        check_varp_bits(skip, quest_varp),
-        check_location(skip, snapshot.here().map(|o| o.value)),
-        check_any(skip, snapshot, data, quest_varp, since_seq),
-    ];
-    let mut saw_any = false;
-    for outcome in checks.into_iter().flatten() {
-        saw_any = true;
-        if !outcome {
-            return false;
-        }
-    }
-    saw_any
-}
-
-fn check_any(
-    skip: &SkipCondition,
-    snapshot: &SnapshotView<'_>,
-    data: &SelectedGameData,
-    quest_varp: Option<i32>,
-    since_seq: i32,
-) -> Option<bool> {
-    if skip.any.is_empty() {
-        return None;
-    }
-    Some(
-        skip.any
-            .iter()
-            .any(|sub| should_skip(sub, snapshot, data, quest_varp, since_seq)),
-    )
-}
-
-fn check_location(skip: &SkipCondition, here: Option<WorldTile>) -> Option<bool> {
-    let has_loc = skip.in_area.is_some() || skip.not_in_area.is_some() || skip.on_level.is_some();
-    if !has_loc {
-        return None;
-    }
-    let tile = match here {
-        Some(h) => h,
-        None => return Some(false),
-    };
-    let in_ok = skip.in_area.is_none_or(|a| in_box(tile, a));
-    let not_in_ok = skip.not_in_area.is_none_or(|a| !in_box(tile, a));
-    let lvl_ok = skip.on_level.is_none_or(|lvl| tile.level == lvl);
-    Some(in_ok && not_in_ok && lvl_ok)
-}
-
-fn check_chat(skip: &SkipCondition, snapshot: &SnapshotView<'_>, since_seq: i32) -> Option<bool> {
-    let needle = skip.chat_contains.as_deref()?;
-    let Some(lines) = snapshot.chat_lines(since_seq) else {
-        return Some(false);
-    };
-    let lower = needle.to_ascii_lowercase();
-    let matched = lines
-        .value
-        .iter()
-        .any(|row| row.text.to_ascii_lowercase().contains(&lower));
-    Some(matched)
-}
-
-fn check_varp_bits(skip: &SkipCondition, quest_varp: Option<i32>) -> Option<bool> {
-    if skip.varp_bit_set.is_none() && skip.varp_bit_clear.is_none() {
-        return None;
-    }
-    let val = match quest_varp {
-        Some(v) => v,
-        None => return Some(false),
-    };
-    let set_ok = skip
-        .varp_bit_set
-        .is_none_or(|bit| bit < 31 && (val & (1i32 << bit)) != 0);
-    let clear_ok = skip
-        .varp_bit_clear
-        .is_none_or(|bit| bit < 31 && (val & (1i32 << bit)) == 0);
-    Some(set_ok && clear_ok)
-}
-
-fn check_has_item(
-    skip: &SkipCondition,
-    snapshot: &SnapshotView<'_>,
-    data: &SelectedGameData,
-) -> Option<bool> {
-    let item = skip.has_item.as_deref()?;
-    let want = skip.has_qty.unwrap_or(1).max(1);
-    Some(
-        resolve_item_id(data, item)
-            .is_some_and(|id| snapshot.stock().carried(id).unwrap_or(0) >= want),
-    )
-}
-
-fn check_lacks_item(
-    skip: &SkipCondition,
-    snapshot: &SnapshotView<'_>,
-    data: &SelectedGameData,
-) -> Option<bool> {
-    let item = skip.lacks_item.as_deref()?;
-    Some(resolve_item_id(data, item).is_some_and(|id| snapshot.stock().carried(id) == Some(0)))
-}
-
-fn check_worn_item(
-    skip: &SkipCondition,
-    snapshot: &SnapshotView<'_>,
-    data: &SelectedGameData,
-) -> Option<bool> {
-    let item = skip.worn_item.as_deref()?;
-    Some(resolve_item_id(data, item).is_some_and(|id| snapshot.stock().worn(id).unwrap_or(0) > 0))
-}
-
-const fn in_box(here: WorldTile, area: [i32; 5]) -> bool {
-    here.level == area[4]
-        && here.x >= area[0]
-        && here.x <= area[2]
-        && here.z >= area[1]
-        && here.z <= area[3]
-}
-
 /// Start one [`QuestStep`] into a [`StepExec`].
 pub fn start_step(
     step: &QuestStep,
@@ -318,19 +188,23 @@ pub fn start_step(
     ctx: StepCtx<'_>,
 ) -> Result<StepExec, ActionError> {
     match step {
-        QuestStep::Walk {
-            tile,
-            radius,
-            direct,
-            rewind_to,
-            ..
-        } => Ok(start_walk(*tile, *radius, *direct, rewind_to.is_some())),
+        QuestStep::Walk { .. } => Ok(start_walk(step)),
         QuestStep::Acquire { .. } => start_acquire(step, tick, ctx),
         QuestStep::Talk { .. } => Ok(start_talk(step)),
         QuestStep::Interact { .. } => Ok(start_interact(step)),
         QuestStep::Use { .. } => Ok(start_use(step)),
         QuestStep::Equip { .. } => start_equip(step, tick, ctx),
         QuestStep::Combat { .. } => Ok(start_combat(step)),
+        other => start_step_extra(other, tick, ctx),
+    }
+}
+
+fn start_step_extra(
+    step: &QuestStep,
+    tick: &mut NativeTick<'_>,
+    ctx: StepCtx<'_>,
+) -> Result<StepExec, ActionError> {
+    match step {
         QuestStep::Widget { .. } => Ok(start_widget(step)),
         QuestStep::Wait { .. } => Ok(start_wait(step)),
         QuestStep::Custom { handler, args, .. } => start_custom(handler, args, ctx),
@@ -348,6 +222,7 @@ pub fn start_step(
         QuestStep::Call { name, .. } => Err(ActionError::Blocked(
             format!("unexpanded macro call `{name}`").into(),
         )),
+        _ => Ok(StepExec::Done),
     }
 }
 
@@ -361,18 +236,28 @@ fn start_custom(
     )?)))
 }
 
-fn start_walk(tile: [i32; 3], radius: i32, direct: bool, rewind_on_relocate: bool) -> StepExec {
-    if direct {
+fn start_walk(step: &QuestStep) -> StepExec {
+    let QuestStep::Walk {
+        tile,
+        radius,
+        direct,
+        rewind_to,
+        ..
+    } = step
+    else {
+        return StepExec::Done;
+    };
+    if *direct {
         return StepExec::DirectWalk {
-            target: tile_from_array(tile),
-            radius: radius.max(0),
+            target: tile_from_array(*tile),
+            radius: (*radius).max(0),
             state: DirectWalkState::default(),
         };
     }
     StepExec::Walk {
-        target: tile_from_array(tile),
-        radius: radius.max(0),
-        rewind_on_relocate,
+        target: tile_from_array(*tile),
+        radius: (*radius).max(0),
+        rewind_on_relocate: rewind_to.is_some(),
         approach: ApproachState::default(),
     }
 }
@@ -711,6 +596,23 @@ impl StepExec {
                 tick,
                 ctx.walk_opts,
             ),
+            Self::Acquire(run) => poll_acquire(run, tick),
+            Self::Talk(exec) => exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts),
+            Self::Interact(exec) => {
+                exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts)
+            }
+            Self::Use(exec) => exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts),
+            Self::Equip(exec) => exec.poll(tick, ctx.selected, ctx.banks, ctx.walk_opts),
+            other => other.poll_misc(tick, ctx),
+        }
+    }
+
+    fn poll_misc(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+        ctx: StepCtx<'_>,
+    ) -> Result<StepPoll, ActionError> {
+        match self {
             Self::DirectWalk {
                 target,
                 radius,
@@ -722,24 +624,7 @@ impl StepExec {
                     Ok(idle())
                 }
             }
-            Self::Acquire(run) => poll_acquire(run, tick),
-            Self::Talk(exec) => exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts),
-            Self::Interact(exec) => {
-                exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts)
-            }
-            Self::Use(exec) => exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts),
-            Self::Equip(exec) => exec.poll(tick, ctx.selected, ctx.banks, ctx.walk_opts),
             Self::Combat(runner) => poll_combat(runner, tick, ctx.selected, ctx.walk_opts),
-            other => other.poll_misc(tick, ctx),
-        }
-    }
-
-    fn poll_misc(
-        &mut self,
-        tick: &mut NativeTick<'_>,
-        ctx: StepCtx<'_>,
-    ) -> Result<StepPoll, ActionError> {
-        match self {
             Self::Widget(exec) => {
                 exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts)
             }

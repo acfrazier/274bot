@@ -115,27 +115,7 @@ fn wanted_protect_with<'a>(
     tables: &'a CombatTables,
     ctx: ProtectContext,
 ) -> Option<&'a PrayerFact> {
-    let melee_dominant = threats.iter(ctx.0).any(|threat| {
-        threat.actor.kind == super::request::ActorKind::Npc
-            && tables.npc(threat.ident).is_some_and(|row| {
-                let str_lvl = row.strength.unwrap_or(0).max(0);
-                let melee = str_lvl.saturating_add(row.strengthbonus.unwrap_or(0).max(0));
-                let ranged = row
-                    .ranged
-                    .unwrap_or(0)
-                    .max(0)
-                    .saturating_add(row.rangebonus.unwrap_or(0).max(0));
-                let magic = row.magic.max(0).saturating_add(row.magicattack.max(0));
-                row.bespoke
-                    && !row.ap_attack
-                    && row.dragonfire.is_none()
-                    && row.attack_kind.is_none()
-                    && str_lvl >= 100
-                    && melee >= ranged.saturating_mul(2)
-                    && melee >= magic.saturating_mul(2)
-            })
-    });
-    if melee_dominant {
+    if select::threats_melee_dominant(threats, tables, ctx.0) {
         return select::protect_fact(tables, StyleObs::Melee);
     }
     let (incoming, disagreement) = incoming_volley(local_player_index, projectiles, tables);

@@ -3,9 +3,8 @@
 use super::custom_ball::BallGardenExec;
 use super::custom_death::DeathDiceExec;
 use super::custom_digsite::{DigsiteDigExec, DigsitePanExec};
-use super::custom_hauntedmine::{
-    HauntedMineBossExec, HauntedMineCartWaitExec, HauntedMinePointsExec,
-};
+use super::custom_hauntedmine::{HauntedMineCartWaitExec, HauntedMinePointsExec};
+use super::custom_hauntedmine_boss::HauntedMineBossExec;
 use super::custom_horror::HorrorMotherExec;
 use super::custom_ikov::IkovArrowsExec;
 use super::custom_lock::ComboLockExec;
@@ -57,6 +56,9 @@ impl CustomExec {
         if let Some(exec) = start_loop(handler, args, ctx)? {
             return Ok(exec);
         }
+        if let Some(exec) = start_area(handler, args)? {
+            return Ok(exec);
+        }
         Err(ActionError::Blocked(Arc::from(format!(
             "custom handler `{handler}` is not yet bound in quester_v2"
         ))))
@@ -75,9 +77,6 @@ impl CustomExec {
             Self::VikingDraugen(exec) => exec.poll(tick, ctx.selected, ctx.walk_opts),
             Self::HauntedMinePoints(exec) => exec.poll(tick, ctx.walk_opts),
             Self::HauntedMineCartWait(exec) => exec.poll(tick),
-            Self::HauntedMineBoss(exec) => exec.poll(tick),
-            Self::HorrorMother(exec) => exec.poll(tick, ctx.selected),
-            Self::RegicideStill(exec) => exec.poll(tick, ctx.walk_opts),
             other => poll_loop(other, tick, ctx),
         }
     }
@@ -89,10 +88,23 @@ fn poll_loop(
     ctx: StepCtx<'_>,
 ) -> Result<StepPoll, ActionError> {
     match exec {
+        CustomExec::HauntedMineBoss(e) => e.poll(tick),
+        CustomExec::HorrorMother(e) => e.poll(tick, ctx.selected),
+        CustomExec::RegicideStill(e) => e.poll(tick, ctx.walk_opts),
         CustomExec::MorttonTemple(e) => e.poll(tick, ctx.walk_opts),
         CustomExec::DigsitePan(e) => e.poll(tick, ctx.selected, ctx.walk_opts),
         CustomExec::DigsiteDig(e) => e.poll(tick, ctx.selected, ctx.walk_opts),
         CustomExec::IkovArrows(e) => e.poll(tick, ctx.walk_opts),
+        other => poll_area(other, tick, ctx),
+    }
+}
+
+fn poll_area(
+    exec: &mut CustomExec,
+    tick: &mut NativeTick<'_>,
+    ctx: StepCtx<'_>,
+) -> Result<StepPoll, ActionError> {
+    match exec {
         CustomExec::MiscApproval(e) => e.poll(tick, ctx.walk_opts),
         CustomExec::BallGarden(e) => e.poll(tick, ctx.walk_opts),
         CustomExec::SheepHerd(e) => e.poll(tick, ctx.walk_opts),
@@ -119,9 +131,6 @@ fn start_puzzle(
         "hauntedmine_cart_wait" => {
             CustomExec::HauntedMineCartWait(HauntedMineCartWaitExec::from_args(args))
         }
-        "hauntedmine_boss" => CustomExec::HauntedMineBoss(HauntedMineBossExec::default()),
-        "horror_mother" => CustomExec::HorrorMother(HorrorMotherExec::default()),
-        "regicide_still" => CustomExec::RegicideStill(RegicideStillExec::default()),
         _ => return Ok(None),
     };
     Ok(Some(exec))
@@ -133,10 +142,20 @@ fn start_loop(
     _ctx: StepCtx<'_>,
 ) -> Result<Option<CustomExec>, ActionError> {
     let exec = match handler {
+        "hauntedmine_boss" => CustomExec::HauntedMineBoss(HauntedMineBossExec::default()),
+        "horror_mother" => CustomExec::HorrorMother(HorrorMotherExec::default()),
+        "regicide_still" => CustomExec::RegicideStill(RegicideStillExec::default()),
         "mortton_temple_repair" => CustomExec::MorttonTemple(MorttonTempleExec::new()),
         "digsite_pan" => CustomExec::DigsitePan(DigsitePanExec::default()),
         "digsite_dig" => CustomExec::DigsiteDig(DigsiteDigExec::from_args(args)?),
         "ikov_ice_arrows" => CustomExec::IkovArrows(IkovArrowsExec::new()),
+        _ => return Ok(None),
+    };
+    Ok(Some(exec))
+}
+
+fn start_area(handler: &str, args: &serde_json::Value) -> Result<Option<CustomExec>, ActionError> {
+    let exec = match handler {
         "misc_approval" => CustomExec::MiscApproval(MiscApprovalExec::default()),
         "ball_garden_stealth" => CustomExec::BallGarden(BallGardenExec::from_args(args)?),
         "sheep_herd" => CustomExec::SheepHerd(SheepHerdExec::from_args(args)?),

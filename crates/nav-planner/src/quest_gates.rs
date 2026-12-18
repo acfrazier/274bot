@@ -101,6 +101,21 @@ pub(crate) fn gate_matches_bypass(gate: &QuestGate, bypass: Option<&str>) -> boo
     gate_quest.eq_ignore_ascii_case(quest_id)
 }
 
+fn eval_gate_with_bypass(
+    gate: &QuestGate,
+    evidence: Option<&QuestEvidence>,
+    bypass: Option<&str>,
+) -> Truth {
+    if gate_matches_bypass(gate, bypass) {
+        Truth::True
+    } else {
+        match evidence {
+            Some(ev) => ev.test(gate),
+            None => Truth::Unknown,
+        }
+    }
+}
+
 /// Evaluate a borrowed canonical gate list without rebuilding its owner,
 /// treating any gate belonging to `bypass` as `Truth::True` while keeping
 /// unrelated quests strictly checked against `evidence`.
@@ -115,13 +130,11 @@ pub(crate) fn test_gate_list_with_bypass(
             None => Truth::Unknown,
         };
     }
-    Truth::all(gates.iter().map(|gate| {
-        if gate_matches_bypass(gate, bypass) {
-            Truth::True
-        } else {
-            evidence.map_or(Truth::Unknown, |ev| ev.test(gate))
-        }
-    }))
+    Truth::all(
+        gates
+            .iter()
+            .map(|gate| eval_gate_with_bypass(gate, evidence, bypass)),
+    )
 }
 
 impl PartialOrd for QuestGates {

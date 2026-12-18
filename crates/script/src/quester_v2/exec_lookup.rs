@@ -601,3 +601,12 @@ pub(super) fn has_source_item(
 ) -> bool {
     source_item_count(selected, item, snapshot) > 0
 }
+
+pub(super) fn held_item_req(item: &ItemView, action: &str) -> InteractReq {
+    InteractReq::Held {
+        name: item.def.name.clone().unwrap_or_default(),
+        action: action.to_owned(),
+        slot: Some(item.slot),
+        target_item_id: Some(item.def.id),
+    }
+}

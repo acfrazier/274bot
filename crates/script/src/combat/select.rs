@@ -11,7 +11,9 @@ mod pick;
 mod protection;
 use pick::actor_in_search_bounds;
 pub use pick::{evidence_age, pick_target, single_way_attacker, single_way_blocker};
-pub(crate) use protection::{active_protect, prayer_on, protect_fact, residual, style_from_mask};
+pub(crate) use protection::{
+    active_protect, prayer_on, protect_fact, residual, style_from_mask, threats_melee_dominant,
+};
 
 /// Which source authorised STARTING a fight with a player. Reported on the
 /// combat report, never re-derived (PVP-DESIGN-1026 §2.8).

@@ -492,12 +492,6 @@ impl QuestStep {
                 style.unwrap_or(GearStyle::Melee),
                 food_hp.unwrap_or(0)
             ),
-            _ => self.default_summary_tail(),
-        }
-    }
-
-    fn default_summary_tail(&self) -> String {
-        match self {
             Self::Combat { npc, npc_id, .. } => format!(
                 "Defeat {}",
                 npc.as_deref()
@@ -505,6 +499,13 @@ impl QuestStep {
                     .unwrap_or_else(|| format!("NPC #{}", npc_id.unwrap_or(-1)))
             ),
             Self::Walk { tile, .. } => format!("Walk to ({}, {}, {})", tile[0], tile[1], tile[2]),
+            Self::Custom { handler, .. } => format!("Puzzle: {handler}"),
+            _ => self.default_summary_tail(),
+        }
+    }
+
+    fn default_summary_tail(&self) -> String {
+        match self {
             Self::Widget {
                 component_id,
                 target,
@@ -519,7 +520,6 @@ impl QuestStep {
                 Some(msg) => format!("Wait for \"{msg}\""),
                 None => format!("Wait {ticks} ticks"),
             },
-            Self::Custom { handler, .. } => format!("Puzzle: {handler}"),
             Self::Repeat { steps, .. } => format!("Repeat ({} steps)", steps.len()),
             Self::Call { name, .. } => format!("Call {name}"),
             _ => String::new(),

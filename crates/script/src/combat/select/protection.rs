@@ -6,7 +6,7 @@ use super::super::request::ActorKind;
 use super::super::tables::{CombatTables, PrayerRole, StyleMask};
 use super::super::threats::{StyleObs, Threat};
 use super::facts;
-use api::game_data::PrayerFact;
+use api::game_data::{NpcNameRow, PrayerFact};
 
 /// Candidate protect prayer for an attack style. Prayer tiers are generated
 /// in level order: Magic, Missiles, Melee.
@@ -90,4 +90,35 @@ pub(crate) fn residual(
             }
         }
     }
+}
+
+/// Whether any active NPC threat is overwhelmingly melee-dominant and should
+/// prefer Protect from Melee over secondary ranged/magic probes.
+pub(crate) fn threats_melee_dominant(
+    threats: &super::super::threats::ThreatSet,
+    tables: &CombatTables,
+    tick: u16,
+) -> bool {
+    threats.iter(tick).any(|threat| {
+        threat.actor.kind == ActorKind::Npc
+            && tables.npc(threat.ident).is_some_and(npc_row_melee_dominant)
+    })
+}
+
+fn npc_row_melee_dominant(row: &NpcNameRow) -> bool {
+    let str_lvl = row.strength.unwrap_or(0).max(0);
+    let melee = str_lvl.saturating_add(row.strengthbonus.unwrap_or(0).max(0));
+    let ranged = row
+        .ranged
+        .unwrap_or(0)
+        .max(0)
+        .saturating_add(row.rangebonus.unwrap_or(0).max(0));
+    let magic = row.magic.max(0).saturating_add(row.magicattack.max(0));
+    row.bespoke
+        && !row.ap_attack
+        && row.dragonfire.is_none()
+        && row.attack_kind.is_none()
+        && str_lvl >= 100
+        && melee >= ranged.saturating_mul(2)
+        && melee >= magic.saturating_mul(2)
 }

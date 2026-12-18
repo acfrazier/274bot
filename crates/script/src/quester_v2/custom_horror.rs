@@ -6,6 +6,7 @@
 
 use super::emit::PendingEmit;
 use super::exec::{idle, StepPoll};
+use super::exec_lookup::held_item_req;
 use super::schema::resolve_item_id;
 use crate::interact::InteractReq;
 use crate::native::{ActionError, NativeTick};
@@ -85,13 +86,13 @@ impl HorrorMotherExec {
         if stat_effective(snap, 3) <= eat_at && self.last_eat_tick.is_none_or(|t| now >= t + 3) {
             if let Some(food) = find_edible(snap) {
                 self.last_eat_tick = Some(now);
-                return Some(held_req(food, "Eat"));
+                return Some(held_item_req(food, "Eat"));
             }
         }
         if stat_effective(snap, 5) <= 20 && self.last_eat_tick.is_none_or(|t| now >= t + 3) {
             if let Some(pot) = find_prayer_pot(snap) {
                 self.last_eat_tick = Some(now);
-                return Some(held_req(pot, "Drink"));
+                return Some(held_item_req(pot, "Drink"));
             }
         }
         None
@@ -256,13 +257,4 @@ fn find_prayer_pot<'a>(snap: &'a SnapshotView<'_>) -> Option<&'a ItemView> {
         .value
         .iter()
         .find(|r| is_prayer_pot_item(r))
-}
-
-fn held_req(item: &ItemView, action: &str) -> InteractReq {
-    InteractReq::Held {
-        name: item.def.name.clone().unwrap_or_default(),
-        action: action.to_owned(),
-        slot: Some(item.slot),
-        target_item_id: Some(item.def.id),
-    }
 }

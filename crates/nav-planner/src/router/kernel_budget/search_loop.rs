@@ -95,6 +95,27 @@ enum SettleOutcome {
     Settled(usize, SearchStop),
 }
 
+async fn step_reverse_proof(
+    proof: &mut Option<ReverseClosure<'_>>,
+    budget_stop: &mut SearchStop,
+) -> bool {
+    let Some(closure) = proof.as_mut() else {
+        return true;
+    };
+    match closure.step().await {
+        Ok(Some(ReverseProof::Unreachable)) => false,
+        Ok(None) => true,
+        Ok(Some(_)) => {
+            *proof = None;
+            true
+        }
+        Err(_) => {
+            *budget_stop = SearchStop::Allocation;
+            false
+        }
+    }
+}
+
 pub(crate) async fn search_kernel_budget<B: Budget>(
     env: SearchEnv<'_, '_>,
     policy: KernelPolicy<'_>,
@@ -137,16 +158,8 @@ pub(crate) async fn search_kernel_budget<B: Budget>(
                 );
             }
             PopOutcome::Continue(label) => {
-                if let Some(closure) = proof.as_mut() {
-                    match closure.step().await {
-                        Ok(Some(ReverseProof::Unreachable)) => break 'search,
-                        Ok(None) => {}
-                        Ok(Some(_)) => proof = None,
-                        Err(_) => {
-                            run.budget_stop = SearchStop::Allocation;
-                            break 'search;
-                        }
-                    }
+                if !step_reverse_proof(&mut proof, &mut run.budget_stop).await {
+                    break 'search;
                 }
                 if run.zones.is_some_and(|filter| {
                     run.goals.is_target(label.cur)

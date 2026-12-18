@@ -127,22 +127,33 @@ impl WidgetExec {
         let Some(accepted) = self.accepted_tick else {
             return Ok(None);
         };
+        Ok(Some(self.poll_accepted(
+            &snapshot,
+            cx.evidence().tick,
+            accepted,
+        )))
+    }
+
+    fn poll_accepted(&mut self, snapshot: &SnapshotView<'_>, now: u64, accepted: u64) -> StepPoll {
+        let elapsed = now.saturating_sub(accepted);
         if let Some(needle) = self.until_chat.as_deref() {
             let since = *self
                 .start_chat_seq
-                .get_or_insert_with(|| latest_chat_seq(&snapshot));
-            if chat_seen_since(&snapshot, needle, since) {
-                return Ok(Some(StepPoll::Done));
+                .get_or_insert_with(|| latest_chat_seq(snapshot));
+            if chat_seen_since(snapshot, needle, since) {
+                return StepPoll::Done;
             }
-            if cx.evidence().tick.saturating_sub(accepted) >= 6 {
-                return Ok(Some(self.after_chat_retry()));
-            }
-            return Ok(Some(idle()));
+            return if elapsed >= 6 {
+                self.after_chat_retry()
+            } else {
+                idle()
+            };
         }
-        if cx.evidence().tick.saturating_sub(accepted) >= 3 {
-            return Ok(Some(self.after_cycle()));
+        if elapsed >= 3 {
+            self.after_cycle()
+        } else {
+            idle()
         }
-        Ok(Some(idle()))
     }
 
     fn poll_dialogue(

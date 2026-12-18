@@ -154,26 +154,13 @@ impl MmTempleTrapdoorExec {
             return self.emit_walk(here, step, now);
         }
         let since = *self.blocked_since.get_or_insert(now);
-        if now.saturating_sub(since) >= LURE_SWITCH_TICKS {
-            self.lure_index = (self.lure_index + 1) % LURE_TILES.len();
-            self.blocked_since = Some(now);
-        }
-        let lure = LURE_TILES[self.lure_index];
-        if here == lure {
-            return None;
-        }
-        if let Some(target) = next_live_step(here, lure, &guards, true) {
-            return self.emit_walk(here, target, now);
-        }
-        for offset in 1..LURE_TILES.len() {
-            let idx = (self.lure_index + offset) % LURE_TILES.len();
-            if let Some(target) = next_live_step(here, LURE_TILES[idx], &guards, true) {
-                self.lure_index = idx;
-                self.blocked_since = Some(now);
-                return self.emit_walk(here, target, now);
-            }
-        }
-        let target = open_cardinal_neighbor(here, &guards, true)?;
+        let state = LureState {
+            lures: &LURE_TILES,
+            avoid_pockets: true,
+            lure_index: &mut self.lure_index,
+            blocked_since: &mut self.blocked_since,
+        };
+        let target = pick_lure_step(state, here, &guards, now, since)?;
         self.emit_walk(here, target, now)
     }
 
@@ -182,12 +169,49 @@ impl MmTempleTrapdoorExec {
     }
 }
 
+struct LureState<'a> {
+    lures: &'a [WorldTile],
+    avoid_pockets: bool,
+    lure_index: &'a mut usize,
+    blocked_since: &'a mut Option<u64>,
+}
+
+fn pick_lure_step(
+    state: LureState<'_>,
+    here: WorldTile,
+    guards: &[WorldTile],
+    now: u64,
+    since: u64,
+) -> Option<WorldTile> {
+    if now.saturating_sub(since) >= LURE_SWITCH_TICKS {
+        *state.lure_index = (*state.lure_index + 1) % state.lures.len();
+        *state.blocked_since = Some(now);
+    }
+    let lure = state.lures[*state.lure_index];
+    if here == lure {
+        return None;
+    }
+    if let Some(step) = next_live_step(here, lure, guards, state.avoid_pockets) {
+        return Some(step);
+    }
+    for offset in 1..state.lures.len() {
+        let idx = (*state.lure_index + offset) % state.lures.len();
+        if let Some(step) = next_live_step(here, state.lures[idx], guards, state.avoid_pockets) {
+            *state.lure_index = idx;
+            *state.blocked_since = Some(now);
+            return Some(step);
+        }
+    }
+    open_cardinal_neighbor(here, guards, state.avoid_pockets)
+}
+
 fn trapdoor_is_open(snapshot: &SnapshotView<'_>) -> bool {
-    snapshot.locs().is_some_and(|locs| {
-        locs.value
-            .iter()
-            .any(|loc| loc.id == TRAPDOOR_OPEN_ID && loc.tile == TRAPDOOR_TILE)
-    })
+    let Some(locs) = snapshot.locs() else {
+        return false;
+    };
+    locs.value
+        .iter()
+        .any(|loc| loc.id == TRAPDOOR_OPEN_ID && loc.tile == TRAPDOOR_TILE)
 }
 
 fn guard_sw_tiles(snapshot: &SnapshotView<'_>) -> Vec<WorldTile> {
@@ -432,26 +456,13 @@ impl MmTempleExitExec {
             self.blocked_since = None;
             return self.reroll_via_trapdoor(snapshot, now);
         }
-        if now.saturating_sub(since) >= LURE_SWITCH_TICKS {
-            self.lure_index = (self.lure_index + 1) % EXIT_LURE_TILES.len();
-            self.blocked_since = Some(now);
-        }
-        let lure = EXIT_LURE_TILES[self.lure_index];
-        if here == lure {
-            return None;
-        }
-        if let Some(step) = next_live_step(here, lure, &guards, false) {
-            return emit_throttled_walk(&mut self.last_walk, here, step, now);
-        }
-        for offset in 1..EXIT_LURE_TILES.len() {
-            let idx = (self.lure_index + offset) % EXIT_LURE_TILES.len();
-            if let Some(step) = next_live_step(here, EXIT_LURE_TILES[idx], &guards, false) {
-                self.lure_index = idx;
-                self.blocked_since = Some(now);
-                return emit_throttled_walk(&mut self.last_walk, here, step, now);
-            }
-        }
-        let step = open_cardinal_neighbor(here, &guards, false)?;
+        let state = LureState {
+            lures: &EXIT_LURE_TILES,
+            avoid_pockets: false,
+            lure_index: &mut self.lure_index,
+            blocked_since: &mut self.blocked_since,
+        };
+        let step = pick_lure_step(state, here, &guards, now, since)?;
         emit_throttled_walk(&mut self.last_walk, here, step, now)
     }
 }

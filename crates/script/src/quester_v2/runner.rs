@@ -4,10 +4,11 @@
 
 use super::bank_scan::{BankScan, ScanPoll};
 use super::card::{PreparedV2, CARD};
-use super::exec::{latest_chat_seq, should_skip, start_step, StepCtx, StepExec, StepPoll};
-use super::passive_eat::PassiveEat;
+use super::exec::{self, StepCtx, StepExec, StepPoll};
+use super::passive_eat::{PassiveEat, PassiveEatMode};
+use super::runner_progress::{self, ProgressRead};
 use super::schema::{QuestDoc, QuestStep};
-use super::ui_state::{clear_ui_state, publish_ui_state, QuesterUiSnapshot};
+use super::ui_state::{self, QuesterUiSnapshot};
 use crate::acquire::dag::SnapshotQuests;
 use crate::native::{
     ActionError, ActionHandle, NativePhase, NativeTick, Script, ScriptFailure, ScriptFlow,
@@ -18,7 +19,7 @@ use crate::quest_journal::{JournalMachine, JournalRequest};
 use api::game_data::{SelectedGameData, Transmission};
 use api::named_banks::NamedBankFacts;
 use api::quest_facts::QuestCatalog;
-use api::snapshot::{QuestListStatus, SnapshotView};
+use api::snapshot::SnapshotView;
 use std::sync::Arc;
 use std::task::Poll;
 
@@ -39,15 +40,6 @@ const UI_STOPPED: UiFlags = UiFlags {
     in_combat: false,
     neural: false,
 };
-
-#[derive(PartialEq, Eq)]
-enum ProgressRead {
-    Waiting,
-    Complete,
-    Transmitted(i32),
-    NotStarted,
-    InProgressLocal,
-}
 
 pub struct QuesterV2 {
     run: api::selected::RunKey,
@@ -111,11 +103,11 @@ impl QuesterV2 {
     }
 
     fn read_progress(&self, doc: &QuestDoc, snapshot: &SnapshotView<'_>) -> ProgressRead {
-        let Some(row) = find_quest_row(&self.selected, doc) else {
+        let Some(row) = runner_progress::find_quest_row(&self.selected, doc) else {
             return ProgressRead::Waiting;
         };
         let local_fallback = self.journal_synced && self.seq_index > 0;
-        if let Some(read) = read_list_status(row, snapshot) {
+        if let Some(read) = runner_progress::read_list_status(row, snapshot) {
             return if read == ProgressRead::Waiting && local_fallback {
                 ProgressRead::InProgressLocal
             } else {
@@ -131,7 +123,7 @@ impl QuesterV2 {
             }
             return ProgressRead::Waiting;
         }
-        read_varp_progress(doc, row.varp_id, snapshot)
+        runner_progress::read_varp_progress(doc, row.varp_id, snapshot)
     }
 
     fn publish_ui(&self, task: &str, flags: UiFlags) {
@@ -146,7 +138,7 @@ impl QuesterV2 {
             .skip(self.quest_index)
             .map(|d| d.display.clone())
             .collect();
-        publish_ui_state(
+        ui_state::publish_ui_state(
             &self.account,
             QuesterUiSnapshot {
                 active_quest_id: doc.map(|d| d.id.clone()),
@@ -196,7 +188,7 @@ impl QuesterV2 {
             data: Some(self.selected.as_ref()),
             statuses: snapshot.quest_statuses().map(|r| r.value),
         };
-        let quest_points = read_quest_points(&snapshot);
+        let quest_points = runner_progress::read_quest_points(&snapshot);
         let world = PreflightWorld {
             data: &self.selected,
             recipes: None,
@@ -300,7 +292,7 @@ impl QuesterV2 {
                     Ok(true)
                 }
                 Poll::Ready(Ok(read)) => {
-                    self.seq_index = match_journal_sequence(doc, &read.lines);
+                    self.seq_index = runner_progress::match_journal_sequence(doc, &read.lines);
                     self.journal_synced = true;
                     Ok(false)
                 }
@@ -396,7 +388,7 @@ impl QuesterV2 {
                 self.active_seq_index = Some(idx);
                 self.seq_index = idx;
                 self.step_index = 0;
-                self.step_chat_seq = latest_chat_seq(snapshot);
+                self.step_chat_seq = exec::latest_chat_seq(snapshot);
                 self.seq_end_tick = None;
                 self.seq_retries = 0;
                 self.step_rewinds = 0;
@@ -414,7 +406,7 @@ impl QuesterV2 {
                 .is_none_or(|active| active.can_skip_now(snapshot));
             let can_skip = can_interrupt
                 && step.skip_if().is_some_and(|s| {
-                    should_skip(s, snapshot, &self.selected, varp_value, self.step_chat_seq)
+                    exec::should_skip(s, snapshot, &self.selected, varp_value, self.step_chat_seq)
                 });
             if can_skip {
                 self.active_step = None;
@@ -441,7 +433,7 @@ impl QuesterV2 {
         if local_mode && self.seq_index + 1 < doc.sequences.len() {
             self.seq_index += 1;
             self.step_index = 0;
-            self.step_chat_seq = latest_chat_seq(snapshot);
+            self.step_chat_seq = exec::latest_chat_seq(snapshot);
             self.seq_end_tick = None;
             self.seq_retries = 0;
             return Ok(());
@@ -465,7 +457,7 @@ impl QuesterV2 {
             });
         }
         self.step_index = 0;
-        self.step_chat_seq = latest_chat_seq(snapshot);
+        self.step_chat_seq = exec::latest_chat_seq(snapshot);
         self.seq_end_tick = None;
         Ok(())
     }
@@ -498,19 +490,8 @@ impl QuesterV2 {
         step: &QuestStep,
         tick: &mut NativeTick<'_>,
     ) -> Result<ScriptFlow, ScriptFailure> {
-        let suppress_eat = matches!(step, QuestStep::Wait { no_eat: true, .. })
-            || self
-                .active_step
-                .as_ref()
-                .is_some_and(StepExec::suppress_eat);
-        let in_dialogue = self
-            .active_step
-            .as_ref()
-            .is_some_and(StepExec::is_in_dialogue);
-        if self
-            .passive_eat
-            .poll(&self.selected, doc, suppress_eat, in_dialogue, tick)
-        {
+        let eat_mode = PassiveEatMode::for_step(step, self.active_step.as_ref());
+        if self.passive_eat.poll(&self.selected, doc, eat_mode, tick) {
             return Ok(ScriptFlow::Continue);
         }
         let ctx = StepCtx {
@@ -522,7 +503,7 @@ impl QuesterV2 {
             quest_varp: self.last_stage,
         };
         if self.active_step.is_none() {
-            match start_step(step, tick, ctx) {
+            match exec::start_step(step, tick, ctx) {
                 Ok(exec) => self.active_step = Some(exec),
                 Err(err) => return self.handle_step_err(step, err, tick),
             }
@@ -569,7 +550,7 @@ impl Script for QuesterV2 {
             return Ok(ScriptFlow::Complete);
         };
         if !self.preflight_ok {
-            if !snapshot_hydrated(&tick.cx.snapshot()) {
+            if !runner_progress::snapshot_hydrated(&tick.cx.snapshot()) {
                 self.publish_ui("Waiting for login state...", UI_RUNNING);
                 return Ok(ScriptFlow::Continue);
             }
@@ -592,7 +573,7 @@ impl Script for QuesterV2 {
     fn on_stop(&mut self, reason: StopReason) {
         match reason {
             StopReason::Operator | StopReason::Replaced | StopReason::Removed => {
-                clear_ui_state(&self.account);
+                ui_state::clear_ui_state(&self.account);
             }
             StopReason::Completed | StopReason::Error => {
                 self.publish_ui("Stopped", UI_STOPPED);
@@ -646,65 +627,13 @@ impl Script for QuesterV2 {
     }
 }
 
-fn match_journal_sequence(doc: &QuestDoc, lines: &[Arc<str>]) -> usize {
-    for (idx, seq) in doc.sequences.iter().enumerate().rev() {
-        for marker in &seq.journal_markers {
-            if journal_contains(lines, marker) {
-                return idx;
-            }
-        }
-    }
-    usize::from(doc.sequences.len() > 1)
-}
-
-fn journal_contains(lines: &[Arc<str>], marker: &str) -> bool {
-    let needle = marker.to_ascii_lowercase();
-    lines
-        .iter()
-        .any(|l| l.to_ascii_lowercase().contains(&needle))
-}
-
-fn find_quest_row<'a>(
-    selected: &'a SelectedGameData,
-    doc: &QuestDoc,
-) -> Option<&'a api::game_data::QuestIdentityRow> {
-    selected
-        .quest_identity()?
-        .rows
-        .iter()
-        .find(|r| r.id.eq_ignore_ascii_case(&doc.id) || r.varp.eq_ignore_ascii_case(&doc.varp))
-}
-
-fn read_list_status(
-    row: &api::game_data::QuestIdentityRow,
-    snapshot: &SnapshotView<'_>,
-) -> Option<ProgressRead> {
-    let statuses = snapshot.quest_statuses()?;
-    let st = statuses
-        .value
-        .iter()
-        .find(|s| s.name.trim().eq_ignore_ascii_case(row.display.trim()))?;
-    if st.status() == QuestListStatus::Complete {
-        return Some(ProgressRead::Complete);
-    }
-    if row.transmission == Transmission::PostedByContent {
-        return None;
-    }
-    Some(match st.status() {
-        QuestListStatus::NotStarted => ProgressRead::NotStarted,
-        QuestListStatus::InProgress => ProgressRead::InProgressLocal,
-        QuestListStatus::Complete => ProgressRead::Complete,
-        QuestListStatus::Unknown => ProgressRead::Waiting,
-    })
-}
-
 impl QuesterV2 {
     fn is_non_tab_miniquest(&self, doc: &QuestDoc, snapshot: &SnapshotView<'_>) -> bool {
         if snapshot.quest_statuses().is_none() {
             return false;
         }
-        find_quest_row(&self.selected, doc)
-            .is_some_and(|row| read_list_status(row, snapshot).is_none())
+        runner_progress::find_quest_row(&self.selected, doc)
+            .is_some_and(|row| runner_progress::read_list_status(row, snapshot).is_none())
     }
 
     fn prepare_progress(
@@ -737,30 +666,6 @@ impl QuesterV2 {
             }
         }
     }
-}
-
-fn snapshot_hydrated(snapshot: &SnapshotView<'_>) -> bool {
-    snapshot.world().is_some()
-        && snapshot.stats().is_some()
-        && snapshot.inventory().is_some()
-        && snapshot.quest_statuses().is_some()
-        && snapshot.varps().is_some()
-}
-
-fn read_varp_progress(doc: &QuestDoc, varp_id: i32, snapshot: &SnapshotView<'_>) -> ProgressRead {
-    let Some(rows) = snapshot.varps() else {
-        return ProgressRead::Waiting;
-    };
-    match rows.value.iter().find(|v| v.index == varp_id) {
-        Some(v) if doc.is_complete_varp(v.value) => ProgressRead::Complete,
-        Some(v) => ProgressRead::Transmitted(v.value),
-        None => ProgressRead::Waiting,
-    }
-}
-
-fn read_quest_points(snapshot: &SnapshotView<'_>) -> Option<i32> {
-    let rows = snapshot.varps()?;
-    rows.value.iter().find(|v| v.index == 101).map(|v| v.value)
 }
 
 fn missing_stage_error(display: &str, stage: i32) -> ScriptFailure {

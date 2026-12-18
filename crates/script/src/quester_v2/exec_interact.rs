@@ -10,6 +10,7 @@ use super::exec_lookup::{
     build_closed_container_open_req, build_interact_req, build_talk_req, chat_is_open,
     container_already_closed, container_already_open, find_nearest_loc, find_npc, op_matches,
 };
+use super::exec_skip::in_box;
 pub use super::exec_use::UseExec;
 use super::schema::{resolve_item_id, TargetKind};
 use crate::native::{ActionContext, ActionError, NativeActions, WalkOptions};
@@ -477,32 +478,40 @@ impl InteractExec {
             Some(req) => (req, false),
             None => match build_closed_container_open_req(self, selected, &snapshot) {
                 Some(open_req) => (open_req, true),
-                None => {
-                    if container_already_open(self, selected, &snapshot)
-                        || container_already_closed(self, selected, &snapshot)
-                    {
-                        return Ok(StepPoll::Done);
-                    }
-                    let miss_budget = if self.until_item.is_some() {
-                        MISSING_GATHER_TARGET_TICKS
-                    } else {
-                        MISSING_TARGET_TICKS
-                    };
-                    if now.saturating_sub(arrived) >= miss_budget {
-                        let label = self.name.as_deref().unwrap_or("target");
-                        return Err(ActionError::Blocked(Arc::from(format!(
-                            "interact target `{label}` ({}) not found",
-                            self.action
-                        ))));
-                    }
-                    return Ok(idle_working());
-                }
+                None => return self.handle_missing_target(selected, &snapshot, now, arrived),
             },
         };
         self.opening_container = opening;
         self.arrived_tick = None;
         self.accepted_chat_seq = latest_chat_seq(&snapshot);
         self.emit.send(actions, cx, req);
+        Ok(idle_working())
+    }
+
+    fn handle_missing_target(
+        &self,
+        selected: &SelectedGameData,
+        snapshot: &SnapshotView<'_>,
+        now: u64,
+        arrived: u64,
+    ) -> Result<StepPoll, ActionError> {
+        if container_already_open(self, selected, snapshot)
+            || container_already_closed(self, selected, snapshot)
+        {
+            return Ok(StepPoll::Done);
+        }
+        let miss_budget = if self.until_item.is_some() {
+            MISSING_GATHER_TARGET_TICKS
+        } else {
+            MISSING_TARGET_TICKS
+        };
+        if now.saturating_sub(arrived) >= miss_budget {
+            let label = self.name.as_deref().unwrap_or("target");
+            return Err(ActionError::Blocked(Arc::from(format!(
+                "interact target `{label}` ({}) not found",
+                self.action
+            ))));
+        }
         Ok(idle_working())
     }
 
@@ -551,25 +560,17 @@ impl InteractExec {
             return false;
         };
         if let Some(area) = self.until_in_area {
-            if !tile_in_area(here, area) {
+            if !in_box(here, area) {
                 return true;
             }
         }
         if let Some(area) = self.until_not_in_area {
-            if tile_in_area(here, area) {
+            if in_box(here, area) {
                 return true;
             }
         }
         false
     }
-}
-
-const fn tile_in_area(here: WorldTile, area: [i32; 5]) -> bool {
-    here.level == area[4]
-        && here.x >= area[0]
-        && here.x <= area[2]
-        && here.z >= area[1]
-        && here.z <= area[3]
 }
 
 const fn idle_working() -> StepPoll {

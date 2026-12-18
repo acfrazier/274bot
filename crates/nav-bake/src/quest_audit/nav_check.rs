@@ -170,7 +170,7 @@ const fn crosses_zone(a: WorldTile, b: WorldTile) -> bool {
     (a.x - b.x).abs() > 200 || (a.z - b.z).abs() > 200
 }
 
-fn walkable_ring(nav: &NavWorld, center: WorldTile, radius: i32) -> Vec<WorldTile> {
+pub(super) fn walkable_ring(nav: &NavWorld, center: WorldTile, radius: i32) -> Vec<WorldTile> {
     let mut out = Vec::new();
     for d in 0..=radius {
         for dx in -d..=d {

@@ -45,6 +45,19 @@ pub struct EquipExec {
     last_send_tick: Option<u64>,
 }
 
+struct EquipBankPlan {
+    withdraw_queue: Vec<(i32, i32)>,
+    must_deposit_forbidden: bool,
+    deposit_capacity: Option<EquipJugglePlan>,
+}
+
+struct EquipSupplyArgs {
+    food_hp: Option<i32>,
+    reserved_slots: Option<usize>,
+    min_free_slots: Option<usize>,
+    members: bool,
+}
+
 pub(super) fn start_equip(
     step: &QuestStep,
     tick: &NativeTick<'_>,
@@ -67,33 +80,29 @@ pub(super) fn start_equip(
     let stock = snapshot.stock();
     let members = snapshot.world().is_some_and(|w| w.value.members);
     let req = build_gear_request(*style, locked_slots, forbid_slots, ctx.selected);
-    let locked_ids: Vec<i32> = req.locked_slots.values().copied().collect();
     let gear = plan_gear_for_snapshot(&req, &snapshot, &stock, members, ctx.selected);
-    let (withdraw_queue, must_deposit_forbidden, deposit_capacity) = if *unequip_only {
-        (Vec::new(), false, None)
+    let bank = if *unequip_only {
+        EquipBankPlan {
+            withdraw_queue: Vec::new(),
+            must_deposit_forbidden: false,
+            deposit_capacity: None,
+        }
     } else {
-        let withdraw_queue = build_withdraw_queue(
-            *food_hp,
-            *reserved_slots,
-            &gear.withdraw,
-            &stock,
-            ctx.selected,
+        let supply = EquipSupplyArgs {
+            food_hp: *food_hp,
+            reserved_slots: *reserved_slots,
+            min_free_slots: *min_free_slots,
             members,
-        );
-        let needed_slots = needed_free_slots(*min_free_slots, &withdraw_queue, ctx.selected);
-        let must_deposit_forbidden =
-            has_forbidden_carried(&snapshot, ctx.selected, &req, gear.unequip.len());
-        let deposit_capacity =
-            plan_equip_juggle(needed_slots, &req, &gear, &ctx, &snapshot, &stock)?;
-        (withdraw_queue, must_deposit_forbidden, deposit_capacity)
+        };
+        plan_equip_bank(supply, &req, &gear, &ctx, &snapshot, &stock)?
     };
     Ok(StepExec::Equip(EquipExec {
         pending_wear: gear.wear,
         pending_unequip: gear.unequip,
-        locked_ids,
-        must_deposit_forbidden,
-        deposit_capacity,
-        withdraw_queue,
+        locked_ids: req.locked_slots.values().copied().collect(),
+        must_deposit_forbidden: bank.must_deposit_forbidden,
+        deposit_capacity: bank.deposit_capacity,
+        withdraw_queue: bank.withdraw_queue,
         active_acquire: None,
         in_flight: None,
         emit_retries: 0,
@@ -101,6 +110,33 @@ pub(super) fn start_equip(
         emit: PendingEmit::new(),
         last_send_tick: None,
     }))
+}
+
+fn plan_equip_bank(
+    supply: EquipSupplyArgs,
+    req: &GearRequest,
+    gear: &GearPlan,
+    ctx: &StepCtx<'_>,
+    snapshot: &SnapshotView<'_>,
+    stock: &Stock<'_>,
+) -> Result<EquipBankPlan, ActionError> {
+    let withdraw_queue = build_withdraw_queue(
+        supply.food_hp,
+        supply.reserved_slots,
+        &gear.withdraw,
+        stock,
+        ctx.selected,
+        supply.members,
+    );
+    let needed_slots = needed_free_slots(supply.min_free_slots, &withdraw_queue, ctx.selected);
+    let must_deposit_forbidden =
+        has_forbidden_carried(snapshot, ctx.selected, req, gear.unequip.len());
+    let deposit_capacity = plan_equip_juggle(needed_slots, req, gear, ctx, snapshot, stock)?;
+    Ok(EquipBankPlan {
+        withdraw_queue,
+        must_deposit_forbidden,
+        deposit_capacity,
+    })
 }
 
 fn plan_gear_for_snapshot(

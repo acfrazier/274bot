@@ -6,6 +6,7 @@ mod model;
 mod nav_check;
 mod sim_check;
 mod sim_eval;
+mod sim_inspect;
 mod vm_check;
 
 use crate::bake::config_jag_for;

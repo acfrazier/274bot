@@ -2,6 +2,7 @@
 
 use super::map_check::op_matches;
 use super::model::AuditQuestDoc;
+use super::nav_check::walkable_ring;
 use super::AuditWorld;
 use api::snapshot::WorldTile;
 use nav_planner::router::{find_first_with, FindOptions};
@@ -327,32 +328,6 @@ pub fn plan_nav_leg(
             from.x, from.z, from.level, to.x, to.z, to.level, radius, allow_wilderness
         )),
     }
-}
-
-fn walkable_ring(
-    nav: &nav_planner::world::NavWorld,
-    center: WorldTile,
-    radius: i32,
-) -> Vec<WorldTile> {
-    let mut out = Vec::new();
-    for d in 0..=radius {
-        for dx in -d..=d {
-            for dz in -d..=d {
-                if dx.abs().max(dz.abs()) != d {
-                    continue;
-                }
-                let t = WorldTile {
-                    x: center.x + dx,
-                    z: center.z + dz,
-                    level: center.level,
-                };
-                if nav.collision.walkable(t) {
-                    out.push(t);
-                }
-            }
-        }
-    }
-    out
 }
 
 pub fn lookup_npc_trigger(

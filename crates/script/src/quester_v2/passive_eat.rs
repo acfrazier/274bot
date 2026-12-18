@@ -5,13 +5,35 @@
 //! without ever consuming items listed in `doc.must_keep` or `doc.items`.
 
 use super::emit::PendingEmit;
+use super::exec::StepExec;
 use super::exec_lookup::chat_is_open;
-use super::schema::{resolve_item_id, QuestDoc};
+use super::schema::{resolve_item_id, QuestDoc, QuestStep};
 use crate::interact::InteractReq;
 use crate::native::NativeTick;
 use crate::prep::food::food_hp_per_slot;
 use api::game_data::SelectedGameData;
 use api::snapshot::SnapshotView;
+
+#[derive(Clone, Copy)]
+pub(super) enum PassiveEatMode {
+    Suppress,
+    EmergencyOnly,
+    Normal,
+}
+
+impl PassiveEatMode {
+    pub(super) fn for_step(step: &QuestStep, active: Option<&StepExec>) -> Self {
+        if matches!(step, QuestStep::Wait { no_eat: true, .. })
+            || active.is_some_and(StepExec::suppress_eat)
+        {
+            Self::Suppress
+        } else if active.is_some_and(StepExec::is_in_dialogue) {
+            Self::EmergencyOnly
+        } else {
+            Self::Normal
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct PassiveEat {
@@ -31,8 +53,7 @@ impl PassiveEat {
         &mut self,
         selected: &SelectedGameData,
         doc: &QuestDoc,
-        in_combat_step: bool,
-        in_dialogue_step: bool,
+        mode: PassiveEatMode,
         tick: &mut NativeTick<'_>,
     ) -> bool {
         if self.emit.busy() {
@@ -43,15 +64,16 @@ impl PassiveEat {
         let cooled = self
             .last_eat_tick
             .is_none_or(|t| now.saturating_sub(t) >= 3);
-        if in_combat_step || !cooled {
+        if matches!(mode, PassiveEatMode::Suppress) || !cooled {
             return false;
         }
+        let emergency_only = matches!(mode, PassiveEatMode::EmergencyOnly);
         let req = {
             let snap = tick.cx.snapshot();
             let modal_open =
                 chat_is_open(&snap) || snap.main_modal().is_some_and(|m| m.value.root >= 0);
             (!modal_open)
-                .then(|| find_passive_food_req(selected, doc, &snap, in_dialogue_step))
+                .then(|| find_passive_food_req(selected, doc, &snap, emergency_only))
                 .flatten()
         };
         let sent = req.is_some_and(|r| self.emit.send(tick.actions, &mut tick.cx, r));
