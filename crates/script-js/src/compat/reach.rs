@@ -16,25 +16,14 @@ use crate::compat::reach_entity::{world_tile, NpcReach, NpcReachOpts, TalkExpect
 use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
 use crate::scene::observed::{self, EntityRow, Ops, Scene, Text};
 use crate::scene::walk_wait;
-use crate::task::dialog::talk_op;
-use crate::travel::walk::Resilient;
 use crate::wire::Snapshot;
-use api::snapshot::WorldTile;
 use script::interact::InteractReq;
-use script::reach_rules::Target;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::cell::Cell;
-use std::collections::VecDeque;
 
-/// Frozen close-in / stand walk bound.
-pub const WALK_BOUND_MS: u64 = 90_000;
-/// Frozen `openMs` default.
-pub const OPEN_MS: u64 = 15_000;
-/// Frozen close-in and stand `walkResilient` `attempts` (`Reach.ts:62, 283`).
-const WALK_ATTEMPTS: u32 = 4;
+const OPEN_MS: u64 = 15_000;
 const CLOSE_IN_RADIUS: i32 = 3;
-const STAND_RADIUS: i32 = 1;
 const LOG: usize = 0;
 const SUSTAIN: usize = 1;
 
@@ -86,59 +75,25 @@ thread_local! {
     static PENDING_POSTS: Cell<u64> = const { Cell::new(0) };
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Tile {
-    x: i32,
-    z: i32,
-    level: i32,
-}
-
-impl Tile {
-    fn world(self) -> WorldTile {
-        world_tile(self.x, self.z, self.level)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Npc {
-    name: Text,
-    actions: Ops,
-    index: i32,
-    tile: Tile,
-    distance: i32,
-    size: i32,
-}
-
 /// The posted facts this module decides from, read from the isolate scene.
-#[derive(Clone)]
 struct Observation {
     ingame: bool,
     here: Option<Tile>,
     hold: bool,
     ours: bool,
     chat_modal_id: i32,
-    npcs: Vec<Npc>,
 }
 
 impl Observation {
     /// A logout forgets the session: only pages posted since login count.
     fn from_scene(scene: &Scene) -> Self {
         let session = scene.since_login();
-        let here = session.here();
         Self {
             ingame: session.ingame().unwrap_or(false),
-            here: here.map(|tile| Tile {
-                x: tile.x,
-                z: tile.z,
-                level: tile.level,
-            }),
+            here: session.here().map(Tile::from),
             hold: session.hold().unwrap_or(false),
             ours: session.ours().unwrap_or(false),
             chat_modal_id: session.chat_modal_id().unwrap_or(-1),
-            npcs: session
-                .npcs()
-                .map(|rows| nearby_npcs(rows, here))
-                .unwrap_or_default(),
         }
     }
 
@@ -157,45 +112,16 @@ impl Observation {
     }
 }
 
-fn nearby_npcs(rows: &[EntityRow], here: Option<observed::Tile>) -> Vec<Npc> {
-    rows.iter().filter_map(|npc| npc_entry(npc, here)).collect()
-}
-
-fn npc_entry(npc: &EntityRow, here: Option<observed::Tile>) -> Option<Npc> {
-    let here = here?;
-    let tile = npc.network_tile()?;
-    let distance = crate::compat::reach_entity::npc_network_distance(
-        world_tile(here.x, here.z, here.level),
-        world_tile(tile.x, tile.z, tile.level),
-        npc.size,
-    )?;
-    Some(Npc {
-        name: npc.name.clone().unwrap_or_default(),
-        actions: npc.actions.clone(),
-        index: npc.index,
-        tile: Tile {
-            x: tile.x,
-            z: tile.z,
-            level: tile.level,
-        },
-        distance,
-        size: npc.size,
-    })
-}
-
 fn open_ms_of(value: &Value) -> Option<u64> {
-    value.as_u64().or_else(|| float_ms(value))
-}
-
-fn float_ms(value: &Value) -> Option<u64> {
-    value.as_f64().filter(|n| *n >= 0.0).map(|n| n as u64)
+    value
+        .as_u64()
+        .or_else(|| value.as_f64().filter(|n| *n >= 0.0).map(|n| n as u64))
 }
 
 enum Phase {
-    /// Frozen `closeIn` (`Reach.ts:61–68`).
-    CloseIn(Resilient),
-    /// Frozen stand walk before the talk (`Reach.ts:283–287`).
-    WalkStand(Resilient),
+    /// Frozen `closeIn` (`Reach.ts:61–68`) or the stand walk before the talk
+    /// (`Reach.ts:283–287`).
+    Ladder(Ladder),
     /// Frozen `reachThroughDoors` over the talk op (`Reach.ts:288–300`).
     Talk(NpcReach),
 }
@@ -245,7 +171,7 @@ pub(crate) struct NpcDialog {
     open_ms: u64,
     /// [`pending_posts`] when the reach began.
     pending_mark: u64,
-    logs: VecDeque<String>,
+    logs: Logger,
     result: Option<&'static str>,
     /// This tick's advance already ended waiting (a log was written after).
     waiting: bool,
@@ -281,7 +207,7 @@ impl Family for NpcDialog {
             },
             open_ms,
             pending_mark: pending_posts(),
-            logs: VecDeque::new(),
+            logs: Logger::default(),
             result: None,
             waiting: false,
             pumped: false,
@@ -295,7 +221,7 @@ impl Family for NpcDialog {
     /// A superseded reach stops the walk it armed.
     fn release(&self) -> Option<InteractReq> {
         match &self.phase {
-            Phase::CloseIn(walk) | Phase::WalkStand(walk) => walk.release(),
+            Phase::Ladder(ladder) => ladder.release(),
             Phase::Talk(reach) => reach.release(),
         }
     }
@@ -315,13 +241,8 @@ impl Family for NpcDialog {
 impl NpcDialog {
     /// One pass of the reach loop; `Some` returns that step to the caller.
     fn turn(&mut self, cx: &mut Cx<'_>) -> Option<Step<&'static str>> {
-        if let Some(line) = self.logs.pop_front() {
-            return cx.has(LOG).then(|| {
-                Step::Call(Call {
-                    hook: LOG,
-                    args: vec![json!(line)],
-                })
-            });
+        if let Some(call) = self.logs.next_call(cx, LOG) {
+            return Some(Step::Call(call));
         }
         if let Some(status) = self.result {
             return Some(Step::Done(status));
@@ -339,13 +260,13 @@ impl NpcDialog {
         }
         if self.wants_sustain(cx) {
             self.pumped = true;
-            return Some(Step::Call(Call {
+            return Some(Step::Call(crate::machine::Call {
                 hook: SUSTAIN,
                 args: Vec::new(),
             }));
         }
         let out = match self.phase {
-            Phase::CloseIn(_) | Phase::WalkStand(_) => self.ladder_step(cx),
+            Phase::Ladder(_) => self.ladder_step(cx),
             Phase::Talk(_) => self.talk_step(cx),
         };
         self.settle(out)
@@ -358,7 +279,7 @@ impl NpcDialog {
                 self.result = Some(status);
                 None
             }
-            None if self.logs.is_empty() => {
+            None if self.logs.lines.is_empty() => {
                 self.pumped = false;
                 Some(Step::Wait)
             }
@@ -374,8 +295,7 @@ impl NpcDialog {
     }
 
     fn wants_sustain(&self, cx: &Cx<'_>) -> bool {
-        let walking = matches!(self.phase, Phase::CloseIn(_) | Phase::WalkStand(_));
-        walking && !self.pumped && cx.has(SUSTAIN)
+        matches!(self.phase, Phase::Ladder(_)) && !self.pumped && cx.has(SUSTAIN)
     }
 }
 
@@ -402,75 +322,34 @@ impl NpcDialog {
                 "retry"
             });
         }
-        match talk_target(&obs.npcs, &self.npc_name) {
-            None => {
-                if within(obs.here, self.near, CLOSE_IN_RADIUS) {
-                    return Some("retry");
-                }
-                match self.ladder(CLOSE_IN_RADIUS, cx) {
-                    Ok(walk) => {
-                        self.phase = Phase::CloseIn(walk);
-                        None
-                    }
-                    Err(_) => Some("retry"),
-                }
+        if !npc_talkable(&self.npc_name) {
+            if self.near.reached_by(obs.here, CLOSE_IN_RADIUS) {
+                return Some("retry");
             }
-            Some(_) => {
-                if !within(obs.here, self.near, STAND_RADIUS) {
-                    if let Ok(walk) = self.ladder(STAND_RADIUS, cx) {
-                        self.phase = Phase::WalkStand(walk);
-                        return None;
-                    }
+            return match Ladder::close_in(self.near, CLOSE_IN_RADIUS, cx) {
+                Ok(ladder) => {
+                    self.phase = Phase::Ladder(ladder);
+                    None
                 }
-                self.talk(cx)
-            }
+                Err(_) => Some("retry"),
+            };
         }
-    }
-
-    /// Frozen `Traversal.walkResilient(near, { radius, attempts: 4,
-    /// timeoutMs: 90_000, log })` (`Reach.ts:62, 283`). `Err` when it ended
-    /// before a walk (arrived, or no posted tile).
-    fn ladder(&self, radius: i32, cx: &mut Cx<'_>) -> Result<Resilient, bool> {
-        Resilient::new(
-            self.near.world(),
-            radius,
-            WALK_BOUND_MS,
-            Some(WALK_ATTEMPTS),
-            false,
-        )
-        .start(cx)
+        if let Some(ladder) = Ladder::stand(self.near, obs.here, cx) {
+            self.phase = Phase::Ladder(ladder);
+            return None;
+        }
+        self.talk(cx)
     }
 
     fn ladder_step(&mut self, cx: &mut Cx<'_>) -> Option<&'static str> {
-        let (Phase::CloseIn(walk) | Phase::WalkStand(walk)) = &mut self.phase else {
+        let Phase::Ladder(ladder) = &mut self.phase else {
             return None;
         };
-        let out = walk.step(cx);
-        let unreachable = walk.unreachable();
-        while let Some(line) = walk.pop_log() {
-            self.logs.push_back(line);
+        match ladder.step(cx, &mut self.logs.lines) {
+            LadderEnd::Walking => None,
+            LadderEnd::Done(status) => Some(status),
+            LadderEnd::Stood => self.talk(cx),
         }
-        let arrived = out?;
-        let near = self.near;
-        let close_in = matches!(self.phase, Phase::CloseIn(_));
-        if !arrived && unreachable {
-            self.logs.push_back(if close_in {
-                format!(
-                    "reach: hint ({},{},{}) is unreachable",
-                    near.x, near.z, near.level
-                )
-            } else {
-                format!(
-                    "reach: stand ({},{},{}) unreachable",
-                    near.x, near.z, near.level
-                )
-            });
-            return Some("unreachable");
-        }
-        if close_in {
-            return Some("retry");
-        }
-        self.talk(cx)
     }
 
     /// Frozen `reachThroughDoors(...)` after the stand (`Reach.ts:288–300`).
@@ -485,7 +364,7 @@ impl NpcDialog {
         };
         let out = reach.step(cx);
         while let Some(line) = reach.pop_log() {
-            self.logs.push_back(line);
+            self.logs.lines.push_back(line);
         }
         out
     }
@@ -495,61 +374,25 @@ impl NpcDialog {
 /// now: beside its whole rectangle across a wall-valid edge, never inside it
 /// (the engine's NPC operate rule, `script::reach_rules`).
 fn owned_adjacent(obs: &Observation, name: &str) -> bool {
-    let Some(here) = obs.here else {
+    let (Some(here), Some((npc, ()))) = (obs.here, nearest_named(name, |_| Some(()))) else {
         return false;
     };
-    let Some(npc) = nearest_named(&obs.npcs, name) else {
-        return false;
-    };
-    npc.tile.level == here.level
-        && crate::materialize::reach_query::with_view(|view| {
-            Target::npc_at(npc.tile.world(), npc.size)
-                .npc_operable_in(view.available.then_some(view), here.world())
-        })
-}
-
-fn nearest_named<'a>(npcs: &'a [Npc], wanted: &str) -> Option<&'a Npc> {
-    let want = wanted.trim().to_ascii_lowercase();
-    if want.is_empty() {
-        return None;
-    }
-    npcs.iter()
-        .filter(|npc| npc.name.trim().to_ascii_lowercase() == want)
-        .min_by_key(|npc| npc.distance)
-}
-
-fn talk_target(npcs: &[Npc], wanted: &str) -> Option<Npc> {
-    let want = wanted.trim().to_ascii_lowercase();
-    if want.is_empty() {
-        return None;
-    }
-    npcs.iter()
-        .filter(|npc| npc.name.trim().to_ascii_lowercase() == want)
-        .filter(|npc| talk_op(&npc.actions).is_some())
-        .min_by_key(|npc| npc.distance)
-        .cloned()
-}
-
-fn within(here: Option<Tile>, dest: Tile, radius: i32) -> bool {
-    here.is_some_and(|here| here.level == dest.level && chebyshev(here, dest) <= radius)
-}
-
-fn chebyshev(a: Tile, b: Tile) -> i32 {
-    (a.x - b.x).abs().max((a.z - b.z).abs())
+    crate::materialize::reach_query::with_view(|view| {
+        npc.target()
+            .npc_operable_in(view.available.then_some(view), here.world())
+    })
 }
 
 /// A whole JS number (a float beyond int32), else 0.
 fn json_i32(value: &Value) -> i32 {
     value
         .as_i64()
-        .or_else(|| whole_f64(value))
+        .or_else(|| {
+            value
+                .as_f64()
+                .filter(|n| n.fract() == 0.0)
+                .map(|n| n as i64)
+        })
         .and_then(|n| i32::try_from(n).ok())
         .unwrap_or(0)
-}
-
-fn whole_f64(value: &Value) -> Option<i64> {
-    value
-        .as_f64()
-        .filter(|n| n.fract() == 0.0)
-        .map(|n| n as i64)
 }

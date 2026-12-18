@@ -48,3 +48,17 @@ pub fn within(here: WorldTile, dest: WorldTile, radius: i32) -> bool {
 pub fn duration_ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
 }
+
+/// The tile of the `size` footprint at `origin` nearest `from`; an unknown
+/// size or another level has none.
+pub fn npc_footprint_tile(from: WorldTile, origin: WorldTile, size: i32) -> Option<WorldTile> {
+    if size <= 0 || from.level != origin.level {
+        return None;
+    }
+    let last = size - 1;
+    Some(WorldTile::new(
+        from.x.clamp(origin.x, origin.x.saturating_add(last)),
+        from.z.clamp(origin.z, origin.z.saturating_add(last)),
+        origin.level,
+    ))
+}

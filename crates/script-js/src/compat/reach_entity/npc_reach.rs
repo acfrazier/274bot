@@ -37,10 +37,7 @@ pub(crate) struct NpcReachOpts {
 enum NpcReachPhase {
     Top,
     Watch,
-    Clearing {
-        clear: Clear,
-        cant_reach: bool,
-    },
+    Clearing(Clear),
     /// Frozen `delayTicks(1)` before the next round (`retryAfterTimeout`).
     NextRound,
     /// Frozen `delayTicks(1)` after an undispatched attempt, then `retry`.
@@ -65,76 +62,103 @@ pub(crate) struct NpcReach {
     logs: VecDeque<String>,
 }
 
+/// A posted NPC's network footprint: its south-west tile and size.
+#[derive(Clone, Copy)]
+pub(crate) struct Footprint {
+    pub(crate) tile: Tile,
+    pub(crate) size: i32,
+}
+
+impl Footprint {
+    /// The NPC's rectangle for the reach rules.
+    pub(crate) fn target(self) -> Target<'static> {
+        Target::npc_at(self.tile.world(), self.size)
+    }
+}
+
 /// The nearest posted talkable NPC, selected by its nearest network-footprint tile.
 pub(crate) struct TalkRow {
     name: String,
     action: String,
     index: i32,
-    tile: Tile,
-    size: i32,
+    at: Footprint,
 }
 
 impl TalkRow {
-    /// The network-footprint tile nearest the current local server tile.
-    pub(crate) fn world_tile(&self) -> WorldTile {
-        here()
-            .and_then(|here| footprint_tile(here, self.tile, self.size))
-            .unwrap_or(self.tile)
-            .world()
-    }
-
-    /// The NPC's rectangle for the reach rules.
+    /// The NPC's rectangle at the footprint tile nearest the current local
+    /// server tile, for the reach rules.
     pub(crate) fn target(&self) -> Target<'static> {
-        Target::npc_at(self.world_tile(), self.size)
+        let tile = here()
+            .and_then(|here| footprint_tile(here, self.at.tile, self.at.size))
+            .unwrap_or(self.at.tile);
+        Target::npc_at(tile.world(), self.at.size)
     }
 }
 
-fn npc_name_matches(name: Option<&str>, want: &str) -> bool {
-    name.is_some_and(|name| name.trim().eq_ignore_ascii_case(want))
-}
-
-/// Select a talkable NPC by the distance from the local server tile to its footprint.
-pub(crate) fn talk_row(npc: &str) -> Option<TalkRow> {
+/// The posted NPC named `npc` (trimmed, ASCII case-insensitive) whose network
+/// footprint is nearest the local server tile, among the rows `pick` accepts.
+pub(crate) fn nearest_named<T>(
+    npc: &str,
+    pick: impl Fn(&observed::EntityRow) -> Option<T>,
+) -> Option<(Footprint, T)> {
     let want = npc.trim();
     if want.is_empty() {
         return None;
     }
-    observed::with(|scene| nearest_talk_row(scene.since_login(), want))
+    observed::with(|scene| {
+        let session = scene.since_login();
+        let here = Tile::from(session.here()?);
+        session
+            .npcs()?
+            .iter()
+            .filter(|row| {
+                row.name
+                    .as_deref()
+                    .is_some_and(|name| name.trim().eq_ignore_ascii_case(want))
+            })
+            .filter_map(|row| {
+                let tile = Tile::from(row.network_tile()?);
+                let distance = footprint_distance(here, tile, row.size)?;
+                let picked = pick(row)?;
+                Some((
+                    distance,
+                    Footprint {
+                        tile,
+                        size: row.size,
+                    },
+                    picked,
+                ))
+            })
+            .min_by_key(|(distance, _, _)| *distance)
+            .map(|(_, at, picked)| (at, picked))
+    })
 }
 
-/// The talkable row of `session` nearest the local tile, named `want`.
-fn nearest_talk_row(session: observed::Lens<'_>, want: &str) -> Option<TalkRow> {
-    let here = Tile::from(session.here()?);
-    let rows = session.npcs()?;
-    rows.iter()
-        .filter_map(|row| {
-            let tile = Tile::from(row.network_tile()?);
-            let distance = footprint_distance(here, tile, row.size)?;
-            let op = crate::task::dialog::talk_op(&row.actions)?;
-            Some((row, op, tile, distance))
-        })
-        .filter(|(row, _, _, _)| npc_name_matches(row.name.as_deref(), want))
-        .min_by_key(|(_, _, _, distance)| *distance)
-        .map(|(row, op, tile, _)| TalkRow {
-            name: row.name.as_deref().unwrap_or_default().to_string(),
-            action: op.to_string(),
-            index: row.index,
-            tile,
-            size: row.size,
-        })
+/// Select a talkable NPC by the distance from the local server tile to its footprint.
+pub(crate) fn talk_row(npc: &str) -> Option<TalkRow> {
+    nearest_named(npc, |row| {
+        let action = crate::task::dialog::talk_op(&row.actions)?;
+        Some((
+            row.name.as_deref().unwrap_or_default().to_string(),
+            action.to_string(),
+            row.index,
+        ))
+    })
+    .map(|(at, (name, action, index))| TalkRow {
+        name,
+        action,
+        index,
+        at,
+    })
 }
 
-/// The closest tile in the network footprint for a talkable NPC.
-pub(crate) fn nearest_npc_tile(npc: &str) -> Option<WorldTile> {
-    talk_row(npc).map(|row| row.world_tile())
-}
 /// Whether a posted `npc` row has a talk op (frozen `openDialogue`'s `find()`).
 pub(crate) fn npc_talkable(npc: &str) -> bool {
-    nearest_npc_tile(npc).is_some()
+    talk_row(npc).is_some()
 }
 
 /// The posted chat modal id and Continue flag.
-pub(crate) fn chat_state() -> (i32, bool) {
+fn chat_state() -> (i32, bool) {
     observed::with(|scene| {
         let session = scene.since_login();
         (
@@ -166,7 +190,7 @@ impl NpcReach {
     /// stops it ([`Resilient::release`]).
     pub(crate) fn release(&self) -> Option<InteractReq> {
         match &self.phase {
-            NpcReachPhase::Clearing { clear, .. } => clear.release(),
+            NpcReachPhase::Clearing(clear) => clear.release(),
             _ => None,
         }
     }
@@ -199,7 +223,7 @@ impl NpcReach {
     fn advance(&mut self, phase: NpcReachPhase, cx: &mut Cx<'_>) -> Flow {
         match phase {
             NpcReachPhase::Top => self.top(cx),
-            NpcReachPhase::Clearing { clear, cant_reach } => self.clearing(clear, cant_reach, cx),
+            NpcReachPhase::Clearing(clear) => self.clearing(clear, cx),
             NpcReachPhase::Watch => self.watch(cx),
             NpcReachPhase::NextRound => {
                 self.round += 1;
@@ -213,45 +237,34 @@ impl NpcReach {
         if self.round >= DOOR_ATTEMPTS {
             return Flow::Return(Some("retry"));
         }
-        if let Some(blocked) = self.probe_blocked() {
-            self.phase = NpcReachPhase::Clearing {
-                clear: Clear::new(blocked),
-                cant_reach: false,
-            };
+        if let Some(blocked) = self.probed() {
+            self.phase = NpcReachPhase::Clearing(Clear::new(blocked, false));
             return Flow::Again;
         }
         Flow::Return(self.attempt(cx))
     }
 
     /// The footprint tile to clear when the scene probe finds this NPC cut off.
-    fn probe_blocked(&self) -> Option<Tile> {
+    fn probed(&self) -> Option<Tile> {
         if !self.opts.probe_unreachable || self.expect() {
             return None;
         }
-        talk_row(&self.npc).and_then(|row| {
-            let here = here()?;
-            let distance = footprint_distance(here, row.tile, row.size)?;
-            let target = footprint_tile(here, row.tile, row.size)?;
-            (distance <= PROBE_RADIUS && has_no_stand(row.tile, row.size)).then_some(target)
-        })
+        let Footprint { tile, size } = talk_row(&self.npc)?.at;
+        probe_blocked(tile, size)
     }
 
-    fn clearing(&mut self, mut clear: Clear, cant_reach: bool, cx: &mut Cx<'_>) -> Flow {
-        match clear.step(cx, &mut self.logs) {
-            None => {
-                self.phase = NpcReachPhase::Clearing { clear, cant_reach };
+    fn clearing(&mut self, mut clear: Clear, cx: &mut Cx<'_>) -> Flow {
+        match clear.advance(cx, &mut self.logs, &self.npc) {
+            Cleared::Walking => {
+                self.phase = NpcReachPhase::Clearing(clear);
                 Flow::Return(None)
             }
-            Some(true) => {
+            Cleared::Through => {
                 self.round += 1;
                 Flow::Again
             }
-            Some(false) if cant_reach => {
-                self.logs
-                    .push_back(unreachable_line(&self.npc, Some(clear.toward)));
-                Flow::Return(Some("unreachable"))
-            }
-            Some(false) => Flow::Return(self.attempt(cx)),
+            Cleared::Unreachable => Flow::Return(Some("unreachable")),
+            Cleared::Skipped => Flow::Return(self.attempt(cx)),
         }
     }
 
@@ -271,18 +284,14 @@ impl NpcReach {
             self.logs.push_back(unreachable_line(&self.npc, None));
             return Flow::Return(Some("unreachable"));
         };
-        self.phase = NpcReachPhase::Clearing {
-            clear: Clear::new(toward),
-            cant_reach: true,
-        };
+        self.phase = NpcReachPhase::Clearing(Clear::new(toward, true));
         Flow::Again
     }
 
     /// The footprint tile nearest this NPC, which a can't-reach clears toward.
     fn toward_footprint(&self) -> Option<Tile> {
-        let row = talk_row(&self.npc)?;
-        let here = here()?;
-        footprint_tile(here, row.tile, row.size)
+        let Footprint { tile, size } = talk_row(&self.npc)?.at;
+        footprint_tile(here()?, tile, size)
     }
 
     /// Frozen `mark` + `attempt()` + the dispatched wait's arm.

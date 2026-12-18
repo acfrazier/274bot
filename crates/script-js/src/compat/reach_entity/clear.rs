@@ -2,8 +2,17 @@ use super::*;
 
 /// Clear a closed barrier, or walk through an already-open passage.
 pub(super) struct Clear {
-    pub(super) toward: Tile,
+    toward: Tile,
+    cant_reach: bool,
     phase: ClearPhase,
+}
+
+/// How one [`Clear::advance`] ended.
+pub(super) enum Cleared {
+    Walking,
+    Through,
+    Unreachable,
+    Skipped,
 }
 
 enum ClearPhase {
@@ -14,16 +23,40 @@ enum ClearPhase {
     DoorWait { door: Tile },
 }
 
+/// One phase's outcome: keep looping, or return the step's answer.
+enum Flow {
+    Again,
+    Done(Option<bool>),
+}
+
 impl Clear {
-    pub(super) fn new(toward: Tile) -> Self {
+    pub(super) fn new(toward: Tile, cant_reach: bool) -> Self {
         Self {
             toward,
+            cant_reach,
             phase: ClearPhase::Start,
         }
     }
 
-    /// `Some(cleared)` once done; log lines go to `says`.
-    pub(super) fn step(&mut self, cx: &mut Cx<'_>, says: &mut VecDeque<String>) -> Option<bool> {
+    /// Step the clear; `what` names the target in the unreachable log.
+    pub(super) fn advance(
+        &mut self,
+        cx: &mut Cx<'_>,
+        says: &mut VecDeque<String>,
+        what: &str,
+    ) -> Cleared {
+        match self.step(cx, says) {
+            None => Cleared::Walking,
+            Some(true) => Cleared::Through,
+            Some(false) if self.cant_reach => {
+                says.push_back(unreachable_line(what, Some(self.toward)));
+                Cleared::Unreachable
+            }
+            Some(false) => Cleared::Skipped,
+        }
+    }
+
+    fn step(&mut self, cx: &mut Cx<'_>, says: &mut VecDeque<String>) -> Option<bool> {
         loop {
             let phase = std::mem::replace(&mut self.phase, ClearPhase::Start);
             if let Flow::Done(out) = self.run_phase(phase, cx, says) {
@@ -43,27 +76,16 @@ impl Clear {
                 Some(done) => Flow::Done(done),
                 None => Flow::Again,
             },
-            ClearPhase::PassageWalk { walk } => self.passage_step(walk, cx, says),
+            ClearPhase::PassageWalk { mut walk } => match step_walk(&mut walk, cx, says) {
+                None => {
+                    self.phase = ClearPhase::PassageWalk { walk };
+                    Flow::Done(None)
+                }
+                done => Flow::Done(done),
+            },
             ClearPhase::DoorWalk { door, walk } => self.door_walk_step(door, walk, cx, says),
             ClearPhase::DoorOpen { door } => self.open_door(door, cx, says),
             ClearPhase::DoorWait { door } => self.wait_door(door, cx),
-        }
-    }
-
-    fn passage_step(
-        &mut self,
-        mut walk: Box<Resilient>,
-        cx: &mut Cx<'_>,
-        says: &mut VecDeque<String>,
-    ) -> Flow {
-        let result = walk.step(cx);
-        drain_into(&mut walk, says);
-        match result {
-            Some(ok) => Flow::Done(Some(ok)),
-            None => {
-                self.phase = ClearPhase::PassageWalk { walk };
-                Flow::Done(None)
-            }
         }
     }
 
@@ -74,9 +96,7 @@ impl Clear {
         cx: &mut Cx<'_>,
         says: &mut VecDeque<String>,
     ) -> Flow {
-        let out = walk.step(cx);
-        drain_into(&mut walk, says);
-        match out {
+        match step_walk(&mut walk, cx, says) {
             None => {
                 self.phase = ClearPhase::DoorWalk { door, walk };
                 Flow::Done(None)
@@ -161,14 +181,7 @@ impl Clear {
         {
             return Some(Some(false));
         }
-        let walk = Resilient::new(
-            toward.world(),
-            1,
-            DOOR_WALK_MS,
-            Some(DOOR_WALK_ATTEMPTS),
-            false,
-        );
-        match walk.start(cx) {
+        match door_ladder(toward.world(), 1, cx) {
             Ok(walk) => {
                 self.phase = ClearPhase::PassageWalk {
                     walk: Box::new(walk),
@@ -188,8 +201,7 @@ impl Clear {
             self.phase = ClearPhase::DoorOpen { door };
             return None;
         };
-        match Resilient::new(stand, radius, DOOR_WALK_MS, Some(DOOR_WALK_ATTEMPTS), false).start(cx)
-        {
+        match door_ladder(stand, radius, cx) {
             Ok(walk) => {
                 self.phase = ClearPhase::DoorWalk {
                     door,
@@ -206,17 +218,8 @@ impl Clear {
     }
 }
 
-/// One phase's outcome: keep looping, or return the step's answer.
-enum Flow {
-    Again,
-    Done(Option<bool>),
-}
-
-/// Moves a walk's buffered log lines into `says`.
-fn drain_into(walk: &mut Resilient, says: &mut VecDeque<String>) {
-    while let Some(line) = walk.pop_log() {
-        says.push_back(line);
-    }
+fn door_ladder(goal: WorldTile, radius: i32, cx: &mut Cx<'_>) -> Result<Resilient, bool> {
+    Resilient::new(goal, radius, DOOR_WALK_MS, Some(DOOR_WALK_ATTEMPTS), false).start(cx)
 }
 
 /// The shut barrier on `door`'s x/z (frozen compares x and z only).

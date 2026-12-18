@@ -26,7 +26,7 @@ enum Phase {
     WatchExpect,
     AfterExpect,
     CantReachTarget,
-    Clearing { clear: Clear, cant_reach: bool },
+    Clearing(Clear),
     RetryTick,
 }
 
@@ -40,7 +40,6 @@ pub(crate) struct EntityOp {
     what: String,
     probe: bool,
     logger: Logger,
-    after: Option<Next>,
 }
 
 impl Family for EntityOp {
@@ -65,37 +64,31 @@ impl Family for EntityOp {
             what: args.what,
             probe: args.open_when_unreachable,
             logger: Logger::default(),
-            after: None,
         })
     }
 
     /// A superseded reach stops the door approach it armed.
     fn release(&self) -> Option<InteractReq> {
         match &self.phase {
-            Phase::Clearing { clear, .. } => clear.release(),
+            Phase::Clearing(clear) => clear.release(),
             _ => None,
         }
     }
 
     fn step(&mut self, cx: &mut Cx<'_>) -> Step<&'static str> {
-        let mut reply = match cx.reply() {
-            Some(Reply::Threw(thrown)) => return Step::Fail(thrown),
-            Some(Reply::Value(value)) => Some(value),
-            None => None,
+        let mut reply = match self.logger.reply(cx) {
+            Ok(reply) => reply,
+            Err(fail) => return fail,
         };
-        if std::mem::take(&mut self.logger.writing) {
-            reply = None;
-        }
         loop {
-            if let Some(call) = self.next_log(cx) {
+            if let Some(call) = self.logger.next_call(cx, LOG) {
                 return Step::Call(call);
             }
-            let next = self.decide(&mut reply, cx);
-            if !self.logger.lines.is_empty() && !matches!(next, Next::Continue) {
-                self.after = Some(next);
-                continue;
-            }
-            if let Some(step) = into_step(next) {
+            let next = match self.logger.held.take() {
+                Some(next) => next,
+                None => self.advance(reply.take(), cx),
+            };
+            if let Some(step) = self.logger.hold(next).and_then(into_step) {
                 return step;
             }
         }
@@ -106,28 +99,6 @@ impl EntityOp {
     fn call(&mut self, phase: Phase, hook: usize) -> Next {
         self.phase = phase;
         Next::Call(hook, Vec::new())
-    }
-
-    /// The next queued log line as a `log` call. Lines without a `log` hook
-    /// are dropped, as the frozen log writes nothing without one.
-    fn next_log(&mut self, cx: &mut Cx<'_>) -> Option<Call> {
-        while let Some(line) = self.logger.lines.pop_front() {
-            if cx.has(LOG) {
-                self.logger.writing = true;
-                return Some(Call {
-                    hook: LOG,
-                    args: vec![json!(line)],
-                });
-            }
-        }
-        None
-    }
-
-    fn decide(&mut self, reply: &mut Option<Value>, cx: &mut Cx<'_>) -> Next {
-        match self.after.take() {
-            Some(next) => next,
-            None => self.advance(reply.take(), cx),
-        }
     }
 
     fn advance(&mut self, reply: Option<Value>, cx: &mut Cx<'_>) -> Next {
@@ -142,7 +113,7 @@ impl EntityOp {
             Phase::WatchExpect => self.watch_expect(&value, cx),
             Phase::AfterExpect => self.after_expect(&value),
             Phase::CantReachTarget => self.cant_reach_target(&value),
-            Phase::Clearing { clear, cant_reach } => self.clearing(clear, cant_reach, cx),
+            Phase::Clearing(clear) => self.clearing(clear, cx),
             Phase::RetryTick => Next::Done("retry"),
         }
     }
@@ -172,28 +143,12 @@ impl EntityOp {
     }
 
     fn probe_target(&mut self, value: &Value) -> Next {
-        let blocked = tile_of(value).filter(|blocked| Self::blocked_near_here(*blocked));
-        match blocked {
+        match tile_of(value).and_then(|tile| probe_blocked(tile, 1)) {
             Some(blocked) => {
-                self.phase = Phase::Clearing {
-                    clear: Clear::new(blocked),
-                    cant_reach: false,
-                };
+                self.phase = Phase::Clearing(Clear::new(blocked, false));
                 Next::Continue
             }
             None => self.attempt(),
-        }
-    }
-
-    /// A probed tile within [`PROBE_RADIUS`] of the player that no stand reaches.
-    fn blocked_near_here(blocked: Tile) -> bool {
-        match here() {
-            Some(here) => {
-                blocked.level == here.level
-                    && here.cheb(blocked) <= PROBE_RADIUS
-                    && has_no_stand(blocked, 1)
-            }
-            None => false,
         }
     }
 
@@ -233,28 +188,30 @@ impl EntityOp {
     fn cant_reach_target(&mut self, value: &Value) -> Next {
         match tile_of(value) {
             Some(toward) => {
-                self.phase = Phase::Clearing {
-                    clear: Clear::new(toward),
-                    cant_reach: true,
-                };
+                self.phase = Phase::Clearing(Clear::new(toward, true));
                 Next::Continue
             }
-            None => self.unreachable(None),
+            None => {
+                self.logger
+                    .lines
+                    .push_back(unreachable_line(&self.what, None));
+                Next::Done("unreachable")
+            }
         }
     }
 
-    fn clearing(&mut self, mut clear: Clear, cant_reach: bool, cx: &mut Cx<'_>) -> Next {
-        match clear.step(cx, &mut self.logger.lines) {
-            None => {
-                self.phase = Phase::Clearing { clear, cant_reach };
+    fn clearing(&mut self, mut clear: Clear, cx: &mut Cx<'_>) -> Next {
+        match clear.advance(cx, &mut self.logger.lines, &self.what) {
+            Cleared::Walking => {
+                self.phase = Phase::Clearing(clear);
                 Next::Wait
             }
-            Some(true) => {
+            Cleared::Through => {
                 self.round += 1;
                 Next::Continue
             }
-            Some(false) if cant_reach => self.unreachable(Some(clear.toward)),
-            Some(false) => self.attempt(),
+            Cleared::Unreachable => Next::Done("unreachable"),
+            Cleared::Skipped => self.attempt(),
         }
     }
 
@@ -267,22 +224,5 @@ impl EntityOp {
         cx.clock().arm(self.expect_ms);
         self.phase = Phase::Watch;
         Next::Wait
-    }
-
-    fn unreachable(&mut self, toward: Option<Tile>) -> Next {
-        self.logger
-            .lines
-            .push_back(unreachable_line(&self.what, toward));
-        Next::Done("unreachable")
-    }
-}
-
-/// The step's answer for a decided [`Next`]; `None` goes round the loop again.
-fn into_step(next: Next) -> Option<Step<&'static str>> {
-    match next {
-        Next::Continue => None,
-        Next::Wait => Some(Step::Wait),
-        Next::Done(status) => Some(Step::Done(status)),
-        Next::Call(hook, args) => Some(Step::Call(Call { hook, args })),
     }
 }
