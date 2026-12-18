@@ -18,6 +18,10 @@
     {
       "skill": "thieving",
       "level": 30
+    },
+    {
+      "skill": "agility",
+      "level": 15
     }
   ],
   "extra_coins": 38,
@@ -31,7 +35,13 @@
     "eadgar_ground_troll_thistle_potion",
     "eadgar_fake_man",
     "eadgar_troll_storeroom_key",
-    "eadgar_goutweed_herb"
+    "eadgar_goutweed_herb",
+    "pestle_and_mortar",
+    "ranarrvial",
+    "ranarr_weed",
+    "unidentified_ranarr",
+    "vial_water",
+    "death_climbingboots"
   ],
   "items": [
     {
@@ -158,7 +168,7 @@
             "any": [
               {
                 "in_area": [
-                  2840,
+                  2870,
                   3595,
                   2930,
                   3700,
@@ -188,7 +198,7 @@
             "any": [
               {
                 "in_area": [
-                  2840,
+                  2870,
                   3595,
                   2930,
                   3700,
@@ -359,7 +369,8 @@
           },
           "comment": "Leave the cave"
         }
-      ]
+      ],
+      "stage_max": 25
     },
     {
       "stage": 30,
@@ -762,7 +773,8 @@
               }
             ]
           },
-          "comment": "Fill the vial at the Taverley fountain"
+          "comment": "Fill the vial at the Taverley fountain",
+          "repeat": 0
         },
         {
           "kind": "acquire",
@@ -807,6 +819,38 @@
             ]
           },
           "comment": "Brew a potion of ranarr weed as the troll truth potion base"
+        },
+        {
+          "kind": "acquire",
+          "item": "logs",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "logs"
+          },
+          "comment": "Withdraw logs for Eadgar's scarecrow"
+        },
+        {
+          "kind": "acquire",
+          "item": "raw_chicken",
+          "qty": 5,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "raw_chicken",
+            "has_qty": 5
+          },
+          "comment": "Withdraw 5 raw chickens for Eadgar's scarecrow"
+        },
+        {
+          "kind": "acquire",
+          "item": "grain",
+          "qty": 10,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "grain",
+            "has_qty": 10
+          },
+          "comment": "Ensure 10 grain are carried for Eadgar's scarecrow"
         },
         {
           "kind": "walk",
@@ -902,44 +946,14 @@
           "comment": "Pick a Troll Thistle near Trollheim"
         },
         {
-          "kind": "acquire",
-          "item": "logs",
-          "qty": 1,
-          "method": "bank",
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 200,
+          "reserved_slots": 14,
           "skip_if": {
-            "has_item": "logs"
+            "has_item": "eadgar_ground_troll_thistle_potion"
           },
-          "comment": "Withdraw logs from bank before use"
-        },
-        {
-          "kind": "acquire",
-          "item": "tinderbox",
-          "qty": 1,
-          "method": "bank",
-          "skip_if": {
-            "has_item": "tinderbox"
-          },
-          "comment": "Withdraw tinderbox from bank before use"
-        },
-        {
-          "kind": "use",
-          "item": "tinderbox",
-          "target_kind": "item",
-          "target": "logs",
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "eadgar_dried_troll_thistle"
-              },
-              {
-                "has_item": "eadgar_ground_troll_thistle"
-              },
-              {
-                "has_item": "eadgar_ground_troll_thistle_potion"
-              }
-            ]
-          },
-          "comment": "Light a fire on the logs"
+          "comment": "Equip melee armour and bring sharks to survive Mountain Trolls while drying Troll Thistle"
         },
         {
           "kind": "use",
@@ -1064,6 +1078,22 @@
       ],
       "steps": [
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 160,
+          "reserved_slots": 14,
+          "skip_if": {
+            "in_area": [
+              2800,
+              10040,
+              2860,
+              10110,
+              0
+            ]
+          },
+          "comment": "Bring sharks before re-entering Troll Stronghold for the parrot"
+        },
+        {
           "kind": "walk",
           "tile": [
             2828,
@@ -1071,7 +1101,17 @@
             0
           ],
           "radius": 4,
-          "comment": "Walk to the torture rack in the Troll prison"
+          "comment": "Walk to the torture rack in the Troll prison",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "eadgar_drunk_parrot"
+              },
+              {
+                "has_item": "eadgar_fake_man"
+              }
+            ]
+          }
         },
         {
           "kind": "interact",
@@ -1087,7 +1127,14 @@
           "until_item": "eadgar_drunk_parrot",
           "until_qty": 1,
           "skip_if": {
-            "has_item": "eadgar_drunk_parrot"
+            "any": [
+              {
+                "has_item": "eadgar_drunk_parrot"
+              },
+              {
+                "has_item": "eadgar_fake_man"
+              }
+            ]
           },
           "comment": "Look under the rack and free the parrot"
         },
@@ -1099,7 +1146,10 @@
             0
           ],
           "radius": 3,
-          "comment": "Return to the cave entrance"
+          "comment": "Return to the cave entrance",
+          "skip_if": {
+            "has_item": "eadgar_fake_man"
+          }
         },
         {
           "kind": "interact",
@@ -1113,7 +1163,14 @@
           ],
           "radius": 3,
           "skip_if": {
-            "on_level": 2
+            "any": [
+              {
+                "on_level": 2
+              },
+              {
+                "has_item": "eadgar_fake_man"
+              }
+            ]
           },
           "comment": "Enter the cave"
         },
@@ -1129,7 +1186,10 @@
           "choices": [
             "No thanks, Eadgar."
           ],
-          "comment": "Return the parrot and receive the fake man"
+          "comment": "Return the parrot and receive the fake man",
+          "skip_if": {
+            "has_item": "eadgar_fake_man"
+          }
         },
         {
           "kind": "interact",
@@ -1161,7 +1221,8 @@
           ],
           "comment": "Give the fake man to Burntmeat and learn where the goutweed is"
         }
-      ]
+      ],
+      "stage_max": 87
     },
     {
       "stage": 90,
@@ -1213,16 +1274,20 @@
           ],
           "radius": 2,
           "repeat": 0,
+          "skip_if": {
+            "lacks_item": "eadgar_troll_storeroom_key"
+          },
           "comment": "Unlock the troll storeroom"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Crate",
+          "id": 3822,
+          "name": "Goutweed Crate",
           "action": "Search",
           "tile": [
             2857,
-            10075,
+            10074,
             0
           ],
           "radius": 4,
@@ -1254,7 +1319,8 @@
           "radius": 3,
           "comment": "Deliver the goutweed and finish Eadgar's Ruse"
         }
-      ]
+      ],
+      "stage_max": 100
     }
   ]
 }

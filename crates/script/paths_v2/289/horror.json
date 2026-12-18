@@ -12,17 +12,44 @@
     {
       "skill": "agility",
       "level": 35
+    },
+    {
+      "skill": "defence",
+      "level": 80
+    },
+    {
+      "skill": "hitpoints",
+      "level": 80
+    },
+    {
+      "skill": "magic",
+      "level": 80
+    },
+    {
+      "skill": "ranged",
+      "level": 80
     }
   ],
   "extra_coins": 6000,
   "must_keep": [
+    "coins",
     "horror_key",
     "nails",
     "woodplank",
     "hammer",
     "swamp_tar",
     "molten_glass",
-    "tinderbox"
+    "tinderbox",
+    "4doseprayerrestore",
+    "3doseprayerrestore",
+    "2doseprayerrestore",
+    "1doseprayerrestore",
+    "airrune",
+    "waterrune",
+    "earthrune",
+    "firerune",
+    "mindrune",
+    "chaosrune"
   ],
   "items": [
     {
@@ -84,6 +111,10 @@
     {
       "item": "bronze_arrow",
       "qty": 1
+    },
+    {
+      "item": "4doseprayerrestore",
+      "qty": 5
     }
   ],
   "gear": {
@@ -323,6 +354,39 @@
           "comment": "Smelt sand and soda ash into molten glass at the furnace"
         },
         {
+          "kind": "equip",
+          "min_free_slots": 4,
+          "skip_if": {
+            "has_item": "4doseprayerrestore",
+            "has_qty": 5
+          },
+          "comment": "Free inventory slots before withdrawing 5 prayer potions"
+        },
+        {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 5,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "4doseprayerrestore",
+            "has_qty": 5
+          },
+          "comment": "Withdraw 5 prayer potions for Dagannoth mother"
+        },
+        {
+          "kind": "equip",
+          "style": "magic",
+          "forbid_slots": [
+            "lefthand",
+            "legs",
+            "torso",
+            "hat"
+          ],
+          "food_hp": 260,
+          "reserved_slots": 0,
+          "comment": "Equip magic gear (no negative magic armour) and carry sharks + prayer pots to Lighthouse"
+        },
+        {
           "kind": "talk",
           "npc": "Larrissa",
           "tile": [
@@ -471,6 +535,32 @@
             ]
           },
           "comment": "Leave the Barbarian Outpost"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2518,
+            3626,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2495,
+                  3605,
+                  2610,
+                  3655,
+                  0
+                ]
+              },
+              {
+                "lacks_item": "woodplank"
+              }
+            ]
+          },
+          "comment": "Cross the basalt rocks onto the lighthouse peninsula before walking to the broken bridge"
         },
         {
           "kind": "use",
@@ -722,8 +812,8 @@
           "name": "Staircase",
           "action": "Climb-down",
           "tile": [
-            2442,
-            4601,
+            2506,
+            3640,
             2
           ],
           "radius": 4,
@@ -753,11 +843,149 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 4577,
+          "name": "Doorway",
+          "action": "Walk-through",
+          "tile": [
+            2445,
+            4596,
+            0
+          ],
+          "radius": 4,
+          "until_not_in_area": [
+            2435,
+            4590,
+            2455,
+            4610,
+            0
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "not_in_area": [
+                  2435,
+                  4590,
+                  2455,
+                  4610,
+                  0
+                ]
+              },
+              {
+                "has_item": "shark",
+                "has_qty": 14
+              }
+            ]
+          },
+          "comment": "Step outside the lighthouse so equip can reach a bank to restock Sharks"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2527,
+            3572,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2496,
+                  4608,
+                  2559,
+                  4675,
+                  1
+                ]
+              },
+              {
+                "has_item": "shark",
+                "has_qty": 14
+              }
+            ]
+          },
+          "comment": "Walk south across the basalt stepping stones off Lighthouse island with retries before banking"
+        },
+        {
+          "kind": "equip",
+          "style": "magic",
+          "forbid_slots": [
+            "lefthand",
+            "legs",
+            "torso",
+            "hat"
+          ],
+          "food_hp": 360,
+          "reserved_slots": 0,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2500,
+                  4610,
+                  2535,
+                  4675,
+                  1
+                ]
+              },
+              {
+                "has_item": "shark",
+                "has_qty": 14
+              }
+            ]
+          },
+          "comment": "Restock Sharks (lighthouse repair items are now consumed) before descending to the Dagannoth Mother"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4577,
+          "name": "Doorway",
+          "action": "Walk-through",
+          "tile": [
+            2509,
+            3636,
+            0
+          ],
+          "radius": 4,
+          "until_in_area": [
+            2435,
+            4590,
+            2455,
+            4610,
+            0
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2435,
+                  4590,
+                  2455,
+                  4610,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2500,
+                  4610,
+                  2535,
+                  4675,
+                  1
+                ]
+              }
+            ]
+          },
+          "comment": "Re-enter the lighthouse after restocking Sharks"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Iron ladder",
           "action": "Climb",
           "tile": [
-            2509,
-            3644,
+            2445,
+            4604,
             0
           ],
           "radius": 4,
@@ -854,6 +1082,7 @@
             1
           ],
           "radius": 4,
+          "repeat": 0,
           "choices": [
             "Yes"
           ],
@@ -873,6 +1102,7 @@
             1
           ],
           "radius": 4,
+          "repeat": 0,
           "choices": [
             "Yes"
           ],
@@ -892,8 +1122,28 @@
             1
           ],
           "radius": 4,
+          "until_in_area": [
+            2510,
+            4627,
+            2525,
+            4635,
+            1
+          ],
           "skip_if": {
-            "on_level": 0
+            "any": [
+              {
+                "on_level": 0
+              },
+              {
+                "in_area": [
+                  2510,
+                  4627,
+                  2525,
+                  4635,
+                  1
+                ]
+              }
+            ]
           },
           "comment": "Open the hinged strange wall"
         },
@@ -908,23 +1158,11 @@
             1
           ],
           "radius": 4,
+          "rewind_to": 6,
           "skip_if": {
             "on_level": 0
           },
-          "comment": "Climb down to the injured Jossik"
-        },
-        {
-          "kind": "equip",
-          "style": "magic",
-          "forbid_slots": [
-            "lefthand",
-            "legs",
-            "torso",
-            "hat"
-          ],
-          "food_hp": 150,
-          "reserved_slots": 12,
-          "comment": "Strip magic-attack-penalty armour and ready food for the Dagannoths"
+          "comment": "Climb down to the injured Jossik (rewind to strange-wall items if hit interrupted a rune dialog)"
         },
         {
           "kind": "talk",
@@ -983,23 +1221,18 @@
           "comment": "Cast down the juvenile Dagannoth from the pocket"
         },
         {
-          "kind": "combat",
-          "npc": "Dagannoth mother",
-          "npc_id": 1351,
-          "tile": [
-            2512,
-            4634,
-            0
-          ],
-          "radius": 10,
-          "neural": false,
-          "loot": "horror_casket",
-          "kill_count": 1,
-          "budget_ticks": 300,
+          "kind": "talk",
+          "continue_only": true,
+          "comment": "Continue Jossik's dialogue after killing juvenile Dagannoth so Dagannoth mother spawns"
+        },
+        {
+          "kind": "custom",
+          "handler": "horror_mother",
+          "args": {},
           "skip_if": {
             "has_item": "horror_casket"
           },
-          "comment": "Defeat the Dagannoth mother, which cycles through its elemental forms"
+          "comment": "Defeat the Dagannoth mother matching each elemental phase"
         }
       ]
     }

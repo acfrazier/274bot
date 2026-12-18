@@ -283,11 +283,12 @@
             3612,
             0
           ],
-          "radius": 4,
+          "radius": 6,
           "choices": [
             "I'll be going now."
           ],
-          "comment": "Dad concedes the fight"
+          "continue_only": true,
+          "comment": "Finish Dad's auto-opened surrender dialogue"
         }
       ]
     },
@@ -299,6 +300,24 @@
         "I have found my way into the Troll Stronghold"
       ],
       "steps": [
+        {
+          "kind": "talk",
+          "npc": "Dad",
+          "choices": [
+            "I'll be going now."
+          ],
+          "continue_only": true,
+          "skip_if": {
+            "not_in_area": [
+              2890,
+              3595,
+              2930,
+              3630,
+              0
+            ]
+          },
+          "comment": "Close Dad's surrender dialogue if still open when stage reaches 20"
+        },
         {
           "kind": "interact",
           "target_kind": "loc",
@@ -392,40 +411,42 @@
           "comment": "Head down to the prison guard room"
         },
         {
-          "kind": "interact",
-          "target_kind": "npc",
-          "name": "Twig",
-          "action": "Pickpocket",
+          "kind": "combat",
+          "npc": "Twig",
+          "npc_id": 1128,
           "tile": [
             2832,
             10079,
             0
           ],
-          "radius": 3,
-          "until_item": "troll_key_godric",
-          "until_qty": 1,
+          "radius": 8,
+          "neural": false,
+          "loot": "troll_key_godric",
+          "kill_count": 1,
+          "budget_ticks": 350,
           "skip_if": {
             "has_item": "troll_key_godric"
           },
-          "comment": "Pickpocket Twig for Godric's cell key"
+          "comment": "Defeat Twig for Godric's cell key (deterministic 100% drop)"
         },
         {
-          "kind": "interact",
-          "target_kind": "npc",
-          "name": "Berry",
-          "action": "Pickpocket",
+          "kind": "combat",
+          "npc": "Berry",
+          "npc_id": 1129,
           "tile": [
             2832,
             10083,
             0
           ],
-          "radius": 3,
-          "until_item": "troll_key_eadgar",
-          "until_qty": 1,
+          "radius": 8,
+          "neural": false,
+          "loot": "troll_key_eadgar",
+          "kill_count": 1,
+          "budget_ticks": 350,
           "skip_if": {
             "has_item": "troll_key_eadgar"
           },
-          "comment": "Pickpocket Berry for Mad Eadgar's cell key"
+          "comment": "Defeat Berry for Mad Eadgar's cell key (deterministic 100% drop)"
         },
         {
           "kind": "use",
@@ -454,28 +475,6 @@
           "radius": 2,
           "repeat": 0,
           "comment": "Unlock Mad Eadgar's cell door"
-        },
-        {
-          "kind": "talk",
-          "npc": "Godric",
-          "tile": [
-            2827,
-            10077,
-            0
-          ],
-          "radius": 4,
-          "comment": "Godric thanks you and leaves the prison"
-        },
-        {
-          "kind": "talk",
-          "npc": "Eadgar",
-          "tile": [
-            2829,
-            10083,
-            0
-          ],
-          "radius": 4,
-          "comment": "Mad Eadgar thanks you and heads home"
         }
       ]
     },
@@ -487,6 +486,195 @@
         "I talked to Dunstan and he gave me the Law Talisman"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3788,
+          "name": "Stone Staircase",
+          "action": "Climb-up",
+          "tile": [
+            2852,
+            10106,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2815,
+              10045,
+              2875,
+              10115,
+              0
+            ]
+          },
+          "comment": "Climb up out of the Troll Stronghold prison to level 1"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3788,
+          "name": "Stone Staircase",
+          "action": "Climb-up",
+          "tile": [
+            2842,
+            10108,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2815,
+              10045,
+              2875,
+              10115,
+              1
+            ]
+          },
+          "comment": "Climb up to the Troll Stronghold top floor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3772,
+          "name": "Exit",
+          "action": "Use",
+          "tile": [
+            2838,
+            10091,
+            2
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2815,
+              10045,
+              2875,
+              10115,
+              2
+            ]
+          },
+          "comment": "Exit the Troll Stronghold back to the surface"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3785,
+          "name": "Arena Exit",
+          "action": "Open",
+          "tile": [
+            2916,
+            3629,
+            0
+          ],
+          "radius": 3,
+          "until_in_area": [
+            2898,
+            3600,
+            2930,
+            3628,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              2800,
+              3500,
+              2935,
+              3628,
+              0
+            ]
+          },
+          "comment": "Re-enter Troll Arena south through the Arena Exit gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3782,
+          "name": "Arena Entrance",
+          "action": "Open",
+          "tile": [
+            2897,
+            3618,
+            0
+          ],
+          "radius": 3,
+          "until_in_area": [
+            2879,
+            3600,
+            2896,
+            3630,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              2800,
+              3500,
+              2896,
+              3630,
+              0
+            ]
+          },
+          "comment": "Exit Troll Arena west through the Arena Entrance gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3790,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2879,
+            3622,
+            0
+          ],
+          "radius": 3,
+          "until_in_area": [
+            2840,
+            3595,
+            2878,
+            3635,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              2800,
+              3500,
+              2878,
+              3635,
+              0
+            ]
+          },
+          "comment": "Climb down the eastern Trollheim arena rocks"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3722,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2880,
+            3595,
+            0
+          ],
+          "radius": 3,
+          "until_in_area": [
+            2840,
+            3520,
+            2935,
+            3594,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              2800,
+              3500,
+              2935,
+              3594,
+              0
+            ]
+          },
+          "comment": "Climb down Death Plateau rocks back toward Burthorpe"
+        },
         {
           "kind": "walk",
           "tile": [

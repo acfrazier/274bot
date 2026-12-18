@@ -576,6 +576,14 @@
           "comment": "Recover a replacement trowel from the Examiner if lost"
         },
         {
+          "kind": "equip",
+          "min_free_slots": 6,
+          "skip_if": {
+            "has_item": "specimen_jar"
+          },
+          "comment": "Bank panning junk (oysters/gems) so sample sacks have inventory space for the specimen jar"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Sacks",
@@ -715,35 +723,22 @@
           "comment": "Withdraw charcoal if already banked"
         },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Specimen tray",
-          "action": "Search",
-          "tile": [
-            3353,
-            3386,
-            0
-          ],
-          "radius": 3,
-          "until_item": "charcoal",
-          "until_qty": 1,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "charcoal"
-              },
-              {
-                "has_item": "ground_charcoal"
-              },
-              {
-                "has_item": "postcharcoalmixture"
-              },
-              {
-                "has_item": "digcompound"
-              }
-            ]
+          "kind": "custom",
+          "handler": "digsite_dig",
+          "args": {
+            "loc_id": 2375,
+            "tile": [
+              3353,
+              3386,
+              0
+            ],
+            "target_item_id": 973,
+            "search_action": "Search"
           },
-          "comment": "Search the specimen tray for charcoal (1 in 11)"
+          "skip_if": {
+            "has_item": "charcoal"
+          },
+          "comment": "Search Specimen tray 2375 while dropping digsite junk until charcoal drops"
         },
         {
           "kind": "acquire",

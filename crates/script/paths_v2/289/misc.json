@@ -723,7 +723,7 @@
             1
           ],
           "radius": 3,
-          "comment": "Begin courtship with Princess Astrid"
+          "comment": "Begin courtship with Princess Astrid (stage 0 -> 10)"
         },
         {
           "kind": "talk",
@@ -735,11 +735,37 @@
           ],
           "radius": 3,
           "choices": [
-            "Archery is a noble art!",
-            "Hahahaha!",
+            "Archery is a noble art!"
+          ],
+          "comment": "Astrid stage 1 q1"
+        },
+        {
+          "kind": "talk",
+          "npc": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "Hahahaha!"
+          ],
+          "comment": "Astrid stage 1 q2"
+        },
+        {
+          "kind": "talk",
+          "npc": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 3,
+          "choices": [
             "He's been very helpful."
           ],
-          "comment": "Answer Astrid's courtship questions correctly"
+          "comment": "Astrid stage 1 q3"
         },
         {
           "kind": "walk",
@@ -784,12 +810,49 @@
             1
           ],
           "radius": 3,
+          "comment": "Complete Astrid stage 1 -> stage 2"
+        },
+        {
+          "kind": "talk",
+          "npc": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 3,
           "choices": [
-            "I'm quite fond of it myself.",
-            "That sounds like a good idea.",
+            "I'm quite fond of it myself."
+          ],
+          "comment": "Astrid stage 2 q1"
+        },
+        {
+          "kind": "talk",
+          "npc": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "That sounds like a good idea."
+          ],
+          "comment": "Astrid stage 2 q2"
+        },
+        {
+          "kind": "talk",
+          "npc": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 3,
+          "choices": [
             "What happened next?"
           ],
-          "comment": "Answer Astrid's stage 2 questions"
+          "comment": "Astrid stage 2 q3"
         },
         {
           "kind": "use",
@@ -808,7 +871,18 @@
           "skip_if": {
             "lacks_item": "shortbow"
           },
-          "comment": "Give Astrid a bow"
+          "comment": "Give Astrid a shortbow"
+        },
+        {
+          "kind": "talk",
+          "npc": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 3,
+          "comment": "Complete Astrid stage 2 -> stage 3"
         },
         {
           "kind": "talk",
@@ -820,11 +894,37 @@
           ],
           "radius": 3,
           "choices": [
-            "And what a great bard he makes!",
-            "I suppose you don't have much opportunity to.",
+            "And what a great bard he makes!"
+          ],
+          "comment": "Astrid stage 3 q1"
+        },
+        {
+          "kind": "talk",
+          "npc": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "I suppose you don't have much opportunity to."
+          ],
+          "comment": "Astrid stage 3 q2"
+        },
+        {
+          "kind": "talk",
+          "npc": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 3,
+          "choices": [
             "It's a lovely little country."
           ],
-          "comment": "Answer Astrid's stage 3 questions"
+          "comment": "Astrid stage 3 q3"
         },
         {
           "kind": "widget",
@@ -845,7 +945,7 @@
           "choices": [
             "Yes"
           ],
-          "comment": "Propose to Princess Astrid with a ring"
+          "comment": "Propose to Princess Astrid with a gold ring"
         },
         {
           "kind": "custom",

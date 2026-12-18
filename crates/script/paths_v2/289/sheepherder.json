@@ -70,9 +70,6 @@
           "choices": [
             "Ok, I'll take it."
           ],
-          "skip_if": {
-            "has_item": "plague_jacket"
-          },
           "comment": "Pay 100 coins for plague_jacket and plague_trousers"
         }
       ]
@@ -153,9 +150,17 @@
           ],
           "radius": 3,
           "skip_if": {
-            "has_item": "cattleprod"
+            "any": [
+              {
+                "has_item": "cattleprod"
+              },
+              {
+                "worn_item": "cattleprod"
+              }
+            ]
           },
-          "comment": "Take the cattleprod from the barn inside the pen"
+          "comment": "Take the cattleprod from the barn inside the pen",
+          "id": 278
         },
         {
           "kind": "equip",
@@ -199,35 +204,6 @@
               2610,
               3343,
               0
-            ],
-            "waypoints": [
-              [
-                2613,
-                3344,
-                0
-              ],
-              [
-                2613,
-                3366,
-                0
-              ],
-              [
-                2593,
-                3366,
-                0
-              ]
-            ],
-            "pen_gate": [
-              2593,
-              3362,
-              0
-            ],
-            "pen_area": [
-              2595,
-              3351,
-              2609,
-              3364,
-              0
             ]
           },
           "skip_if": {
@@ -256,7 +232,27 @@
             ]
           },
           "comment": "Enter the pen to poison sheep 1",
-          "id": 166
+          "id": 166,
+          "until_in_area": [
+            2595,
+            3351,
+            2609,
+            3364,
+            0
+          ]
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2598,
+            3360,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "sheepbonesa"
+          },
+          "comment": "Step well inside the enclosure before feeding the poisoned sheep"
         },
         {
           "kind": "use",
@@ -269,29 +265,37 @@
             3362,
             0
           ],
-          "radius": 4,
+          "radius": 14,
           "skip_if": {
             "has_item": "sheepbonesa"
           },
           "comment": "Feed the poisoned feed to sheep 1 inside the pen"
         },
         {
+          "kind": "wait",
+          "ticks": 6,
+          "skip_if": {
+            "has_item": "sheepbonesa"
+          },
+          "comment": "Wait for the poisoned sheep death animation and bone drop"
+        },
+        {
           "kind": "interact",
           "target_kind": "ground",
-          "name": "Bones",
           "action": "Take",
           "tile": [
-            2596,
-            3362,
+            2602,
+            3358,
             0
           ],
-          "radius": 4,
+          "radius": 14,
           "skip_if": {
             "has_item": "sheepbonesa"
           },
           "comment": "Pick up sheep 1's bones",
           "id": 280,
-          "until_item": "sheepbonesa"
+          "until_item": "sheepbonesa",
+          "name": "Bones"
         },
         {
           "kind": "use",
@@ -304,9 +308,6 @@
             0
           ],
           "radius": 3,
-          "skip_if": {
-            "lacks_item": "sheepbonesa"
-          },
           "comment": "Incinerate sheep 1's bones in the special furnace",
           "target_id": 165
         },
@@ -342,30 +343,6 @@
               2621,
               3367,
               0
-            ],
-            "waypoints": [
-              [
-                2613,
-                3366,
-                0
-              ],
-              [
-                2593,
-                3366,
-                0
-              ]
-            ],
-            "pen_gate": [
-              2593,
-              3362,
-              0
-            ],
-            "pen_area": [
-              2595,
-              3351,
-              2609,
-              3364,
-              0
             ]
           },
           "skip_if": {
@@ -394,7 +371,27 @@
             ]
           },
           "comment": "Enter the pen to poison sheep 2",
-          "id": 166
+          "id": 166,
+          "until_in_area": [
+            2595,
+            3351,
+            2609,
+            3364,
+            0
+          ]
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2598,
+            3360,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "sheepbonesb"
+          },
+          "comment": "Step well inside the enclosure before feeding the poisoned sheep"
         },
         {
           "kind": "use",
@@ -407,29 +404,37 @@
             3363,
             0
           ],
-          "radius": 4,
+          "radius": 14,
           "skip_if": {
             "has_item": "sheepbonesb"
           },
           "comment": "Feed the poisoned feed to sheep 2 inside the pen"
         },
         {
+          "kind": "wait",
+          "ticks": 6,
+          "skip_if": {
+            "has_item": "sheepbonesb"
+          },
+          "comment": "Wait for the poisoned sheep death animation and bone drop"
+        },
+        {
           "kind": "interact",
           "target_kind": "ground",
-          "name": "Bones",
           "action": "Take",
           "tile": [
-            2597,
-            3363,
+            2602,
+            3358,
             0
           ],
-          "radius": 4,
+          "radius": 14,
           "skip_if": {
             "has_item": "sheepbonesb"
           },
           "comment": "Pick up sheep 2's bones",
           "id": 281,
-          "until_item": "sheepbonesb"
+          "until_item": "sheepbonesb",
+          "name": "Bones"
         },
         {
           "kind": "use",
@@ -442,9 +447,6 @@
             0
           ],
           "radius": 3,
-          "skip_if": {
-            "lacks_item": "sheepbonesb"
-          },
           "comment": "Incinerate sheep 2's bones in the special furnace",
           "target_id": 165
         },
@@ -480,30 +482,6 @@
               2561,
               3388,
               0
-            ],
-            "waypoints": [
-              [
-                2578,
-                3374,
-                0
-              ],
-              [
-                2593,
-                3366,
-                0
-              ]
-            ],
-            "pen_gate": [
-              2593,
-              3362,
-              0
-            ],
-            "pen_area": [
-              2595,
-              3351,
-              2609,
-              3364,
-              0
             ]
           },
           "skip_if": {
@@ -532,7 +510,27 @@
             ]
           },
           "comment": "Enter the pen to poison sheep 3",
-          "id": 166
+          "id": 166,
+          "until_in_area": [
+            2595,
+            3351,
+            2609,
+            3364,
+            0
+          ]
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2598,
+            3360,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "sheepbonesc"
+          },
+          "comment": "Step well inside the enclosure before feeding the poisoned sheep"
         },
         {
           "kind": "use",
@@ -545,29 +543,37 @@
             3360,
             0
           ],
-          "radius": 4,
+          "radius": 14,
           "skip_if": {
             "has_item": "sheepbonesc"
           },
           "comment": "Feed the poisoned feed to sheep 3 inside the pen"
         },
         {
+          "kind": "wait",
+          "ticks": 6,
+          "skip_if": {
+            "has_item": "sheepbonesc"
+          },
+          "comment": "Wait for the poisoned sheep death animation and bone drop"
+        },
+        {
           "kind": "interact",
           "target_kind": "ground",
-          "name": "Bones",
           "action": "Take",
           "tile": [
-            2597,
-            3360,
+            2602,
+            3358,
             0
           ],
-          "radius": 4,
+          "radius": 14,
           "skip_if": {
             "has_item": "sheepbonesc"
           },
           "comment": "Pick up sheep 3's bones",
           "id": 282,
-          "until_item": "sheepbonesc"
+          "until_item": "sheepbonesc",
+          "name": "Bones"
         },
         {
           "kind": "use",
@@ -580,9 +586,6 @@
             0
           ],
           "radius": 3,
-          "skip_if": {
-            "lacks_item": "sheepbonesc"
-          },
           "comment": "Incinerate sheep 3's bones in the special furnace",
           "target_id": 165
         },
@@ -618,30 +621,6 @@
               2611,
               3390,
               0
-            ],
-            "waypoints": [
-              [
-                2593,
-                3375,
-                0
-              ],
-              [
-                2593,
-                3366,
-                0
-              ]
-            ],
-            "pen_gate": [
-              2593,
-              3362,
-              0
-            ],
-            "pen_area": [
-              2595,
-              3351,
-              2609,
-              3364,
-              0
             ]
           },
           "skip_if": {
@@ -670,7 +649,27 @@
             ]
           },
           "comment": "Enter the pen to poison sheep 4",
-          "id": 166
+          "id": 166,
+          "until_in_area": [
+            2595,
+            3351,
+            2609,
+            3364,
+            0
+          ]
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2598,
+            3360,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "sheepbonesd"
+          },
+          "comment": "Step well inside the enclosure before feeding the poisoned sheep"
         },
         {
           "kind": "use",
@@ -683,29 +682,37 @@
             3359,
             0
           ],
-          "radius": 4,
+          "radius": 14,
           "skip_if": {
             "has_item": "sheepbonesd"
           },
           "comment": "Feed the poisoned feed to sheep 4 inside the pen"
         },
         {
+          "kind": "wait",
+          "ticks": 6,
+          "skip_if": {
+            "has_item": "sheepbonesd"
+          },
+          "comment": "Wait for the poisoned sheep death animation and bone drop"
+        },
+        {
           "kind": "interact",
           "target_kind": "ground",
-          "name": "Bones",
           "action": "Take",
           "tile": [
-            2596,
-            3359,
+            2602,
+            3358,
             0
           ],
-          "radius": 4,
+          "radius": 14,
           "skip_if": {
             "has_item": "sheepbonesd"
           },
           "comment": "Pick up sheep 4's bones",
           "id": 283,
-          "until_item": "sheepbonesd"
+          "until_item": "sheepbonesd",
+          "name": "Bones"
         },
         {
           "kind": "use",
@@ -718,9 +725,6 @@
             0
           ],
           "radius": 3,
-          "skip_if": {
-            "lacks_item": "sheepbonesd"
-          },
           "comment": "Incinerate sheep 4's bones in the special furnace",
           "target_id": 165
         },
@@ -761,6 +765,5 @@
         }
       ]
     }
-  ],
-  "food_hp": 80
+  ]
 }

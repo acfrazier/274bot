@@ -19,16 +19,10 @@
   "extra_coins": 0,
   "must_keep": [
     "ikov_pendantoflucien",
-    "ikov_lever",
-    "ikov_shinykey",
     "ikov_staffofarmardyl",
+    "ikov_shinykey",
     "ikov_pendantofarmardyl",
-    "4doseprayerrestore",
-    "3doseprayerrestore",
-    "2doseprayerrestore",
-    "1doseprayerrestore",
-    "ice_arrow",
-    "yew_shortbow"
+    "limpwurt_root"
   ],
   "items": [
     {
@@ -361,7 +355,7 @@
             "any": [
               {
                 "has_item": "ice_arrow",
-                "has_qty": 20
+                "has_qty": 12
               },
               {
                 "in_area": [
@@ -397,11 +391,18 @@
             0
           ],
           "radius": 3,
+          "until_in_area": [
+            2660,
+            9780,
+            2760,
+            9802,
+            0
+          ],
           "skip_if": {
             "any": [
               {
                 "has_item": "ice_arrow",
-                "has_qty": 20
+                "has_qty": 12
               },
               {
                 "in_area": [
@@ -435,7 +436,7 @@
           "reserved_slots": 12,
           "skip_if": {
             "has_item": "ice_arrow",
-            "has_qty": 20
+            "has_qty": 12
           },
           "comment": "Equip melee armour and food to survive the ice cavern warriors"
         },
@@ -455,7 +456,7 @@
             "any": [
               {
                 "has_item": "ice_arrow",
-                "has_qty": 20
+                "has_qty": 12
               },
               {
                 "in_area": [
@@ -482,11 +483,18 @@
             0
           ],
           "radius": 3,
+          "until_in_area": [
+            2660,
+            9780,
+            2760,
+            9802,
+            0
+          ],
           "skip_if": {
             "any": [
               {
                 "has_item": "ice_arrow",
-                "has_qty": 20
+                "has_qty": 12
               },
               {
                 "in_area": [
@@ -516,9 +524,9 @@
           "args": {},
           "skip_if": {
             "has_item": "ice_arrow",
-            "has_qty": 20
+            "has_qty": 90
           },
-          "comment": "Cycle the 6 ice cavern chests (open + search) until 20+ ice arrows"
+          "comment": "Cycle the 6 ice cavern chests (open + search) until 60+ ice arrows"
         },
         {
           "kind": "acquire",
@@ -578,6 +586,13 @@
             0
           ],
           "radius": 3,
+          "until_in_area": [
+            2660,
+            9780,
+            2760,
+            9802,
+            0
+          ],
           "skip_if": {
             "in_area": [
               2630,
@@ -684,8 +699,38 @@
           "radius": 6,
           "neural": false,
           "kill_count": 1,
-          "budget_ticks": 400,
+          "budget_ticks": 900,
           "comment": "Defeat the Fire Warrior of Lesarkus with ice arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 93,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2646,
+            9870,
+            0
+          ],
+          "radius": 3,
+          "until_in_area": [
+            2640,
+            9871,
+            2675,
+            9900,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              2640,
+              9871,
+              2675,
+              9900,
+              0
+            ]
+          },
+          "comment": "Pass through the Fire Warrior door into Winelda's room"
         },
         {
           "kind": "talk",
@@ -712,6 +757,159 @@
       ],
       "steps": [
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 93,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2646,
+            9870,
+            0
+          ],
+          "radius": 3,
+          "until_in_area": [
+            2638,
+            9858,
+            2665,
+            9870,
+            0
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "limpwurt_root",
+                "has_qty": 20
+              },
+              {
+                "not_in_area": [
+                  2640,
+                  9871,
+                  2675,
+                  9900,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Exit Winelda's room south through the Fire Warrior door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 92,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2648,
+            9857,
+            0
+          ],
+          "radius": 3,
+          "until_in_area": [
+            2635,
+            9816,
+            2685,
+            9857,
+            0
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "limpwurt_root",
+                "has_qty": 20
+              },
+              {
+                "not_in_area": [
+                  2635,
+                  9858,
+                  2675,
+                  9900,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Exit south through the trap-lever door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 94,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2662,
+            9815,
+            0
+          ],
+          "radius": 3,
+          "until_in_area": [
+            2650,
+            9780,
+            2700,
+            9814,
+            0
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "limpwurt_root",
+                "has_qty": 20
+              },
+              {
+                "not_in_area": [
+                  2630,
+                  9816,
+                  2685,
+                  9900,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Exit north wing south through the Door of Fear"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1755,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2677,
+            9805,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "limpwurt_root",
+                "has_qty": 20
+              },
+              {
+                "not_in_area": [
+                  2620,
+                  9750,
+                  2760,
+                  9919,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb up out of Temple of Ikov dungeon before banking for limpwurt roots"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "neck": "ikov_pendantoflucien"
+          },
+          "min_free_slots": 21,
+          "comment": "Bank combat gear/food while keeping Pendant of Lucien worn so 20 unnoted limpwurt roots fit in backpack"
+        },
+        {
           "kind": "acquire",
           "item": "limpwurt_root",
           "qty": 20,
@@ -721,6 +919,105 @@
             "has_qty": 20
           },
           "comment": "Gather 20 limpwurt roots for Winelda's potion"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1754,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2677,
+            3405,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2620,
+              9750,
+              2760,
+              9919,
+              0
+            ]
+          },
+          "comment": "Re-enter Temple of Ikov dungeon with 20 limpwurt roots"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 94,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2662,
+            9815,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2630,
+              9816,
+              2685,
+              9900,
+              0
+            ]
+          },
+          "comment": "Re-enter the north wing through the Door of Fear"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 92,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2648,
+            9857,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2635,
+              9858,
+              2675,
+              9900,
+              0
+            ]
+          },
+          "comment": "Re-enter north through the trap-lever door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 93,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2646,
+            9870,
+            0
+          ],
+          "radius": 3,
+          "until_in_area": [
+            2640,
+            9871,
+            2675,
+            9900,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              2640,
+              9871,
+              2675,
+              9900,
+              0
+            ]
+          },
+          "comment": "Re-enter Winelda's room through the Fire Warrior door"
         },
         {
           "kind": "talk",
@@ -738,48 +1035,313 @@
     },
     {
       "stage": 60,
-      "comment": "Take the Staff of Armadyl from the guardian chamber and return to Lucien north of Varrock",
+      "comment": "Remove Lucien's pendant and side with the Guardians of Armadyl to receive the Pendant of Armadyl",
       "journal_markers": [
-        "My path was blocked by lava",
-        "I now have the staff"
+        "My path was blocked by lava"
       ],
       "steps": [
+        {
+          "kind": "wait",
+          "ticks": 5,
+          "comment": "Let Winelda's teleport p_delay finish before unequipping Lucien's pendant"
+        },
         {
           "kind": "equip",
           "forbid_slots": [
             "neck"
           ],
-          "comment": "Remove Lucien's pendant so the Guardians of Armadyl do not attack on sight",
+          "unequip_only": true,
+          "comment": "Remove Lucien's pendant in place so the Guardians of Armadyl do not attack on sight",
           "locked_slots": {}
+        },
+        {
+          "kind": "talk",
+          "npc": "Guardian of Armadyl",
+          "tile": [
+            2643,
+            9903,
+            0
+          ],
+          "radius": 6,
+          "until_item": "ikov_pendantofarmardyl",
+          "choices": [
+            "I seek the Staff of Armadyl.",
+            "Lucien will give me a grand reward for it!",
+            "You're right, it's time for my yearly bath.",
+            "Ok! I'll help!"
+          ],
+          "comment": "Side with the Guardians of Armadyl to receive the Pendant of Armadyl (stage -> 70)"
+        }
+      ]
+    },
+    {
+      "stage": 70,
+      "comment": "Exit the Temple of Ikov, equip the Pendant of Armadyl, and defeat Lucien north of Varrock",
+      "journal_markers": [
+        "Guardians of Armadyl"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "continue_only": true,
+          "comment": "Dismiss the Armadyl pendant objbox opened when siding with the Guardians before walking south"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1586,
+          "action": "Push",
+          "tile": [
+            2643,
+            9892,
+            0
+          ],
+          "radius": 2,
+          "until_not_in_area": [
+            2632,
+            9893,
+            2652,
+            9917,
+            0
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2632,
+              9893,
+              2652,
+              9917,
+              0
+            ]
+          },
+          "comment": "Open the secret door south out of the Armadyl guardian chamber"
         },
         {
           "kind": "interact",
           "target_kind": "ground",
-          "name": "Staff of armadyl",
+          "id": 85,
+          "name": "Shiny key",
           "action": "Take",
           "tile": [
-            2643,
-            9899,
+            2628,
+            9859,
+            0
+          ],
+          "radius": 4,
+          "until_item": "ikov_shinykey",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ikov_shinykey"
+              },
+              {
+                "not_in_area": [
+                  2624,
+                  9856,
+                  2687,
+                  9919,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Take the Shiny key from the south-west dungeon room to unlock the McGrubor's Wood exit cabin"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1755,
+          "action": "Climb-up",
+          "tile": [
+            2659,
+            9892,
             0
           ],
           "radius": 3,
+          "until_not_in_area": [
+            2624,
+            9856,
+            2687,
+            9919,
+            0
+          ],
           "skip_if": {
-            "has_item": "ikov_staffofarmardyl"
+            "not_in_area": [
+              2624,
+              9856,
+              2687,
+              9919,
+              0
+            ]
           },
-          "comment": "Take the Staff of Armadyl from the guardian chamber"
+          "comment": "Climb up the exit ladder out of the Temple of Ikov dungeon"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 99,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2657,
+            3496,
+            0
+          ],
+          "radius": 3,
+          "until_not_in_area": [
+            2654,
+            3490,
+            2660,
+            3495,
+            0
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2654,
+              3490,
+              2660,
+              3495,
+              0
+            ]
+          },
+          "comment": "Unlock the McGrubor's Wood cabin door with the Shiny key"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2661,
+            3500,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "not_in_area": [
+              2632,
+              3470,
+              2661,
+              3508,
+              0
+            ]
+          },
+          "comment": "Stand orthogonally west of the McGrubor's Wood loose railing before squeezing east"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 51,
+          "name": "Loose railing",
+          "action": "Squeeze-through",
+          "tile": [
+            2662,
+            3500,
+            0
+          ],
+          "radius": 1,
+          "until_not_in_area": [
+            2632,
+            3470,
+            2661,
+            3508,
+            0
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2632,
+              3470,
+              2661,
+              3508,
+              0
+            ]
+          },
+          "comment": "Squeeze east out of McGrubor's Wood through the loose railing before travelling to Lucien's house"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "forbid_slots": [
+            "neck"
+          ],
+          "comment": "Equip melee gear and sharks before putting on Pendant of Armadyl"
+        },
+        {
+          "kind": "acquire",
+          "item": "ikov_pendantofarmardyl",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ikov_pendantofarmardyl"
+              },
+              {
+                "worn_item": "ikov_pendantofarmardyl"
+              }
+            ]
+          },
+          "comment": "Withdraw Pendant of Armadyl back from bank after forbid_slots neck banked it"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "id": 87,
+          "name": "Armadyl pendant",
+          "action": "Wear",
+          "skip_if": {
+            "worn_item": "ikov_pendantofarmardyl"
+          },
+          "comment": "Wear Pendant of Armadyl to damage Lucien"
         },
         {
           "kind": "walk",
           "tile": [
             3176,
-            3480,
+            3482,
             0
           ],
           "radius": 2,
+          "skip_if": {
+            "in_area": [
+              3173,
+              3473,
+              3179,
+              3480,
+              0
+            ]
+          },
           "comment": "Travel to Lucien's house north of Varrock"
         },
         {
-          "kind": "talk",
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 102,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3176,
+            3481,
+            0
+          ],
+          "radius": 2,
+          "until_in_area": [
+            3173,
+            3473,
+            3179,
+            3480,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              3173,
+              3473,
+              3179,
+              3480,
+              0
+            ]
+          },
+          "comment": "Open Lucien's house door (loc 102) to enter"
+        },
+        {
+          "kind": "combat",
           "npc": "Lucien",
           "npc_id": 272,
           "tile": [
@@ -787,11 +1349,9 @@
             3476,
             0
           ],
-          "radius": 3,
-          "choices": [
-            "Yes! Here it is."
-          ],
-          "comment": "Give Lucien the Staff of Armadyl to complete the quest"
+          "radius": 6,
+          "kill_count": 1,
+          "comment": "Defeat Lucien wearing the Pendant of Armadyl to complete Temple of Ikov"
         }
       ]
     }

@@ -39,7 +39,16 @@
     "ring_mould",
     "necklace_mould",
     "ruby",
-    "1doseantipoison"
+    "1doseantipoison",
+    "deathrune",
+    "airrune",
+    "waterrune",
+    "earthrune",
+    "firerune",
+    "4doseprayerrestore",
+    "3doseprayerrestore",
+    "2doseprayerrestore",
+    "1doseprayerrestore"
   ],
   "items": [
     {
@@ -89,6 +98,30 @@
     {
       "item": "bronze_pickaxe",
       "qty": 1
+    },
+    {
+      "item": "deathrune",
+      "qty": 40
+    },
+    {
+      "item": "airrune",
+      "qty": 200
+    },
+    {
+      "item": "waterrune",
+      "qty": 120
+    },
+    {
+      "item": "earthrune",
+      "qty": 120
+    },
+    {
+      "item": "firerune",
+      "qty": 160
+    },
+    {
+      "item": "4doseprayerrestore",
+      "qty": 5
     }
   ],
   "gear": {
@@ -265,7 +298,8 @@
           ],
           "radius": 4,
           "choices": [
-            "Got them all with me."
+            "Got them all with me.",
+            "Thank you very much!"
           ],
           "comment": "Trade the five cooked fish for Caleb's crest piece"
         }
@@ -1379,11 +1413,130 @@
       ],
       "steps": [
         {
+          "kind": "acquire",
+          "item": "deathrune",
+          "qty": 40,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "deathrune",
+            "has_qty": 20
+          },
+          "comment": "Withdraw deathrune for Chronozon elemental Blast spells"
+        },
+        {
+          "kind": "acquire",
+          "item": "airrune",
+          "qty": 200,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "airrune",
+            "has_qty": 100
+          },
+          "comment": "Withdraw airrune for Chronozon elemental Blast spells"
+        },
+        {
+          "kind": "acquire",
+          "item": "waterrune",
+          "qty": 120,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "waterrune",
+            "has_qty": 60
+          },
+          "comment": "Withdraw waterrune for Chronozon elemental Blast spells"
+        },
+        {
+          "kind": "acquire",
+          "item": "earthrune",
+          "qty": 120,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "earthrune",
+            "has_qty": 60
+          },
+          "comment": "Withdraw earthrune for Chronozon elemental Blast spells"
+        },
+        {
+          "kind": "acquire",
+          "item": "firerune",
+          "qty": 160,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "firerune",
+            "has_qty": 80
+          },
+          "comment": "Withdraw firerune for Chronozon elemental Blast spells"
+        },
+        {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 5,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "4doseprayerrestore",
+            "has_qty": 5
+          },
+          "comment": "Withdraw prayer potions for Protect from Melee during Chronozon Blast spells"
+        },
+        {
           "kind": "equip",
           "style": "magic",
-          "food_hp": 120,
-          "reserved_slots": 10,
-          "comment": "Equip magic gear and food for the level 170 demon"
+          "food_hp": 360,
+          "reserved_slots": 2,
+          "comment": "Equip magic gear and food for the level 170 demon",
+          "forbid_slots": [
+            "lefthand",
+            "legs",
+            "torso",
+            "hat"
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1568,
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3097,
+            3468,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              3070,
+              9850,
+              3150,
+              9980,
+              0
+            ]
+          },
+          "comment": "Enter Edgeville Dungeon via trapdoor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2432,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3089,
+            9945,
+            0
+          ],
+          "radius": 4,
+          "allow_wilderness": true,
+          "skip_if": {
+            "in_area": [
+              3080,
+              9930,
+              3098,
+              9944,
+              0
+            ]
+          },
+          "comment": "Open Chronozon's lair gate in Edgeville Wilderness dungeon"
         },
         {
           "kind": "walk",
@@ -1393,7 +1546,13 @@
             0
           ],
           "radius": 6,
-          "comment": "Enter Chronozon's lair below the Air Obelisk in the Wilderness"
+          "comment": "Enter Chronozon's lair below the Air Obelisk in the Wilderness",
+          "allow_wilderness": true
+        },
+        {
+          "kind": "widget",
+          "component_id": 5623,
+          "comment": "Turn on Protect from Melee before casting elemental Blast spells on Chronozon"
         },
         {
           "kind": "widget",
@@ -1406,7 +1565,8 @@
             0
           ],
           "radius": 6,
-          "comment": "Cast Wind Blast on Chronozon"
+          "comment": "Cast Wind Blast on Chronozon",
+          "until_chat": "Chronozon weakens"
         },
         {
           "kind": "widget",
@@ -1419,7 +1579,18 @@
             0
           ],
           "radius": 6,
-          "comment": "Cast Water Blast on Chronozon"
+          "comment": "Cast Water Blast on Chronozon",
+          "until_chat": "Chronozon weakens"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Prayer potion(4)",
+          "action": "Drink",
+          "skip_if": {
+            "lacks_item": "4doseprayerrestore"
+          },
+          "comment": "Sip prayer potion mid-Blast sequence so Protect from Melee never drops"
         },
         {
           "kind": "widget",
@@ -1432,7 +1603,8 @@
             0
           ],
           "radius": 6,
-          "comment": "Cast Earth Blast on Chronozon"
+          "comment": "Cast Earth Blast on Chronozon",
+          "until_chat": "Chronozon weakens"
         },
         {
           "kind": "widget",
@@ -1445,7 +1617,8 @@
             0
           ],
           "radius": 6,
-          "comment": "Cast Fire Blast on Chronozon"
+          "comment": "Cast Fire Blast on Chronozon",
+          "until_chat": "Chronozon weakens"
         },
         {
           "kind": "combat",

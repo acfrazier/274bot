@@ -20,8 +20,15 @@
       "level": 25
     }
   ],
-  "extra_coins": 0,
+  "extra_coins": 6000,
   "must_keep": [
+    "coins",
+    "beer",
+    "tinderbox",
+    "viking_beerkeg",
+    "viking_low_alcahol_beerkeg",
+    "viking_firecracker",
+    "viking_firecracker_lit",
     "vt_useless_rock",
     "onion",
     "cabbage",
@@ -37,9 +44,43 @@
     "4doseprayerrestore",
     "3doseprayerrestore",
     "2doseprayerrestore",
-    "1doseprayerrestore"
+    "1doseprayerrestore",
+    "viking_promissary_note2",
+    "viking_legendary_cocktail",
+    "viking_champion_token",
+    "viking_promissary_note3",
+    "viking_weather_forecast",
+    "viking_another_map",
+    "viking_unique_fish",
+    "viking_bowstring",
+    "viking_map_to_hunting_grounds",
+    "viking_promissary_note",
+    "viking_new_boots",
+    "viking_song",
+    "viking_rare_flower",
+    "ring_of_recoil",
+    "4dose2attack",
+    "3dose2attack",
+    "2dose2attack",
+    "1dose2attack",
+    "4dose2strength",
+    "3dose2strength",
+    "2dose2strength",
+    "1dose2strength"
   ],
   "items": [
+    {
+      "item": "ring_of_recoil",
+      "qty": 2
+    },
+    {
+      "item": "4dose2attack",
+      "qty": 1
+    },
+    {
+      "item": "4dose2strength",
+      "qty": 1
+    },
     {
       "item": "onion",
       "qty": 1
@@ -66,7 +107,15 @@
     },
     {
       "item": "4doseprayerrestore",
-      "qty": 4
+      "qty": 8
+    },
+    {
+      "item": "beer",
+      "qty": 1
+    },
+    {
+      "item": "tinderbox",
+      "qty": 1
     }
   ],
   "gear": {
@@ -148,22 +197,504 @@
           "comment": "Solve Peer's randomized four-dial combination lock on the seer's door"
         },
         {
-          "kind": "talk",
-          "npc": "Peer the Seer",
-          "npc_id": 1288,
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4165,
+          "name": "Door",
+          "action": "Open",
           "tile": [
-            2634,
-            3668,
+            2631,
+            3667,
             0
           ],
-          "radius": 4,
-          "comment": "Report back to Peer after passing his trial"
+          "radius": 2,
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "in_area": [
+              2628,
+              3659,
+              2635,
+              3666,
+              0
+            ]
+          },
+          "comment": "Open Peer's front door (let Peer auto-bank carried items via Yes if prompted)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4165,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2631,
+            3667,
+            0
+          ],
+          "radius": 2,
+          "until_in_area": [
+            2628,
+            3659,
+            2635,
+            3666,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              2628,
+              3659,
+              2635,
+              3666,
+              0
+            ]
+          },
+          "comment": "Step inside Peer's house after items are banked"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4163,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2631,
+            3663,
+            0
+          ],
+          "radius": 2,
+          "until_in_area": [
+            2628,
+            3659,
+            2639,
+            3666,
+            2
+          ],
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Climb up into Peer's puzzle room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4171,
+          "name": "Bookcase",
+          "action": "Search",
+          "tile": [
+            2634,
+            3665,
+            2
+          ],
+          "radius": 2,
+          "until_item": "viking_red_herring",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "viking_red_herring"
+              },
+              {
+                "has_item": "viking_red_splat"
+              }
+            ]
+          },
+          "comment": "Take the red herring from Peer's bookcase"
+        },
+        {
+          "kind": "use",
+          "item": "viking_red_herring",
+          "target_kind": "loc",
+          "target_id": 4172,
+          "target": "Cooking range",
+          "tile": [
+            2629,
+            3663,
+            2
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "viking_red_splat"
+          },
+          "comment": "Cook the red herring on the range to produce sticky red goop"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4181,
+          "name": "Unicorn's head",
+          "action": "Study",
+          "tile": [
+            2632,
+            3660,
+            2
+          ],
+          "radius": 2,
+          "until_item": "viking_red_wooden_coin",
+          "skip_if": {
+            "has_item": "viking_red_wooden_coin"
+          },
+          "comment": "Study the Unicorn's head to get the first red disk"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4182,
+          "name": "Bull's head",
+          "action": "Study",
+          "tile": [
+            2634,
+            3660,
+            2
+          ],
+          "radius": 2,
+          "until_item": "viking_uncoloured_wooden_coin",
+          "skip_if": {
+            "has_item": "viking_uncoloured_wooden_coin"
+          },
+          "comment": "Study the Bull's head to get the wooden disk"
+        },
+        {
+          "kind": "use",
+          "item": "viking_red_splat",
+          "target_kind": "item",
+          "target": "viking_uncoloured_wooden_coin",
+          "skip_if": {
+            "lacks_item": "viking_uncoloured_wooden_coin"
+          },
+          "comment": "Dye the wooden disk red with sticky red goop (2 red disks total)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4177,
+          "name": "Cupboard",
+          "action": "Open",
+          "tile": [
+            2629,
+            3660,
+            2
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "viking_bucket_empty"
+          },
+          "comment": "Open Peer's cupboard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4178,
+          "name": "Cupboard",
+          "action": "Search",
+          "tile": [
+            2629,
+            3660,
+            2
+          ],
+          "radius": 2,
+          "until_item": "viking_bucket_empty",
+          "skip_if": {
+            "has_item": "viking_bucket_empty"
+          },
+          "comment": "Take the empty 5L bucket from Peer's cupboard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4167,
+          "name": "Chest",
+          "action": "Open",
+          "tile": [
+            2635,
+            3660,
+            2
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "viking_jug_empty"
+          },
+          "comment": "Open Peer's chest"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4168,
+          "name": "Chest",
+          "action": "Search",
+          "tile": [
+            2635,
+            3660,
+            2
+          ],
+          "radius": 2,
+          "until_item": "viking_jug_empty",
+          "skip_if": {
+            "has_item": "viking_jug_empty"
+          },
+          "comment": "Take the empty 3L jug from Peer's chest"
+        },
+        {
+          "kind": "use",
+          "item": "viking_bucket_empty",
+          "target_kind": "loc",
+          "target_id": 4176,
+          "target": "Tap",
+          "tile": [
+            2629,
+            3661,
+            2
+          ],
+          "radius": 2,
+          "comment": "Fill the 5L bucket at the tap (5L, 0L)"
+        },
+        {
+          "kind": "use",
+          "item": "viking_bucket_5",
+          "target_kind": "item",
+          "target": "viking_jug_empty",
+          "comment": "Pour 5L bucket into 3L jug (2L, 3L)"
+        },
+        {
+          "kind": "use",
+          "item": "viking_jug_3",
+          "target_kind": "loc",
+          "target_id": 4175,
+          "target": "Drain",
+          "tile": [
+            2629,
+            3662,
+            2
+          ],
+          "radius": 2,
+          "comment": "Empty the 3L jug down the drain (2L, 0L)"
+        },
+        {
+          "kind": "use",
+          "item": "viking_bucket_2",
+          "target_kind": "item",
+          "target": "viking_jug_empty",
+          "comment": "Pour 2L from bucket into jug (0L, 2L)"
+        },
+        {
+          "kind": "use",
+          "item": "viking_bucket_empty",
+          "target_kind": "loc",
+          "target_id": 4176,
+          "target": "Tap",
+          "tile": [
+            2629,
+            3661,
+            2
+          ],
+          "radius": 2,
+          "comment": "Refill the 5L bucket at the tap (5L, 2L)"
+        },
+        {
+          "kind": "use",
+          "item": "viking_bucket_5",
+          "target_kind": "item",
+          "target": "viking_jug_2",
+          "comment": "Top up the jug with 1L from bucket -> exactly 4L in bucket"
+        },
+        {
+          "kind": "use",
+          "item": "viking_bucket_4",
+          "target_kind": "loc",
+          "target_id": 4170,
+          "target": "Chest",
+          "tile": [
+            2632,
+            3665,
+            2
+          ],
+          "radius": 2,
+          "comment": "Place the 4L bucket on the balanced chest to receive the airtight vase"
+        },
+        {
+          "kind": "use",
+          "item": "viking_airtight_vase",
+          "target_kind": "loc",
+          "target_id": 4176,
+          "target": "Tap",
+          "tile": [
+            2629,
+            3661,
+            2
+          ],
+          "radius": 2,
+          "comment": "Fill the airtight vase at the tap"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4174,
+          "name": "Trapdoor",
+          "action": "Open",
+          "tile": [
+            2636,
+            3663,
+            2
+          ],
+          "radius": 2,
+          "comment": "Open the east trapdoor to reach the abstract mural in the east room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4173,
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            2636,
+            3663,
+            2
+          ],
+          "radius": 2,
+          "until_in_area": [
+            2634,
+            3659,
+            2639,
+            3666,
+            0
+          ],
+          "comment": "Climb down the east trapdoor into Peer's east room where the abstract mural hangs"
+        },
+        {
+          "kind": "use",
+          "item": "viking_red_wooden_coin",
+          "target_kind": "loc",
+          "target_id": 4179,
+          "target": "Abstract mural",
+          "tile": [
+            2634,
+            3663,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "lacks_item": "viking_red_wooden_coin"
+          },
+          "comment": "Place the first red disk on the abstract mural in the east room"
+        },
+        {
+          "kind": "use",
+          "item": "viking_red_wooden_coin",
+          "target_kind": "loc",
+          "target_id": 4179,
+          "target": "Abstract mural",
+          "tile": [
+            2634,
+            3663,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "viking_vase_lid"
+          },
+          "comment": "Place the second red disk on the abstract mural to receive the vase lid"
+        },
+        {
+          "kind": "use",
+          "item": "viking_vase_lid",
+          "target_kind": "item",
+          "target": "viking_airtight_vase_water",
+          "comment": "Seal the full vase with the vase lid"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4164,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2636,
+            3663,
+            0
+          ],
+          "radius": 2,
+          "until_in_area": [
+            2628,
+            3659,
+            2639,
+            3666,
+            2
+          ],
+          "comment": "Climb the east ladder back up to level 2 to freeze and melt the key"
+        },
+        {
+          "kind": "use",
+          "item": "viking_airtight_vase_with_lid_water",
+          "target_kind": "loc",
+          "target_id": 4169,
+          "target": "Frozen table",
+          "tile": [
+            2638,
+            3665,
+            2
+          ],
+          "radius": 2,
+          "comment": "Freeze the sealed vase on the icy table to shatter it and reveal the frozen key"
+        },
+        {
+          "kind": "use",
+          "item": "viking_key_in_ice",
+          "target_kind": "loc",
+          "target_id": 4172,
+          "target": "Cooking range",
+          "tile": [
+            2629,
+            3663,
+            2
+          ],
+          "radius": 2,
+          "comment": "Melt the frozen key on the cooking range to obtain Peer's exit key"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4173,
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            2636,
+            3663,
+            2
+          ],
+          "radius": 2,
+          "until_in_area": [
+            2634,
+            3659,
+            2639,
+            3666,
+            0
+          ],
+          "comment": "Climb back down into Peer's east exit hallway"
+        },
+        {
+          "kind": "use",
+          "item": "viking_key",
+          "target_kind": "loc",
+          "target_id": 4166,
+          "target": "Door",
+          "tile": [
+            2636,
+            3667,
+            0
+          ],
+          "radius": 2,
+          "comment": "Unlock Peer's exit door with the key to complete Peer's trial and win his council vote"
+        },
+        {
+          "kind": "talk",
+          "continue_only": true,
+          "comment": "Dismiss Peer's congratulations dialogue"
         }
       ]
     },
     {
       "stage": 2,
-      "comment": "Swensen the Navigator's trial",
+      "comment": "Swensen the Navigator's trial (S-W-E-N-S-E-N portal maze)",
       "steps": [
         {
           "kind": "talk",
@@ -175,73 +706,353 @@
             0
           ],
           "radius": 4,
-          "comment": "Begin Swensen's navigation trial"
+          "comment": "Begin Swensen's navigation trial",
+          "choices": [
+            "Yes"
+          ]
         },
         {
-          "kind": "talk",
-          "npc": "Swensen the Navigator",
-          "npc_id": 1283,
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4158,
+          "name": "Ladder",
+          "action": "Climb-down",
           "tile": [
-            2646,
-            3660,
+            2644,
+            3657,
             0
           ],
           "radius": 4,
-          "comment": "Complete Swensen's trial"
+          "until_in_area": [
+            2624,
+            9984,
+            2687,
+            10047,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              2624,
+              9984,
+              2687,
+              10047,
+              0
+            ]
+          },
+          "comment": "Climb down into Swensen's portal maze"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4150,
+          "name": "Portal",
+          "action": "Use",
+          "tile": [
+            2631,
+            10002,
+            0
+          ],
+          "radius": 4,
+          "until_in_area": [
+            2638,
+            10010,
+            2647,
+            10020,
+            0
+          ],
+          "comment": "Portal 1 (S)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4151,
+          "name": "Portal",
+          "action": "Use",
+          "tile": [
+            2639,
+            10015,
+            0
+          ],
+          "radius": 4,
+          "until_in_area": [
+            2649,
+            10000,
+            2658,
+            10010,
+            0
+          ],
+          "comment": "Portal 2 (W)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4152,
+          "name": "Portal",
+          "action": "Use",
+          "tile": [
+            2656,
+            10004,
+            0
+          ],
+          "radius": 4,
+          "until_in_area": [
+            2660,
+            10010,
+            2670,
+            10020,
+            0
+          ],
+          "comment": "Portal 3 (E)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4153,
+          "name": "Portal",
+          "action": "Use",
+          "tile": [
+            2665,
+            10018,
+            0
+          ],
+          "radius": 4,
+          "until_in_area": [
+            2626,
+            10022,
+            2635,
+            10031,
+            0
+          ],
+          "comment": "Portal 4 (N)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4154,
+          "name": "Portal",
+          "action": "Use",
+          "tile": [
+            2630,
+            10023,
+            0
+          ],
+          "radius": 4,
+          "until_in_area": [
+            2649,
+            10032,
+            2658,
+            10042,
+            0
+          ],
+          "comment": "Portal 5 (S)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4155,
+          "name": "Portal",
+          "action": "Use",
+          "tile": [
+            2656,
+            10037,
+            0
+          ],
+          "radius": 4,
+          "until_in_area": [
+            2660,
+            10022,
+            2670,
+            10031,
+            0
+          ],
+          "comment": "Portal 6 (E)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4156,
+          "name": "Portal",
+          "action": "Use",
+          "tile": [
+            2666,
+            10029,
+            0
+          ],
+          "radius": 4,
+          "until_in_area": [
+            2660,
+            10033,
+            2670,
+            10042,
+            0
+          ],
+          "comment": "Portal 7 (N)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4160,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2665,
+            10037,
+            0
+          ],
+          "radius": 4,
+          "until_not_in_area": [
+            2624,
+            9984,
+            2687,
+            10047,
+            0
+          ],
+          "comment": "Climb out of Swensen's maze to complete Swensen's trial and earn his council vote"
+        },
+        {
+          "kind": "wait",
+          "ticks": 4,
+          "comment": "Let complete_swensen_trial queue increment %viking"
         }
       ]
     },
     {
       "stage": 3,
-      "comment": "Bjorn the reveller's drinking trial in the Longhall",
+      "comment": "Manni the Reveller's drinking trial in the Longhall",
       "steps": [
         {
           "kind": "talk",
-          "npc": "Bjorn",
-          "npc_id": 1284,
-          "tile": [
-            2655,
-            3673,
-            0
-          ],
+          "npc": "Manni the Reveller",
+          "npc_id": 1286,
+          "tile": [2660, 3673, 0],
+          "radius": 6,
+          "choices": ["Yes"],
+          "comment": "Accept Manni the Reveller's drinking contest"
+        },
+        {
+          "kind": "acquire",
+          "item": "beer",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              { "has_item": "beer" },
+              { "has_item": "viking_firecracker" },
+              { "has_item": "viking_firecracker_lit" }
+            ]
+          },
+          "comment": "Withdraw beer for the Council workman south of Rellekka"
+        },
+        {
+          "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": { "has_item": "tinderbox" },
+          "comment": "Withdraw tinderbox to light the strange object"
+        },
+        {
+          "kind": "acquire",
+          "item": "coins",
+          "qty": 500,
+          "method": "bank",
+          "skip_if": { "has_item": "coins", "has_qty": 300 },
+          "comment": "Ensure 300+ coins are held for the Poison Salesman's low-alcohol keg"
+        },
+        {
+          "kind": "talk",
+          "npc": "Poison Salesman",
+          "npc_id": 820,
+          "tile": [2695, 3495, 0],
+          "radius": 8,
+          "choices": ["Talk about the Fremennik Trials", "Yes"],
+          "until_item": "viking_low_alcahol_beerkeg",
+          "skip_if": { "has_item": "viking_low_alcahol_beerkeg" },
+          "comment": "Buy a low-alcohol beer keg from the Poison Salesman in Seers' Village pub"
+        },
+        {
+          "kind": "use",
+          "item": "beer",
+          "target_kind": "npc",
+          "target": "Council workman",
+          "target_id": 1287,
+          "tile": [2655, 3592, 0],
+          "radius": 8,
+          "skip_if": {
+            "any": [
+              { "has_item": "viking_firecracker" },
+              { "has_item": "viking_firecracker_lit" }
+            ]
+          },
+          "comment": "Give beer to the Council workman on the Rellekka bridge for the strange object"
+        },
+        {
+          "kind": "walk",
+          "tile": [2664, 3674, 0],
+          "radius": 2,
+          "comment": "Walk outside the Longhall east wall beside the drain pipe before lighting the fuse"
+        },
+        {
+          "kind": "use",
+          "item": "tinderbox",
+          "target_kind": "item",
+          "target": "viking_firecracker",
+          "skip_if": {
+            "any": [
+              { "lacks_item": "viking_firecracker" },
+              { "has_item": "viking_firecracker_lit" }
+            ]
+          },
+          "comment": "Light the strange object with the tinderbox"
+        },
+        {
+          "kind": "use",
+          "item": "viking_firecracker_lit",
+          "target_kind": "loc",
+          "target_id": 4162,
+          "tile": [2663, 3674, 0],
+          "radius": 3,
+          "skip_if": { "lacks_item": "viking_firecracker_lit" },
+          "comment": "Place the lit strange object into the Longhall drain pipe"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Keg of beer",
+          "action": "Take",
+          "tile": [2660, 3676, 0],
           "radius": 4,
-          "comment": "Begin Bjorn's drinking trial"
+          "until_item": "viking_beerkeg",
+          "until_qty": 1,
+          "skip_if": { "has_item": "viking_beerkeg" },
+          "comment": "Take a keg of beer from the Longhall table"
+        },
+        {
+          "kind": "use",
+          "item": "viking_low_alcahol_beerkeg",
+          "target_kind": "item",
+          "target": "viking_beerkeg",
+          "skip_if": { "lacks_item": "viking_low_alcahol_beerkeg" },
+          "comment": "Swap the beer keg with the low-alcohol keg while Manni is distracted by the bang"
         },
         {
           "kind": "talk",
           "npc": "Manni the Reveller",
           "npc_id": 1286,
-          "tile": [
-            2660,
-            3673,
-            0
-          ],
-          "radius": 4,
-          "comment": "Speak to Manni about the drinking contest"
+          "tile": [2660, 3673, 0],
+          "radius": 6,
+          "choices": ["Yes"],
+          "comment": "Beat Manni in the drinking contest to win his council vote"
+        },
+        {
+          "kind": "wait",
+          "ticks": 16,
+          "comment": "Wait for the drinking contest animation and reveller_trial_complete queue to fire"
         },
         {
           "kind": "talk",
-          "npc": "Thora the Barkeep",
-          "npc_id": 1300,
-          "tile": [
-            2662,
-            3673,
-            0
-          ],
-          "radius": 4,
-          "comment": "Buy drinks from Thora for the contest"
-        },
-        {
-          "kind": "talk",
-          "npc": "Bjorn",
-          "npc_id": 1284,
-          "tile": [
-            2655,
-            3673,
-            0
-          ],
-          "radius": 4,
-          "comment": "Finish Bjorn's drinking trial"
+          "continue_only": true,
+          "comment": "Dismiss Manni's victory dialogue"
         }
       ]
     },
@@ -259,7 +1070,12 @@
             0
           ],
           "radius": 4,
-          "comment": "Begin Sigli's hunting trial"
+          "comment": "Begin Sigli's hunting trial",
+          "choices": [
+            "Yes",
+            "What's a Draugen?",
+            "Ask about the Merchant's trial"
+          ]
         },
         {
           "kind": "equip",
@@ -287,7 +1103,12 @@
             0
           ],
           "radius": 4,
-          "comment": "Report the Draugen's defeat to Sigli"
+          "comment": "Report the Draugen's defeat to Sigli",
+          "choices": [
+            "Yes",
+            "What's a Draugen?",
+            "Ask about the Merchant's trial"
+          ]
         }
       ]
     },
@@ -305,71 +1126,12 @@
             0
           ],
           "radius": 4,
-          "comment": "Begin Thorvald's combat trial"
-        },
-        {
-          "kind": "acquire",
-          "item": "airrune",
-          "qty": 180,
-          "method": "bank",
-          "skip_if": {
-            "has_item": "airrune",
-            "has_qty": 120
-          },
-          "comment": "Withdraw air runes for Koschei forms 1-3"
-        },
-        {
-          "kind": "acquire",
-          "item": "firerune",
-          "qty": 240,
-          "method": "bank",
-          "skip_if": {
-            "has_item": "firerune",
-            "has_qty": 160
-          },
-          "comment": "Withdraw fire runes for Koschei forms 1-3"
-        },
-        {
-          "kind": "acquire",
-          "item": "chaosrune",
-          "qty": 60,
-          "method": "bank",
-          "skip_if": {
-            "has_item": "chaosrune",
-            "has_qty": 40
-          },
-          "comment": "Withdraw chaos runes for Koschei forms 1-3"
-        },
-        {
-          "kind": "acquire",
-          "item": "4doseprayerrestore",
-          "qty": 2,
-          "method": "bank",
-          "skip_if": {
-            "has_item": "4doseprayerrestore",
-            "has_qty": 2
-          },
-          "comment": "Withdraw prayer potions for Koschei forms 1-3"
-        },
-        {
-          "kind": "equip",
-          "forbid_slots": [
-            "hat",
-            "cape",
-            "neck",
-            "righthand",
-            "torso",
-            "lefthand",
-            "legs",
-            "hands",
-            "feet",
-            "ring",
-            "quiver"
-          ],
-          "food_hp": 200,
-          "reserved_slots": 6,
-          "comment": "Bank all weapons, armour, axes, and runes for Thorvald's arena (carry prayer pots + sharks)",
-          "min_free_slots": 4
+          "comment": "Begin Thorvald's combat trial",
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         },
         {
           "kind": "acquire",
@@ -387,7 +1149,83 @@
               }
             ]
           },
-          "comment": "Withdraw 4 prayer potions before Thorvald's trial"
+          "comment": "Withdraw 8 prayer potions before Thorvald's trial"
+        },
+        {
+          "kind": "acquire",
+          "item": "4dose2attack",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 2
+              },
+              {
+                "has_item": "4dose2attack"
+              }
+            ]
+          },
+          "comment": "Withdraw Super attack potion for Koschei forms 1-3"
+        },
+        {
+          "kind": "acquire",
+          "item": "4dose2strength",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 2
+              },
+              {
+                "has_item": "4dose2strength"
+              }
+            ]
+          },
+          "comment": "Withdraw Super strength potion for Koschei forms 1-3"
+        },
+        {
+          "kind": "equip",
+          "forbid_slots": [
+            "hat",
+            "cape",
+            "righthand",
+            "torso",
+            "lefthand",
+            "legs",
+            "hands",
+            "feet",
+            "quiver"
+          ],
+          "locked_slots": {
+            "ring": "ring_of_recoil"
+          },
+          "food_hp": 360,
+          "reserved_slots": 4,
+          "comment": "Bank forbidden weapons/armour for Thorvald's arena while wearing amulet + ring of recoil",
+          "min_free_slots": 4
+        },
+        {
+          "kind": "equip",
+          "forbid_slots": [
+            "hat",
+            "cape",
+            "righthand",
+            "torso",
+            "lefthand",
+            "legs",
+            "hands",
+            "feet",
+            "quiver"
+          ],
+          "locked_slots": {
+            "ring": "ring_of_recoil"
+          },
+          "food_hp": 360,
+          "reserved_slots": 4,
+          "min_free_slots": 4,
+          "comment": "Second pass to unequip and bank any remaining forbidden helm/weapon once backpack space is free"
         },
         {
           "kind": "interact",
@@ -407,6 +1245,36 @@
           "comment": "Climb down Thorvald's ladder into Koschei's arena"
         },
         {
+          "kind": "walk",
+          "tile": [
+            2660,
+            10084,
+            2
+          ],
+          "radius": 2,
+          "comment": "Move to the center of Koschei's arena before he spawns so all 4 forms stay within range"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Super attack(4)",
+          "action": "Drink",
+          "skip_if": {
+            "lacks_item": "4dose2attack"
+          },
+          "comment": "Drink Super attack before Koschei spawns"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Super strength(4)",
+          "action": "Drink",
+          "skip_if": {
+            "lacks_item": "4dose2strength"
+          },
+          "comment": "Drink Super strength before Koschei spawns"
+        },
+        {
           "kind": "wait",
           "ticks": 75,
           "comment": "Wait 20-70 ticks for Koschei form 1 to spawn"
@@ -423,8 +1291,23 @@
           "radius": 24,
           "neural": false,
           "kill_count": 1,
-          "budget_ticks": 500,
+          "budget_ticks": 900,
           "comment": "Defeat Koschei form 1 unarmed melee + Protect from Melee"
+        },
+        {
+          "kind": "widget",
+          "component_id": 5623,
+          "comment": "Re-raise Protect from Melee immediately across Koschei form 1->2 transition"
+        },
+        {
+          "kind": "wait",
+          "ticks": 8,
+          "comment": "Wait for Koschei form 1 transition dialogue"
+        },
+        {
+          "kind": "talk",
+          "continue_only": true,
+          "comment": "Continue Koschei form transition dialogue"
         },
         {
           "kind": "combat",
@@ -438,8 +1321,23 @@
           "radius": 24,
           "neural": false,
           "kill_count": 1,
-          "budget_ticks": 500,
+          "budget_ticks": 900,
           "comment": "Defeat Koschei form 2 unarmed melee + Protect from Melee"
+        },
+        {
+          "kind": "widget",
+          "component_id": 5623,
+          "comment": "Re-raise Protect from Melee immediately across Koschei form 2->3 transition so form 3 never kills us"
+        },
+        {
+          "kind": "wait",
+          "ticks": 8,
+          "comment": "Wait for Koschei form 2 transition dialogue"
+        },
+        {
+          "kind": "talk",
+          "continue_only": true,
+          "comment": "Continue Koschei form transition dialogue"
         },
         {
           "kind": "combat",
@@ -453,14 +1351,67 @@
           "radius": 24,
           "neural": false,
           "kill_count": 1,
-          "budget_ticks": 500,
+          "budget_ticks": 900,
           "comment": "Defeat Koschei form 3 unarmed melee + Protect from Melee"
         },
         {
           "kind": "wait",
-          "ticks": 120,
+          "ticks": 8,
+          "comment": "Wait for Koschei form 3 death animation and form 4 transition dialogue to open"
+        },
+        {
+          "kind": "talk",
+          "continue_only": true,
+          "comment": "Continue Koschei form 4 transition dialogue so form 4 auto-aggros via viking_restart"
+        },
+        {
+          "kind": "equip",
+          "forbid_slots": [
+            "ring"
+          ],
+          "unequip_only": true,
+          "locked_slots": {},
+          "comment": "Unequip Ring of recoil before form 4 so recoil cannot kill form 4 before he KOs us"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "id": 1293,
+          "name": "Koschei the deathless",
+          "action": "Attack",
+          "tile": [
+            2660,
+            10084,
+            2
+          ],
+          "radius": 24,
+          "skip_if": {
+            "not_in_area": [
+              2655,
+              10075,
+              2685,
+              10110,
+              2
+            ]
+          },
+          "comment": "Punch Koschei form 4 once (with Protect from Melee now off) so he aggros and triggers Thorvald's honour-death KO"
+        },
+        {
+          "kind": "wait",
+          "ticks": 300,
+          "no_eat": true,
           "until_chat": "passed the warrior's trial",
           "comment": "Let Koschei form 4 trigger Thorvald's honour-death KO to pass the warrior trial"
+        },
+        {
+          "kind": "wait",
+          "ticks": 6,
+          "comment": "Wait for Thorvald's congratulations dialogue to open on the balcony"
+        },
+        {
+          "kind": "talk",
+          "continue_only": true,
+          "comment": "Dismiss Thorvald's congratulations dialogue before climbing down"
         },
         {
           "kind": "interact",
@@ -485,6 +1436,13 @@
       "stage": 6,
       "comment": "Olaf the Bard's music trial: gather ingredients and cook his stew",
       "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 80,
+          "min_free_slots": 10,
+          "comment": "Bank leftover Koschei sharks and vials before withdrawing Lalli's stone soup ingredients"
+        },
         {
           "kind": "acquire",
           "item": "onion",
@@ -643,7 +1601,12 @@
             0
           ],
           "radius": 4,
-          "comment": "Begin Olaf's bard trial"
+          "comment": "Begin Olaf's bard trial",
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         },
         {
           "kind": "interact",
@@ -708,7 +1671,10 @@
           ],
           "radius": 4,
           "choices": [
-            "Other human?"
+            "Other human?",
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
           ],
           "skip_if": {
             "any": [
@@ -760,7 +1726,12 @@
               }
             ]
           },
-          "comment": "Get a pet rock from Askeladden outside the Longhall"
+          "comment": "Get a pet rock from Askeladden outside the Longhall",
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         },
         {
           "kind": "talk",
@@ -788,7 +1759,12 @@
               }
             ]
           },
-          "comment": "Offer Lalli the pet rock so he asks for stone soup"
+          "comment": "Offer Lalli the pet rock so he asks for stone soup",
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         },
         {
           "kind": "use",
@@ -808,6 +1784,32 @@
           "comment": "Add the pet rock to Lalli's cauldron stew"
         },
         {
+          "kind": "acquire",
+          "item": "onion",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "onion"
+              },
+              {
+                "has_item": "viking_golden_fleece"
+              },
+              {
+                "has_item": "viking_golden_wool"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Ensure an onion is held right before Lalli's Stew"
+        },
+        {
           "kind": "use",
           "item": "onion",
           "target_kind": "loc",
@@ -819,6 +1821,7 @@
             0
           ],
           "radius": 3,
+          "repeat": 0,
           "skip_if": {
             "lacks_item": "onion"
           },
@@ -862,10 +1865,37 @@
             0
           ],
           "radius": 3,
+          "repeat": 0,
           "skip_if": {
             "lacks_item": "cabbage"
           },
           "comment": "Add cabbage to Lalli's cauldron stew"
+        },
+        {
+          "kind": "acquire",
+          "item": "potato",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "potato"
+              },
+              {
+                "has_item": "viking_golden_fleece"
+              },
+              {
+                "has_item": "viking_golden_wool"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Ensure a potato is held right before Lalli's Stew"
         },
         {
           "kind": "use",
@@ -879,6 +1909,7 @@
             0
           ],
           "radius": 3,
+          "repeat": 0,
           "skip_if": {
             "lacks_item": "potato"
           },
@@ -894,6 +1925,7 @@
             0
           ],
           "radius": 4,
+          "until_item": "viking_golden_fleece",
           "skip_if": {
             "any": [
               {
@@ -910,7 +1942,12 @@
               }
             ]
           },
-          "comment": "Receive the golden fleece from Lalli"
+          "comment": "Receive the golden fleece from Lalli",
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         },
         {
           "kind": "use",
@@ -923,7 +1960,7 @@
             3471,
             1
           ],
-          "radius": 4,
+          "radius": 1,
           "skip_if": {
             "any": [
               {
@@ -938,6 +1975,51 @@
             ]
           },
           "comment": "Spin the golden fleece into golden wool"
+        },
+        {
+          "kind": "wait",
+          "ticks": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "viking_golden_wool"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Wait for golden wool spinning animation to finish"
+        },
+        {
+          "kind": "use",
+          "item": "viking_golden_fleece",
+          "target_kind": "loc",
+          "target": "Spinning wheel",
+          "target_id": 2644,
+          "tile": [
+            2711,
+            3471,
+            1
+          ],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "viking_golden_wool"
+              },
+              {
+                "has_item": "viking_strung_lyre"
+              },
+              {
+                "has_item": "viking_enchanted_strung_lyre"
+              }
+            ]
+          },
+          "comment": "Retry spinning the golden fleece if still held"
         },
         {
           "kind": "use",
@@ -1018,8 +2100,67 @@
     },
     {
       "stage": 7,
-      "comment": "Sigmund the Merchant's gossip trial: gather rumours from Rellekka citizens",
+      "comment": "Sigmund the Merchant's gossip trial: gather rumours and deliver chain items across Rellekka",
       "steps": [
+        {
+          "kind": "equip",
+          "min_free_slots": 2,
+          "comment": "Ensure free inventory space for Sigmund's merchant trial chain"
+        },
+        {
+          "kind": "acquire",
+          "item": "coins",
+          "qty": 5000,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "coins",
+                "has_qty": 5000
+              },
+              {
+                "has_item": "viking_promissary_note2"
+              },
+              {
+                "has_item": "viking_legendary_cocktail"
+              },
+              {
+                "has_item": "viking_champion_token"
+              },
+              {
+                "has_item": "viking_promissary_note3"
+              },
+              {
+                "has_item": "viking_weather_forecast"
+              },
+              {
+                "has_item": "viking_another_map"
+              },
+              {
+                "has_item": "viking_unique_fish"
+              },
+              {
+                "has_item": "viking_bowstring"
+              },
+              {
+                "has_item": "viking_map_to_hunting_grounds"
+              },
+              {
+                "has_item": "viking_promissary_note"
+              },
+              {
+                "has_item": "viking_new_boots"
+              },
+              {
+                "has_item": "viking_song"
+              },
+              {
+                "has_item": "viking_rare_flower"
+              }
+            ]
+          },
+          "comment": "Withdraw 5000 coins for Askeladden's promissory note"
+        },
         {
           "kind": "talk",
           "npc": "Sigmund The Merchant",
@@ -1030,7 +2171,12 @@
             0
           ],
           "radius": 4,
-          "comment": "Begin Sigmund's gossip trial"
+          "comment": "Begin Sigmund's gossip trial",
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         },
         {
           "kind": "talk",
@@ -1041,6 +2187,11 @@
             2629,
             3693,
             0
+          ],
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
           ]
         },
         {
@@ -1053,7 +2204,12 @@
             0
           ],
           "radius": 4,
-          "comment": "Ask Olaf for a rumour"
+          "comment": "Ask Olaf for a rumour",
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         },
         {
           "kind": "talk",
@@ -1064,6 +2220,11 @@
             2625,
             3675,
             0
+          ],
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
           ]
         },
         {
@@ -1076,7 +2237,12 @@
             0
           ],
           "radius": 4,
-          "comment": "Ask Brundt for a rumour"
+          "comment": "Ask Brundt for a rumour",
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         },
         {
           "kind": "talk",
@@ -1088,7 +2254,12 @@
             0
           ],
           "radius": 4,
-          "comment": "Ask Sigli for a rumour"
+          "comment": "Ask Sigli for a rumour",
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         },
         {
           "kind": "talk",
@@ -1099,6 +2270,11 @@
             2663,
             3694,
             0
+          ],
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
           ]
         },
         {
@@ -1110,6 +2286,11 @@
             2641,
             3699,
             0
+          ],
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
           ]
         },
         {
@@ -1122,7 +2303,12 @@
             0
           ],
           "radius": 4,
-          "comment": "Ask Swensen for a rumour"
+          "comment": "Ask Swensen for a rumour",
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         },
         {
           "kind": "talk",
@@ -1134,7 +2320,12 @@
             0
           ],
           "radius": 4,
-          "comment": "Ask Peer for a rumour"
+          "comment": "Ask Peer for a rumour",
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         },
         {
           "kind": "talk",
@@ -1146,7 +2337,12 @@
             0
           ],
           "radius": 4,
-          "comment": "Ask Thorvald for a rumour"
+          "comment": "Ask Thorvald for a rumour",
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         },
         {
           "kind": "talk",
@@ -1158,7 +2354,12 @@
             0
           ],
           "radius": 4,
-          "comment": "Ask Manni for a rumour"
+          "comment": "Ask Manni for a rumour",
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         },
         {
           "kind": "talk",
@@ -1170,7 +2371,12 @@
             0
           ],
           "radius": 4,
-          "comment": "Ask Thora for a rumour"
+          "comment": "Ask Thora for a rumour",
+          "choices": [
+            "What's a Draugen?",
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         },
         {
           "kind": "talk",
@@ -1182,7 +2388,248 @@
             0
           ],
           "radius": 4,
-          "comment": "Ask Askeladden for a rumour"
+          "until_item": "viking_promissary_note2",
+          "comment": "Buy Askeladden's written promise for 5000 coins",
+          "choices": [
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Thora the Barkeep",
+          "npc_id": 1300,
+          "tile": [
+            2662,
+            3673,
+            0
+          ],
+          "radius": 4,
+          "until_item": "viking_legendary_cocktail",
+          "skip_if": {
+            "lacks_item": "viking_promissary_note2"
+          },
+          "comment": "Deliver promissory note to Thora for the legendary cocktail",
+          "choices": [
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Manni the Reveller",
+          "npc_id": 1286,
+          "tile": [
+            2660,
+            3673,
+            0
+          ],
+          "radius": 4,
+          "until_item": "viking_champion_token",
+          "skip_if": {
+            "lacks_item": "viking_legendary_cocktail"
+          },
+          "comment": "Deliver legendary cocktail to Manni for the champion token",
+          "choices": [
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Thorvald the Warrior",
+          "npc_id": 1289,
+          "tile": [
+            2666,
+            3693,
+            0
+          ],
+          "radius": 4,
+          "until_item": "viking_promissary_note3",
+          "skip_if": {
+            "lacks_item": "viking_champion_token"
+          },
+          "comment": "Deliver champion token to Thorvald for his promissory note",
+          "choices": [
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Peer the Seer",
+          "npc_id": 1288,
+          "tile": [
+            2634,
+            3668,
+            0
+          ],
+          "radius": 4,
+          "until_item": "viking_weather_forecast",
+          "skip_if": {
+            "lacks_item": "viking_promissary_note3"
+          },
+          "comment": "Deliver Thorvald's note to Peer for the weather forecast",
+          "choices": [
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Swensen the Navigator",
+          "npc_id": 1283,
+          "tile": [
+            2646,
+            3660,
+            0
+          ],
+          "radius": 4,
+          "until_item": "viking_another_map",
+          "skip_if": {
+            "lacks_item": "viking_weather_forecast"
+          },
+          "comment": "Deliver weather forecast to Swensen for the sea chart",
+          "choices": [
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Fisherman",
+          "tile": [
+            2641,
+            3699,
+            0
+          ],
+          "radius": 6,
+          "until_item": "viking_unique_fish",
+          "skip_if": {
+            "lacks_item": "viking_another_map"
+          },
+          "comment": "Deliver sea chart to Fisherman for the exotic fish",
+          "choices": [
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Skulgrimen",
+          "tile": [
+            2663,
+            3694,
+            0
+          ],
+          "radius": 6,
+          "until_item": "viking_bowstring",
+          "skip_if": {
+            "lacks_item": "viking_unique_fish"
+          },
+          "comment": "Deliver exotic fish to Skulgrimen for the custom bowstring",
+          "choices": [
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Sigli the Huntsman",
+          "npc_id": 1281,
+          "tile": [
+            2660,
+            3653,
+            0
+          ],
+          "radius": 4,
+          "until_item": "viking_map_to_hunting_grounds",
+          "skip_if": {
+            "lacks_item": "viking_bowstring"
+          },
+          "comment": "Deliver bowstring to Sigli for the hunting grounds map",
+          "choices": [
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Brundt the Chieftain",
+          "npc_id": 1294,
+          "tile": [
+            2659,
+            3669,
+            0
+          ],
+          "radius": 4,
+          "until_item": "viking_promissary_note",
+          "skip_if": {
+            "lacks_item": "viking_map_to_hunting_grounds"
+          },
+          "comment": "Deliver hunting map to Brundt for his tax reduction note",
+          "choices": [
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Yrsa",
+          "tile": [
+            2625,
+            3675,
+            0
+          ],
+          "radius": 6,
+          "until_item": "viking_new_boots",
+          "skip_if": {
+            "lacks_item": "viking_promissary_note"
+          },
+          "comment": "Deliver tax reduction note to Yrsa for the fancy boots",
+          "choices": [
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Olaf the Bard",
+          "npc_id": 1269,
+          "tile": [
+            2673,
+            3683,
+            0
+          ],
+          "radius": 4,
+          "until_item": "viking_song",
+          "skip_if": {
+            "lacks_item": "viking_new_boots"
+          },
+          "comment": "Deliver fancy boots to Olaf for the love ballad",
+          "choices": [
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Sailor",
+          "tile": [
+            2629,
+            3693,
+            0
+          ],
+          "radius": 6,
+          "until_item": "viking_rare_flower",
+          "skip_if": {
+            "lacks_item": "viking_song"
+          },
+          "comment": "Deliver love ballad to Sailor for the exotic flower",
+          "choices": [
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         },
         {
           "kind": "talk",
@@ -1194,7 +2641,11 @@
             0
           ],
           "radius": 4,
-          "comment": "Return all rumours to Sigmund and finish his trial"
+          "comment": "Deliver the exotic flower to Sigmund to win his vote",
+          "choices": [
+            "Ask about the Merchant's trial",
+            "Yes"
+          ]
         }
       ]
     },

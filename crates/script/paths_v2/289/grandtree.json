@@ -94,18 +94,18 @@
         {
           "kind": "equip",
           "style": "magic",
-          "food_hp": 120,
-          "reserved_slots": 14,
+          "food_hp": 260,
+          "reserved_slots": 10,
           "min_free_slots": 2
         },
         {
           "kind": "acquire",
           "item": "coins",
-          "qty": 1110,
+          "qty": 2000,
           "method": "bank",
           "skip_if": {
             "has_item": "coins",
-            "has_qty": 1110
+            "has_qty": 2000
           }
         },
         {
@@ -236,6 +236,48 @@
             ]
           },
           "comment": "Open Hazelmere's front door to leave his hut"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2677,
+            3095,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2674,
+              3085,
+              2679,
+              3089,
+              0
+            ]
+          },
+          "comment": "Step north out of Hazelmere's hut after opening the door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 190,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2459,
+            3383,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2370,
+              3384,
+              2500,
+              3530,
+              0
+            ]
+          },
+          "comment": "Re-enter Tree Gnome Stronghold through the south gate before reporting to King Narnode"
         },
         {
           "kind": "talk",

@@ -706,18 +706,6 @@
           "comment": "Leave the exit tunnel back near Rellekka"
         },
         {
-          "kind": "equip",
-          "style": "magic",
-          "forbid_slots": [
-            "hat",
-            "torso",
-            "legs"
-          ],
-          "food_hp": 380,
-          "reserved_slots": 6,
-          "comment": "Remove magic-penalty armour and prepare for the duel"
-        },
-        {
           "kind": "walk",
           "tile": [
             2827,

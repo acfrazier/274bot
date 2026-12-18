@@ -14,6 +14,14 @@
     {
       "skill": "crafting",
       "level": 5
+    },
+    {
+      "skill": "cooking",
+      "level": 30
+    },
+    {
+      "skill": "ranged",
+      "level": 30
     }
   ],
   "extra_coins": 50,
@@ -69,11 +77,11 @@
     },
     {
       "item": "tomato",
-      "qty": 1
+      "qty": 2
     },
     {
       "item": "cabbage",
-      "qty": 1
+      "qty": 2
     },
     {
       "item": "logs",
@@ -81,7 +89,7 @@
     },
     {
       "item": "equa_leaves",
-      "qty": 1
+      "qty": 2
     },
     {
       "item": "doogleleaves",
@@ -219,6 +227,13 @@
             0
           ],
           "radius": 4,
+          "until_not_in_area": [
+            2600,
+            9350,
+            2700,
+            9420,
+            0
+          ],
           "skip_if": {
             "not_in_area": [
               2600,
@@ -233,8 +248,8 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 340,
-          "reserved_slots": 9,
+          "food_hp": 140,
+          "reserved_slots": 14,
           "comment": "Equip melee gear for the Feldip wolves"
         },
         {
@@ -248,13 +263,13 @@
           "radius": 16,
           "neural": false,
           "loot": "wolf_bones",
-          "kill_count": 6,
+          "kill_count": 8,
           "budget_ticks": 500,
           "skip_if": {
             "any": [
               {
                 "has_item": "wolf_bones",
-                "has_qty": 6
+                "has_qty": 8
               },
               {
                 "has_item": "ogre_arrow",
@@ -317,7 +332,7 @@
           "item": "chisel",
           "target_kind": "item",
           "target": "wolf_bones",
-          "repeat": 6,
+          "repeat": 0,
           "skip_if": {
             "any": [
               {
@@ -408,6 +423,7 @@
           ],
           "radius": 4,
           "choices": [
+            "Ok, I'll make the 'stabbers' for you.",
             "How do we make the chompys come?",
             "Ok, thanks."
           ],
@@ -416,7 +432,7 @@
       ]
     },
     {
-      "stage": 2,
+      "stage": 10,
       "stage_max": 14,
       "comment": "Confirm bait instructions with Rantz",
       "journal_markers": [
@@ -443,7 +459,7 @@
       ]
     },
     {
-      "stage": 3,
+      "stage": 15,
       "stage_max": 24,
       "comment": "Get ogre bellows from the chest, fill with swamp gas, inflate a toad, show Rantz",
       "journal_markers": [
@@ -488,7 +504,7 @@
             "has_item": "empty_ogre_bellows"
           },
           "comment": "Lift the rock off the ogre chest",
-          "until_chat": "manage to lift the huge rock"
+          "until_chat": "You manage to lift the huge rock"
         },
         {
           "kind": "interact",
@@ -517,6 +533,13 @@
             0
           ],
           "radius": 4,
+          "until_not_in_area": [
+            2600,
+            9350,
+            2700,
+            9420,
+            0
+          ],
           "skip_if": {
             "not_in_area": [
               2600,
@@ -780,7 +803,8 @@
             "Come on, let me have a go...",
             "I'm actually quite strong... please let me try."
           ],
-          "comment": "Ask Rantz for his ogre bow"
+          "until_item": "ogre_bow",
+          "comment": "Ask Rantz for his ogre bow and wait until it enters inventory"
         }
       ]
     },
@@ -796,25 +820,216 @@
             "righthand": "ogre_bow",
             "quiver": "ogre_arrow"
           },
-          "food_hp": 40,
-          "reserved_slots": 12,
-          "comment": "Equip Rantz's ogre bow and ogre arrows"
+          "comment": "Equip Rantz's ogre bow and ogre arrows in place (chompy does not fight back)"
         },
         {
-          "kind": "combat",
-          "npc": "Chompy bird",
-          "npc_id": 1015,
+          "kind": "use",
+          "item": "empty_ogre_bellows",
+          "target_kind": "loc",
+          "target": "Swamp bubbles",
+          "tile": [
+            2598,
+            2963,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "empty_ogre_bellows"
+              },
+              {
+                "has_item": "filled_ogre_bellow3"
+              },
+              {
+                "has_item": "bloated_toad",
+                "has_qty": 3
+              }
+            ]
+          },
+          "repeat": 1,
+          "comment": "Refill ogre bellows at the swamp bubbles before baiting a fresh chompy"
+        },
+        {
+          "kind": "use",
+          "item": "filled_ogre_bellow3",
+          "target_kind": "npc",
+          "target": "Swamp toad",
+          "tile": [
+            2599,
+            2962,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "filled_ogre_bellow3"
+              },
+              {
+                "has_item": "bloated_toad",
+                "has_qty": 3
+              }
+            ]
+          },
+          "comment": "Inflate swamp toad 1 for fresh chompy spawn"
+        },
+        {
+          "kind": "wait",
+          "ticks": 4,
+          "comment": "Wait for bloated toad 1 inflation to settle in inventory"
+        },
+        {
+          "kind": "use",
+          "item": "filled_ogre_bellow2",
+          "target_kind": "npc",
+          "target": "Swamp toad",
+          "tile": [
+            2599,
+            2962,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "filled_ogre_bellow2"
+              },
+              {
+                "has_item": "bloated_toad",
+                "has_qty": 3
+              }
+            ]
+          },
+          "comment": "Inflate swamp toad 2 for fresh chompy spawn"
+        },
+        {
+          "kind": "wait",
+          "ticks": 4,
+          "comment": "Wait for bloated toad 2 inflation to settle in inventory"
+        },
+        {
+          "kind": "use",
+          "item": "filled_ogre_bellow1",
+          "target_kind": "npc",
+          "target": "Swamp toad",
+          "tile": [
+            2599,
+            2962,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "filled_ogre_bellow1"
+              },
+              {
+                "has_item": "bloated_toad",
+                "has_qty": 3
+              }
+            ]
+          },
+          "comment": "Inflate swamp toad 3 for fresh chompy spawn"
+        },
+        {
+          "kind": "wait",
+          "ticks": 4,
+          "comment": "Wait for bloated toad 3 inflation to settle in inventory"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2636,
+            2966,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "lacks_item": "bloated_toad"
+          },
+          "comment": "Walk to bait clearing tile 1"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Bloated toad",
+          "action": "Drop",
+          "skip_if": {
+            "lacks_item": "bloated_toad"
+          },
+          "comment": "Drop bloated toad 1"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2635,
+            2966,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "lacks_item": "bloated_toad"
+          },
+          "comment": "Walk to bait clearing tile 2"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Bloated toad",
+          "action": "Drop",
+          "skip_if": {
+            "lacks_item": "bloated_toad"
+          },
+          "comment": "Drop bloated toad 2"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2637,
+            2966,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "lacks_item": "bloated_toad"
+          },
+          "comment": "Walk to bait clearing tile 3"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Bloated toad",
+          "action": "Drop",
+          "skip_if": {
+            "lacks_item": "bloated_toad"
+          },
+          "comment": "Drop bloated toad 3"
+        },
+        {
+          "kind": "wait",
+          "ticks": 80,
+          "comment": "Wait all 3 bloated-toad spawn rolls (25t each) for a fresh chompy bird"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "id": 1015,
+          "name": "Chompy bird",
+          "action": "Attack",
           "tile": [
             2630,
             2975,
             0
           ],
           "radius": 18,
-          "neural": false,
-          "loot": "raw_chompy",
-          "kill_count": 1,
-          "budget_ticks": 300,
-          "comment": "Shoot the chompy bird with the ogre bow"
+          "rewind_to": 1,
+          "comment": "Shoot the chompy bird with the ogre bow (opnpc5 Attack)"
+        },
+        {
+          "kind": "wait",
+          "ticks": 80,
+          "comment": "Wait for ogre arrows to finish off the chompy bird (stage -> 50)"
         }
       ]
     },
@@ -823,6 +1038,14 @@
       "stage_max": 54,
       "comment": "Pluck the dead chompy bird if needed and show it to Rantz",
       "steps": [
+        {
+          "kind": "wait",
+          "ticks": 2,
+          "skip_if": {
+            "has_item": "raw_chompy"
+          },
+          "comment": "Wait 2 ticks for the dead chompy bird carcass to finish spawning"
+        },
         {
           "kind": "interact",
           "target_kind": "npc",
@@ -833,13 +1056,38 @@
             2975,
             0
           ],
-          "radius": 12,
+          "radius": 24,
+          "skip_if": {
+            "has_item": "raw_chompy"
+          },
+          "comment": "Pluck the chompy bird carcass for raw chompy",
+          "until_chat": "start plucking the chompy bird"
+        },
+        {
+          "kind": "wait",
+          "ticks": 6,
+          "skip_if": {
+            "has_item": "raw_chompy"
+          },
+          "comment": "Wait 6 ticks for pluck p_delay(1) to spawn Raw chompy on the ground"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Raw chompy",
+          "action": "Take",
+          "tile": [
+            2630,
+            2975,
+            0
+          ],
+          "radius": 24,
           "until_item": "raw_chompy",
           "until_qty": 1,
           "skip_if": {
             "has_item": "raw_chompy"
           },
-          "comment": "Pluck the chompy bird carcass for raw chompy"
+          "comment": "Pick up the raw chompy dropped on the ground after plucking"
         },
         {
           "kind": "talk",
@@ -860,6 +1108,35 @@
       "stage_max": 59,
       "comment": "Ask Bugs and Fycie their ingredients, gather all possible seasonings, and cook the seasoned chompy",
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2629,
+            2998,
+            0
+          ],
+          "radius": 4,
+          "until_in_area": [
+            2620,
+            9370,
+            2660,
+            9410,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              2620,
+              9370,
+              2660,
+              9410,
+              0
+            ]
+          },
+          "comment": "Enter Rantz's cave before asking Bugs and Fycie their flavour"
+        },
         {
           "kind": "talk",
           "npc": "Bugs",
@@ -885,6 +1162,43 @@
           "comment": "Ask Fycie what flavour she wants"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3380,
+          "name": "Cave exit",
+          "action": "Walk through",
+          "tile": [
+            2646,
+            9377,
+            0
+          ],
+          "radius": 4,
+          "until_not_in_area": [
+            2620,
+            9370,
+            2660,
+            9410,
+            0
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2620,
+              9370,
+              2660,
+              9410,
+              0
+            ]
+          },
+          "comment": "Exit Rantz's cave before banking/acquiring seasonings"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 40,
+          "min_free_slots": 10,
+          "comment": "Re-equip Rune gear and free inventory slots before withdrawing all 6 seasonings"
+        },
+        {
           "kind": "acquire",
           "item": "potato",
           "qty": 1,
@@ -903,25 +1217,28 @@
         {
           "kind": "acquire",
           "item": "tomato",
-          "qty": 1,
+          "qty": 2,
           "skip_if": {
-            "has_item": "tomato"
+            "has_item": "tomato",
+            "has_qty": 2
           }
         },
         {
           "kind": "acquire",
           "item": "cabbage",
-          "qty": 1,
+          "qty": 2,
           "skip_if": {
-            "has_item": "cabbage"
+            "has_item": "cabbage",
+            "has_qty": 2
           }
         },
         {
           "kind": "acquire",
           "item": "equa_leaves",
-          "qty": 1,
+          "qty": 2,
           "skip_if": {
-            "has_item": "equa_leaves"
+            "has_item": "equa_leaves",
+            "has_qty": 2
           }
         },
         {
@@ -948,6 +1265,14 @@
             "has_item": "cooked_s_chompy"
           },
           "comment": "Cook the seasoned chompy on Rantz's spit-roast"
+        },
+        {
+          "kind": "wait",
+          "ticks": 8,
+          "skip_if": {
+            "has_item": "cooked_s_chompy"
+          },
+          "comment": "Wait for the spit-roast cooking animation to produce cooked_s_chompy"
         }
       ]
     },
