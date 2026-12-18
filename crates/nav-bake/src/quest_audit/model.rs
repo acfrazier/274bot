@@ -15,13 +15,50 @@ pub struct AuditQuestDoc {
     #[serde(default)]
     pub allow_wilderness: bool,
     #[serde(default)]
+    pub min_qp: i32,
+    #[serde(default)]
     pub prereqs: Vec<String>,
+    #[serde(default)]
+    pub skills: Vec<AuditSkillReq>,
+    #[serde(default)]
+    pub extra_coins: i64,
     #[serde(default)]
     pub must_keep: Vec<String>,
     #[serde(default)]
     pub items: Vec<AuditItemReq>,
     #[serde(default)]
+    pub gear: Option<AuditGearSpec>,
+    #[serde(default)]
+    pub food_hp: Option<i32>,
+    #[serde(default)]
+    pub reserved_slots: Option<usize>,
+    #[serde(default)]
     pub sequences: Vec<AuditSequence>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AuditSkillReq {
+    pub skill: String,
+    pub level: i32,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct AuditGearSpec {
+    #[serde(default)]
+    pub style: Option<String>,
+    #[serde(default)]
+    pub locked_slots: BTreeMap<String, String>,
+    #[serde(default)]
+    pub forbid_slots: Vec<String>,
+}
+
+impl AuditQuestDoc {
+    pub fn is_complete(&self, varp_val: i32) -> bool {
+        if let Some(bit) = self.complete_bit {
+            return bit < 31 && (varp_val & (1i32 << bit)) != 0;
+        }
+        self.complete > 0 && varp_val >= self.complete
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -53,6 +90,8 @@ pub enum AuditStep {
         qty: i32,
         #[serde(default)]
         method: Option<String>,
+        #[serde(default)]
+        allow_wilderness: Option<bool>,
         #[serde(default)]
         skip_if: Option<serde_json::Value>,
     },
@@ -95,6 +134,8 @@ pub enum AuditStep {
         #[serde(default)]
         continue_only: bool,
         #[serde(default)]
+        until_dialog: Option<String>,
+        #[serde(default)]
         skip_if: Option<serde_json::Value>,
     },
     Interact {
@@ -112,6 +153,14 @@ pub enum AuditStep {
         choices: Vec<String>,
         #[serde(default)]
         until_item: Option<String>,
+        #[serde(default = "one_i32")]
+        until_qty: i32,
+        #[serde(default)]
+        until_in_area: Option<[i32; 5]>,
+        #[serde(default)]
+        until_not_in_area: Option<[i32; 5]>,
+        #[serde(default)]
+        allow_wilderness: Option<bool>,
         #[serde(default)]
         skip_if: Option<serde_json::Value>,
     },
@@ -128,6 +177,8 @@ pub enum AuditStep {
         radius: i32,
         #[serde(default)]
         choices: Vec<String>,
+        #[serde(default)]
+        repeat: Option<u32>,
         #[serde(default)]
         skip_if: Option<serde_json::Value>,
     },
@@ -158,6 +209,8 @@ pub enum AuditStep {
         radius: i32,
         #[serde(default)]
         choices: Vec<String>,
+        #[serde(default)]
+        until_chat: Option<String>,
         #[serde(default)]
         skip_if: Option<serde_json::Value>,
     },

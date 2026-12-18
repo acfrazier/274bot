@@ -199,6 +199,7 @@ const fn tiles_close(a: WorldTile, b: WorldTile, dist: i32) -> bool {
 fn permissive_world_state(doc: &AuditQuestDoc) -> WorldState {
     let mut state = WorldState::empty().with_map_members(doc.members || true);
     state.admit_unknown_quest_gates = true;
+    state.bypass_quest = Some(std::sync::Arc::from(doc.id.as_str()));
     for skill in 0..21 {
         state.stats.insert(skill, 99);
     }
