@@ -6,7 +6,10 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::widgets::{Block, Borders, Clear, Widget};
 
-use frontend_core::scripts::{format_setting_value, ParameterOptions, SettingView};
+use frontend_core::scripts::{
+    array_editor_enabled, format_setting_value, OptionsSource, ParamType, ParameterOptions,
+    SettingView, INHERITED_WALK_PERMISSION, WALK_PERMISSION_GROUP, WALK_PERMISSION_HINT,
+};
 
 use super::ParamsPane;
 
@@ -86,7 +89,7 @@ impl<'a> ParamsPane<'a> {
         out: &mut RenderedLines<'b>,
     ) {
         let mut stored_quest = None;
-        if def.options_from() == Some("gather:sites") && opts.preserved() > 0 {
+        if def.options_from() == Some(OptionsSource::GatherSites) && opts.preserved() > 0 {
             out.detail.unavailable_current = Some(display_value(self.bag, def, &opts));
             out.detail.site_reason_detail = true;
         } else if let Some(stored) = stored_quest_reason(bag, def, &opts) {
@@ -216,16 +219,8 @@ impl<'a> ParamsPane<'a> {
     ) {
         let mut last_group: Option<&str> = None;
         for (i, def) in rows.iter().copied().enumerate() {
-            let group = if self
-                .state
-                .walk_permissions
-                .permission_enabled(def.id())
-                .is_some()
-            {
-                Some("Walk permissions")
-            } else {
-                def.group()
-            };
+            let group =
+                def.parameter_group(self.state.walk_permissions.permission_enabled(def.id()));
             if group != last_group {
                 last_group = group;
                 push_group_header(group, out);
@@ -270,7 +265,7 @@ impl<'a> ParamsPane<'a> {
 
     fn permission_value(&self, def: SettingView<'_>, global: bool) -> String {
         if global {
-            return "On (inherited globally; script cannot veto)".into();
+            return INHERITED_WALK_PERMISSION.into();
         }
         let enabled = self
             .bag
@@ -294,7 +289,7 @@ impl<'a> ParamsPane<'a> {
     ) -> (String, Option<String>) {
         if def.options_from().is_some()
             && options.is_empty()
-            && !self.array_editor_enabled(def, &options)
+            && !array_editor_enabled(def, self.bag, &options)
         {
             let text = self.empty_options_text(def, i, &options, out);
             return (text, None);
@@ -311,7 +306,7 @@ impl<'a> ParamsPane<'a> {
         options: &ParameterOptions,
         out: &mut RenderedLines<'_>,
     ) -> String {
-        if def.options_from() == Some("loadouts") {
+        if def.options_from() == Some(OptionsSource::Loadouts) {
             let stored = self
                 .bag
                 .get(def.id())
@@ -326,11 +321,11 @@ impl<'a> ParamsPane<'a> {
         let current = display_value(self.bag, def, options);
         if i == self.state.cursor {
             out.detail.unavailable_current = Some(current);
-            out.detail.site_reason_detail = def.options_from() == Some("gather:sites");
+            out.detail.site_reason_detail = def.options_from() == Some(OptionsSource::GatherSites);
             out.detail.quest_detail = None;
             return "options unavailable".to_string();
         }
-        if !self.state.editing && def.options_from() == Some("gather:sites") {
+        if !self.state.editing && def.options_from() == Some(OptionsSource::GatherSites) {
             out.detail.unavailable_current = Some(current.clone());
             out.detail.site_reason_detail = true;
             out.detail.quest_detail = None;
@@ -347,7 +342,7 @@ impl<'a> ParamsPane<'a> {
         out: &mut RenderedLines<'b>,
     ) {
         if !self.state.editing
-            && def.options_from() == Some("gather:sites")
+            && def.options_from() == Some(OptionsSource::GatherSites)
             && options.preserved() > 0
         {
             out.detail.unavailable_current = Some(display_value(self.bag, def, &options));
@@ -411,14 +406,13 @@ fn push_group_header(group: Option<&str>, out: &mut RenderedLines<'_>) {
         return;
     };
     out.lines.push(format!("— {g} —"));
-    if g == "Walk permissions" {
-        out.lines
-            .push("Allow for this script even when the global setting is off.".to_owned());
+    if g == WALK_PERMISSION_GROUP {
+        out.lines.push(WALK_PERMISSION_HINT.to_owned());
     }
 }
 
 fn number_range(def: SettingView<'_>) -> String {
-    if def.ty() != "number" {
+    if def.ty() != ParamType::Number {
         return String::new();
     }
     match def.bounds() {
@@ -481,7 +475,7 @@ fn stored_quest_reason<'a>(
 ) -> Option<&'a serde_json::Value> {
     if !matches!(
         def.options_from(),
-        Some("released-paths" | "released-path-order")
+        Some(OptionsSource::ReleasedPaths | OptionsSource::ReleasedPathOrder)
     ) || options.preserved() == 0
     {
         return None;

@@ -11,6 +11,7 @@ use nav_planner::world::NavWorld;
 use crate::launch::BoundProfile;
 
 use super::cache::WalkMapCacheError;
+use super::controller::{probe_due, WalkMapController};
 use super::entry::{WalkMapEntry, WalkSourceStatus};
 use super::services::WalkServices;
 
@@ -97,6 +98,78 @@ impl WalkCatalogue {
     /// for the reason shown when it is empty.
     pub fn towns(&self) -> impl ExactSizeIterator<Item = WalkMapEntry<'_>> {
         self.0.towns().map(WalkMapEntry)
+    }
+}
+
+impl WalkMapController {
+    pub fn bind_catalogue<Io>(
+        &mut self,
+        core: &crate::OperatorSession<Io>,
+        profile: &BoundProfile,
+        world: Arc<NavWorld>,
+        ready: Arc<WalkReadyCatalogue>,
+        current: Option<&WalkCatalogue>,
+    ) -> Option<Arc<WalkCatalogue>> {
+        let nav = nav_planner::producer::identity(&world)
+            .ok()
+            .map(|identity| identity.pack());
+        let same = current.is_some_and(|catalogue| {
+            catalogue.identity() == ready.identity()
+                && Some(catalogue.nav_pack_id()) == nav
+                && catalogue.client_status() == WalkSourceStatus::Available
+        });
+        if same && (self.named || profile.game_data().is_none() && core.game_data().is_none()) {
+            return None;
+        }
+        if self
+            .failed
+            .as_ref()
+            .is_some_and(|failed| failed.matches_binding(profile, nav, &ready))
+            && !probe_due(&mut self.last_retry)
+        {
+            return None;
+        }
+        let inputs = WalkCatalogueBuildInputs::new(profile, &world, &ready);
+        if self.failed.as_ref() == Some(&inputs) {
+            return None;
+        }
+        let result = core
+            .walk_catalogue_from_ready(profile, world, ready)
+            .and_then(|(catalogue, named)| match (named, core.game_data()) {
+                (false, Some(data)) => catalogue
+                    .with_game_data(data)
+                    .map(|catalogue| (catalogue, true))
+                    .map_err(WalkMapCacheError::map_error),
+                _ => Ok((catalogue, named)),
+            });
+        self.finish_binding(inputs, result)
+    }
+
+    fn finish_binding(
+        &mut self,
+        inputs: WalkCatalogueBuildInputs,
+        result: Result<(WalkCatalogue, bool), WalkMapCacheError>,
+    ) -> Option<Arc<WalkCatalogue>> {
+        match result {
+            Ok((catalogue, named)) => {
+                self.named = named;
+                self.failed = None;
+                self.last_retry = None;
+                Some(Arc::new(catalogue))
+            }
+            Err(error) => {
+                api::host_log!(
+                    stderr;
+                    api::hostlog::Category::Lifecycle,
+                    api::hostlog::Level::Error,
+                    "WalkTo map catalogue: {error}"
+                );
+                self.failed = Some(inputs);
+                self.last_retry = Some(std::time::Instant::now());
+                self.named = false;
+                None
+            }
+        }
     }
 }
 

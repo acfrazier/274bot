@@ -12,8 +12,8 @@ mod catalog {
 
     use super::*;
     use crate::scripts::{
-        sel_from_assignment, AssignmentCommandResult, CardSource, PendingAssignmentWrite,
-        ScriptChoice, Scripts, SettingRef,
+        sel_from_assignment, AssignmentCommandResult, CardSource, ParamType,
+        PendingAssignmentWrite, ScriptChoice, Scripts, SettingRef,
     };
     use crate::test_support::{empty_play, FixtureProfile, IsolatedStores, VaultFixture};
     use crate::OperatorSession;
@@ -105,15 +105,18 @@ mod catalog {
 
         let schema = card.schema();
         let policy = schema.get("policy_path").expect("policy_path setting");
-        assert_eq!(policy.ty(), "string");
+        assert_eq!(policy.ty(), ParamType::String);
         assert_eq!(policy.default(), Some("pve"));
         let team = schema.get("team").expect("team setting");
-        assert_eq!(team.ty(), "string");
+        assert_eq!(team.ty(), ParamType::String);
         assert_eq!(
             schema.get("finish").expect("finish setting").ty(),
-            "boolean"
+            ParamType::Boolean
         );
-        assert_eq!(schema.get("foodCount").expect("foodCount").ty(), "number");
+        assert_eq!(
+            schema.get("foodCount").expect("foodCount").ty(),
+            ParamType::Number
+        );
 
         let names: Vec<_> = scripts
             .browse_cards_marked()

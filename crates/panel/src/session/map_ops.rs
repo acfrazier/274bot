@@ -8,46 +8,20 @@ impl Session {
         let Some(profile) = self.server_profile().map(BoundProfile::share) else {
             return;
         };
-        if self.map_desk.map_demand().is_none() {
-            self.map_desk
-                .stage_open_demand(profile.share(), WalkMapDemand::Images);
+        if self.map_desk.stage_open(&profile, WalkMapDemand::Images) {
             self.submit(
                 OperatorCommand::Map(MapCommand::OpenMapDemand),
                 Targets::Application,
             );
         }
-        self.core.poll_map_demand(&mut self.map_desk);
-        let demand = self.map_desk.map_demand().map(|handle| {
-            (
-                handle.demand(),
-                handle.is_ready(),
-                handle.ready_images().ok().flatten(),
-                handle.ready_catalogue().ok(),
-            )
-        });
-        let Some((kind, ready, images, catalogue)) = demand else {
-            return;
-        };
-        if ready {
-            if self.map_images.is_none() {
-                if let Some(images) = images {
-                    self.map_images = Some(images);
-                } else {
-                    self.map_desk.note_ready_without_terrain(kind);
-                }
-            }
-            if let Some(catalogue) = catalogue {
-                self.bind_ready_catalogue(world.clone(), catalogue);
-            }
-        } else if self.map_catalogue.is_none() || !self.map_catalogue_named {
-            let now = Instant::now();
-            if let Some(Some(ready)) =
-                probe_published_catalogue(&mut self.map_catalogue_probe, now, || {
-                    frontend_core::walk_map::peek_walk_catalogue(&profile)
-                })
-            {
-                self.bind_ready_catalogue(world.clone(), ready);
-            }
+        let ready = self
+            .map_desk
+            .poll(&mut self.core, &profile, self.map_catalogue.is_some());
+        if self.map_images.is_none() {
+            self.map_images = self.map_desk.ready_images();
+        }
+        if let Some(ready) = ready {
+            self.bind_ready_catalogue(&profile, world.clone(), ready);
         }
         self.refresh_observed_map_services(world);
     }
@@ -100,204 +74,49 @@ impl Session {
     }
 
     pub fn release_walk_map(&mut self) {
-        if self.map_desk.needs_release() {
+        if self.map_desk.prepare_release() {
             self.submit(
                 OperatorCommand::Map(MapCommand::ReleaseMapDemand),
                 Targets::Application,
             );
         }
-        self.map_catalogue_probe = None;
         self.map_images = None;
         self.map_catalogue = None;
         self.observed_map_services.clear();
-        self.map_catalogue_named = false;
-        self.map_catalogue_unavailable = false;
-        self.map_catalogue_failed_inputs = None;
         self.map_model.close();
     }
 
     pub fn map_bind_status(&self) -> Option<String> {
-        if self.map_catalogue_unavailable {
-            return Some(String::from("map catalogue unavailable"));
-        }
-        let status = self.map_desk.map_demand()?.status();
-        match status.state() {
-            WalkMapJobState::Ready => None,
-            WalkMapJobState::Queued => Some(String::from("map queued")),
-            WalkMapJobState::Running => self.map_running_line(&status),
-            WalkMapJobState::Paused => Some(String::from("map bake paused")),
-            WalkMapJobState::Cancelled => Some(String::from("map bake cancelled")),
-            WalkMapJobState::Failed => Some(format!(
-                "map bake failed: {}",
-                status.failure().unwrap_or("unknown error")
-            )),
-        }
+        self.map_desk.bind_status()
     }
 
-    /// The Running job's line: its message when one is set, else the
-    /// stage and the completed/total fraction.
-    fn map_running_line(
-        &self,
-        status: &frontend_core::walk_map::WalkMapJobStatus,
-    ) -> Option<String> {
-        match status.progress() {
-            Some(progress) if !progress.message().is_empty() => Some(progress.message().to_owned()),
-            Some(progress) => {
-                let stage = match progress.stage() {
-                    WalkMapStage::ReadingCache => "reading cache",
-                    WalkMapStage::DerivingPois => "deriving POIs",
-                    WalkMapStage::BakingPlane => "baking terrain",
-                    WalkMapStage::BuildingZoomLevels => "building zoom",
-                    WalkMapStage::Publishing => "publishing",
-                };
-                Some(format!(
-                    "{stage} · {}/{}",
-                    progress.completed(),
-                    progress.total()
-                ))
-            }
-            None => Some(String::from("map running")),
-        }
-    }
-
-    pub(crate) fn mark_map_catalogue_unavailable(
+    fn bind_ready_catalogue(
         &mut self,
-        error: impl std::fmt::Display,
-        failed_inputs: frontend_core::walk_map::WalkCatalogueBuildInputs,
-    ) {
-        self.map_catalogue_probe = Some(Instant::now());
-        if self.map_catalogue_unavailable
-            && self.map_catalogue_failed_inputs.as_ref() == Some(&failed_inputs)
-        {
-            return;
-        }
-        api::host_log!(
-            stderr;
-            api::hostlog::Category::Lifecycle,
-            api::hostlog::Level::Error,
-            "WalkTo map catalogue: {error}"
-        );
-        self.map_catalogue_unavailable = true;
-        self.map_catalogue_failed_inputs = Some(failed_inputs);
-        self.map_catalogue = None;
-        self.map_catalogue_named = false;
-        self.map_model.close();
-    }
-
-    pub(crate) fn bind_ready_catalogue(
-        &mut self,
+        profile: &BoundProfile,
         world: Option<Arc<NavWorld>>,
         ready: Arc<frontend_core::walk_map::WalkReadyCatalogue>,
     ) {
-        let profile = self.server_profile().map(BoundProfile::share);
         let Some(world) = world
             .or_else(|| self.core.nav_world())
-            .or_else(|| profile.as_ref().and_then(BoundProfile::world))
+            .or_else(|| profile.world())
             .or_else(crate::picker::pack)
         else {
             return;
         };
-        let Some(profile) = profile else {
-            return;
-        };
-        let identity = ready.identity();
-        let nav = nav_planner::producer::identity(world.as_ref())
-            .ok()
-            .map(|identity| identity.pack());
-        let data = profile.game_data().or_else(|| self.core.game_data());
-        let same = self.map_catalogue.as_ref().is_some_and(|catalogue| {
-            catalogue.identity() == identity
-                && Some(catalogue.nav_pack_id()) == nav
-                && catalogue.client_status() == WalkSourceStatus::Available
-        });
-        if !self.map_catalogue_unavailable && same && (self.map_catalogue_named || data.is_none()) {
-            return;
-        }
-        let Some(failed_inputs) = self.catalogue_build_inputs(&profile, &world, &ready, nav) else {
-            return;
-        };
-        if self.map_catalogue_unavailable {
-            self.map_catalogue_unavailable = false;
-            self.map_catalogue_failed_inputs = None;
-        }
-        self.finish_catalogue_binding(&profile, world, ready, failed_inputs, data);
-    }
-
-    /// The build inputs of the next probe after a failed bind, or `None`
-    /// when the probe throttle says to wait for the failure to change.
-    fn catalogue_build_inputs(
-        &mut self,
-        profile: &BoundProfile,
-        world: &Arc<NavWorld>,
-        ready: &Arc<frontend_core::walk_map::WalkReadyCatalogue>,
-        nav: Option<nav_planner::contract::PackId>,
-    ) -> Option<frontend_core::walk_map::WalkCatalogueBuildInputs> {
-        if !self.map_catalogue_unavailable {
-            return Some(frontend_core::walk_map::WalkCatalogueBuildInputs::new(
-                profile, world, ready,
-            ));
-        }
-        if self
-            .map_catalogue_failed_inputs
-            .as_ref()
-            .is_some_and(|failed| failed.matches_binding(profile, nav, ready))
+        let was_unavailable = self.map_desk.unavailable();
+        if let Some(catalogue) = self.map_desk.bind_catalogue(
+            &self.core,
+            profile,
+            world,
+            ready,
+            self.map_catalogue.as_deref(),
+        ) {
+            self.map_catalogue = Some(catalogue);
+        } else if self.map_desk.unavailable() && (!was_unavailable || self.map_catalogue.is_some())
         {
-            let now = Instant::now();
-            if self
-                .map_catalogue_probe
-                .is_some_and(|at| now.duration_since(at) < MAP_CATALOGUE_PROBE)
-            {
-                return None;
-            }
-            self.map_catalogue_probe = Some(now);
-            let inputs =
-                frontend_core::walk_map::WalkCatalogueBuildInputs::new(profile, world, ready);
-            if self.map_catalogue_failed_inputs.as_ref() == Some(&inputs) {
-                return None;
-            }
-            Some(inputs)
-        } else {
-            self.map_catalogue_probe = Some(Instant::now());
-            Some(frontend_core::walk_map::WalkCatalogueBuildInputs::new(
-                profile, world, ready,
-            ))
+            self.map_catalogue = None;
+            self.map_model.close();
         }
-    }
-
-    /// Build the catalogue from the ready inputs (with game data when the
-    /// profile is not named), store it, or mark the catalogue unavailable.
-    fn finish_catalogue_binding(
-        &mut self,
-        profile: &BoundProfile,
-        world: Arc<NavWorld>,
-        ready: Arc<frontend_core::walk_map::WalkReadyCatalogue>,
-        failed_inputs: frontend_core::walk_map::WalkCatalogueBuildInputs,
-        data: Option<Arc<api::game_data::SelectedGameData>>,
-    ) {
-        let (catalogue, profile_named) =
-            match self.core.walk_catalogue_from_ready(profile, world, ready) {
-                Ok(result) => result,
-                Err(error) => {
-                    self.mark_map_catalogue_unavailable(error, failed_inputs);
-                    return;
-                }
-            };
-        let has_data = data.is_some();
-        let catalogue = match data {
-            Some(data) if !profile_named => match catalogue.with_game_data(data) {
-                Ok(named) => named,
-                Err(error) => {
-                    self.mark_map_catalogue_unavailable(error, failed_inputs);
-                    return;
-                }
-            },
-            _ => catalogue,
-        };
-        self.map_catalogue_probe = None;
-        self.map_catalogue_failed_inputs = None;
-        self.map_catalogue_unavailable = false;
-        self.map_catalogue_named = profile_named || has_data;
-        self.map_catalogue = Some(Arc::new(catalogue));
     }
 
     fn refresh_observed_map_services(&mut self, world: Option<Arc<NavWorld>>) {

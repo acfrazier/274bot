@@ -56,8 +56,8 @@ pub use quester_ui::{
     QuesterLiveView, QuesterUiStore,
 };
 pub use vocab::{
-    format_setting_value, source_badge, CardRuntime, CardSource, CompiledCardId, OwnedSchema,
-    SchemaRef, ScriptChoice, ScriptRunState, SettingView, StatusView,
+    format_setting_value, source_badge, CardRuntime, CardSource, CompiledCardId, OptionsSource,
+    OwnedSchema, ParamType, SchemaRef, ScriptChoice, ScriptRunState, SettingView, StatusView,
 };
 #[cfg(any(feature = "js", feature = "luau"))]
 pub use vocab::{LoadFailureView, LoadStage};
@@ -72,8 +72,9 @@ mod start_admit;
 mod start_tally;
 use parameter_edit::ParameterEdit;
 pub use parameter_edit::{
-    parse_parameter_text, resolve_parameter_options, ParameterCommit, ParameterEditKey,
-    ParameterOptions,
+    array_editor_enabled, parse_parameter_text, resolve_parameter_options, ParameterCommit,
+    ParameterEditKey, ParameterOptions, INHERITED_WALK_PERMISSION, WALK_PERMISSION_GROUP,
+    WALK_PERMISSION_HINT,
 };
 
 mod sync;

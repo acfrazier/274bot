@@ -1,4 +1,4 @@
-use crate::scripts::SettingView;
+use crate::scripts::{ParamType, SettingView};
 use serde_json::Value;
 
 /// Parse and validate a field as its editor is changed. Option values are the
@@ -8,15 +8,18 @@ pub fn parse_parameter_text(
     text: &str,
     options: &[String],
 ) -> Result<Value, String> {
-    let def = def.def();
-    let value = match def.ty.as_str() {
-        "number" => parse_number_field(text, def)?,
-        "string" => Value::String(text.to_owned()),
-        "tile" => parse_tile(text)?,
-        "list" | "string[]" => script::coerce_setting_value("list", &Value::String(text.into())),
-        other => return Err(format!("unsupported type {other}")),
+    let value = match def.ty() {
+        ParamType::Number => parse_number_field(text, def.def())?,
+        ParamType::String => Value::String(text.to_owned()),
+        ParamType::Tile => parse_tile(text)?,
+        ParamType::List | ParamType::StringArray => {
+            script::coerce_setting_value("list", &Value::String(text.into()))
+        }
+        ParamType::Boolean | ParamType::Invalid(_) => {
+            return Err(format!("unsupported type {}", def.def().ty));
+        }
     };
-    validate_against_options(&value, options, &def.ty)?;
+    validate_against_options(&value, options, &def.def().ty)?;
     Ok(value)
 }
 

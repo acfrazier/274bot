@@ -8,6 +8,7 @@ mod action;
 mod cache;
 mod catalogue;
 mod context;
+mod controller;
 mod demand;
 mod entry;
 mod job;
@@ -27,6 +28,7 @@ pub use catalogue::{
     WalkReadyCatalogue, WALK_TOWNS_TITLE,
 };
 pub use context::WalkMapContext;
+pub use controller::{walk_map_stage_label, WalkMapController};
 pub use demand::{reap_walk_map_demand, WalkMapDemand, WalkMapDemandHandle};
 pub use entry::{WalkMapEntry, WalkMeaning, WalkSourceStatus};
 pub use host::walk_map::RouteSources;

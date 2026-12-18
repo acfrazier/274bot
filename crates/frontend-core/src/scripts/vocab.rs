@@ -18,7 +18,7 @@ pub use cards::{CompiledCardId, ScriptChoice};
 #[cfg(any(feature = "js", feature = "luau"))]
 pub use load_failure::LoadFailureView;
 pub use schema::{OwnedSchema, SchemaRef};
-pub use setting::{format_setting_value, SettingView};
+pub use setting::{format_setting_value, OptionsSource, ParamType, SettingView};
 #[cfg(feature = "js")]
 pub use states::LoadShape;
 #[cfg(any(feature = "js", feature = "luau"))]

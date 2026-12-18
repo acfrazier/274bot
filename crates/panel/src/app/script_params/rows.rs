@@ -4,9 +4,11 @@ use super::super::*;
 #[cfg(feature = "js")]
 use super::script_parameter_value_issue;
 use super::{
-    filtered_parameter_indices, parameter_array_editor_enabled, persist_profile_setting,
-    script_parameter_error, script_parameter_label, script_parameter_text_input,
-    unavailable_parameter_text, ParamTextReq,
+    filtered_parameter_indices, persist_profile_setting, script_parameter_error,
+    script_parameter_label, script_parameter_text_input, unavailable_parameter_text, ParamTextReq,
+};
+use frontend_core::scripts::{
+    array_editor_enabled, ParamType, INHERITED_WALK_PERMISSION, WALK_PERMISSION_HINT,
 };
 
 /// The typed editor rows for `schema`.
@@ -42,11 +44,7 @@ pub(super) fn script_parameter_rows(
             continue;
         }
         let permission_global = ctx.session.walk_permissions.permission_enabled(def.id());
-        let group = if permission_global.is_some() {
-            Some("Walk permissions")
-        } else {
-            def.group()
-        };
+        let group = def.parameter_group(permission_global);
         if group != last_group {
             last_group = group;
             if let Some(group) = last_group {
@@ -104,20 +102,23 @@ fn script_parameter_row(
             return;
         }
     };
-    let array_editable = parameter_array_editor_enabled(def, ctx.bag, &resolved);
+    let array_editable = array_editor_enabled(def, ctx.bag, &resolved);
     if def.options_from().is_some() && resolved.is_empty() && !array_editable {
         script_param_unavailable(ctx, def, label, &resolved);
         return;
     }
     match def.ty() {
-        "boolean" => param_boolean_row(ctx, def, label, permission_global),
-        "number" => param_text_row(ctx, def, &resolved),
-        "string" if !resolved.is_empty() => param_combo_row(ctx, def, &resolved),
-        "string[]" if array_editable => param_array_row(ctx, def, &resolved),
-        "string" | "tile" | "list" | "string[]" => param_text_row(ctx, def, &resolved),
-        _ => ctx
+        ParamType::Boolean => param_boolean_row(ctx, def, label, permission_global),
+        ParamType::String if !resolved.is_empty() => param_combo_row(ctx, def, &resolved),
+        ParamType::StringArray if array_editable => param_array_row(ctx, def, &resolved),
+        ParamType::String
+        | ParamType::Tile
+        | ParamType::List
+        | ParamType::StringArray
+        | ParamType::Number => param_text_row(ctx, def, &resolved),
+        ParamType::Invalid(ty) => ctx
             .ui
-            .text_wrapped(format!("{label} (unsupported type {})", def.ty())),
+            .text_wrapped(format!("{label} (invalid field type {ty})")),
     }
     if let Some(help) = def.help() {
         ctx.ui.set_item_tooltip(help);
@@ -182,14 +183,12 @@ fn param_boolean_row(
         .and_then(serde_json::Value::as_bool)
         .unwrap_or_else(|| def.default() == Some("true"));
     if permission_global == Some(true) {
-        ctx.ui.text_wrapped(format!(
-            "{label}: On — inherited globally; this script cannot veto the permission."
-        ));
+        ctx.ui
+            .text_wrapped(format!("{label}: {INHERITED_WALK_PERMISSION}"));
         return;
     }
     if permission_global == Some(false) {
-        ctx.ui
-            .text_disabled("Allow for this script even when the global setting is off.");
+        ctx.ui.text_disabled(WALK_PERMISSION_HINT);
     }
     if ctx
         .ui

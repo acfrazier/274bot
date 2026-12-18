@@ -101,22 +101,6 @@ impl<'a> ParamsPane<'a> {
         )
     }
 
-    fn array_editor_enabled(
-        &self,
-        def: SettingView<'_>,
-        options: &frontend_core::scripts::ParameterOptions,
-    ) -> bool {
-        def.ty() == "string[]"
-            && options.can_edit_array(
-                self.bag
-                    .get(def.id())
-                    .and_then(serde_json::Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(serde_json::Value::as_str),
-            )
-    }
-
     /// Centered overlay; leaves the surrounding map/status cells alone.
     pub fn popup_rect(area: Rect) -> Rect {
         let w = area.width.saturating_sub(2).clamp(24, 72).min(area.width);
