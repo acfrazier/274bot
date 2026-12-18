@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::acquire::plan::SupplyOption;
 use crate::acquire::test_fixture::{
     stats_with, ANTIPOISON4, BREAD, BRONZE_PICKAXE, COINS, HAMMER, IRON_BAR, IRON_ORE, LOBSTER,
-    NAILS, STEEL_BAR,
+    NAILS, SHEARS, STEEL_BAR,
 };
 use crate::acquire::{
     plan, AcquirePlan, AcquireRequest, AcquireVerdict, BlockReason, Need, NeedKind, WorldFacts,
@@ -415,5 +415,49 @@ fn resolve_catalog_bank_name_matches_nearby_approach_tiles_and_rejects_far_ones(
     assert_eq!(
         crate::acquire::run::resolve_catalog_bank_name(&banks, WorldTile::new(3222, 3218, 0)),
         None
+    );
+}
+
+#[test]
+fn ground_spawn_gather_uses_reach_arrival_and_skips_blocked_spawn() {
+    use api::snapshot::WorldTile;
+    use nav_planner::contract::ArrivalKind;
+
+    let blocked_tile = WorldTile::new(3188, 3436, 0);
+    let fallback_tile = WorldTile::new(3194, 3436, 0);
+    let mut sim = SimWorld::new(&[], &[]);
+    sim.blocked_walk_targets.push(blocked_tile);
+    sim.ground_items.push((SHEARS, blocked_tile));
+    sim.ground_items.push((SHEARS, fallback_tile));
+
+    let stats = stats_with(&[]);
+    let req = self_sufficient_request(SHEARS, "Shears", 1);
+    let initial = plan_initial(&mut sim, &req, &stats, 0);
+    let receipt = sim
+        .drive_to_completion(req, initial, &stats, 120)
+        .expect("ground spawn gather should skip blocked spawn and pick up fallback");
+
+    assert!(receipt.complete);
+    assert_eq!(sim.held_count(SHEARS), 1);
+    assert!(
+        sim.walk_arrivals
+            .iter()
+            .any(|(tile, kind)| *tile == blocked_tile && *kind == ArrivalKind::Reach),
+        "first ground spawn must request ArrivalKind::Reach, got {:?}",
+        sim.walk_arrivals
+    );
+    assert!(
+        sim.walk_arrivals
+            .iter()
+            .any(|(tile, kind)| *tile == fallback_tile && *kind == ArrivalKind::Reach),
+        "fallback ground spawn must request ArrivalKind::Reach, got {:?}",
+        sim.walk_arrivals
+    );
+    assert!(
+        sim.walk_arrivals
+            .iter()
+            .all(|(_, kind)| *kind == ArrivalKind::Reach),
+        "ground spawn walk must never use ArrivalKind::Area: {:?}",
+        sim.walk_arrivals
     );
 }

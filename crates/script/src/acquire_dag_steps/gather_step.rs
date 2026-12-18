@@ -4,19 +4,21 @@ use std::sync::Arc;
 use std::task::Poll;
 
 use api::game_data::SelectedGameData;
-use api::gather_methods::{known_rows, GatherCatalog, GatherSkill};
+use api::gather_methods::{known_rows, GatherCatalog};
 use api::ground_take::TakeOutcome;
 use api::recipes::Harvest;
-use api::snapshot::{ItemView, LocView, NpcView, SnapshotView, WorldTile};
+use api::snapshot::WorldTile;
 
 use super::demand::lookup_harvest;
+use super::gather_helpers::{
+    harvest_use_on_req, item_label, skill_stat_index, spot_terminally_unavailable, walk_request,
+};
 use super::stations::{self, PlacementQuery};
 use super::StepOutcome;
 use crate::acquire::dag::HarvestOp;
 use crate::acquire::{AcquireRequest, PlannedDag};
 use crate::gatherer::{self, gather, select, settings};
-use crate::interact::InteractReq;
-use crate::native::{ActionError, ActionHandle, NativeActions, NativeTick, WalkEnd, WalkRequest};
+use crate::native::{ActionError, ActionHandle, NativeActions, NativeTick, WalkEnd};
 use crate::prereq::reach::{PrereqGroundTake, PrereqReach};
 use crate::prereq::walk::PrereqWalk;
 use crate::reach::UseOnAction;
@@ -41,6 +43,7 @@ pub(crate) struct DagGatherStep {
     fishing: select::FishingSurvey,
     excluded: Vec<WorldTile>,
     active_tile: Option<WorldTile>,
+    reached_tile: Option<WorldTile>,
     wait_until_tick: Option<u64>,
     spot_wait_deadline: Option<u64>,
     baseline_held: i32,
@@ -68,6 +71,7 @@ impl DagGatherStep {
             fishing: select::FishingSurvey::default(),
             excluded: Vec::new(),
             active_tile: None,
+            reached_tile: None,
             wait_until_tick: None,
             spot_wait_deadline: None,
             baseline_held: 0,
@@ -101,6 +105,7 @@ impl DagGatherStep {
         }
         self.wait_until_tick = None;
         self.spot_wait_deadline = None;
+        self.reached_tile = None;
     }
 
     pub(crate) fn poll(
@@ -137,6 +142,21 @@ impl DagGatherStep {
         }
     }
 
+    fn exclude_active(&mut self) -> bool {
+        self.reached_tile = None;
+        let Some(tile) = self.active_tile.take() else {
+            return false;
+        };
+        self.excluded.push(tile);
+        true
+    }
+
+    fn exclude_blocked_ground(&mut self, err: &ActionError) -> bool {
+        matches!(self.flavor, GatherFlavor::Ground)
+            && matches!(err, ActionError::Blocked(_))
+            && self.exclude_active()
+    }
+
     fn poll_active(&mut self, tick: &mut NativeTick<'_>, held: i32) -> Result<bool, ActionError> {
         if let Some(mut walk) = self.walk.take() {
             match walk.poll(tick.actions, &mut tick.cx, tick.state) {
@@ -144,12 +164,18 @@ impl DagGatherStep {
                     self.walk = Some(walk);
                     return Ok(true);
                 }
-                Poll::Ready(Err(err)) => return Err(err),
+                Poll::Ready(Err(err)) => {
+                    self.reached_tile = None;
+                    if self.exclude_blocked_ground(&err) {
+                        return Ok(false);
+                    }
+                    return Err(err);
+                }
                 Poll::Ready(Ok(receipt)) => {
-                    if receipt.end != WalkEnd::Arrived {
-                        if let Some(tile) = self.active_tile.take() {
-                            self.excluded.push(tile);
-                        }
+                    if receipt.end == WalkEnd::Arrived {
+                        self.reached_tile = self.active_tile;
+                    } else {
+                        self.exclude_active();
                     }
                 }
             }
@@ -170,7 +196,12 @@ impl DagGatherStep {
                     self.reach = Some(reach);
                     return Ok(true);
                 }
-                Poll::Ready(Err(err)) => return Err(err),
+                Poll::Ready(Err(err)) => {
+                    if self.exclude_blocked_ground(&err) {
+                        return Ok(false);
+                    }
+                    return Err(err);
+                }
                 Poll::Ready(Ok(_)) => {}
             }
         }
@@ -189,9 +220,7 @@ impl DagGatherStep {
                 {
                     ground.cancel();
                     self.spot_wait_deadline = None;
-                    if let Some(tile) = self.active_tile.take() {
-                        self.excluded.push(tile);
-                    }
+                    self.exclude_active();
                     return Ok(false);
                 }
                 self.ground = Some(ground);
@@ -199,6 +228,10 @@ impl DagGatherStep {
             }
             Poll::Ready(Err(err)) => {
                 self.spot_wait_deadline = None;
+                self.reached_tile = None;
+                if matches!(err, ActionError::Blocked(_)) && self.exclude_active() {
+                    return Ok(false);
+                }
                 Err(err)
             }
             Poll::Ready(Ok(TakeOutcome::Picked { .. })) => {
@@ -207,9 +240,7 @@ impl DagGatherStep {
             }
             Poll::Ready(Ok(_)) => {
                 self.spot_wait_deadline = None;
-                if let Some(tile) = self.active_tile.take() {
-                    self.excluded.push(tile);
-                }
+                self.exclude_active();
                 Ok(false)
             }
         }
@@ -294,9 +325,17 @@ impl DagGatherStep {
             )));
         };
         self.active_tile = Some(tile);
-        if stations::tile_dist_sq(here, tile) > 2 {
+        if here != tile
+            && (self.reached_tile != Some(tile) || stations::tile_dist_sq(here, tile) > 2)
+        {
             self.walk = Some(PrereqWalk::begin(
-                area_walk(request, tile, 1, tick),
+                walk_request(
+                    request,
+                    tile,
+                    1,
+                    nav_planner::contract::ArrivalKind::Reach,
+                    tick,
+                ),
                 tick.actions,
                 &mut tick.cx,
             )?);
@@ -353,7 +392,13 @@ impl DagGatherStep {
         self.active_tile = Some(spot);
         if stations::tile_dist_sq(here, spot) > 144 {
             self.walk = Some(PrereqWalk::begin(
-                area_walk(request, spot, 6, tick),
+                walk_request(
+                    request,
+                    spot,
+                    6,
+                    nav_planner::contract::ArrivalKind::Area,
+                    tick,
+                ),
                 tick.actions,
                 &mut tick.cx,
             )?);
@@ -510,7 +555,13 @@ impl DagGatherStep {
         self.active_tile = Some(tile);
         if stations::tile_dist_sq(here, tile) > 4 {
             self.walk = Some(PrereqWalk::begin(
-                area_walk(request, tile, 1, tick),
+                walk_request(
+                    request,
+                    tile,
+                    1,
+                    nav_planner::contract::ArrivalKind::Area,
+                    tick,
+                ),
                 tick.actions,
                 &mut tick.cx,
             )?);
@@ -615,151 +666,4 @@ fn pick_catalog_spot(
         })
         .min_by_key(|t| stations::tile_dist_sq(here, *t))
         .ok_or_else(|| ActionError::Blocked(Arc::from("no reachable gather spot remains")))
-}
-
-fn harvest_use_on_req(
-    row: &Harvest,
-    held_id: i32,
-    here: WorldTile,
-    tick: &NativeTick<'_>,
-) -> Result<Option<InteractReq>, ActionError> {
-    let snapshot = tick.cx.snapshot();
-    let inv = snapshot
-        .inventory()
-        .ok_or_else(|| ActionError::Unavailable(Arc::from("inventory unavailable")))?;
-    let source = inv
-        .value
-        .iter()
-        .find(|i| i.def.id == held_id && i.count > 0)
-        .ok_or_else(|| ActionError::Unavailable(Arc::from("harvest container/tool missing")))?;
-    if !row.locs.is_empty() {
-        return Ok(loc_harvest_use_on(&row.locs, source, here, snapshot));
-    }
-    Ok(npc_harvest_use_on(&row.npcs, source, here, snapshot))
-}
-
-fn loc_harvest_use_on(
-    loc_ids: &[i32],
-    source: &ItemView,
-    here: WorldTile,
-    snapshot: SnapshotView<'_>,
-) -> Option<InteractReq> {
-    let loc: &LocView = snapshot
-        .locs()?
-        .value
-        .iter()
-        .filter(|l| loc_ids.contains(&l.id))
-        .min_by_key(|l| stations::tile_dist_sq(here, l.tile))?;
-    let item_name = source
-        .def
-        .name
-        .clone()
-        .unwrap_or_else(|| format!("item_{}", source.def.id));
-    Some(InteractReq::UseOn {
-        name: item_name,
-        kind: "loc".into(),
-        target_name: loc.name.clone(),
-        x: loc.tile.x,
-        z: loc.tile.z,
-        level: loc.tile.level,
-        index: None,
-        source_item_id: Some(source.def.id),
-        source_item_slot: Some(source.slot),
-        target_item_id: Some(loc.id),
-        target_item_slot: None,
-    })
-}
-
-fn npc_harvest_use_on(
-    npc_ids: &[i32],
-    source: &ItemView,
-    here: WorldTile,
-    snapshot: SnapshotView<'_>,
-) -> Option<InteractReq> {
-    let npc: &NpcView = snapshot
-        .npcs()?
-        .value
-        .iter()
-        .filter(|n| npc_matches_ids(n, npc_ids))
-        .min_by_key(|n| stations::tile_dist_sq(here, n.network))?;
-    let item_name = source
-        .def
-        .name
-        .clone()
-        .unwrap_or_else(|| format!("item_{}", source.def.id));
-    Some(InteractReq::UseOn {
-        name: item_name,
-        kind: "npc".into(),
-        target_name: npc.name.clone(),
-        x: npc.network.x,
-        z: npc.network.z,
-        level: npc.network.level,
-        index: Some(npc.index as i32),
-        source_item_id: Some(source.def.id),
-        source_item_slot: Some(source.slot),
-        target_item_id: npc.r#type.map(|t| t as i32),
-        target_item_slot: None,
-    })
-}
-
-fn npc_matches_ids(npc: &NpcView, npc_ids: &[i32]) -> bool {
-    npc.r#type.is_some_and(|t| npc_ids.contains(&(t as i32)))
-}
-
-fn spot_terminally_unavailable(outcome: &select::Selection) -> bool {
-    matches!(
-        outcome,
-        select::Selection::Danger(select::DangerFailure::Denied { .. })
-            | select::Selection::InvalidGoals(_)
-            | select::Selection::NoStand
-    )
-}
-
-fn skill_stat_index(
-    skill: GatherSkill,
-    stats: &[api::snapshot::StatView],
-) -> Result<i32, ActionError> {
-    let want = match skill {
-        GatherSkill::Woodcutting => "woodcutting",
-        GatherSkill::Mining => "mining",
-        GatherSkill::Fishing => "fishing",
-    };
-    stats
-        .iter()
-        .find(|s| s.name.eq_ignore_ascii_case(want))
-        .map(|s| s.index)
-        .ok_or_else(|| {
-            ActionError::Unavailable(Arc::from(format!("missing {want} stat in snapshot")))
-        })
-}
-
-fn item_label(data: &SelectedGameData, id: i32) -> Arc<str> {
-    data.item_by_id(id)
-        .and_then(|i| i.name.as_deref())
-        .map_or_else(|| Arc::from(format!("item_{id}")), Arc::from)
-}
-
-fn area_walk(
-    request: &AcquireRequest,
-    target: WorldTile,
-    radius: u16,
-    tick: &NativeTick<'_>,
-) -> WalkRequest {
-    WalkRequest {
-        dialogue_prefer: None,
-        target,
-        candidate_goals: None,
-        loc_id: None,
-        radius,
-        arrival: nav_planner::contract::ArrivalKind::Area,
-        options: request.walk,
-        required_after: tick.cx.evidence(),
-        evidence: None,
-        cross: Box::default(),
-        avoid: Box::new([]),
-        protect: false,
-        food_guard: false,
-        cure_guard: false,
-        allow: Default::default(),
-    }
 }
