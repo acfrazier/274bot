@@ -17,11 +17,37 @@
     {
       "skill": "crafting",
       "level": 35
+    },
+    {
+      "skill": "attack",
+      "level": 85
+    },
+    {
+      "skill": "strength",
+      "level": 85
+    },
+    {
+      "skill": "defence",
+      "level": 85
+    },
+    {
+      "skill": "hitpoints",
+      "level": 85
+    },
+    {
+      "skill": "prayer",
+      "level": 43
+    },
+    {
+      "skill": "ranged",
+      "level": 90
     }
   ],
   "extra_coins": 0,
   "must_keep": [
+    "chisel",
     "hauntedmine_lift_key",
+    "glowing_fungus",
     "hauntedmine_reward_key",
     "crystalshard_necklace_unstrung",
     "crystalshard_necklace"
@@ -32,20 +58,19 @@
       "qty": 1
     },
     {
-      "item": "ball_of_wool",
-      "qty": 1
+      "item": "4doseprayerrestore",
+      "qty": 4,
+      "method": "bank"
     },
     {
-      "item": "bronze_pickaxe",
-      "qty": 1
+      "item": "yew_shortbow",
+      "qty": 1,
+      "method": "bank"
     },
     {
-      "item": "iron_pickaxe",
-      "qty": 1
-    },
-    {
-      "item": "rope",
-      "qty": 1
+      "item": "rune_arrow",
+      "qty": 200,
+      "method": "bank"
     }
   ],
   "gear": {
@@ -56,8 +81,56 @@
   "sequences": [
     {
       "stage": 0,
-      "comment": "Start the quest with the Saradominist Zealot south of Mort'ton",
+      "journal_markers": [
+        "I can start this quest"
+      ],
       "steps": [
+        {
+          "kind": "acquire",
+          "item": "chisel",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "chisel"
+          },
+          "comment": "Withdraw chisel needed to cut the crystal outcrop in stage 10"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1568,
+          "name": "Trapdoor",
+          "action": "Open",
+          "tile": [
+            3405,
+            3507,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3422,
+                  3150,
+                  3700,
+                  3600,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9915,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the west Paterdomus trapdoor before climbing down"
+        },
         {
           "kind": "interact",
           "target_kind": "loc",
@@ -91,7 +164,8 @@
               }
             ]
           },
-          "comment": "Climb down the west Paterdomus trapdoor"
+          "comment": "Climb down the west Paterdomus trapdoor",
+          "id": 1569
         },
         {
           "kind": "interact",
@@ -191,25 +265,82 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 3507,
           "name": "Gate",
           "action": "Open",
           "tile": [
-            3444,
+            3443,
             3458,
             0
           ],
           "radius": 3,
           "skip_if": {
             "in_area": [
-              3400,
-              3150,
-              3700,
+              3392,
+              3270,
+              3530,
               3457,
               0
             ]
           },
-          "comment": "Open the Mort Myre Swamp gate south of Canifis",
-          "id": 3507
+          "comment": "Open the Mort Myre gate south of Canifis"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3443,
+            3457,
+            0
+          ],
+          "radius": 3,
+          "comment": "Head south out of Canifis toward the Mort Myre gate",
+          "skip_if": {
+            "in_area": [
+              3392,
+              3270,
+              3530,
+              3457,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3430,
+            3380,
+            0
+          ],
+          "radius": 3,
+          "comment": "Second leg through the swamp ghast zone",
+          "skip_if": {
+            "in_area": [
+              3392,
+              3270,
+              3530,
+              3383,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3424,
+            3301,
+            0
+          ],
+          "radius": 3,
+          "comment": "Third leg to the west edge of Mort'ton",
+          "skip_if": {
+            "in_area": [
+              3392,
+              3270,
+              3530,
+              3304,
+              0
+            ]
+          }
         },
         {
           "kind": "talk",
@@ -221,21 +352,45 @@
             0
           ],
           "radius": 4,
-          "comment": "Talk to the fanatic Saradominist outside the Morytanian mines to begin"
+          "choices": [
+            "I follow the path of Saradomin.",
+            "I come seeking challenges and quests.",
+            "What quest is that then?",
+            "I must be going now."
+          ]
         }
       ]
     },
     {
       "stage": 1,
-      "comment": "Find a way into the sealed mines: pickpocket the Zealot for the lift key, then crawl through the cart tunnel in the high mountains",
       "journal_markers": [
-        "I need to find some way",
         "other than the sealed main entrance"
       ],
+      "stage_max": 2,
       "steps": [
+        {
+          "kind": "talk",
+          "npc": "Zealot",
+          "npc_id": 1528,
+          "tile": [
+            3444,
+            3258,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Is there any other way into the mines?",
+            "Where is the second entrance to the mines?",
+            "I must be going now."
+          ],
+          "skip_if": {
+            "has_item": "hauntedmine_lift_key"
+          }
+        },
         {
           "kind": "interact",
           "target_kind": "npc",
+          "id": 1528,
           "name": "Zealot",
           "action": "Pickpocket",
           "tile": [
@@ -243,89 +398,142 @@
             3258,
             0
           ],
-          "radius": 3,
+          "radius": 4,
           "until_item": "hauntedmine_lift_key",
-          "until_qty": 1,
           "skip_if": {
             "has_item": "hauntedmine_lift_key"
-          },
-          "comment": "Steal the Zealot's key, needed to start the mine lift"
+          }
         },
         {
-          "kind": "walk",
-          "tile": [
-            3449,
-            3241,
-            0
-          ],
-          "radius": 2,
+          "kind": "equip",
+          "style": "ranged",
+          "food_hp": 340,
+          "reserved_slots": 7,
           "skip_if": {
             "in_area": [
-              2680,
-              4380,
-              2820,
-              4550,
+              3438,
+              3225,
+              3455,
+              3245,
               0
             ]
           },
-          "comment": "Walk south-east around the swamp ridge"
+          "comment": "Equip ranged gear (yew shortbow + rune arrows) and sharks for Treus Dayth",
+          "locked_slots": {
+            "righthand": "yew_shortbow",
+            "quiver": "rune_arrow"
+          }
         },
         {
-          "kind": "walk",
-          "tile": [
-            3447,
-            3219,
-            0
-          ],
-          "radius": 2,
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 4,
+          "method": "bank",
           "skip_if": {
-            "in_area": [
-              2680,
-              4380,
-              2820,
-              4550,
-              0
+            "any": [
+              {
+                "in_area": [
+                  3438,
+                  3225,
+                  3455,
+                  3245,
+                  0
+                ]
+              },
+              {
+                "has_item": "4doseprayerrestore"
+              }
             ]
           },
-          "comment": "Walk south of the Haunted Mine cliffs"
+          "comment": "Carry 2 prayer potions for Protect from Missiles during Treus Dayth"
         },
         {
           "kind": "walk",
           "tile": [
-            3436,
-            3218,
+            3446,
+            3236,
             0
           ],
-          "radius": 2,
-          "skip_if": {
-            "in_area": [
-              2680,
-              4380,
-              2820,
-              4550,
-              0
-            ]
-          },
-          "comment": "Walk west along the southern clearing"
+          "radius": 0
         },
         {
-          "kind": "walk",
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4918,
+          "name": "Mine cart",
+          "action": "Climb over",
           "tile": [
-            3430,
-            3225,
+            3445,
+            3236,
+            0
+          ],
+          "radius": 1
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4913,
+          "name": "Cart tunnel",
+          "action": "Crawl down",
+          "tile": [
+            3440,
+            3232,
             0
           ],
           "radius": 1,
+          "until_in_area": [
+            3392,
+            9600,
+            3455,
+            9663,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "journal_markers": [
+        "where apparently the"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4921,
+          "name": "Cart tunnel",
+          "action": "Crawl through",
+          "tile": [
+            3404,
+            9631,
+            0
+          ],
+          "radius": 1,
+          "until_in_area": [
+            3420,
+            3218,
+            3445,
+            3240,
+            0
+          ],
           "skip_if": {
             "in_area": [
-              2680,
-              4380,
-              2820,
-              4550,
+              3400,
+              3200,
+              3470,
+              3260,
               0
             ]
-          },
-          "comment": "Stand east of the cart tunnel entrance (4915)"
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3428,
+            3225,
+            0
+          ],
+          "radius": 0
         },
         {
           "kind": "interact",
@@ -338,185 +546,1398 @@
             3225,
             0
           ],
-          "radius": 3,
+          "radius": 1,
+          "until_in_area": [
+            3392,
+            9600,
+            3455,
+            9663,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4965,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            3422,
+            9625,
+            0
+          ],
+          "radius": 1
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4969,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2798,
+            4567,
+            0
+          ],
+          "radius": 1
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2728,
+            4510,
+            0
+          ],
+          "radius": 1,
           "skip_if": {
             "in_area": [
-              2680,
-              4380,
-              2820,
-              4550,
+              2715,
+              4480,
+              2735,
+              4496,
               0
             ]
           },
-          "comment": "Enter the surface cart tunnel (4915) into the Haunted Mine"
-        }
-      ]
-    },
-    {
-      "stage": 2,
-      "comment": "Ride the water-powered lift down to the lower levels",
-      "journal_markers": [
-        "I have found a lift",
-        "requires a key to be started"
-      ],
-      "steps": [
+          "comment": "Stage just east of the minecart track north entrance"
+        },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Water Valve",
-          "action": "Turn",
+          "kind": "custom",
+          "handler": "hauntedmine_cart_wait",
+          "args": {
+            "dir": "south"
+          },
+          "skip_if": {
+            "in_area": [
+              2720,
+              4483,
+              2728,
+              4496,
+              0
+            ]
+          },
+          "comment": "Wait until hauntedmine_cart1 is heading south past z=4501 before sprinting to alcove"
+        },
+        {
+          "kind": "walk",
           "tile": [
-            2724,
-            4400,
+            2726,
+            4496,
             0
           ],
-          "radius": 3,
-          "comment": "Turn the valve to start the water-powered lift"
+          "radius": 0,
+          "rewind_to": 6,
+          "skip_if": {
+            "in_area": [
+              2720,
+              4483,
+              2728,
+              4496,
+              0
+            ]
+          },
+          "comment": "Sprint south into the west safety alcove (2726, 4496)"
+        },
+        {
+          "kind": "custom",
+          "handler": "hauntedmine_cart_wait",
+          "args": {
+            "dir": "north"
+          },
+          "skip_if": {
+            "in_area": [
+              2720,
+              4483,
+              2728,
+              4490,
+              0
+            ]
+          },
+          "comment": "Wait in the alcove until hauntedmine_cart1 passes north past z=4498"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2725,
+            4489,
+            0
+          ],
+          "radius": 0,
+          "rewind_to": 6,
+          "skip_if": {
+            "in_area": [
+              2720,
+              4483,
+              2728,
+              4490,
+              0
+            ]
+          },
+          "comment": "Sprint south off the rail tunnel into the ladder room"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Lift",
-          "action": "Go down in",
+          "id": 4967,
+          "name": "Ladder",
+          "action": "Climb-down",
           "tile": [
-            2724,
-            4400,
+            2725,
+            4486,
             0
           ],
-          "radius": 3,
-          "comment": "Ride the lift down to the flooded lower levels"
-        }
-      ]
-    },
-    {
-      "stage": 3,
-      "comment": "The lower levels are dark: pick glowing fungus from the upper levels and use it as a light source",
-      "journal_markers": [
-        "The mines are too dark",
-        "I need to find some other source of light"
-      ],
-      "steps": [
+          "radius": 1,
+          "until_not_in_area": [
+            2718,
+            4480,
+            2734,
+            4494,
+            0
+          ],
+          "rewind_to": 6
+        },
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 4932,
           "name": "Glowing fungus",
           "action": "Pick",
           "tile": [
-            2724,
-            4400,
+            2791,
+            4496,
             0
           ],
-          "radius": 3,
+          "radius": 1,
           "until_item": "glowing_fungus",
-          "until_qty": 1,
           "skip_if": {
             "has_item": "glowing_fungus"
-          },
-          "comment": "Pick a glowing fungus from the water in the upper levels"
+          }
+        },
+        {
+          "kind": "use",
+          "item": "glowing_fungus",
+          "target_kind": "loc",
+          "target_id": 4974,
+          "target": "Mine cart",
+          "tile": [
+            2778,
+            4506,
+            0
+          ],
+          "radius": 1
+        },
+        {
+          "kind": "custom",
+          "handler": "hauntedmine_points"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Stairs",
-          "action": "Walk-down",
+          "id": 4968,
+          "name": "Ladder",
+          "action": "Climb-up",
           "tile": [
-            2724,
-            4400,
+            2789,
+            4486,
             0
           ],
-          "radius": 3,
-          "comment": "Descend the dark stairs carrying the glowing fungus"
+          "radius": 1,
+          "until_in_area": [
+            2718,
+            4480,
+            2734,
+            4494,
+            0
+          ]
+        },
+        {
+          "kind": "custom",
+          "handler": "hauntedmine_cart_wait",
+          "args": {
+            "dir": "north"
+          },
+          "skip_if": {
+            "in_area": [
+              2724,
+              4495,
+              2750,
+              4515,
+              0
+            ]
+          },
+          "comment": "Wait for hauntedmine_cart1 to pass north before sprinting into the west safety alcove"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2726,
+            4496,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "in_area": [
+              2724,
+              4496,
+              2750,
+              4515,
+              0
+            ]
+          },
+          "comment": "Sprint north into the west safety alcove (2726, 4496)"
+        },
+        {
+          "kind": "custom",
+          "handler": "hauntedmine_cart_wait",
+          "args": {
+            "dir": "south"
+          },
+          "skip_if": {
+            "in_area": [
+              2724,
+              4502,
+              2750,
+              4515,
+              0
+            ]
+          },
+          "comment": "Wait in the alcove until hauntedmine_cart1 passes south before sprinting north"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2727,
+            4503,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "in_area": [
+              2724,
+              4502,
+              2750,
+              4515,
+              0
+            ]
+          },
+          "comment": "Sprint north off the rail tunnel to the exit ladder hallway"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4970,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2734,
+            4503,
+            0
+          ],
+          "radius": 1
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4966,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2782,
+            4569,
+            0
+          ],
+          "radius": 1
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4922,
+          "name": "Cart tunnel",
+          "action": "Crawl through",
+          "tile": [
+            3408,
+            9623,
+            0
+          ],
+          "radius": 1,
+          "until_in_area": [
+            3420,
+            3218,
+            3445,
+            3240,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              3400,
+              3200,
+              3470,
+              3260,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4914,
+          "name": "Cart tunnel",
+          "action": "Crawl down",
+          "tile": [
+            3430,
+            3233,
+            0
+          ],
+          "radius": 1,
+          "until_in_area": [
+            3392,
+            9600,
+            3455,
+            9663,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4965,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            3413,
+            9633,
+            0
+          ],
+          "radius": 1
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4969,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2797,
+            4599,
+            0
+          ],
+          "radius": 1
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4967,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2710,
+            4540,
+            0
+          ],
+          "radius": 1,
+          "until_not_in_area": [
+            2700,
+            4532,
+            2720,
+            4548,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4974,
+          "name": "Mine cart",
+          "action": "Search",
+          "tile": [
+            2774,
+            4537,
+            0
+          ],
+          "radius": 1,
+          "choices": [
+            "Take it."
+          ],
+          "until_item": "glowing_fungus"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4968,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2774,
+            4540,
+            0
+          ],
+          "radius": 1
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2735,
+            4527,
+            0
+          ],
+          "radius": 2,
+          "comment": "Steer south around hauntedmine_cart2 at (2739, 4529) before climbing down ladder 4967"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4967,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2732,
+            4529,
+            0
+          ],
+          "radius": 1,
+          "until_not_in_area": [
+            2724,
+            4522,
+            2740,
+            4536,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4924,
+          "name": "Water Valve",
+          "action": "Turn",
+          "tile": [
+            2808,
+            4496,
+            0
+          ],
+          "radius": 1
         }
       ]
     },
     {
       "stage": 4,
-      "comment": "Solve the track points lever puzzle and reach the boss room",
       "journal_markers": [
-        "Now I can continue my search for the crystals"
+        "that looks promising"
       ],
       "steps": [
         {
-          "kind": "interact",
+          "kind": "wait",
+          "ticks": 80,
+          "comment": "Recover run energy before turning Water Valve 4924 so we outrun the 25-tick cheeky ghost timer to Lift 4940"
+        },
+        {
+          "kind": "use",
+          "item": "hauntedmine_lift_key",
           "target_kind": "loc",
-          "name": "Points settings",
-          "action": "Check",
+          "target_id": 4924,
+          "target": "Water Valve",
           "tile": [
-            2724,
-            4400,
+            2808,
+            4496,
             0
           ],
-          "radius": 3,
-          "comment": "Check the points settings to learn which levers change the track points"
+          "radius": 1
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Lever",
-          "action": "Pull",
+          "id": 4940,
+          "name": "Lift",
+          "action": "Go down in",
           "tile": [
-            2724,
-            4400,
+            2808,
+            4493,
             0
           ],
-          "radius": 3,
-          "comment": "Pull the lettered levers to set the track points"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Mine cart",
-          "action": "Search",
-          "tile": [
-            2724,
-            4400,
+          "radius": 1,
+          "rewind_to": 0,
+          "until_not_in_area": [
+            2795,
+            4485,
+            2820,
+            4525,
             0
-          ],
-          "radius": 3,
-          "comment": "Search the puzzle mine cart"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Door",
-          "action": "Open",
-          "tile": [
-            2788,
-            4455,
-            0
-          ],
-          "radius": 3,
-          "skip_if": {
-            "in_area": [
-              2770,
-              4430,
-              2800,
-              4480,
-              0
-            ]
-          },
-          "comment": "Open the door into the boss room"
+          ]
         }
       ]
     },
     {
       "stage": 5,
-      "comment": "Take the innocent looking key, summon and defeat Treus Dayth",
       "journal_markers": [
-        "Poor puny mortal",
-        "the machinery within the room falls silent"
+        "Now I can continue my search for the",
+        "Unfortunately the area is"
       ],
+      "stage_max": 6,
       "steps": [
         {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 150,
-          "reserved_slots": 8,
-          "comment": "Gear up for the level 95 ghost Treus Dayth"
+          "kind": "wait",
+          "ticks": 80,
+          "skip_if": {
+            "not_in_area": [
+              2795,
+              4485,
+              2820,
+              4525,
+              0
+            ]
+          },
+          "comment": "Recover run energy before turning Water Valve 4924 so we outrun the 25-tick cheeky ghost timer to Lift 4940"
+        },
+        {
+          "kind": "use",
+          "item": "hauntedmine_lift_key",
+          "target_kind": "loc",
+          "target": "Water Valve",
+          "target_id": 4924,
+          "tile": [
+            2808,
+            4496,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2795,
+              4485,
+              2820,
+              4525,
+              0
+            ]
+          },
+          "comment": "Unlock and open Water Valve 4924 with zealot_key so Lift 4940 is powered"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4924,
+          "name": "Water Valve",
+          "action": "Turn",
+          "tile": [
+            2808,
+            4496,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2795,
+              4485,
+              2820,
+              4525,
+              0
+            ]
+          },
+          "comment": "Turn Water Valve 4924 directly if already unlocked so Lift 4940 powers on"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4940,
+          "name": "Lift",
+          "action": "Go down in",
+          "tile": [
+            2808,
+            4493,
+            0
+          ],
+          "radius": 1,
+          "rewind_to": 0,
+          "until_not_in_area": [
+            2795,
+            4485,
+            2820,
+            4525,
+            0
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2795,
+              4485,
+              2820,
+              4525,
+              0
+            ]
+          },
+          "comment": "Finish riding the lift down if stage 5 started while still at (2807, 4493, 0)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4972,
+          "name": "Stairs",
+          "action": "Walk-up",
+          "tile": [
+            2709,
+            4591,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2688,
+              4576,
+              2719,
+              4607,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4972,
+          "name": "Stairs",
+          "action": "Walk-up",
+          "tile": [
+            2731,
+            4561,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2720,
+              4544,
+              2751,
+              4575,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2725,
+            4452,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4942,
+          "name": "Lift",
+          "action": "Go up in",
+          "tile": [
+            2726,
+            4456,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4968,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2796,
+            4529,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4970,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2733,
+            4535,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4966,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2773,
+            4577,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4921,
+          "name": "Cart tunnel",
+          "action": "Crawl through",
+          "tile": [
+            3404,
+            9631,
+            0
+          ],
+          "radius": 1,
+          "until_in_area": [
+            3420,
+            3218,
+            3445,
+            3240,
+            0
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "glowing_fungus",
+                "in_area": [
+                  2688,
+                  4416,
+                  2751,
+                  4479,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3400,
+                  3200,
+                  3470,
+                  3260,
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3428,
+            3225,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4915,
+          "name": "Cart tunnel",
+          "action": "Crawl down",
+          "tile": [
+            3429,
+            3225,
+            0
+          ],
+          "radius": 1,
+          "until_in_area": [
+            3392,
+            9600,
+            3455,
+            9663,
+            0
+          ],
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4965,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            3422,
+            9625,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4969,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2798,
+            4567,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4967,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2725,
+            4486,
+            0
+          ],
+          "radius": 1,
+          "until_not_in_area": [
+            2718,
+            4480,
+            2734,
+            4494,
+            0
+          ],
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4932,
+          "name": "Glowing fungus",
+          "action": "Pick",
+          "tile": [
+            2791,
+            4496,
+            0
+          ],
+          "radius": 1,
+          "until_item": "glowing_fungus",
+          "skip_if": {
+            "has_item": "glowing_fungus"
+          }
+        },
+        {
+          "kind": "use",
+          "item": "glowing_fungus",
+          "target_kind": "loc",
+          "target_id": 4974,
+          "target": "Mine cart",
+          "tile": [
+            2778,
+            4506,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "custom",
+          "handler": "hauntedmine_points",
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4968,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2789,
+            4486,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4970,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2734,
+            4503,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4966,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2782,
+            4569,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4922,
+          "name": "Cart tunnel",
+          "action": "Crawl through",
+          "tile": [
+            3408,
+            9623,
+            0
+          ],
+          "radius": 1,
+          "until_in_area": [
+            3420,
+            3218,
+            3445,
+            3240,
+            0
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "glowing_fungus",
+                "in_area": [
+                  2688,
+                  4416,
+                  2751,
+                  4479,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3400,
+                  3200,
+                  3470,
+                  3260,
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4914,
+          "name": "Cart tunnel",
+          "action": "Crawl down",
+          "tile": [
+            3430,
+            3233,
+            0
+          ],
+          "radius": 1,
+          "until_in_area": [
+            3392,
+            9600,
+            3455,
+            9663,
+            0
+          ],
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4965,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            3413,
+            9633,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4969,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2797,
+            4599,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4967,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2710,
+            4540,
+            0
+          ],
+          "radius": 1,
+          "until_not_in_area": [
+            2700,
+            4532,
+            2720,
+            4548,
+            0
+          ],
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4974,
+          "name": "Mine cart",
+          "action": "Search",
+          "tile": [
+            2774,
+            4537,
+            0
+          ],
+          "radius": 1,
+          "choices": [
+            "Take it."
+          ],
+          "until_item": "glowing_fungus",
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4968,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2774,
+            4540,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2735,
+            4527,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          },
+          "comment": "Steer south around hauntedmine_cart2 at (2739, 4529) before climbing down ladder 4967"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4967,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2732,
+            4529,
+            0
+          ],
+          "radius": 1,
+          "until_not_in_area": [
+            2724,
+            4522,
+            2740,
+            4536,
+            0
+          ],
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4940,
+          "name": "Lift",
+          "action": "Go down in",
+          "tile": [
+            2808,
+            4493,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "glowing_fungus",
+            "in_area": [
+              2688,
+              4416,
+              2751,
+              4479,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4971,
+          "name": "Stairs",
+          "action": "Walk-down",
+          "tile": [
+            2746,
+            4436,
+            0
+          ],
+          "radius": 5
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "journal_markers": [
+        "I had to use a glowing fungus"
+      ],
+      "stage_max": 8,
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4962,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2799,
+            4453,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2775,
+              4439,
+              2798,
+              4470,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2788,
+            4454,
+            0
+          ],
+          "radius": 0,
+          "comment": "South of the key crate (2788,4455): reachable walkable tile proven in R64"
         },
         {
           "kind": "interact",
           "target_kind": "npc",
+          "id": 1543,
           "name": "Innocent looking key",
           "action": "Take",
           "tile": [
@@ -524,102 +1945,127 @@
             4455,
             0
           ],
-          "radius": 3,
-          "until_item": "hauntedmine_reward_key",
-          "until_qty": 1,
-          "skip_if": {
-            "has_item": "hauntedmine_reward_key"
-          },
-          "comment": "Take the key from the crate, summoning Treus Dayth"
+          "radius": 1
         },
         {
-          "kind": "combat",
-          "npc": "Treus Dayth",
-          "npc_id": 1540,
-          "tile": [
-            2788,
-            4455,
-            0
-          ],
-          "radius": 10,
-          "neural": false,
-          "kill_count": 1,
-          "budget_ticks": 400,
-          "comment": "Fight the ghost while dodging the possessed mine carts, cranes and pickaxes"
+          "kind": "custom",
+          "handler": "hauntedmine_boss"
         }
       ]
     },
     {
-      "stage": 6,
-      "comment": "Open the reward door and cut a shard from the crystal",
+      "stage": 9,
       "journal_markers": [
-        "Now I can continue my search for the crystals"
+        "I should now find where to use this"
       ],
       "steps": [
         {
-          "kind": "use",
-          "item": "hauntedmine_reward_key",
-          "target_kind": "loc",
-          "target": "Large door",
+          "kind": "interact",
+          "target_kind": "npc",
+          "id": 1543,
+          "name": "Innocent looking key",
+          "action": "Take",
           "tile": [
             2788,
             4455,
             0
           ],
-          "radius": 3,
-          "repeat": 0,
-          "comment": "Unlock the large double door with the crystal-mine key"
+          "radius": 1,
+          "until_item": "hauntedmine_reward_key",
+          "skip_if": {
+            "has_item": "hauntedmine_reward_key"
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2798,
+            4453,
+            0
+          ],
+          "radius": 0
         },
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 4962,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2799,
+            4453,
+            0
+          ],
+          "radius": 1
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4973,
+          "name": "Stairs",
+          "action": "Walk-up",
+          "tile": [
+            2812,
+            4452,
+            0
+          ],
+          "radius": 4
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4971,
+          "name": "Stairs",
+          "action": "Walk-down",
+          "tile": [
+            2692,
+            4436,
+            0
+          ],
+          "radius": 5
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2773,
+            4450,
+            0
+          ],
+          "radius": 0
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4963,
           "name": "Large door",
           "action": "Open",
           "tile": [
-            2788,
-            4455,
+            2773,
+            4450,
             0
           ],
-          "radius": 3,
-          "comment": "Open the reward door"
-        },
+          "radius": 1
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "journal_markers": [
+        "need to find some way to"
+      ],
+      "steps": [
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 4928,
           "name": "Crystal outcrop",
           "action": "Cut",
           "tile": [
             2788,
-            4455,
+            4428,
             0
           ],
-          "radius": 3,
-          "until_item": "crystalshard_necklace_unstrung",
-          "until_qty": 1,
-          "skip_if": {
-            "has_item": "crystalshard_necklace"
-          },
-          "comment": "Cut a shard from the crystal outcrop with the chisel"
-        },
-        {
-          "kind": "acquire",
-          "item": "ball_of_wool",
-          "qty": 1,
-          "method": "bank",
-          "skip_if": {
-            "has_item": "ball_of_wool"
-          },
-          "comment": "Withdraw ball_of_wool from bank before use"
-        },
-        {
-          "kind": "use",
-          "item": "ball_of_wool",
-          "target_kind": "item",
-          "target": "crystalshard_necklace_unstrung",
-          "skip_if": {
-            "has_item": "crystalshard_necklace"
-          },
-          "comment": "String the crystal shard into the Salve amulet"
+          "radius": 1
         }
       ]
     }
