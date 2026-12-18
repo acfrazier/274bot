@@ -1,15 +1,5 @@
-//! The posted-scene lens the economy families read: the shared hunt lens
-//! ([`crate::hunt::scene::Pages`]) plus the shop, trade, duel, fire and
-//! make-menu pages only these families read.
-//!
-//! The pages are borrowed, never copied, like the hunt lens: the `has_*`
-//! predicates answer in O(1) whether a page was posted, and the
-//! `for_each_*` scans hand out [`ItemRef`], [`PlayerRef`]
-//! and [`Menu`] views whose strings and slices point into the
-//! isolate's interned rows, so a per-tick read allocates nothing.
-//! [`ControlFlow::Break`] from a callback cuts the scan short. The JS
-//! isolate implements the lens (`crates/script-js/src/compat/economy_host.rs`);
-//! nothing here holds an isolate type.
+//! Economy pages borrowed from the isolate. Missing pages differ from
+//! posted empty pages. Scans stop on [`ControlFlow::Break`].
 
 use crate::hunt::scene::ItemRef;
 use crate::scene::observed::ItemRow;

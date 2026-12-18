@@ -169,7 +169,7 @@ impl Shop {
             self.transfer
                 .dispatch(probe.scene_tick, self.requested, self.kind == Kind::SellAll)
         else {
-            return self.done(false);
+            return self.done(self.transfer.moved() >= self.requested);
         };
         let chunks = batch.chunks();
         let kind = if self.kind == Kind::Buy {

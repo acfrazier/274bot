@@ -14,13 +14,15 @@ pub struct MakeButton {
 pub const PANEL_WAIT_MS: u64 = 5_000;
 /// Frozen `ChatDialog.make` / `chooseOption` modal-change wait.
 pub const MODAL_WAIT_MS: u64 = 3_000;
-
+/// Unlike the modal-only wait in `ChatDialog.ts:84-87`, ten observed ticks
+/// cover both the page change and delayed product receipt without a wall clock.
 const MAKE_ONE_WAIT_TICKS: u64 = 10;
-
+/// Make-X keeps a 3s open wait for the delayed count dialog (`ChatDialog.ts:102-105`
+/// uses 5s).
 const COUNT_OPEN_MS: u64 = 3_000;
-/// Make-X count-dialog close wait (the same open wait debt).
+/// Make-X count-dialog close wait.
 pub const COUNT_CLOSE_MS: u64 = 3_000;
-/// Make-X make-menu close wait (the same open wait debt).
+/// Make-X make-menu close wait.
 pub const MAKE_MENU_MS: u64 = 5_000;
 
 pub trait Product: MakeXProduct {

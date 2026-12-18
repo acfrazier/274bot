@@ -1,12 +1,5 @@
-//! Clue Duel Arena protocol.
-//!
-//! The isolate's families are only await/name adapters. Partner matching,
-//! no-stake and rule validation, timing, retries, leaving, travel legs, the
-//! modal verbs and the arena tables live here: the handshake in
-//! [`handshake`], the helper and the crossing travel in [`travel`], the
-//! pen leave in [`leave`] and the duel close in [`close`]. The account's
-//! global clue duel partner and its own name are read here too, from the
-//! posted settings bag and scene, never echoed back through JavaScript.
+//! Clue duel adapter: posted partner settings, arena travel and modal
+//! actions. Native handshake decisions use the observed offer and rules.
 
 pub mod close;
 pub mod handshake;

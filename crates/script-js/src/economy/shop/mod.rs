@@ -1,17 +1,6 @@
-//! Observed shop open/buy/sell/sellAll/close sequencing.
-//!
-//! The selected caches own the shop interface identities (`shop_template`
-//! 3824 / `shop_template:inv` 3900 for Buy, `shop_template_side` 3822 /
-//! `shop_template_side:inv` 3823 for Sell) and their fixed op slots; the
-//! compact snapshot seam owns where those containers currently are and what
-//! they hold. JavaScript starts one machine per call and awaits the frozen
-//! result — the 10/5/1 batching, the packet-per-tick bound, the waits and
-//! the held-count settlement policy stay here ([`transfer`]). `Shop.sell`
-//! and `Shop.sellAll` call the optional `pick` hook over same-name shop
-//! player rows in order before each batch (for sellAll, each click). A
-//! queued click is not a transfer: a batch is only counted once the posted
-//! container counts moved. The keeper lookup is [`keeper`]'s and the
-//! buyout helper [`buyout`]'s.
+//! Shop adapter for posted containers and `pick` callbacks. `sell` asks
+//! about same-name rows before each batch, `sellAll` before each click.
+//! Native transfers count held-item changes, not queued buttons.
 
 pub use script::native_shop::buyout;
 mod keeper;
@@ -248,7 +237,8 @@ impl Shop {
         }
         let mut shop = Self::new(kind);
         if kind == Kind::Buy {
-            shop.transfer = Transfer::with_restock(args.max_ticks);
+            let ticks = args.max_ticks.map(|n| n.floor().max(0.0) as u64);
+            shop.transfer = Transfer::with_restock(ticks);
         }
         match kind {
             Kind::Open => shop.begin_open(args.name.trim(), &probe, host),

@@ -829,7 +829,8 @@ the curated JS entry points, not aliases for Core types.
  | `script/src/hunt/fight/hold.rs`, `script/src/hunt/fight/retreat.rs`, `script/src/hunt/fight/walk_spot.rs` | fight auxiliary machines | live in `script`; one machine plus its Kind each |
  | `script/src/hunt/cell.rs`, `script/src/hunt/key.rs`, `script/src/hunt/lair.rs`, `script/src/hunt/leave.rs` | single-phase hunt machines | live in `script`; one phase chain each |
  | `script/src/hunt/catalog.rs` | hunt tables and small rules | lives in `script`; coordinates and pure helpers, no sends |
- | `compat/cake_stall/runtime.rs`, `compat/cook_locations.rs` | stall selection and steal loop; cook-location resolution (JS runtime) | live in `script-js`; facts in `api`, sequence there |
+ | `compat/cake_stall/runtime.rs` | stall selection and steal loop (JS runtime) | lives in `script-js`; facts in `api` |
+ | `script/src/production/cook_locations.rs` | cook-location resolution | lives in `script`; uses bank and cook-surface facts from `api` |
  | `compat/food_policy.rs`, `compat/supply_v2.rs`, `compat/boost_potions.rs`, `compat/prayer.rs`, `compat/autocast.rs`, `compat/ranged.rs`, `compat/special.rs`, `compat/melee_weapons.rs`, `compat/escape_runes.rs`, `compat/attack_clock.rs`, `compat/fight_upkeep.rs` | combat and supply policy (JS runtime) | live in `script-js`; descriptors, predicates, arm sequencing |
  | `compat/gather_tools.rs` | gather-tool selection (JS runtime) | lives in `script-js`; policy over the posted rows |
  | `compat/dialogue_outcome.rs`, `compat/teleport.rs` | dialogue outcome and teleport sequences (JS runtime) | live in `script-js`; machine families |

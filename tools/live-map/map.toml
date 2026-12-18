@@ -7,6 +7,10 @@ globs = [
   "crates/script-js/src/shim/bot.js",
   "crates/script-js/src/shim/bot_host.js",
   "crates/script-js/src/shim/catalog.js",
+  "crates/script-js/src/economy/dialog/**",
+  "crates/script-js/src/economy/production/**",
+  "crates/script/src/production/menu.rs",
+  "crates/script/src/dialogue.rs",
   "crates/script-js/src/shim/chat_dialog.js",
   "crates/script-js/src/shim/client_adapter.js",
   "crates/script-js/src/shim/client_skill.js",
@@ -604,7 +608,7 @@ globs = [
   "crates/nav-planner/src/producer.rs",
   "crates/panel/src/build_info.rs",
   "crates/rs2vm/src/world.rs",
-  "crates/script-js/src/compat/cook_locations.rs",
+  "crates/script/src/production/cook_locations.rs",
   "crates/script-js/src/compat/dialog.rs",
   "crates/script-js/src/compat/production.rs",
   "crates/script-js/src/scene/task_clock.rs",
@@ -830,7 +834,12 @@ globs = [
   "crates/host/src/local_state/servers.rs",
   "crates/host/src/memory_luau_gatherer.luau",
   "crates/script-js/compat-js/overlay-scene.json",
+  "crates/script/src/native_shop/market_catalog.rs",
+  "crates/script/src/native_shop/market_catalog/**",
+  # Diffs across the catalog moves include the removed sources (--no-renames).
+  "crates/script-js/src/compat/cook_locations.rs",
   "crates/script-js/src/compat/market_catalog.rs",
+  "crates/script-js/src/compat/market_catalog/aliases.rs",
   "crates/script/paths/377/cook.json",
   "crates/script/paths/377/demon.json",
   "crates/script/paths/377/doric.json",
@@ -1454,6 +1463,10 @@ globs = [
   "crates/script-js/src/scene/observed.rs",
   "crates/script/src/native/snapshot_source.rs",
   "crates/script-js/src/compat/cake_stall/runtime.rs",
+  "crates/script/src/duel_arena/handshake.rs",
+  "crates/script-js/src/economy/duel/**",
+  "crates/script-js/src/economy/trade/**",
+  "crates/script-js/src/economy/*.rs",
   "crates/script/src/economy/duel/**",
   "crates/script/src/economy/trade/mod.rs",
   "crates/script/src/economy/trade/screen.rs",
@@ -1588,7 +1601,7 @@ cells = [
 
 
 [[cover]]
-globs = ["crates/script/src/economy/fire/**", "crates/script-js/src/compat/economy/fire.rs", "crates/script/src/economy/mod.rs", "crates/script/src/economy/scene.rs", "crates/script/src/economy/js.rs", "crates/script-js/src/compat/economy/mod.rs", "crates/script-js/src/compat/economy_host.rs", "crates/script-js/src/shim/firemaking.js", "crates/script-js/src/materialize/fire_v8.rs", "crates/script-js/src/runtime/bindings.rs", "crates/scenario/src/scenarios/production/firemaking.rs"]
+globs = ["crates/script/src/production/fire.rs", "crates/script-js/src/economy/fire/**", "crates/script-js/src/economy/*.rs", "crates/script-js/src/compat/economy_host.rs", "crates/script-js/src/shim/firemaking.js", "crates/script-js/src/materialize/fire_v8.rs", "crates/script-js/src/runtime/bindings.rs", "crates/scenario/src/scenarios/production/firemaking.rs"]
 cells = [
   "scenario.firemaker-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --features live-harness --bin tui-harness -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_firemaker|--locked -p tui --lib",
 ]
@@ -1606,7 +1619,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/script/src/native_shop.rs", "crates/script/src/economy/shop/**", "crates/script-js/src/compat/economy/shop.rs", "crates/script/src/economy/mod.rs", "crates/script/src/economy/scene.rs", "crates/script/src/economy/js.rs", "crates/script-js/src/compat/economy/mod.rs", "crates/script-js/src/compat/economy_host.rs", "crates/script-js/src/compat/trade_host.rs", "crates/script/src/shop_open.rs", "crates/script-js/src/shim/shop.js", "crates/script-js/src/shim/shop_types.js", "crates/script-js/src/shim/shopdb.js", "crates/api/data/shops/**", "crates/scenario/src/scenarios/shop/**"]
+globs = ["crates/script/src/native_shop.rs", "crates/script/src/native_shop/buyout.rs", "crates/script/src/native_shop/transfer.rs", "crates/script-js/src/economy/shop/**", "crates/script-js/src/economy/*.rs", "crates/script-js/src/compat/economy_host.rs", "crates/script-js/src/compat/trade_host.rs", "crates/script/src/shop_open.rs", "crates/script-js/src/shim/shop.js", "crates/script-js/src/shim/shop_types.js", "crates/script-js/src/shim/shopdb.js", "crates/api/data/shops/**", "crates/scenario/src/scenarios/shop/**"]
 cells = [
   "scenario.shop-buyout-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --features live-harness --bin tui-harness -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_shop_buyout|--locked -p tui --lib",
 ]
@@ -1945,8 +1958,11 @@ cells = [
 globs = [
   "crates/api/src/snapshot/native.rs",
   "crates/script/src/quester/families/dialogue.rs",
+  "crates/script/src/dialogue.rs",
+  "crates/script/src/dialogue/**",
   "crates/script/src/native_production.rs",
   "crates/script/src/production.rs",
+  "crates/script/src/production/menu.rs",
   "crates/script/src/quester/families/combat.rs",
   "crates/script/src/quester/families/s2.rs",
   "crates/script/src/quester/families/timed_ground.rs",
@@ -2408,6 +2424,10 @@ globs = [
   "crates/script/src/trade_screen.rs",
   "crates/script-js/src/materialize/partner_trade_v8.rs",
   "crates/script-js/src/shim/drive_partner_trade.js",
+  "crates/script/src/pair.rs",
+  "crates/script/src/pair/partner.rs",
+  "crates/script-js/src/economy/trade/**",
+  "crates/script-js/src/economy/*.rs",
   "crates/script/src/economy/trade/partner.rs",
   "crates/script/src/economy/trade/mod.rs",
   "crates/script/src/economy/trade/drive/**",

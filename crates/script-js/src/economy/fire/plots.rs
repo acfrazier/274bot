@@ -5,11 +5,39 @@ use crate::content::{FirePlot, FIRE_PLOTS, LOG_LEVELS};
 use std::cell::RefCell;
 use std::collections::HashSet;
 
-use script::production::fire::js_max;
-pub use script::production::fire::{
-    expanded_local_fire_half, local_fire_half, logs_for_tree, parse_burn_mode, BurnLoad,
-    BURN_MODE_OPTIONS,
-};
+pub use script::production::fire::{logs_for_tree, BurnLoad, BURN_MODE_OPTIONS};
+
+pub fn parse_burn_mode(normalized_label: &str) -> &'static str {
+    if normalized_label == "chop then burn" {
+        "chop-then-burn"
+    } else {
+        "off"
+    }
+}
+
+/// JS `Math.max(a, b)`: `NaN` wins and `+0` beats `-0`.
+fn js_max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        return f64::NAN;
+    }
+    if a == 0.0 && b == 0.0 {
+        return if a.is_sign_positive() || b.is_sign_positive() {
+            0.0
+        } else {
+            -0.0
+        };
+    }
+    a.max(b)
+}
+
+/// Frozen `localFirePlot`: `Math.max(2, Math.floor(half))`, defaulting to 8.
+pub fn local_fire_half(half: Option<f64>) -> f64 {
+    js_max(2.0, half.unwrap_or(8.0).floor())
+}
+
+pub fn expanded_local_fire_half(half_x: f64, half_z: f64, grow_by: f64) -> f64 {
+    js_max(half_x, half_z) + js_max(1.0, grow_by)
+}
 
 /// The Firemaking level a log kind needs.
 pub fn firemaking_level_for_logs(log_name: &str) -> Option<i32> {

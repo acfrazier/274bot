@@ -270,19 +270,6 @@ pub fn find_burn_lane(
 /// Frozen burn-mode settings labels.
 pub const BURN_MODE_OPTIONS: [&str; 2] = ["Off", "Chop then burn"];
 
-const LOCAL_FIRE_HALF: f64 = 8.0;
-
-const LOCAL_FIRE_MIN_HALF: f64 = 2.0;
-
-/// The burn mode a normalized settings label selects.
-pub fn parse_burn_mode(normalized_label: &str) -> &'static str {
-    if normalized_label == "chop then burn" {
-        "chop-then-burn"
-    } else {
-        "off"
-    }
-}
-
 /// The log kind a normalized tree name drops.
 pub fn logs_for_tree(normalized_name: &str) -> &'static str {
     if matches!(normalized_name, "tree" | "dead tree" | "evergreen") {
@@ -314,37 +301,6 @@ impl BurnLoad {
     /// Whether the chop-then-burn mode burns a full load now.
     pub fn burns(self) -> bool {
         self.mode_matches && self.inventory_full && self.log_count_positive && self.has_tinderbox
-    }
-}
-
-/// The grown `localFirePlot` half-width.
-pub fn expanded_local_fire_half(half_x: f64, half_z: f64, grow_by: f64) -> f64 {
-    js_max(half_x, half_z) + js_max(1.0, grow_by)
-}
-
-/// JS `Math.max(a, b)`: `NaN` wins and `+0` beats `-0`.
-pub fn js_max(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() {
-        return f64::NAN;
-    }
-    if a == 0.0 && b == 0.0 {
-        return if a.is_sign_positive() || b.is_sign_positive() {
-            0.0
-        } else {
-            -0.0
-        };
-    }
-    a.max(b)
-}
-
-/// Frozen `localFirePlot` half-width: `Math.max(2, Math.floor(half))`, with
-/// `half = 8` when the caller omits it. `NaN` stays `NaN` (`Math.max`).
-pub fn local_fire_half(half: Option<f64>) -> f64 {
-    let half = half.unwrap_or(LOCAL_FIRE_HALF).floor();
-    if half.is_nan() {
-        f64::NAN
-    } else {
-        half.max(LOCAL_FIRE_MIN_HALF)
     }
 }
 

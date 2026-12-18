@@ -47,9 +47,9 @@ pub struct Transfer {
 }
 
 impl Transfer {
-    pub fn with_restock(max_ticks: Option<f64>) -> Self {
+    pub fn with_restock(max_ticks: Option<u64>) -> Self {
         Self {
-            restock: max_ticks.map(|n| n.floor().max(0.0) as u64),
+            restock: max_ticks,
             ..Self::default()
         }
     }
