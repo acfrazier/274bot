@@ -68,16 +68,6 @@
       ],
       "steps": [
         {
-          "kind": "acquire",
-          "item": "julietmessage",
-          "qty": 1,
-          "method": "bank",
-          "skip_if": {
-            "has_item": "julietmessage"
-          },
-          "comment": "Retrieve Juliet's message from the bank if it was lost"
-        },
-        {
           "kind": "talk",
           "npc": "Juliet",
           "tile": [
@@ -154,50 +144,16 @@
       ],
       "steps": [
         {
-          "kind": "acquire",
-          "item": "cadava",
-          "qty": 1,
-          "method": "bank",
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "cadava"
-              },
-              {
-                "has_item": "cadavaberries"
-              }
-            ]
-          },
-          "comment": "Withdraw a cadava potion from the bank if one is already stored"
-        },
-        {
-          "kind": "acquire",
-          "item": "cadavaberries",
-          "qty": 1,
-          "method": "bank",
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "cadavaberries"
-              },
-              {
-                "has_item": "cadava"
-              }
-            ]
-          },
-          "comment": "Withdraw cadava berries from the bank if stored"
-        },
-        {
           "kind": "interact",
           "target_kind": "ground",
           "name": "Cadava berries",
           "action": "Take",
           "tile": [
-            3272,
-            3369,
+            3277,
+            3370,
             0
           ],
-          "radius": 2,
+          "radius": 6,
           "until_item": "cadavaberries",
           "until_qty": 1,
           "skip_if": {

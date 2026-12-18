@@ -219,3 +219,43 @@ fn barcrawl_has_all_ten_bars_and_arthur_uses_large_door() {
     });
     assert!(has_large_door, "arthur exit step should target Large door");
 }
+
+#[test]
+fn romeojuliet_does_not_bank_acquire_quest_items_and_covers_cadava_spawn() {
+    let doc = bundled_quest("romeojuliet").expect("romeojuliet bundled");
+    let forbidden_bank_items = ["julietmessage", "cadava", "cadavaberries"];
+    for seq in &doc.sequences {
+        for step in &seq.steps {
+            if let super::schema::QuestStep::Acquire { item, method, .. } = step {
+                if *method == crate::acquire::AcquireMethod::Bank {
+                    assert!(
+                        !forbidden_bank_items.contains(&item.as_str()),
+                        "romeojuliet must not hard-require bank stock for {item}"
+                    );
+                }
+            }
+        }
+    }
+
+    let stage50 = doc
+        .sequences
+        .iter()
+        .find(|seq| seq.stage == 50)
+        .expect("romeojuliet stage 50");
+    let covers_real_cadava_spawn = stage50.steps.iter().any(|step| match step {
+        super::schema::QuestStep::Interact {
+            target_kind: TargetKind::Ground,
+            name: Some(name),
+            tile: Some([x, z, level]),
+            radius,
+            ..
+        } if name == "Cadava berries" && *level == 0 => {
+            (3277_i32 - *x).abs().max((3370_i32 - *z).abs()) <= *radius
+        }
+        _ => false,
+    });
+    assert!(
+        covers_real_cadava_spawn,
+        "romeojuliet stage 50 cadavaberries ground-take must cover real 289 spawn (3277, 3370, 0)"
+    );
+}
