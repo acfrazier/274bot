@@ -182,7 +182,8 @@ fn door_like(loc: &LocView) -> bool {
         && loc.name.as_deref().is_some_and(is_door_name)
 }
 
-fn is_door_name(name: &str) -> bool {
+/// A loc name that reads as a door or gate.
+pub fn is_door_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     name.contains("door") || name.contains("gate")
 }

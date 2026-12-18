@@ -103,13 +103,8 @@ const SUSTAIN_HOP: usize = 1;
 impl WalkHops {
     /// The next call or outcome that comes before advancing, if any.
     fn pending(&mut self, cx: &mut Cx<'_>) -> Option<Step<bool>> {
-        while let Some(line) = self.logger.lines.pop_front() {
-            if cx.has(LOG_HOP) {
-                return Some(Step::Call(Call {
-                    hook: LOG_HOP,
-                    args: vec![json!(line)],
-                }));
-            }
+        if let Some(call) = self.logger.next_call(cx, LOG_HOP) {
+            return Some(Step::Call(call));
         }
         if let Some(result) = self.result {
             return Some(Step::Done(result));
@@ -146,16 +141,8 @@ impl WalkHops {
         }
     }
 
-    fn take_walk_logs(&mut self, walk: &mut Resilient) {
-        while let Some(line) = walk.pop_log() {
-            self.logger.lines.push_back(line);
-        }
-    }
-
     fn hop_walk(&mut self, hop: usize, mut walk: Resilient, cx: &mut Cx<'_>) -> Option<bool> {
-        let out = walk.step(cx);
-        self.take_walk_logs(&mut walk);
-        match out {
+        match step_walk(&mut walk, cx, &mut self.logger.lines) {
             None => {
                 self.phase = HopPhase::HopWalk { hop, walk };
                 None
@@ -202,9 +189,7 @@ impl WalkHops {
     }
 
     fn final_walk(&mut self, mut walk: Resilient, cx: &mut Cx<'_>) -> Option<bool> {
-        let out = walk.step(cx);
-        self.take_walk_logs(&mut walk);
-        match out {
+        match step_walk(&mut walk, cx, &mut self.logger.lines) {
             None => {
                 self.phase = HopPhase::FinalWalk { walk };
                 None
@@ -235,7 +220,7 @@ impl WalkHops {
         let stand = self.hops[hop].stand;
         if stand.distance_to(here) > 2 {
             let to = self.hops[hop].walk.unwrap_or(stand);
-            match Resilient::new(to.world(), 2, WALK_MS, Some(HOP_ATTEMPTS), false).start(cx) {
+            match hop_ladder(to, 2, cx) {
                 Ok(walk) => {
                     self.phase = HopPhase::HopWalk { hop, walk };
                     return None;
@@ -300,15 +285,7 @@ impl WalkHops {
 
     /// The final leg uses the shared wall-aware resilient arrival rule.
     fn finish(&mut self, cx: &mut Cx<'_>) -> Option<bool> {
-        match Resilient::new(
-            self.dest.world(),
-            self.radius,
-            WALK_MS,
-            Some(HOP_ATTEMPTS),
-            false,
-        )
-        .start(cx)
-        {
+        match hop_ladder(self.dest, self.radius, cx) {
             Ok(walk) => {
                 self.phase = HopPhase::FinalWalk { walk };
                 None
@@ -318,7 +295,7 @@ impl WalkHops {
     }
 }
 
-/// Whether `loc` offers `op`, matched case-insensitively.
-fn offers(loc: &SceneRow, op: &str) -> bool {
-    ops(loc).any(|have| have.eq_ignore_ascii_case(op))
+/// Frozen `Traversal.walkResilient(to, { radius })` with the hop attempts.
+fn hop_ladder(to: Tile, radius: i32, cx: &mut Cx<'_>) -> Result<Resilient, bool> {
+    Resilient::new(to.world(), radius, WALK_MS, Some(HOP_ATTEMPTS), false).start(cx)
 }
