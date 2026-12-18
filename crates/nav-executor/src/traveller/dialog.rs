@@ -5,7 +5,7 @@ pub(super) use teleport::*;
 
 mod fallback;
 use fallback::*;
-pub(super) use fallback::{door_rule, GLIDER_MAP_ROOT};
+pub(super) use fallback::{door_rule, search_page, GLIDER_MAP_ROOT};
 
 pub(super) const NPC_RIDE_CHOICE: i32 = 1;
 
@@ -98,12 +98,15 @@ fn npc_hop_dialog_choice(
     {
         return shanks_destination_choice(edge, packed);
     }
-    let labels = NPC_RULES.iter().find(|labels| {
-        chat_options
+    for labels in NPC_RULES {
+        if chat_options
             .iter()
             .any(|option| matches_label(labels, &option.text))
-    })?;
-    unique_choice(chat_options, labels)
+        {
+            return unique_choice(chat_options, labels);
+        }
+    }
+    None
 }
 
 fn shanks_destination_choice(edge: &TransportEdge, packed: Option<GraphView<'_>>) -> Option<i32> {

@@ -1,6 +1,6 @@
 //! Transport controls not yet emitted by the crossing-dialogue extractor.
 
-use super::{same_option, WorldTile};
+use super::{same_option, GameSnapshot, TransportEdge, TransportKind, WorldTile};
 use Label::{Exact, Prefix};
 
 pub(super) enum Label {
@@ -8,14 +8,36 @@ pub(super) enum Label {
     Prefix(&'static str),
 }
 
+impl Label {
+    fn matches(&self, text: &str) -> bool {
+        match self {
+            Exact(expected) => same_option(text, expected),
+            Prefix(prefix) => text
+                .trim()
+                .get(..prefix.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(prefix)),
+        }
+    }
+}
+
 pub(super) fn matches_label(labels: &[Label], text: &str) -> bool {
-    labels.iter().any(|label| match label {
-        Exact(expected) => same_option(text, expected),
-        Prefix(prefix) => text
-            .trim()
-            .get(..prefix.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(prefix)),
-    })
+    labels.iter().any(|label| label.matches(text))
+}
+
+// CONTENT: east_gate.rs2:4-15,34-40.
+const GUIDOR_SEARCH: &[&str] = &[
+    "Halt. I need to conduct a search on you.",
+    "You may now pass.",
+];
+
+pub(in crate::traveller) fn search_page(edge: &TransportEdge, snapshot: &GameSnapshot) -> bool {
+    edge.kind == TransportKind::Ladder
+        && edge.loc_id == 2050
+        && edge.option == 1
+        && snapshot.chat_continue_component_id() != -1
+        && GUIDOR_SEARCH
+            .iter()
+            .any(|text| api::snapshot::chat_page_matches(snapshot.chat_modal_texts(), text))
 }
 
 pub(in crate::traveller) struct DoorRule {
@@ -24,7 +46,7 @@ pub(in crate::traveller) struct DoorRule {
     pub(super) fare: bool,
 }
 
-// CONTENT: border_gate.rs2, shantay_pass.rs2, wilderness_lever.rs2 (choice 3 disables future warnings).
+// CONTENT: border_gate.rs2:35, shantay_pass.rs2:88, wilderness_lever.rs2:8 (choice 3 disables future warnings).
 const DOORS: &[DoorRule] = &[
     DoorRule {
         ids: &[2882, 2883],
@@ -74,7 +96,7 @@ pub(super) const SHANKS_PAGE: [&str; 3] = [
 pub(super) const SHANKS_DESTINATIONS: [WorldTile; 2] =
     [WorldTile::new(2680, 3150, 0), WorldTile::new(3047, 3235, 0)];
 
-// CONTENT: gnome_glider.rs2: glidermap:com_21 through com_25 in interface.pack.
+// CONTENT: gnome_glider.rs2:1-5,125; interface.pack:803,825-829.
 pub(in crate::traveller) const GLIDER_MAP_ROOT: i32 = 802;
 pub(super) const GLIDER_DEST_BUTTONS: &[(WorldTile, i32)] = &[
     (WorldTile::new(2971, 2969, 0), 824),

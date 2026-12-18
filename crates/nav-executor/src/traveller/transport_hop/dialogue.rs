@@ -123,7 +123,9 @@ impl FollowRun {
             .as_deref()
             .map_or(&[][..], |prefer| &prefer[..]);
         let answer = crossing_answer(dialogue, dialogue_active, prefer);
-        if hop.refusal_watch.is_none() && drives_hop_dialogs(edge, options) {
+        if hop.refusal_watch.is_none()
+            && (drives_hop_dialogs(edge, options) || search_page(edge, snapshot))
+        {
             if answer.is_some_and(|answer| shows_last_page(answer, snapshot.chat_modal_texts())) {
                 self.dialogue.finished = true;
             }
@@ -154,12 +156,6 @@ impl FollowRun {
     ) -> Option<TravelOutcome> {
         let edge = state.edge;
         if snapshot.chat_continue_component_id() != -1 {
-            if state
-                .answer
-                .is_some_and(|answer| !shows_page(answer, snapshot.chat_modal_texts()))
-            {
-                return None;
-            }
             let mut ix = Interactions::new(snapshot, d);
             if matches!(ix.continue_dialog(None), SendResult::Sent { .. }) {
                 api::host_log!(

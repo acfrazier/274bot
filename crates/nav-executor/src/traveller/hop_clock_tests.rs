@@ -469,34 +469,8 @@ fn shanks_needs_both_destinations_and_gliders_need_a_known_pad() {
     assert_eq!(dest_map_component(&edge), Some(825));
 }
 
-#[test]
-fn guidor_continues_only_catalog_pages_on_both_leaves() {
-    if !api::test_support::game_data_available() {
-        return;
-    }
-    let data = api::game_data::for_revision(api::ClientRevision::R289).expect("289 data");
-    for loc_id in [2050, 2051] {
-        let edge = TransportEdge {
-            loc_id,
-            option: 1,
-            ..chance_dialogue_edge()
-        };
-        let (mut run, mut options) = npc_run(20, &edge);
-        options.crossing_dialogues = data.crossing_dialogues();
-        let mut driver = RecordingDriver::default();
-        let mut hop = npc_hop(&edge, 1);
-        for (component, text) in [(101, "Unrelated dialogue."), (102, "You may now pass.")] {
-            let mut snapshot = ready_snapshot(2, edge.at);
-            snapshot.seed_main_modal(-1, vec![chat_widget(100, component, 6)]);
-            snapshot.seed_chat_modal(100, vec![text.to_owned()]);
-            snapshot.seed_chat_options(Vec::new(), component);
-            assert!(run
-                .drive_hop_dialogue(&mut driver, &snapshot, &mut hop, &edge, &mut options)
-                .is_none());
-        }
-        assert_eq!(driver.native_dispatches, [102]);
-    }
-}
+#[path = "crossing_tests.rs"]
+mod crossing_tests;
 
 #[test]
 fn generated_door_choice_precedes_toll_fallback_without_matching_npc_ids() {

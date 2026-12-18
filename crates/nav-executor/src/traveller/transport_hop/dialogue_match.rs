@@ -82,13 +82,6 @@ pub(crate) fn answer_option(answer: &Answer, options: &[ChatOptionView]) -> Opti
     })
 }
 
-pub(crate) fn shows_page<T: AsRef<str>>(answer: &Answer, texts: &[T]) -> bool {
-    answer.steps.iter().any(|step| match step {
-        Step::Page { lines, .. } => lines.iter().any(|line| chat_page_matches(texts, line)),
-        Step::Choice { .. } => false,
-    })
-}
-
 /// Whether the page shown now is the last step of this answer's dialogue, when
 /// that step is a page.
 pub(crate) fn shows_last_page<T: AsRef<str>>(answer: &Answer, modal_texts: &[T]) -> bool {
