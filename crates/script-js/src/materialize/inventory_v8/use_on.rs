@@ -15,6 +15,10 @@ pub(super) fn inventory_use_on<'s>(
     }
     let first_name = cb::get(scope, target, "name")?;
     if cb::truthy(scope, first_name) {
+        let target_identity = symbol_property(scope, target, identity_key)?;
+        if cb::truthy(scope, target_identity) {
+            return inventory_target_use_on(scope, source, target, identity_key);
+        }
         let first_snap = cb::get(scope, target, "snap")?;
         if !cb::truthy(scope, first_snap) {
             return inventory_target_use_on(scope, source, target, identity_key);
