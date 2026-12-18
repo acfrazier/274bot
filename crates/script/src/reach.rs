@@ -26,6 +26,7 @@ pub use chooser::{
     choose_loc, choose_npc, choose_npc_matching, choose_npc_sticky, Area, Avoid, AvoidKey,
     LocQuery, Pick, AVOID_TICKS, RETARGET_LIMIT, RETARGET_STEPS,
 };
+pub use door::is_door_name;
 pub use ground::{
     choose_ground, ground_area, ground_zone_live, GroundArea, GroundChoice, GroundIds, GroundTake,
 };

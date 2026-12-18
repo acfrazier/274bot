@@ -12,9 +12,12 @@
 //! click produced), [`crate::compat::reach_entity::NpcReach`]. Game actions reuse the
 //! existing FlatBuffer walk, loc and npc verbs.
 
-use crate::compat::reach_entity::{world_tile, NpcReach, NpcReachOpts, TalkExpect};
-use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
-use crate::scene::observed::{self, EntityRow, Ops, Scene, Text};
+use crate::compat::reach_entity::{
+    nearest_named, npc_talkable, Ladder, LadderEnd, Logger, NpcReach, NpcReachOpts, TalkExpect,
+    Tile,
+};
+use crate::machine::{Begin, Cx, Family, Reply, Step};
+use crate::scene::observed::{self, Scene};
 use crate::scene::walk_wait;
 use crate::wire::Snapshot;
 use script::interact::InteractReq;
