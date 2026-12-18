@@ -19,6 +19,8 @@ pub mod pack;
 pub mod paint;
 pub mod producer;
 pub mod quest_gates;
+#[cfg(test)]
+mod quest_gates_tests;
 pub mod reachability;
 pub mod router;
 pub mod service_pick;

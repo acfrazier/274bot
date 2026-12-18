@@ -83,6 +83,7 @@ pub(crate) fn try_clone_world_state(
         quest_evidence: state.quest_evidence.clone(),
         loc_state: state.loc_state.clone(),
         admit_unknown_quest_gates: state.admit_unknown_quest_gates,
+        bypass_quest: state.bypass_quest.clone(),
     })
 }
 

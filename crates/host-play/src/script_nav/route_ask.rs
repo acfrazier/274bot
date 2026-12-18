@@ -19,6 +19,7 @@ pub(crate) struct RouteAsk {
     pub(crate) request_admission: Option<crate::admission::Admission>,
     pub(crate) compat_tile_intent: bool,
     pub(crate) candidate_goals: Option<script::native::WalkGoals>,
+    pub(crate) bypass_quest: Option<Arc<str>>,
 }
 
 impl RouteAsk {
@@ -46,6 +47,7 @@ impl RouteAsk {
             request_admission: None,
             compat_tile_intent: false,
             candidate_goals: None,
+            bypass_quest: None,
         }
     }
 }

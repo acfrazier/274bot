@@ -201,6 +201,15 @@ fn path_row_for_doc(doc: &QuestDoc) -> crate::api_progress::QuestPathRow {
     }
 }
 
+/// Return the static bundled quest key matching `id`, if known.
+pub(super) fn static_quest_id(id: &str) -> Option<&'static str> {
+    let key = id.trim();
+    BUNDLED_289
+        .iter()
+        .map(|&(name, _)| name)
+        .find(|name| name.eq_ignore_ascii_case(key))
+}
+
 /// Load a quest document from `folder/<id>.json` if present, otherwise bundled.
 pub fn load_quest(id: &str, folder: Option<&Path>) -> Result<Arc<QuestDoc>, String> {
     if let Some(dir) = folder {

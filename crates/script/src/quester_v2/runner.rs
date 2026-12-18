@@ -516,7 +516,7 @@ impl QuesterV2 {
         let ctx = StepCtx {
             selected: &self.selected,
             banks: &self.banks,
-            walk_opts: step_walk_opts(self.walk_opts, step),
+            walk_opts: step_walk_opts(self.walk_opts, step, &doc.id),
             must_keep: &doc.must_keep,
             quest_items: &doc.items,
         };
@@ -769,7 +769,8 @@ fn missing_stage_error(display: &str, stage: i32) -> ScriptFailure {
     }
 }
 
-fn step_walk_opts(mut base: WalkOptions, step: &QuestStep) -> WalkOptions {
+fn step_walk_opts(mut base: WalkOptions, step: &QuestStep, quest_id: &str) -> WalkOptions {
+    base.bypass_quest = super::registry::static_quest_id(quest_id);
     if let Some(allow) = step.allow_wilderness() {
         base.allow_wilderness = if allow {
             WalkBit::Allow

@@ -76,6 +76,9 @@ pub struct WalkOptions {
     pub allow_danger_zones: WalkBit,
     pub allow_prereq_dialogue: WalkBit,
     pub allow_quest_start: WalkBit,
+    /// Quester-only opt-in: active quest ID whose own quest gates nav may bypass.
+    /// Never exposed to user preferences, JS/Luau APIs, or non-Quester scripts.
+    pub bypass_quest: Option<&'static str>,
 }
 
 /// Path-level grants; an explicit walk-request `Forbid` is the only restriction.

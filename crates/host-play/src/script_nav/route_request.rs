@@ -28,6 +28,7 @@ pub(crate) struct ScriptRouteRequest {
     /// A compat tile walk prefers its requested walkable tile, then falls back
     /// to the ordinary in-radius endpoints if that route is unavailable.
     pub(crate) compat_tile_intent: bool,
+    pub(crate) bypass_quest: Option<Arc<str>>,
     pub(crate) completion: RouteCompletion,
 }
 

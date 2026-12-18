@@ -22,7 +22,7 @@ use api_read::selected::{QuestGate, StageWindow, Truth};
 use api_read::snapshot::GameSnapshot;
 
 use crate::contract::{ContractError, NavLease, PackId};
-use crate::quest_gates::{test_gate_list, QuestEvidence};
+use crate::quest_gates::{gate_matches_bypass, test_gate_list_with_bypass, QuestEvidence};
 use crate::transport::{observe_values, Condition, EdgeFacts, StateVarId};
 
 mod requirements;
@@ -92,6 +92,10 @@ pub struct WorldState {
     /// stays closed), so the walk tries the crossing and the server's own
     /// answer decides. Default `false`: only proven gates route.
     pub admit_unknown_quest_gates: bool,
+    /// Quester-only opt-in: quest ID whose own `Complete` / `Window` gates are
+    /// bypassed as `Truth::True` while the Quester is actively running that
+    /// quest. Unrelated unfinished quests stay strictly gated.
+    pub bypass_quest: Option<Arc<str>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -342,6 +346,7 @@ impl WorldState {
             quest_evidence: None,
             loc_state: None,
             admit_unknown_quest_gates: false,
+            bypass_quest: None,
         }
     }
     /// Attach the prerequisite-stage windows that an API-owned step can
@@ -575,7 +580,11 @@ impl WorldState {
         if gates.is_empty() {
             Truth::True
         } else {
-            test_gate_list(gates, self.quest_evidence.as_ref())
+            test_gate_list_with_bypass(
+                gates,
+                self.quest_evidence.as_ref(),
+                self.bypass_quest.as_deref(),
+            )
         }
     }
 
@@ -589,10 +598,12 @@ impl WorldState {
 
     /// Whether a single gate is proven or can be established.
     fn gate_is_actionable(&self, gate: &QuestGate) -> bool {
-        self.quest_evidence
-            .as_ref()
-            .map_or(Truth::Unknown, |evidence| evidence.test(gate))
-            == Truth::True
+        gate_matches_bypass(gate, self.bypass_quest.as_deref())
+            || self
+                .quest_evidence
+                .as_ref()
+                .map_or(Truth::Unknown, |evidence| evidence.test(gate))
+                == Truth::True
             || self.gate_actionable(gate)
     }
 

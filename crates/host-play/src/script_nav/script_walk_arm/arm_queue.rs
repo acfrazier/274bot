@@ -95,6 +95,7 @@ impl ScriptWalkArm {
             state,
             prereq_catalog,
             compat_tile_intent: false,
+            bypass_quest: request.options.bypass_quest.map(Arc::from),
             bank_origin: bank.origin,
             bank: bank.rows,
             live_geometry,

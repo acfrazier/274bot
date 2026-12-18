@@ -361,6 +361,7 @@ fn native_route_ask(
         arrival: request.arrival,
         request_admission: Some(admission),
         candidate_goals: request.candidate_goals,
+        bypass_quest: request.options.bypass_quest.map(Arc::from),
         ..RouteAsk::new(
             request.target.x,
             request.target.z,
