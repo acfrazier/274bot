@@ -22,8 +22,6 @@ use self::access::AccessOpen;
 use self::banking::BankingOpen;
 use self::booth::BoothOpen;
 use self::log::LogCall;
-use self::npc_open::NpcOpen;
-use self::object::ObjectOpen;
 use self::selector::SelectorCore;
 use crate::bank::ops;
 use crate::bank::request::{BankSeatArgs, BankSeatNpcAccess, BankSeatObjectAccess};
@@ -94,8 +92,6 @@ pub struct Opening {
 enum Core {
     Immediate(OpeningValue),
     Booth(BoothOpen),
-    Object(ObjectOpen),
-    Npc(NpcOpen),
     Access(AccessOpen),
     Banking(BankingOpen),
     Select(SelectorCore),

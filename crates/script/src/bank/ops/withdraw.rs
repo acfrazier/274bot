@@ -149,18 +149,15 @@ pub fn withdraw_click<R: BankRow>(
 
 /// The exact `Withdraw-N` op for a requested count of 1, 5 or 10.
 fn exact_withdraw_op<R: BankRow>(row: &R, requested: i32) -> Option<(i32, i32)> {
-    let label = match requested {
-        1 => "Withdraw-1",
-        5 => "Withdraw-5",
-        10 => "Withdraw-10",
-        _ => return None,
-    };
+    let (_, label) = fill::FIXED_WITHDRAWS
+        .into_iter()
+        .find(|&(count, _)| count == requested)?;
     Some((requested, action_op(row, label)?))
 }
 
 /// The largest fixed `Withdraw-10/5/1` op not above `requested`, with its count.
 fn largest_fixed_withdraw<R: BankRow>(row: &R, requested: i32) -> Option<(i32, i32)> {
-    [(10, "Withdraw-10"), (5, "Withdraw-5"), (1, "Withdraw-1")]
+    fill::FIXED_WITHDRAWS
         .into_iter()
         .filter(|(count, _)| *count <= requested)
         .find_map(|(count, label)| Some((count, action_op(row, label)?)))

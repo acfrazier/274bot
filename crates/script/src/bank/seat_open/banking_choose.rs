@@ -208,7 +208,7 @@ impl BankingOpen {
             None,
             tile,
             4,
-            WorldTarget::Access(Some(AccessSpec::from_wire(&destination))),
+            WorldTarget::Access(Some(AccessSpec::from_wire(destination))),
             None,
         );
         match destination_name {
@@ -248,12 +248,9 @@ impl BankingOpen {
     }
 
     pub(super) fn default_access(&self) -> AccessOpen {
-        AccessOpen::new(
-            None,
-            None,
-            None,
-            default_access(&self.booth_name, &self.booth_op),
-        )
+        AccessOpen::new(None, None, || {
+            default_access(&self.booth_name, &self.booth_op)
+        })
     }
 
     pub(super) fn queue_access_log_after_walk(
@@ -313,12 +310,9 @@ impl BankingOpen {
                 let (npc, object) = access
                     .map(|access| (access.npc, access.object))
                     .unwrap_or((None, None));
-                BankingPhase::Access(AccessOpen::new(
-                    npc,
-                    object,
-                    None,
-                    default_access(&self.booth_name, &self.booth_op),
-                ))
+                BankingPhase::Access(AccessOpen::new(npc, object, || {
+                    default_access(&self.booth_name, &self.booth_op)
+                }))
             }
             WorldTarget::Preset(stand) => BankingPhase::Booth(BoothOpen::new(
                 BoothMode::Booth,

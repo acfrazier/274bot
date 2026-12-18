@@ -227,6 +227,30 @@ pub struct BankSeatDestination {
     pub(crate) object_access: Option<BankSeatObjectAccess>,
     pub(crate) npc_access: Option<BankSeatNpcAccess>,
 }
+impl From<api::named_banks::NamedBank> for BankSeatDestination {
+    fn from(bank: api::named_banks::NamedBank) -> Self {
+        let mut dest = Self::new(bank.tile, None, None);
+        let Some(definition) = bank.definition else {
+            return dest;
+        };
+        if let Some(npc) = definition.npc {
+            dest.npc_access = Some(BankSeatNpcAccess::new(
+                npc.name.into(),
+                npc.op.into(),
+                definition.choose.map(str::to_owned),
+            ));
+        } else if let Some(object) = definition.object {
+            dest.object_access = Some(BankSeatObjectAccess::new(
+                object.name.into(),
+                object.op.into(),
+                definition.open_first.map(|open| open.name.into()),
+                definition.open_first.map(|open| open.op.into()),
+            ));
+        }
+        dest
+    }
+}
+
 impl BankSeatDestination {
     /// Create one bank destination with its optional access methods.
     pub fn new(
@@ -310,6 +334,10 @@ pub const DEPOSIT_MATCH_HOOK_LOG: u32 = 1 << 1;
 pub const BANK_NEAREST_HOOK_DEPOSIT: u32 = 1 << 0;
 pub const BANK_NEAREST_HOOK_AFTER_DEPOSIT: u32 = 1 << 1;
 pub const BANK_NEAREST_HOOK_LOG: u32 = 1 << 2;
+
+pub fn bank_withdraw_count_number(count: f64) -> Option<i64> {
+    (count.fract() == 0.0 && (1.0..=f64::from(i32::MAX)).contains(&count)).then_some(count as i64)
+}
 
 mod args;
 mod args_options;
@@ -419,6 +447,19 @@ fn allowed_fields(operation: BankSeatOperation) -> u64 {
         .iter()
         .find(|(candidate, _)| *candidate == operation)
         .map_or(0, |(_, fields)| *fields)
+}
+
+pub fn bank_hook_bit(operation: BankSeatOperation, member: &str) -> u32 {
+    use BankSeatOperation as Op;
+    match (operation, member) {
+        (Op::DepositMatch, "match") => DEPOSIT_MATCH_HOOK_MATCH,
+        (Op::DepositMatch, "log") => DEPOSIT_MATCH_HOOK_LOG,
+        (Op::BankNearest, "deposit") => BANK_NEAREST_HOOK_DEPOSIT,
+        (Op::BankNearest, "afterDeposit") => BANK_NEAREST_HOOK_AFTER_DEPOSIT,
+        (Op::BankNearest, "log") => BANK_NEAREST_HOOK_LOG,
+        (_, "log") => hook_mask(operation) & HOOK_LOG,
+        _ => 0,
+    }
 }
 
 fn hook_mask(operation: BankSeatOperation) -> u32 {

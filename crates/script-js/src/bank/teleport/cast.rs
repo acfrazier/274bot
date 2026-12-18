@@ -1,6 +1,7 @@
 //! The cast step: walk out of the deep wilderness, cast, and watch the landing.
 
 use super::*;
+use script::bank::ops::bank_near;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,7 +42,7 @@ enum CastPhase {
 pub struct Cast {
     /// The caller's `name`, as the final log prints it.
     name: String,
-    entry: &'static Entry,
+    entry: &'static SpellDefinition,
     to: WorldTile,
     phase: CastPhase,
 }
@@ -72,24 +73,32 @@ impl Cast {
         };
         Start::Run(Self {
             name: args.name,
-            entry: pick.entry,
-            to: pick.to,
+            entry: pick.definition(),
+            to: pick.to(),
             phase,
         })
     }
 
     /// The checks that end a cast before it starts: no tile, a closed gate, the
     /// landing already reached, or a pack the pick cannot afford.
-    fn check_pick<H: Host>(host: &H, pick: &Pick) -> Result<WorldTile, Start<Self, bool>> {
+    fn check_pick<H: Host>(host: &H, pick: &SpellPick) -> Result<WorldTile, Start<Self, bool>> {
         let tile = host.observe(SceneView::here).ok_or(Start::Done(false))?;
         let open = host
-            .observe(|scene| gate_open(scene, pick.gate))
+            .observe(|scene| {
+                policy::unlocked(
+                    scene.magic(),
+                    pick.level(),
+                    pick.quest(),
+                    quest_complete(scene),
+                )
+            })
             .map_err(|MagicUnposted| Start::Refuse(MAGIC_UNPOSTED.into()))?;
         if !open {
             return Err(Start::Done(false));
         }
-        let landed = tile.level == pick.to.level && distance_to(tile, pick.to) < NEAR_LANDING_TILES;
-        if landed || host.observe(|scene| short_of(scene, &pick.needs)) {
+        let to = pick.to();
+        let landed = tile.level == to.level && distance_to(tile, to) < NEAR_LANDING_TILES;
+        if landed || host.observe(|scene| policy::short_of(scene.inv(), pick.needs())) {
             return Err(Start::Done(false));
         }
         Ok(tile)
@@ -147,9 +156,7 @@ impl Cast {
     /// `nearLanding` for a transport with a `toTile` (`teleportExecute.ts:29-40`): on the
     /// landing's level, within three tiles.
     fn near_landing<H: Host>(&self, host: &H) -> bool {
-        host.observe(SceneView::here).is_some_and(|tile| {
-            tile.level == self.to.level && distance_to(tile, self.to) <= LAND_RADIUS
-        })
+        bank_near(host.observe(SceneView::here), self.to, LAND_RADIUS)
     }
 
     pub fn step<H: Host, C: Children<H>, T: TeleportChild<H>>(

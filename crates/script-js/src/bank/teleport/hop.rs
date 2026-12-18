@@ -1,6 +1,7 @@
 //! The hop step: the spell branch of one teleport hop, or its unknown-id refusal.
 
 use super::*;
+use script::bank::ops::bank_near;
 
 #[derive(Clone, Copy, Deserialize)]
 struct HopTile {
@@ -38,7 +39,7 @@ struct LandingMark {
 
 enum HopKind {
     Spell {
-        entry: &'static Entry,
+        entry: &'static SpellDefinition,
         before: Option<WorldTile>,
         to_tile: Option<HopTile>,
         to_level: Option<i32>,
@@ -58,7 +59,7 @@ pub struct Hop {
 impl Hop {
     pub fn begin<H: Host>(args: HopArgs, host: &H) -> Start<Self, bool> {
         let id = args.teleport_id.as_deref().unwrap_or("");
-        if let Some(entry) = CATALOG.iter().find(|entry| entry.id == id) {
+        if let Some(entry) = policy::definition(id) {
             return Start::Run(Self {
                 kind: HopKind::Spell {
                     entry,
@@ -91,11 +92,15 @@ impl Hop {
         let Some(tile) = host.observe(SceneView::here) else {
             return false;
         };
-        if let Some(dest) = to_tile {
-            let level_ok = to_level.is_none_or(|level| tile.level == level);
-            return level_ok && (tile.x - dest.x).abs().max((tile.z - dest.z).abs()) <= LAND_RADIUS;
-        }
-        before.is_some_and(|prev| tile != prev)
+        let Some(dest) = to_tile else {
+            return before.is_some_and(|prev| tile != prev);
+        };
+        let destination = WorldTile {
+            x: dest.x,
+            z: dest.z,
+            level: to_level.unwrap_or(tile.level),
+        };
+        bank_near(Some(tile), destination, LAND_RADIUS)
     }
 
     fn emit_log<H: Host>(host: &mut H, msg: String) -> Result<(), H::Halt> {
@@ -139,7 +144,7 @@ impl Hop {
     fn step_spell<H: Host, T: TeleportChild<H>>(
         host: &mut H,
         teleport: &mut T,
-        entry: &'static Entry,
+        entry: &'static SpellDefinition,
         mark: LandingMark,
         phase: &mut HopPhase,
     ) -> Ticked<bool, H> {
@@ -160,7 +165,7 @@ impl Hop {
     fn spell_cast_start<H: Host, T: TeleportChild<H>>(
         host: &mut H,
         teleport: &mut T,
-        entry: &'static Entry,
+        entry: &'static SpellDefinition,
         phase: &mut HopPhase,
     ) -> Ticked<bool, H> {
         Self::emit_log(host, format!("casting {} teleport…", entry.name))?;
@@ -182,7 +187,7 @@ impl Hop {
     fn spell_await_cast<H: Host, T: TeleportChild<H>>(
         host: &mut H,
         teleport: &mut T,
-        entry: &'static Entry,
+        entry: &'static SpellDefinition,
         phase: &mut HopPhase,
     ) -> Ticked<bool, H> {
         match teleport.step(host) {
@@ -203,7 +208,7 @@ impl Hop {
 
     fn spell_await_landing<H: Host>(
         host: &mut H,
-        entry: &'static Entry,
+        entry: &'static SpellDefinition,
         mark: LandingMark,
         phase: &mut HopPhase,
     ) -> Ticked<bool, H> {

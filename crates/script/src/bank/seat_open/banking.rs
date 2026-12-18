@@ -1,6 +1,6 @@
 //! Banking opening: the route state (scene booth, ranked walk, selector pick) and its phase machine.
 
-use super::access::{npc_access, object_access, AccessOpen, NpcAccessArgs, ObjectAccess};
+use super::access::AccessOpen;
 use super::booth::BoothOpen;
 use super::log::LogCall;
 use super::selector::SelectionResult;
@@ -11,7 +11,6 @@ use super::timing::{
 use super::*;
 use crate::bank::request::BankSeatDestination;
 use crate::native::WalkRecoveryFrame;
-use api::named_banks::BankDefinition;
 
 pub(super) enum WorldTarget {
     Access(Option<AccessSpec>),
@@ -20,24 +19,19 @@ pub(super) enum WorldTarget {
 
 #[derive(Clone)]
 pub(super) struct AccessSpec {
-    pub(super) npc: Option<NpcAccessArgs>,
-    pub(super) object: Option<ObjectAccess>,
+    pub(super) npc: Option<BankSeatNpcAccess>,
+    pub(super) object: Option<BankSeatObjectAccess>,
 }
 
 impl AccessSpec {
-    pub(super) fn from_wire(destination: &BankSeatDestination) -> Self {
+    pub(super) fn from_wire(destination: BankSeatDestination) -> Self {
         Self {
-            npc: destination.npc_access.as_ref().map(npc_access),
-            object: destination.object_access.as_ref().map(object_access),
+            npc: destination.npc_access,
+            object: destination.object_access,
         }
     }
-
     pub(super) fn from_bank(bank: NamedBank) -> Self {
-        let definition = bank.definition;
-        Self {
-            npc: definition.and_then(npc_from_definition),
-            object: definition.and_then(object_from_definition),
-        }
+        Self::from_wire(bank.into())
     }
 }
 
@@ -99,20 +93,20 @@ impl BankingOpen {
         }
     }
 
-    pub(super) fn new(request: &BankSeatArgs, preferences: BankPreferences) -> Self {
-        let (booth_name, booth_op) = request.object_access.as_ref().map_or_else(
+    pub(super) fn new(request: &mut BankSeatArgs, preferences: BankPreferences) -> Self {
+        let (booth_name, booth_op) = request.object_access.take().map_or_else(
             || {
                 (
                     api::domain::BANK_BOOTH_NAME.to_owned(),
                     api::domain::BANK_QUICK_ACTION.to_owned(),
                 )
             },
-            |access| (access.name.clone(), access.op.clone()),
+            |access| (access.name, access.op),
         );
         Self {
             phase: BankingPhase::Choose,
             stand: request.stand,
-            destination: request.destination.clone(),
+            destination: request.destination.take(),
             booth_name,
             booth_op,
             prefer_nearby: request.prefer_nearby != Some(false),
@@ -471,26 +465,4 @@ fn retarget_alternative(walk: &mut WorldWalk, bank: NamedBank) {
     walk.next = WorldTarget::Access(Some(AccessSpec::from_bank(bank)));
     walk.assessment = None;
     walk.alternative_selected = true;
-}
-
-fn npc_from_definition(definition: &BankDefinition) -> Option<NpcAccessArgs> {
-    definition.npc.map(|npc| NpcAccessArgs {
-        name: npc.name.to_owned(),
-        op: npc.op.to_owned(),
-        choose: definition.choose.unwrap_or_default().to_owned(),
-    })
-}
-
-fn object_from_definition(definition: &BankDefinition) -> Option<ObjectAccess> {
-    if definition.npc.is_some() {
-        return None;
-    }
-    let object = definition.object?;
-    Some(ObjectAccess {
-        name: object.name.to_owned(),
-        op: object.op.to_owned(),
-        open_first: definition
-            .open_first
-            .map(|opener| (opener.name.to_owned(), opener.op.to_owned())),
-    })
 }

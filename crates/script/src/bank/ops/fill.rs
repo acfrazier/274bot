@@ -21,12 +21,23 @@ pub fn next_chunk(need: f64) -> Option<Chunk> {
         None
     } else if need > 10.0 {
         Some(Chunk::X(need))
-    } else if need >= 10.0 {
-        Some(Chunk::Op("Withdraw-10"))
-    } else if need >= 5.0 {
-        Some(Chunk::Op("Withdraw-5"))
     } else {
-        Some(Chunk::Op("Withdraw-1"))
+        Some(Chunk::Op(fixed_chunk(need)))
+    }
+}
+
+pub(super) const FIXED_WITHDRAWS: [(i32, &str); 3] =
+    [(10, "Withdraw-10"), (5, "Withdraw-5"), (1, "Withdraw-1")];
+
+/// The fixed operation for a positive need when Withdraw-X is unavailable.
+pub fn fixed_chunk(need: f64) -> &'static str {
+    let [ten, five, one] = FIXED_WITHDRAWS;
+    if need >= f64::from(ten.0) {
+        ten.1
+    } else if need >= f64::from(five.0) {
+        five.1
+    } else {
+        one.1
     }
 }
 

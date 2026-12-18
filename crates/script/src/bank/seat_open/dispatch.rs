@@ -1,6 +1,6 @@
 //! Bank operation dispatch: builds the opening core for each operation and polls it.
 
-use super::access::{default_access, npc_access, object_access, object_selector, AccessOpen};
+use super::access::{default_access, AccessOpen};
 use super::banking::{BankingOpen, BankingPhase};
 use super::booth::{BoothMode, BoothOpen};
 use super::npc_open::NpcOpen;
@@ -42,48 +42,45 @@ pub(super) fn select_core(
     )
 }
 
-pub(super) fn access_core(args: &OpeningArgs) -> Result<Core, ActionError> {
-    let request = &args.request;
+pub(super) fn access_core(args: &mut OpeningArgs) -> Result<Core, ActionError> {
+    let request = &mut args.request;
     Ok(match request.operation {
         BankSeatOperation::OpenBooth => Core::Booth(BoothOpen::new(
             BoothMode::Booth,
             request.stand,
-            request.object_access.as_ref().map(object_selector),
+            request.object_access.take(),
         )),
-        BankSeatOperation::OpenNearest => match request.object_access.as_ref().map(object_access) {
+        BankSeatOperation::OpenNearest => match request.object_access.take() {
             Some(access) => Core::Booth(BoothOpen::new(BoothMode::Named, None, Some(access))),
             None => immediate_false(),
         },
         BankSeatOperation::OpenNearestWorld | BankSeatOperation::Open => {
             Core::Banking(banking_core(args))
         }
-        BankSeatOperation::OpenObject | BankSeatOperation::OpenNpc => keyed_access_core(args)?,
-        BankSeatOperation::OpenAccess => Core::Access(AccessOpen::new(
-            request.npc_access.as_ref().map(npc_access),
-            request.object_access.as_ref().map(object_access),
-            request.fallback_access.as_ref().map(object_access),
-            default_access(api::domain::BANK_BOOTH_NAME, api::domain::BANK_QUICK_ACTION),
-        )),
+        BankSeatOperation::OpenObject => request
+            .object_access
+            .take()
+            .map_or_else(immediate_false, |access| {
+                Core::Access(AccessOpen::Object(ObjectOpen::new(access)))
+            }),
+        BankSeatOperation::OpenNpc => request
+            .npc_access
+            .take()
+            .map_or_else(immediate_false, |access| {
+                Core::Access(AccessOpen::Npc(NpcOpen::new(access)))
+            }),
+        BankSeatOperation::OpenAccess => Core::Access(request_access(request)),
         _ => return Err(unavailable_operation()),
     })
 }
 
-pub(super) fn keyed_access_core(args: &OpeningArgs) -> Result<Core, ActionError> {
-    let request = &args.request;
-    Ok(match request.operation {
-        BankSeatOperation::OpenObject => request
-            .object_access
-            .as_ref()
-            .map_or_else(immediate_false, |access| {
-                Core::Object(ObjectOpen::new(object_access(access)))
-            }),
-        BankSeatOperation::OpenNpc => request
-            .npc_access
-            .as_ref()
-            .map_or_else(immediate_false, |access| {
-                Core::Npc(NpcOpen::new(npc_access(access)))
-            }),
-        _ => return Err(unavailable_operation()),
+fn request_access(request: &mut BankSeatArgs) -> AccessOpen {
+    let object = request
+        .object_access
+        .take()
+        .or_else(|| request.fallback_access.take());
+    AccessOpen::new(request.npc_access.take(), object, || {
+        default_access(api::domain::BANK_BOOTH_NAME, api::domain::BANK_QUICK_ACTION)
     })
 }
 
@@ -91,8 +88,8 @@ pub(super) fn unavailable_operation() -> ActionError {
     ActionError::Unavailable(Arc::from("bank opening operation unavailable"))
 }
 
-pub(super) fn banking_core(args: &OpeningArgs) -> BankingOpen {
-    let mut open = BankingOpen::new(&args.request, args.preferences);
+pub(super) fn banking_core(args: &mut OpeningArgs) -> BankingOpen {
+    let mut open = BankingOpen::new(&mut args.request, args.preferences);
     if args.selection_refused {
         open.phase = BankingPhase::Access(open.default_access());
     }
@@ -107,8 +104,6 @@ impl Opening {
         match &mut self.core {
             Core::Immediate(value) => Poll::Ready(Ok(value.clone())),
             Core::Booth(open) => map_bool(open.poll(cx, &mut self.log, self.log_enabled)),
-            Core::Object(open) => map_bool(open.poll(cx, &mut self.log, self.log_enabled)),
-            Core::Npc(open) => map_bool(open.poll(cx, &mut self.log, self.log_enabled)),
             Core::Access(open) => map_bool(open.poll(cx, &mut self.log, self.log_enabled)),
             Core::Banking(open) => {
                 map_bool(open.poll(cx, &self.facts, &mut self.log, self.log_enabled))
@@ -148,12 +143,12 @@ impl NativeMachine for Opening {
     type Args = OpeningArgs;
     type Output = OpeningValue;
 
-    fn begin(args: Self::Args, cx: &mut ActionContext<'_>) -> Result<Self, ActionError> {
+    fn begin(mut args: Self::Args, cx: &mut ActionContext<'_>) -> Result<Self, ActionError> {
         let log_enabled = args.request.hooks_present & HOOK_LOG != 0;
         let core = match args.request.operation {
             BankSeatOperation::Select if args.selection_refused => no_candidate_core(),
             BankSeatOperation::Select => select_core(&args, cx)?,
-            _ => access_core(&args)?,
+            _ => access_core(&mut args)?,
         };
         Ok(Self {
             core,
@@ -178,11 +173,7 @@ impl Opening {
         match &self.core {
             Core::Select(select) => select.prereq_allow(cx),
             Core::Banking(banking) => banking.prereq_allow(cx),
-            Core::Immediate(_)
-            | Core::Booth(_)
-            | Core::Object(_)
-            | Core::Npc(_)
-            | Core::Access(_) => None,
+            Core::Immediate(_) | Core::Booth(_) | Core::Access(_) => None,
         }
     }
 }

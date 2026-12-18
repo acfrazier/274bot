@@ -40,32 +40,7 @@ pub(super) enum Stage {
     Count,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum OpKind {
-    Deposit,
-    SlotFree,
-    Withdraw,
-    WithdrawX,
-    Wear,
-    CloseWear,
-    CloseHeal,
-    CloseFinal,
-}
-
-#[derive(Clone, Debug)]
-pub(super) struct Pending {
-    pub(super) kind: OpKind,
-    pub(super) name: String,
-    pub(super) id: i32,
-    pub(super) fail_trip: bool,
-    pub(super) before_inv: i32,
-    pub(super) before_bank: i32,
-    pub(super) before_side: i32,
-    pub(super) before_hp: i32,
-    pub(super) seq: u64,
-    pub(super) x_seq: u64,
-    pub(super) generation: u64,
-}
+pub(super) use script::bank::hunt::{OperationKind as OpKind, Pending};
 
 /// One supply being withdrawn: frozen `withdrawTo` logs how many arrived.
 #[derive(Clone, Debug)]

@@ -2,7 +2,8 @@
 
 use serde_json::Value;
 
-use super::bank_fields::bank_field;
+use crate::bank::compat::{bank_field, js_number};
+use script::bank::request::bank_withdraw_count_number;
 
 pub(super) fn bank_integer(value: &Value, name: &str) -> Result<i64, String> {
     let Some(number) = value.as_f64() else {
@@ -23,7 +24,7 @@ pub(super) fn bank_i32(value: &Value, name: &str) -> Result<i32, String> {
 }
 
 pub(super) fn bank_tile(value: &Value, name: &str) -> Result<api::snapshot::WorldTile, String> {
-    serde_json::from_value(value.clone()).map_err(|error| format!("{name}: {error}"))
+    serde::Deserialize::deserialize(value).map_err(|error| format!("{name}: {error}"))
 }
 
 pub(super) fn bank_optional_tile(
@@ -51,21 +52,6 @@ pub(super) fn bank_withdraw_threshold(value: &Value) -> i64 {
         1
     }
 }
-pub(super) fn bank_js_number(value: &Value) -> f64 {
-    match value {
-        Value::Number(number) => number.as_f64().unwrap_or(f64::NAN),
-        Value::Bool(value) => f64::from(u8::from(*value)),
-        Value::String(value) => {
-            let value = value.trim();
-            if value.is_empty() {
-                0.0
-            } else {
-                value.parse().unwrap_or(f64::NAN)
-            }
-        }
-        _ => f64::NAN,
-    }
-}
 
 pub(super) fn bank_safe_integer(number: f64) -> bool {
     number.is_finite() && number.fract() == 0.0 && number.abs() <= 9_007_199_254_740_991.0
@@ -84,16 +70,11 @@ pub(super) fn bank_id_number(value: &Value) -> Option<i32> {
 }
 
 pub(super) fn bank_withdraw_count(value: &Value) -> Option<i64> {
-    bank_withdraw_count_number(bank_js_number(value))
-}
-
-pub(super) fn bank_withdraw_count_number(count: f64) -> Option<i64> {
-    (bank_safe_integer(count) && (1.0..=f64::from(i32::MAX)).contains(&count))
-        .then_some(count as i64)
+    bank_withdraw_count_number(js_number(value))
 }
 
 pub(super) fn bank_withdraw_lands_as(value: &Value) -> Option<i32> {
-    bank_numeric_i32(bank_js_number(value))
+    bank_numeric_i32(js_number(value))
 }
 
 pub(super) fn bank_positive_withdraw_count(value: &Value, name: &str) -> Result<i64, String> {

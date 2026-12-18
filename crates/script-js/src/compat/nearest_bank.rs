@@ -5,9 +5,8 @@ use crate::machine::{Begin, Cx, Family, NativeBankChild, Step, Thrown};
 use crate::scene::bank_select;
 use crate::travel::walk::{here, Resilient};
 use api::named_banks::NamedBank;
-use script::bank::request::{
-    BankSeatArgs, BankSeatNpcAccess, BankSeatObjectAccess, BankSeatOperation,
-};
+use script::bank::ops::bank_near;
+use script::bank::request::BankSeatArgs;
 use script::interact::InteractReq;
 use script::native_bank::bank_value;
 use serde::Deserialize;
@@ -89,13 +88,7 @@ impl OpenNearestBank {
         self.phase = Phase::Access;
         // Banking.ts:72–77 requires a radius-3 walk from outside
         // four tiles on the same level; use the existing native ladder.
-        if here.level != bank.tile.level
-            || here
-                .x
-                .abs_diff(bank.tile.x)
-                .max(here.z.abs_diff(bank.tile.z))
-                > 4
-        {
+        if !bank_near(Some(here), bank.tile, 4) {
             match Resilient::new(bank.tile, 3, 180_000, Some(4), false).start(cx) {
                 Ok(walk) => self.phase = Phase::Walk(Box::new(walk)),
                 Err(true) => {}
@@ -126,23 +119,10 @@ impl OpenNearestBank {
     }
 
     fn access(&mut self, cx: &mut Cx<'_>) -> Option<Step<Value>> {
-        let mut args = BankSeatArgs::new(BankSeatOperation::OpenAccess);
-        if let Some(definition) = self.bank.and_then(|bank| bank.definition) {
-            if let Some(npc) = definition.npc {
-                args.set_npc_access(Some(BankSeatNpcAccess::new(
-                    npc.name.into(),
-                    npc.op.into(),
-                    definition.choose.map(str::to_owned),
-                )));
-            } else if let Some(object) = definition.object {
-                args.set_object_access(Some(BankSeatObjectAccess::new(
-                    object.name.into(),
-                    object.op.into(),
-                    definition.open_first.map(|open| open.name.into()),
-                    definition.open_first.map(|open| open.op.into()),
-                )));
-            }
-        }
+        let Some(bank) = self.bank else {
+            return Some(failed(cx, "no reachable bank"));
+        };
+        let args = BankSeatArgs::open_access(bank);
         match NativeBankChild::start(args, &[("log", ACCESS_LOG)], cx) {
             Ok(child) => {
                 self.phase = Phase::Open(child);
@@ -156,12 +136,12 @@ impl OpenNearestBank {
         let Phase::Open(child) = &mut self.phase else {
             return None;
         };
-        match child.step(cx) {
-            Step::Done(Value::Bool(true)) => Some(Step::Done(
+        match child.poll_value(cx) {
+            Ok(Value::Bool(true)) => Some(Step::Done(
                 self.bank.as_ref().map_or(Value::Null, bank_value),
             )),
-            Step::Done(_) => Some(failed(cx, "could not open the bank — retrying")),
-            other => Some(other),
+            Ok(_) => Some(failed(cx, "could not open the bank — retrying")),
+            Err(step) => Some(step),
         }
     }
 }

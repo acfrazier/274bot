@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::cell::Cell;
 
 use super::bank_family::{
-    bank_family_descriptor, bank_family_for_operation, bank_hook_bit, bank_transfer_operation,
+    bank_family_descriptor, bank_family_for_operation, bank_transfer_operation,
     BankFamilyDescriptor,
 };
 use super::cx::{Called, Cx, Ended, Ending};
@@ -16,6 +16,7 @@ use super::host::{defer_bank_cancel, flush_deferred_bank_cancels, Host, HOST, IN
 use super::seat_start::{
     BankMirror, BankPrompt, PendingSeatDecision, PendingSeatStart, SeatStartPayload, StartContext,
 };
+use script::bank::request::bank_hook_bit;
 
 /// One isolate-side continuation over an admitted native bank seat row.
 pub(crate) struct NativeBankChild {
@@ -31,14 +32,14 @@ pub(crate) struct NativeBankChild {
     pub(super) sort: bool,
 }
 
-/// The failed `BankSortResult` a refused or aborted `sortBank` settles with.
-pub(super) fn sort_failure(reason: &str) -> Value {
-    serde_json::json!({ "sorted": false, "moves": 0, "mode": null, "unmatched": [], "reason": reason })
-}
+pub(super) use script::bank::sort_failure;
 
 /// Join the consecutive `unmatched` chunks the bounded seat channel carries into one array.
 pub(super) fn join_sort_chunks(mut result: Value) -> Value {
     if let Some(Value::Array(chunks)) = result.get_mut("unmatched") {
+        if !chunks.iter().any(Value::is_array) {
+            return result;
+        }
         let joined: Vec<Value> = chunks
             .drain(..)
             .flat_map(|chunk| match chunk {
@@ -118,14 +119,6 @@ pub(super) fn enqueue_bank_child(
     let descriptor =
         bank_family_descriptor(family).ok_or_else(|| format!("unknown bank family {family:?}"))?;
     let operation = args.operation();
-    if bank_family_for_operation(operation) != family {
-        return Err(format!(
-            "bank operation {:?} does not belong to {family}",
-            operation
-        ));
-    }
-    args.validate(descriptor.kind)
-        .map_err(|error| error.to_string())?;
     let transfer_busy = bank_transfer_operation(operation)
         || (operation == script::bank::request::BankSeatOperation::BankNearest
             && (args.deposit_all()
@@ -211,6 +204,15 @@ impl NativeBankChild {
         })
     }
 
+    pub(crate) fn poll_value<T>(&mut self, cx: &mut Cx<'_>) -> Result<Value, Step<T>> {
+        match self.step(cx) {
+            Step::Done(value) => Ok(value),
+            Step::Wait => Err(Step::Wait),
+            Step::Call(call) => Err(Step::Call(call)),
+            Step::Fail(thrown) => Err(Step::Fail(thrown)),
+        }
+    }
+
     /// Drive an admitted native bank request once.
     pub(crate) fn step(&mut self, cx: &mut Cx<'_>) -> Step<Value> {
         if self.finished {
@@ -251,16 +253,17 @@ impl NativeBankChild {
 
     /// The step that delivers this child's settled outcome to its JS await.
     fn settle_step(&self, outcome: Outcome) -> Step<Value> {
-        match outcome {
-            Outcome::Done(value) if self.sort => Step::Done(join_sort_chunks(value)),
+        match if self.sort {
+            sort_outcome(outcome)
+        } else {
+            outcome
+        } {
             Outcome::Done(value) => Step::Done(value),
             Outcome::Failed(thrown) => Step::Fail(thrown),
-            Outcome::Aborted(reason) if self.sort => Step::Done(sort_failure(reason.as_str())),
             Outcome::Aborted(reason) => Step::Fail(Thrown::new(format!(
                 "native bank seat aborted: {}",
                 reason.as_str()
             ))),
-            Outcome::Refused(reason) if self.sort => Step::Done(sort_failure(&reason)),
             Outcome::Refused(reason) => {
                 Step::Fail(Thrown::new(format!("native bank seat refused: {reason}")))
             }

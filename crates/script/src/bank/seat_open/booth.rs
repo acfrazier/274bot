@@ -1,14 +1,15 @@
 //! Booth opening: selects a scene booth, walks to its stand and sends the open action.
 
-use super::access::ObjectAccess;
 use super::loc::offers_ci;
-use super::log::{unavailable, LogCall};
+use super::log::LogCall;
 use super::scene::nearest_use_quickly;
 use super::timing::{
-    access_walk_options, bank_near, bank_state, current_tile, in_game, resume_walk, walk_request,
-    OpeningWalk, TimeBound,
+    access_walk_options, bank_state, current_tile, in_game, resume_walk, walk_request, OpeningWalk,
+    TimeBound,
 };
 use super::*;
+use crate::bank::ops::bank_near;
+use crate::bank::seat_transfer::unavailable;
 use crate::bank::BANK_READY_MS;
 use crate::interact::InteractReq;
 use crate::reach_rules::Target;
@@ -43,7 +44,7 @@ pub(super) enum BoothMode {
 pub(super) struct BoothOpen {
     pub(super) mode: BoothMode,
     pub(super) stand: Option<WorldTile>,
-    pub(super) wanted: Option<ObjectAccess>,
+    pub(super) wanted: Option<BankSeatObjectAccess>,
     pub(super) phase: BoothPhase,
     pub(super) selected: Option<BoothSelection>,
     pub(super) last_approach_dest: Option<WorldTile>,
@@ -63,7 +64,7 @@ impl BoothOpen {
     pub(super) fn new(
         mode: BoothMode,
         stand: Option<WorldTile>,
-        wanted: Option<ObjectAccess>,
+        wanted: Option<BankSeatObjectAccess>,
     ) -> Self {
         Self {
             mode,
@@ -247,8 +248,8 @@ impl BoothOpen {
         if self.mode == BoothMode::Named {
             return None;
         }
-        let level = current_tile(cx)?.level;
-        let row = nearest_use_quickly(rows, current_tile(cx)?, level)?;
+        let here = current_tile(cx)?;
+        let row = nearest_use_quickly(rows, here, here.level)?;
         Some(BoothSelection {
             id: row.id,
             tile: row.tile,

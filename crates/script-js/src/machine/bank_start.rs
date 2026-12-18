@@ -3,19 +3,15 @@
 use script::bank::request::{BankSeatArgs as Args, BankSeatOperation as Op, WithdrawLoadSelector};
 use serde_json::Value;
 
-use super::bank_access::{
-    bank_destination, booth_access, optional_bool, parse_npc_access, parse_object_access,
-    parse_open_access,
-};
-use super::bank_fields::{
-    bank_boolean, bank_number, bank_object, bank_required_string, bank_string, bank_string_list,
-};
+use super::bank_access::{parse_npc_access, parse_object_access, parse_open_access};
+use super::bank_fields::{bank_boolean, bank_number, bank_string_list};
 use super::bank_immediate::{bank_category_overrides, bank_expected_pack};
-use super::bank_location::parse_location_family;
+use super::bank_location::{parse_banking_open, parse_location_family};
 use super::bank_values::{
-    bank_i32, bank_js_number, bank_optional_tile, bank_positive_withdraw_count, bank_required_id,
-    bank_required_lands_as, bank_safe_integer, bank_withdraw_threshold,
+    bank_i32, bank_positive_withdraw_count, bank_required_id, bank_required_lands_as,
+    bank_safe_integer, bank_withdraw_threshold,
 };
+use crate::bank::compat::{bank_object, bank_required_string, bank_string, js_number};
 
 pub(super) fn parse_bank_start(family: &str, value: Value) -> Result<Args, String> {
     let object = bank_object(&value, "bank arguments")?;
@@ -68,17 +64,18 @@ fn parse_deposit_label(object: &serde_json::Map<String, Value>) -> Result<Args, 
 
 fn parse_withdraw_label(object: &serde_json::Map<String, Value>) -> Result<Args, String> {
     let amount = object.get("amount").unwrap_or(&Value::Null);
-    let mut args = Args::new(Op::WithdrawLabel);
-    args.set_item_name(Some(bank_required_string(object, "name", None)?));
+    let name = bank_required_string(object, "name", None)?;
     if let Some(label) = amount.as_str() {
-        args.set_menu_op(Some(if label.eq_ignore_ascii_case("all") {
-            "Withdraw All".into()
+        let label = if label.eq_ignore_ascii_case("all") {
+            "Withdraw All"
         } else {
-            label.to_owned()
-        }));
-    } else {
-        args.set_quantity(Some(bank_withdraw_threshold(amount)));
+            label
+        };
+        return Ok(Args::withdraw_label(name, label.into()));
     }
+    let mut args = Args::new(Op::WithdrawLabel);
+    args.set_item_name(Some(name));
+    args.set_quantity(Some(bank_withdraw_threshold(amount)));
     Ok(args)
 }
 
@@ -90,7 +87,7 @@ fn parse_withdraw_id(object: &serde_json::Map<String, Value>) -> Result<Args, St
     )?));
     let op = bank_required_string(object, "op", None)?;
     args.set_menu_op(Some(
-        if matches!(op.to_lowercase().as_str(), "withdraw-all" | "all") {
+        if op.eq_ignore_ascii_case("withdraw-all") || op.eq_ignore_ascii_case("all") {
             "Withdraw All".into()
         } else {
             op.replace('-', " ")
@@ -100,13 +97,10 @@ fn parse_withdraw_id(object: &serde_json::Map<String, Value>) -> Result<Args, St
 }
 
 fn parse_withdraw_delta(object: &serde_json::Map<String, Value>) -> Result<Args, String> {
-    let mut args = Args::new(Op::WithdrawDelta);
-    args.set_item_name(Some(bank_required_string(object, "name", None)?));
-    args.set_quantity(Some(bank_positive_withdraw_count(
-        object.get("count").unwrap_or(&Value::Null),
-        "count",
-    )?));
-    Ok(args)
+    Ok(Args::withdraw_delta(
+        bank_required_string(object, "name", None)?,
+        bank_positive_withdraw_count(object.get("count").unwrap_or(&Value::Null), "count")?,
+    ))
 }
 
 fn parse_withdraw_delta_id(object: &serde_json::Map<String, Value>) -> Result<Args, String> {
@@ -190,7 +184,7 @@ fn parse_bank_wait(object: &serde_json::Map<String, Value>) -> Result<Args, Stri
 
 fn parse_bank_task(object: &serde_json::Map<String, Value>) -> Result<Args, String> {
     match bank_required_string(object, "kind", None)?.as_str() {
-        "purge" => parse_purge(object),
+        "purge" => parse_banking_open(object, Op::PurgePack),
         "coins" => parse_coins(object),
         "pace" => Ok(Args::new(Op::Pace)),
         "backpack" => {
@@ -207,19 +201,8 @@ fn parse_bank_task(object: &serde_json::Map<String, Value>) -> Result<Args, Stri
     }
 }
 
-fn parse_purge(object: &serde_json::Map<String, Value>) -> Result<Args, String> {
-    let mut args = Args::new(Op::PurgePack);
-    args.set_keep_names(bank_string_list(object.get("keep"), "keep")?);
-    args.set_stand(bank_optional_tile(object, "stand", None)?);
-    args.set_destination(bank_destination(object.get("destination"))?);
-    args.set_object_access(booth_access(object, "boothName", "boothOp")?);
-    args.set_prefer_nearby(optional_bool(object, "preferNearby")?);
-    args.set_obstacles(bank_string_list(object.get("obstacles"), "obstacles")?);
-    Ok(args)
-}
-
 fn parse_coins(object: &serde_json::Map<String, Value>) -> Result<Args, String> {
-    let need = bank_js_number(object.get("need").unwrap_or(&Value::Null));
+    let need = js_number(object.get("need").unwrap_or(&Value::Null));
     if !bank_safe_integer(need) {
         return Err("need must be a safe integer".into());
     }

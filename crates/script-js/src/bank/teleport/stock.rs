@@ -28,12 +28,19 @@ impl Stock {
             Ok(None) => return Start::Done(()),
             Ok(Some(pick)) => pick,
         };
-        let stockable = host.observe(|scene| stock_possible(scene, &pick));
+        let stockable = host.observe(|scene| {
+            policy::stock_possible(
+                &pick,
+                scene.magic(),
+                quest_complete(scene),
+                stock_pages(scene),
+            )
+        });
         match stockable {
             Err(MagicUnposted) => Start::Refuse(MAGIC_UNPOSTED.into()),
             Ok(false) => Start::Done(()),
             Ok(true) => Start::Run(Self {
-                needs: pick.needs,
+                needs: pick.into_needs(),
                 next: 0,
                 withdrawing: false,
             }),
@@ -54,13 +61,13 @@ impl Stock {
                 return Ok(Tick::Done(()));
             };
             self.next += 1;
-            let missing =
-                i64::from(need.count) - host.observe(|scene| inventory_count(scene, &need.item));
+            let missing = i64::from(need.count())
+                - host.observe(|scene| policy::count_named(scene.inv(), need.item()));
             if missing > 0 {
-                let mut args = BankSeatArgs::new(BankSeatOperation::WithdrawDelta);
-                args.set_item_name(Some(need.item.clone()));
-                args.set_quantity(Some(missing));
-                match bank.start(host, args) {
+                match bank.start(
+                    host,
+                    BankSeatArgs::withdraw_delta(need.item().to_owned(), missing),
+                ) {
                     Ok(()) => self.withdrawing = true,
                     Err(error) => return Ok(Tick::error(error)),
                 }

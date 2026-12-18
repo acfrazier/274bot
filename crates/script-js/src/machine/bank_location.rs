@@ -3,9 +3,10 @@
 use script::bank::request::{BankSeatArgs as Args, BankSeatOperation as Op};
 use serde_json::Value;
 
-use super::bank_access::{bank_destination, booth_access, optional_bool};
-use super::bank_fields::{bank_boolean, bank_number, bank_string, bank_string_list};
+use super::bank_access::{bank_destination, booth_access};
+use super::bank_fields::{bank_boolean, bank_number, bank_string_list, optional_bool};
 use super::bank_values::bank_optional_tile;
+use crate::bank::compat::bank_string;
 
 pub(super) fn parse_location_family(
     family: &str,
@@ -13,7 +14,7 @@ pub(super) fn parse_location_family(
 ) -> Result<Args, String> {
     match family {
         "bank_open" => parse_open(object),
-        "banking_open" => parse_banking_open(object),
+        "banking_open" => parse_banking_open(object, Op::Open),
         "bank_select" => parse_select(object),
         "bank_nearest" => parse_nearest(object),
         _ => Err(format!("unknown bank family {family:?}")),
@@ -36,13 +37,21 @@ fn parse_open(object: &serde_json::Map<String, Value>) -> Result<Args, String> {
     Ok(args)
 }
 
-fn parse_banking_open(object: &serde_json::Map<String, Value>) -> Result<Args, String> {
-    let mut args = Args::new(Op::Open);
+pub(super) fn parse_banking_open(
+    object: &serde_json::Map<String, Value>,
+    operation: Op,
+) -> Result<Args, String> {
+    let mut args = Args::new(operation);
+    if operation == Op::PurgePack {
+        args.set_keep_names(bank_string_list(object.get("keep"), "keep")?);
+    }
     args.set_stand(bank_optional_tile(object, "stand", None)?);
     args.set_destination(bank_destination(object.get("destination"))?);
     args.set_object_access(booth_access(object, "boothName", "boothOp")?);
     args.set_prefer_nearby(optional_bool(object, "preferNearby")?);
-    args.set_nearby_radius(bank_number(object, "nearbyRadius")?);
+    if operation == Op::Open {
+        args.set_nearby_radius(bank_number(object, "nearbyRadius")?);
+    }
     args.set_obstacles(bank_string_list(object.get("obstacles"), "obstacles")?);
     Ok(args)
 }

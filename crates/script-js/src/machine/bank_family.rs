@@ -145,33 +145,6 @@ pub(super) fn bank_family_for_operation(operation: Op) -> &'static str {
         .expect("bank start operation is validated")
 }
 
-pub(super) fn bank_hook_bit(operation: Op, member: &str) -> u32 {
-    use script::bank::request::{
-        BANK_NEAREST_HOOK_AFTER_DEPOSIT, BANK_NEAREST_HOOK_DEPOSIT, BANK_NEAREST_HOOK_LOG,
-        DEPOSIT_MATCH_HOOK_LOG, DEPOSIT_MATCH_HOOK_MATCH, HOOK_LOG,
-    };
-    match (operation, member) {
-        (Op::DepositMatch, "match") => DEPOSIT_MATCH_HOOK_MATCH,
-        (Op::DepositMatch, "log") => DEPOSIT_MATCH_HOOK_LOG,
-        (Op::BankNearest, "deposit") => BANK_NEAREST_HOOK_DEPOSIT,
-        (Op::BankNearest, "afterDeposit") => BANK_NEAREST_HOOK_AFTER_DEPOSIT,
-        (Op::BankNearest, "log") => BANK_NEAREST_HOOK_LOG,
-        (
-            Op::OpenObject
-            | Op::OpenNpc
-            | Op::OpenAccess
-            | Op::Open
-            | Op::WaitReady
-            | Op::PurgePack
-            | Op::WithdrawCoins
-            | Op::BackpackReady
-            | Op::Sort,
-            "log",
-        ) => HOOK_LOG,
-        _ => 0,
-    }
-}
-
 pub(super) fn bank_transfer_operation(operation: Op) -> bool {
     matches!(
         operation,
