@@ -1,5 +1,13 @@
 [
   {
+    "id": "client-adapter-scene-size",
+    "module": "adapter/ClientAdapter.js",
+    "selector": "SCENE_SIZE",
+    "reason": "Upstream initializes SCENE_SIZE from unexported BuildArea.SIZE, which is invalid in an ambient module declaration.",
+    "runtime": "crates/script-js/src/shim/client_adapter.js:197",
+    "declaration": "export const SCENE_SIZE: 104;"
+  },
+  {
     "id": "native-kernel",
     "module": "shim/_kernel.js",
     "selector": "$module",

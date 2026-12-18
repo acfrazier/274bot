@@ -176,13 +176,35 @@ pub fn dragon_sites() -> Value {
             "lootSetting": "lootSteel",
         }),
     );
+    let kbd_lair = json!({
+        "key": "kbd-lair",
+        "label": "King Black Dragon lair",
+        "target": "King black dragon",
+        "bones": "Dragon bones",
+        "keyItem": null,
+        "gate": null,
+        "approach": [],
+        "safespots": [tile(2717, 9801), tile(2716, 9801)],
+        "meleeAnchor": tile(2714, 9829),
+        "bank": tile(3094, 3493),
+        "escapeTeleportId": "varrock",
+        "walkOut": tile(3094, 3493),
+        "lootSetting": "lootKbd",
+        "antipoison": true,
+        "antifire": true,
+        "fireAtRange": true,
+        "multiwayBox": area(2704, 2735, 9800, 9831),
+        "rangedThreat": true,
+        "boxes": [area(2688, 2751, 9792, 9855)],
+    });
     json!([
         taverley_blue,
         taverley_black,
         heroes_blue,
         gutanoth_blue,
         brimhaven_iron,
-        brimhaven_steel
+        brimhaven_steel,
+        kbd_lair
     ])
 }
 

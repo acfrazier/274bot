@@ -338,13 +338,20 @@ impl JsLibrary {
 }
 
 fn measured_registry_index_bytes(root: &Path) -> Result<usize, CatalogSnapshotError> {
-    let index = crate::library::rs2b0t_registry::registry_index_path(root);
-    match std::fs::metadata(&index) {
-        Ok(metadata) if metadata.is_file() => Ok(usize::try_from(metadata.len())
-            .map_err(|_| CatalogSnapshotError::RegistryIndexSizeOverflow)?
-            .min(MAX_CATALOG_INDEX_BYTES)),
-        _ => Ok(0),
+    let mut total = 0usize;
+    for candidate in [
+        crate::library::rs2b0t_registry::registry_index_path(root),
+        root.join("src/bot/scripts/builtins.ts"),
+    ] {
+        if let Ok(metadata) = std::fs::metadata(&candidate) {
+            if metadata.is_file() {
+                let len = usize::try_from(metadata.len())
+                    .map_err(|_| CatalogSnapshotError::RegistryIndexSizeOverflow)?;
+                total = total.max(len.min(MAX_CATALOG_INDEX_BYTES));
+            }
+        }
     }
+    Ok(total)
 }
 
 fn charge_map_storage(

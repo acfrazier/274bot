@@ -131,7 +131,7 @@ pub(crate) fn jive_kbd_scenario() -> Scenario {
     }
     jive_scenario(JiveScenarioPlan {
         name: "jive_kbd",
-        card: "JiveKBD",
+        card: "JiveDragons",
         steps,
         proof: Proof::StatXpGain {
             id: MAGIC_STAT,
@@ -150,7 +150,9 @@ const JIVE_KBD_INJECT: &[ScriptSettingInject] = &[
     inj_num("runesWithdraw", 150.0),
     inj_num("runeBuffer", 300.0),
     inj_num("foodWithdraw", 20.0),
-    inj_num("dosesWithdraw", 1.0),
+    inj_num("kbdAntipoison", 1.0),
+    inj_num("antifireDoses", 1.0),
+    inj_bool("solveClues", false),
     inj_num("panicHp", 30.0),
     inj_num("foodReserve", 4.0),
     inj_num("healTo", 90.0),
@@ -158,7 +160,7 @@ const JIVE_KBD_INJECT: &[ScriptSettingInject] = &[
     inj_num("teleStock", 2.0),
     inj_bool("bankCommonJunk", false),
     inj_list(
-        "loot",
+        "lootKbd",
         &[
             "Dragon bones",
             "Dragonhide",

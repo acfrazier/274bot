@@ -4,7 +4,7 @@
 //! link once failed (Opus R1 finding #1), with the support cards that share
 //! their import graph, must each reach `Ready::Ready`.
 //!
-//! The cards are the pinned frozen catalog (`a34b2a1c`); the run is gated on the
+//! The cards are the pinned frozen catalog (`82100324`); the run is gated on the
 //! `RS2B0T` / `RS2B0T_FROZEN` asset like the import-graph allocation test, so it
 //! skips cleanly when the catalog is absent. No game-data value is committed here:
 //! the expected vendor / price facts are read live from `api::fishing_gear` by the
@@ -25,7 +25,7 @@ use script_js::{
     Ready,
 };
 
-const FROZEN_REVISION: &str = "a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e";
+const FROZEN_REVISION: &str = "8210032432681e65d5352ed2f45ef7b3f876b6c2";
 /// The cards that failed to link before the fishing/acquisition surface was
 /// restored (plus newly added TickWoodcutter); these MUST reach Ready.
 const MUST_BE_READY: &[&str] = &[
@@ -45,7 +45,6 @@ const MUST_BE_READY: &[&str] = &[
 /// native Quester, Gatherer and MarketMaker replace. A change here is a catalog
 /// policy decision, never a silent load regression.
 const EXPECTED_DIMMED: &[&str] = &[
-    "AIOQuester",
     "AccountLeveler",
     "ArravSupplier",
     "Barcrawl",
@@ -116,7 +115,7 @@ impl Frozen {
         } else {
             "RS2B0T"
         };
-        let root = api::test_support::local_asset_path(asset, "", "frozen a34b2a1cf catalog")?;
+        let root = api::test_support::local_asset_path(asset, "", "frozen 821003243 catalog")?;
         let revision = std::process::Command::new("git")
             .arg("-C")
             .arg(&root)
@@ -166,7 +165,7 @@ impl Frozen {
             .map(|card| card.name.clone())
             .collect();
         loadable.sort_unstable();
-        assert_eq!(loadable.len(), 68, "pinned catalog loadable card count");
+        assert_eq!(loadable.len(), 66, "pinned catalog loadable card count");
         Some(Self {
             library,
             cache,
@@ -376,6 +375,6 @@ fn every_loadable_frozen_catalog_card_validates_in_refresh_batches() {
         not_validated.is_empty(),
         "every loadable catalog card must validate: {not_validated:#?}"
     );
-    assert_eq!(outcomes.len(), 68);
+    assert_eq!(outcomes.len(), 66);
     let _ = std::fs::remove_dir_all(&frozen.scratch);
 }

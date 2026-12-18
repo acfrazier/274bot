@@ -1,7 +1,7 @@
 //! The same-folder and scripts-sibling modules one bot source imports, walked
 //! one node at a time under the source and count bounds.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::resolve::{resolve_data_sibling_path, resolve_sibling_path, same_path};
@@ -39,11 +39,12 @@ pub(crate) struct PreparationSiblingWork {
     pending: Vec<(PathBuf, String)>,
     queued: HashSet<(PathBuf, String)>,
     seen: HashSet<(PathBuf, String)>,
-    /// Resolved canonical paths already emitted as a node. The dedupe key is
-    /// the path, not the import string: the same file reached through two
-    /// import forms (the card's curated `../../data/X.js` and a data module's
-    /// own `./X.js`) is emitted once, so one URL never carries two sources.
-    emitted: HashSet<PathBuf>,
+    /// Resolved canonical paths already emitted as a node, mapped to their
+    /// first emitted synthetic URL. When the same card-folder file is also
+    /// imported from a cross-folder sibling via `../Folder/File.js`, the second
+    /// URL re-exports from the first URL so V8 shares one module instance.
+    emitted: HashMap<PathBuf, String>,
+    emitted_urls: HashSet<String>,
     nodes: Vec<PreparationSibling>,
     /// Relative imports that name the card's own file (a sibling importing
     /// the card back, as GatheringBotTasks.ts imports GatheringBot.ts).
@@ -90,7 +91,8 @@ impl PreparationSiblingWork {
             pending,
             queued,
             seen: HashSet::new(),
-            emitted: HashSet::new(),
+            emitted: HashMap::new(),
+            emitted_urls: HashSet::new(),
             nodes: Vec::new(),
             card_imports: Vec::new(),
         })
@@ -117,12 +119,7 @@ impl PreparationSiblingWork {
         let Some(path) = self.resolve_import_path(importer_dir, &import_rel) else {
             return Ok(());
         };
-        // INVARIANT: one node per resolved module — a path already emitted under
-        // another import form is not read, charged, or queued a second time.
-        if !self.emitted.insert(path.clone()) {
-            return Ok(());
-        }
-        let Some(url) = self.sibling_url(&import_rel, &path) else {
+        let Some(url) = self.sibling_url(importer_dir, &import_rel, &path) else {
             return Ok(());
         };
         if same_path(&path, &self.card_path) {
@@ -135,6 +132,15 @@ impl PreparationSiblingWork {
         if self.is_data_module(&import_rel, &path) && crate::shim::embedded_source(&url).is_some() {
             return Ok(());
         }
+        if !self.emitted_urls.insert(url.clone()) {
+            return Ok(());
+        }
+        if let Some(first_url) = self.emitted.get(&path) {
+            let alias = format!("export * from '{first_url}';\n");
+            self.nodes.push((import_rel, url, path, alias));
+            return Ok(());
+        }
+        self.emitted.insert(path.clone(), url.clone());
         let origin_text = read_preparation_source(&path)
             .map_err(|error| format!("sibling {}: {error}", path.display()))?;
         self.charge_source(origin_text.len())?;
@@ -145,10 +151,9 @@ impl PreparationSiblingWork {
     }
 
     /// Resolve one import to its disk path. A curated data table resolves
-    /// against `src/bot/`; a same-folder import (`./X.js`) resolves against
-    /// the importer's own folder so neither the card nor a data module can
-    /// hijack the other's same-named sibling; a scripts sibling resolves
-    /// against `src/bot/scripts`.
+    /// against `src/bot/`; a same-folder import (`./X.js`) or cross-folder
+    /// scripts sibling (`../Folder/X.js`) resolves against the importer's own
+    /// folder so cross-folder helpers find their own `./Y.js` dependencies.
     fn resolve_import_path(&self, importer_dir: &Path, import_rel: &str) -> Option<PathBuf> {
         if curated_data_module_rel(import_rel).is_some() {
             return resolve_sibling_path(&self.card_dir, import_rel);
@@ -156,7 +161,7 @@ impl PreparationSiblingWork {
         if import_rel.starts_with("./") && self.is_data_dir(importer_dir) {
             return resolve_data_sibling_path(importer_dir, import_rel);
         }
-        resolve_sibling_path(&self.card_dir, import_rel)
+        resolve_sibling_path(importer_dir, import_rel)
     }
 
     fn is_data_dir(&self, dir: &Path) -> bool {
@@ -164,10 +169,14 @@ impl PreparationSiblingWork {
     }
 
     /// The synthetic module URL for a resolved sibling. A curated data module
-    /// (or a same-folder import inside one) maps to its position under
-    /// `src/bot/`; everything else maps by its import form.
-    fn sibling_url(&self, import_rel: &str, path: &Path) -> Option<String> {
+    /// or a same-folder import inside a cross-folder scripts sibling maps to
+    /// its position under `src/bot/`; card-folder `./` imports map under
+    /// `/rs2b0t/bot/scripts/bot/`.
+    fn sibling_url(&self, importer_dir: &Path, import_rel: &str, path: &Path) -> Option<String> {
         if self.is_data_module(import_rel, path) {
+            return self.data_module_url(path);
+        }
+        if import_rel.starts_with("./") && importer_dir != self.card_dir {
             return self.data_module_url(path);
         }
         sibling_module_url(import_rel)

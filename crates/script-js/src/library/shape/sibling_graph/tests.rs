@@ -187,3 +187,59 @@ fn data_module_relative_import_stays_in_data_folder() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn cross_folder_sibling_resolves_its_own_relative_and_aliases_card_sibling() {
+    let (root, card_path) = scratch_tree("cross-folder");
+    let other_dir = root.join("src/bot/scripts/Other");
+    std::fs::create_dir_all(&other_dir).expect("create other dir");
+    write(
+        &card_path,
+        "import { shared } from './shared.js';\n\
+         import { helper } from '../Other/helper.js';\n\
+         export default class Card {}\n",
+    );
+    write(
+        &card_path.with_file_name("shared.ts"),
+        "export const shared = 1;\n",
+    );
+    write(
+        &other_dir.join("helper.ts"),
+        "import { leaf } from './leaf.js';\n\
+         import { shared } from '../Card/shared.js';\n\
+         export const helper = leaf + shared;\n",
+    );
+    write(&other_dir.join("leaf.ts"), "export const leaf = 2;\n");
+
+    let origin = std::fs::read_to_string(&card_path).expect("read card");
+    let nodes = drive(
+        PreparationSiblingWork::new(&card_path, &origin, MAX_PREPARATION_SOURCE_BYTES)
+            .expect("work"),
+    );
+
+    assert!(nodes
+        .iter()
+        .any(|(_, url, _, _)| url == "/rs2b0t/bot/scripts/Other/leaf.js"));
+    let card_url = "/rs2b0t/bot/scripts/bot/shared.js";
+    let cross_url = "/rs2b0t/bot/scripts/Card/shared.js";
+    let card_node = nodes
+        .iter()
+        .find(|(_, url, _, _)| url == card_url)
+        .expect("card-relative shared.js emits");
+    let cross_node = nodes
+        .iter()
+        .find(|(_, url, _, _)| url == cross_url)
+        .expect("cross-folder back-import emits");
+    let expected_source = "export const shared = 1;\n";
+    let one_is_source_other_aliases = (card_node.3 == expected_source
+        && cross_node.3 == format!("export * from '{card_url}';\n"))
+        || (cross_node.3 == expected_source
+            && card_node.3 == format!("export * from '{cross_url}';\n"));
+    assert!(
+        one_is_source_other_aliases,
+        "expected one primary module and one re-export alias, got card={:?}, cross={:?}",
+        card_node.3, cross_node.3
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -193,3 +193,5 @@ export const actions = proxy('actions', {
         return true;
     },
 });
+
+export const SCENE_SIZE = 104;

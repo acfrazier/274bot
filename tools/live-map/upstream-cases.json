@@ -1,6 +1,6 @@
 {
-  "pin": "a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e",
-  "abi_pin": "a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e",
+  "pin": "8210032432681e65d5352ed2f45ef7b3f876b6c2",
+  "abi_pin": "8210032432681e65d5352ed2f45ef7b3f876b6c2",
   "cases": [
     {
       "id": "alcher-fire-battlestaff-live",
@@ -833,7 +833,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/combat/green_dragon.rs"
       ],
-      "sha256": "de38d7640bcd4de5253964bb4f65487ee8cbac2ebd662e29a5b5ca11aa748ddd"
+      "sha256": "3ccbc28a4b0fc53a7cdb8dab39169e89f95b4c26da46480fec25d632e6b8c4ab"
     },
     {
       "id": "greendragon-test",
@@ -855,7 +855,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/combat/green_dragon.rs"
       ],
-      "sha256": "e5248fa48546fd8d2f32c31ff4a2390cc8bb34967437c3d004d66bad35cb9f95"
+      "sha256": "9f178a50e86738f0575958e9973e31d924fe13616dd535c659f9acb6ecc0cffc"
     },
     {
       "id": "gutanoth-ledges-364-live",
@@ -1206,7 +1206,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/jive.rs"
       ],
-      "sha256": "74a45e46876ea1b6175ae5c499c634c1ea8ecc6e40915da2629855eb3fbccb6e"
+      "sha256": "8c4c90bd758065fed201699487a324c4aa26a410e356d1e129a6950c526b82ef"
     },
     {
       "id": "jivekq-live",
@@ -2029,7 +2029,7 @@
       "family_paths": [
         "crates/scenario/src/scenarios/production/superheater.rs"
       ],
-      "sha256": "310f3d976a0eb24f43d071c72d5ed333c56da4fee27845c726aec77c761e6758"
+      "sha256": "ed33bef546c8caf8127bb824961fc58cf906d67fea524a8986063702b5371338"
     },
     {
       "id": "superheater-fire-battlestaff-live",

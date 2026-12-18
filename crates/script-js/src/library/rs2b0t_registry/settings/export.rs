@@ -1,8 +1,18 @@
 use std::collections::HashMap;
 
+use super::super::{lookup_source_ref, resolve_script_import_rel};
 use super::consts::const_eq_rhs;
-use super::object::parse_settings_object;
+use super::object::{parse_settings_object, resolve_from_entries_settings};
 use super::{find_matching_bracket, SettingDef};
+
+/// Context for resolving sibling-module imports while parsing one card's
+/// `SETTINGS` schema.
+#[derive(Clone, Copy)]
+pub(super) struct SettingsContext<'a> {
+    pub(super) file_src: &'a str,
+    pub(super) primary_rel: Option<&'a str>,
+    pub(super) sources: Option<&'a HashMap<String, String>>,
+}
 
 /// File-Load SETTINGS: static `export const SETTINGS = { … }` parse.
 /// No V8. Identifier-valued fields that the scanner cannot inline stay
@@ -15,7 +25,7 @@ pub fn settings_schema_from_source(src: &str) -> Vec<SettingDef> {
 /// Fallible static `export const SETTINGS = { … }` parse. Refuses any setting
 /// definition whose object spread cannot be resolved.
 pub fn try_settings_schema_from_source(src: &str) -> Result<Vec<SettingDef>, String> {
-    parse_settings_export(src, "SETTINGS", None)
+    parse_settings_export(src, "SETTINGS", None, None)
 }
 
 /// Parse `export const NAME = { … }` into setting definitions.
@@ -23,29 +33,42 @@ pub fn try_settings_schema_from_source(src: &str) -> Result<Vec<SettingDef>, Str
 pub(crate) fn parse_settings_export(
     file_src: &str,
     export_name: &str,
+    primary_rel: Option<&str>,
     sources: Option<&HashMap<String, String>>,
 ) -> Result<Vec<SettingDef>, String> {
-    let Some(obj) = settings_export_object(file_src, export_name) else {
+    let ctx = SettingsContext {
+        file_src,
+        primary_rel,
+        sources,
+    };
+    let Some(obj) = settings_export_object(file_src, export_name, ctx) else {
         return Ok(Vec::new());
     };
-    parse_settings_object(obj, file_src, sources)
+    parse_settings_object(&obj, ctx)
 }
 
-fn setting_object_body(file_src: &str, export_name: &str) -> Option<String> {
-    settings_export_object(file_src, export_name)
-        .or_else(|| {
-            let rhs = const_eq_rhs(file_src, export_name)?.trim_start();
-            if !rhs.starts_with('{') {
-                return None;
-            }
-            let obj_end = find_matching_bracket(rhs, '{', '}')?;
-            Some(&rhs[..=obj_end])
-        })
-        .map(str::to_string)
+fn setting_object_body(
+    file_src: &str,
+    export_name: &str,
+    ctx: SettingsContext<'_>,
+) -> Option<String> {
+    settings_export_object(file_src, export_name, ctx).or_else(|| {
+        let rhs = const_eq_rhs(file_src, export_name)?.trim_start();
+        if !rhs.starts_with('{') {
+            return None;
+        }
+        let obj_end = find_matching_bracket(rhs, '{', '}')?;
+        Some(rhs[..=obj_end].to_string())
+    })
 }
 
-/// Body of `export const NAME[: Type] = { … }`, including the braces.
-fn settings_export_object<'a>(file_src: &'a str, export_name: &str) -> Option<&'a str> {
+/// Body of `export const NAME[: Type] = { … }` (or `Object.fromEntries(...)`),
+/// including the braces.
+fn settings_export_object(
+    file_src: &str,
+    export_name: &str,
+    ctx: SettingsContext<'_>,
+) -> Option<String> {
     let needle = format!("export const {export_name}");
     let idx = file_src.find(&needle)?;
     let mut after = file_src[idx + needle.len()..].trim_start();
@@ -53,8 +76,11 @@ fn settings_export_object<'a>(file_src: &'a str, export_name: &str) -> Option<&'
         after = skip_ts_type_to_eq(after)?;
     }
     let after = after.strip_prefix('=')?.trim_start();
-    let obj_end = find_matching_bracket(after, '{', '}')?;
-    Some(&after[..=obj_end])
+    if after.starts_with('{') {
+        let obj_end = find_matching_bracket(after, '{', '}')?;
+        return Some(after[..=obj_end].to_string());
+    }
+    resolve_from_entries_settings(after, ctx)
 }
 
 /// `s` starts with `:`. Return the suffix at the assignment `=`, or `None`.
@@ -91,13 +117,15 @@ pub(super) fn take_ident(s: &str) -> Option<(&str, &str)> {
     }
 }
 
-/// Name-map only: inlined `export const` in the same file, or the host's
-/// `LOADOUT_SETTING` shim. Do not evaluate TypeScript identifiers.
-pub(super) fn resolve_setting_ident(file_src: &str, ident: &str) -> Option<String> {
+/// Name-map only: inlined `export const` in the same file, same-directory
+/// sibling imports (`import { SETTINGS as demons } from './JiveDemons.js'`),
+/// or the host's `LOADOUT_SETTING` shim. Do not evaluate TypeScript.
+pub(super) fn resolve_setting_ident(ctx: SettingsContext<'_>, ident: &str) -> Option<String> {
     if ident == "LOADOUT_SETTING" {
         return setting_object_body(
             include_str!("../../../shim/loadout_setting.js"),
             "LOADOUT_SETTING",
+            ctx,
         );
     }
     if ident == "PERIODIC_BANK_SETTINGS" {
@@ -112,7 +140,35 @@ pub(super) fn resolve_setting_ident(file_src: &str, ident: &str) -> Option<Strin
         return setting_object_body(
             include_str!("../../../shim/ranged_settings.js"),
             "CUSTOM_RANGED_SETTINGS",
+            ctx,
         );
     }
-    setting_object_body(file_src, ident)
+    if let Some(body) = resolve_imported_setting_ident(ctx, ident) {
+        return Some(body);
+    }
+    setting_object_body(ctx.file_src, ident, ctx)
+}
+
+fn resolve_imported_setting_ident(ctx: SettingsContext<'_>, ident: &str) -> Option<String> {
+    let primary_rel = ctx.primary_rel?;
+    let sources = ctx.sources?;
+    let primary_src = lookup_source_ref(sources, primary_rel)?;
+    for import in crate::library::module_imports::module_imports(primary_src) {
+        let Some(target_rel) = resolve_script_import_rel(primary_rel, &import.specifier) else {
+            continue;
+        };
+        for (local, export_name) in import.bindings {
+            if local != ident || export_name == "default" {
+                continue;
+            }
+            let target_src = lookup_source_ref(sources, &target_rel)?;
+            let target_ctx = SettingsContext {
+                file_src: target_src,
+                primary_rel: Some(&target_rel),
+                sources: Some(sources),
+            };
+            return setting_object_body(target_src, &export_name, target_ctx);
+        }
+    }
+    None
 }

@@ -154,14 +154,15 @@ impl CatalogDiffWork {
         ),
         CatalogWorkerError,
     > {
-        let index = crate::library::rs2b0t_registry::registry_index_path(root);
         let index_limit = source_limit.min(MAX_CATALOG_INDEX_BYTES);
-        let index_ts = vault::read_regular_file(&index, index_limit as u64).map_err(|error| {
-            CatalogWorkerError::Registry {
-                path: index.display().to_string(),
-                reason: error.to_string(),
-            }
-        })?;
+        let (index, index_ts) =
+            crate::library::rs2b0t_registry::read_registry_declarations(root, index_limit)
+                .map_err(|reason| CatalogWorkerError::Registry {
+                    path: crate::library::rs2b0t_registry::registry_index_path(root)
+                        .display()
+                        .to_string(),
+                    reason,
+                })?;
         let mut used = index_ts.capacity();
         let registry_index = crate::library::rs2b0t_registry::RegistryIndex::parse(&index_ts)
             .map_err(|error| CatalogWorkerError::Registry {

@@ -478,9 +478,9 @@ fn run_cell(receipt: &mut Value) -> Result<(), String> {
     let engine_dir = required_path("WORLD_ENGINE_DIR")?;
     let catalog_root = required_path("RS2B0T")?;
     let catalog_commit = git_output(&catalog_root, &["rev-parse", "--short=10", "HEAD"])?;
-    if !catalog_commit.starts_with("a34b2a1cf") {
+    if !catalog_commit.starts_with("821003243") {
         return Err(format!(
-            "expected pinned ClientAdapter catalog a34b2a1cf, found {catalog_commit}"
+            "expected pinned ClientAdapter catalog 821003243, found {catalog_commit}"
         ));
     }
     let cache_dir = required_path("BOT_CACHE_DIR")?;

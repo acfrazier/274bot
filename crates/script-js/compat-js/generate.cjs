@@ -17,7 +17,7 @@ const {
 const here = __dirname;
 const crate = path.resolve(here, '..');
 const frozen = process.env.RS2B0T;
-const frozenRevision = 'a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e';
+const frozenRevision = '8210032432681e65d5352ed2f45ef7b3f876b6c2';
 const frozenRepository = 'https://github.com/rs2b2t/rs2b0t.git';
 const frozenRevisionLabel = frozenRevision.slice(0, 10);
 if (!frozen) throw new Error(`Set RS2B0T to the frozen rs2b0t ${frozenRevisionLabel} source. Run npm ci in compat-js first.`);

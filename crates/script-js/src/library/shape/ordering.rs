@@ -13,30 +13,37 @@ pub(super) fn order_siblings_deps_first(nodes: Vec<SiblingNode>) -> Vec<(String,
     if nodes.len() <= 1 {
         return nodes.into_iter().map(|(_, url, js, _)| (url, js)).collect();
     }
-    let rels: HashSet<String> = nodes.iter().map(|(rel, _, _, _)| rel.clone()).collect();
-    let deps = sibling_dependencies(&nodes, &rels);
-    let sorted_rels = dependency_order(rels, &deps);
-    let mut by_rel: HashMap<String, (String, String)> = nodes
+    let urls: HashSet<String> = nodes.iter().map(|(_, url, _, _)| url.clone()).collect();
+    let deps = sibling_dependencies(&nodes, &urls);
+    let sorted_urls = dependency_order(urls, &deps);
+    let mut by_url: HashMap<String, String> =
+        nodes.into_iter().map(|(_, url, js, _)| (url, js)).collect();
+    sorted_urls
         .into_iter()
-        .map(|(rel, url, js, _)| (rel, (url, js)))
-        .collect();
-    sorted_rels
-        .into_iter()
-        .filter_map(|rel| by_rel.remove(&rel))
+        .filter_map(|url| by_url.remove(&url).map(|js| (url, js)))
         .collect()
+}
+
+fn resolve_dep_url(importer_url: &str, import_rel: &str) -> Option<String> {
+    if let Some(name) = import_rel.strip_prefix("./") {
+        let dir = importer_url.rsplit_once('/')?.0;
+        return Some(format!("{dir}/{name}"));
+    }
+    super::specifiers::sibling_module_url(import_rel)
 }
 
 fn sibling_dependencies(
     nodes: &[SiblingNode],
-    rels: &HashSet<String>,
+    urls: &HashSet<String>,
 ) -> HashMap<String, Vec<String>> {
     let mut deps: HashMap<String, Vec<String>> = HashMap::new();
-    for (rel, _, js, _) in nodes {
+    for (_, url, js, _) in nodes {
         let needed: Vec<String> = sibling_js_imports(js)
             .into_iter()
-            .filter(|imp| rels.contains(imp) && imp != rel)
+            .filter_map(|imp| resolve_dep_url(url, &imp))
+            .filter(|dep| urls.contains(dep) && dep != url)
             .collect();
-        deps.insert(rel.clone(), needed);
+        deps.insert(url.clone(), needed);
     }
     deps
 }

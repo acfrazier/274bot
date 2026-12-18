@@ -19,7 +19,7 @@ const {
 const here = __dirname;
 const crate = path.resolve(here, '..');
 const frozenRoot = process.env.RS2B0T ? fs.realpathSync(process.env.RS2B0T) : null;
-const frozenRevision = 'a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e';
+const frozenRevision = '8210032432681e65d5352ed2f45ef7b3f876b6c2';
 const frozenRepository = 'https://github.com/rs2b2t/rs2b0t.git';
 const contractText = fs.readFileSync(path.join(here, 'abi-contract.json'), 'utf8');
 const predecessorText = fs.readFileSync(path.join(here, 'family-predecessors.json'), 'utf8');
@@ -153,7 +153,7 @@ test('module-only families have explicit predecessor rows without activation cre
         ['prayer', ['api/prayer/Prayer.js']],
         ['catalog-data', [
             'data/amulets.js', 'data/bows.js', 'data/dropdb.js', 'data/eligibleItems.js', 'data/herbloreSecondarySources.js', 'data/herbs.js',
-            'data/itemdb.js', 'data/potionSecondaries.js', 'data/shopdb.js', 'data/smelting.js', 'data/spelldb.js', 'data/tannedLeather.js',
+            'data/itemdb.js', 'data/itemIndex.js', 'data/itemName.js', 'data/potionSecondaries.js', 'data/shopdb.js', 'data/smelting.js', 'data/spelldb.js', 'data/tannedLeather.js',
         ]],
     ]) {
         const family = predecessors.families.find(row => row.family_id === familyId);

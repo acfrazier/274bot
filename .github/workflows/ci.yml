@@ -378,7 +378,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: rs2b2t/rs2b0t
-          ref: a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e
+          ref: 8210032432681e65d5352ed2f45ef7b3f876b6c2
           path: rs2b0t
           fetch-depth: 1
           persist-credentials: false

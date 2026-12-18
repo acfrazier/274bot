@@ -1,3 +1,6 @@
+export const SPELL_MAX_WILDERNESS = 20;
+export const GLORY_MAX_WILDERNESS = 30;
+
 export function wildernessLevelAt(tile) {
     const { x, z } = tile;
     const level = tile.level ?? 0;

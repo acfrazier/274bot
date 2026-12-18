@@ -87,8 +87,8 @@ pub use runtime::pool::{ContextId, HeapUsage, Interrupt, SharedV8Pool, SlotError
 
 pub use library::js_cache::{default_js_cache_root, CacheMeta, CacheRole, CachedJs, JsCache};
 pub use library::rs2b0t_registry::{
-    parse_registry, parse_registry_with_sources, registry_index_path, script_file_path,
-    settings_schema_from_source, try_settings_schema_from_source,
+    parse_registry, parse_registry_with_sources, read_registry_declarations, registry_index_path,
+    script_file_path, settings_schema_from_source, try_settings_schema_from_source,
 };
 
 /// Retained for caller compatibility; Sherlock is registered directly in `script::registry`.

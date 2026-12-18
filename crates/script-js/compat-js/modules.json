@@ -634,5 +634,93 @@
   {
     "module": "api/shop/shopPrice.js",
     "shim": "shop_price.js"
+  },
+  {
+    "module": "data/itemName.js",
+    "shim": "data/item_name.js"
+  },
+  {
+    "module": "data/itemIndex.js",
+    "shim": "data/item_index.js"
+  },
+  {
+    "module": "runtime/WorldSwitch.js",
+    "shim": "world_switch.js"
+  },
+  {
+    "module": "runtime/QuestReports.js",
+    "shim": "quest_reports.js"
+  },
+  {
+    "module": "adapter/sceneWalkGuard.js",
+    "shim": "scene_walk_guard.js"
+  },
+  {
+    "module": "api/acquisition/DragonShield.js",
+    "shim": "dragon_shield.js"
+  },
+  {
+    "module": "api/combat/hunting/food.js",
+    "shim": "hunting_food.js"
+  },
+  {
+    "module": "api/events/EventBus.js",
+    "shim": "event_bus.js"
+  },
+  {
+    "module": "api/market/categories.js",
+    "shim": "market_categories.js"
+  },
+  {
+    "module": "api/ai/clues/hardClueKit.js",
+    "shim": "clue_hard_kit.js"
+  },
+  {
+    "module": "api/ai/clues/hardCluePreparation.js",
+    "shim": "clue_hard_prep.js"
+  },
+  {
+    "module": "api/ai/clues/packPlan.js",
+    "shim": "clue_pack_plan.js"
+  },
+  {
+    "module": "api/ai/clues/kharaziTravel.js",
+    "shim": "clue_kharazi_travel.js"
+  },
+  {
+    "module": "api/ai/clues/AcquireTools.js",
+    "shim": "clue_acquire_tools.js"
+  },
+  {
+    "module": "api/ai/quests/defs/dragonslayer/areas.js",
+    "shim": "dragonslayer_areas.js"
+  },
+  {
+    "module": "api/ai/quests/defs/dwarfcannon/areas.js",
+    "shim": "dwarfcannon_areas.js"
+  },
+  {
+    "module": "api/ai/quests/defs/legends/areas.js",
+    "shim": "legends_areas.js"
+  },
+  {
+    "module": "api/ai/quests/defs/legends/guild.js",
+    "shim": "legends_guild.js"
+  },
+  {
+    "module": "event/webwalk/data/dangerZones.js",
+    "shim": "danger_zones.js"
+  },
+  {
+    "module": "event/webwalk/geometry/arrival.js",
+    "shim": "arrival.js"
+  },
+  {
+    "module": "event/webwalk/geometry/pathExpand.js",
+    "shim": "path_expand.js"
+  },
+  {
+    "module": "event/webwalk/slashTool.js",
+    "shim": "slash_tool.js"
   }
 ]

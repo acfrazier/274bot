@@ -12,7 +12,7 @@ use std::sync::{Arc, LazyLock};
 
 const QUEUE_CAP: usize = 16;
 const SOURCE_CAP: usize = 4 * 1024 * 1024;
-const SIBLING_CAP: usize = 32;
+const SIBLING_CAP: usize = crate::library::shape::MAX_PREPARATION_SIBLINGS;
 const INPUT_CAP: usize = 8 * 1024 * 1024;
 /// Maximum number of cards in one validation batch.
 pub const MAX_VALIDATION_BATCH_CARDS: usize = 256;

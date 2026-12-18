@@ -89,7 +89,7 @@ fn small_import_source_closure_allocation_is_bounded() {
 }
 #[test]
 fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
-    const FROZEN_REVISION: &str = "a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e";
+    const FROZEN_REVISION: &str = "8210032432681e65d5352ed2f45ef7b3f876b6c2";
     const THIEVER_C_PRIME_SHIMS: &[&str] = &[
         "/rs2b0t/bot/adapter/ClientAdapter.js",
         "/rs2b0t/bot/api/bank/Bank.js",
@@ -128,7 +128,7 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
     } else {
         "RS2B0T"
     };
-    let Some(root) = api::test_support::local_asset_path(asset, "", "frozen a34b2a1cf catalog")
+    let Some(root) = api::test_support::local_asset_path(asset, "", "frozen 821003243 catalog")
     else {
         return;
     };
@@ -165,7 +165,7 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
         .map(|card| card.name.clone())
         .collect::<Vec<_>>();
     bright_names.sort_unstable();
-    assert_eq!(bright_names.len(), 68, "pinned catalog loadable card count");
+    assert_eq!(bright_names.len(), 66, "pinned catalog loadable card count");
 
     let formerly_ungated = [
         "Duel Arena Combat Trainer",
@@ -206,7 +206,9 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
     let mut max_name = String::new();
     let mut thiever_modules = None;
     let mut jive_dragons_measured = false;
-    const PER_START_LIMIT: u64 = 6_291_456;
+    // Linear in card + sibling JS source (~16 B/byte in deno_ast); GatheringBot
+    // (Woodcutter/Miner/Fisher) grew to ~418 KiB in 82100324 (~6.31 MiB peak).
+    const PER_START_LIMIT: u64 = 7_340_032;
     for name in bright_names {
         if let Err(error) = library.ensure_js(ScriptSource::Catalog, &name) {
             failures.push(format!("{name}: transpile {error}"));

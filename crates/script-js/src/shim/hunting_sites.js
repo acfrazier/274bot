@@ -24,6 +24,10 @@ function site(row) {
         inArea: (t) => area.some((inside) => inside(t)),
     };
     delete out.boxes;
+    if (row.multiwayBox) {
+        out.multiway = inBox(row.multiwayBox);
+        delete out.multiwayBox;
+    }
     if (row.gate) out.gate = { ...row.gate, outside: tile(row.gate.outside), inside: tile(row.gate.inside) };
     if (row.talkGate) out.talkGate = { ...row.talkGate, stand: tile(row.talkGate.stand) };
     if (row.exit) out.exit = { ...row.exit, stand: tile(row.exit.stand) };
@@ -48,6 +52,7 @@ export const HEROES_BLUE = DRAGON_SITES['heroes-blue'];
 export const GUTANOTH_BLUE = DRAGON_SITES['gutanoth-blue'];
 export const BRIMHAVEN_IRON = DRAGON_SITES['brimhaven-iron'];
 export const BRIMHAVEN_STEEL = DRAGON_SITES['brimhaven-steel'];
+export const KBD_LAIR = DRAGON_SITES['kbd-lair'];
 export const STAND_SITE_KEYS = ROWS.filter((s) => (s.stands?.length ?? 0) > 1).map((s) => s.key);
 export const MAX_STANDS = Math.max(...ROWS.map((s) => s.stands?.length ?? 1));
 export const SITE_OPTIONS = ROWS.map((s) => s.key);

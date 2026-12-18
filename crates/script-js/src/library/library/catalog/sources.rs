@@ -284,10 +284,10 @@ fn read_resolve_registry(
     ),
     String,
 > {
-    let index = crate::library::rs2b0t_registry::registry_index_path(root);
     let index_limit = source_limit.min(MAX_CATALOG_INDEX_BYTES);
-    let index_ts = vault::read_regular_file(&index, index_limit as u64)
-        .map_err(|error| format!("$RS2B0T registry {}: {error}", index.display()))?;
+    let (index, index_ts) =
+        crate::library::rs2b0t_registry::read_registry_declarations(root, index_limit)
+            .map_err(|error| format!("$RS2B0T registry {error}"))?;
     let index_capacity = index_ts.capacity();
     let registry_index = crate::library::rs2b0t_registry::RegistryIndex::parse(&index_ts)
         .map_err(|error| format!("$RS2B0T registry {}: {error}", index.display()))?;

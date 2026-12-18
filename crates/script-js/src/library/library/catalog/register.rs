@@ -78,9 +78,11 @@ impl JsLibrary {
     }
 
     fn parse_registry_cards(root: &Path) -> Result<Vec<script::card::RegistryCard>, String> {
-        let index = crate::library::rs2b0t_registry::registry_index_path(root);
-        let index_ts = std::fs::read_to_string(&index)
-            .map_err(|e| format!("$RS2B0T registry {}: {e}", index.display()))?;
+        let (index, index_ts) = crate::library::rs2b0t_registry::read_registry_declarations(
+            root,
+            MAX_CATALOG_INDEX_BYTES,
+        )
+        .map_err(|e| format!("$RS2B0T registry {e}"))?;
         let registry_cards = parse_registry_with_sources(&index_ts, &HashMap::new())
             .map_err(|e| format!("$RS2B0T registry {}: {e}", index.display()))?;
         let mut sources = Self::registry_sources(root, &registry_cards);

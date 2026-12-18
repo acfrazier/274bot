@@ -5,6 +5,7 @@
 //! find the catalog without `$RS2B0T` set.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 #[path = "rs2b0t_registry/paths.rs"]
 mod paths;
@@ -39,6 +40,45 @@ struct RegisterInfo {
     tags: Vec<String>,
     version: String,
     settings_schema_ident: Option<String>,
+}
+
+/// Read the file holding catalog script registrations below `root` within
+/// `max_bytes`. Older rs2b0t trees register directly in `src/bot/scripts/index.ts`;
+/// newer trees delegate via `ScriptRegistry.installBuiltins(builtins)` imported
+/// from a sibling module (e.g. `./builtins.ts`).
+pub fn read_registry_declarations(
+    root: &Path,
+    max_bytes: usize,
+) -> Result<(PathBuf, String), String> {
+    let index = registry_index_path(root);
+    let index_ts = vault::read_regular_file(&index, max_bytes as u64)
+        .map_err(|error| format!("{}: {error}", index.display()))?;
+    if !scan_registers(&index_ts).is_empty() {
+        return Ok((index, index_ts));
+    }
+    if let Some(rel) = delegated_builtins_rel(&index_ts) {
+        if let Some(builtins_path) = script_file_path(root, &rel) {
+            let builtins_ts = vault::read_regular_file(&builtins_path, max_bytes as u64)
+                .map_err(|error| format!("{}: {error}", builtins_path.display()))?;
+            return Ok((builtins_path, builtins_ts));
+        }
+    }
+    Ok((index, index_ts))
+}
+
+fn delegated_builtins_rel(index_ts: &str) -> Option<String> {
+    let call = index_ts.find("installBuiltins(")?;
+    let arg_start = call + "installBuiltins(".len();
+    let ident: String = index_ts[arg_start..]
+        .trim_start()
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+        .collect();
+    if ident.is_empty() {
+        return None;
+    }
+    let imports = scan_imports(index_ts);
+    imports.get(&ident).map(|b| b.rel_path.clone())
 }
 
 /// Static parse of the catalog `index.ts` without reading sibling script files.
@@ -159,10 +199,13 @@ fn parse_registry_with_sources_selected(
                         settings_blob(sources, &binding.rel_path)
                     };
                     match blob {
-                        Some(src) => {
-                            parse_settings_export(&src, &binding.export_name, Some(sources))
-                                .map_err(|err| format!("{}: {err}", reg.name))?
-                        }
+                        Some(src) => parse_settings_export(
+                            &src,
+                            &binding.export_name,
+                            Some(&binding.rel_path),
+                            Some(sources),
+                        )
+                        .map_err(|err| format!("{}: {err}", reg.name))?,
                         None => Vec::new(),
                     }
                 }
@@ -267,6 +310,30 @@ pub fn same_dir_import_rel(script_rel: &str, import_rel: &str) -> Option<String>
     Some(format!("./{dir}/{import}"))
 }
 
+/// Resolve a relative `./` or `../` import from a script under `scripts/` without
+/// escaping the `scripts/` root (e.g. `./AutoGatherer/AutoGatherer.js` +
+/// `../AccountLeveler/AccountLeveler.js` → `./AccountLeveler/AccountLeveler.js`).
+pub(crate) fn resolve_script_import_rel(script_rel: &str, import_rel: &str) -> Option<String> {
+    if (!import_rel.starts_with("./") && !import_rel.starts_with("../"))
+        || import_rel.contains('\\')
+    {
+        return None;
+    }
+    let mut parts: Vec<&str> = rel_dir(script_rel)
+        .map(|d| d.split('/').filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default();
+    for seg in import_rel.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            other => parts.push(other),
+        }
+    }
+    (!parts.is_empty()).then(|| format!("./{}", parts.join("/")))
+}
+
 /// `ident -> import binding` for every default and named import of a relative
 /// module under `./`. Parent-dir and absolute imports are ignored.
 fn scan_imports(src: &str) -> HashMap<String, ImportBinding> {
@@ -334,12 +401,11 @@ fn scan_quoted(s: &str) -> Option<(String, usize)> {
     None
 }
 
-/// Every register block in file order.
+/// Every register block in file order (`ScriptRegistry.register({...})` or `builtins.push({...})`).
 fn scan_registers(src: &str) -> Vec<RegisterInfo> {
     let mut out = Vec::new();
     let mut pos = 0;
-    while let Some(rel) = src[pos..].find("ScriptRegistry.register(") {
-        let open = pos + rel + "ScriptRegistry.register(".len();
+    while let Some((open, _)) = next_register_call(src, pos) {
         let Some(block) = extract_braced_block(src, open) else {
             pos = open;
             continue;
@@ -347,7 +413,7 @@ fn scan_registers(src: &str) -> Vec<RegisterInfo> {
         let block_end = open + block.len();
         out.push(RegisterInfo {
             name: scan_key_quoted(&block, "name").unwrap_or_default(),
-            ctor: scan_new_after(&block, "create").unwrap_or_default(),
+            ctor: scan_create_ident(&block).unwrap_or_default(),
             description: scan_key_quoted(&block, "description").unwrap_or_default(),
             category: scan_key_quoted(&block, "category").unwrap_or_default(),
             tags: scan_key_string_array(&block, "tags").unwrap_or_default(),
@@ -357,6 +423,23 @@ fn scan_registers(src: &str) -> Vec<RegisterInfo> {
         pos = block_end + 1;
     }
     out
+}
+
+fn next_register_call(src: &str, from: usize) -> Option<(usize, &'static str)> {
+    const MARKERS: [&str; 2] = ["ScriptRegistry.register(", "builtins.push("];
+    let slice = &src[from..];
+    MARKERS
+        .into_iter()
+        .filter_map(|marker| {
+            slice
+                .find(marker)
+                .map(|rel| (from + rel + marker.len(), marker))
+        })
+        .min_by_key(|(open, _)| *open)
+}
+
+fn scan_create_ident(block: &str) -> Option<String> {
+    scan_new_after(block, "create").or_else(|| scan_key_ident(block, "create"))
 }
 
 fn extract_braced_block(src: &str, open: usize) -> Option<String> {
@@ -586,3 +669,7 @@ fn scan_new_after(block: &str, key: &str) -> Option<String> {
     }
     None
 }
+
+#[cfg(test)]
+#[path = "rs2b0t_registry_tests.rs"]
+mod tests;

@@ -3,8 +3,8 @@ use std::iter::Peekable;
 use std::str::Chars;
 
 use super::alchemy::scan_item_option_spec;
-use super::consts::const_eq_rhs;
-use super::export::{resolve_setting_ident, take_ident};
+use super::consts::{const_eq_rhs, resolve_string_array_ident};
+use super::export::{resolve_setting_ident, take_ident, SettingsContext};
 use super::records::{resolve_string_const_ident, scan_setting_option_labels};
 use super::values::{
     inferred_options_from, options_ident, parse_setting_identifier, revision_fact_spread_options,
@@ -14,8 +14,7 @@ use super::{find_matching_bracket, quoted_after, scan_quoted, ItemOptionSpec, Se
 
 pub(super) fn parse_settings_object(
     obj: &str,
-    file_src: &str,
-    sources: Option<&HashMap<String, String>>,
+    ctx: SettingsContext<'_>,
 ) -> Result<Vec<SettingDef>, String> {
     let inner = obj.trim();
     let inner = inner.strip_prefix('{').unwrap_or(inner);
@@ -29,8 +28,8 @@ pub(super) fn parse_settings_object(
         }
         if let Some(after_dots) = rest.strip_prefix("...") {
             let expr = after_dots.trim_start();
-            if let Some(body) = resolve_spread_settings(expr, file_src) {
-                out.extend(parse_settings_object(&body, file_src, sources)?);
+            if let Some(body) = resolve_spread_settings(expr, ctx) {
+                out.extend(parse_settings_object(&body, ctx)?);
             }
             let Some(after_expr) = skip_expression(expr) else {
                 break;
@@ -41,7 +40,7 @@ pub(super) fn parse_settings_object(
             }
             continue;
         }
-        let Some((def, after_value)) = parse_named_setting_entry(rest, file_src, sources)? else {
+        let Some((def, after_value)) = parse_named_setting_entry(rest, ctx)? else {
             break;
         };
         if let Some(def) = def {
@@ -60,8 +59,7 @@ pub(super) fn parse_settings_object(
 /// without publishing a definition.
 fn parse_named_setting_entry<'a>(
     rest: &'a str,
-    file_src: &'a str,
-    sources: Option<&'a HashMap<String, String>>,
+    ctx: SettingsContext<'_>,
 ) -> Result<Option<(Option<SettingDef>, &'a str)>, String> {
     let Some(colon) = rest.find(':') else {
         return Ok(None);
@@ -75,13 +73,13 @@ fn parse_named_setting_entry<'a>(
     }
     let after_colon = rest[colon + 1..].trim_start();
     if after_colon.starts_with('{') {
-        return parse_braced_entry(&id, after_colon, file_src, sources);
+        return parse_braced_entry(&id, after_colon, ctx);
     }
     if let Some((ident, after_ident)) = take_ident(after_colon) {
         let leftover = after_ident.trim_start();
         if !leftover.starts_with('.') && !leftover.starts_with('(') {
-            if let Some(body) = resolve_setting_ident(file_src, ident) {
-                let def = parse_setting_def(&id, &body, file_src, sources)?;
+            if let Some(body) = resolve_setting_ident(ctx, ident) {
+                let def = parse_setting_def(&id, &body, ctx)?;
                 return Ok(Some((Some(def), after_ident)));
             }
         }
@@ -97,40 +95,89 @@ fn parse_named_setting_entry<'a>(
 fn parse_braced_entry<'a>(
     id: &str,
     after_colon: &'a str,
-    file_src: &'a str,
-    sources: Option<&'a HashMap<String, String>>,
+    ctx: SettingsContext<'_>,
 ) -> Result<Option<(Option<SettingDef>, &'a str)>, String> {
     let Some(end) = find_matching_bracket(after_colon, '{', '}') else {
         return Ok(None);
     };
-    let def = parse_setting_def(id, &after_colon[..=end], file_src, sources)?;
+    let def = parse_setting_def(id, &after_colon[..=end], ctx)?;
     Ok(Some((Some(def), &after_colon[end + 1..])))
 }
 
-/// Bare `...IDENT` or `...Object.fromEntries(Object.entries(IDENT)…)`.
+/// Bare `...IDENT` or `...Object.fromEntries(…)`.
 /// Unknown call expressions stay unresolved; the caller still skips them.
-fn resolve_spread_settings(expr: &str, file_src: &str) -> Option<String> {
+fn resolve_spread_settings(expr: &str, ctx: SettingsContext<'_>) -> Option<String> {
     let expr = expr.trim_start();
     if let Some((ident, after)) = take_ident(expr) {
         let after = after.trim_start();
         if !after.starts_with('.') && !after.starts_with('(') {
-            return resolve_setting_ident(file_src, ident);
+            return resolve_setting_ident(ctx, ident);
         }
     }
-    resolve_from_entries_settings(expr, file_src)
+    resolve_from_entries_settings(expr, ctx)
 }
 
-fn resolve_from_entries_settings(expr: &str, file_src: &str) -> Option<String> {
+pub(super) fn resolve_from_entries_settings(
+    expr: &str,
+    ctx: SettingsContext<'_>,
+) -> Option<String> {
     let rest = expr.strip_prefix("Object")?.trim_start();
     let rest = rest.strip_prefix('.')?.trim_start();
     let rest = rest.strip_prefix("fromEntries")?.trim_start();
     let rest = rest.strip_prefix('(')?.trim_start();
-    let rest = rest.strip_prefix("Object")?.trim_start();
+    if let Some(body) = resolve_object_entries_arg(rest, ctx) {
+        return Some(body);
+    }
+    resolve_key_list_map_arg(rest, ctx)
+}
+
+fn resolve_object_entries_arg(arg: &str, ctx: SettingsContext<'_>) -> Option<String> {
+    let rest = arg.strip_prefix("Object")?.trim_start();
     let rest = rest.strip_prefix('.')?.trim_start();
     let rest = rest.strip_prefix("entries")?.trim_start();
     let rest = rest.strip_prefix('(')?.trim_start();
     let (ident, _) = take_ident(rest)?;
-    resolve_setting_ident(file_src, ident)
+    resolve_setting_ident(ctx, ident)
+}
+
+/// `KEYS_IDENT.map(param => [param, OBJ_IDENT[param]!])` picked from `OBJ_IDENT`.
+fn resolve_key_list_map_arg(arg: &str, ctx: SettingsContext<'_>) -> Option<String> {
+    let (keys_ident, obj_ident) = parse_key_list_map_idents(arg)?;
+    let keys = resolve_string_array_ident(ctx.file_src, keys_ident)
+        .ok()
+        .flatten()?;
+    let parent_body = resolve_setting_ident(ctx, obj_ident)?;
+    let mut picked = Vec::with_capacity(keys.len());
+    for key in keys {
+        let value = setting_property_value(&parent_body, &key)?;
+        picked.push(format!("{key}: {value}"));
+    }
+    Some(format!("{{ {} }}", picked.join(", ")))
+}
+
+fn parse_key_list_map_idents(arg: &str) -> Option<(&str, &str)> {
+    let (keys_ident, after) = take_ident(arg)?;
+    let rest = after.trim_start().strip_prefix('.')?.trim_start();
+    let rest = rest.strip_prefix("map")?.trim_start();
+    let rest = rest.strip_prefix('(')?.trim_start();
+    let rest = rest.strip_prefix('(').unwrap_or(rest).trim_start();
+    let (param, after_param) = take_ident(rest)?;
+    let rest = after_param.trim_start();
+    let rest = rest.strip_prefix(')').unwrap_or(rest).trim_start();
+    let rest = rest.strip_prefix("=>")?.trim_start();
+    let rest = rest.strip_prefix('[')?.trim_start();
+    let (first, after_first) = take_ident(rest)?;
+    if first != param {
+        return None;
+    }
+    let rest = after_first.trim_start().strip_prefix(',')?.trim_start();
+    let (obj_ident, after_obj) = take_ident(rest)?;
+    let rest = after_obj.trim_start().strip_prefix('[')?.trim_start();
+    let (idx, _) = take_ident(rest)?;
+    if idx != param {
+        return None;
+    }
+    Some((keys_ident, obj_ident))
 }
 
 /// Advance past one primary expression and its `.ident` / `(…)` / `[…]`
@@ -211,14 +258,10 @@ struct SettingOptions {
     item_option_spec: Option<ItemOptionSpec>,
 }
 
-fn parse_setting_def(
-    id: &str,
-    obj: &str,
-    file_src: &str,
-    sources: Option<&HashMap<String, String>>,
-) -> Result<SettingDef, String> {
-    let expanded = expand_setting_object(id, obj, file_src)?;
+fn parse_setting_def(id: &str, obj: &str, ctx: SettingsContext<'_>) -> Result<SettingDef, String> {
+    let expanded = expand_setting_object(id, obj, ctx)?;
     let obj = expanded.as_str();
+    let file_src = ctx.file_src;
     let ty = quoted_property(obj, "type").unwrap_or_default();
     if ty.is_empty() {
         return Err(format!("setting '{id}': missing setting type"));
@@ -227,7 +270,7 @@ fn parse_setting_def(
         options,
         options_from,
         item_option_spec,
-    } = parse_setting_options(obj, file_src, sources)?;
+    } = parse_setting_options(obj, file_src, ctx.sources)?;
     let default = setting_property_value(obj, "default")
         .map(|value| scan_setting_literal(&value, Some(file_src)))
         .transpose()?
@@ -336,14 +379,14 @@ fn setting_bound(obj: &str, key: &str) -> Result<Option<String>, String> {
         .flatten())
 }
 
-/// Expand `...IDENT` spreads inside a setting definition `{ … }` in
-/// left-to-right declaration order so later keys override spread keys and
-/// later spreads override earlier keys (JS object-spread semantics).
+/// Expand `...IDENT` and `...OBJ.PROP[!]` spreads inside a setting definition
+/// `{ … }` in left-to-right declaration order so later keys override spread
+/// keys and later spreads override earlier keys (JS object-spread semantics).
 /// Fails closed on any unresolvable or cyclic spread.
-fn expand_setting_object(id: &str, obj: &str, file_src: &str) -> Result<String, String> {
+fn expand_setting_object(id: &str, obj: &str, ctx: SettingsContext<'_>) -> Result<String, String> {
     let mut entries = Vec::new();
     let mut visited = Vec::new();
-    collect_setting_entries(id, obj, file_src, &mut visited, &mut entries)?;
+    collect_setting_entries(id, obj, ctx, &mut visited, &mut entries)?;
     let joined = entries
         .into_iter()
         .map(|(_, raw_kv)| raw_kv)
@@ -355,7 +398,7 @@ fn expand_setting_object(id: &str, obj: &str, file_src: &str) -> Result<String, 
 fn collect_setting_entries(
     id: &str,
     obj: &str,
-    file_src: &str,
+    ctx: SettingsContext<'_>,
     visited: &mut Vec<String>,
     entries: &mut Vec<(String, String)>,
 ) -> Result<(), String> {
@@ -367,7 +410,7 @@ fn collect_setting_entries(
             continue;
         }
         if entry.starts_with("...") {
-            collect_spread_setting_entry(id, entry, file_src, visited, entries)?;
+            collect_spread_setting_entry(id, entry, ctx, visited, entries)?;
             continue;
         }
         let (key, after_key) = parse_setting_entry_key(entry)
@@ -381,38 +424,67 @@ fn collect_setting_entries(
     Ok(())
 }
 
-/// A `...IDENT` spread entry: resolve it, guard against cycles, and recurse.
+/// A `...IDENT` or `...OBJ.PROP[!]` spread entry: resolve it, guard against
+/// cycles, and recurse.
 fn collect_spread_setting_entry(
     id: &str,
     entry: &str,
-    file_src: &str,
+    ctx: SettingsContext<'_>,
     visited: &mut Vec<String>,
     entries: &mut Vec<(String, String)>,
 ) -> Result<(), String> {
-    let spread_expr = entry[3..].trim();
-    let Some((ident, rest)) = take_ident(spread_expr) else {
+    let raw_expr = entry[3..].trim();
+    let (visit_key, spread_body) = resolve_spread_entry_body(id, raw_expr, ctx, visited)?;
+    visited.push(visit_key);
+    collect_setting_entries(id, &spread_body, ctx, visited, entries)?;
+    visited.pop();
+    Ok(())
+}
+
+fn resolve_spread_entry_body(
+    id: &str,
+    raw_expr: &str,
+    ctx: SettingsContext<'_>,
+    visited: &[String],
+) -> Result<(String, String), String> {
+    let expr = raw_expr.trim_end_matches('!').trim();
+    let Some((ident, rest)) = take_ident(expr) else {
         return Err(format!(
-            "setting '{id}': unresolvable spread '...{spread_expr}'"
+            "setting '{id}': unresolvable spread '...{raw_expr}'"
         ));
     };
-    if !rest.trim().is_empty() {
-        return Err(format!(
-            "setting '{id}': unresolvable spread '...{spread_expr}'"
-        ));
+    let rest = rest.trim();
+    if let Some(after_dot) = rest.strip_prefix('.') {
+        let Some((prop, tail)) = take_ident(after_dot.trim_start()) else {
+            return Err(format!(
+                "setting '{id}': unresolvable spread '...{raw_expr}'"
+            ));
+        };
+        if !tail.trim().is_empty() {
+            return Err(format!(
+                "setting '{id}': unresolvable spread '...{raw_expr}'"
+            ));
+        }
+        let key = format!("{ident}.{prop}");
+        if visited.iter().any(|seen| seen == &key) {
+            return Err(format!("setting '{id}': cyclic spread '...{raw_expr}'"));
+        }
+        let body = resolve_setting_ident(ctx, ident)
+            .and_then(|parent| setting_property_value(&parent, prop))
+            .ok_or_else(|| format!("setting '{id}': unresolvable spread '...{raw_expr}'"))?;
+        return Ok((key, body));
     }
-    if matches!(ident, "PERIODIC_BANK_SETTINGS" | "CUSTOM_RANGED_SETTINGS") {
-        return Err(format!("setting '{id}': unresolvable spread '...{ident}'"));
+    if !rest.is_empty() || matches!(ident, "PERIODIC_BANK_SETTINGS" | "CUSTOM_RANGED_SETTINGS") {
+        return Err(format!(
+            "setting '{id}': unresolvable spread '...{raw_expr}'"
+        ));
     }
     if visited.iter().any(|seen| seen == ident) {
         return Err(format!("setting '{id}': cyclic spread '...{ident}'"));
     }
-    let Some(spread_body) = resolve_setting_ident(file_src, ident) else {
-        return Err(format!("setting '{id}': unresolvable spread '...{ident}'"));
-    };
-    visited.push(ident.to_string());
-    collect_setting_entries(id, &spread_body, file_src, visited, entries)?;
-    visited.pop();
-    Ok(())
+    let body = resolve_setting_ident(ctx, ident)
+        .ok_or_else(|| format!("setting '{id}': unresolvable spread '...{ident}'"))?;
+    Ok((ident.to_string(), body))
 }
 
 /// The quoted-or-identifier key of one setting entry.

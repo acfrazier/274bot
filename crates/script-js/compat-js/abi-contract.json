@@ -4,7 +4,7 @@
   "activation_state": "partially-activated",
   "frozen_source": {
     "repository": "https://github.com/rs2b2t/rs2b0t.git",
-    "revision": "a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e",
+    "revision": "8210032432681e65d5352ed2f45ef7b3f876b6c2",
     "runtime_declarations": "packages/rs2b0t-api/index.js",
     "typed_declarations": "packages/rs2b0t-api/index.d.ts"
   },
@@ -4642,7 +4642,7 @@
       "name": "ArrivalProbe",
       "kind": "interface",
       "section": "movement",
-      "source_module": null,
+      "source_module": "event/webwalk/geometry/arrival.js",
       "runtime": false,
       "signatures": [],
       "members": [
@@ -4701,7 +4701,9 @@
       ],
       "bases": [],
       "family_id": "walking",
-      "source_modules": [],
+      "source_modules": [
+        "event/webwalk/geometry/arrival.js"
+      ],
       "nav_consuming": true
     },
     {
@@ -4870,7 +4872,7 @@
       "name": "EventMap",
       "kind": "interface",
       "section": "events",
-      "source_module": null,
+      "source_module": "api/events/EventBus.js",
       "runtime": false,
       "signatures": [],
       "members": [
@@ -4968,7 +4970,9 @@
       ],
       "bases": [],
       "family_id": "events",
-      "source_modules": [],
+      "source_modules": [
+        "api/events/EventBus.js"
+      ],
       "nav_consuming": false
     },
     {
@@ -5334,6 +5338,19 @@
               "ordinal": 1,
               "family_id": "bot",
               "text": "stallDetails?(): string;"
+            }
+          ]
+        },
+        {
+          "name": "failureEvidence",
+          "kind": "method",
+          "path": "AbstractBot.failureEvidence",
+          "family_id": "bot",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "bot",
+              "text": "failureEvidence?(): Record<string, unknown>;"
             }
           ]
         },
@@ -12656,6 +12673,16 @@
       "nav_consuming": false
     },
     {
+      "module": "adapter/sceneWalkGuard.js",
+      "family_id": "client-adapter",
+      "nav_consuming": false
+    },
+    {
+      "module": "api/acquisition/DragonShield.js",
+      "family_id": "acquisition",
+      "nav_consuming": true
+    },
+    {
       "module": "api/acquisition/flaxPocket.js",
       "family_id": "acquisition",
       "nav_consuming": true
@@ -12668,6 +12695,11 @@
     {
       "module": "api/acquisition/Tools.js",
       "family_id": "acquisition",
+      "nav_consuming": true
+    },
+    {
+      "module": "api/ai/clues/AcquireTools.js",
+      "family_id": "clues",
       "nav_consuming": true
     },
     {
@@ -12701,6 +12733,26 @@
       "nav_consuming": true
     },
     {
+      "module": "api/ai/clues/hardClueKit.js",
+      "family_id": "clues",
+      "nav_consuming": true
+    },
+    {
+      "module": "api/ai/clues/hardCluePreparation.js",
+      "family_id": "clues",
+      "nav_consuming": true
+    },
+    {
+      "module": "api/ai/clues/kharaziTravel.js",
+      "family_id": "clues",
+      "nav_consuming": true
+    },
+    {
+      "module": "api/ai/clues/packPlan.js",
+      "family_id": "clues",
+      "nav_consuming": true
+    },
+    {
       "module": "api/ai/clues/requirements.js",
       "family_id": "clues",
       "nav_consuming": true
@@ -12716,9 +12768,29 @@
       "nav_consuming": true
     },
     {
+      "module": "api/ai/quests/defs/dragonslayer/areas.js",
+      "family_id": "quests",
+      "nav_consuming": true
+    },
+    {
       "module": "api/ai/quests/defs/dragonslayer/journal.js",
       "family_id": "questlog",
       "nav_consuming": false
+    },
+    {
+      "module": "api/ai/quests/defs/dwarfcannon/areas.js",
+      "family_id": "quests",
+      "nav_consuming": true
+    },
+    {
+      "module": "api/ai/quests/defs/legends/areas.js",
+      "family_id": "quests",
+      "nav_consuming": true
+    },
+    {
+      "module": "api/ai/quests/defs/legends/guild.js",
+      "family_id": "quests",
+      "nav_consuming": true
     },
     {
       "module": "api/ai/quests/defs/murder/areas.js",
@@ -12851,6 +12923,11 @@
       "nav_consuming": true
     },
     {
+      "module": "api/combat/hunting/food.js",
+      "family_id": "hunt",
+      "nav_consuming": true
+    },
+    {
       "module": "api/combat/hunting/guarded.js",
       "family_id": "hunt",
       "nav_consuming": true
@@ -12923,6 +13000,11 @@
     {
       "module": "api/equipment/Equipment.js",
       "family_id": "inventory",
+      "nav_consuming": false
+    },
+    {
+      "module": "api/events/EventBus.js",
+      "family_id": "events",
       "nav_consuming": false
     },
     {
@@ -13022,6 +13104,11 @@
     },
     {
       "module": "api/market/catalog.js",
+      "family_id": "market",
+      "nav_consuming": false
+    },
+    {
+      "module": "api/market/categories.js",
       "family_id": "market",
       "nav_consuming": false
     },
@@ -13251,6 +13338,16 @@
       "nav_consuming": false
     },
     {
+      "module": "data/itemIndex.js",
+      "family_id": "catalog-data",
+      "nav_consuming": false
+    },
+    {
+      "module": "data/itemName.js",
+      "family_id": "catalog-data",
+      "nav_consuming": false
+    },
+    {
       "module": "data/miningRocks.js",
       "family_id": "mining",
       "nav_consuming": false
@@ -13291,6 +13388,11 @@
       "nav_consuming": false
     },
     {
+      "module": "event/webwalk/data/dangerZones.js",
+      "family_id": "walking",
+      "nav_consuming": true
+    },
+    {
       "module": "event/webwalk/DirectNavigator.js",
       "family_id": "walking",
       "nav_consuming": true
@@ -13301,12 +13403,27 @@
       "nav_consuming": true
     },
     {
+      "module": "event/webwalk/geometry/arrival.js",
+      "family_id": "walking",
+      "nav_consuming": true
+    },
+    {
+      "module": "event/webwalk/geometry/pathExpand.js",
+      "family_id": "walking",
+      "nav_consuming": true
+    },
+    {
       "module": "event/webwalk/geometry/Reachability.js",
       "family_id": "walking",
       "nav_consuming": true
     },
     {
       "module": "event/webwalk/Navigator.js",
+      "family_id": "walking",
+      "nav_consuming": true
+    },
+    {
+      "module": "event/webwalk/slashTool.js",
       "family_id": "walking",
       "nav_consuming": true
     },
@@ -13381,6 +13498,11 @@
       "nav_consuming": true
     },
     {
+      "module": "runtime/QuestReports.js",
+      "family_id": "runtime",
+      "nav_consuming": true
+    },
+    {
       "module": "runtime/randomevents/eventEvade.js",
       "family_id": "runtime",
       "nav_consuming": true
@@ -13431,6 +13553,11 @@
       "nav_consuming": true
     },
     {
+      "module": "runtime/WorldSwitch.js",
+      "family_id": "runtime",
+      "nav_consuming": true
+    },
+    {
       "module": "shim/_kernel.js",
       "family_id": "compat-runtime",
       "nav_consuming": false
@@ -13447,6 +13574,16 @@
     }
   ],
   "overlays": [
+    {
+      "id": "client-adapter-scene-size",
+      "module": "adapter/ClientAdapter.js",
+      "selector": "SCENE_SIZE",
+      "reason": "Upstream initializes SCENE_SIZE from unexported BuildArea.SIZE, which is invalid in an ambient module declaration.",
+      "runtime": "crates/script-js/src/shim/client_adapter.js:197",
+      "declaration": "export const SCENE_SIZE: 104;",
+      "family_id": "client-adapter",
+      "nav_consuming": false
+    },
     {
       "id": "native-kernel",
       "module": "shim/_kernel.js",
@@ -24316,7 +24453,7 @@
       "family_id": "bot",
       "nav_consuming": false,
       "declarations": 13,
-      "members": 56,
+      "members": 57,
       "overloads": 0,
       "aliases": 4,
       "type_aliases": 4,

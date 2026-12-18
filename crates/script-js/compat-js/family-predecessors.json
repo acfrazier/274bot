@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "endpoint": "T2.1",
-  "frozen_revision": "a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e",
+  "frozen_revision": "8210032432681e65d5352ed2f45ef7b3f876b6c2",
   "base_predecessors": [
     "F0",
     "T1.3b",
@@ -85,7 +85,7 @@
       ],
       "counts": {
         "declarations": 13,
-        "members": 56,
+        "members": 57,
         "overloads": 0,
         "aliases": 4,
         "callbacks": 0,

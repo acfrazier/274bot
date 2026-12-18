@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 use {
-    script::SettingDef, script_js::parse_registry, script_js::scan_import_specifiers,
-    script_js::script_file_path, script_js::settings_schema_from_source, script_js::JsCache,
-    script_js::JsLibrary,
+    script::SettingDef, script_js::parse_registry, script_js::read_registry_declarations,
+    script_js::scan_import_specifiers, script_js::script_file_path,
+    script_js::settings_schema_from_source, script_js::JsCache, script_js::JsLibrary,
 };
 
 fn main() {
@@ -39,7 +39,7 @@ fn run() -> Result<(), String> {
     let mut library = JsLibrary::with_cache(references, scratch.join("js-cache"));
     let registered = library.register_rs2b0t_effective(&root)?;
 
-    let index = std::fs::read_to_string(root.join("src/bot/scripts/index.ts"))
+    let (_, index) = read_registry_declarations(&root, 4 * 1024 * 1024)
         .map_err(|error| format!("registry: {error}"))?;
     let declarations = parse_registry(&index)?;
 

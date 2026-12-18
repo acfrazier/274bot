@@ -5,6 +5,8 @@ import { runMachine } from '../../shim/_kernel.js';
 export const USE_MAGE_BANK = 'useMageBank';
 export const USE_ZANARIS_BANK = 'useZanarisBank';
 export const BANK_LOCATIONS = globalThis.__rs2b0t_bank_locations(Tile);
+export const ARDOUGNE_WEST = BANK_LOCATIONS.find(bank => bank.name === 'Ardougne West')
+    ?? { name: 'Ardougne West', tile: new Tile(2617, 3333, 0) };
 
 export function approachOf(bank) { return globalThis.__rs2b0t_bank_approach(bank); }
 

@@ -26,7 +26,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use vault::{Profile, ProfileSettings};
 
-const CATALOG_SHORT: &str = "a34b2a1cf";
+const CATALOG_SHORT: &str = "821003243";
 const QUEST_RED_BEAD: i32 = 1470;
 const RED_BEAD: i32 = 1470;
 const ASHES: i32 = 592;

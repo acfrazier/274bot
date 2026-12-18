@@ -86,6 +86,7 @@ const MODULE_RULES = [
     ['api/ui/widgets/', { id: 'dialogue', nav: false }],
     ['api/ui/questlog/', { id: 'questlog', nav: false }],
     ['api/execution/', { id: 'execution', nav: false }],
+    ['api/events/', { id: 'events', nav: false }],
     ['api/bot/', { id: 'bot', nav: false }],
     ['api/game/', { id: 'game-state', nav: false }],
     ['api/inventory/', { id: 'inventory', nav: false }],
