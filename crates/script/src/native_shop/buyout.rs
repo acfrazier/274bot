@@ -1,12 +1,9 @@
-//! The buyout helper: selection, ranking, stock price and budget over the
-//! selected shop facts. JavaScript only marshals primitives into this
-//! in-isolate helper.
+//! Shop selection and budgeting over selected content.
 
 use api::game_data::SelectedGameData;
 use api::selected::FactError;
 use std::collections::{HashMap, HashSet};
 
-/// In-isolate buyout helper request. Built from V8 args; never a host wire.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuyoutPlanRequest {
     pub inv: String,
@@ -16,7 +13,6 @@ pub struct BuyoutPlanRequest {
     pub chosen: Vec<String>,
 }
 
-/// One planned purchase row returned to JS.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuyoutPlanItem {
     pub obj: String,
@@ -25,7 +21,6 @@ pub struct BuyoutPlanItem {
     pub est_cost: i64,
 }
 
-/// In-isolate buyout helper result. Materialized into a V8 object; never a host wire.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuyoutPlanResult {
     pub ok: bool,
@@ -43,7 +38,6 @@ impl BuyoutPlanResult {
     }
 }
 
-/// The shop the request names: by its inv, else by its keeper.
 fn shop_of(
     data: &SelectedGameData,
     req: &BuyoutPlanRequest,

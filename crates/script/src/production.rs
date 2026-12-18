@@ -1,5 +1,20 @@
 //! Shared production selection and Make-X count sequencing for runtime adapters.
 
+pub mod cook_locations;
+pub mod fire;
+pub mod menu;
+
+pub(crate) fn largest_operation<'a>(
+    labels: impl Iterator<Item = (i32, &'a str)>,
+    maximum: i32,
+    quantity: impl Fn(&str) -> Option<i32>,
+) -> Option<(i32, i32)> {
+    labels
+        .filter_map(|(index, label)| Some((quantity(label)?, index)))
+        .filter(|(qty, _)| *qty <= maximum)
+        .min_by_key(|(qty, _)| std::cmp::Reverse(*qty))
+}
+
 /// The exact native action for one fixed production quantity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MakeFixedAction {

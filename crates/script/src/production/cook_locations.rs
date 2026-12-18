@@ -16,11 +16,11 @@ use api::named_banks::NamedBank;
 use api::snapshot::WorldTile;
 
 /// Frozen `CUSTOM_LOCATION` (`data/cookLocations.ts:14`), lowercased.
-pub(crate) const CUSTOM_LOCATION: &str = "custom";
+const CUSTOM_LOCATION: &str = "custom";
 
 /// Frozen `CookSurfacePlan` (`data/cookLocations.ts:24-37`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CookPlan {
+pub struct CookPlan {
     pub stand: WorldTile,
     pub approach: Option<WorldTile>,
     pub loc_name: String,
@@ -33,7 +33,7 @@ pub(crate) struct CookPlan {
 /// Frozen `CookLocation` (`data/cookLocations.ts:39-47`); `bank` is the
 /// index of the paired bank in the roster it was built from.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CookLocation {
+pub struct CookLocation {
     pub bank: usize,
     pub name: &'static str,
     pub surface: Option<CookPlan>,
@@ -42,7 +42,7 @@ pub(crate) struct CookLocation {
 
 /// Frozen `nearestCookSurface(origin, max_surface_cheb())`: same plane, within
 /// the configured Chebyshev radius, an oven beats a fire, else the nearer one.
-pub(crate) fn nearest_surface(
+pub fn nearest_surface(
     origin: WorldTile,
     surfaces: &[CookSurface],
     max_cheb: f64,
@@ -93,7 +93,7 @@ fn derived(surface: &CookSurface, arrive_radius: i32) -> CookPlan {
 }
 
 /// Frozen `buildCookLocations(banks)`: one location per bank, in order.
-pub(crate) fn build(
+pub fn build(
     banks: &[NamedBank],
     surfaces: &[CookSurface],
 ) -> Result<Vec<CookLocation>, api::selected::FactError> {
@@ -135,12 +135,12 @@ fn cook_location(
 /// A location setting that names something to resolve (frozen
 /// `resolveCookLocation`, `api/cooking/CookLocations.ts:30-34`): blank and
 /// `Custom` are `None`, the caller falls back to its tile settings.
-pub(crate) enum Wanted {
+pub enum Wanted {
     Named(String),
     Auto,
 }
 
-pub(crate) fn wanted(setting: &str) -> Option<Wanted> {
+pub fn wanted(setting: &str) -> Option<Wanted> {
     let wanted = setting.trim().to_lowercase();
     if wanted.is_empty() || wanted == CUSTOM_LOCATION {
         None
@@ -154,7 +154,7 @@ pub(crate) fn wanted(setting: &str) -> Option<Wanted> {
 /// Frozen `resolveCookLocation(setting, from, unlocked)` (`:34-48`): the index
 /// of the chosen location, `Ok(None)` for unknown or locked. `from` is read
 /// only for `Auto`; `unlocked` may fail (a script predicate threw).
-pub(crate) fn resolve<C, E>(
+pub fn resolve<C, E>(
     locations: &[CookLocation],
     banks: &[NamedBank],
     wanted: Wanted,
@@ -178,7 +178,7 @@ pub(crate) fn resolve<C, E>(
             continue;
         }
         let distance =
-            script::native_bank::air_distance_squared(from, banks[location.bank].air_tile());
+            crate::native_bank::air_distance_squared(from, banks[location.bank].air_tile());
         if best.is_none_or(|(_, best)| distance < best) {
             best = Some((index, distance));
         }

@@ -50,20 +50,14 @@ impl TradePages for ObservedPages<'_> {
         self.0.count_dialog_open()
     }
 
-    fn has_shop_stock(&self) -> bool {
-        self.0.shop_stock().is_some()
+    fn shop_stock(&self) -> Option<&[ItemRow]> {
+        self.0.shop_stock().map(Vec::as_slice)
     }
-
-    fn has_shop_player(&self) -> bool {
-        self.0.shop_player().is_some_and(Option::is_some)
+    fn shop_player(&self) -> Option<&[ItemRow]> {
+        self.0.shop_player().and_then(Option::as_deref)
     }
-
-    fn for_each_shop_stock(&self, f: &mut dyn FnMut(ItemRef<'_>) -> ControlFlow<()>) {
-        each_item(self.0.shop_stock(), f);
-    }
-
-    fn for_each_shop_player(&self, f: &mut dyn FnMut(ItemRef<'_>) -> ControlFlow<()>) {
-        each_item(self.0.shop_player().and_then(Option::as_ref), f);
+    fn pack(&self) -> Option<&[ItemRow]> {
+        self.0.inv().map(Vec::as_slice)
     }
 
     fn for_each_trade_side(&self, f: &mut dyn FnMut(ItemRef<'_>) -> ControlFlow<()>) {

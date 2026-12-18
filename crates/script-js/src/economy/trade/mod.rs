@@ -12,7 +12,7 @@
 //! and decline pieces.
 
 pub mod drive;
-pub mod partner;
+pub use script::pair::partner;
 mod screen;
 
 use super::js::{truthy, whole};

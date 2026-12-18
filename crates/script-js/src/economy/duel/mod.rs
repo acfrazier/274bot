@@ -1,12 +1,5 @@
-//! Clue Duel Arena protocol.
-//!
-//! The isolate's families are only await/name adapters. Partner matching,
-//! no-stake and rule validation, timing, retries, leaving, travel legs, the
-//! modal verbs and the arena tables live here: the handshake in
-//! [`handshake`], the helper and the crossing travel in [`travel`], the
-//! pen leave in [`leave`] and the duel close in [`close`]. The account's
-//! global clue duel partner and its own name are read here too, from the
-//! posted settings bag and scene, never echoed back through JavaScript.
+//! Clue duel adapter: posted partner settings, arena travel and modal
+//! actions. Native handshake decisions use the observed offer and rules.
 
 pub mod close;
 pub mod handshake;
@@ -17,19 +10,14 @@ use super::scene::{Pages, Scene};
 use super::Host;
 use crate::hunt::scene::Tile;
 use api::game_data::DuelControls;
+pub use script::duel_arena::handshake::valid_partner;
+use script::duel_arena::handshake::{
+    self as protocol, in_challenge_area, offer_partner, waiting, within, Screen, LOBBY, RULES,
+};
 use script::duel_arena::{duel_name, duel_partner_name};
 use serde_json::{json, Value};
 use std::cell::RefCell;
-use std::ops::ControlFlow;
 
-/// Frozen `CLUE_DUEL_OPTIONS`: obstacles only.
-const RULES: i32 = 1024;
-/// Frozen `CLUE_DUEL_LOBBY`.
-const LOBBY: Tile = Tile {
-    x: 3368,
-    z: 3274,
-    level: 0,
-};
 /// Frozen `DUEL_CLUE_TILE` (`duelTravel.ts:11-12`): the clue machine's own
 /// constant, as the crossing families compare it.
 const CLUE_TILE: Tile = Tile {
@@ -77,95 +65,12 @@ fn pen_at(tile: Tile) -> Option<usize> {
     script::duel_arena::pen_at(tile.x, tile.z, tile.level)
 }
 
-fn in_challenge_area(tile: Tile) -> bool {
-    tile.level == 0
-        && (3328..=3393).contains(&tile.x)
-        && (3203..=3325).contains(&tile.z)
-        && pen_at(tile).is_none()
-}
-
-fn within(here: Tile, dest: Tile, radius: i32) -> bool {
-    here.level == dest.level && (here.x - dest.x).abs().max((here.z - dest.z).abs()) <= radius
-}
-
 fn tile_json(tile: Tile) -> Value {
     json!({ "x": tile.x, "z": tile.z, "level": tile.level })
 }
 
-/// Frozen `!partner || clueDuelName(partner) === clueDuelName(localPlayerName())`
-/// refuses; anything else is a partner to enter a pen with.
-pub fn valid_partner(partner: &str, self_name: &str) -> bool {
-    !partner.trim().is_empty() && duel_name(partner) != duel_name(self_name)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Screen {
-    Closed,
-    Offer,
-    Confirm,
-    Win,
-    Other,
-}
-
 fn screen(pages: &dyn Pages, controls: DuelControls) -> Screen {
-    match pages.main_modal_id().unwrap_or(-1) {
-        id if id == controls.select_modal => Screen::Offer,
-        id if id == controls.confirm_modal => Screen::Confirm,
-        id if id == controls.win_modal => Screen::Win,
-        -1 => Screen::Closed,
-        _ => Screen::Other,
-    }
-}
-
-/// The posted widget `component_id`'s text and item count, read by `read`.
-fn widget<T>(pages: &dyn Pages, component_id: i32, read: impl Fn(&str, i32) -> T) -> Option<T> {
-    let mut found = None;
-    pages.for_each_widget(&mut |row| {
-        if row.component_id != component_id {
-            return ControlFlow::Continue(());
-        }
-        found = Some(read(row.text, row.item_count));
-        ControlFlow::Break(())
-    });
-    found
-}
-
-/// The posted varp `index`.
-fn varp(pages: &dyn Pages, index: i32) -> Option<i32> {
-    let mut found = None;
-    pages.for_each_varp(&mut |row| {
-        if row.index != index {
-            return ControlFlow::Continue(());
-        }
-        found = Some(row.value);
-        ControlFlow::Break(())
-    });
-    found
-}
-
-/// Whether widget `component_id`'s text starts with `prefix` (lowercase),
-/// trimmed and case-folded.
-fn widget_starts(pages: &dyn Pages, component_id: i32, prefix: &str) -> bool {
-    widget(pages, component_id, |text, _| {
-        text.trim().to_ascii_lowercase().starts_with(prefix)
-    })
-    .unwrap_or(false)
-}
-
-fn waiting(pages: &dyn Pages, component_id: i32) -> bool {
-    widget_starts(pages, component_id, "waiting for other player")
-}
-
-fn other_accepted(pages: &dyn Pages, component_id: i32) -> bool {
-    widget_starts(pages, component_id, "other player has accepted")
-}
-
-/// The partner the offer screen names.
-fn offer_partner(pages: &dyn Pages, controls: DuelControls) -> Option<String> {
-    widget(pages, controls.select_partner, |text, _| {
-        duel_partner_name(text)
-    })
-    .flatten()
+    protocol::screen(pages.main_modal_id(), controls)
 }
 
 /// Frozen `Duel.active()`: the offer or the confirm screen is open.

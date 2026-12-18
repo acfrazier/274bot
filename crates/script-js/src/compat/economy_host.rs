@@ -10,10 +10,8 @@
 //! interned pages and hand the core borrowed row views.
 
 use crate::compat::hunt_host::{HuntSceneLens, ObservedPages};
-use crate::compat::trade_host::each_item;
-use crate::economy::scene::{MakeProductRef, Pages, PlayerRef, ReachRef, Scene, WidgetRef};
+use crate::economy::scene::{Menu, Pages, PlayerRef, ReachRef, Scene};
 use crate::economy::{Ended, Host, Poll};
-use crate::hunt::scene::ItemRef;
 use crate::machine::{Call, Cx, Reply, Step, Thrown};
 use crate::scene::observed::{self, PlayerRow};
 use crate::task::{Failure, Tick};
@@ -73,6 +71,23 @@ pub(crate) fn settle<T>(poll: Poll<T>) -> Step<T> {
 }
 
 impl Scene for HuntSceneLens<'_> {
+    fn menu(&self) -> Menu<'_> {
+        let pages = self.scene.since_login();
+        Menu {
+            ingame: pages.ingame().unwrap_or(false),
+            tick: self.scene.tick(),
+            login_mark: self.scene.login_mark(),
+            main: pages.main_modal_id().unwrap_or(-1),
+            chat: pages.chat_modal_id(),
+            chat_continue: pages.chat_continue().unwrap_or(false),
+            count_open: pages.count_dialog_open().unwrap_or(false),
+            options: pages.chat_options().map_or(&[], Vec::as_slice),
+            panel: pages.main_make().and_then(Option::as_deref),
+            pack: pages.inv().map(Vec::as_slice),
+            products: pages.make_products().map_or(&[], Vec::as_slice),
+        }
+    }
+
     fn epoch(&self) -> u64 {
         self.scene.epoch()
     }
@@ -160,15 +175,9 @@ impl Pages for ObservedPages<'_> {
     fn has_locs(&self) -> bool {
         self.0.locs().is_some()
     }
+}
 
-    fn has_main_make(&self) -> bool {
-        self.0.main_make().is_some_and(Option::is_some)
-    }
-
-    fn for_each_main_make(&self, f: &mut dyn FnMut(ItemRef<'_>) -> ControlFlow<()>) {
-        each_item(self.0.main_make().and_then(Option::as_ref), f);
-    }
-
+impl script::duel_arena::handshake::View for ObservedPages<'_> {
     fn for_each_player(&self, f: &mut dyn FnMut(PlayerRef<'_>) -> ControlFlow<()>) {
         for row in self.0.players().into_iter().flatten() {
             if f(player_ref(row)).is_break() {
@@ -177,29 +186,18 @@ impl Pages for ObservedPages<'_> {
         }
     }
 
-    fn for_each_widget(&self, f: &mut dyn FnMut(WidgetRef<'_>) -> ControlFlow<()>) {
-        for row in self.0.widgets().into_iter().flatten() {
-            let view = WidgetRef {
-                component_id: row.component_id,
-                text: &row.text,
-                item_count: row.item_count,
-            };
-            if f(view).is_break() {
-                break;
-            }
-        }
+    fn widget(&self, id: i32) -> Option<(&str, i32)> {
+        self.0
+            .widgets()?
+            .iter()
+            .find(|row| row.component_id == id)
+            .map(|row| (&*row.text, row.item_count))
     }
-
-    fn for_each_make_product(&self, f: &mut dyn FnMut(MakeProductRef<'_>) -> ControlFlow<()>) {
-        for product in self.0.make_products().into_iter().flatten() {
-            let view = MakeProductRef {
-                object_id: product.object_id,
-                name: &product.name,
-                buttons: &product.buttons,
-            };
-            if f(view).is_break() {
-                break;
-            }
-        }
+    fn varp(&self, id: i32) -> Option<i32> {
+        self.0
+            .varps()?
+            .iter()
+            .find(|row| row.index == id)
+            .map(|row| row.value)
     }
 }

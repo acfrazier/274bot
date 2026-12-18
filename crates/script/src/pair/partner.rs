@@ -1,10 +1,42 @@
 //! v1 `PartnerTrade.js` predicates and first-screen decisions: partner-name
 //! matching, settings parsers and the receiver/giver offer-screen answer.
-//! Trade HUD actions stay on the `Trade` family and [`super::drive`].
+
+use crate::tile::{network_tile, Tile};
+use std::rc::Rc;
+
+/// One posted other-player row, borrowed from the page: its rendered
+/// distance, its path-head facts and its targeting identity.
+#[derive(Clone, Copy, Debug)]
+pub struct PlayerRef<'a> {
+    pub name: &'a str,
+    pub level: i32,
+    pub distance: i32,
+    pub in_combat: bool,
+    pub actions: &'a [Rc<str>],
+    pub target_kind: i32,
+    pub target_index: i32,
+    /// The primary animation id, `-1` for none.
+    pub animation: i32,
+    /// Positive only when the path-head coordinates were posted.
+    pub network_size: i32,
+    pub network_x: i32,
+    pub network_z: i32,
+}
+
+impl PlayerRef<'_> {
+    /// The posted path head, absent for a row without one.
+    pub fn network_tile(&self) -> Option<Tile> {
+        network_tile(
+            self.network_x,
+            self.network_z,
+            self.level,
+            self.network_size,
+        )
+    }
+}
 
 /// Frozen `DEFAULT_TRADE_RANGE`.
 pub const DEFAULT_TRADE_RANGE: i32 = 2;
-
 /// Frozen `MULE_MODE_OPTIONS` settings labels.
 pub const MULE_MODE_OPTIONS: [&str; 5] = ["Off", "Gatherer", "Mule", "Cooker", "Supplier"];
 

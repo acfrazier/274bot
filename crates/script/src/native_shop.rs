@@ -3,6 +3,10 @@
 //! held, side-pack, stock and coin facts. It has no keeper, so it cannot use
 //! the acquisition machine's ordered Trade roundtrip ([`crate::acquire::buy`]);
 //! both share [`crate::acquire::buy::buy_chunk`] for the 1/5/10 batch choice.
+pub mod buyout;
+pub mod market_catalog;
+pub mod transfer;
+
 use crate::acquire::buy::{buy_chunk, PurchaseRefusal};
 use crate::interact::InteractReq;
 use crate::native::{ActionContext, ActionError, NativeMachine};

@@ -8,6 +8,35 @@ pub(super) struct CombatSignal {
     pub(super) attacker_evidence: bool,
 }
 
+pub fn combat_interrupted(
+    fight_going: &mut bool,
+    baseline: Option<api::snapshot::AttackMarks>,
+    marks: Option<api::snapshot::AttackMarks>,
+    attacker: bool,
+    signal: crate::dialogue_outcome::CombatSignal,
+) -> bool {
+    let landed = api::snapshot::AttackMarks::attack_landed(
+        baseline,
+        marks,
+        api::snapshot::AttackEvidence {
+            fight_going: *fight_going,
+            attacker,
+        },
+    );
+    *fight_going = api::snapshot::AttackMarks::fight_going(
+        *fight_going,
+        api::snapshot::CombatWitness {
+            in_combat: signal.in_combat,
+            attacker,
+        },
+    );
+    DialogueOutcome::combat_interrupted(crate::dialogue_outcome::CombatSignal {
+        chat_open: signal.chat_open,
+        in_combat: signal.in_combat,
+        attacker_evidence: signal.attacker_evidence && landed,
+    })
+}
+
 impl Dialogue {
     pub(crate) fn last_send(&self) -> Option<DialogueSend> {
         self.last_send
@@ -104,26 +133,17 @@ impl Dialogue {
         signal: CombatSignal,
     ) -> bool {
         let attacker = signal.attacker_evidence && attacker_visible(cx, self.npc_index);
-        let landed = api::snapshot::AttackMarks::attack_landed(
+        combat_interrupted(
+            &mut self.fight_going,
             self.attack_baseline,
             local_attack_marks(cx),
-            api::snapshot::AttackEvidence {
-                fight_going: self.fight_going,
-                attacker,
-            },
-        );
-        self.fight_going = api::snapshot::AttackMarks::fight_going(
-            self.fight_going,
-            api::snapshot::CombatWitness {
+            attacker,
+            crate::dialogue_outcome::CombatSignal {
+                chat_open: page_open,
                 in_combat: signal.in_combat,
-                attacker,
+                attacker_evidence: signal.attacker_evidence,
             },
-        );
-        DialogueOutcome::combat_interrupted(crate::dialogue_outcome::CombatSignal {
-            chat_open: page_open,
-            in_combat: signal.in_combat,
-            attacker_evidence: signal.attacker_evidence && landed,
-        })
+        )
     }
 
     /// This driver's own Continue was accepted and a later observed tick arrived; an accept on the

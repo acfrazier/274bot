@@ -83,20 +83,15 @@ impl MakeXProduct for ItemView {
         {
             return None;
         }
-        let mut selected: Option<(i32, i32)> = None;
-        for (index, action) in self.actions.iter().enumerate() {
-            let Some(quantity) = action.as_deref().and_then(main_make_quantity) else {
-                continue;
-            };
-            if quantity > maximum || selected.is_some_and(|(best, _)| quantity <= best) {
-                continue;
-            }
-            let Ok(operation) = i32::try_from(index + 1) else {
-                continue;
-            };
-            selected = Some((quantity, operation));
-        }
-        let (quantity, operation) = selected?;
+        let labels = self
+            .actions
+            .iter()
+            .enumerate()
+            .filter_map(|(index, action)| {
+                Some((i32::try_from(index + 1).ok()?, action.as_deref()?))
+            });
+        let (quantity, operation) =
+            crate::production::largest_operation(labels, maximum, main_make_quantity)?;
         Some(MakeFixedAction::MainMake {
             item_id: self.def.id,
             slot: self.slot,

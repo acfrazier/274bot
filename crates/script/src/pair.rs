@@ -1,4 +1,5 @@
 //! Two explicitly started reciprocal runs; no idle-helper or cross-account Start.
+pub mod partner;
 use crate::native::ActionError;
 use api::quest_progress::EvidenceStamp;
 use api::selected::{FactKey, Knowledge, RunKey};

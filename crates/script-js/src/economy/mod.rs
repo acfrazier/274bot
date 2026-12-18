@@ -1,21 +1,6 @@
-//! The economy and skilling families, surface-neutral: frozen `Shop`
-//! open/buy/sell/sellAll/close with the 10/5/1 batching, the clue Duel
-//! Arena protocol and travel legs, `lightFire` with the burn-lane ranking,
-//! `Trade` with `driveActivePartnerTrade` and the v1 `PartnerTrade`
-//! predicates, the `ChatDialog` make/option sequencing, and the
-//! `openDialogue` / `driveDialog` / `talkThrough` drive.
-//!
-//! The policy, the step machines and the frozen constants live here. The
-//! JS isolate runs each one as a machine family
-//! (`crates/script-js/src/compat/economy/`) and lends a stepping row to
-//! it as a [`Host`] (`crates/script-js/src/compat/economy_host.rs`): the
-//! travel host (op batch, deadline clock, hooks, walk services) plus the
-//! posted scene through the zero-copy [`scene`] lens, the synchronous
-//! callback and the interrupt counter.
-//!
-//! A family core answers each step with a [`Poll`]: a wait, one callback
-//! call, its result, or its own failure. A callback's throw never reaches a
-//! core: the adapter fails the row with it before stepping.
+//! Economy family adapters. Native shop, production, dialogue, duel and
+//! partner policies consume borrowed scene facts. The isolate owns the
+//! callback order, pending interrupts and clock for each row.
 
 pub mod dialog;
 pub mod duel;
