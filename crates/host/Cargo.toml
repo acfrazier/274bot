@@ -269,7 +269,7 @@ lockstep = []
 
 # Test-only Play and capacity fixtures. Enabled from frontend dev-dependencies,
 # never production builds.
-test-support = ["api/test-support", "script/test-hooks", "script-js?/test-hooks", "script-luau?/test-hooks", "nav-planner/test-support", "dep:scenario", "vault/test-support"]
+test-support = ["api/test-support", "client-adapter/test-support", "script/test-hooks", "script-js?/test-hooks", "script-luau?/test-hooks", "nav-planner/test-support", "dep:scenario", "vault/test-support"]
 
 # Fixture-only Guardian Fight diagnostics and manual-click live probes.
 # Enabled by explicit live-harness commands, never production defaults.

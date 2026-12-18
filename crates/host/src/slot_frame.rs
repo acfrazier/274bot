@@ -422,7 +422,7 @@ impl Host {
         loop {
             if probe(client) {
                 if let Some(input) = &input {
-                    input.cancel_native_keys(&mut client.shell);
+                    input.cancel_native_keys(client.input_shell_mut());
                 }
                 capacity::end_services();
                 return slot.run_policy;

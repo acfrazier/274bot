@@ -329,9 +329,7 @@ fn prepare_slot_client(args: &SlotThreadArgs, username: &str) -> Option<Client> 
         }
     };
     if let PlayConnection::Direct(options) = &args.connection {
-        client.set_transport(client_adapter::convert::to_client_transport(
-            options.transport,
-        ));
+        client.set_transport(options.transport);
         client.set_cheat_admission(match args.connection.profile_class() {
             crate::ProfileClass::Local => client_adapter::CheatAdmission::Granted,
             crate::ProfileClass::Remote => {
@@ -379,7 +377,7 @@ pub(super) fn sync_offline_title_state(args: &SlotThreadArgs, username: &str) {
 }
 
 fn reset_title_after_login_attempt(args: &SlotThreadArgs, client: &mut Client) {
-    args.slot_input.discard_user(&mut client.shell);
+    args.slot_input.discard_user(client.input_shell_mut());
     if args.arm.login_refusal().is_none() {
         super::title::show_title_message(client, "", "");
     }
@@ -403,13 +401,13 @@ fn run_startup_prefetch(args: &SlotThreadArgs, username: &str, client: &mut Clie
     #[cfg(not(any(test, feature = "test-support")))]
     let bypass_asset_startup = false;
     if !bypass_asset_startup {
-        client.maininit_with_progress(Some(&mut |client, message, percent| {
+        client.maininit_with_progress(|message, percent| {
             if args.arm.stop.load(Ordering::Relaxed) {
-                client.shell.stop();
-            } else {
-                publish_startup_progress(&args.slot_statuses, username, message, percent);
+                return false;
             }
-        }));
+            publish_startup_progress(&args.slot_statuses, username, message, percent);
+            true
+        });
     }
 }
 

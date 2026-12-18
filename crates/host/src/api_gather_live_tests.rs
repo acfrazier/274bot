@@ -217,7 +217,7 @@ fn live_frame(
         return;
     };
     if state.disconnect_requested && !state.disconnected {
-        client.lost_con();
+        client.as_raw_mut().lost_con();
         state.disconnected = true;
         return;
     }

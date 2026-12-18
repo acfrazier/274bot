@@ -69,7 +69,7 @@ impl Peer {
 
     fn render(&mut self) {
         self.client.set_draw(true);
-        drop(self.renderer.mainredraw(&mut self.client));
+        drop(self.client.redraw_with(&mut self.renderer));
         self.client.set_draw(false);
     }
 
@@ -105,14 +105,14 @@ impl Peer {
     }
 
     fn click(&mut self, x: i32, y: i32, button: i32) -> Result<(), String> {
-        self.client.shell.apply_mouse_move(x, y);
+        self.client.input_shell_mut().apply_mouse_move(x, y);
         self.render();
-        self.client.shell.apply_mouse_down(button, x, y);
-        self.client.shell.latch_click();
+        self.client.input_shell_mut().apply_mouse_down(button, x, y);
+        self.client.input_shell_mut().latch_click();
         self.tick();
         self.render();
-        self.client.shell.apply_mouse_up();
-        self.client.shell.latch_click();
+        self.client.input_shell_mut().apply_mouse_up();
+        self.client.input_shell_mut().latch_click();
         self.tick();
         self.render();
         if self.client.ingame {
@@ -133,14 +133,14 @@ impl Peer {
         for height in [100, 50, 150, 0] {
             self.render();
             self.renderer
-                .get_overlay_pos(&mut self.client, fine_x, fine_z, height);
+                .get_overlay_pos(self.client.as_raw_mut(), fine_x, fine_z, height);
             let center = (self.renderer.project_x + 4, self.renderer.project_y + 4);
             for (dx, dy) in [(0, 0), (-6, 0), (6, 0), (0, -8), (0, 8)] {
                 let (x, y) = (center.0 + dx, center.1 + dy);
                 if !(5..516).contains(&x) || !(5..338).contains(&y) {
                     continue;
                 }
-                self.client.shell.apply_mouse_move(x, y);
+                self.client.input_shell_mut().apply_mouse_move(x, y);
                 self.render();
                 if let Some(index) = (0..self.client.menu_num_entries as usize).find(|&index| {
                     self.client.menu_param_a[index] == slot as i32
@@ -197,8 +197,8 @@ impl Peer {
     fn chat_row(&mut self, action: i32, sender: &str) -> Option<usize> {
         let sender = JString::to_screen_name(sender).to_ascii_lowercase();
         for y in 358..434 {
-            self.client.shell.apply_mouse_move(100, y);
-            self.client.build_minimenu();
+            self.client.input_shell_mut().apply_mouse_move(100, y);
+            self.client.as_raw_mut().build_minimenu();
             if let Some(index) = (0..self.client.menu_num_entries as usize).find(|&index| {
                 self.client.menu_action[index] == action
                     && self.client.menu_option[index]
@@ -223,7 +223,7 @@ impl Peer {
         for height in [50, 0, 100] {
             self.render();
             self.renderer.get_overlay_pos(
-                &mut self.client,
+                self.client.as_raw_mut(),
                 local_x * 128 + 64,
                 local_z * 128 + 64,
                 height,
@@ -235,7 +235,7 @@ impl Peer {
                     if !(5..516).contains(&x) || !(5..338).contains(&y) {
                         continue;
                     }
-                    self.client.shell.apply_mouse_move(x, y);
+                    self.client.input_shell_mut().apply_mouse_move(x, y);
                     self.render();
                     if let Some(index) = (0..self.client.menu_num_entries as usize).find(|&index| {
                         self.client.menu_action[index] == MiniMenuAction::OP_LOC6

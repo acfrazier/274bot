@@ -68,7 +68,7 @@ fn fletching_make_x_377() -> Result<(), String> {
     let mut log = fs::File::create(directory.join(format!("{username}.jsonl")))
         .map_err(|error| error.to_string())?;
     let mut client = bound.template.prepare_client(fresh_uid(90), false)?;
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     assert_377_client(&client, false)?;
     if client.error_loading {

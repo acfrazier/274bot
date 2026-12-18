@@ -193,9 +193,9 @@ fn frame(client: &mut Client, state: &Mutex<LiveState>) {
             match state.fault {
                 Fault::ProtocolError => {
                     let mut payload = client_adapter::io::Packet::new(vec![]);
-                    client.ptype = 74;
-                    client.psize = 0;
-                    client.handle_packet(74, &mut payload);
+                    client.as_raw_mut().ptype = 74;
+                    client.as_raw_mut().psize = 0;
+                    client.as_raw_mut().handle_packet(74, &mut payload);
                 }
                 Fault::DeadServer => state.pause_requested = true,
                 Fault::IdleHeld => {

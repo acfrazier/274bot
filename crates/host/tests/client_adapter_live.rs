@@ -222,7 +222,7 @@ fn render_ready_frame(client: &mut Client, prep: &mut SeedPrep) -> Result<(), St
             renderer.get_or_insert_with(|| Renderer::new_prefer(client.config.lowmem, false));
         let was_draw = client.draw;
         client.set_draw(true);
-        let frame = renderer.mainredraw(client);
+        let frame = client.redraw_with(renderer);
         client.set_draw(was_draw);
         matches!(
             frame,

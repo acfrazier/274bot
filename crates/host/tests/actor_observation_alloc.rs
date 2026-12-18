@@ -17,18 +17,27 @@ fn client() -> Client {
         members: true,
         lowmem: false,
     });
-    client.ingame = true;
-    client.scene_state = 2;
-    client.self_slot = 0;
+    let raw = client.as_raw_mut();
+    raw.ingame = true;
+    raw.scene_state = 2;
+    raw.self_slot = 0;
     let mut player = ClientPlayer::at(20, 20);
     player.name = Some("Alice".into());
     player.chat_message = Some("Hello".into());
     player.chat_timer = 100;
-    client.local_player = Some(player);
-    client.map_build_base_x = 3200;
-    client.map_build_base_z = 3200;
-    client.bump_gens(client_adapter::io::ServerProt::PLAYER_INFO);
+    raw.local_player = Some(player);
+    raw.map_build_base_x = 3200;
+    raw.map_build_base_z = 3200;
+    raw.bump_gens(client_adapter::io::ServerProt::PLAYER_INFO);
     client
+}
+
+fn local_player(client: &mut Client) -> &mut ClientPlayer {
+    client
+        .as_raw_mut()
+        .local_player
+        .as_mut()
+        .expect("fixture has a local player")
 }
 
 fn runner(armed: bool) -> ScenarioRunner {
@@ -97,7 +106,7 @@ fn actor_scalar_and_event_observation_allocate_nothing_disarmed_or_unchanged_arm
         let mut client = client();
         for _ in 0..8 {
             assert!(actor_observation(&client, Some(ActorSelector::LocalPlayer)).is_some());
-            client.local_player.as_mut().unwrap().chat_message = None;
+            local_player(&mut client).chat_message = None;
             let mut owner = Some(Box::<ActorObserver>::default());
             ActorObserver::observe(
                 owner.as_deref_mut(),
@@ -105,8 +114,8 @@ fn actor_scalar_and_event_observation_allocate_nothing_disarmed_or_unchanged_arm
                 Some(ActorSelector::LocalPlayer),
             )
             .unwrap();
-            client.loop_cycle += 1;
-            client.local_player.as_mut().unwrap().chat_message = Some("Hello".into());
+            client.as_raw_mut().loop_cycle += 1;
+            local_player(&mut client).chat_message = Some("Hello".into());
             ActorObserver::observe(
                 owner.as_deref_mut(),
                 &client,
@@ -132,8 +141,8 @@ fn actor_scalar_and_event_observation_allocate_nothing_disarmed_or_unchanged_arm
             ActorObserver::observe(owner.as_deref_mut(), &client, None).unwrap();
             let disarmed_owner = allocation_counter::measure(|| {
                 for cycle in 0..1000 {
-                    client.loop_cycle += 1;
-                    client.local_player.as_mut().unwrap().chat_timer = 100 - cycle % 100;
+                    client.as_raw_mut().loop_cycle += 1;
+                    local_player(&mut client).chat_timer = 100 - cycle % 100;
                     ActorObserver::observe(
                         std::hint::black_box(owner.as_deref_mut()),
                         &client,
@@ -147,8 +156,8 @@ fn actor_scalar_and_event_observation_allocate_nothing_disarmed_or_unchanged_arm
             let evidence = owner.take().unwrap().into_evidence();
             assert_chat_records(&evidence);
             assert_eq!(evidence.records.len(), 3, "disarmed owner recorded changes");
-            client.gens.session += 1;
-            client.local_player.as_mut().unwrap().chat_timer = 100;
+            client.as_raw_mut().gens.session += 1;
+            local_player(&mut client).chat_timer = 100;
             let disarmed = allocation_counter::measure(|| {
                 for _ in 0..1000 {
                     std::hint::black_box(actor_observation(&client, None));
@@ -175,19 +184,19 @@ fn runner_actor_observation_allocates_nothing_disarmed_or_unchanged_armed() {
         for armed in [false, true] {
             for _ in 0..8 {
                 let mut runner = runner(armed);
-                client.local_player.as_mut().unwrap().chat_message = None;
+                local_player(&mut client).chat_message = None;
                 for _ in 0..8 {
                     runner.tick(&mut client);
                 }
-                client.loop_cycle += 1;
-                client.local_player.as_mut().unwrap().chat_message = Some("Hello".into());
+                client.as_raw_mut().loop_cycle += 1;
+                local_player(&mut client).chat_message = Some("Hello".into());
                 runner.tick(&mut client);
                 assert!(matches!(runner.status(), RunnerStatus::Running { .. }));
                 let counts = allocation_counter::measure(|| {
                     for cycle in 0..1000 {
                         if !armed {
-                            client.loop_cycle += 1;
-                            client.local_player.as_mut().unwrap().chat_timer = 100 - cycle % 100;
+                            client.as_raw_mut().loop_cycle += 1;
+                            local_player(&mut client).chat_timer = 100 - cycle % 100;
                         }
                         runner.tick(std::hint::black_box(&mut client));
                     }
@@ -200,8 +209,8 @@ fn runner_actor_observation_allocates_nothing_disarmed_or_unchanged_armed() {
                 if let Some(actors) = &runner.evidence().unwrap().actors {
                     assert_chat_records(actors);
                 }
-                client.local_player.as_mut().unwrap().chat_timer = 100;
-                client.gens.session += 1;
+                local_player(&mut client).chat_timer = 100;
+                client.as_raw_mut().gens.session += 1;
             }
         }
     })

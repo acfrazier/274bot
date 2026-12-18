@@ -221,7 +221,7 @@ fn varbit_377_known_and_missing_are_read_only() -> Result<(), String> {
     resource_record(&bound);
     let username = host::mint_live_names(1).remove(0);
     let mut client = bound.template.prepare_client(fresh_uid(90), false)?;
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     assert_377_client(&client, false)?;
     if client.error_loading {

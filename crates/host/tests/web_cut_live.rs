@@ -693,7 +693,8 @@ fn save_capture(
     let stem = format!("{millis}_01-cross-both-webs");
     let render_start = Instant::now();
     let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
-    let client_adapter::render::backend::FrameOutput::PixMap(pixels) = renderer.mainredraw(client)
+    let client_adapter::render::backend::FrameOutput::PixMap(pixels) =
+        client.redraw_with(&mut renderer)
     else {
         panic!("CPU arrival capture returned a GPU frame");
     };

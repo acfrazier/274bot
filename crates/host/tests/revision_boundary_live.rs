@@ -172,7 +172,7 @@ fn run() -> Result<(), String> {
         .as_millis();
     let username = format!("h{revision}{:08}", serial % 100_000_000);
     let mut client = template.prepare_client((serial % 1_000_000_000) as i32, false)?;
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     if client.error_loading {
         return Err(format!(

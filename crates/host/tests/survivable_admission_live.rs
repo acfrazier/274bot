@@ -92,7 +92,7 @@ fn capture(client: &mut Client, directory: &Path, label: &str, receipt: &Value) 
     let was_draw = client.draw;
     client.set_draw(true);
     let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
-    let output = renderer.mainredraw(client);
+    let output = client.redraw_with(&mut renderer);
     client.set_draw(was_draw);
     let client_adapter::render::backend::FrameOutput::PixMap(pixels) = output else {
         panic!("BOT_CPU=1 must produce the real client CPU framebuffer");

@@ -55,9 +55,9 @@ pub(crate) fn offline_client(seed: i32) -> Client {
         ClientRevision::R289,
     );
     client.set_draw(false);
-    client.ingame = true;
-    client.scene_state = 2;
-    client.out.random = Some(Isaac::new(&[seed, seed ^ 0x55aa, 17, 29]));
+    client.as_raw_mut().ingame = true;
+    client.as_raw_mut().scene_state = 2;
+    client.as_raw_mut().out.random = Some(Isaac::new(&[seed, seed ^ 0x55aa, 17, 29]));
     client
 }
 
@@ -397,7 +397,7 @@ fn verify_independent_states_and_zero_allocs(
             out,
             NeuralCombatStepOutcome::Stepped { tick: 1, .. }
         ));
-        clients[idx].out.pos = 0;
+        clients[idx].as_raw_mut().out.pos = 0;
         assert_eq!(drivers[idx].hidden_state().len(), GRU_DEFAULT_HIDDEN_DIM);
     }
     assert_ne!(drivers[0].hidden_state(), drivers[1].hidden_state());
@@ -418,7 +418,7 @@ fn verify_independent_states_and_zero_allocs(
             &mut rngs[2],
         )
         .expect("re-warm bot 2");
-    clients[2].out.pos = 0;
+    clients[2].as_raw_mut().out.pos = 0;
 
     let measured = allocation_counter::measure(|| {
         for _tick in 0..16 {
@@ -433,7 +433,7 @@ fn verify_independent_states_and_zero_allocs(
                     )
                     .expect("steady-state step");
                 std::hint::black_box(res);
-                clients[idx].out.pos = 0;
+                clients[idx].as_raw_mut().out.pos = 0;
             }
         }
     });

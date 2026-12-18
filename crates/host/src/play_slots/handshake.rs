@@ -109,7 +109,7 @@ impl SlotLoginState {
             return HandshakeOutcome::Continue;
         };
         let uid = args.arm.uid.load(Ordering::Acquire);
-        client.login_uid = uid;
+        client.set_login_uid(uid);
         if self.world_dirty && !self.configure_public_world(args, username, client) {
             return HandshakeOutcome::Stop;
         }

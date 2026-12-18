@@ -28,12 +28,12 @@ use crate::slot_loop::SlotLoop;
 pub(crate) fn frame_input(client: &mut Client, input: Option<&SlotInput>) {
     if let Some(inp) = input {
         if !client.ingame {
-            inp.cancel_native_keys(&mut client.shell);
+            inp.cancel_native_keys(client.input_shell_mut());
         }
-        let owner = inp.consume_native_frame(&mut client.shell);
+        let owner = inp.consume_native_frame(client.input_shell_mut());
         inp.classify_manual_move_intent(client, owner);
     } else {
-        client.shell.latch_click();
+        client.input_shell_mut().latch_click();
     }
 }
 
@@ -48,7 +48,7 @@ pub(crate) fn run_mainloop(
     client.mainloop();
     if !client.ingame {
         if let Some(input) = input {
-            input.cancel_native_keys(&mut client.shell);
+            input.cancel_native_keys(client.input_shell_mut());
         }
     }
     client.advance_hosted_animations(false);
@@ -253,7 +253,7 @@ fn attach_head(
     ) {
         Ok(head) => {
             client.ensure_render_world();
-            client.minimap_level = -1;
+            client.reset_minimap_level();
             slot.head = Some(head);
             slot.attach_error = None;
         }

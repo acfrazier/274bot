@@ -1,10 +1,11 @@
 //! Adapted live `Client` handle owned by `client-adapter`.
 //!
-//! Derefs to the underlying `client::client::Client` for low-level engine/render
-//! access while implementing `api::interact::Driver` and bridging `api` domain
-//! types (`ClientRevision`, `Transport`, `CheatAdmission`, `CheatSend`) cleanly.
+//! Derefs read-only to the underlying `client::client::Client`; every mutation
+//! goes through a named method grouped by concern in the child modules, while
+//! implementing `api::interact::Driver` and bridging `api` domain types
+//! (`ClientRevision`, `Transport`, `CheatAdmission`, `CheatSend`).
 
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 use std::sync::Arc;
 
 use api::{CheatAdmission, CheatSend, ClientGens, ClientRevision, Transport};
@@ -19,6 +20,12 @@ use crate::convert::{
     to_client_revision, to_client_transport,
 };
 
+mod episode;
+mod frame;
+mod outbound;
+mod render;
+mod session;
+
 /// Adapted client instance bridging `crates/client` into the 274bot workspace.
 pub struct Client(RawClient);
 
@@ -28,7 +35,8 @@ impl Client {
         Self(inner)
     }
 
-    /// Consume this handle and return the raw `client::client::Client`.
+    /// Consume this handle and return the raw `client::client::Client` (test fixtures only).
+    #[cfg(any(test, feature = "test-support"))]
     pub fn into_raw(self) -> RawClient {
         self.0
     }
@@ -38,8 +46,13 @@ impl Client {
         &self.0
     }
 
-    /// Mutably borrow the underlying raw `client::client::Client`.
+    /// Mutably borrow the underlying raw `client::client::Client` (test fixtures only).
+    #[cfg(any(test, feature = "test-support"))]
     pub fn as_raw_mut(&mut self) -> &mut RawClient {
+        &mut self.0
+    }
+
+    pub(crate) fn raw_mut(&mut self) -> &mut RawClient {
         &mut self.0
     }
 
@@ -244,12 +257,6 @@ impl Deref for Client {
 
     fn deref(&self) -> &Self::Target {
         &self.0
-    }
-}
-
-impl DerefMut for Client {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
     }
 }
 

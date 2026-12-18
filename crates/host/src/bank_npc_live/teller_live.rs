@@ -160,7 +160,7 @@ pub(crate) fn render_teller_frame(client: &mut Client) -> Result<TellerFrame, St
     let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
     let was_draw = client.draw;
     client.set_draw(true);
-    let frame = renderer.mainredraw(client);
+    let frame = client.redraw_with(&mut renderer);
     client.set_draw(was_draw);
     let client_adapter::render::backend::FrameOutput::PixMap(pixels) = frame else {
         return Err("real Client render did not return a CPU PixMap".into());

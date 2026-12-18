@@ -493,7 +493,7 @@ fn dispatch_one_active_slot(
     env: ActiveDispatchEnv<'_>,
 ) -> Result<(u64, ActionDispatchReport, SlotStepTarget), LockstepGymError> {
     observer::refresh_watchdog_timestamps(&mut slot.client);
-    slot.client.loop_cycle = env.loop_cycle;
+    slot.client.set_loop_cycle(env.loop_cycle);
     slot.cooldowns.episode_tick = env.episode_tick;
     let target_pi = slot.client.gens.player_info + 1;
     let target_ni = slot.client.gens.npc_info + 1;

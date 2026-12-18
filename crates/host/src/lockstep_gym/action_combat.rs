@@ -285,9 +285,9 @@ pub(super) fn dispatch_movement(move_op: u8, ctx: &mut ActionDispatchCtx<'_>) ->
         _ => return false,
     };
     let prev_ctrl = ctx.client.shell.key_held[5];
-    ctx.client.shell.key_held[5] = i32::from(ctrl_run);
+    ctx.client.input_shell_mut().key_held[5] = i32::from(ctrl_run);
     let sent = interact::walk_nearest(ctx.client, tx, tz);
-    ctx.client.shell.key_held[5] = prev_ctrl;
+    ctx.client.input_shell_mut().key_held[5] = prev_ctrl;
     sent
 }
 

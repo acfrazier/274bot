@@ -32,7 +32,7 @@ fn cook_377_route_a() -> Result<(), String> {
         fs::File::create(directory.join(format!("{username}.jsonl"))).map_err(|e| e.to_string())?;
     let mut client = bound.template.prepare_client(fresh_uid(80), false)?;
     let raster = std::env::var("ROUTE_A_RASTER").as_deref() == Ok("1");
-    client.draw = raster;
+    client.as_raw_mut().draw = raster;
     client.maininit();
     assert_377_client(&client, false)?;
     if client.error_loading {
@@ -151,7 +151,7 @@ fn cook_377_route_a() -> Result<(), String> {
                     let mut renderer =
                         client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
                     let client_adapter::render::backend::FrameOutput::PixMap(pixels) =
-                        renderer.mainredraw(&mut client)
+                        client.redraw_with(&mut renderer)
                     else {
                         return Err("Cook terminal frame was not a CPU PixMap".into());
                     };

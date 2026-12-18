@@ -69,7 +69,7 @@ impl SlotInput {
     pub fn bind_outbound_observer(self: &Arc<Self>, client: &mut client_adapter::Client) {
         self.observe_input_session(client.revision(), client.gens.session);
         let observer: Arc<dyn PacketObserver> = self.clone();
-        client.out.set_observer(Some(observer));
+        client.set_outbound_observer(Some(observer));
     }
 
     /// Reset only when a new PLAYER_INFO tick is observed. A session change

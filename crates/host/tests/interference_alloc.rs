@@ -51,18 +51,18 @@ fn unchanged_armed_window_polls_allocate_nothing_on_the_producer_thread() {
             members: true,
             lowmem: false,
         });
-        client.ingame = true;
-        client.scene_state = 2;
-        client.local_player = Some(client_adapter::dash3d::ClientPlayer::at(20, 20));
-        client.stat_effective_level[3] = 10;
-        client.map_build_base_x = 3200;
-        client.map_build_base_z = 3200;
+        client.as_raw_mut().ingame = true;
+        client.as_raw_mut().scene_state = 2;
+        client.as_raw_mut().local_player = Some(client_adapter::dash3d::ClientPlayer::at(20, 20));
+        client.as_raw_mut().stat_effective_level[3] = 10;
+        client.as_raw_mut().map_build_base_x = 3200;
+        client.as_raw_mut().map_build_base_z = 3200;
         for prot in [
             client_adapter::io::ServerProt::PLAYER_INFO,
             client_adapter::io::ServerProt::REBUILD_NORMAL,
             client_adapter::io::ServerProt::UPDATE_STAT,
         ] {
-            client.bump_gens(prot);
+            client.as_raw_mut().bump_gens(prot);
         }
         for _ in 0..8 {
             let mut runner = ScenarioRunner::with_world(
@@ -140,7 +140,7 @@ fn unchanged_armed_window_polls_allocate_nothing_on_the_producer_thread() {
                 "the measured observer must have been armed"
             );
             assert_eq!(combat.windows[0].end_reason, Some("terminal"));
-            client.gens.session += 1;
+            client.as_raw_mut().gens.session += 1;
         }
     })
     .join()

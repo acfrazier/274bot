@@ -40,12 +40,12 @@ fn receipt_cell_keeps_packets_applied_while_the_scene_is_loading() {
         members: true,
         lowmem: false,
     });
-    client.ingame = true;
+    client.as_raw_mut().ingame = true;
     let mut observations = Observations::default();
     for (generation, scene_state) in [(1, 2), (2, 1), (3, 2)] {
-        client.gens.player_info = generation;
-        client.gens.player = generation;
-        client.scene_state = scene_state;
+        client.as_raw_mut().gens.player_info = generation;
+        client.as_raw_mut().gens.player = generation;
+        client.as_raw_mut().scene_state = scene_state;
         observations.observe(&client);
     }
     assert_eq!(observations.receipts.len(), 3);

@@ -8,7 +8,6 @@
 //! `memory_case` module; it is not a complete heap or native-allocation census.
 
 use std::cell::RefCell;
-use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -218,16 +217,8 @@ pub(crate) fn paint(
     };
     let simulation_scene_state = client.scene_state;
     let loading = client.ingame && control.loading.load(Ordering::Acquire);
-    if loading {
-        client.scene_state = 1;
-    }
-    let paint_scene_state = client.scene_state;
-    let result = catch_unwind(AssertUnwindSafe(|| redraw(client)));
-    client.scene_state = simulation_scene_state;
-    let (output, census) = match result {
-        Ok(value) => value,
-        Err(payload) => resume_unwind(payload),
-    };
+    let (paint_scene_state, (output, census)) =
+        client.paint_loading_scene(loading, |client| (client.scene_state, redraw(client)));
     control.record(
         identity,
         simulation_scene_state,

@@ -52,9 +52,9 @@ fn build_offline_r289_client() -> Client {
         ClientRevision::R289,
     );
     client.set_draw(false);
-    client.ingame = true;
-    client.scene_state = 2;
-    client.out.random = Some(Isaac::new(&[11, 22, 33, 44]));
+    client.as_raw_mut().ingame = true;
+    client.as_raw_mut().scene_state = 2;
+    client.as_raw_mut().out.random = Some(Isaac::new(&[11, 22, 33, 44]));
     client
 }
 
@@ -521,10 +521,10 @@ fn action_validation_mask_and_noop_keepalive_enforce_rev289_budget() {
         },
     )
     .expect("noop dispatch");
-    client.out.finish_packet();
+    client.as_raw_mut().out.finish_packet();
     assert_eq!(noop_report.user_events_emitted, 0);
     assert_eq!(observer.take_pending_bytes(), 1);
-    client.out.pos = 0;
+    client.as_raw_mut().out.pos = 0;
 
     let drink_conflict = GymAction::new(1, 3, 0, 0, 5).expect("valid indices");
     let drink_report = decode_and_dispatch_action(
@@ -541,7 +541,7 @@ fn action_validation_mask_and_noop_keepalive_enforce_rev289_budget() {
         },
     )
     .expect("drink conflict dispatch");
-    client.out.finish_packet();
+    client.as_raw_mut().out.finish_packet();
     assert!(drink_report.user_events_emitted <= MAX_USER_EVENTS_PER_TICK);
     assert!(!drink_report.terminal_op_sent);
     assert!(observer.take_pending_bytes() >= 1);
@@ -696,9 +696,9 @@ fn dispatch_probe_action(
         },
     )
     .expect("dispatch probe action");
-    client.out.finish_packet();
+    client.as_raw_mut().out.finish_packet();
     let bytes = observer.take_pending_bytes();
-    client.out.pos = 0;
+    client.as_raw_mut().out.pos = 0;
     (rep, bytes)
 }
 

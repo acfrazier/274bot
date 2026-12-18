@@ -252,7 +252,7 @@ impl LiveState {
             client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
         let was_draw = client.draw;
         client.set_draw(true);
-        let output = renderer.mainredraw(client);
+        let output = client.redraw_with(&mut renderer);
         client.set_draw(was_draw);
         let client_adapter::render::backend::FrameOutput::PixMap(pixels) = output else {
             return Err("377 Gatherer capture did not return a CPU PixMap".into());

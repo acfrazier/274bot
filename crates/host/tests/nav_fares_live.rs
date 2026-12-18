@@ -91,9 +91,10 @@ fn coins(snapshot: &GameSnapshot, coin_id: i32) -> i32 {
 }
 
 fn save_frame(client: &mut Client, snapshot: &GameSnapshot, dir: &Path, name: &str, detail: Value) {
-    client.draw = true;
+    client.as_raw_mut().draw = true;
     let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
-    let client_adapter::render::backend::FrameOutput::PixMap(pixels) = renderer.mainredraw(client)
+    let client_adapter::render::backend::FrameOutput::PixMap(pixels) =
+        client.redraw_with(&mut renderer)
     else {
         panic!("CPU capture required");
     };
@@ -111,7 +112,7 @@ fn save_frame(client: &mut Client, snapshot: &GameSnapshot, dir: &Path, name: &s
         "tick":snapshot.tick(), "tile":snapshot.tile(), "inventory":snapshot.inv(),
         "stats":snapshot.stats(), "detail":detail,
     })).expect("to_vec_pretty failed")).expect("write fixture file");
-    client.draw = false;
+    client.as_raw_mut().draw = false;
 }
 
 #[test]
@@ -142,7 +143,7 @@ fn live_manual_walk_two_fares_sixty_to_zero_and_thirty_refused() {
     for (slot, initial_coins) in [30, 60].into_iter().enumerate() {
         let account = &names[slot];
         let mut client = template.prepare_client(slot as i32 + 1, true).unwrap();
-        client.draw = false;
+        client.as_raw_mut().draw = false;
         client.maininit();
         assert!(!client.error_loading);
         assert!(interact::login(&mut client, account, account, false));
@@ -422,7 +423,7 @@ fn live_shilo_cart_ten_coins_to_zero() {
     let evidence = evidence_root.join(format!("shilo-cart-{account}-{stamp}"));
     std::fs::create_dir_all(&evidence).unwrap();
     let mut client = template.prepare_client(1, true).unwrap();
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     assert!(!client.error_loading);
     assert!(interact::login(&mut client, &account, &account, false));

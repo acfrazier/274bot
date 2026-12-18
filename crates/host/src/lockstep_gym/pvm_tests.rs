@@ -47,9 +47,9 @@ fn offline_client() -> Client {
         ClientRevision::R289,
     );
     client.set_draw(false);
-    client.ingame = true;
-    client.scene_state = 2;
-    client.out.random = Some(Isaac::new(&[1, 2, 3, 4]));
+    client.as_raw_mut().ingame = true;
+    client.as_raw_mut().scene_state = 2;
+    client.as_raw_mut().out.random = Some(Isaac::new(&[1, 2, 3, 4]));
     client
 }
 

@@ -824,7 +824,7 @@ fn run_live_interaction() -> Result<(), String> {
     ) {
         return Err("prepared client session is not bound to the selected 377 profile".into());
     }
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     if client.error_loading {
         return Err(format!(

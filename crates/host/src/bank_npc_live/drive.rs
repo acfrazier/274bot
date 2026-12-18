@@ -400,7 +400,7 @@ fn pump_leg_once(
     let key = (client.gens.player, here);
     g.run.latch = Some(key);
     let front_before = g.session_front(spec.owner).flatten();
-    client.menu_action[0] = -1;
+    client.as_raw_mut().menu_action[0] = -1;
     match spec.owner {
         Owner::Script => {
             let name = g.name.clone();

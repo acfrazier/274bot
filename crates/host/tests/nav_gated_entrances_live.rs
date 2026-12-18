@@ -383,11 +383,11 @@ fn save_frame(
     stem: &str,
     detail: Value,
 ) -> Result<(), String> {
-    client.draw = true;
+    client.as_raw_mut().draw = true;
     let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
-    let output = renderer.mainredraw(client);
+    let output = client.redraw_with(&mut renderer);
     let client_adapter::render::backend::FrameOutput::PixMap(pixels) = output else {
-        client.draw = false;
+        client.as_raw_mut().draw = false;
         return Err("BOT_CPU=1 did not produce a CPU pixmap".into());
     };
     let mut rgb = Vec::with_capacity(pixels.pixels.len() * 3);
@@ -398,7 +398,7 @@ fn save_frame(
             (pixel & 0xff) as u8,
         ]);
     }
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     let file = fs::File::create(evidence.join(format!("{stem}.png")))
         .map_err(|error| format!("create {stem}.png: {error}"))?;
     let mut encoder = png::Encoder::new(file, pixels.width as u32, pixels.height as u32);
@@ -454,7 +454,7 @@ fn login_after_logout(
     let cadence = Duration::from_secs(5);
     let mut attempts = Vec::new();
     loop {
-        let result = client.login(credentials.0, credentials.1, false);
+        let result = client.login_session(credentials.0, credentials.1, false);
         attempts.push(json!({
             "attempt": attempts.len() + 1,
             "elapsed_ms": started.elapsed().as_millis(),
@@ -1208,7 +1208,7 @@ fn run_case(case: EntranceCase) {
     let mut client = template
         .prepare_client((serial % i32::MAX as u128) as i32, true)
         .expect("prepare CPU client");
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     assert!(!client.error_loading, "client failed to load");
     assert!(

@@ -2291,14 +2291,15 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
             client_adapter::ClientRevision::R289,
         );
         client.set_cheat_admission(client_adapter::CheatAdmission::Granted);
-        client.ingame = true;
-        client.scene_state = 2;
-        client.gens.player = 1;
-        client.gens.player_info = 1;
-        client.gens.session = 1;
-        client.map_build_base_x = 3072;
-        client.map_build_base_z = 3072;
-        client.local_player = Some(client_adapter::client_types::ClientPlayer::at(22, 34));
+        client.as_raw_mut().ingame = true;
+        client.as_raw_mut().scene_state = 2;
+        client.as_raw_mut().gens.player = 1;
+        client.as_raw_mut().gens.player_info = 1;
+        client.as_raw_mut().gens.session = 1;
+        client.as_raw_mut().map_build_base_x = 3072;
+        client.as_raw_mut().map_build_base_z = 3072;
+        client.as_raw_mut().local_player =
+            Some(client_adapter::client_types::ClientPlayer::at(22, 34));
 
         let state = Arc::new(parking_lot::Mutex::new(LiveState::default()));
         let frame = frame_hook(
@@ -2325,12 +2326,13 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
             "{scenario:?}: still on the island"
         );
 
-        client.scene_state = 1;
-        client.map_build_base_x = 3200;
-        client.map_build_base_z = 3200;
-        client.local_player = Some(client_adapter::client_types::ClientPlayer::at(20, 20));
-        client.gens.player += 1;
-        client.gens.player_info += 1;
+        client.as_raw_mut().scene_state = 1;
+        client.as_raw_mut().map_build_base_x = 3200;
+        client.as_raw_mut().map_build_base_z = 3200;
+        client.as_raw_mut().local_player =
+            Some(client_adapter::client_types::ClientPlayer::at(20, 20));
+        client.as_raw_mut().gens.player += 1;
+        client.as_raw_mut().gens.player_info += 1;
         advance(&mut client);
         assert_eq!(
             client.cheat_packets_sent(),
@@ -2338,15 +2340,15 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
             "{scenario:?}: scene still loading"
         );
 
-        client.scene_state = 2;
+        client.as_raw_mut().scene_state = 2;
         advance(&mut client);
         assert_eq!(
             client.cheat_packets_sent(),
             3,
             "{scenario:?}: write and read tutorial"
         );
-        client.add_chat(0, "Get tutorial: 1", "");
-        client.gens.chat += 1;
+        client.as_raw_mut().add_chat(0, "Get tutorial: 1", "");
+        client.as_raw_mut().gens.chat += 1;
         advance(&mut client);
         assert_eq!(
             client.cheat_packets_sent(),
@@ -2359,8 +2361,8 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
             assert!(state.setup_error.is_none());
         }
 
-        client.add_chat(0, "Get tutorial: 1000", "");
-        client.gens.chat += 1;
+        client.as_raw_mut().add_chat(0, "Get tutorial: 1000", "");
+        client.as_raw_mut().gens.chat += 1;
         if scenario == Scenario::LumbridgeDoor {
             advance(&mut client);
             assert_eq!(
@@ -2370,7 +2372,7 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
             );
             assert!(state.lock().teleport_sent);
         } else {
-            client.set_iface(
+            client.as_raw_mut().set_iface(
                 100,
                 client_adapter::config::IfType {
                     id: 100,

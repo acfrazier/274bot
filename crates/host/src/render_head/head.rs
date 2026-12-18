@@ -142,39 +142,6 @@ pub(crate) struct HeadBuild {
     pub lowmem: bool,
 }
 
-#[cfg(feature = "render-test-hooks")]
-struct LoadingPaintScope<'a> {
-    client: &'a mut Client,
-    previous_scene_state: Option<i32>,
-}
-
-#[cfg(feature = "render-test-hooks")]
-impl<'a> LoadingPaintScope<'a> {
-    fn enter(client: &'a mut Client, loading: bool) -> Self {
-        let previous_scene_state = (loading && client.ingame).then_some(client.scene_state);
-        if previous_scene_state.is_some() {
-            client.scene_state = 1;
-        }
-        Self {
-            client,
-            previous_scene_state,
-        }
-    }
-
-    fn client(&mut self) -> &mut Client {
-        self.client
-    }
-}
-
-#[cfg(feature = "render-test-hooks")]
-impl Drop for LoadingPaintScope<'_> {
-    fn drop(&mut self) {
-        if let Some(previous) = self.previous_scene_state {
-            self.client.scene_state = previous;
-        }
-    }
-}
-
 /// One attached head: its service lease and the per-slot `Renderer` that
 /// draws it.
 pub(crate) struct Head {
@@ -285,11 +252,11 @@ impl Head {
                 .test_control
                 .as_ref()
                 .is_some_and(|control| control.loading_paint());
-            let mut loading_scope = LoadingPaintScope::enter(client, loading);
-            self.renderer.mainredraw(loading_scope.client())
+            let renderer = &mut self.renderer;
+            client.paint_loading_scene(loading, |client| client.redraw_with(renderer))
         }
         #[cfg(not(feature = "render-test-hooks"))]
-        self.renderer.mainredraw(client)
+        client.redraw_with(&mut self.renderer)
     }
 
     #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]

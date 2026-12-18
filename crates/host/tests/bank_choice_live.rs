@@ -770,7 +770,7 @@ fn submit_live_capture(
     let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
     let was_draw = client.draw;
     client.set_draw(true);
-    let frame = renderer.mainredraw(client);
+    let frame = client.redraw_with(&mut renderer);
     client.set_draw(was_draw);
     let client_adapter::render::backend::FrameOutput::PixMap(pixels) = frame else {
         return Err("live capture did not return a CPU PixMap; run with BOT_CPU=1".into());

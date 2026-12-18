@@ -365,18 +365,16 @@ pub struct ActionDispatchCtx<'a> {
 /// Refresh `Client::last_response` and `Client::last_outbound` so `SERVER_TIMEOUT` (15 s) and
 /// wall-clock 1 s keepalive injection never trigger during policy pauses.
 pub fn refresh_watchdog_timestamps(client: &mut Client) {
-    let now = Instant::now();
-    client.last_response = Some(now);
-    client.last_outbound = now;
+    client.refresh_watchdog(Instant::now());
 }
 
 /// Queue `ClientProt::NO_TIMEOUT` (0 body, 0 `USER_EVENT` budget) into `client.out`.
 pub fn queue_no_timeout(client: &mut Client) -> Result<(), LockstepGymError> {
     refresh_watchdog_timestamps(client);
-    client.out.finish_packet();
+    Driver::finish_pending_packet(client);
     Driver::send_packet(client, &ProtSend::no_timeout())
         .map_err(|err| LockstepGymError::Packet(err.to_string()))?;
-    client.out.finish_packet();
+    Driver::finish_pending_packet(client);
     Ok(())
 }
 

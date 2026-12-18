@@ -29,9 +29,9 @@ fn offline_client() -> Client {
         ClientRevision::R289,
     );
     client.set_draw(false);
-    client.ingame = true;
-    client.scene_state = 2;
-    client.out.random = Some(Isaac::new(&[5, 6, 7, 8]));
+    client.as_raw_mut().ingame = true;
+    client.as_raw_mut().scene_state = 2;
+    client.as_raw_mut().out.random = Some(Isaac::new(&[5, 6, 7, 8]));
     client
 }
 
@@ -82,7 +82,7 @@ fn attack(snap: &GameSnapshot, npc: &NpcView, budget: u8) -> (u8, u64) {
     let slot_input = SlotInput::new();
     let observer: Arc<LockstepWireObserver> = bind_lockstep_observer(&mut client, &slot_input);
     let used = emit_npc_attack_packets(snap, &mut client, npc, budget);
-    client.out.finish_packet();
+    client.as_raw_mut().out.finish_packet();
     (used, observer.take_pending_bytes())
 }
 

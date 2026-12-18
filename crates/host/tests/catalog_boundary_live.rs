@@ -9464,7 +9464,7 @@ export default class NativeStop extends LoopingBot {{
                 members: true,
                 lowmem: false,
             });
-            client.cache = Arc::new(Cache {
+            client.as_raw_mut().cache = Arc::new(Cache {
                 npcs: vec![
                     NpcType {
                         id: 0,
@@ -9483,14 +9483,14 @@ export default class NativeStop extends LoopingBot {{
                 ],
                 ..Default::default()
             });
-            client.ingame = true;
-            client.scene_state = 2;
-            client.map_build_base_x = BASE.0;
-            client.map_build_base_z = BASE.1;
-            client.minusedlevel = 0;
-            client.loop_cycle = 500;
-            client.self_slot = PLAYER_SLOT;
-            client.local_player = Some(ClientPlayer::at(stand.0, stand.1));
+            client.as_raw_mut().ingame = true;
+            client.as_raw_mut().scene_state = 2;
+            client.as_raw_mut().map_build_base_x = BASE.0;
+            client.as_raw_mut().map_build_base_z = BASE.1;
+            client.as_raw_mut().minusedlevel = 0;
+            client.as_raw_mut().loop_cycle = 500;
+            client.as_raw_mut().self_slot = PLAYER_SLOT;
+            client.as_raw_mut().local_player = Some(ClientPlayer::at(stand.0, stand.1));
             for (row, (slot, type_id, tile, face)) in npcs.iter().enumerate() {
                 let mut npc = ClientNpc {
                     r#type: Some(*type_id),
@@ -9502,12 +9502,12 @@ export default class NativeStop extends LoopingBot {{
                 npc.entity.health = 30;
                 npc.entity.total_health = 30;
                 npc.entity.face_entity = *face;
-                client.npc[*slot] = Some(Box::new(npc));
-                client.npc_ids[row] = *slot as i32;
+                client.as_raw_mut().npc[*slot] = Some(Box::new(npc));
+                client.as_raw_mut().npc_ids[row] = *slot as i32;
             }
-            client.npc_count = npcs.len() as i32;
-            client.bump_gens(ServerProt::NPC_INFO);
-            client.bump_gens(ServerProt::PLAYER_INFO);
+            client.as_raw_mut().npc_count = npcs.len() as i32;
+            client.as_raw_mut().bump_gens(ServerProt::NPC_INFO);
+            client.as_raw_mut().bump_gens(ServerProt::PLAYER_INFO);
             let mut snapshot = GameSnapshot::new();
             snapshot.rebuild(&client);
             snapshot

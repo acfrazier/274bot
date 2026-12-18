@@ -465,7 +465,7 @@ fn make_fixture_with_seed_commands(
             let result = (|| -> Result<(), String> {
                 match &*phase {
                     FixtureSeedPhase::InitialReady => {
-                        client.draw = false;
+                        client.as_raw_mut().draw = false;
                         let baseline = scenario::tutorial::chat_baseline(&snapshot);
                         interact::mainland_hop(client);
                         *phase = FixtureSeedPhase::InitialTutorial(baseline);

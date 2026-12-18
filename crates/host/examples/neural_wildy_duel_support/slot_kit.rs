@@ -112,7 +112,7 @@ impl LiveDuelSlot {
         if self.client.ingame && self.client.stream.is_some() {
             return Ok(());
         }
-        self.client.out.set_observer(None);
+        self.client.set_outbound_observer(None);
         if self.client.ingame || self.client.stream.is_some() {
             self.client.logout();
         }
@@ -155,12 +155,13 @@ impl LiveDuelSlot {
         }
         self.last_pi = self.client.gens.player_info;
         self.last_ni = self.client.gens.npc_info;
-        self.client.sounds_do_queue();
+        let raw = self.client.as_raw_mut();
+        raw.sounds_do_queue();
         for _ in 0..32 {
-            self.client.move_players();
-            self.client.move_npcs();
+            raw.move_players();
+            raw.move_npcs();
         }
-        self.client.timeout_chat();
+        raw.timeout_chat();
         let drain = self.pump.drain_client(&self.client);
         if drain.packet_delta > 0 {
             self.client
@@ -443,7 +444,8 @@ fn dispatch_one(
     if !slot.client.ingame || slot.client.stream.is_none() {
         return Ok(());
     }
-    slot.client.loop_cycle = i32::from(env.ep_tick).saturating_mul(30);
+    slot.client
+        .set_loop_cycle(i32::from(env.ep_tick).saturating_mul(30));
     slot.cooldowns.episode_tick = env.ep_tick;
     let wild = wilderness_level(env.world, &slot.snapshot);
     let friendly = spectator_friendly_set(&slot.snapshot, opponent_name);

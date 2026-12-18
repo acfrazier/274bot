@@ -43,7 +43,7 @@ fn tick_floor_does_not_add_client_frames() {
         members: false,
         lowmem: true,
     });
-    client.scene_state = 2;
+    client.as_raw_mut().scene_state = 2;
 
     let started = Instant::now();
     let mut frames = 0u32;
