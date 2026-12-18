@@ -46,8 +46,8 @@ fn bare_client() -> Client {
         ClientRevision::R289,
     );
     client.set_draw(false);
-    client.ingame = true;
-    client.scene_state = 2;
+    client.as_raw_mut().ingame = true;
+    client.as_raw_mut().scene_state = 2;
     client
 }
 

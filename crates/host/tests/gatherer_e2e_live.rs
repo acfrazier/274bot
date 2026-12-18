@@ -841,9 +841,9 @@ impl SlotRunner {
             self.relog_cut_sent = true;
             // CLIENT: vendor/fr-client-rust/crates/client/src/client/client.rs:6047-6053 T2 disconnect.
             let mut payload = client_adapter::io::Packet::new(Vec::new());
-            client.ptype = 74;
-            client.psize = 0;
-            client.handle_packet(74, &mut payload);
+            client.as_raw_mut().ptype = 74;
+            client.as_raw_mut().psize = 0;
+            client.as_raw_mut().handle_packet(74, &mut payload);
             return;
         }
         if self.kind != ScenarioKind::HazardMultitoolUpgrade

@@ -271,7 +271,7 @@ fn prepare_mainland(
     pump: &mut CellPump,
     name: &str,
 ) {
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     assert!(!client.error_loading, "asset initialization failed");
     assert!(interact::login(client, name, name, false), "login failed");

@@ -552,21 +552,21 @@ mod oracle_tests {
             members: true,
             lowmem: true,
         });
-        client.ingame = true;
-        client.local_player = Some(ClientPlayer::at(1, 1));
-        client.gens.player = 1;
-        client.gens.player_info = 1;
-        client.gens.npc_info = 1;
+        client.as_raw_mut().ingame = true;
+        client.as_raw_mut().local_player = Some(ClientPlayer::at(1, 1));
+        client.as_raw_mut().gens.player = 1;
+        client.as_raw_mut().gens.player_info = 1;
+        client.as_raw_mut().gens.npc_info = 1;
         let mut live = Live::default();
         live.observe(&client);
         assert_eq!(live.snapshot.tick(), 1);
 
-        client.ingame = false;
+        client.as_raw_mut().ingame = false;
         live.observe(&client);
-        client.ingame = true;
-        client.gens.player += 1;
-        client.gens.player_info += 1;
-        client.gens.npc_info += 1;
+        client.as_raw_mut().ingame = true;
+        client.as_raw_mut().gens.player += 1;
+        client.as_raw_mut().gens.player_info += 1;
+        client.as_raw_mut().gens.npc_info += 1;
         live.observe(&client);
         assert_eq!(
             live.snapshot.tick(),
@@ -575,9 +575,9 @@ mod oracle_tests {
         );
         live.observe(&client);
         assert_eq!(live.snapshot.tick(), 1, "a quiet frame is not a game tick");
-        client.gens.player += 1;
-        client.gens.player_info += 1;
-        client.gens.npc_info += 1;
+        client.as_raw_mut().gens.player += 1;
+        client.as_raw_mut().gens.player_info += 1;
+        client.as_raw_mut().gens.npc_info += 1;
         live.observe(&client);
         assert_eq!(live.snapshot.tick(), 2);
     }

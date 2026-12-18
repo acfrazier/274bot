@@ -152,7 +152,7 @@ impl Rig {
     }
 
     fn committed_packets(&mut self) -> Option<u64> {
-        self.client.out.finish_packet();
+        self.client.as_raw_mut().out.finish_packet();
         self.client.out.committed_packet_count()
     }
 

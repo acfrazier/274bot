@@ -9423,10 +9423,10 @@ mod tests {
             },
             client_adapter::io::ClientRevision::R289,
         );
-        client.cache = Arc::new(cache);
+        client.as_raw_mut().cache = Arc::new(cache);
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        client.stream = Some(
+        client.as_raw_mut().stream = Some(
             client_adapter::io::ClientStream::connect(&address.ip().to_string(), address.port())
                 .unwrap(),
         );
@@ -9434,16 +9434,16 @@ mod tests {
         let mut player = client_adapter::dash3d::ClientPlayer::at(5, 5);
         player.name = Some("Receiver".into());
         player.ready = true;
-        client.local_player = Some(player);
-        client.map_build_base_x = ANCHOR.x - 5;
-        client.map_build_base_z = ANCHOR.z - 5;
-        client.ingame = true;
-        client.scene_state = 2;
-        client.out.random = Some(client_adapter::io::Isaac::new(&[1, 2, 3, 4]));
+        client.as_raw_mut().local_player = Some(player);
+        client.as_raw_mut().map_build_base_x = ANCHOR.x - 5;
+        client.as_raw_mut().map_build_base_z = ANCHOR.z - 5;
+        client.as_raw_mut().ingame = true;
+        client.as_raw_mut().scene_state = 2;
+        client.as_raw_mut().out.random = Some(client_adapter::io::Isaac::new(&[1, 2, 3, 4]));
         let mut player_info = client_adapter::io::Packet::new(vec![0, 0]);
         player_info.set_frame_end(2);
-        client.psize = 2;
-        client.handle_packet(
+        client.as_raw_mut().psize = 2;
+        client.as_raw_mut().handle_packet(
             client_adapter::io::ServerProt289::PLAYER_INFO,
             &mut player_info,
         );
@@ -9457,8 +9457,8 @@ mod tests {
         let mut object_add =
             client_adapter::io::Packet::new(vec![0x55, item_bytes[0], item_bytes[1], 0, 1]);
         object_add.set_frame_end(5);
-        client.psize = 5;
-        client.handle_packet(
+        client.as_raw_mut().psize = 5;
+        client.as_raw_mut().handle_packet(
             client_adapter::io::ServerProt289::ZONE_OBJ_ADD,
             &mut object_add,
         );
@@ -9539,10 +9539,12 @@ mod tests {
             let mut player = client_adapter::dash3d::ClientPlayer::at(1, 1);
             player.name = Some("Receiver".into());
             player.ready = true;
-            client.local_player = Some(player);
-            client.ingame = true;
-            client.scene_state = 2;
-            client.bump_gens(client_adapter::io::ServerProt::PLAYER_INFO);
+            client.as_raw_mut().local_player = Some(player);
+            client.as_raw_mut().ingame = true;
+            client.as_raw_mut().scene_state = 2;
+            client
+                .as_raw_mut()
+                .bump_gens(client_adapter::io::ServerProt::PLAYER_INFO);
             runtime.on_frame(&mut client, "receiver", true, &data);
             assert_eq!(runtime.error, None);
             assert_eq!(runtime.actors[0].raw_frames.len(), 1);
@@ -9553,7 +9555,9 @@ mod tests {
             assert_eq!(frame.observation_sequence, 1);
             assert_eq!(runtime.observation_sequence, 1);
             assert!(matches!(runtime.actors[0].prep, PrepStage::Relog));
-            client.bump_gens(client_adapter::io::ServerProt::PLAYER_INFO);
+            client
+                .as_raw_mut()
+                .bump_gens(client_adapter::io::ServerProt::PLAYER_INFO);
             runtime.on_frame(&mut client, "receiver", true, &data);
             assert_eq!(runtime.actors[0].raw_frames.len(), 2);
             assert_eq!(

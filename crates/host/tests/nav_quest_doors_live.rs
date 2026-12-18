@@ -199,11 +199,14 @@ fn save_frame(
     stem: &str,
     detail: Value,
 ) -> Result<(), String> {
-    client.draw = true;
-    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
-    let output = renderer.mainredraw(client);
+    client.as_raw_mut().draw = true;
+    let mut renderer = client_adapter::render::Renderer::new_prefer(
+        client.config.lowmem,
+        client_adapter::render::backend::BackendKind::Cpu,
+    );
+    let output = client.redraw_with(&mut renderer);
     let client_adapter::render::backend::FrameOutput::PixMap(pixels) = output else {
-        client.draw = false;
+        client.as_raw_mut().draw = false;
         return Err("the CPU renderer did not produce a pixmap".into());
     };
     let mut rgb = Vec::with_capacity(pixels.pixels.len() * 3);
@@ -214,7 +217,7 @@ fn save_frame(
             (pixel & 0xff) as u8,
         ]);
     }
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     let file = fs::File::create(evidence.join(format!("{stem}.png")))
         .map_err(|error| format!("create {stem}.png: {error}"))?;
     let mut encoder = png::Encoder::new(file, pixels.width as u32, pixels.height as u32);
@@ -399,7 +402,7 @@ fn live_fortress_disguise_and_secret_wall_use_content_navigation() {
     let mut client = template
         .prepare_client((serial % i32::MAX as u128) as i32, true)
         .expect("prepare CPU client");
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     assert!(!client.error_loading, "client failed to load");
     assert!(
@@ -915,7 +918,7 @@ fn run_brimhaven_black_arm_kitchen_refusal() {
     let mut client = template
         .prepare_client((serial % i32::MAX as u128) as i32, true)
         .expect("prepare_client failed");
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     assert!(!client.error_loading);
     assert!(interact::login(&mut client, &account, &password, false));
@@ -1468,7 +1471,7 @@ fn observe_kitchen_frame(
     if username != account {
         return;
     }
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     snapshot.rebuild(client);
     let mut control = control.lock();
 
@@ -1698,7 +1701,7 @@ fn seed_phoenix_kitchen_account(
             return (json!({"error": error}), false, Some(error));
         }
     };
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     let mut snapshot = GameSnapshot::new();
     let mut pump = Pump::new();

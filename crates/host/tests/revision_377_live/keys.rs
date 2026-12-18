@@ -71,7 +71,10 @@ fn native_key_duration_377() -> Result<(), String> {
         runner.set_scene_settle(Duration::ZERO);
         runner.set_key_input(input.authority());
         let writer = EvidenceWriter::new(2);
-        let mut renderer = client_adapter::render::Renderer::new_prefer(false, false);
+        let mut renderer = client_adapter::render::Renderer::new_prefer(
+            false,
+            client_adapter::render::backend::BackendKind::Cpu,
+        );
         let mut jobs = Vec::new();
         let ch = GestureKey::ArrowLeft.shell_char();
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -80,7 +83,7 @@ fn native_key_duration_377() -> Result<(), String> {
             if phase == "released" {
                 loop {
                     let started = Instant::now();
-                    input.consume_native_frame(&mut client.shell);
+                    input.consume_native_frame(client.input_shell_mut());
                     held_frames += u32::from(client.shell.key_held[ch as usize] != 0);
                     client.mainloop();
                     client.advance_hosted_animations(false);
@@ -103,7 +106,7 @@ fn native_key_duration_377() -> Result<(), String> {
             }
             client.set_draw(true);
             let client_adapter::render::backend::FrameOutput::PixMap(pixels) =
-                renderer.mainredraw(&mut client)
+                client.redraw_with(&mut renderer)
             else {
                 return Err("key frame was not a CPU PixMap".into());
             };
@@ -129,7 +132,7 @@ fn native_key_duration_377() -> Result<(), String> {
             return Err(format!("native key effect or duration not proven: {key:?}"));
         }
         for _ in 0..30 {
-            input.consume_native_frame(&mut client.shell);
+            input.consume_native_frame(client.input_shell_mut());
             if client.shell.key_held[ch as usize] != 0 || input.key_owner(ch) != KeyOwner::None {
                 return Err("native key leaked after release".into());
             }
@@ -153,7 +156,7 @@ fn native_key_duration_377() -> Result<(), String> {
         println!("SCENARIO_RECEIPT {}", evidence.to_json());
         Ok(())
     })();
-    input.cancel_native_keys(&mut client.shell);
+    input.cancel_native_keys(client.input_shell_mut());
     let logout = (|| {
         if client.ingame {
             let interfaces = Arc::clone(&client.ifaces);

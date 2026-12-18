@@ -41,20 +41,20 @@ fn client() -> Client {
         Arc::new(Vec::<Option<Arc<IfTypeMut>>>::new()),
         ClientRevision::R289,
     );
-    client.ingame = true;
-    client.scene_state = 2;
-    client.draw = false;
-    client.map_build_base_x = 0;
-    client.map_build_base_z = 0;
-    client.local_player = Some(ClientPlayer::at(48, 48));
+    client.as_raw_mut().ingame = true;
+    client.as_raw_mut().scene_state = 2;
+    client.as_raw_mut().draw = false;
+    client.as_raw_mut().map_build_base_x = 0;
+    client.as_raw_mut().map_build_base_z = 0;
+    client.as_raw_mut().local_player = Some(ClientPlayer::at(48, 48));
     client
 }
 
 fn dispatch(client: &mut Client, opcode: i32, bytes: &[u8]) {
-    client.psize = bytes.len() as i32;
+    client.as_raw_mut().psize = bytes.len() as i32;
     let mut packet = Packet::new(bytes.to_vec());
     packet.set_frame_end(bytes.len());
-    client.handle_packet(opcode, &mut packet);
+    client.as_raw_mut().handle_packet(opcode, &mut packet);
     assert_eq!(packet.available(), 0, "packet {opcode} was not consumed");
 }
 
@@ -107,6 +107,7 @@ fn has_wall(snapshot: &GameSnapshot, tile: WorldTile, id: i32) -> bool {
 
 fn plant_closed_gate(client: &mut Client) {
     client
+        .as_raw_mut()
         .world_mut()
         .expect("a standalone client keeps its 3D world")
         .set_wall(0, PROBE.x, PROBE.z, 0, 0, 0, GATE << 14, 0, 0, 0, 0, 0);
@@ -128,7 +129,7 @@ fn end_replay(client: &mut Client) {
 fn publication_waits_for_a_queued_change_and_then_for_a_queued_restore() {
     let mut client = client();
     plant_closed_gate(&mut client);
-    client.scene_state = 1;
+    client.as_raw_mut().scene_state = 1;
     let mut pump = Pump::from_gens(client.api_gens());
     let mut snapshot = GameSnapshot::new();
 
@@ -139,28 +140,28 @@ fn publication_waits_for_a_queued_change_and_then_for_a_queued_restore() {
     assert!(!snapshot.loc_slot_settled(PROBE, LocLayer::Wall));
 
     end_replay(&mut client);
-    client.scene_state = 2;
+    client.as_raw_mut().scene_state = 2;
     publish(&mut snapshot, &client, &mut pump);
     assert!(snapshot.zone_replay_complete(PROBE));
     assert!(snapshot.tile_in_active_zones(PROBE));
     assert!(has_wall(&snapshot, PROBE, GATE));
     assert!(!snapshot.loc_slot_settled(PROBE, LocLayer::Wall));
 
-    client.game_loop();
+    client.as_raw_mut().game_loop();
     publish(&mut snapshot, &client, &mut pump);
     assert!(!has_wall(&snapshot, PROBE, GATE));
     assert!(snapshot.loc_slot_settled(PROBE, LocLayer::Wall));
 
     reset(&mut client);
     end_replay(&mut client);
-    client.game_loop();
+    client.as_raw_mut().game_loop();
     publish(&mut snapshot, &client, &mut pump);
     assert!(snapshot.zone_replay_complete(PROBE));
     assert!(!has_wall(&snapshot, PROBE, GATE));
     assert!(!snapshot.loc_slot_settled(PROBE, LocLayer::Wall));
 
     Model::unpack(GATE_MODEL, Some(&[0; 18]));
-    client.game_loop();
+    client.as_raw_mut().game_loop();
     publish(&mut snapshot, &client, &mut pump);
     assert!(has_wall(&snapshot, PROBE, GATE));
     assert!(snapshot.loc_slot_settled(PROBE, LocLayer::Wall));
@@ -183,7 +184,7 @@ fn split_replay_publication_does_not_trust_the_map_gate_before_player_info() {
         if server_open {
             remove_gate(&mut client);
         }
-        client.game_loop();
+        client.as_raw_mut().game_loop();
         publish(&mut snapshot, &client, &mut pump);
         assert_eq!(has_wall(&snapshot, PROBE, GATE), !server_open);
         assert!(snapshot.loc_slot_settled(PROBE, LocLayer::Wall));
@@ -206,7 +207,7 @@ fn returning_to_the_open_gate_drops_its_mark_without_rebuilding_the_world() {
     reset(&mut client);
     remove_gate(&mut client);
     end_replay(&mut client);
-    client.game_loop();
+    client.as_raw_mut().game_loop();
     publish(&mut snapshot, &client, &mut pump);
     assert!(snapshot.zone_replay_complete(PROBE));
     assert!(!has_wall(&snapshot, PROBE, GATE));

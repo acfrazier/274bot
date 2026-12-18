@@ -189,7 +189,7 @@ impl Rig {
         let mut attempt = 0;
         loop {
             attempt += 1;
-            let result = self.client.login(&self.name, &self.name, false);
+            let result = self.client.login_session(&self.name, &self.name, false);
             self.record_setup(json!({
                 "phase": "login_after_logout", "logout_tick": logout_tick,
                 "attempt": attempt, "elapsed_ms": started.elapsed().as_millis(),
@@ -286,7 +286,7 @@ fn prepare(
     let mut client = template
         .prepare_client((serial % 1_000_000_000) as i32, true)
         .unwrap();
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     assert!(!client.error_loading);
     assert!(interact::login(&mut client, name, name, false));

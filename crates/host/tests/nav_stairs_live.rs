@@ -125,7 +125,7 @@ fn live_lumbridge_stairs_walk_arm_reaches_operable_stand() {
     let mut client = template
         .prepare_client(client_id, true)
         .expect("prepare client");
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     assert!(!client.error_loading, "client failed to load");
     assert!(

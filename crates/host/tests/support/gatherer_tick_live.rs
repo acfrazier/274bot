@@ -1881,12 +1881,12 @@ fn setup_observes_relogin_without_requiring_an_offline_callback() {
         },
         client_adapter::ClientRevision::R289,
     );
-    client.ingame = true;
-    client.scene_state = 2;
-    client.gens.session = 10;
+    client.as_raw_mut().ingame = true;
+    client.as_raw_mut().scene_state = 2;
+    client.as_raw_mut().gens.session = 10;
     setup.frame(&mut client, account, false);
     assert_eq!(setup.phase, SetupPhase::WaitRelogin);
-    client.gens.session = 11;
+    client.as_raw_mut().gens.session = 11;
     setup.frame(&mut client, account, true);
     assert_eq!(setup.phase, SetupPhase::WaitRelogin);
     setup.frame(&mut client, account, false);

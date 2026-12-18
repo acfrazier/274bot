@@ -110,8 +110,8 @@ pub(crate) fn terminal_login_refusal(
 pub(crate) fn close_login_transport(client: &mut Client) {
     if client.ingame {
         client.logout();
-    } else if let Some(mut stream) = client.stream.take() {
-        stream.close();
+    } else {
+        client.close_stream();
     }
 }
 
@@ -156,7 +156,7 @@ impl SlotLogin<'_> {
             #[cfg(feature = "lockstep")]
             let _lockstep_drive = crate::lockstep::login_drive();
             self.client
-                .login(self.username, self.password, self.reconnect)
+                .login_session(self.username, self.password, self.reconnect)
         };
         let hold = server_hold(&result, self.backoff);
         after_return(self.client);

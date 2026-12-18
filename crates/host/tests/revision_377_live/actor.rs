@@ -14,7 +14,7 @@ const INPUT: &str = "red:wave:Actor parity hello";
 
 fn capture(peer: &mut Peer, directory: &Path, label: &str) -> Result<Value, String> {
     peer.client.set_draw(true);
-    let frame = peer.renderer.mainredraw(&mut peer.client);
+    let frame = peer.client.redraw_with(&mut peer.renderer);
     peer.client.set_draw(false);
     let FrameOutput::PixMap(map) = frame else {
         return Err("CPU frame required".into());
@@ -190,7 +190,7 @@ fn public_chat_style_and_lifetime_377() -> Result<(), String> {
         for character in INPUT.bytes() {
             peers[0]
                 .client
-                .shell
+                .input_shell_mut()
                 .apply_key(true, 0, i32::from(character));
         }
         wait_pair(&mut peers, "normal chat typing", |peers| {
@@ -198,7 +198,7 @@ fn public_chat_style_and_lifetime_377() -> Result<(), String> {
         })?;
         frames.push(capture(&mut peers[0], &directory, "typed-chat")?);
         let before_generation = peers[1].client.gens.player_info;
-        peers[0].client.shell.apply_key(true, 0, 13);
+        peers[0].client.input_shell_mut().apply_key(true, 0, 13);
         let mut seen = false;
         let mut observer_sent = false;
         wait_pair(

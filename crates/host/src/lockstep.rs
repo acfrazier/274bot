@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use api::host_log;
 use api::hostlog::{Category, Level};
+use api::interact::Driver;
 use client_adapter::Client;
 
 const SOCK_ENV: &str = "BOT_LOCKSTEP_SOCK";
@@ -306,25 +307,21 @@ fn bytes_out(client: &Client) -> u64 {
 /// Write the pending packets now, as `game_loop` would on its next pass, so the next step's
 /// `expectedBytes` covers every action already issued. `false` when the write failed.
 fn flush_out(client: &mut Client) -> bool {
-    let client = client.as_raw_mut();
     if client.out.pos == 0 {
         return true;
     }
-    client.out.finish_packet();
-    let pos = client.out.pos;
+    Driver::finish_pending_packet(client);
     let mut flushed = true;
-    if let Some(stream) = client.stream.as_mut() {
-        if let Err(error) = stream.write(client.out.data(), pos) {
-            flushed = false;
-            host_log!(
-                Category::Lifecycle,
-                Level::Warn,
-                "lockstep flush failed: {error}"
-            );
-        }
+    if let Some(Err(error)) = client.write_outbound() {
+        flushed = false;
+        host_log!(
+            Category::Lifecycle,
+            Level::Warn,
+            "lockstep flush failed: {error}"
+        );
     }
-    client.out.pos = 0;
-    client.last_outbound = Instant::now();
+    client.discard_outbound();
+    client.set_last_outbound(Instant::now());
     flushed
 }
 
@@ -464,7 +461,7 @@ impl Pacer {
         self.ticks += 1;
         if self.ticks.is_multiple_of(KEEPALIVE_EVERY_TICKS) {
             let now = Instant::now();
-            client.last_outbound = now.checked_sub(Duration::from_secs(2)).unwrap_or(now);
+            client.set_last_outbound(now.checked_sub(Duration::from_secs(2)).unwrap_or(now));
         }
     }
 }

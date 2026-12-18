@@ -220,14 +220,7 @@ impl SlotLoop {
             .saturating_sub(1)
             .min(WATCH_PARK_MS.as_nanos() / FRAME_MS.as_nanos()) as u32;
         for _ in 0..missed {
-            client.loop_cycle = client.loop_cycle.wrapping_add(1);
-            client.move_players();
-            client.move_npcs();
-            client.timeout_chat();
-            client.advance_hosted_animations(true);
-            for cycle in &mut client.cam_shake_cycle {
-                *cycle = cycle.wrapping_add(1);
-            }
+            client.recover_entity_cycle();
         }
         self.entity_cycle_at = Some(if due > u128::from(missed + 1) {
             now

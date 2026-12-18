@@ -161,7 +161,7 @@ pub fn passing_runner_for_test(
             name: "energy",
             kind: StepKind::Perform {
                 send: Box::new(|client, _| {
-                    client.runenergy = 5;
+                    client.as_raw_mut().runenergy = 5;
                     true
                 }),
             },

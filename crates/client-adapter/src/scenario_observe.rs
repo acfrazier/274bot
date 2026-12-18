@@ -113,7 +113,7 @@ pub struct ScenarioObserveAdapter {
 impl ScenarioObserveAdapter {
     /// Resolve selected scopes, then arm the client observer for this session.
     pub fn arm(
-        client: &mut Client,
+        client: &mut crate::Client,
         session: SessionKey,
         selection: DecodedDomainSelection,
         capacity: usize,
@@ -134,7 +134,9 @@ impl ScenarioObserveAdapter {
         if let Some(component) = carried_inventory_component {
             client_selection.inventory_components.push(component);
         }
-        client.arm_decoded_domain_observer(client_selection, capacity)?;
+        client
+            .raw_mut()
+            .arm_decoded_domain_observer(client_selection, capacity)?;
         Ok(Self {
             session,
             carried_inventory_component,
@@ -166,28 +168,37 @@ impl ScenarioObserveAdapter {
     /// Drain into caller-owned storage without an intermediate event buffer.
     pub fn drain(
         &self,
-        client: &mut Client,
+        client: &mut crate::Client,
         output: &mut [Option<AppliedEvent>],
     ) -> DecodedDomainDrain {
         let session = self.session;
         let carried = self.carried_inventory_component;
-        client.drain_decoded_domain_observer_into(output, |event| {
-            let component = match event {
-                DecodedDomainEvent::InventoryMarker { component, .. }
-                | DecodedDomainEvent::InventorySlot { component, .. } => Some(component),
-                DecodedDomainEvent::Stat { .. } | DecodedDomainEvent::Varp { .. } => None,
-            };
-            let inventory_scope = inventory_scope_of(component, carried);
-            AppliedEvent {
-                session,
-                event,
-                inventory_scope,
-            }
-        })
+        client
+            .raw_mut()
+            .drain_decoded_domain_observer_into(output, |event| {
+                let component = match event {
+                    DecodedDomainEvent::InventoryMarker { component, .. }
+                    | DecodedDomainEvent::InventorySlot { component, .. } => Some(component),
+                    DecodedDomainEvent::Stat { .. } | DecodedDomainEvent::Varp { .. } => None,
+                };
+                let inventory_scope = inventory_scope_of(component, carried);
+                AppliedEvent {
+                    session,
+                    event,
+                    inventory_scope,
+                }
+            })
     }
 
     /// Cancel the client queue and release the observer.
-    pub fn cancel(&self, client: &mut Client) {
+    pub fn cancel(&self, client: &mut crate::Client) {
         client.cancel_decoded_domain_observer();
+    }
+}
+
+impl crate::Client {
+    /// Cancel the decoded-domain observer queue and release it.
+    pub fn cancel_decoded_domain_observer(&mut self) {
+        self.raw_mut().cancel_decoded_domain_observer();
     }
 }

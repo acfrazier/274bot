@@ -93,7 +93,7 @@ fn live_walkto_from_ardougne_pocket_near_and_far() {
     let mut client = template
         .prepare_client((serial % 1_000_000_000) as i32, true)
         .expect("client");
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     assert!(!client.error_loading);
     assert!(interact::login(&mut client, &name, &name, false));

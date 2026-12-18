@@ -666,10 +666,13 @@ fn submit_capture(
 ) -> Result<PendingCapture, String> {
     let stem = format!("{sequence:02}-{label}");
     let render_start = Instant::now();
-    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
+    let mut renderer = client_adapter::render::Renderer::new_prefer(
+        client.config.lowmem,
+        client_adapter::render::backend::BackendKind::Cpu,
+    );
     let was_draw = client.draw;
     client.set_draw(true);
-    let frame = renderer.mainredraw(client);
+    let frame = client.redraw_with(&mut renderer);
     client.set_draw(was_draw);
     let client_adapter::render::backend::FrameOutput::PixMap(pixels) = frame else {
         return Err("capture produced no CPU PixMap framebuffer".into());

@@ -85,14 +85,7 @@ fn run_title_wait_frame(
 /// lines its chrome draws; two empty lines restore the welcome text.
 /// Unchanged lines are not rewritten.
 pub(super) fn show_title_message(client: &mut Client, mes1: &str, mes2: &str) {
-    if client.login_mes1 != mes1 {
-        client.login_mes1.clear();
-        client.login_mes1.push_str(mes1);
-    }
-    if client.login_mes2 != mes2 {
-        client.login_mes2.clear();
-        client.login_mes2.push_str(mes2);
-    }
+    client.set_login_messages(mes1, mes2);
 }
 
 fn update_transfer_title(

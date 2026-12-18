@@ -112,7 +112,7 @@ fn login_with_save_flush_retry(
     // writing the previous session's `.sav` and posts `player_logout` back to `onLoginMessage`.
     let deadline = Instant::now() + timeout;
     loop {
-        match client.login(username, password, false) {
+        match client.login_session(username, password, false) {
             Ok(()) => return Ok(()),
             Err(err) if err.code == 5 && Instant::now() < deadline => {
                 std::thread::sleep(LOGOUT_FLUSH_RETRY_SLEEP);
@@ -221,7 +221,7 @@ fn prepare_slots_for_relogin(slots: &mut [LockstepSlot]) -> Result<ReloginPlan, 
     let mut known_srv = Vec::new();
     for (idx, slot) in slots.iter_mut().enumerate() {
         if slot.logged_out || !slot.client.ingame || slot.client.stream.is_none() {
-            slot.client.out.set_observer(None);
+            slot.client.set_outbound_observer(None);
             if slot.client.ingame || slot.client.stream.is_some() {
                 slot.client.logout();
             }

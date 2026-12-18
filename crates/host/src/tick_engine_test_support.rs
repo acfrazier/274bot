@@ -378,7 +378,7 @@ impl TickEngineTestHook {
                 input,
                 hook: Arc::downgrade(self),
             });
-            client.out.set_observer(Some(observer));
+            client.set_outbound_observer(Some(observer));
         }
     }
 

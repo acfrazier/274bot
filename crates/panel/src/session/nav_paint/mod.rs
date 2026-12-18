@@ -106,7 +106,7 @@ pub(super) fn retire_client_trail(client: &mut Client, here: Option<WorldTile>) 
         .iter()
         .position(|&(x, z)| base_x + x == here.x && base_z + z == here.z);
     if position.is_none() || position.is_some_and(|i| i + 1 == client.try_move_path.len()) {
-        client.try_move_path.clear();
+        client.clear_try_move_path();
     }
 }
 

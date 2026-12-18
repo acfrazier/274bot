@@ -3438,15 +3438,16 @@ mod network_coords_tests {
             members: false,
             lowmem: true,
         });
-        client.ingame = true;
-        client.local_player_teleport_watermark = observed.local_player_teleport_watermark;
-        client.gens.invalidations = observed.rebuild_invalidation_watermark;
-        client.scene_state = 2;
-        client.map_build_base_x = observed.identity.map_base_x;
-        client.map_build_base_z = observed.identity.map_base_z;
-        client.minusedlevel = observed.identity.level;
-        client.build_minusedlevel = observed.identity.level;
-        client.local_player = Some(client_adapter::dash3d::ClientPlayer::at(
+        client.as_raw_mut().ingame = true;
+        client.as_raw_mut().local_player_teleport_watermark =
+            observed.local_player_teleport_watermark;
+        client.as_raw_mut().gens.invalidations = observed.rebuild_invalidation_watermark;
+        client.as_raw_mut().scene_state = 2;
+        client.as_raw_mut().map_build_base_x = observed.identity.map_base_x;
+        client.as_raw_mut().map_build_base_z = observed.identity.map_base_z;
+        client.as_raw_mut().minusedlevel = observed.identity.level;
+        client.as_raw_mut().build_minusedlevel = observed.identity.level;
+        client.as_raw_mut().local_player = Some(client_adapter::dash3d::ClientPlayer::at(
             observed.player_tile.x - observed.identity.map_base_x,
             observed.player_tile.z - observed.identity.map_base_z,
         ));
@@ -3458,7 +3459,9 @@ mod network_coords_tests {
             level: observed.identity.level,
             ..Default::default()
         });
-        client.bump_gens(client_adapter::io::ServerProt::PLAYER_INFO);
+        client
+            .as_raw_mut()
+            .bump_gens(client_adapter::io::ServerProt::PLAYER_INFO);
         assert!(snapshot.rebuild_family(&client, api::snapshot::Family::Player));
         slot.on_game_tick(&mut script::ScriptCtx {
             driver: &mut client,
@@ -4187,9 +4190,9 @@ mod network_coords_tests {
     }
 
     fn dispatch_r289_packet(client: &mut Client, ptype: i32, bytes: Vec<u8>) {
-        client.psize = bytes.len() as i32;
+        client.as_raw_mut().psize = bytes.len() as i32;
         let mut packet = client_adapter::io::Packet::new(bytes);
-        client.handle_packet(ptype, &mut packet);
+        client.as_raw_mut().handle_packet(ptype, &mut packet);
         assert_eq!(packet.pos, packet.length());
     }
 
@@ -4262,19 +4265,20 @@ mod network_coords_tests {
                 Vec::new(),
                 client_adapter::io::ClientRevision::R289,
             );
-            client.ingame = true;
-            client.scene_state = 2;
-            client.map_build_base_x = PROBE_TEST_BASE_X;
-            client.map_build_base_z = PROBE_TEST_BASE_Z;
-            client.map_build_centre_zone_x = PROBE_TEST_BASE_X / 8 + 6;
-            client.map_build_centre_zone_z = PROBE_TEST_BASE_Z / 8 + 6;
-            client.minusedlevel = 0;
-            client.build_minusedlevel = 0;
-            client.main_modal_id = -1;
-            client.side_modal_id = -1;
+            client.as_raw_mut().ingame = true;
+            client.as_raw_mut().scene_state = 2;
+            client.as_raw_mut().map_build_base_x = PROBE_TEST_BASE_X;
+            client.as_raw_mut().map_build_base_z = PROBE_TEST_BASE_Z;
+            client.as_raw_mut().map_build_centre_zone_x = PROBE_TEST_BASE_X / 8 + 6;
+            client.as_raw_mut().map_build_centre_zone_z = PROBE_TEST_BASE_Z / 8 + 6;
+            client.as_raw_mut().minusedlevel = 0;
+            client.as_raw_mut().build_minusedlevel = 0;
+            client.as_raw_mut().main_modal_id = -1;
+            client.as_raw_mut().side_modal_id = -1;
             let keeper_type = fixture.keeper.id as usize;
             {
-                let cache = Arc::get_mut(&mut client.cache).expect("sole test cache owner");
+                let cache =
+                    Arc::get_mut(&mut client.as_raw_mut().cache).expect("sole test cache owner");
                 for (id, name) in [(314, "Feather"), (995, "Coins")] {
                     let index = id as usize;
                     if cache.objs.len() <= index {
@@ -4304,15 +4308,15 @@ mod network_coords_tests {
                 fixture.keeper.tile.z - PROBE_TEST_BASE_Z,
             );
             npc.r#type = Some(keeper_type);
-            client.npc[PROBE_TEST_KEEPER_INDEX] = Some(Box::new(npc));
-            client.npc_ids[0] = PROBE_TEST_KEEPER_INDEX as i32;
-            client.npc_count = 1;
-            client.local_player = Some(client_adapter::dash3d::ClientPlayer::at(
+            client.as_raw_mut().npc[PROBE_TEST_KEEPER_INDEX] = Some(Box::new(npc));
+            client.as_raw_mut().npc_ids[0] = PROBE_TEST_KEEPER_INDEX as i32;
+            client.as_raw_mut().npc_count = 1;
+            client.as_raw_mut().local_player = Some(client_adapter::dash3d::ClientPlayer::at(
                 fixture.stand.x - PROBE_TEST_BASE_X,
                 fixture.stand.z - PROBE_TEST_BASE_Z,
             ));
 
-            client.set_iface(
+            client.as_raw_mut().set_iface(
                 3824,
                 client_adapter::config::IfType {
                     id: 3824,
@@ -4321,7 +4325,7 @@ mod network_coords_tests {
                     ..Default::default()
                 },
             );
-            client.set_iface(
+            client.as_raw_mut().set_iface(
                 3900,
                 client_adapter::config::IfType {
                     id: 3900,
@@ -4337,7 +4341,7 @@ mod network_coords_tests {
                     ..Default::default()
                 },
             );
-            client.set_iface_mut(
+            client.as_raw_mut().set_iface_mut(
                 3900,
                 client_adapter::config::IfTypeMut {
                     link_obj_type: Some(vec![315, 0]),
@@ -4354,14 +4358,14 @@ mod network_coords_tests {
                 level: 0,
                 ..Default::default()
             });
-            client.gens.player += 1;
-            client.gens.player_info += 1;
+            client.as_raw_mut().gens.player += 1;
+            client.as_raw_mut().gens.player_info += 1;
             assert!(snapshot.rebuild_family(&client, api::snapshot::Family::Player));
-            client.gens.npc += 1;
-            client.gens.npc_info += 1;
+            client.as_raw_mut().gens.npc += 1;
+            client.as_raw_mut().gens.npc_info += 1;
             assert!(snapshot.rebuild_family(&client, api::snapshot::Family::Npc));
             snapshot.seed_inventory(probe_inventory(0), 28);
-            client.gens.inv += 1;
+            client.as_raw_mut().gens.inv += 1;
             assert!(snapshot.rebuild_family(&client, api::snapshot::Family::Shop));
             assert!(!snapshot.shop().open);
 
@@ -4377,12 +4381,12 @@ mod network_coords_tests {
         }
 
         fn publish_player(&mut self, tick: u64, tile: WorldTile) {
-            self.client.local_player = Some(client_adapter::dash3d::ClientPlayer::at(
+            self.client.as_raw_mut().local_player = Some(client_adapter::dash3d::ClientPlayer::at(
                 tile.x - PROBE_TEST_BASE_X,
                 tile.z - PROBE_TEST_BASE_Z,
             ));
-            self.client.gens.player += 1;
-            self.client.gens.player_info += 1;
+            self.client.as_raw_mut().gens.player += 1;
+            self.client.as_raw_mut().gens.player_info += 1;
             assert!(self
                 .snapshot
                 .rebuild_family(&self.client, api::snapshot::Family::Player));
@@ -4490,8 +4494,8 @@ mod network_coords_tests {
             assert_eq!(self.client.map_build_base_x, PROBE_TEST_BASE_X + 8);
             assert_eq!(self.client.map_build_base_z, PROBE_TEST_BASE_Z);
 
-            self.client.scene_state = 2;
-            self.client.local_player = Some(client_adapter::dash3d::ClientPlayer::at(
+            self.client.as_raw_mut().scene_state = 2;
+            self.client.as_raw_mut().local_player = Some(client_adapter::dash3d::ClientPlayer::at(
                 tile.x - self.client.map_build_base_x,
                 tile.z - self.client.map_build_base_z,
             ));
@@ -4507,7 +4511,7 @@ mod network_coords_tests {
         }
 
         fn apply_local_teleport(&mut self, tick: u64, tile: WorldTile) {
-            self.client.local_player_teleport_watermark = self
+            self.client.as_raw_mut().local_player_teleport_watermark = self
                 .client
                 .local_player_teleport_watermark
                 .saturating_add(1);
@@ -4520,16 +4524,16 @@ mod network_coords_tests {
                 self.fixture.keeper.tile.z - PROBE_TEST_BASE_Z,
             );
             npc.r#type = Some(self.keeper_type);
-            self.client.npc[PROBE_TEST_KEEPER_INDEX] = Some(Box::new(npc));
-            self.client.gens.npc += 1;
-            self.client.gens.npc_info += 1;
+            self.client.as_raw_mut().npc[PROBE_TEST_KEEPER_INDEX] = Some(Box::new(npc));
+            self.client.as_raw_mut().gens.npc += 1;
+            self.client.as_raw_mut().gens.npc_info += 1;
             assert!(self
                 .snapshot
                 .rebuild_family(&self.client, api::snapshot::Family::Npc));
         }
 
         fn set_stock(&mut self, count: i32) {
-            self.client.set_iface_mut(
+            self.client.as_raw_mut().set_iface_mut(
                 3900,
                 client_adapter::config::IfTypeMut {
                     link_obj_type: Some(vec![315, 0]),
@@ -4537,7 +4541,7 @@ mod network_coords_tests {
                     ..Default::default()
                 },
             );
-            self.client.gens.inv += 1;
+            self.client.as_raw_mut().gens.inv += 1;
             assert!(self
                 .snapshot
                 .rebuild_family(&self.client, api::snapshot::Family::Shop));
@@ -4559,7 +4563,7 @@ mod network_coords_tests {
                 client_adapter::io::ServerProt289::IF_CLOSE,
                 Vec::new(),
             );
-            self.client.gens.inv += 1;
+            self.client.as_raw_mut().gens.inv += 1;
             assert!(self
                 .snapshot
                 .rebuild_family(&self.client, api::snapshot::Family::Shop));
@@ -4862,9 +4866,9 @@ mod receipt_tests {
             members: false,
             lowmem: true,
         });
-        client.ingame = true;
-        client.scene_state = 2;
-        client.gens.session = 1;
+        client.as_raw_mut().ingame = true;
+        client.as_raw_mut().scene_state = 2;
+        client.as_raw_mut().gens.session = 1;
         LiveState::observe_login_clock(
             &mut login_client_session,
             &mut login_start_tick,
@@ -4879,9 +4883,9 @@ mod receipt_tests {
             "pre-batch login generation is not a disconnect"
         );
 
-        client.ingame = false;
-        client.scene_state = 0;
-        client.gens.session = 2;
+        client.as_raw_mut().ingame = false;
+        client.as_raw_mut().scene_state = 0;
+        client.as_raw_mut().gens.session = 2;
         LiveState::observe_login_clock(
             &mut login_client_session,
             &mut login_start_tick,

@@ -419,7 +419,7 @@ struct SavedMenu {
 }
 
 impl SavedMenu {
-    fn take(client: &mut Client) -> Result<Self, SendReason> {
+    fn take(client: &mut RawClient) -> Result<Self, SendReason> {
         if [
             client.menu_option.len(),
             client.menu_action.len(),
@@ -442,7 +442,7 @@ impl SavedMenu {
         })
     }
 
-    fn restore(&mut self, client: &mut Client) {
+    fn restore(&mut self, client: &mut RawClient) {
         for (current, saved) in client.menu_option.iter_mut().zip(&mut self.labels) {
             *current = std::mem::take(saved);
         }
@@ -482,7 +482,7 @@ impl BuilderState {
         }
     }
 
-    fn restore(self, client: &mut Client) {
+    fn restore(self, client: &mut RawClient) {
         (client.shell.mouse_x, client.shell.mouse_y) = self.mouse;
         [
             client.last_over_com_id,
@@ -510,7 +510,7 @@ struct MenuScope<'a> {
 impl MenuScope<'_> {
     fn restore_builder(&mut self) {
         if let Some(builder) = self.builder.take() {
-            builder.restore(self.client);
+            builder.restore(self.client.raw_mut());
         }
     }
 }
@@ -518,7 +518,7 @@ impl MenuScope<'_> {
 impl Drop for MenuScope<'_> {
     fn drop(&mut self) {
         self.restore_builder();
-        self.saved.restore(self.client);
+        self.saved.restore(self.client.raw_mut());
     }
 }
 
@@ -548,21 +548,20 @@ pub(super) fn dispatch(
         }
     };
     let builder = BuilderState::capture(client);
-    let saved = SavedMenu::take(client)?;
+    let saved = SavedMenu::take(client.raw_mut())?;
     let mut scope = MenuScope {
         client,
         saved,
         builder: Some(builder),
     };
-    (scope.client.shell.mouse_x, scope.client.shell.mouse_y) = point;
+    let raw = scope.client.raw_mut();
+    (raw.shell.mouse_x, raw.shell.mouse_y) = point;
     // Menu construction is a query, not a held scrollbar gesture or a click.
     // do_scrollbar mutates positions only when scroll_cycle is nonzero (client.rs:11120-11142).
-    scope.client.scroll_cycle = 0;
-    scope.client.build_minimenu();
+    raw.scroll_cycle = 0;
+    raw.build_minimenu();
     if let Some(npc_type) = npc_type {
-        scope
-            .client
-            .add_npc_options(npc_type as i32, wanted.a, wanted.b, wanted.c);
+        raw.add_npc_options(npc_type as i32, wanted.a, wanted.b, wanted.c);
     }
     let index = select_row(scope.client, wanted)?;
     scope.restore_builder();

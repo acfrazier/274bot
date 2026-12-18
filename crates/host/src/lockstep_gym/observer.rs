@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::{Pump, SlotInput};
+use api::interact::Driver;
 use api::snapshot::GameSnapshot;
 use client_adapter::client_types::SessionExitReason;
-use client_adapter::dash3d::client_entity::ClientEntity;
 use client_adapter::io::PacketObserver;
 use client_adapter::Client;
 
@@ -92,7 +92,7 @@ pub fn bind_lockstep_observer(
     slot_input.observe_input_session(client.revision(), client.gens.session);
     let wire_observer = LockstepWireObserver::new(Arc::clone(slot_input));
     let dyn_obs: Arc<dyn PacketObserver> = wire_observer.clone();
-    client.out.set_observer(Some(dyn_obs));
+    client.set_outbound_observer(Some(dyn_obs));
     wire_observer
 }
 
@@ -103,7 +103,7 @@ pub fn flush_outbound_wire(
     observer: &LockstepWireObserver,
 ) -> Result<u64, LockstepGymError> {
     refresh_watchdog_timestamps(client);
-    client.out.finish_packet();
+    Driver::finish_pending_packet(client);
     let observed = observer.take_pending_bytes();
     let _ = observer.take_pending_packets();
     let pos = client.out.pos;
@@ -116,13 +116,10 @@ pub fn flush_outbound_wire(
     if pos == 0 {
         return Ok(0);
     }
-    let raw = client.as_raw_mut();
-    let stream = raw
-        .stream
-        .as_mut()
-        .ok_or_else(|| LockstepGymError::Packet("client TCP stream is disconnected".to_owned()))?;
-    stream.write(raw.out.data(), pos)?;
-    raw.out.pos = 0;
+    client.write_outbound().ok_or_else(|| {
+        LockstepGymError::Packet("client TCP stream is disconnected".to_owned())
+    })??;
+    client.discard_outbound();
     refresh_watchdog_timestamps(client);
     Ok(byte_len)
 }
@@ -131,11 +128,7 @@ pub fn flush_outbound_wire(
 /// wall-clock `game_loop()` anticheat or keepalive side effects.
 pub fn poll_network(client: &mut Client) {
     refresh_watchdog_timestamps(client);
-    while client.tcp_in() {}
-    let _ = client.on_demand_loop();
-    if client.scene_state == 1 {
-        let _ = client.check_scene();
-    }
+    client.pump_network();
 }
 
 /// Inbound TCP byte + packet-generation barrier target for one lockstep tick or reset settle cycle.
@@ -247,10 +240,7 @@ fn advance_client_tick_and_publish(
     pump: &mut Pump,
     snapshot: &mut GameSnapshot,
 ) {
-    client.sounds_do_queue();
-    client.move_players();
-    client.move_npcs();
-    client.timeout_chat();
+    client.advance_lockstep_tick();
     let drain = pump.drain_client(client);
     if drain.packet_delta > 0 {
         client
@@ -260,87 +250,10 @@ fn advance_client_tick_and_publish(
     crate::publish_snapshot(snapshot, client, drain);
 }
 
-fn scrub_entity(entity: &mut ClientEntity) {
-    scrub_entity_combat(entity);
-    scrub_entity_motion(entity);
-}
-
-fn scrub_entity_combat(entity: &mut ClientEntity) {
-    entity.combat_cycle = -1000;
-    entity.damage_values = [0; 4];
-    entity.damage_types = [0; 4];
-    entity.damage_cycles = [0; 4];
-    entity.health = 0;
-    entity.total_health = 0;
-    entity.face_entity = -1;
-    entity.face_square_x = 0;
-    entity.face_square_z = 0;
-    entity.chat_message = None;
-    entity.chat_timer = 0;
-    entity.cycle = 0;
-}
-
-fn scrub_entity_motion(entity: &mut ClientEntity) {
-    entity.secondary_anim = -1;
-    entity.secondary_anim_frame = 0;
-    entity.secondary_anim_cycle = 0;
-    entity.primary_anim = -1;
-    entity.primary_anim_frame = 0;
-    entity.primary_anim_cycle = 0;
-    entity.primary_anim_delay = 0;
-    entity.primary_anim_loop = 0;
-    entity.spotanim_id = -1;
-    entity.spotanim_frame = 0;
-    entity.spotanim_cycle = 0;
-    entity.spotanim_last_cycle = 0;
-    entity.exact_move_start = 0;
-    entity.exact_move_end = 0;
-    entity.route_length = 0;
-    entity.anim_delay_move = 0;
-    entity.preanim_route_length = 0;
-}
-
 /// Scrub episode-transient combat, hitmark, projectile, minimap, and anticheat counters on a
 /// persistent `Client` immediately before `reset(seed, spec)` so prior-episode `combat_cycle` or
 /// `damage_cycles` timestamps never leak into the new episode's `Obs2196` vector.
 pub fn scrub_client_for_reset(client: &mut Client) {
     refresh_watchdog_timestamps(client);
-    client.loop_cycle = 0;
-    client.minimap_flag_x = 0;
-    client.minimap_flag_z = 0;
-    client.try_move_path.clear();
-    client.is_menu_open = false;
-    client.use_mode = 0;
-    client.target_mode = 0;
-    client.selected_area = 0;
-    client.selected_cycle = 0;
-    client.cross_mode = 0;
-    client.cross_cycle = 0;
-    client.dialog_input_open = false;
-    client.oplogic1 = 0;
-    client.oplogic2 = 0;
-    client.oplogic3 = 0;
-    client.oplogic4 = 0;
-    client.oplogic5 = 0;
-    client.oplogic6 = 0;
-    client.oplogic7 = 0;
-    client.oplogic8 = 0;
-    client.oplogic9 = 0;
-    client.cyclelogic2 = 0;
-    client.cyclelogic6 = 0;
-    client.projectiles.clear();
-    client.spotanims.clear();
-    scrub_all_client_entities(client);
-}
-
-fn scrub_all_client_entities(client: &mut Client) {
-    if let Some(local) = client.local_player.as_mut() {
-        scrub_entity(&mut local.entity);
-    }
-    for player in client.players.iter_mut().flatten() {
-        scrub_entity(&mut player.entity);
-    }
-    for npc in client.npc.iter_mut().flatten() {
-        scrub_entity(&mut npc.entity);
-    }
+    client.scrub_episode_state();
 }

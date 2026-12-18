@@ -740,11 +740,11 @@ impl Adapter {
                     Box::new(move |client| {
                         let mut renderer = client_adapter::render::Renderer::new_prefer(
                             client.config.lowmem,
-                            false,
+                            client_adapter::render::backend::BackendKind::Cpu,
                         );
                         let was_draw = client.draw;
                         client.set_draw(true);
-                        let frame = renderer.mainredraw(client);
+                        let frame = client.redraw_with(&mut renderer);
                         client.set_draw(was_draw);
                         let client_adapter::render::backend::FrameOutput::PixMap(pixels) = frame
                         else {

@@ -33,8 +33,12 @@ fn save_arrival_frame(client: &mut Client) -> PathBuf {
     let evidence_dir =
         PathBuf::from(std::env::var_os("NAV_GANGPLANK_EVIDENCE_DIR").expect("evidence directory"));
     std::fs::create_dir_all(&evidence_dir).expect("create gangplank evidence directory");
-    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
-    let client_adapter::render::backend::FrameOutput::PixMap(pixels) = renderer.mainredraw(client)
+    let mut renderer = client_adapter::render::Renderer::new_prefer(
+        client.config.lowmem,
+        client_adapter::render::backend::BackendKind::Cpu,
+    );
+    let client_adapter::render::backend::FrameOutput::PixMap(pixels) =
+        client.redraw_with(&mut renderer)
     else {
         panic!("CPU arrival capture returned a GPU frame");
     };
@@ -109,7 +113,7 @@ fn live_mage_arena_webs_cellar_and_gundai_arrive() {
     let mut client = template
         .prepare_client((serial % 1_000_000_000) as i32, true)
         .unwrap();
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     assert!(!client.error_loading);
     assert!(interact::login(&mut client, &name, &name, false));
@@ -363,7 +367,7 @@ fn live_viking_seer_ladder_uses_player_relative_landing() {
     let mut client = template
         .prepare_client((serial % 1_000_000_000) as i32, true)
         .unwrap();
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     assert!(!client.error_loading);
     assert!(interact::login(&mut client, &name, &name, false));
@@ -576,7 +580,7 @@ fn live_karamja_gangplank_2084_uses_player_relative_landing() {
     let mut client = template
         .prepare_client((serial % 1_000_000_000) as i32, true)
         .unwrap();
-    client.draw = false;
+    client.as_raw_mut().draw = false;
     client.maininit();
     assert!(!client.error_loading);
     assert!(interact::login(&mut client, &name, &name, false));
@@ -653,7 +657,7 @@ fn live_karamja_gangplank_2084_uses_player_relative_landing() {
             .checked_add(delta.level)
             .expect("landing level fits"),
     });
-    client.draw = true;
+    client.as_raw_mut().draw = true;
     let framebuffer = save_arrival_frame(&mut client);
     let receipt = json!({
         "account": name,

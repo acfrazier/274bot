@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use api::interact::{cheat, tele_args};
+use api::interact::{cheat, tele_args, Driver};
 use api::snapshot::{GameSnapshot, WorldTile};
 use client_adapter::Client;
 
@@ -245,8 +245,6 @@ fn tele_and_orbit_send(station: WorldTile, orbit_yaw: i32, orbit_pitch: i32) -> 
 }
 
 fn apply_orbit_camera(client: &mut Client, yaw: i32, pitch: i32) {
-    client.orbit_camera_yaw = yaw & 0x7ff;
-    client.orbit_camera_yaw_velocity = 0;
-    client.orbit_camera_pitch = pitch.clamp(128, 383);
-    client.orbit_camera_pitch_velocity = 0;
+    client.set_orbit_camera_yaw(yaw & 0x7ff);
+    client.set_orbit_camera_pitch(pitch);
 }

@@ -96,15 +96,13 @@ pub(crate) fn rearm_after_head_drop(client: &mut Client, edge: Option<HeadDropEd
         Some(HeadDropEdge::DrawOff) => {
             if !client.render_world_wanted() {
                 client.set_render_world_wanted(false);
-            } else if let Some(world) = client.world_mut() {
-                world.dematerialize_overlay();
+            } else {
+                client.dematerialize_world_overlay();
             }
         }
         Some(HeadDropEdge::BackendFlip) => {
-            if let Some(world) = client.world_mut() {
-                world.share_light_pending = true;
-            }
-            client.minimap_level = -1;
+            client.rearm_world_share_light();
+            client.reset_minimap_level();
         }
         None => {}
     }
@@ -140,11 +138,7 @@ pub(crate) fn stream_ready(ready: std::io::Result<i32>) -> bool {
 /// kernel bytes. `available` is nonblocking; an error wakes the ordinary
 /// client transport-loss path. A stalled partial packet remains suppressed.
 pub(crate) fn buffered_socket_ready(client: &mut Client, poll_socket: bool) -> bool {
-    poll_socket
-        && client
-            .stream
-            .as_mut()
-            .is_some_and(|stream| stream_ready(stream.available()))
+    poll_socket && client.stream_available().is_some_and(stream_ready)
 }
 
 /// The two stack poll entries a park waits on: the control wake (index 0

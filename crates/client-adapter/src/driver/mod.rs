@@ -20,10 +20,10 @@ pub use sink::{capture_packet_checkpoint, PacketSink};
 
 #[cfg(feature = "test-support")]
 fn driver_packet_scope_for_test<T>(client: &mut Client, write: impl FnOnce(&mut Client) -> T) -> T {
-    client.out.finish_packet();
+    client.raw_mut().out.finish_packet();
     let _scope = api::interact::enter_driver_packet_scope_for_test();
     let result = write(client);
-    client.out.finish_packet();
+    client.raw_mut().out.finish_packet();
     result
 }
 
@@ -46,23 +46,24 @@ impl Driver for Client {
     }
 
     fn set_menu(&mut self, slot: i32, action: i32, a: i32, b: i32, c: i32) {
-        self.menu_action[slot as usize] = action;
-        self.menu_param_a[slot as usize] = a;
-        self.menu_param_b[slot as usize] = b;
-        self.menu_param_c[slot as usize] = c;
+        let raw = self.raw_mut();
+        raw.menu_action[slot as usize] = action;
+        raw.menu_param_a[slot as usize] = a;
+        raw.menu_param_b[slot as usize] = b;
+        raw.menu_param_c[slot as usize] = c;
     }
 
     fn do_action(&mut self, slot: i32) -> bool {
         #[cfg(feature = "test-support")]
         {
             driver_packet_scope_for_test(self, |client| {
-                client.doAction(slot);
+                client.raw_mut().doAction(slot);
                 true
             })
         }
         #[cfg(not(feature = "test-support"))]
         {
-            self.doAction(slot);
+            self.raw_mut().doAction(slot);
             true
         }
     }
@@ -95,7 +96,7 @@ impl Driver for Client {
         #[cfg(feature = "test-support")]
         {
             driver_packet_scope_for_test(self, |client| {
-                client.tryMove(
+                client.raw_mut().tryMove(
                     src_x,
                     src_z,
                     dx,
@@ -111,7 +112,7 @@ impl Driver for Client {
             })
         }
         #[cfg(not(feature = "test-support"))]
-        self.tryMove(
+        self.raw_mut().tryMove(
             src_x,
             src_z,
             dx,
@@ -128,7 +129,7 @@ impl Driver for Client {
 
     fn send_pending_door_step(&mut self, x: i32, z: i32) -> bool {
         if self.revision() == ClientRevision::R377 {
-            return self.write_pending_door_step_377(x, z);
+            return self.raw_mut().write_pending_door_step_377(x, z);
         }
         PacketSend::move_gameclick(false, x, z, &[])
             .and_then(|send| self.send_packet(&send))
@@ -166,13 +167,13 @@ impl Driver for Client {
         #[cfg(feature = "test-support")]
         {
             driver_packet_scope_for_test(self, |client| {
-                let mut sink = PacketSink(&mut client.out);
+                let mut sink = PacketSink(&mut client.raw_mut().out);
                 packet.write_for_revision(rev, &mut sink)
             })
         }
         #[cfg(not(feature = "test-support"))]
         {
-            let mut sink = PacketSink(&mut self.out);
+            let mut sink = PacketSink(&mut self.raw_mut().out);
             packet.write_for_revision(rev, &mut sink)
         }
     }
@@ -184,11 +185,11 @@ impl Driver for Client {
     }
 
     fn finish_pending_packet(&mut self) {
-        self.out.finish_packet();
+        self.raw_mut().out.finish_packet();
     }
 
     fn flush_out(&mut self) -> bool {
-        let raw = self.as_raw_mut();
+        let raw = self.raw_mut();
         raw.out.finish_packet();
         let pos = raw.out.pos;
         if pos == 0 {
@@ -237,36 +238,40 @@ impl Driver for Client {
     }
 
     fn count_dialog_submitted(&mut self) {
-        self.dialog_input_open = false;
-        self.redraw_chat = true;
+        let raw = self.raw_mut();
+        raw.dialog_input_open = false;
+        raw.redraw_chat = true;
     }
 
     fn login(&mut self, username: &str, password: &str, reconnect: bool) -> bool {
-        RawClient::login(self.as_raw_mut(), username, password, reconnect).is_ok()
+        RawClient::login(self.raw_mut(), username, password, reconnect).is_ok()
     }
 
     fn click_side_tab(&mut self, tab: i32) -> bool {
-        let Some(&bound) = self.side_icon.get(tab as usize) else {
+        let raw = self.raw_mut();
+        let Some(&bound) = raw.side_icon.get(tab as usize) else {
             return false;
         };
         if bound == -1 {
             return false;
         }
-        self.active_icon = tab;
-        self.redraw_side = true;
-        self.redraw_icons = true;
+        raw.active_icon = tab;
+        raw.redraw_side = true;
+        raw.redraw_icons = true;
         true
     }
 
     fn set_orbit_camera_yaw(&mut self, yaw: i32) -> bool {
-        self.orbit_camera_yaw = yaw;
-        self.orbit_camera_yaw_velocity = 0;
+        let raw = self.raw_mut();
+        raw.orbit_camera_yaw = yaw;
+        raw.orbit_camera_yaw_velocity = 0;
         true
     }
 
     fn set_orbit_camera_pitch(&mut self, pitch: i32) -> bool {
-        self.orbit_camera_pitch = pitch.clamp(128, 383);
-        self.orbit_camera_pitch_velocity = 0;
+        let raw = self.raw_mut();
+        raw.orbit_camera_pitch = pitch.clamp(128, 383);
+        raw.orbit_camera_pitch_velocity = 0;
         true
     }
 
@@ -284,16 +289,16 @@ impl Driver for Client {
     }
 
     fn apply_key(&mut self, down: bool, java_code: i32, ch: i32) {
-        self.shell.apply_key(down, java_code, ch);
+        self.raw_mut().shell.apply_key(down, java_code, ch);
     }
 
     fn handle_chat_input(&mut self) {
         #[cfg(feature = "test-support")]
         driver_packet_scope_for_test(self, |client| {
-            RawClient::handle_chat_input(client.as_raw_mut())
+            RawClient::handle_chat_input(client.raw_mut())
         });
         #[cfg(not(feature = "test-support"))]
-        RawClient::handle_chat_input(self.as_raw_mut());
+        RawClient::handle_chat_input(self.raw_mut());
     }
 
     fn unread_keys_pending(&self) -> bool {
@@ -303,18 +308,20 @@ impl Driver for Client {
     fn consume_chat_key(&mut self, key: i32) {
         #[cfg(feature = "test-support")]
         driver_packet_scope_for_test(self, |client| {
-            client.out.observe_foreign_local_input();
-            RawClient::consume_chat_key(client.as_raw_mut(), key);
+            let raw = client.raw_mut();
+            raw.out.observe_foreign_local_input();
+            RawClient::consume_chat_key(raw, key);
         });
         #[cfg(not(feature = "test-support"))]
         {
-            self.out.observe_foreign_local_input();
-            RawClient::consume_chat_key(self.as_raw_mut(), key);
+            let raw = self.raw_mut();
+            raw.out.observe_foreign_local_input();
+            RawClient::consume_chat_key(raw, key);
         }
     }
 
     fn note_input_activity(&mut self) {
-        self.shell.idle_cycles = 0;
+        self.raw_mut().shell.idle_cycles = 0;
     }
 }
 
