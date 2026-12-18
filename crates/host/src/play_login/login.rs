@@ -108,7 +108,7 @@ pub(crate) fn terminal_login_refusal(
 /// A successful-but-stale login has installed an in-game session; a refused
 /// login may also have retained a stream despite never owning a session.
 pub(crate) fn close_login_transport(client: &mut Client) {
-    if client.ingame {
+    if client.ingame() {
         client.logout();
     } else {
         client.close_stream();
@@ -187,8 +187,8 @@ pub(crate) fn observe_client_session_exit(client: &mut Client, arm: &SlotArm) {
         let (stopping, latch, repeat) = arm.observe_client_exit(
             cause,
             client.session_resumable(),
-            &client.config.host,
-            client.config.port,
+            &client.config().host,
+            client.config().port,
             Instant::now(),
         );
         match (stopping, latch) {
@@ -242,7 +242,7 @@ pub(crate) fn tick_flags(
     arm: &SlotArm,
 ) -> bool {
     observe_client_session_exit(client, arm);
-    if let Some(command) = arm.logout_command(client.ingame) {
+    if let Some(command) = arm.logout_command(client.ingame()) {
         if !client_adapter::logout(client, ifaces) {
             return arm.stop.load(Ordering::Relaxed);
         }

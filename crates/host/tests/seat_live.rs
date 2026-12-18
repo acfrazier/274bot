@@ -55,7 +55,7 @@ fn cheat(client: &mut Client, command: &str) -> Result<(), String> {
 }
 
 fn logout(client: &mut Client) -> Result<(), String> {
-    let ifaces = Arc::clone(&client.ifaces);
+    let ifaces = Arc::clone(client.ifaces());
     if client_adapter::logout(client, &ifaces) {
         Ok(())
     } else {
@@ -84,8 +84,8 @@ fn fixture_frame(client: &mut Client, hold: bool, shared: &Mutex<Fixture>) {
     if state.ready {
         if let Some(FixtureTrigger::Maze) = state.trigger {
             if !hold
-                && client.ingame
-                && client.scene_state == 2
+                && client.ingame()
+                && client.scene_state() == 2
                 && interact::cheat(client, "~maze").is_sent()
             {
                 state.trigger = None;
@@ -94,7 +94,7 @@ fn fixture_frame(client: &mut Client, hold: bool, shared: &Mutex<Fixture>) {
         return;
     }
 
-    if !client.ingame && state.phase == 3 {
+    if !client.ingame() && state.phase == 3 {
         state.phase = 4;
         return;
     }
@@ -104,7 +104,7 @@ fn fixture_frame(client: &mut Client, hold: bool, shared: &Mutex<Fixture>) {
 
     let result = (|| -> Result<(), String> {
         match state.phase {
-            0 if client.ingame && client.scene_state == 2 => {
+            0 if client.ingame() && client.scene_state() == 2 => {
                 interact::mainland_hop(client);
                 state.phase = 1;
             }
@@ -116,8 +116,8 @@ fn fixture_frame(client: &mut Client, hold: bool, shared: &Mutex<Fixture>) {
                 logout(client)?;
                 state.phase = 3;
             }
-            4 if client.ingame
-                && client.scene_state == 2
+            4 if client.ingame()
+                && client.scene_state() == 2
                 && snapshot
                     .side_tabs()
                     .iter()
@@ -184,8 +184,8 @@ fn fixture_frame(client: &mut Client, hold: bool, shared: &Mutex<Fixture>) {
                 let cook_red = snapshot.quest_statuses().iter().any(|row| {
                     row.name == "Cook's Assistant" && row.status() == QuestListStatus::NotStarted
                 });
-                if client.ingame
-                    && client.scene_state == 2
+                if client.ingame()
+                    && client.scene_state() == 2
                     && wielded
                     && level_one
                     && here

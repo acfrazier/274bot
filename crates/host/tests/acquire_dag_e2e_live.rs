@@ -272,7 +272,7 @@ impl SlotRunner {
                 }
             }
             PrepPhase::Relog => {
-                let ifaces = Arc::clone(&client.ifaces);
+                let ifaces = Arc::clone(client.ifaces());
                 if !client_adapter::logout(client, &ifaces) {
                     return Err("logout interface unavailable in prep".into());
                 }

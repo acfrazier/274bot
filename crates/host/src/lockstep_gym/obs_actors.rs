@@ -82,7 +82,7 @@ fn remote_player_client_facts(
     tables: &CombatTables,
     player_index: usize,
 ) -> (f32, i32) {
-    let Some(cp) = client.players.get(player_index).and_then(|s| s.as_ref()) else {
+    let Some(cp) = client.player(player_index) else {
         return (0.0, 0);
     };
     let body_obj = decode_appearance_obj(&cp.appearance, 4);
@@ -92,7 +92,7 @@ fn remote_player_client_facts(
             let avg_def = (i32::from(b.slashdefence) + i32::from(b.rangedefence)) / 2;
             (avg_def.max(0) as f32 / 100.0).clamp(0.0, 1.5)
         });
-    let splat = entity_fresh_splat(&cp.entity, client.loop_cycle);
+    let splat = entity_fresh_splat(&cp.entity, client.loop_cycle());
     (body_def, splat)
 }
 
@@ -152,14 +152,9 @@ fn encode_one_npc(
     });
     let (style_melee, style_rng_mag, max_hit_norm) =
         npc_style_and_threat(npc, input.client, input.tables);
-    let splat = input
-        .client
-        .npc
-        .get(npc.index)
-        .and_then(|s| s.as_ref())
-        .map_or(0, |cn| {
-            entity_fresh_splat(&cn.entity, input.client.loop_cycle)
-        });
+    let splat = input.client.npc(npc.index).map_or(0, |cn| {
+        entity_fresh_splat(&cn.entity, input.client.loop_cycle())
+    });
     let splat_or_max = if splat > 0 {
         (splat as f32 / 99.0).clamp(0.0, 1.5)
     } else {
@@ -211,7 +206,7 @@ fn npc_headicon(npc_type: usize, client: &Client, tables: &CombatTables) -> Opti
         }
     }
     client
-        .cache
+        .cache()
         .npcs
         .get(npc_type)
         .and_then(|nt| (nt.headicon >= 0).then_some(nt.headicon))
@@ -243,7 +238,7 @@ pub(crate) fn encode_projectiles(
     });
     let loop_cycle = snapshot
         .hitmarks()
-        .map_or(client.loop_cycle, |hm| hm.loop_cycle);
+        .map_or(client.loop_cycle(), |hm| hm.loop_cycle);
 
     let projs: super::top_refs::TopRefs<'_, ProjectileView, 4> = select_top_refs(
         snapshot

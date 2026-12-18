@@ -122,8 +122,8 @@ pub(super) fn duel_frame_trace(trace: FrameTrace<'_>) -> serde_json::Value {
         approach?;
         api::query::loc_approach::can_operate_from(loc, scene, actor_tile)
     });
-    let local_x = west_tile.x - client.map_build_base_x;
-    let local_z = west_tile.z - client.map_build_base_z;
+    let local_x = west_tile.x - client.map_build_base().0;
+    let local_z = west_tile.z - client.map_build_base().1;
     let raw_client_layers = if west_loc_rows.is_empty() {
         duel_trace_client_layers(client, west_tile, local_x, local_z)
     } else {
@@ -136,15 +136,15 @@ pub(super) fn duel_frame_trace(trace: FrameTrace<'_>) -> serde_json::Value {
         "scene": {
             "state": snapshot.scene_state(),
             "generation": snapshot.scene_generation(),
-            "client_generation": client.gens.scene,
+            "client_generation": client.api_gens().scene,
             "available": scene.available,
             "base_x": scene.base_x,
             "base_z": scene.base_z,
             "level": scene.level,
         },
         "client_scene_base": {
-            "x": client.map_build_base_x,
-            "z": client.map_build_base_z,
+            "x": client.map_build_base().0,
+            "z": client.map_build_base().1,
         },
         "retained_target": target.map(|target| serde_json::json!({
             "tile": duel_tile_json(target.tile),

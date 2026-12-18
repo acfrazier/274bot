@@ -456,14 +456,14 @@ impl LiveState {
             Prep::WaitTutorial => {
                 if self.chat_has(scenario::tutorial::TUTORIAL_CHAT_NEEDLE) {
                     self.relog_offline_seen = false;
-                    let session_before = client.gens.session;
+                    let session_before = client.api_gens().session;
                     self.relog_session_before = Some(session_before);
                     println!(
                         "{}",
                         json!({
                             "phase": "before-relog",
                             "observation": observation,
-                            "scene_state": client.scene_state,
+                            "scene_state": client.scene_state(),
                             "session": session_before,
                             "hold": hold,
                             "logout_observed": false,
@@ -473,15 +473,15 @@ impl LiveState {
                 }
             }
             Prep::Relog => {
-                if !client.ingame && !self.relog_offline_seen {
+                if !client.ingame() && !self.relog_offline_seen {
                     self.relog_offline_seen = true;
                     println!(
                         "{}",
                         json!({
                             "phase": "relog-offline",
-                            "ingame": client.ingame,
-                            "scene_state": client.scene_state,
-                            "session": client.gens.session,
+                            "ingame": client.ingame(),
+                            "scene_state": client.scene_state(),
+                            "session": client.api_gens().session,
                             "hold": hold,
                             "logout_observed": true,
                         })
@@ -502,7 +502,7 @@ impl LiveState {
             }
             Prep::WaitRelogReady => {
                 if self.advance_post_relog_ready(observation) {
-                    let session_after = client.gens.session;
+                    let session_after = client.api_gens().session;
                     println!(
                         "{}",
                         json!({

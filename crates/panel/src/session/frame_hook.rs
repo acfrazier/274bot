@@ -121,9 +121,15 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
         if change == AudioChange::Closed {
             slot_log(name, Level::Info, "audio: speaker closed");
         }
-        if c.ingame
-            && c.scene_state == 2
-            && seed_on_first_world(c.last_login_reconnect)
+        self.seed_first_world_once(c, name);
+    }
+}
+
+impl PanelFrameHook {
+    fn seed_first_world_once(&self, c: &mut Client, name: &str) {
+        if c.ingame()
+            && c.scene_state() == 2
+            && seed_on_first_world(c.last_login_reconnect())
             && self
                 .mainland_sent
                 .lock()
@@ -133,9 +139,7 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
             self.seed_first_world(c, name);
         }
     }
-}
 
-impl PanelFrameHook {
     /// Drop this slot's cached paint; the world or route changed under it.
     fn invalidate_slot_paint(&self, name: &str) {
         self.nav_paint_cache
@@ -211,11 +215,7 @@ impl PanelFrameHook {
     /// Run one frame of this slot's nav-debug scene paint: gate on draw and
     /// focus, project the route, build and publish the candidate.
     fn paint_slot_nav_debug(&self, paint: &mut SlotNavPaintFrame<'_>) {
-        let here = paint.client.local_player.as_ref().map(|lp| WorldTile {
-            x: paint.client.map_build_base_x + lp.route_x[0],
-            z: paint.client.map_build_base_z + lp.route_z[0],
-            level: 0,
-        });
+        let here = client_here(paint.client);
         retire_client_trail(paint.client, here);
         let run_on = paint.client.run_enabled();
         let is_focused = paint.focused.as_deref() == Some(paint.name);
@@ -224,8 +224,8 @@ impl PanelFrameHook {
         let camera = drawing
             && paint.layers.camera_follow
             && here.is_some()
-            && paint.client.shell.key_held[1] != 1
-            && paint.client.shell.key_held[2] != 1;
+            && paint.client.input_shell().key_held[1] != 1
+            && paint.client.input_shell().key_held[2] != 1;
         let previous = self
             .nav_paint_cache
             .lock()
@@ -234,12 +234,12 @@ impl PanelFrameHook {
         let base_facts = crate::nav_paint_cache::Facts {
             settings_generation: paint.settings_generation,
             active,
-            base_x: paint.client.map_build_base_x,
-            base_z: paint.client.map_build_base_z,
+            base_x: paint.client.map_build_base().0,
+            base_z: paint.client.map_build_base().1,
             here,
             route: 0,
             click: None,
-            trail: crate::nav_paint_cache::trail_fingerprint(&paint.client.try_move_path),
+            trail: crate::nav_paint_cache::trail_fingerprint(paint.client.try_move_path()),
             run_on,
         };
         let prep = NavPaintPrep {
@@ -249,8 +249,8 @@ impl PanelFrameHook {
             previous,
             here,
             run_on,
-            base_x: paint.client.map_build_base_x,
-            base_z: paint.client.map_build_base_z,
+            base_x: paint.client.map_build_base().0,
+            base_z: paint.client.map_build_base().1,
         };
         let flags_owner = is_focused || paint.focused.is_none();
         update_nav_debug_flags(
@@ -357,7 +357,7 @@ impl PanelFrameHook {
                 NavPaintFacts {
                     route: route_path,
                     here: prep.here,
-                    trail: &paint.client.try_move_path,
+                    trail: paint.client.try_move_path(),
                     run_on: prep.run_on,
                     click,
                 },
@@ -382,7 +382,7 @@ impl PanelFrameHook {
         c: &mut Client,
     ) -> AudioChange {
         self.audio
-            .frame(name, focused.as_deref(), !c.config.lowmem, || {
+            .frame(name, focused.as_deref(), !c.config().lowmem, || {
                 self.open_audio_out(name, c)
             })
     }
@@ -400,7 +400,7 @@ impl PanelFrameHook {
                 return None;
             }
         }
-        match AudioOut::try_open(c.midi.clone(), c.waves.clone(), c.fade.clone()) {
+        match c.open_audio_out() {
             Ok(out) => {
                 *self
                     .audio_fail
@@ -428,8 +428,8 @@ impl PanelFrameHook {
     fn seed_first_world(&self, c: &mut Client, name: &str) {
         if self.scatter.load(Ordering::Relaxed) {
             let t = self.scatter_template.as_ref().map_or_else(
-                || frontend_core::launch::default_scatter_tile_for(c.login_uid),
-                |template| template.scatter_tile_for(c.login_uid),
+                || frontend_core::launch::default_scatter_tile_for(c.login_uid()),
+                |template| template.scatter_tile_for(c.login_uid()),
             );
             api::interact::seed_at(c, t.level, t.x, t.z);
             slot_log(

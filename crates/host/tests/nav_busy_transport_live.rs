@@ -197,7 +197,7 @@ impl Bot {
         client.set_draw(false);
         client.maininit();
         assert!(
-            !client.error_loading,
+            !client.error_loading(),
             "R289 client asset initialization failed"
         );
         assert!(
@@ -457,7 +457,7 @@ fn two_bots_cross(shortcut: &Shortcut) {
     }
     println!("PASS: nav_busy_transport_live {receipt}");
     for bot in &mut bots {
-        if bot.client.ingame {
+        if bot.client.ingame() {
             bot.client.logout();
         }
     }

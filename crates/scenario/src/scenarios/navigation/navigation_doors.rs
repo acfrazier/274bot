@@ -376,10 +376,10 @@ fn closer_frame(c: &mut Client, s: &mut CloserSlot, recovery: &Mutex<DoorRecover
     let Some(here) = door_client_tile(c) else {
         return;
     };
-    if stage_closer_tele(c, here, s) || c.scene_state != 2 || c.gens.player == s.last_gen {
+    if stage_closer_tele(c, here, s) || c.scene_state() != 2 || c.api_gens().player == s.last_gen {
         return;
     }
-    s.last_gen = c.gens.player;
+    s.last_gen = c.api_gens().player;
     let mut state = recovery.lock().expect("door recovery witness mutex");
     let before = *state;
     if before == DoorRecovery::WaitingForCloser && here == CLOSER_STAND {
@@ -408,7 +408,7 @@ fn stage_closer_tele(c: &mut Client, here: WorldTile, s: &mut CloserSlot) -> boo
     if at_catherby(here) || s.tele_sent {
         return false;
     }
-    if c.scene_state != 2 {
+    if c.scene_state() != 2 {
         return false;
     }
     if !s.scene2_seen {
@@ -419,7 +419,7 @@ fn stage_closer_tele(c: &mut Client, here: WorldTile, s: &mut CloserSlot) -> boo
         if debug_enabled() {
             eprintln!(
                 "[nav-closer] waiting mainland, here={here:?} scene={}",
-                c.scene_state
+                c.scene_state()
             );
         }
         return false;
@@ -438,7 +438,7 @@ fn door_client_tile(c: &Client) -> Option<WorldTile> {
     Some(WorldTile {
         x: bx + x,
         z: bz + z,
-        level: c.minusedlevel,
+        level: c.minused_level(),
     })
 }
 

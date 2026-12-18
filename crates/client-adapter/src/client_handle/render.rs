@@ -51,6 +51,11 @@ impl Client {
         self.0.set_journal_paint_hidden(hidden);
     }
 
+    /// Whether the quest journal paint is hidden.
+    pub fn journal_paint_hidden(&self) -> bool {
+        self.0.journal_paint_hidden()
+    }
+
     /// Allow or suppress the navigation debug overlay.
     pub fn set_nav_debug_drawable(&mut self, drawable: bool) {
         self.0.set_nav_debug_drawable(drawable);
@@ -67,6 +72,43 @@ impl Client {
         candidate: Result<(NavDebugPaint, Option<BudgetCharge>), RenderLimit>,
     ) -> Result<(), RenderLimit> {
         self.0.set_budgeted_nav_debug_paint(candidate)
+    }
+
+    /// Whether client drawing is enabled.
+    pub fn draw_enabled(&self) -> bool {
+        self.0.draw
+    }
+
+    /// Whether the 3D render world should stay resident.
+    pub fn render_world_wanted(&self) -> bool {
+        self.0.render_world_wanted()
+    }
+
+    /// The installed navigation debug overlay.
+    pub fn nav_debug_paint(&self) -> Option<&NavDebugPaint> {
+        self.0.nav_debug_paint()
+    }
+
+    /// Bytes the resident render world holds in render-only storage, `0` when absent.
+    pub fn render_world_storage_bytes(&self) -> usize {
+        self.0
+            .world()
+            .map_or(0, |world| world.render_storage_bytes())
+    }
+
+    /// Whether the navigation debug overlay may draw.
+    pub fn nav_debug_drawable(&self) -> bool {
+        self.0.nav_debug_drawable()
+    }
+
+    /// Orbit camera yaw.
+    pub fn orbit_camera_yaw(&self) -> i32 {
+        self.0.orbit_camera_yaw
+    }
+
+    /// Minimap mode; `0` is the clickable minimap.
+    pub fn minimap_state(&self) -> i32 {
+        self.0.minimap_state
     }
 
     /// Run `paint` with an in-game scene shown as loading when `loading`, restoring the scene state after.

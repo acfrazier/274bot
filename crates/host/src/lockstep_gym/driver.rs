@@ -249,8 +249,8 @@ impl LockstepGymEnv {
             slot.logged_out_this_step = false;
             observer::scrub_client_for_reset(&mut slot.client);
             slot.cooldowns = SlotCooldowns::default();
-            target_pis.push(slot.client.gens.player_info + 1);
-            target_nis.push(slot.client.gens.npc_info + 1);
+            target_pis.push(slot.client.api_gens().player_info + 1);
+            target_nis.push(slot.client.api_gens().npc_info + 1);
         }
         (target_pis, target_nis)
     }
@@ -342,8 +342,8 @@ impl LockstepGymEnv {
             let flushed = observer::flush_outbound_wire(&mut slot.client, &slot.wire_observer)?;
             expected_map.insert(slot.server_slot.to_string(), flushed);
             targets.push(SlotStepTarget::Active {
-                target_pi: slot.client.gens.player_info + 1,
-                target_ni: slot.client.gens.npc_info + 1,
+                target_pi: slot.client.api_gens().player_info + 1,
+                target_ni: slot.client.api_gens().npc_info + 1,
                 logout_requested: false,
             });
         }
@@ -370,7 +370,7 @@ impl LockstepGymEnv {
 
         for (slot, &action) in self.slots.iter_mut().zip(actions.iter()) {
             slot.logged_out_this_step = false;
-            if slot.logged_out || !slot.client.ingame || slot.client.stream.is_none() {
+            if slot.logged_out || !slot.client.ingame() || !slot.client.stream_connected() {
                 slot.logged_out = true;
                 wire_counts.push(0);
                 reports.push(ActionDispatchReport::default());
@@ -495,8 +495,8 @@ fn dispatch_one_active_slot(
     observer::refresh_watchdog_timestamps(&mut slot.client);
     slot.client.set_loop_cycle(env.loop_cycle);
     slot.cooldowns.episode_tick = env.episode_tick;
-    let target_pi = slot.client.gens.player_info + 1;
-    let target_ni = slot.client.gens.npc_info + 1;
+    let target_pi = slot.client.api_gens().player_info + 1;
+    let target_ni = slot.client.api_gens().npc_info + 1;
     let wild = wilderness_level_for(env.world_ref, &slot.snapshot);
     let report = decode_and_dispatch_action(
         action,
@@ -550,7 +550,7 @@ fn sync_one_slot_after_step(
             },
             sync_timeout,
         )?;
-        if !slot.client.ingame {
+        if !slot.client.ingame() {
             slot.logged_out = true;
             slot.logged_out_this_step = true;
         } else {

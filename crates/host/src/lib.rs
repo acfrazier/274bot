@@ -314,7 +314,7 @@ pub fn prepare_client_with_profile(
 /// This is the shared production seam for slot loops and narrow harnesses:
 /// callers own the [`Pump`] and pass its exact [`DrainResult`].
 pub fn publish_snapshot(snapshot: &mut GameSnapshot, client: &Client, result: DrainResult) {
-    if !client.ingame {
+    if !client.ingame() {
         snapshot.reset_session(result.gens);
         return;
     }
@@ -357,7 +357,7 @@ impl Host {
         let mut pump = Pump::from_gens(*last);
         let result = pump.drain_client(client);
         *last = pump.last();
-        let session_boundary = result.session_changed || !client.ingame;
+        let session_boundary = result.session_changed || !client.ingame();
         let changed = session_boundary || result.dirty.any();
         publish_snapshot(snapshot, client, result);
         FrontendPublication {

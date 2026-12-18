@@ -19,9 +19,9 @@ pub fn observed_welcome_interfaces(client: &Client) -> (i32, i32) {
     let visible = if client.revision().is_377() {
         client.fullscreen_interface_id()
     } else {
-        client.main_modal_id
+        client.main_modal_id()
     };
-    (client.welcome_interface_id, visible)
+    (client.welcome_interface_id(), visible)
 }
 
 /// The 377 welcome play graphic is a Close button, not an IF_BUTTON.
@@ -29,10 +29,10 @@ pub fn try_close_client_welcome(snapshot: &GameSnapshot, client: &mut Client) ->
     if !client.revision().is_377() {
         return try_close_welcome(snapshot, client);
     }
-    if !client.ingame {
+    if !client.ingame() {
         return CloseAttempt::Refused(SendReason::NotIngame);
     }
-    if client.scene_state != 2 {
+    if client.scene_state() != 2 {
         return CloseAttempt::Refused(SendReason::SceneUnavailable);
     }
     let (welcome, visible) = observed_welcome_interfaces(client);

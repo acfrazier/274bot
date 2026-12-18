@@ -1,6 +1,6 @@
 use crate::snapshot::tab_inv_component;
 use api::identity::SessionKey;
-use client::client::{Client, DecodedDomainSelection as ClientDecodedDomainSelection};
+use client::client::DecodedDomainSelection as ClientDecodedDomainSelection;
 pub use client::client::{
     DecodedDomainDrain, DecodedDomainEvent, DecodedDomainFault, DecodedDomainStamp,
     DecodedDomainVarpWitness, DecodedDomainWatermark, InventoryForm, VarpForm,
@@ -83,7 +83,7 @@ impl From<DecodedDomainFault> for ScenarioObserveError {
 
 /// Current watermark, including when the client observer is not armed.
 pub fn current_watermark(
-    client: &Client,
+    client: &crate::Client,
     session: SessionKey,
 ) -> Result<ScenarioObserveWatermark, ScenarioObserveError> {
     let watermark = client.decoded_domain_watermark()?;
@@ -160,7 +160,7 @@ impl ScenarioObserveAdapter {
 
     pub fn watermark(
         &self,
-        client: &Client,
+        client: &crate::Client,
     ) -> Result<ScenarioObserveWatermark, ScenarioObserveError> {
         current_watermark(client, self.session)
     }
@@ -200,5 +200,18 @@ impl crate::Client {
     /// Cancel the decoded-domain observer queue and release it.
     pub fn cancel_decoded_domain_observer(&mut self) {
         self.raw_mut().cancel_decoded_domain_observer();
+    }
+
+    /// Serials of the decoded-domain observer for the current session.
+    pub fn decoded_domain_watermark(&self) -> Result<DecodedDomainWatermark, DecodedDomainFault> {
+        self.raw().decoded_domain_watermark()
+    }
+
+    /// The armed observer's latest decoded value of varp `id`.
+    pub fn decoded_domain_varp_witness(
+        &self,
+        id: i32,
+    ) -> Result<Option<DecodedDomainVarpWitness>, DecodedDomainFault> {
+        self.raw().decoded_domain_varp_witness(id)
     }
 }

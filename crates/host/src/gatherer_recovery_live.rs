@@ -1019,7 +1019,7 @@ fn run_live(mode: Mode) {
                 return;
             }
             frame(client, &frame_cell, &frame_account);
-            if !client.ingame || client.scene_state != 2 {
+            if !client.ingame() || client.scene_state() != 2 {
                 return;
             }
             let mut snapshot = hook_snapshot.lock();

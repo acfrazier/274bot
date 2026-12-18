@@ -524,7 +524,7 @@ fn run_cell(variant: Variant) {
         |_| (None, None),
         move |client, _, _| {
             frame(client, &frame_cell, &frame_account);
-            if client.ingame && client.scene_state == 2 {
+            if client.ingame() && client.scene_state() == 2 {
                 let mut monitor = monitor.lock();
                 monitor.rebuild(client);
                 let mut trace = frame_trace.lock();

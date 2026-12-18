@@ -115,7 +115,7 @@ fn pre_relog_step(
 }
 
 fn logout_then_login(client: &mut Client, arm: &SlotArm) -> Result<(), String> {
-    let ifaces = Arc::clone(&client.ifaces);
+    let ifaces = Arc::clone(client.ifaces());
     if !client_adapter::logout(client, &ifaces) {
         return Err("logout interface unavailable".into());
     }
@@ -174,7 +174,7 @@ fn fixture_frame(
         return;
     }
 
-    if !client.ingame && (state.phase == 3 || (mode == CellMode::Quest && state.phase == 7)) {
+    if !client.ingame() && (state.phase == 3 || (mode == CellMode::Quest && state.phase == 7)) {
         state.phase += 1;
         return;
     }
@@ -184,7 +184,7 @@ fn fixture_frame(
 
     let result = (|| -> Result<(), String> {
         match state.phase {
-            0 if client.ingame && client.scene_state == 2 => {
+            0 if client.ingame() && client.scene_state() == 2 => {
                 interact::mainland_hop(client);
                 state.phase = 1;
             }
@@ -224,8 +224,8 @@ fn fixture_frame(
                     return Err("fixture tutorial gate: second pre-relog reseed refused".into());
                 }
             },
-            4 if client.ingame
-                && client.scene_state == 2
+            4 if client.ingame()
+                && client.scene_state() == 2
                 && snapshot
                     .side_tabs()
                     .iter()
@@ -281,7 +281,7 @@ fn fixture_frame(
                 let rj_yellow = snapshot.quest_statuses().iter().any(|row| {
                     row.name == "Romeo & Juliet" && row.status() == QuestListStatus::InProgress
                 });
-                if client.ingame && client.scene_state == 2 && cook_green && rj_yellow {
+                if client.ingame() && client.scene_state() == 2 && cook_green && rj_yellow {
                     state.ready = true;
                 }
             }
@@ -328,8 +328,8 @@ fn fixture_frame(
                     CellMode::Acquire => (CHICKEN_COOP, true),
                     CellMode::Quest => unreachable!(),
                 };
-                if client.ingame
-                    && client.scene_state == 2
+                if client.ingame()
+                    && client.scene_state() == 2
                     && snapshot.tile() == Some((target_tile.x, target_tile.z, target_tile.level))
                     && stats_ready
                 {

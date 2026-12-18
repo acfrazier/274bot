@@ -5,11 +5,16 @@
 pub use client::render::diagnostics;
 #[cfg(feature = "draw-memory-case")]
 pub use client::render::memory_case;
-pub use client::render::{backend, budget, media, nav_debug, npc_overlay_box};
+pub use client::render::{backend, budget, media, nav_debug};
 
 use backend::{BackendKind, FrameOutput, RenderFault, SceneProgress};
 use budget::RenderBytes;
 use client::client::Client as RawClient;
+
+/// Screen-space overlay box of the NPC in slot `index`, `None` without projectable geometry.
+pub fn npc_overlay_box(client: &crate::Client, index: usize) -> Option<[(i32, i32); 8]> {
+    client::render::npc_overlay_box(client.raw(), index)
+}
 
 /// Per-slot renderer; no caller-supplied `RenderBackend` can reach it.
 pub struct Renderer(client::render::Renderer);

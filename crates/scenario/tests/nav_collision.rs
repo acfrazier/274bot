@@ -103,21 +103,21 @@ fn nav_collision() {
     let cap = Arc::clone(&captured);
     let play = run_with_io(&opts, profiles(&[("test", "test")]), |_| (None, None), {
         move |c, _name, _hold| {
-            if c.ingame && c.scene_state == 2 && !c.within_tutorial_island {
+            if c.ingame() && c.scene_state() == 2 && !c.as_raw().within_tutorial_island {
                 let mut guard = cap.lock().unwrap();
                 if guard.is_none() {
-                    let level = c.minusedlevel as usize;
+                    let level = c.minused_level() as usize;
                     let mut link_below = vec![[false; SCENE]; SCENE];
                     for (lx, row) in link_below.iter_mut().enumerate() {
                         for (lz, cell) in row.iter_mut().enumerate() {
-                            *cell = c.mapl[1][lx][lz] & LINK_BELOW != 0;
+                            *cell = c.as_raw().mapl[1][lx][lz] & LINK_BELOW != 0;
                         }
                     }
                     *guard = Some(Captured {
-                        base_x: c.map_build_base_x,
-                        base_z: c.map_build_base_z,
-                        minusedlevel: c.minusedlevel,
-                        flags: c.collision[level].flags.clone(),
+                        base_x: c.as_raw().map_build_base_x,
+                        base_z: c.as_raw().map_build_base_z,
+                        minusedlevel: c.minused_level(),
+                        flags: c.as_raw().collision[level].flags.clone(),
                         link_below,
                     });
                 }

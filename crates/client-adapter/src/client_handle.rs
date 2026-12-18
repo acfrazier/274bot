@@ -1,11 +1,10 @@
 //! Adapted live `Client` handle owned by `client-adapter`.
 //!
-//! Derefs read-only to the underlying `client::client::Client`; every mutation
-//! goes through a named method grouped by concern in the child modules, while
-//! implementing `api::interact::Driver` and bridging `api` domain types
+//! Every read and mutation goes through a named method grouped by concern in
+//! the child modules (only test fixtures borrow the raw `client::client::Client`),
+//! while implementing `api::interact::Driver` and bridging `api` domain types
 //! (`ClientRevision`, `Transport`, `CheatAdmission`, `CheatSend`).
 
-use std::ops::Deref;
 use std::sync::Arc;
 
 use api::{CheatAdmission, CheatSend, ClientGens, ClientRevision, Transport};
@@ -20,11 +19,15 @@ use crate::convert::{
     to_client_revision, to_client_transport,
 };
 
+#[cfg(feature = "audio")]
+mod audio;
 mod episode;
 mod frame;
+mod interface;
 mod outbound;
 mod render;
 mod session;
+mod world;
 
 /// Adapted client instance bridging `crates/client` into the 274bot workspace.
 pub struct Client(RawClient);
@@ -41,8 +44,13 @@ impl Client {
         self.0
     }
 
-    /// Borrow the underlying raw `client::client::Client`.
+    /// Borrow the underlying raw `client::client::Client` (test fixtures only).
+    #[cfg(any(test, feature = "test-support"))]
     pub fn as_raw(&self) -> &RawClient {
+        &self.0
+    }
+
+    pub(crate) fn raw(&self) -> &RawClient {
         &self.0
     }
 
@@ -249,14 +257,6 @@ impl Client {
     /// Translate applet coordinate `(x, y)` into minimap-relative offsets when hit.
     pub fn minimap_hit(x: i32, y: i32) -> Option<(i32, i32)> {
         RawClient::minimap_hit(x, y)
-    }
-}
-
-impl Deref for Client {
-    type Target = RawClient;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
     }
 }
 

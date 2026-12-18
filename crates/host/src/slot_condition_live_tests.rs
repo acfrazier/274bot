@@ -40,8 +40,8 @@ impl Live {
     fn observe(&mut self, client: &client_adapter::Client) {
         let drain = self.pump.drain_client(client);
         crate::publish_snapshot(&mut self.snapshot, client, drain);
-        self.player_info_generation = client.gens.player_info;
-        self.npc_info_generation = client.gens.npc_info;
+        self.player_info_generation = client.api_gens().player_info;
+        self.npc_info_generation = client.api_gens().npc_info;
         self.npc_rows_coherent = drain.npc_rows_coherent;
     }
 }

@@ -398,7 +398,7 @@ impl SlotLive {
                         "account": self.account,
                     })
                 );
-                let ifaces = Arc::clone(&client.ifaces);
+                let ifaces = Arc::clone(client.ifaces());
                 if !client_adapter::logout(client, &ifaces) {
                     return Err("logout iface missing (side icons still tutorial-locked?)".into());
                 }

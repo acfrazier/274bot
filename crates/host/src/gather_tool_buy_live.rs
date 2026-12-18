@@ -3053,12 +3053,16 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
                 return;
             }
             frame(client, &frame_cell, &frame_account);
-            if !client.ingame || client.scene_state != 2 {
+            if !client.ingame() || client.scene_state() != 2 {
                 return;
             }
             let mut observer = frame_observer.lock();
             observer.rebuild(client);
-            let row = frame_value(&observer, client.gens.session, client.gens.player_info);
+            let row = frame_value(
+                &observer,
+                client.api_gens().session,
+                client.api_gens().player_info,
+            );
             let (start_requested, finish_requested) = {
                 let mut trace = frame_trace.lock();
                 trace.clock = observer.tick_health();

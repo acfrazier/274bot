@@ -111,7 +111,7 @@ fn live_tutorial_reseed_wields_bow() {
         .prepare_client(uid, true)
         .expect("prepare disposable R289 client");
     client.maininit();
-    assert!(!client.error_loading, "R289 client asset init failed");
+    assert!(!client.error_loading(), "R289 client asset init failed");
     let mut snapshot = GameSnapshot::new();
     let mut pump = Pump::new();
     assert!(
@@ -138,7 +138,7 @@ fn live_tutorial_reseed_wields_bow() {
         "tutorial skip acknowledgement",
         |s| s.tile() != island_tile && scenario::tutorial::tutorial_confirmed(s, 0),
     );
-    let ifaces = std::sync::Arc::clone(&client.ifaces);
+    let ifaces = std::sync::Arc::clone(client.ifaces());
     assert!(
         client_adapter::logout(&mut client, &ifaces),
         "logout after skip"
@@ -244,12 +244,13 @@ fn live_tutorial_reseed_wields_bow() {
         .unwrap_or(-1);
     println!(
         "worn bow observed: side_icon[0]={} snapshot_root={} tab1764={}",
-        client.side_icon[0],
+        client.as_raw().side_icon[0],
         combat_root,
         combat_root == COMBAT_BOW_ROOT
     );
     assert_eq!(
-        client.side_icon[0], COMBAT_BOW_ROOT,
+        client.as_raw().side_icon[0],
+        COMBAT_BOW_ROOT,
         "bow wear must bind side_icon[0] to combat_bow 1764"
     );
     assert_eq!(
@@ -262,7 +263,7 @@ fn live_tutorial_reseed_wields_bow() {
         "proof": "fresh-account post-relog tutorial reseed wields shortbow to combat_bow 1764",
         "account": &username,
         "helper": scenario::tutorial::confirmation_log(),
-        "side_icon_0": client.side_icon[0],
+        "side_icon_0": client.as_raw().side_icon[0],
         "snapshot_root": combat_root,
     });
     std::fs::create_dir_all(&evidence_root).expect("evidence dir");

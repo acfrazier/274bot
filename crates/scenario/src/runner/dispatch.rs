@@ -139,7 +139,7 @@ impl ScenarioRunner {
         self.key_run
             .as_mut()
             .ok_or("key input was not armed")?
-            .begin(gesture, &self.snapshot, client.gens.session)
+            .begin(gesture, &self.snapshot, client.api_gens().session)
     }
 
     /// Answer the chat modal's choice when one is up, else close it.
@@ -192,9 +192,9 @@ impl ScenarioRunner {
     /// The relog send: latch the session, post the operator logout once, then
     /// arm the login.
     fn send_relog(&mut self, client: &mut Client) -> Result<(), String> {
-        self.relog_session.get_or_insert(client.gens.session);
-        if client.ingame && !self.relog_logout_sent {
-            let ifaces = std::sync::Arc::clone(&client.ifaces);
+        self.relog_session.get_or_insert(client.api_gens().session);
+        if client.ingame() && !self.relog_logout_sent {
+            let ifaces = std::sync::Arc::clone(client.ifaces());
             if !logout(client, ifaces.as_slice()) {
                 return Err("logout iface missing (side icons still tutorial-locked?)".into());
             }

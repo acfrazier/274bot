@@ -25,10 +25,10 @@ fn check() -> Result<serde_json::Value, String> {
     let initialize = rest.iter().any(|arg| arg == "--initialize");
     if initialize {
         client.maininit();
-        if client.error_loading {
+        if client.error_loading() {
             return Err(format!(
                 "asset initialization failed: {}",
-                client.last_progress_message
+                client.last_progress_message()
             ));
         }
     }
@@ -39,7 +39,7 @@ fn check() -> Result<serde_json::Value, String> {
         "cache_dir": profile.client().cache_dir(),
         "asset_endpoint": format!("{}:{}", profile.client().asset_host(), profile.client().asset_port()),
         "shared_binding": Arc::ptr_eq(client.session_profile().ok_or("missing client binding")?, profile.client()),
-        "shared_cache": client.cache_from_shared,
+        "shared_cache": client.as_raw().cache_from_shared,
         "navigation": format!("{:?}", profile.nav_availability()),
         "initialized": initialize,
         "gameplay_started": false,

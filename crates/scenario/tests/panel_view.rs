@@ -49,9 +49,9 @@ fn live_draw_area_and_capture_walk() {
         },
         move |c, _, _hold| {
             c.set_draw(true);
-            if c.shell.mouse_button == 1
-                && c.shell.mouse_x == VIEWPORT_CLICK_X
-                && c.shell.mouse_y == VIEWPORT_CLICK_Y
+            if c.input_shell().mouse_button == 1
+                && c.input_shell().mouse_x == VIEWPORT_CLICK_X
+                && c.input_shell().mouse_y == VIEWPORT_CLICK_Y
             {
                 per_frame_mouse.store(true, Ordering::Relaxed);
             }

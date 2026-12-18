@@ -38,10 +38,7 @@ pub use client_adapter_cache::{
 pub use client_adapter_cache::{client_adapter_cache, ClientAdapterCache, ItemIconPixels};
 pub use config_models::{config_models, ConfigModels};
 pub(crate) use decode::npc_menu_form;
-pub use decode::{
-    actor_observation, attacked_by_player, cache_held_ops, menu_entries, tab_inv_component,
-    PLAYER_FACE_BASE,
-};
+pub use decode::{attacked_by_player, cache_held_ops, PLAYER_FACE_BASE};
 pub use varbit::{varbit_value, VarbitObservation, VarbitUnavailable, VarbitValue};
 
 use decode::{loc_dirty_bits, track};
@@ -93,15 +90,15 @@ pub trait SnapshotExt {
 
 impl SnapshotExt for GameSnapshot {
     fn rebuild_family(&mut self, client: &AdaptedClient, family: Family) -> bool {
-        Snap(self).rebuild_family(client.as_raw(), family)
+        Snap(self).rebuild_family(client.raw(), family)
     }
 
     fn rebuild(&mut self, client: &AdaptedClient) -> bool {
-        Snap(self).rebuild(client.as_raw())
+        Snap(self).rebuild(client.raw())
     }
 
     fn rebuild_from_drain(&mut self, client: &AdaptedClient, packet_delta: u64) -> bool {
-        Snap(self).rebuild_from_drain(client.as_raw(), packet_delta)
+        Snap(self).rebuild_from_drain(client.raw(), packet_delta)
     }
 
     fn rebuild_from_drain_at(
@@ -112,10 +109,29 @@ impl SnapshotExt for GameSnapshot {
         host_service_delay: Option<Duration>,
     ) -> bool {
         Snap(self).rebuild_from_drain_at(
-            client.as_raw(),
+            client.raw(),
             packet_delta,
             received_at,
             host_service_delay,
         )
     }
+}
+
+/// Sample one armed actor without copying text or rebuilding actor families.
+/// `None`, logout, an unloaded scene, and an absent published slot yield no view.
+pub fn actor_observation(
+    client: &AdaptedClient,
+    actor: Option<ActorSelector>,
+) -> Option<ActorObservationView<'_>> {
+    decode::actor_observation(client.raw(), actor)
+}
+
+/// Borrow the current minimenu's structured operation and target identities.
+pub fn menu_entries(client: &AdaptedClient) -> impl Iterator<Item = MenuEntryView> + '_ {
+    decode::menu_entries(client.raw())
+}
+
+/// The TYPE_INV component of side tab `tab`, as the snapshot's inv view reads it.
+pub fn tab_inv_component(client: &AdaptedClient, tab: usize) -> Option<i32> {
+    decode::tab_inv_component(client.raw(), tab)
 }

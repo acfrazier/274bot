@@ -93,19 +93,28 @@ pub(crate) struct NavPublishCfg {
     pub(super) generation: u64,
 }
 
+/// The local player's world tile on the built scene (level 0), when placed.
+pub(super) fn client_here(client: &Client) -> Option<WorldTile> {
+    let (base_x, base_z) = client.map_build_base();
+    client.local_player().map(|lp| WorldTile {
+        x: base_x + lp.route_x[0],
+        z: base_z + lp.route_z[0],
+        level: 0,
+    })
+}
+
 /// Retire the client trail after arrival or after leaving its route, even
 /// while the slot is unfocused and no paint is being materialized.
 pub(super) fn retire_client_trail(client: &mut Client, here: Option<WorldTile>) {
     let Some(here) = here else {
         return;
     };
-    let base_x = client.map_build_base_x;
-    let base_z = client.map_build_base_z;
-    let position = client
-        .try_move_path
+    let (base_x, base_z) = client.map_build_base();
+    let path = client.try_move_path();
+    let position = path
         .iter()
         .position(|&(x, z)| base_x + x == here.x && base_z + z == here.z);
-    if position.is_none() || position.is_some_and(|i| i + 1 == client.try_move_path.len()) {
+    if position.is_none() || position.is_some_and(|i| i + 1 == path.len()) {
         client.clear_try_move_path();
     }
 }

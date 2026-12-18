@@ -413,11 +413,11 @@ fn sample_snapshot(snapshot: &GameSnapshot, client: &client_adapter::Client, tic
     let (prayer_base, prayer) = stat_value(snapshot, PRAYER_STAT).unwrap_or_default();
     json!({
         "tick": tick,
-        "session": client.gens.session,
-        "player_generation": client.gens.player_info,
+        "session": client.api_gens().session,
+        "player_generation": client.api_gens().player_info,
         "tile": tile,
-        "ingame": client.ingame,
-        "scene_state": client.scene_state,
+        "ingame": client.ingame(),
+        "scene_state": client.scene_state(),
         "hp_base": hp_base,
         "hp": hp,
         "prayer_base": prayer_base,
@@ -491,7 +491,7 @@ fn frame_hook(
         if state
             .samples
             .last()
-            .is_some_and(|row| row["session"].as_u64() != Some(client.gens.session))
+            .is_some_and(|row| row["session"].as_u64() != Some(client.api_gens().session))
         {
             if state.ready {
                 state.start_error = Some("session changed during the W2 proof".into());
@@ -502,13 +502,13 @@ fn frame_hook(
         let last = state.samples.last_mut();
         match last {
             Some(row) if row["tick"].as_u64() == Some(u64::from(tick)) => {
-                if row["scene_state"] != client.scene_state {
+                if row["scene_state"] != client.scene_state() {
                     *row = sample_snapshot(&snapshot, client, tick);
                 }
             }
             _ => state.samples.push(sample_snapshot(&snapshot, client, tick)),
         }
-        if state.setup_error.is_some() || !client.ingame || client.scene_state != 2 {
+        if state.setup_error.is_some() || !client.ingame() || client.scene_state() != 2 {
             return;
         }
         match state.setup_stage {
@@ -535,18 +535,18 @@ fn frame_hook(
                         .iter()
                         .any(|line| line.eq_ignore_ascii_case("get tutorial: 1000")) =>
             {
-                let ifaces = Arc::clone(&client.ifaces);
+                let ifaces = Arc::clone(client.ifaces());
                 if !client_adapter::logout(client, &ifaces) {
                     state.setup_error = Some("tutorial logout interface was unavailable".into());
                 } else {
                     arm.arm_explicit_login();
                     state.setup_stage = SetupStage::AwaitRelog {
-                        from_session: client.gens.session,
+                        from_session: client.api_gens().session,
                     };
                 }
             }
             SetupStage::AwaitRelog { from_session }
-                if client.gens.session != from_session && !snapshot.stats().is_empty() =>
+                if client.api_gens().session != from_session && !snapshot.stats().is_empty() =>
             {
                 state.setup_stage = SetupStage::Seed(0);
             }

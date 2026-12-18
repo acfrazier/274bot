@@ -45,7 +45,7 @@ fn select_row(client: &RawClient, wanted: Row) -> Result<i32, SendReason> {
     selected.ok_or(SendReason::MenuUnavailable)
 }
 
-fn check_scene(client: &Client, snapshot: &GameSnapshot) -> Result<(), SendReason> {
+fn check_scene(client: &RawClient, snapshot: &GameSnapshot) -> Result<(), SendReason> {
     if !client.ingame || !snapshot.ingame() {
         return Err(SendReason::NotIngame);
     }
@@ -55,7 +55,7 @@ fn check_scene(client: &Client, snapshot: &GameSnapshot) -> Result<(), SendReaso
     check_scene_ready(client, snapshot)
 }
 
-fn check_scene_ready(client: &Client, snapshot: &GameSnapshot) -> Result<(), SendReason> {
+fn check_scene_ready(client: &RawClient, snapshot: &GameSnapshot) -> Result<(), SendReason> {
     let gens = snapshot.gens();
     let scene = snapshot.scene();
     if client.scene_state != SCENE_READY
@@ -78,7 +78,7 @@ fn check_scene_ready(client: &Client, snapshot: &GameSnapshot) -> Result<(), Sen
 }
 
 fn npc_row(
-    client: &Client,
+    client: &RawClient,
     snapshot: &GameSnapshot,
     npc: &NpcView,
 ) -> Result<(usize, Row), SendReason> {
@@ -108,7 +108,7 @@ fn npc_row(
     ))
 }
 
-fn npc_index_present(client: &Client, index: usize) -> bool {
+fn npc_index_present(client: &RawClient, index: usize) -> bool {
     let Ok(count) = usize::try_from(client.npc_count) else {
         return false;
     };
@@ -119,7 +119,7 @@ fn npc_index_present(client: &Client, index: usize) -> bool {
         .any(|&id| usize::try_from(id).ok() == Some(index))
 }
 
-fn resolved_npc<'a>(client: &'a Client, npc: &NpcView) -> Result<&'a ClientNpc, SendReason> {
+fn resolved_npc<'a>(client: &'a RawClient, npc: &NpcView) -> Result<&'a ClientNpc, SendReason> {
     if !npc_index_present(client, npc.index) {
         return Err(SendReason::StaleTarget);
     }
@@ -144,7 +144,7 @@ fn first_is_talk_to(actions: &[Option<String>]) -> bool {
 }
 
 fn check_npc_placement(
-    client: &Client,
+    client: &RawClient,
     snapshot: &GameSnapshot,
     npc: &NpcView,
     x: i32,
@@ -197,7 +197,7 @@ impl Bounds {
 /// The origins and strict viewport clips are Client::build_minimenu's own
 /// regions; see vendor/fr-client-rust/crates/client/src/client/client.rs
 /// lines 8084-8157.
-fn root_bounds(client: &Client, widget: &WidgetView) -> Result<Bounds, SendReason> {
+fn root_bounds(client: &RawClient, widget: &WidgetView) -> Result<Bounds, SendReason> {
     let (root, bounds) = match widget.root {
         WidgetRoot::Main => (
             client.main_modal_id,
@@ -246,7 +246,7 @@ fn root_bounds(client: &Client, widget: &WidgetView) -> Result<Bounds, SendReaso
 }
 
 fn component_bounds(
-    client: &Client,
+    client: &RawClient,
     snapshot: &GameSnapshot,
     widget: &WidgetView,
     depth: usize,
@@ -270,7 +270,7 @@ fn component_bounds(
 }
 
 fn live_component<'a>(
-    client: &'a Client,
+    client: &'a RawClient,
     widget: &WidgetView,
 ) -> Result<IfTypeView<'a>, SendReason> {
     let live = usize::try_from(widget.component_id)
@@ -290,7 +290,7 @@ fn live_component<'a>(
 }
 
 fn root_origin(
-    client: &Client,
+    client: &RawClient,
     widget: &WidgetView,
     live: &IfTypeView<'_>,
 ) -> Result<(i32, i32, Bounds), SendReason> {
@@ -308,7 +308,7 @@ fn root_origin(
 }
 
 fn parent_origin(
-    client: &Client,
+    client: &RawClient,
     snapshot: &GameSnapshot,
     widget: &WidgetView,
     live: &IfTypeView<'_>,
@@ -378,7 +378,7 @@ fn child_offset(values: Option<&[i32]>, index: usize) -> Result<i32, SendReason>
 }
 
 fn component_point(
-    client: &Client,
+    client: &RawClient,
     snapshot: &GameSnapshot,
     widget: &WidgetView,
     action: i32,
@@ -462,7 +462,7 @@ struct BuilderState {
 }
 
 impl BuilderState {
-    fn capture(client: &Client) -> Self {
+    fn capture(client: &RawClient) -> Self {
         Self {
             mouse: (client.shell.mouse_x, client.shell.mouse_y),
             hover: [
@@ -527,14 +527,14 @@ pub(super) fn dispatch(
     snapshot: &GameSnapshot,
     target: NativeMenuTarget<'_>,
 ) -> Result<(), SendReason> {
-    check_scene(client, snapshot)?;
+    check_scene(client.raw(), snapshot)?;
     let (npc_type, point, wanted) = match target {
         NativeMenuTarget::NpcTalk(npc) => {
-            let (npc_type, row) = npc_row(client, snapshot, npc)?;
+            let (npc_type, row) = npc_row(client.raw(), snapshot, npc)?;
             (Some(npc_type), (0, 0), row)
         }
         NativeMenuTarget::Component { widget, action } => {
-            let point = component_point(client, snapshot, widget, action)?;
+            let point = component_point(client.raw(), snapshot, widget, action)?;
             (
                 None,
                 point,
@@ -547,7 +547,7 @@ pub(super) fn dispatch(
             )
         }
     };
-    let builder = BuilderState::capture(client);
+    let builder = BuilderState::capture(client.raw());
     let saved = SavedMenu::take(client.raw_mut())?;
     let mut scope = MenuScope {
         client,
@@ -563,10 +563,10 @@ pub(super) fn dispatch(
     if let Some(npc_type) = npc_type {
         raw.add_npc_options(npc_type as i32, wanted.a, wanted.b, wanted.c);
     }
-    let index = select_row(scope.client, wanted)?;
+    let index = select_row(scope.client.raw(), wanted)?;
     scope.restore_builder();
-    let before = scope.client.out.pos;
-    if !Driver::do_action(scope.client, index) || scope.client.out.pos <= before {
+    let before = scope.client.raw().out.pos;
+    if !Driver::do_action(scope.client, index) || scope.client.raw().out.pos <= before {
         return Err(SendReason::DriverRejected);
     }
     Ok(())

@@ -67,7 +67,7 @@ impl Drop for InputLineageGuard<'_> {
 impl SlotInput {
     /// Bind the one callback used by native, compat and manual client input.
     pub fn bind_outbound_observer(self: &Arc<Self>, client: &mut client_adapter::Client) {
-        self.observe_input_session(client.revision(), client.gens.session);
+        self.observe_input_session(client.revision(), client.api_gens().session);
         let observer: Arc<dyn PacketObserver> = self.clone();
         client.set_outbound_observer(Some(observer));
     }

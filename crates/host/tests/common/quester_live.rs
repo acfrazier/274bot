@@ -667,10 +667,10 @@ fn submit_capture(
     let stem = format!("{sequence:02}-{label}");
     let render_start = Instant::now();
     let mut renderer = client_adapter::render::Renderer::new_prefer(
-        client.config.lowmem,
+        client.config().lowmem,
         client_adapter::render::backend::BackendKind::Cpu,
     );
-    let was_draw = client.draw;
+    let was_draw = client.draw_enabled();
     client.set_draw(true);
     let frame = client.redraw_with(&mut renderer);
     client.set_draw(was_draw);
@@ -1740,8 +1740,8 @@ fn run_cells(
             }
             if actor.starts > 0 {
                 actor.observed_tick_rate.observe(
-                    client.gens.session,
-                    client.gens.player_info,
+                    client.api_gens().session,
+                    client.api_gens().player_info,
                     client.api_session_start_gens().player_info,
                     Instant::now(),
                     None,
@@ -1817,8 +1817,8 @@ fn run_cells(
                     Ok(()) => {
                         if actor.starts == 0 {
                             actor.observed_tick_rate = tick_health_after_start(
-                                client.gens.session,
-                                client.gens.player_info,
+                                client.api_gens().session,
+                                client.api_gens().player_info,
                                 Instant::now(),
                             );
                         }
@@ -2032,7 +2032,7 @@ fn run_cells(
                         .push(("death-observed".into(), receipt));
                 }
             }
-            if client.ingame && client.scene_state == 2 && !actor.pending_captures.is_empty() {
+            if client.ingame() && client.scene_state() == 2 && !actor.pending_captures.is_empty() {
                 let pending = std::mem::take(&mut actor.pending_captures);
                 for (label, mut receipt) in pending {
                     receipt["tile"] =

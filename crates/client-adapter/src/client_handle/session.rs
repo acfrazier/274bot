@@ -1,11 +1,13 @@
 //! Login, title, and transport lifecycle operations on the adapted `Client`.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use api::Transport;
 use client::client::client::SessionExitReason;
-use client::client::LoginError;
+use client::client::{ClientConfig, LoginError};
 use client::io::client_stream::LoginCancel;
+use client::session::ClientSessionProfile;
 
 use super::Client;
 use crate::convert::to_client_transport;
@@ -115,5 +117,50 @@ impl Client {
                     client.shell.stop();
                 }
             }));
+    }
+
+    /// Whether the client holds a logged-in game session.
+    pub fn ingame(&self) -> bool {
+        self.0.ingame
+    }
+
+    /// The connection configuration this client was built with.
+    pub fn config(&self) -> &ClientConfig {
+        &self.0.config
+    }
+
+    /// Whether the current session may resume after a dropped connection.
+    pub fn session_resumable(&self) -> bool {
+        self.0.session_resumable()
+    }
+
+    /// Frozen session profile the client was built over, if any.
+    pub fn session_profile(&self) -> Option<&Arc<ClientSessionProfile>> {
+        self.0.session_profile()
+    }
+
+    /// Account uid bound for the next login block.
+    pub fn login_uid(&self) -> i32 {
+        self.0.login_uid
+    }
+
+    /// Whether the last login was a reconnect, `None` before any login.
+    pub fn last_login_reconnect(&self) -> Option<bool> {
+        self.0.last_login_reconnect
+    }
+
+    /// Server player slot assigned to this session.
+    pub fn self_slot(&self) -> i32 {
+        self.0.self_slot
+    }
+
+    /// Whether startup archive loading failed.
+    pub fn error_loading(&self) -> bool {
+        self.0.error_loading
+    }
+
+    /// Latest startup progress message.
+    pub fn last_progress_message(&self) -> &str {
+        &self.0.last_progress_message
     }
 }

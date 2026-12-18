@@ -15,7 +15,7 @@ fn sample(client: &client_adapter::Client, snapshot: &GameSnapshot) -> Value {
         "options": snapshot.chat_options(), "modals": snapshot.modals(),
         "main_modal_texts": snapshot.main_modal_texts(),
         "quest_rows": snapshot.quest_statuses(),
-        "quest_point_display": {"transmitted_total": client.var.get(101), "reward_text": snapshot.main_modal_texts().iter().filter(|text| text.contains("Quest Point")).collect::<Vec<_>>()},
+        "quest_point_display": {"transmitted_total": client.as_raw().var.get(101), "reward_text": snapshot.main_modal_texts().iter().filter(|text| text.contains("Quest Point")).collect::<Vec<_>>()},
         "locs": snapshot.locs(), "ground": snapshot.ground_items(),
     })
 }
@@ -35,7 +35,7 @@ fn cook_377_route_a() -> Result<(), String> {
     client.as_raw_mut().draw = raster;
     client.maininit();
     assert_377_client(&client, false)?;
-    if client.error_loading {
+    if client.error_loading() {
         return Err("377 asset initialization failed".into());
     }
     let mut snapshot = GameSnapshot::new();
@@ -49,7 +49,8 @@ fn cook_377_route_a() -> Result<(), String> {
         ) {
             return Err(format!(
                 "377 login refused: {} {}",
-                client.login_mes1, client.login_mes2
+                client.as_raw().login_mes1,
+                client.as_raw().login_mes2
             ));
         }
         wait_for(
@@ -77,7 +78,7 @@ fn cook_377_route_a() -> Result<(), String> {
             Duration::from_secs(60),
             |s| s.ingame() && s.scene_state() == 2 && s.tile() == Some((3220, 3220, 0)),
         )?;
-        let ifaces = std::sync::Arc::clone(&client.ifaces);
+        let ifaces = std::sync::Arc::clone(client.ifaces());
         if !client_adapter::logout(&mut client, ifaces.as_slice()) {
             return Err("Cook mainland fixture: clean logout interface unavailable".into());
         }
@@ -149,7 +150,7 @@ fn cook_377_route_a() -> Result<(), String> {
             if let Some(result) = outcome {
                 if raster {
                     let mut renderer = client_adapter::render::Renderer::new_prefer(
-                        client.config.lowmem,
+                        client.config().lowmem,
                         client_adapter::render::backend::BackendKind::Cpu,
                     );
                     let client_adapter::render::backend::FrameOutput::PixMap(pixels) =

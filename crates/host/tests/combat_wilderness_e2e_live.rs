@@ -737,7 +737,7 @@ impl FrameRunner {
     fn on_frame(&mut self, client: &mut Client, hold: bool) {
         let drain = self.pump.drain_client(client);
         host::publish_snapshot(&mut self.snapshot, client, drain);
-        if client.ingame {
+        if client.ingame() {
             self.latest_tick = self.snapshot.tick();
         }
         if self.error.is_some() || self.phase == PrepPhase::Finished {
@@ -766,7 +766,7 @@ impl FrameRunner {
                 self.phase = PrepPhase::WaitTut;
             }
             PrepPhase::WaitTut if scenario::tutorial::tutorial_confirmed(&self.snapshot, 0) => {
-                let ifaces = Arc::clone(&client.ifaces);
+                let ifaces = Arc::clone(client.ifaces());
                 if !client_adapter::logout(client, &ifaces) {
                     return Err("logout interface unavailable in prep".into());
                 }
@@ -878,7 +878,7 @@ impl FrameRunner {
     }
 
     fn observe_running(&mut self, client: &Client) {
-        if !client.ingame {
+        if !client.ingame() {
             return;
         }
         let tick = self.snapshot.tick();

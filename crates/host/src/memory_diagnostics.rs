@@ -155,8 +155,8 @@ impl GathererBot {
                 tick,
                 reason,
                 run_state,
-                ingame: c.ingame,
-                scene_state: c.scene_state,
+                ingame: c.ingame(),
+                scene_state: c.scene_state(),
                 raw_tile: crate::player_here_tile(c),
                 planned_restart: self.planned_restart,
             });
@@ -406,7 +406,7 @@ fn in_gatherer_window(start_tick: Option<u64>, tick: u64, budget_ticks: u32) -> 
 }
 
 fn current_tile(c: &client_adapter::Client) -> Option<WorldTile> {
-    if !c.ingame || c.scene_state != 2 {
+    if !c.ingame() || c.scene_state() != 2 {
         return None;
     }
     let (x, z, level) = crate::player_here_tile(c)?;
@@ -476,20 +476,21 @@ pub(crate) fn frame(c: &client_adapter::Client, name: &str, hold: bool) {
     {
         return;
     }
-    let guards: Vec<_>=c.npc_ids.iter().take(c.npc_count.max(0) as usize).filter_map(|index| {
-        let npc=c.npc.get(*index as usize)?.as_ref()?;
-        let kind=c.cache.npcs.get(npc.r#type?)?;
+    let (base_x, base_z) = c.map_build_base();
+    let guards: Vec<_>=c.active_npc_indices().iter().filter_map(|index| {
+        let npc=c.npc(*index as usize)?;
+        let kind=c.cache().npcs.get(npc.r#type?)?;
         if kind.name != "Guard" {return None}
-        Some(json!({"index":index,"type":npc.r#type,"x":c.map_build_base_x+npc.route_x[0],"z":c.map_build_base_z+npc.route_z[0],"face_entity":npc.face_entity,"animation":npc.primary_anim}))
+        Some(json!({"index":index,"type":npc.r#type,"x":base_x+npc.route_x[0],"z":base_z+npc.route_z[0],"face_entity":npc.face_entity,"animation":npc.primary_anim}))
     }).take(16).collect();
-    slot.snapshot = json!({"client_tick":c.gens.player,"loop_cycle":c.loop_cycle,
-        "xp":c.stat_xp.get(17),"hp":c.stat_effective_level.get(3),
-        "position":crate::player_here_tile(c),"ingame":c.ingame,"scene_state":c.scene_state,
-        "drawing":c.draw,"hold":hold,"animation":c.local_player.as_ref().map(|p|p.primary_anim),
-        "spot_animation":c.local_player.as_ref().map(|p|p.spotanim_id),
-        "spot_animation_start_cycle":c.local_player.as_ref().map(|p|p.spotanim_last_cycle),
-        "face_entity":c.local_player.as_ref().map(|p|p.face_entity),
-        "chat":c.chat_text.first(),"guards":guards});
+    slot.snapshot = json!({"client_tick":c.api_gens().player,"loop_cycle":c.loop_cycle(),
+        "xp":c.stat_xp(17),"hp":c.stat_effective_level(3),
+        "position":crate::player_here_tile(c),"ingame":c.ingame(),"scene_state":c.scene_state(),
+        "drawing":c.draw_enabled(),"hold":hold,"animation":c.local_player().map(|p|p.primary_anim),
+        "spot_animation":c.local_player().map(|p|p.spotanim_id),
+        "spot_animation_start_cycle":c.local_player().map(|p|p.spotanim_last_cycle),
+        "face_entity":c.local_player().map(|p|p.face_entity),
+        "chat":c.latest_chat_text(),"guards":guards});
     slot.last_capture = Some(Instant::now());
 }
 pub(crate) fn sample(name: &str) -> Value {

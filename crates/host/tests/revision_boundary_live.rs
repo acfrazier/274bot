@@ -46,7 +46,7 @@ fn wait_for(
         if ready(snapshot) {
             return Ok(());
         }
-        if client.error_loading || Instant::now() >= deadline {
+        if client.error_loading() || Instant::now() >= deadline {
             record(
                 phase,
                 snapshot,
@@ -76,7 +76,8 @@ fn login_scene(
     if !interact::login(client, username, "test", false) {
         return Err(format!(
             "login failed: {} {}",
-            client.login_mes1, client.login_mes2
+            client.as_raw().login_mes1,
+            client.as_raw().login_mes2
         ));
     }
     wait_for(
@@ -90,7 +91,7 @@ fn login_scene(
 }
 
 fn logout(client: &mut Client, snapshot: &mut GameSnapshot, pump: &mut Pump) -> Result<(), String> {
-    let ifaces = Arc::clone(&client.ifaces);
+    let ifaces = Arc::clone(client.ifaces());
     if !client_adapter::logout(client, &ifaces) {
         return Err("logout: selected cache has no logout control".into());
     }
@@ -174,10 +175,10 @@ fn run() -> Result<(), String> {
     let mut client = template.prepare_client((serial % 1_000_000_000) as i32, false)?;
     client.as_raw_mut().draw = false;
     client.maininit();
-    if client.error_loading {
+    if client.error_loading() {
         return Err(format!(
             "asset initialization failed: {}",
-            client.last_progress_message
+            client.last_progress_message()
         ));
     }
     let mut snapshot = GameSnapshot::new();
@@ -386,7 +387,7 @@ fn run() -> Result<(), String> {
             .cloned()
             .ok_or("fixture missing a nearby closed Door")?;
         record("loc-request", &snapshot, json!({"loc": loc}));
-        let before_out = client.out.pos;
+        let before_out = client.as_raw().out.pos;
         accepted(
             Interactions::new(&snapshot, &mut client)
                 .interact(OpTarget::Loc(&loc), ActionSpec::Label("Open".into())),
@@ -396,9 +397,9 @@ fn run() -> Result<(), String> {
             "loc-dispatched",
             &snapshot,
             json!({
-                "outbound_bytes_added": client.out.pos - before_out,
-                "path": client.try_move_path,
-                "map_flag": [client.minimap_flag_x, client.minimap_flag_z],
+                "outbound_bytes_added": client.as_raw().out.pos - before_out,
+                "path": client.as_raw().try_move_path,
+                "map_flag": [client.as_raw().minimap_flag_x, client.as_raw().minimap_flag_z],
             }),
         );
         wait_for(
@@ -452,7 +453,7 @@ fn run() -> Result<(), String> {
         );
         Ok(())
     })();
-    if client.ingame {
+    if client.ingame() {
         client.logout();
     }
     result

@@ -507,7 +507,7 @@ impl BankChoiceState {
                 self.last_trace_at = now;
             }
         }
-        if !client.ingame || client.scene_state != 2 {
+        if !client.ingame() || client.scene_state() != 2 {
             return;
         }
 
@@ -754,10 +754,11 @@ fn submit_live_capture(
     receipt: Value,
     writer: &EvidenceWriter,
 ) -> Result<PendingChoiceCapture, String> {
-    if !client.ingame || client.scene_state != 2 {
+    if !client.ingame() || client.scene_state() != 2 {
         return Err(format!(
             "capture {label} requires ingame && scene_state == 2, got ingame={} scene_state={}",
-            client.ingame, client.scene_state
+            client.ingame(),
+            client.scene_state()
         ));
     }
     std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
@@ -768,10 +769,10 @@ fn submit_live_capture(
     let stem = format!("{epoch_ms}Z_{sequence:02}-{label}");
     let render_start = Instant::now();
     let mut renderer = client_adapter::render::Renderer::new_prefer(
-        client.config.lowmem,
+        client.config().lowmem,
         client_adapter::render::backend::BackendKind::Cpu,
     );
-    let was_draw = client.draw;
+    let was_draw = client.draw_enabled();
     client.set_draw(true);
     let frame = client.redraw_with(&mut renderer);
     client.set_draw(was_draw);
@@ -786,8 +787,8 @@ fn submit_live_capture(
     );
     let mut receipt = receipt;
     receipt["frame"] = json!({
-        "ingame": client.ingame,
-        "scene_state": client.scene_state,
+        "ingame": client.ingame(),
+        "scene_state": client.scene_state(),
         "renderer": "real Client CpuPix3D framebuffer",
         "width": pixels.width,
         "height": pixels.height,
@@ -1389,7 +1390,7 @@ fn run_quester_recovery_live() -> Result<(), String> {
             ) {
                 runner.tick_with_hold(client, hold.hold);
             }
-            if !client.ingame || client.scene_state != 2 {
+            if !client.ingame() || client.scene_state() != 2 {
                 return;
             }
             let progress = witness.latest_status.as_ref().is_some_and(|status| {

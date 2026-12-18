@@ -90,6 +90,7 @@ struct World {
 
 impl World {
     fn of(client: &Client) -> Self {
+        let raw = client.as_raw();
         let mut locs = 0;
         for level in 0..4 {
             for x in 0..104 {
@@ -101,13 +102,10 @@ impl World {
             }
         }
         Self {
-            session: client.gens.session,
-            zone: (
-                client.map_build_centre_zone_x,
-                client.map_build_centre_zone_z,
-            ),
-            scene_state: client.scene_state,
-            npcs: client.npc_count,
+            session: client.api_gens().session,
+            zone: (raw.map_build_centre_zone_x, raw.map_build_centre_zone_z),
+            scene_state: client.scene_state(),
+            npcs: raw.npc_count,
             locs,
         }
     }
@@ -175,7 +173,7 @@ fn frame(client: &mut Client, state: &Mutex<LiveState>) {
     let mut state = state.lock().unwrap();
     match state.phase {
         Phase::WaitReady => {
-            if !(client.ingame && client.scene_state == 2) {
+            if !(client.ingame() && client.scene_state() == 2) {
                 state.ready_since = None;
                 return;
             }
@@ -188,7 +186,7 @@ fn frame(client: &mut Client, state: &Mutex<LiveState>) {
                 return;
             }
             state.before = Some(world);
-            state.last_scene = client.scene_state;
+            state.last_scene = client.scene_state();
             state.phase = Phase::Faulted;
             match state.fault {
                 Fault::ProtocolError => {
@@ -205,25 +203,25 @@ fn frame(client: &mut Client, state: &Mutex<LiveState>) {
             }
         }
         Phase::Held => {
-            let idle_cycles = client.shell.idle_cycles;
+            let idle_cycles = client.input_shell().idle_cycles;
             state.idle_cycles_max = Some(
                 state
                     .idle_cycles_max
                     .map_or(idle_cycles, |max| max.max(idle_cycles)),
             );
-            if client.logout_timer > 0 {
+            if client.as_raw().logout_timer > 0 {
                 state.idle_request_seen = true;
             }
             if let Some(since) = state.held_since {
                 state.held_for = Some(since.elapsed());
             }
-            if !client.ingame {
+            if !client.ingame() {
                 state.left_world = true;
             }
         }
         Phase::Faulted | Phase::WaitRelog => {
-            let scene = if client.ingame {
-                client.scene_state
+            let scene = if client.ingame() {
+                client.scene_state()
             } else {
                 -1
             };
@@ -232,9 +230,9 @@ fn frame(client: &mut Client, state: &Mutex<LiveState>) {
                 state.last_scene = scene;
             }
             let before = state.before.expect("baseline").session;
-            if client.ingame && client.gens.session > before {
+            if client.ingame() && client.api_gens().session > before {
                 state.phase = Phase::WaitRelog;
-                if client.scene_state != 2 {
+                if client.scene_state() != 2 {
                     state.relog_since = None;
                     return;
                 }

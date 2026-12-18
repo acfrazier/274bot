@@ -69,8 +69,8 @@ impl frontend_core::frames::FrameHook for TuiFrameHook {
             sent: mainland_sent,
             name,
             enabled: *mainland,
-            ready: c.ingame && c.scene_state == 2 && c.local_player.is_some(),
-            last_login_reconnect: c.last_login_reconnect,
+            ready: c.ingame() && c.scene_state() == 2 && c.local_player().is_some(),
+            last_login_reconnect: c.last_login_reconnect(),
         };
         if seed_mainland_on_ready(c, &seed) {
             api::host_log!(

@@ -35,7 +35,7 @@ pub(in crate::session) fn publish_nav_debug_paint(
             .record(
                 name,
                 crate::nav_paint_cache::Facts {
-                    trail: crate::nav_paint_cache::trail_fingerprint(&client.try_move_path),
+                    trail: crate::nav_paint_cache::trail_fingerprint(client.try_move_path()),
                     ..facts
                 },
             );
@@ -59,7 +59,7 @@ pub(in crate::session) fn publish_nav_debug_paint(
             .record(
                 name,
                 crate::nav_paint_cache::Facts {
-                    trail: crate::nav_paint_cache::trail_fingerprint(&client.try_move_path),
+                    trail: crate::nav_paint_cache::trail_fingerprint(client.try_move_path()),
                     ..facts
                 },
             );

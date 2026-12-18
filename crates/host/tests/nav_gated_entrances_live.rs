@@ -385,7 +385,7 @@ fn save_frame(
 ) -> Result<(), String> {
     client.as_raw_mut().draw = true;
     let mut renderer = client_adapter::render::Renderer::new_prefer(
-        client.config.lowmem,
+        client.config().lowmem,
         client_adapter::render::backend::BackendKind::Cpu,
     );
     let output = client.redraw_with(&mut renderer);
@@ -434,7 +434,7 @@ fn logout_and_wait(client: &mut Client, snapshot: &mut GameSnapshot, pump: &mut 
     if !snapshot.ingame() {
         return true;
     }
-    let ifaces = Arc::clone(&client.ifaces);
+    let ifaces = Arc::clone(client.ifaces());
     client_adapter::logout(client, &ifaces)
         && wait_for(client, snapshot, pump, LOGOUT_TIMEOUT, |s| !s.ingame())
 }
@@ -464,7 +464,7 @@ fn login_after_logout(
             "logout_tick": logout_tick,
             "accepted": result.is_ok(),
             "response_code": result.as_ref().err().map(|error| error.code),
-            "message": format!("{} {}", client.login_mes1, client.login_mes2),
+            "message": format!("{} {}", client.as_raw().login_mes1, client.as_raw().login_mes2),
         }));
         receipt["relogin"][phase] = json!(attempts);
         write_receipt(receipt_path, receipt);
@@ -1213,7 +1213,7 @@ fn run_case(case: EntranceCase) {
         .expect("prepare CPU client");
     client.as_raw_mut().draw = false;
     client.maininit();
-    assert!(!client.error_loading, "client failed to load");
+    assert!(!client.error_loading(), "client failed to load");
     assert!(
         interact::login(&mut client, &account, &password, false),
         "local login refused"

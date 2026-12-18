@@ -926,6 +926,7 @@ impl DriverPacketCounts {
     #[cfg(all(feature = "live-harness", feature = "test-support"))]
     pub(crate) fn observe(&mut self, client: &Client, tick: u32) {
         let count = client
+            .as_raw()
             .out
             .has_observer()
             .then(api::interact::classified_driver_packet_count_for_test);

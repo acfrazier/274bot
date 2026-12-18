@@ -185,7 +185,7 @@ impl<Io> OperatorSession<Io> {
             host::player_here_tile,
             host::Host::publish_frontend_snapshot,
             host::step_walk_arm_follow,
-            |client| client.gens.player,
+            |client| client.api_gens().player,
         );
         #[cfg(feature = "live-harness")]
         let ops = ops.with_live_frame(crate::live::ScenarioFrame::new(

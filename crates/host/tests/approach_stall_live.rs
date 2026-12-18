@@ -216,7 +216,7 @@ fn live_engine_a_unreachable_op_refused_and_stall_watched() {
         .expect("prepare disposable live client");
     client.as_raw_mut().draw = false;
     client.maininit();
-    assert!(!client.error_loading, "client failed to load");
+    assert!(!client.error_loading(), "client failed to load");
     assert!(interact::login(&mut client, &account, &account, false));
     let mut world = World {
         client,

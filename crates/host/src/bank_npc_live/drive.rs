@@ -46,7 +46,7 @@ fn drive(client: &mut Client, live: &Mutex<Live>) {
 fn drive_login(client: &mut Client, g: &mut Live, now: Instant) {
     match g.phase.clone() {
         Phase::WaitReady => {
-            if client.ingame && client.scene_state == 2 && g.snap.local_player().is_some() {
+            if client.ingame() && client.scene_state() == 2 && g.snap.local_player().is_some() {
                 api::host_log!(
                     stderr;
                     api::hostlog::Category::BankOp,
@@ -64,7 +64,7 @@ fn drive_login(client: &mut Client, g: &mut Live, now: Instant) {
             g.phase = Phase::Relog;
         }
         Phase::Relog if now.duration_since(g.last_cheat) > Duration::from_secs(2) => {
-            let ifaces = Arc::clone(&client.ifaces);
+            let ifaces = Arc::clone(client.ifaces());
             if !client_adapter::logout(client, &ifaces) {
                 g.phase = Phase::Fail("logout iface missing".into());
                 return;
@@ -74,8 +74,8 @@ fn drive_login(client: &mut Client, g: &mut Live, now: Instant) {
             g.phase = Phase::WaitRelog;
         }
         Phase::WaitRelog => {
-            if client.ingame
-                && client.scene_state == 2
+            if client.ingame()
+                && client.scene_state() == 2
                 && g.snap.local_player().is_some()
                 && g.snap.inventory_size() > 0
             {
@@ -85,7 +85,7 @@ fn drive_login(client: &mut Client, g: &mut Live, now: Instant) {
                     api::hostlog::Level::Info,
                     "live_bank_fetch: relogged tile={:?} side_icon[3]={} inventory_size={}",
                     g.snap.tile(),
-                    client.side_icon[3],
+                    client.as_raw().side_icon[3],
                     g.snap.inventory_size()
                 );
                 g.phase = Phase::TutorialReseed;
@@ -365,7 +365,7 @@ fn run_leg(client: &mut Client, g: &mut Live, leg: usize, spec: LegSpec, now: In
     let Some(here) = g.snap.tile() else {
         return;
     };
-    if g.run.latch != Some((client.gens.player, here))
+    if g.run.latch != Some((client.api_gens().player, here))
         && !pump_leg_once(client, g, spec, here, &label)
     {
         return;
@@ -377,7 +377,7 @@ fn run_leg(client: &mut Client, g: &mut Live, leg: usize, spec: LegSpec, now: In
             api::hostlog::Category::BankOp,
             api::hostlog::Level::Info,
             "live_bank_fetch: {label}: bank open: side_icon[3]={} inventory={:?} inv()={:?} bank_side={:?}",
-            client.side_icon[3],
+            client.as_raw().side_icon[3],
             rows(g.snap.inventory()),
             g.snap.inv(),
             rows(g.snap.bank_side()),
@@ -400,7 +400,7 @@ fn pump_leg_once(
     label: &str,
 ) -> bool {
     let world = g.world(spec);
-    let key = (client.gens.player, here);
+    let key = (client.api_gens().player, here);
     g.run.latch = Some(key);
     let front_before = g.session_front(spec.owner).flatten();
     client.as_raw_mut().menu_action[0] = -1;
@@ -440,10 +440,10 @@ fn pump_leg_once(
     g.run.pumps += 1;
     let front_after = g.session_front(spec.owner).flatten();
     let action = (
-        client.menu_action[0],
-        client.menu_param_a[0],
-        client.menu_param_b[0],
-        client.menu_param_c[0],
+        client.as_raw().menu_action[0],
+        client.as_raw().menu_param_a[0],
+        client.as_raw().menu_param_b[0],
+        client.as_raw().menu_param_c[0],
     );
     if let Some(open) = open_send_after_pump(
         front_before == Some(BankStep::Open) || front_after == Some(BankStep::Open),
@@ -544,7 +544,7 @@ fn finish_leg(
             api::hostlog::Category::BankOp,
             api::hostlog::Level::Info,
             "live_bank_fetch: {label}: waiting for bank-close observation player_tick={}",
-            client.gens.player
+            client.api_gens().player
         );
         return;
     }
@@ -624,5 +624,6 @@ fn open_used(
 }
 
 fn client_scene_to_world(client: &Client, sx: i32, sz: i32) -> (i32, i32) {
-    (client.map_build_base_x + sx, client.map_build_base_z + sz)
+    let (base_x, base_z) = client.map_build_base();
+    (base_x + sx, base_z + sz)
 }

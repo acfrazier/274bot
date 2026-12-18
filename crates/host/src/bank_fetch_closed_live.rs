@@ -737,7 +737,7 @@ fn pump_frame(client: &mut Client, snapshot: &mut GameSnapshot, ctx: PumpFrameCt
         trace,
     } = ctx;
     snapshot.rebuild(client);
-    if !(client.ingame && client.scene_state == 2) {
+    if !(client.ingame() && client.scene_state() == 2) {
         return;
     }
     let Some(here) = snapshot.tile() else {
@@ -770,7 +770,7 @@ fn pump_frame(client: &mut Client, snapshot: &mut GameSnapshot, ctx: PumpFrameCt
     if !guard.pumping || !WalkArm::may_follow(hold) {
         return;
     }
-    let key = (client.gens.player, here);
+    let key = (client.api_gens().player, here);
     if guard.latch == Some(key) {
         return;
     }

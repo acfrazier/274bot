@@ -203,7 +203,7 @@ pub(super) fn observe_gameplay_phase(c: &client_adapter::Client, name: &str, run
     let Some(slot) = phases.slots.get_mut(name) else {
         return;
     };
-    let ready = c.ingame && c.scene_state == 2;
+    let ready = c.ingame() && c.scene_state() == 2;
     let food = if ready {
         food_item_id.and_then(|food_item_id| inventory_food_count(c, slot, food_item_id))
     } else {
@@ -214,11 +214,11 @@ pub(super) fn observe_gameplay_phase(c: &client_adapter::Client, name: &str, run
     slot.tile = duel_scene_tile(c);
     slot.observe(
         rule,
-        c.gens.player_info,
+        c.api_gens().player_info,
         PhaseFrame {
             ready,
             running,
-            bank_open: c.main_modal_id == 5292,
+            bank_open: c.main_modal_id() == 5292,
         },
         food,
     );

@@ -47,8 +47,9 @@ pub(super) struct ClientCheckpointState {
 
 /// Capture a packet checkpoint for a live `Client`.
 pub fn capture_packet_checkpoint(client: &Client) -> PacketCheckpoint {
+    let out = &client.raw().out;
     PacketCheckpoint::new(ClientCheckpointState {
-        start: client.out.pos,
-        cipher: client.out.random.clone(),
+        start: out.pos,
+        cipher: out.random.clone(),
     })
 }

@@ -741,7 +741,7 @@ fn ripcords_trip_before_policy_dispatch_and_stay_clear_when_supplies_remain() {
         .map_or(2434, |dose| dose.id);
 
     let mut drv = NeuralCombatDriver::from_cache(&cache, cfg).expect("driver");
-    let before_pkts = client.out.committed_packet_count();
+    let before_pkts = client.as_raw().out.committed_packet_count();
     let snap = snapshot_with_supplies(ego, 25, 50, Vec::new());
     assert_eq!(
         drv.step(&mut client, &snap, &tables, None, &mut rng)
@@ -751,7 +751,7 @@ fn ripcords_trip_before_policy_dispatch_and_stay_clear_when_supplies_remain() {
         ))
     );
     assert_eq!(drv.ticks_elapsed(), 0);
-    assert_eq!(client.out.committed_packet_count(), before_pkts);
+    assert_eq!(client.as_raw().out.committed_packet_count(), before_pkts);
 
     drv.reset();
     let snap = snapshot_with_supplies(ego, 54, 50, Vec::new());

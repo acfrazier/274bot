@@ -89,7 +89,7 @@ pub fn bind_lockstep_observer(
     client: &mut Client,
     slot_input: &Arc<SlotInput>,
 ) -> Arc<LockstepWireObserver> {
-    slot_input.observe_input_session(client.revision(), client.gens.session);
+    slot_input.observe_input_session(client.revision(), client.api_gens().session);
     let wire_observer = LockstepWireObserver::new(Arc::clone(slot_input));
     let dyn_obs: Arc<dyn PacketObserver> = wire_observer.clone();
     client.set_outbound_observer(Some(dyn_obs));
@@ -106,7 +106,7 @@ pub fn flush_outbound_wire(
     Driver::finish_pending_packet(client);
     let observed = observer.take_pending_bytes();
     let _ = observer.take_pending_packets();
-    let pos = client.out.pos;
+    let pos = client.outbound_len();
     let byte_len = pos as u64;
     if observed != byte_len {
         return Err(LockstepGymError::Packet(format!(
@@ -145,14 +145,14 @@ pub struct SyncTarget {
 }
 
 pub(crate) fn stream_bytes_in(client: &Client) -> u64 {
-    client.stream.as_ref().map_or(0, |s| s.bytes_in())
+    client.stream_traffic().map_or(0, |(bytes_in, _)| bytes_in)
 }
 
 fn client_reached_target(client: &Client, target: SyncTarget) -> bool {
-    let scene_ok = !target.require_scene_ready || client.scene_state == 2;
+    let scene_ok = !target.require_scene_ready || client.scene_state() == 2;
     stream_bytes_in(client) >= target.target_out_bytes
-        && client.gens.player_info >= target.target_player_info
-        && client.gens.npc_info >= target.target_npc_info
+        && client.api_gens().player_info >= target.target_player_info
+        && client.api_gens().npc_info >= target.target_npc_info
         && scene_ok
 }
 
@@ -161,11 +161,11 @@ fn sync_timeout_err(username: &str, client: &Client, target: SyncTarget) -> Lock
         username: username.to_owned(),
         bytes_in: stream_bytes_in(client),
         target_bytes: target.target_out_bytes,
-        pi: client.gens.player_info,
+        pi: client.api_gens().player_info,
         target_pi: target.target_player_info,
-        ni: client.gens.npc_info,
+        ni: client.api_gens().npc_info,
         target_ni: target.target_npc_info,
-        scene_state: client.scene_state,
+        scene_state: client.scene_state(),
     }
 }
 
@@ -186,7 +186,7 @@ pub fn poll_client_until_synced(
         if client_reached_target(client, target) {
             break;
         }
-        if !client.ingame || client.stream.is_none() {
+        if !client.ingame() || !client.stream_connected() {
             if matches!(
                 client.take_session_exit_reason(),
                 Some(SessionExitReason::ServerLogout { .. })
@@ -215,7 +215,7 @@ pub fn poll_client_until_logged_out(
     let deadline = Instant::now() + timeout;
     loop {
         poll_network(client);
-        if !client.ingame || client.stream.is_none() {
+        if !client.ingame() || !client.stream_connected() {
             if let Some(
                 reason @ (SessionExitReason::ProtocolError { .. }
                 | SessionExitReason::DeadServerDeadline { .. }),
@@ -243,9 +243,8 @@ fn advance_client_tick_and_publish(
     client.advance_lockstep_tick();
     let drain = pump.drain_client(client);
     if drain.packet_delta > 0 {
-        client
-            .out
-            .observe_tick(client.gens.player_info, client.gens.session);
+        let gens = client.api_gens();
+        client.observe_outbound_tick(gens.player_info, gens.session);
     }
     crate::publish_snapshot(snapshot, client, drain);
 }

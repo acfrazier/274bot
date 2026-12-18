@@ -15,9 +15,9 @@ pub(crate) fn gatherer_frame(c: &client_adapter::Client, name: &str, run_state: 
     if !GATHERER_ENABLED.load(Ordering::Relaxed) {
         return;
     }
-    let tick = c.gens.player_info;
-    let xp = c.stat_xp.get(GATHERER_WOODCUTTING_STAT).copied();
-    let combat = c.local_player.as_ref().map(|player| player.combat_level);
+    let tick = c.api_gens().player_info;
+    let xp = c.stat_xp(GATHERER_WOODCUTTING_STAT);
+    let combat = c.local_player().map(|player| player.combat_level);
     let tile = current_tile(c);
     let mut all = GATHERER_FLEET
         .lock()

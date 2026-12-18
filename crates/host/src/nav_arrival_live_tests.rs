@@ -1376,7 +1376,7 @@ fn prepare_mainland_account(
     if state.setup_error.is_some() {
         return false;
     }
-    let ingame = client.ingame && client.scene_state == 2;
+    let ingame = client.ingame() && client.scene_state() == 2;
     match state.mainland_setup {
         MainlandSetup::HopMainland if ingame => {
             let (x, z, level) = MAINLAND;
@@ -1412,19 +1412,19 @@ fn prepare_mainland_account(
                 state.mainland_setup = MainlandSetup::Ready;
                 return true;
             }
-            let ifaces = Arc::clone(&client.ifaces);
+            let ifaces = Arc::clone(client.ifaces());
             if !client_adapter::logout(client, &ifaces) {
                 state.setup_error = Some("Tutorial logout interface was unavailable".into());
             } else {
                 arm.arm_explicit_login();
                 state.mainland_setup = MainlandSetup::AwaitRelog {
-                    from_session: client.gens.session,
+                    from_session: client.api_gens().session,
                 };
             }
         }
         MainlandSetup::AwaitRelog { from_session }
             if ingame
-                && client.gens.session != from_session
+                && client.api_gens().session != from_session
                 && diagnostic_view(snapshot).inventory().is_some()
                 && diagnostic_view(snapshot).equipment().is_some() =>
         {
@@ -1446,7 +1446,7 @@ fn prepare_gnome_account(
         "setstat defence 40",
         "give lobster 6",
     ];
-    let ingame = client.ingame && client.scene_state == 2;
+    let ingame = client.ingame() && client.scene_state() == 2;
     match state.gnome_setup {
         GnomeSetup::Seed(index) if ingame => {
             if !api::interact::cheat(client, SEEDS[index]).is_sent() {
@@ -1506,8 +1506,8 @@ fn frame_hook(
             && state.target.is_none()
             && state.teleport_sent
             && tile == Some(seed)
-            && client.ingame
-            && client.scene_state == 2
+            && client.ingame()
+            && client.scene_state() == 2
         {
             state.target = yew_walk(&snapshot, seed);
         }
@@ -1517,8 +1517,8 @@ fn frame_hook(
             None
         };
         state.scene = SceneProof {
-            ingame: client.ingame,
-            scene_state: client.scene_state,
+            ingame: client.ingame(),
+            scene_state: client.scene_state(),
             player_tile: tile,
             target_loc_visible: state.target.as_ref().is_some_and(|target| {
                 target.loc_id.is_some_and(|id| {
@@ -1566,7 +1566,7 @@ fn frame_hook(
                 "tick": snapshot.tick(),
                 "elapsed_ms": elapsed_ms,
                 "tile": tile,
-                "scene": client.scene_state,
+                "scene": client.scene_state(),
                 "walking": walking,
                 "map_flag": snapshot.map_flag(),
                 "actor_moving": snapshot.local_player().map(|p| p.player.actor.moving),
@@ -1588,8 +1588,8 @@ fn frame_hook(
         if prepare_mainland {
             if scenario == Scenario::GnomeMaze
                 && state.mainland_setup == MainlandSetup::HopMainland
-                && client.ingame
-                && client.scene_state == 2
+                && client.ingame()
+                && client.scene_state() == 2
             {
                 state.gnome_initial_facts = Some(combat_facts_json(diagnostic_view(&snapshot)));
             }
@@ -1609,7 +1609,7 @@ fn frame_hook(
                 "setstat defence 99",
                 "give 1doseantipoison 1",
             ];
-            if !(client.ingame && client.scene_state == 2) || state.setup_error.is_some() {
+            if !(client.ingame() && client.scene_state() == 2) || state.setup_error.is_some() {
                 return;
             }
             let proof = state
@@ -1648,7 +1648,7 @@ fn frame_hook(
         {
             return;
         }
-        if !(client.ingame && client.scene_state == 2) || state.setup_error.is_some() {
+        if !(client.ingame() && client.scene_state() == 2) || state.setup_error.is_some() {
             return;
         }
         if scenario == Scenario::AdmissionImmune {
@@ -2315,13 +2315,13 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
         };
         advance(&mut client);
         assert_eq!(
-            client.cheat_packets_sent(),
+            client.as_raw().cheat_packets_sent(),
             1,
             "{scenario:?}: only the mainland teleport"
         );
         advance(&mut client);
         assert_eq!(
-            client.cheat_packets_sent(),
+            client.as_raw().cheat_packets_sent(),
             1,
             "{scenario:?}: still on the island"
         );
@@ -2335,7 +2335,7 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
         client.as_raw_mut().gens.player_info += 1;
         advance(&mut client);
         assert_eq!(
-            client.cheat_packets_sent(),
+            client.as_raw().cheat_packets_sent(),
             1,
             "{scenario:?}: scene still loading"
         );
@@ -2343,7 +2343,7 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
         client.as_raw_mut().scene_state = 2;
         advance(&mut client);
         assert_eq!(
-            client.cheat_packets_sent(),
+            client.as_raw().cheat_packets_sent(),
             3,
             "{scenario:?}: write and read tutorial"
         );
@@ -2351,7 +2351,7 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
         client.as_raw_mut().gens.chat += 1;
         advance(&mut client);
         assert_eq!(
-            client.cheat_packets_sent(),
+            client.as_raw().cheat_packets_sent(),
             3,
             "{scenario:?}: tutorial is not complete"
         );
@@ -2366,7 +2366,7 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
         if scenario == Scenario::LumbridgeDoor {
             advance(&mut client);
             assert_eq!(
-                client.cheat_packets_sent(),
+                client.as_raw().cheat_packets_sent(),
                 4,
                 "only the door-seed teleport"
             );
@@ -2389,7 +2389,7 @@ fn arrival_scenes_wait_for_observed_tutorial_completion() {
             ));
             assert!(!state.prime_seed_sent && !state.teleport_sent);
             assert_eq!(
-                client.cheat_packets_sent(),
+                client.as_raw().cheat_packets_sent(),
                 3,
                 "{scenario:?}: awaiting relog"
             );

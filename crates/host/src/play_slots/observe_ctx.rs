@@ -65,7 +65,7 @@ impl<'a> SlotObserveCtx<'a> {
         self.debug_replies = crate::debug_replies::DebugReplies::default();
         self.session_epoch = self.session_epoch.wrapping_add(1);
         self.nav_world_state_cache.clear();
-        if c.ingame {
+        if c.ingame() {
             self.args
                 .arm
                 .set_script_active(script_active(&self.args.slot_scripts, self.username));
@@ -259,7 +259,7 @@ impl<'a> SlotObserveCtx<'a> {
             let refusals = dispatch_wires(c, nav_snapshot, wires.into(), hold);
             self.record_wire_refusals(refusals);
         }
-        let nav_key = (c.gens.player, pass.here);
+        let nav_key = (c.api_gens().player, pass.here);
         if tick_edge && !manual_guard_observed {
             let mut navs = self
                 .args
@@ -384,7 +384,7 @@ impl<'a> SlotObserveCtx<'a> {
                     completion_state,
                     run_policy,
                 );
-                let ingame = c.ingame;
+                let ingame = c.ingame();
                 c.set_journal_paint_hidden(ingame && completion.journal_paint_hidden);
             }
         }
@@ -497,7 +497,7 @@ pub(super) fn dispatch_frame_tail(
     run_policy: &mut ScriptRunPolicy,
     tail: FrameTail,
 ) -> bool {
-    let ingame = c.ingame;
+    let ingame = c.ingame();
     c.set_journal_paint_hidden(ingame && tail.journal_paint_hidden);
     ctx.dispatch_wires_and_nav(
         c,

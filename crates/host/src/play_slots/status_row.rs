@@ -165,10 +165,10 @@ impl<'a> SlotFrameRunner<'a> {
             name,
             StartupSample {
                 ready: input.ready,
-                client_ingame: c.ingame,
+                client_ingame: c.ingame(),
             },
         );
-        s.runenergy = if input.ready { c.runenergy } else { 0 };
+        s.runenergy = if input.ready { c.runenergy() } else { 0 };
         s.run_sends = input.run_sends;
         s.main_modal_id = self.nav_snapshot.modals().main;
         s.welcome_hold = input.welcome_step.hold;
@@ -214,9 +214,9 @@ impl<'a> SlotFrameRunner<'a> {
 fn apply_status_stream_facts(c: &Client, s: &mut crate::play_status::SlotStatus, ready: bool) {
     copy_stream_bytes(c, s);
     s.chat_head = if ready {
-        c.chat_text[0].clone()
+        c.latest_chat_text().to_owned()
     } else {
         String::new()
     };
-    s.chat_seq = if ready { c.chat_seq } else { 0 };
+    s.chat_seq = if ready { c.chat_seq() } else { 0 };
 }

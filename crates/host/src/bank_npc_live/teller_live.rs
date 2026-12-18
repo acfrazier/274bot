@@ -158,10 +158,10 @@ pub(crate) struct TellerFrame {
 pub(crate) fn render_teller_frame(client: &mut Client) -> Result<TellerFrame, String> {
     let render_start = Instant::now();
     let mut renderer = client_adapter::render::Renderer::new_prefer(
-        client.config.lowmem,
+        client.config().lowmem,
         client_adapter::render::backend::BackendKind::Cpu,
     );
-    let was_draw = client.draw;
+    let was_draw = client.draw_enabled();
     client.set_draw(true);
     let frame = client.redraw_with(&mut renderer);
     client.set_draw(was_draw);
@@ -286,7 +286,7 @@ fn teller_frame(client: &mut Client, shared: &Mutex<TellerLive>, account: &str) 
     let now = Instant::now();
     let capture = {
         let mut live = shared.lock();
-        if client.ingame && client.scene_state == 2 {
+        if client.ingame() && client.scene_state() == 2 {
             live.trace.live_tile = snapshot.tile().map(|(x, z, level)| [x, z, level]);
             live.trace.live_bank_open = Some(snapshot.bank_component_id() >= 0);
             live.trace.live_inventory_law = Some(count_item(snapshot.inventory(), LAW_RUNE_ID));
@@ -355,7 +355,7 @@ fn advance_login(
 ) {
     match live.phase {
         TellerPrep::WaitLogin => {
-            if client.ingame && client.scene_state == 2 && snapshot.local_player().is_some() {
+            if client.ingame() && client.scene_state() == 2 && snapshot.local_player().is_some() {
                 live.phase = TellerPrep::SkipTutorial;
                 live.last_action = now;
             }
@@ -368,7 +368,7 @@ fn advance_login(
             live.phase = TellerPrep::Logout;
         }
         TellerPrep::Logout if now.duration_since(live.last_action) >= Duration::from_secs(2) => {
-            let ifaces = Arc::clone(&client.ifaces);
+            let ifaces = Arc::clone(client.ifaces());
             if client_adapter::logout(client, &ifaces) {
                 live.offline_seen = false;
                 live.phase = TellerPrep::WaitRelog;
@@ -390,10 +390,10 @@ fn advance_relog_teleport(
 ) {
     match live.phase {
         TellerPrep::WaitRelog => {
-            if !client.ingame {
+            if !client.ingame() {
                 live.offline_seen = true;
             } else if live.offline_seen
-                && client.scene_state == 2
+                && client.scene_state() == 2
                 && snapshot.local_player().is_some()
                 && snapshot.inventory_size() > 0
             {

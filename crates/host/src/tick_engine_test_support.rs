@@ -363,7 +363,7 @@ impl TickEngineTestHook {
         CURRENT_HOOK.with(|current| {
             *current.borrow_mut() = Some(Arc::clone(self));
         });
-        let session = client.gens.session;
+        let session = client.api_gens().session;
         let should_install = {
             let mut state = self.state.lock().expect("tick-engine hook poisoned");
             if state.observer_session == Some(session) {

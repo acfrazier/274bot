@@ -54,21 +54,21 @@ pub(crate) fn slot_want_cpu(input: Option<&SlotInput>) -> bool {
 pub(crate) fn frame_cadence(client: &Client, input: Option<&SlotInput>) -> bool {
     input.map(|i| i.enabled()).unwrap_or(false)
         || input.is_some_and(SlotInput::key_input_active)
-        || (client.draw
+        || (client.draw_enabled()
             && (input.map(|i| i.full_rate()).unwrap_or(false)
-                || (client.ingame && client.scene_state != 2)))
+                || (client.ingame() && client.scene_state() != 2)))
 }
 
 /// A watch-only 1 fps sidecar: the renderer is on but nothing needs the
 /// 20 ms loop (no capture, no full-rate, not still loading) — it parks on
 /// the 1 s wall-clock repaint bound.
 pub(crate) fn watch_only(client: &Client, input: Option<&SlotInput>) -> bool {
-    client.draw && !frame_cadence(client, input)
+    client.draw_enabled() && !frame_cadence(client, input)
 }
 
 /// Payload bytes the client's stream has consumed; 0 when no stream.
 pub(crate) fn stream_bytes(client: &Client) -> u64 {
-    client.stream.as_ref().map(|s| s.bytes_in()).unwrap_or(0)
+    client.stream_traffic().map_or(0, |(bytes_in, _)| bytes_in)
 }
 
 /// Why a head was retired from the slot.
@@ -175,9 +175,9 @@ pub(crate) fn build_poll_fds(
     }
     let mut socket = None;
     if poll_socket {
-        if let Some(stream) = client.stream.as_ref() {
+        if let Some(fd) = client.stream_fd() {
             fds[n] = libc::pollfd {
-                fd: stream.fd(),
+                fd,
                 events: libc::POLLIN,
                 revents: 0,
             };

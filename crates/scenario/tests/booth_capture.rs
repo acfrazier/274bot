@@ -152,7 +152,7 @@ fn dump_bank_locs() {
         |_| (None, None),
         move |c, _, _hold| {
             c.set_draw(true);
-            if !(c.ingame && c.scene_state == 2) {
+            if !(c.ingame() && c.scene_state() == 2) {
                 return;
             }
             if dumped_flag.swap(true, Ordering::Relaxed) {

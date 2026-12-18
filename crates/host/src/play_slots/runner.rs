@@ -165,7 +165,7 @@ impl<'a> SlotFrameRunner<'a> {
             ready,
             hold: false,
             guardian_hold: false,
-            client_active: c.ingame && !session_boundary,
+            client_active: c.ingame() && !session_boundary,
             manual: false,
         };
         self.holds_and_ready(&mut flags, status, &welcome_step);
@@ -362,14 +362,14 @@ impl<'a> SlotFrameRunner<'a> {
     ) -> (crate::DrainResult, bool) {
         #[cfg(feature = "test-support")]
         self.bind_native_test_hook(c);
-        if !c.ingame {
+        if !c.ingame() {
             self.step_logged_out_title_frame(c);
         }
         let (drain, session_boundary) = self.drain_and_boundary(c);
         self.nav_snapshot
             .set_loc_projection_wanted(run_policy.loc_projection_wanted());
         crate::publish_snapshot(&mut self.nav_snapshot, c, drain);
-        if session_boundary && c.ingame {
+        if session_boundary && c.ingame() {
             self.start_session_condition(c, self.ctx.username);
         }
         self.ctx.args.slot_bank.observe_frame(&self.nav_snapshot);
@@ -407,7 +407,7 @@ impl<'a> SlotFrameRunner<'a> {
             self.ctx.username,
             BoundarySample {
                 session_changed: drain.session_changed,
-                client_ingame: c.ingame,
+                client_ingame: c.ingame(),
                 snapshot_ingame: self.nav_snapshot.ingame(),
             },
         );
@@ -429,7 +429,7 @@ impl<'a> SlotFrameRunner<'a> {
             .condition
             .session_started(
                 self.nav_snapshot.tick(),
-                c.chat_seq as i32,
+                c.chat_seq() as i32,
                 self.ctx
                     .args
                     .slot_world
@@ -664,7 +664,7 @@ impl<'a> SlotFrameRunner<'a> {
         let args = self.ctx.args;
         let neural = &args.slot_neural;
         let name = self.ctx.username;
-        if !c.ingame {
+        if !c.ingame() {
             neural
                 .hub
                 .notify_session_exit(name, &self.nav_snapshot, c, neural.game_data.as_ref());
@@ -709,7 +709,7 @@ impl<'a> SlotFrameRunner<'a> {
             self.ctx.args.slot_wake.wake();
         }
         super::worker::sync_offline_title_state(self.ctx.args, self.ctx.username);
-        if should_handshake(&self.ctx.args.arm, c.ingame) {
+        if should_handshake(&self.ctx.args.arm, c.ingame()) {
             *self.title_park_reason = None;
         } else {
             let reason = self.ctx.args.arm.relog_park_reason();

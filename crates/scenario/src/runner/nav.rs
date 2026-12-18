@@ -126,7 +126,7 @@ impl ScenarioRunner {
         }
         let route = route.clone();
         if crate::debug_enabled() {
-            let lp = client.local_player.as_ref();
+            let lp = client.local_player();
             let phys = lp.map(|p| ((p.x - 64) / 128, (p.z - 64) / 128));
             eprintln!(
                 "[nav-runner] game_tick={} snap={:?} phys={:?} dest={:?} legs={} base=({},{}) route={:?} player_gen={} snapshot_game_tick={}",
@@ -135,8 +135,8 @@ impl ScenarioRunner {
                 phys,
                 route.dest,
                 route.legs.len(),
-                client.map_build_base_x, client.map_build_base_z,
-                lp.map(|p| (p.route_x[0], p.route_z[0])), client.gens.player, self.snapshot.tick(),
+                client.map_build_base().0, client.map_build_base().1,
+                lp.map(|p| (p.route_x[0], p.route_z[0])), client.api_gens().player, self.snapshot.tick(),
             );
         }
         let outcome = {

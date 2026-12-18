@@ -55,7 +55,7 @@ fn gather_deduped_npcs(
 ) -> BTreeMap<usize, ObservedArenaNpc<'_>> {
     let mut map: BTreeMap<usize, ObservedArenaNpc<'_>> = BTreeMap::new();
     for slot in slots.iter().filter(|s| !s.logged_out) {
-        let loop_cycle = slot.client.loop_cycle;
+        let loop_cycle = slot.client.loop_cycle();
         for npc in slot
             .snapshot
             .npcs()
@@ -86,7 +86,7 @@ fn client_npc_has_fresh_hitmark(
     npc_index: usize,
     loop_cycle: i32,
 ) -> bool {
-    let Some(cn) = client.npc.get(npc_index).and_then(|s| s.as_ref()) else {
+    let Some(cn) = client.npc(npc_index) else {
         return false;
     };
     // CLIENT: `vendor/fr-client-rust` `client_entity.rs:437` stamps fresh hitmarks at

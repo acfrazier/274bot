@@ -14,9 +14,11 @@ mod scene;
 mod trade;
 mod widgets;
 
-pub use actors::{actor_observation, attacked_by_player, PLAYER_FACE_BASE};
-pub use inventory::{cache_held_ops, tab_inv_component};
-pub use menu::menu_entries;
+pub(super) use actors::actor_observation;
+pub use actors::{attacked_by_player, PLAYER_FACE_BASE};
+pub use inventory::cache_held_ops;
+pub(super) use inventory::tab_inv_component;
+pub(super) use menu::menu_entries;
 pub(super) use scene::loc_dirty_bits;
 
 pub(super) fn gate_moved(

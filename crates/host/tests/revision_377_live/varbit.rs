@@ -52,8 +52,8 @@ fn observation_scenario(
 fn sample(snapshot: &GameSnapshot, client: &Client) -> Value {
     json!({
         "tick": snapshot.tick(),
-        "session": client.gens.session,
-        "varp_generation": client.gens.varp,
+        "session": client.api_gens().session,
+        "varp_generation": client.api_gens().varp,
         "tile": snapshot.tile(),
         "bases": ([BASE_ID, PRIVATE_BASE].map(|id| json!({
             "id": id,
@@ -76,14 +76,14 @@ fn candidate(
     bits: (i32, i32),
 ) -> Result<VarbitValue, String> {
     let definition = client
-        .cache
+        .cache()
         .varbits
         .get(usize::try_from(id).map_err(|error| error.to_string())?)
         .ok_or_else(|| format!("missing expected varbit {id}"))?;
     if (definition.basevar, definition.startbit, definition.endbit) != (base, bits.0, bits.1) {
         return Err(format!("unexpected cache definition for varbit {id}"));
     }
-    varbit_value(snapshot, &client.cache, id).map_err(|error| format!("{error:?}"))
+    varbit_value(snapshot, client.cache(), id).map_err(|error| format!("{error:?}"))
 }
 
 fn observer_check(
@@ -100,9 +100,9 @@ fn observer_check(
     runner.set_scene_settle(Duration::ZERO);
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        let sent_before = client.out.pos;
+        let sent_before = client.as_raw().out.pos;
         runner.tick(client);
-        if client.out.pos != sent_before {
+        if client.as_raw().out.pos != sent_before {
             return Err("ObserveVarbit sent client output".into());
         }
         if matches!(
@@ -154,8 +154,8 @@ fn pull_lever(
     log: &mut fs::File,
 ) -> Result<ObservedVarpWitness, String> {
     let before_tick = snapshot.tick();
-    let before_generation = client.gens.varp;
-    let before_session = client.gens.session;
+    let before_generation = client.api_gens().varp;
+    let before_session = client.api_gens().session;
     let before = candidate(snapshot, client, KNOWN_ID, BASE_ID, (1, 1))?;
     let VarbitObservation::Unknown { base_value, .. } = before.observation;
     if base_value == expected {
@@ -186,7 +186,7 @@ fn pull_lever(
                     .any(|row| row.index == BASE_ID && row.value == expected)
         },
     )?;
-    if client.gens.session != before_session || client.gens.varp == before_generation {
+    if client.api_gens().session != before_session || client.api_gens().varp == before_generation {
         return Err("lever base value lacks a same-session post-action varp publication".into());
     }
     write_record(log, "action-result", sample(snapshot, client))?;
@@ -224,7 +224,7 @@ fn varbit_377_known_and_missing_are_read_only() -> Result<(), String> {
     client.as_raw_mut().draw = false;
     client.maininit();
     assert_377_client(&client, false)?;
-    if client.error_loading {
+    if client.error_loading() {
         return Err("377 asset initialization failed".into());
     }
     let mut snapshot = GameSnapshot::new();
@@ -265,7 +265,7 @@ fn varbit_377_known_and_missing_are_read_only() -> Result<(), String> {
                 state.ingame() && state.scene_state() == 2 && state.tile() == Some((3220, 3220, 0))
             },
         )?;
-        let ifaces = Arc::clone(&client.ifaces);
+        let ifaces = Arc::clone(client.ifaces());
         if !client_adapter::logout(&mut client, ifaces.as_slice()) {
             return Err("mainland fixture logout unavailable".into());
         }
@@ -322,8 +322,8 @@ fn varbit_377_known_and_missing_are_read_only() -> Result<(), String> {
         }
         let private = candidate(&snapshot, &client, PRIVATE_ID, PRIVATE_BASE, (0, 3))?;
         let missing_id =
-            i32::try_from(client.cache.varbits.len()).map_err(|error| error.to_string())?;
-        if varbit_value(&snapshot, &client.cache, missing_id)
+            i32::try_from(client.cache().varbits.len()).map_err(|error| error.to_string())?;
+        if varbit_value(&snapshot, client.cache(), missing_id)
             != Err(VarbitUnavailable::MissingDefinition { id: missing_id })
         {
             return Err("missing varbit id did not return MissingDefinition".into());
@@ -423,7 +423,7 @@ fn varbit_377_known_and_missing_are_read_only() -> Result<(), String> {
                 "stale_witness": stale_witness, "wrong_index": wrong_index,
             }),
         )?;
-        let ifaces = Arc::clone(&client.ifaces);
+        let ifaces = Arc::clone(client.ifaces());
         if !client_adapter::logout(&mut client, ifaces.as_slice()) {
             return Err("terminal clean logout unavailable".into());
         }

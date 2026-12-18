@@ -3,14 +3,15 @@ use super::*;
 /// The local player's world tile, only while the scene is built (`scene_state
 /// == 2`), the same base + route head a snapshot reports.
 pub(super) fn duel_scene_tile(c: &client_adapter::Client) -> Option<(i32, i32, i32)> {
-    if !c.ingame || c.scene_state != 2 {
+    if !c.ingame() || c.scene_state() != 2 {
         return None;
     }
-    c.local_player.as_ref().map(|lp| {
+    let (base_x, base_z) = c.map_build_base();
+    c.local_player().map(|lp| {
         (
-            c.map_build_base_x + lp.route_x[0],
-            c.map_build_base_z + lp.route_z[0],
-            c.minusedlevel,
+            base_x + lp.route_x[0],
+            base_z + lp.route_z[0],
+            c.minused_level(),
         )
     })
 }

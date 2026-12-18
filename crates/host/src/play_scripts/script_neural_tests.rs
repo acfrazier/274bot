@@ -153,7 +153,7 @@ impl Rig {
 
     fn committed_packets(&mut self) -> Option<u64> {
         self.client.as_raw_mut().out.finish_packet();
-        self.client.out.committed_packet_count()
+        self.client.as_raw().out.committed_packet_count()
     }
 
     /// Script log lines after the resumed script's very next tick: a settled

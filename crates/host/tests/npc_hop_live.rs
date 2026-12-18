@@ -68,7 +68,7 @@ fn save_arrival_frame(label: &str, client: &mut client_adapter::Client) {
         return;
     };
     let mut renderer = client_adapter::render::Renderer::new_prefer(
-        client.config.lowmem,
+        client.config().lowmem,
         client_adapter::render::backend::BackendKind::Cpu,
     );
     let client_adapter::render::backend::FrameOutput::PixMap(pixels) =
@@ -341,7 +341,7 @@ fn npc_hop_live_boat_routes() {
     client.set_draw(std::env::var_os("LIVE_EVIDENCE_DIR").is_some());
     client.maininit();
     assert!(
-        !client.error_loading,
+        !client.error_loading(),
         "R289 client asset initialization failed"
     );
     let mut snapshot = GameSnapshot::new();
@@ -390,7 +390,7 @@ fn npc_hop_live_boat_routes() {
         "brimhaven-to-ardougne",
     );
     println!("PASS: npc_hop_live all required boat routes completed for {name}");
-    if client.ingame {
+    if client.ingame() {
         client.logout();
     }
 }

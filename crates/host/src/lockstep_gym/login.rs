@@ -57,10 +57,11 @@ fn prepare_headless_clients(
         client.set_draw(false);
         client.set_external_reconnect_owner(true);
         client.maininit();
-        if client.error_loading {
+        if client.error_loading() {
             return Err(LockstepGymError::Setup(format!(
                 "client maininit failed for `{}`: {}",
-                cfg.username, client.last_progress_message
+                cfg.username,
+                client.last_progress_message()
             )));
         }
         prepared.push(client);
@@ -220,9 +221,9 @@ fn prepare_slots_for_relogin(slots: &mut [LockstepSlot]) -> Result<ReloginPlan, 
     let mut connected_pre = Vec::new();
     let mut known_srv = Vec::new();
     for (idx, slot) in slots.iter_mut().enumerate() {
-        if slot.logged_out || !slot.client.ingame || slot.client.stream.is_none() {
+        if slot.logged_out || !slot.client.ingame() || !slot.client.stream_connected() {
             slot.client.set_outbound_observer(None);
-            if slot.client.ingame || slot.client.stream.is_some() {
+            if slot.client.ingame() || slot.client.stream_connected() {
                 slot.client.logout();
             }
             disconnected.push(idx);
@@ -230,8 +231,8 @@ fn prepare_slots_for_relogin(slots: &mut [LockstepSlot]) -> Result<ReloginPlan, 
             connected_pre.push(ConnectedPreState {
                 idx,
                 bytes_in: observer::stream_bytes_in(&slot.client),
-                pi: slot.client.gens.player_info,
-                ni: slot.client.gens.npc_info,
+                pi: slot.client.api_gens().player_info,
+                ni: slot.client.api_gens().npc_info,
             });
             known_srv.push(slot.server_slot);
             observer::queue_no_timeout(&mut slot.client)?;

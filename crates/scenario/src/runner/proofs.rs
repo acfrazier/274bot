@@ -138,7 +138,7 @@ impl ScenarioRunner {
             if self.on_stop_script() && !self.host_script.script_idle {
                 return Ok(false);
             }
-            let result = varbit_value(&self.snapshot, &client.cache, id)?;
+            let result = varbit_value(&self.snapshot, client.cache(), id)?;
             let observed = match result.observation {
                 VarbitObservation::Unknown {
                     base_varp,

@@ -65,11 +65,11 @@ impl TitleWait {
         username: &str,
         mut per_frame: impl FnMut(&mut Client),
     ) -> Duration {
-        debug_assert!(!client.ingame, "a login wait runs on the title");
+        debug_assert!(!client.ingame(), "a login wait runs on the title");
         let input = self.input.as_deref();
         let interval = if slot_cadence::frame_cadence(client, input) {
             slot_cadence::FRAME_MS
-        } else if client.draw {
+        } else if client.draw_enabled() {
             slot_cadence::WATCH_PARK_MS
         } else {
             slot_cadence::IDLE_PARK_MS
@@ -224,7 +224,7 @@ where
         end,
         slept: std::mem::take(ctx.slept),
         overshoot,
-        ticks: ctx.client.gens.player_info,
+        ticks: ctx.client.api_gens().player_info,
     });
     if let Some(rest) = slot_cadence::FRAME_MS.checked_sub(end - start) {
         thread::sleep(rest);
@@ -293,7 +293,7 @@ where
         end: Instant::now(),
         slept: std::mem::take(ctx.slept),
         overshoot,
-        ticks: ctx.client.gens.player_info,
+        ticks: ctx.client.api_gens().player_info,
     });
     *ctx.busy = new_busy;
     if slot_cadence::stream_bytes(ctx.client) != before {
@@ -418,7 +418,7 @@ impl Host {
         let mut busy = true;
         let mut socket_stalled = false;
         let mut slept = Duration::ZERO;
-        capacity::begin_services(client.gens.player_info);
+        capacity::begin_services(client.api_gens().player_info);
         loop {
             if probe(client) {
                 if let Some(input) = &input {
@@ -503,11 +503,11 @@ impl Host {
         client.set_external_reconnect_owner(true);
         client.set_hosted_title_label(Some(username));
         phases::frame_input(client, input);
-        let was_ingame = client.ingame;
+        let was_ingame = client.ingame();
         slot.settings.random_events = slot.random_events.load(Ordering::Relaxed);
         let t_loop = Instant::now();
         phases::run_mainloop(client, slot, t_loop, input);
-        let title_dirty = was_ingame && !client.ingame;
+        let title_dirty = was_ingame && !client.ingame();
         reset_title_raster(slot, title_dirty);
         slot.loop_ns = slot
             .loop_ns
@@ -522,7 +522,7 @@ impl Host {
         let (busy, nav_paint_removed) =
             observe_phase(client, slot, username, ctl.run_sends, observe, &status);
         slot.apply_auto_run(client);
-        let busy = busy || (client.stream.is_some() && client.out.pos > 0);
+        let busy = busy || client.has_unflushed_outbound();
         let frame = run_paint(PaintDecision {
             client,
             slot,
@@ -566,7 +566,7 @@ fn slot_budget_scope_for(
     client: &Client,
     slot: &SlotLoop,
 ) -> Option<client_adapter::render::budget::RenderBudgetScope> {
-    if client.draw || slot.head.is_some() {
+    if client.draw_enabled() || slot.head.is_some() {
         render_head::slot_budget_scope(slot.head.as_ref())
     } else {
         None
@@ -619,7 +619,7 @@ struct PaintDecision<'a> {
 /// Retire a stale head, decide the cadence gate, and paint the frame directly
 /// when due. Returns the frame output (or `None`).
 fn run_paint(mut dec: PaintDecision<'_>) -> Option<client_adapter::render::backend::FrameOutput> {
-    let zap = dec.client.ingame && dec.client.scene_state != 2;
+    let zap = dec.client.ingame() && dec.client.scene_state() != 2;
     let full_rate = dec.input.map(|i| i.full_rate()).unwrap_or(false);
     let title_fast = dec.input.map(|i| i.enabled()).unwrap_or(false) || full_rate;
     let nav_overlay_refresh = retire_head(&mut dec);
@@ -659,17 +659,17 @@ fn run_paint(mut dec: PaintDecision<'_>) -> Option<client_adapter::render::backe
 /// never rebuilds every frame. A changed request repaints this tick
 /// rather than waiting for the next 1 fps watch bound.
 fn retire_head(dec: &mut PaintDecision<'_>) -> bool {
-    let backend_flip = dec.client.draw
+    let backend_flip = dec.client.draw_enabled()
         && dec.slot.head.as_ref().is_some_and(|head| {
-            head.prefer_cpu() != dec.want_cpu || head.lowmem() != dec.client.config.lowmem
+            head.prefer_cpu() != dec.want_cpu || head.lowmem() != dec.client.config().lowmem
         });
-    let nav_refresh_owed = dec.nav_paint_removed && dec.client.draw && !backend_flip;
+    let nav_refresh_owed = dec.nav_paint_removed && dec.client.draw_enabled() && !backend_flip;
     let nav_overlay_refresh = slot_cadence::nav_overlay_refresh_due(
         nav_refresh_owed,
         dec.slot.head.as_ref().map(Head::backend_kind),
     );
     phases::detach_head_phase(dec.client, dec.slot, dec.render, backend_flip);
-    dec.slot.draw_was_on = dec.client.draw;
+    dec.slot.draw_was_on = dec.client.draw_enabled();
     nav_overlay_refresh
 }
 
@@ -686,7 +686,7 @@ fn publish_frame(
         head.publish_journal_paint(
             frame,
             crate::slot_io::JournalPaintStamp {
-                modal_root: _client.main_modal_id,
+                modal_root: _client.main_modal_id(),
                 journal_paint_hidden: _client.journal_paint_hidden(),
             },
         );

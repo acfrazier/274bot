@@ -249,10 +249,10 @@ struct LiveState {
 impl LiveState {
     fn capture(&mut self, client: &mut Client, phase: &str, sample: &Sample) -> Result<(), String> {
         let mut renderer = client_adapter::render::Renderer::new_prefer(
-            client.config.lowmem,
+            client.config().lowmem,
             client_adapter::render::backend::BackendKind::Cpu,
         );
-        let was_draw = client.draw;
+        let was_draw = client.draw_enabled();
         client.set_draw(true);
         let output = client.redraw_with(&mut renderer);
         client.set_draw(was_draw);
@@ -314,7 +314,7 @@ impl LiveState {
                         .tile
                         .is_some_and(|(x, z, level)| lumbridge(WorldTile { x, z, level }))
                 {
-                    let ifaces = Arc::clone(&client.ifaces);
+                    let ifaces = Arc::clone(client.ifaces());
                     if !client_adapter::logout(client, &ifaces) {
                         return Err("377 fixture logout interface unavailable".into());
                     }

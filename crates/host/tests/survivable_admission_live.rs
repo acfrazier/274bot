@@ -52,8 +52,8 @@ fn nav_logs(slot: &str) -> Vec<Value> {
 }
 
 fn observed_hitmarks(client: &Client) -> Value {
-    client.local_player.as_ref().map_or(Value::Null, |player| {
-        json!({"client_cycle": client.loop_cycle,
+    client.local_player().map_or(Value::Null, |player| {
+        json!({"client_cycle": client.loop_cycle(),
             "values": player.entity.damage_values, "types": player.entity.damage_types,
             "expires_client_cycle": player.entity.damage_cycles})
     })
@@ -89,10 +89,10 @@ fn mainland_relog_runner() -> ScenarioRunner {
 }
 
 fn capture(client: &mut Client, directory: &Path, label: &str, receipt: &Value) -> PathBuf {
-    let was_draw = client.draw;
+    let was_draw = client.draw_enabled();
     client.set_draw(true);
     let mut renderer = client_adapter::render::Renderer::new_prefer(
-        client.config.lowmem,
+        client.config().lowmem,
         client_adapter::render::backend::BackendKind::Cpu,
     );
     let output = client.redraw_with(&mut renderer);

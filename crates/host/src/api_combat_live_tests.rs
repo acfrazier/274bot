@@ -254,7 +254,7 @@ fn frame(
             Err(format!("fixture command refused: {command}"))
         }
     };
-    let ingame = client.ingame && client.scene_state == 2;
+    let ingame = client.ingame() && client.scene_state() == 2;
     let result = (|| -> Result<(), String> {
         match state.step {
             0 if ingame => {
@@ -274,7 +274,7 @@ fn frame(
                 .iter()
                 .any(|line| line.to_ascii_lowercase().contains("get tutorial: 1000")) =>
             {
-                let ifaces = Arc::clone(&client.ifaces);
+                let ifaces = Arc::clone(client.ifaces());
                 if !client_adapter::logout(client, &ifaces) {
                     return Err("tutorial logout interface unavailable".into());
                 }

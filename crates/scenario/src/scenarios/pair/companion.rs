@@ -164,7 +164,7 @@ fn pair_companion_stage_late(
 }
 
 fn pair_companion_wait_mainland(c: &Client, slot: &mut PairCompanionSlot) -> bool {
-    if c.ingame && c.scene_state == 2 && c.map_build_base_x >= 3000 {
+    if c.ingame() && c.scene_state() == 2 && c.map_build_base().0 >= 3000 {
         slot.stage = PairPrepStage::TutSkip;
     }
     true
@@ -182,14 +182,14 @@ fn pair_companion_tut_skip(c: &mut Client, slot: &mut PairCompanionSlot, now: In
 }
 
 fn pair_companion_relog_send(c: &mut Client, slot: &mut PairCompanionSlot, now: Instant) -> bool {
-    if c.ingame && !slot.logout_sent {
+    if c.ingame() && !slot.logout_sent {
         if !send_ok(slot, now) {
             return false;
         }
-        let ifaces = std::sync::Arc::clone(&c.ifaces);
+        let ifaces = std::sync::Arc::clone(c.ifaces());
         if logout(c, ifaces.as_slice()) {
             slot.logout_sent = true;
-            slot.logout_session = c.gens.session;
+            slot.logout_session = c.api_gens().session;
             slot.last_action = Some(now);
             slot.stage = PairPrepStage::WaitRelog;
             slot.login_wanted = true;
@@ -230,7 +230,7 @@ fn pair_companion_relog_wait(
         ingame: snap.ingame(),
         inv_tab,
     };
-    let logout_observed = pair_relog_seen(&flags, slot.logout_session, c.gens.session);
+    let logout_observed = pair_relog_seen(&flags, slot.logout_session, c.api_gens().session);
     if logout_observed {
         slot.saw_logout = true;
         flags.saw_logout = true;
@@ -306,7 +306,7 @@ fn pair_companion_seed(c: &mut Client, slot: &mut PairCompanionSlot, now: Instan
         return false;
     }
     if !slot.seed_sent {
-        slot.seed_scene_generation = Some(c.gens.scene);
+        slot.seed_scene_generation = Some(c.api_gens().scene);
         cheat(c, "~clearinv");
         pair_companion_seed_kit(c, slot);
         slot.seed_sent = true;
@@ -372,15 +372,21 @@ fn pair_companion_wait_seed(c: &Client, slot: &mut PairCompanionSlot, snap: &Gam
             }
         }
         PairCompanionKind::ClueHelper => {
-            if post_seed_scene_ready(slot.seed_scene_generation, c.gens.scene, c.scene_state)
-                && pair_near(snap, DUEL_CHALLENGE, 8)
+            if post_seed_scene_ready(
+                slot.seed_scene_generation,
+                c.api_gens().scene,
+                c.scene_state(),
+            ) && pair_near(snap, DUEL_CHALLENGE, 8)
             {
                 slot.stage = PairPrepStage::Idle;
             }
         }
         PairCompanionKind::KqMember => {
-            if post_seed_scene_ready(slot.seed_scene_generation, c.gens.scene, c.scene_state)
-                && pair_near(snap, KQ_BANK, 8)
+            if post_seed_scene_ready(
+                slot.seed_scene_generation,
+                c.api_gens().scene,
+                c.scene_state(),
+            ) && pair_near(snap, KQ_BANK, 8)
                 && pair_stat(snap, 0) >= 99
             {
                 slot.stage = PairPrepStage::Idle;

@@ -426,7 +426,10 @@ fn make_fixture_with_seed_commands(
                 return;
             }
             if matches!(*phase, FixtureSeedPhase::Ready) {
-                if input.hold || input.host_move_owned || !client.ingame || client.scene_state != 2
+                if input.hold
+                    || input.host_move_owned
+                    || !client.ingame()
+                    || client.scene_state() != 2
                 {
                     return;
                 }
@@ -436,7 +439,7 @@ fn make_fixture_with_seed_commands(
                     .get(username)
                     .cloned();
                 if let (Some(arm), Some(here)) = (arm, snapshot.tile()) {
-                    let step = (client.gens.player, here);
+                    let step = (client.api_gens().player, here);
                     let mut latch = frame_manual_latch.lock().expect("manual step latch mutex");
                     if *latch != Some(step) {
                         *latch = Some(step);
@@ -455,11 +458,11 @@ fn make_fixture_with_seed_commands(
                 }
                 return;
             }
-            if matches!(*phase, FixtureSeedPhase::WaitLogout) && !client.ingame {
+            if matches!(*phase, FixtureSeedPhase::WaitLogout) && !client.ingame() {
                 *phase = FixtureSeedPhase::WaitRelog;
                 return;
             }
-            if input.hold || !client.ingame || client.scene_state != 2 {
+            if input.hold || !client.ingame() || client.scene_state() != 2 {
                 return;
             }
             let result = (|| -> Result<(), String> {
@@ -477,7 +480,7 @@ fn make_fixture_with_seed_commands(
                     FixtureSeedPhase::WaitInitialTutorial(baseline)
                         if scenario::tutorial::tutorial_confirmed(&snapshot, *baseline) =>
                     {
-                        let ifaces = Arc::clone(&client.ifaces);
+                        let ifaces = Arc::clone(client.ifaces());
                         if !client_adapter::logout(client, &ifaces) {
                             return Err(
                                 "logout interface unavailable during seed preparation".into()
@@ -508,14 +511,14 @@ fn make_fixture_with_seed_commands(
                             *phase = FixtureSeedPhase::SeedPosition;
                         }
                     }
-                    FixtureSeedPhase::SeedPosition if client.out.pos == 0 => {
+                    FixtureSeedPhase::SeedPosition if client.as_raw().out.pos == 0 => {
                         send_seed_command(
                             client,
                             &interact::tele_args(origin.level, origin.x, origin.z),
                         )?;
                         *phase = FixtureSeedPhase::SeedAccount(0);
                     }
-                    FixtureSeedPhase::SeedAccount(next_command) if client.out.pos == 0 => {
+                    FixtureSeedPhase::SeedAccount(next_command) if client.as_raw().out.pos == 0 => {
                         if let Some(command) = frame_commands.get(*next_command) {
                             send_seed_command(client, command)?;
                             *phase = FixtureSeedPhase::SeedAccount(*next_command + 1);

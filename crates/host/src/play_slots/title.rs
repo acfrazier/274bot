@@ -16,7 +16,7 @@ pub(super) fn slot_client_pump_should_exit(
     ifaces: &[Option<Box<IfType>>],
     arm: &SlotArm,
 ) -> bool {
-    tick_flags(client, ifaces, arm) || (!client.ingame && should_handshake(arm, client.ingame))
+    tick_flags(client, ifaces, arm) || (!client.ingame() && should_handshake(arm, client.ingame()))
 }
 
 /// What keeps one slot's idle scheduler ticking: a running script or a
