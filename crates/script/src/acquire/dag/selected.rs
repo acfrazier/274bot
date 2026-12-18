@@ -92,8 +92,15 @@ impl SkillLevels for StatLevels<'_> {
 impl Supply for CatalogSupply<'_> {
     fn item(&self, id: i32) -> Option<ItemFact<'_>> {
         let item = self.data.item_by_id(id)?;
+        let alias = item.alias.as_deref()?;
+        let name = item
+            .name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or(alias);
         Some(ItemFact {
-            alias: item.alias.as_deref()?,
+            alias,
+            name,
             members: item.members,
             stackable: item.stackable,
         })
