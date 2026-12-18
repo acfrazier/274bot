@@ -352,7 +352,7 @@ impl JsLibrary {
             .iter()
             .filter(|c| {
                 !(c.source == ScriptSource::File
-                    && script::identity::paths_match(&card.path.to_string_lossy(), &c.path))
+                    && script::paths_match(&card.path.to_string_lossy(), &c.path))
             })
             .cloned()
             .chain(std::iter::once(card.clone()))

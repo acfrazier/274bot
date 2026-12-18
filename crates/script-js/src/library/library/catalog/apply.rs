@@ -119,7 +119,7 @@ pub struct CatalogApplyReport {
 impl CatalogApplyReport {
     pub fn summary(&self) -> String {
         if self.added == 0 && self.changed == 0 && self.removed == 0 && self.failed.is_empty() {
-            return script::identity::NOTHING_CHANGED_CATALOG.to_string();
+            return script::NOTHING_CHANGED_CATALOG.to_string();
         }
         let mut parts = Vec::new();
         if self.added > 0 {

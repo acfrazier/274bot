@@ -42,14 +42,13 @@ pub mod gang;
 pub mod gather_tools;
 /// Native woodcutting and mining gatherer card.
 pub mod gatherer;
-/// Native anchored holiday-item collector.
-pub mod grinch;
-pub mod ground_take;
+mod grinch;
+mod ground_take;
 
-pub mod identity;
+mod identity;
 pub mod interact;
 
-pub mod isolated_env;
+mod isolated_env;
 pub mod keep_list;
 
 pub mod loadouts_store;
@@ -62,12 +61,11 @@ pub mod quester_v2;
 
 pub mod native;
 pub mod native_bank;
-pub mod native_production;
+mod native_production;
 pub mod native_shop;
 #[cfg(feature = "neural-combat")]
 pub mod neural_combat;
-/// Compact per-scope NPC sighting pin shared by native reach.
-pub mod npc_pin;
+mod npc_pin;
 pub mod paint;
 /// Reciprocal two-account pair coordination contract.
 pub mod pair;
@@ -82,9 +80,9 @@ pub mod reach_rules;
 pub mod registry;
 pub(crate) mod source_pick;
 
-pub mod settings_store;
+mod settings_store;
 pub mod shop_open;
-pub mod sliding_puzzle;
+mod sliding_puzzle;
 pub mod slot;
 /// Sealed external-script authority and shared server-ordered host input.
 pub mod surface;

@@ -225,7 +225,7 @@ impl JsLibrary {
     ) {
         let card = &incoming.card;
         let path = &incoming.path;
-        let key = script::identity::card_identity_key(ScriptSource::Catalog, path, name);
+        let key = script::card_identity_key(ScriptSource::Catalog, path, name);
         self.cards.retain(|candidate| {
             !(candidate.source == ScriptSource::Catalog && candidate.name == card.name)
         });
@@ -265,7 +265,7 @@ impl JsLibrary {
     }
 
     fn remove_catalog_card(&mut self, name: &str) {
-        let key = script::identity::card_identity_key(ScriptSource::Catalog, Path::new(""), name);
+        let key = script::card_identity_key(ScriptSource::Catalog, Path::new(""), name);
         self.fingerprints.remove(&key);
         self.clear_failure(&key);
         self.cards

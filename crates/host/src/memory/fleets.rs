@@ -215,7 +215,7 @@ pub(super) fn q4_accountleveler_probe_card(
     let (js, checked) =
         script_js::compile_origin(std::path::Path::new("Q4AccountlevelerProbe.ts"), &source)
             .map_err(|refusal| refusal.to_string())?;
-    let bag = script::settings_store::merge_bag(&[], &serde_json::Map::new(), None);
+    let bag = script::merge_bag(&[], &serde_json::Map::new(), None);
     Ok(ScriptCard {
         catalog: Some(crate::script_runtime::js_start_card(
             "Q4 Accountleveler Probe",

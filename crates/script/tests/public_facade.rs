@@ -1,0 +1,67 @@
+#[test]
+fn public_modules_match_the_reviewed_facade() {
+    let allowed = [
+        "acquire",
+        "api_combat",
+        "api_gather",
+        "api_progress",
+        "api_world",
+        "bank",
+        "bank_hints",
+        "canvas",
+        "card",
+        "cast",
+        "channel",
+        "clue",
+        "clue_facts",
+        "clue_logic",
+        "clue_pack",
+        "combat",
+        "ctx",
+        "dialogue",
+        "dialogue_outcome",
+        "duel_arena",
+        "escape_runes",
+        "food_policy",
+        "food_route",
+        "gang",
+        "gather_tools",
+        "gatherer",
+        "interact",
+        "keep_list",
+        "loadouts_store",
+        "local_state",
+        "manifest",
+        "native",
+        "native_bank",
+        "native_shop",
+        "neural_combat",
+        "paint",
+        "pair",
+        "prep",
+        "preparation",
+        "prereq",
+        "production",
+        "quest_journal",
+        "quester_v2",
+        "reach",
+        "reach_rules",
+        "registry",
+        "shop_open",
+        "slot",
+        "surface",
+        "survival",
+        "task_clock",
+        "team",
+        "tile",
+        "watchdog",
+        "work_admission",
+    ];
+    let mut modules: Vec<_> = include_str!("../src/lib.rs")
+        .lines()
+        .filter_map(|line| line.strip_prefix("pub mod "))
+        .map(|rest| rest.split([';', ' ', '{']).next().unwrap_or_default())
+        .collect();
+    modules.sort_unstable();
+    assert_eq!(modules, allowed);
+}

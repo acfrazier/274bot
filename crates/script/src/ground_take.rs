@@ -22,11 +22,6 @@ pub enum FailureStatus {
         /// First tick at which the key is eligible again, if representable.
         expires_at: Option<u64>,
     },
-    /// The key has a nonterminal record but its cooldown has expired.
-    Eligible {
-        /// Number of true failed attempts recorded for this key.
-        failures: u8,
-    },
     /// The third true failure excluded this key for the rest of the run.
     Excluded {
         /// Number of true failed attempts recorded for this key.
@@ -127,25 +122,6 @@ impl FailureLedger {
         &self.records
     }
 
-    /// Current reason/status for a key, if a true failure record exists.
-    pub fn status(&self, key: GroundKey, tick: u64) -> Option<FailureStatus> {
-        let record = self.records.iter().find(|record| record.key == key)?;
-        Some(if record.excluded {
-            FailureStatus::Excluded {
-                failures: record.failures,
-            }
-        } else if record.is_avoided(tick) {
-            FailureStatus::Avoided {
-                failures: record.failures,
-                expires_at: record.expires_at(),
-            }
-        } else {
-            FailureStatus::Eligible {
-                failures: record.failures,
-            }
-        })
-    }
-
     /// Clear a successful key's nonterminal failure record.
     ///
     /// A terminal exclusion is retained for the rest of this run.
@@ -210,7 +186,6 @@ pub const SETTLEMENT_TICKS: u64 = 4;
 /// `None`.
 #[derive(Debug)]
 pub struct TakeSettlement {
-    key: GroundKey,
     pack_baseline: i32,
     last_rows: usize,
     dispatch_stamp: EvidenceStamp,
@@ -224,13 +199,11 @@ pub struct TakeSettlement {
 impl TakeSettlement {
     /// Start settlement from emission-time baselines and the actual dispatch.
     pub const fn new(
-        key: GroundKey,
         pack_baseline: i32,
         identical_rows: usize,
         dispatch_stamp: EvidenceStamp,
     ) -> Self {
         Self {
-            key,
             pack_baseline,
             last_rows: identical_rows,
             dispatch_stamp,
@@ -240,21 +213,6 @@ impl TakeSettlement {
             row_decrease_observed: false,
             settled: false,
         }
-    }
-
-    /// Exact object identity for this attempt.
-    pub const fn key(&self) -> GroundKey {
-        self.key
-    }
-
-    /// Actual dispatch receipt stamp, not the queued-emission tick.
-    pub const fn dispatch_stamp(&self) -> EvidenceStamp {
-        self.dispatch_stamp
-    }
-
-    /// Whether any valid observed row count decreased during this attempt.
-    pub const fn row_decrease_observed(&self) -> bool {
-        self.row_decrease_observed
     }
 
     /// Evaluate currently observed evidence, returning a terminal outcome once.
