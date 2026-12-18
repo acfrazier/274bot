@@ -1,69 +1,56 @@
 use super::super::*;
 use super::inventory::{inv_items, item_view, ItemViewSource};
-
-const SHOPMAIN: i32 = 3824;
-const SHOP_STOCK_INV: i32 = 3900;
-const SHOP_SIDE: i32 = 3822;
-const SHOP_SIDE_INV: i32 = 3823;
-
-const TRADEMAIN: i32 = 3323;
-const TRADECONFIRM: i32 = 3443;
-const TRADEMAIN_INV: i32 = 3415;
-const TRADEMAIN_OTHER_INV: i32 = 3416;
-const TRADEMAIN_OTHER_PLAYER: i32 = 3417;
-const TRADESIDE_INV: i32 = 3322;
-/// The confirm screen's four lists (`interface.pack:3543, 3539, 3533, 3540`).
-/// `trade.rs2:111-145` transmits each offer to `inv1`/`otherinv1` when it
-/// holds fewer than 14 items and to `inv2`/`otherinv2` otherwise.
-const TRADECONFIRM_INV1: i32 = 3542;
-const TRADECONFIRM_INV2: i32 = 3538;
-const TRADECONFIRM_OTHER_INV1: i32 = 3532;
-const TRADECONFIRM_OTHER_INV2: i32 = 3539;
+use crate::convert::from_client_revision;
+use api::snapshot::{shop_trade_interface_ids_for, ShopTradeInterfaceIds};
 
 impl Snap<'_> {
     /// Trade rebuild. The offer screens live at fixed iface ids; component
     /// ids are baked by the packed interface table, so the
     /// reads work whether or not a trade is open (m8aq reads the same
-    /// hardcoded ids).
+    /// interface identities).
     pub(in crate::snapshot) fn rebuild_trade(&mut self, client: &Client) -> bool {
+        let ids = shop_trade_interface_ids_for(from_client_revision(client.revision()));
         let current = self.inv_session_current;
         if !super::gate_moved(&mut self.trade_gate, client, current) {
             return false;
         }
-        let my_offer = trade_offer(client, TRADEMAIN_INV, ItemContainer::TradeMyOffer);
-        let mut their_offer =
-            trade_offer(client, TRADEMAIN_OTHER_INV, ItemContainer::TradeTheirOffer);
+        let my_offer = trade_offer(client, ids.trade_main_inv, ItemContainer::TradeMyOffer);
+        let mut their_offer = trade_offer(
+            client,
+            ids.trade_main_other_inv,
+            ItemContainer::TradeTheirOffer,
+        );
         their_offer
             .items
             .iter_mut()
             .for_each(|item| item.action_family = ItemActionFamily::None);
         let side_pack =
-            inv_items(client, TRADESIDE_INV, ItemContainer::TradeSidePack).unwrap_or_default();
-        let (accept_component_id, decline_component_id) = trade_controls(client);
-        let confirm_open = client.main_modal_id == TRADECONFIRM;
+            inv_items(client, ids.trade_side_inv, ItemContainer::TradeSidePack).unwrap_or_default();
+        let (accept_component_id, decline_component_id) = trade_controls(client, ids);
+        let confirm_open = client.main_modal_id == ids.trade_confirm;
         let confirm = confirm_open.then(|| {
             Box::new(TradeConfirmView {
                 mine: confirm_rows(
                     client,
-                    TRADECONFIRM_INV1,
-                    TRADECONFIRM_INV2,
+                    ids.trade_confirm_inv1,
+                    ids.trade_confirm_inv2,
                     ItemContainer::TradeMyOffer,
                 ),
                 theirs: confirm_rows(
                     client,
-                    TRADECONFIRM_OTHER_INV1,
-                    TRADECONFIRM_OTHER_INV2,
+                    ids.trade_confirm_other_inv1,
+                    ids.trade_confirm_other_inv2,
                     ItemContainer::TradeTheirOffer,
                 ),
             })
         });
         self.trade = TradeView {
-            offer_open: client.main_modal_id == TRADEMAIN,
+            offer_open: client.main_modal_id == ids.trade_main,
             confirm_open,
             my_offer: my_offer.items,
             their_offer: their_offer.items,
             side_pack,
-            partner: trade_partner(client),
+            partner: trade_partner(client, ids),
             accept_component_id,
             decline_component_id,
             interface_generation: client.gens.iface,
@@ -85,19 +72,20 @@ impl Snap<'_> {
     /// shop side interface's player pack TYPE_INV. Both are empty while the
     /// matching root is not open — never the backpack.
     pub(in crate::snapshot) fn rebuild_shop(&mut self, client: &Client) -> bool {
+        let ids = shop_trade_interface_ids_for(from_client_revision(client.revision()));
         let current = self.inv_session_current;
         if !super::gate_moved(&mut self.shop_gate, client, current) {
             return false;
         }
-        let open = client.main_modal_id == SHOPMAIN;
-        let player = (open && client.side_modal_id == SHOP_SIDE)
-            .then(|| inv_items(client, SHOP_SIDE_INV, ItemContainer::ShopPlayer))
+        let open = client.main_modal_id == ids.shop_main;
+        let player = (open && client.side_modal_id == ids.shop_side)
+            .then(|| inv_items(client, ids.shop_side_inv, ItemContainer::ShopPlayer))
             .flatten();
         self.shop = ShopView {
             open,
             server_closes: client.main_modal_packet_state().close_packets,
             stock: if open {
-                inv_items(client, SHOP_STOCK_INV, ItemContainer::ShopStock).unwrap_or_default()
+                inv_items(client, ids.shop_stock_inv, ItemContainer::ShopStock).unwrap_or_default()
             } else {
                 Vec::new()
             },
@@ -162,9 +150,9 @@ fn confirm_rows(
     rows
 }
 
-fn trade_partner(client: &Client) -> Option<String> {
+fn trade_partner(client: &Client, ids: &ShopTradeInterfaceIds) -> Option<String> {
     let text = client
-        .if_(TRADEMAIN_OTHER_PLAYER as usize)
+        .if_(ids.trade_main_other_player as usize)
         .map(|c| c.text.to_string())
         .unwrap_or_default();
     let name = match text.find(':') {
@@ -174,10 +162,14 @@ fn trade_partner(client: &Client) -> Option<String> {
     (!name.is_empty()).then(|| name.to_string())
 }
 
-fn trade_controls(client: &Client) -> (i32, i32) {
+fn trade_controls(client: &Client, ids: &ShopTradeInterfaceIds) -> (i32, i32) {
     let (root, accept_id, decline_id) = match client.main_modal_id {
-        TRADECONFIRM => (TRADECONFIRM, 3546, 3548),
-        TRADEMAIN => (TRADEMAIN, 3420, 3422),
+        id if id == ids.trade_confirm => (
+            ids.trade_confirm,
+            ids.trade_confirm_accept,
+            ids.trade_confirm_decline,
+        ),
+        id if id == ids.trade_main => (ids.trade_main, ids.trade_accept, ids.trade_decline),
         _ => return (-1, -1),
     };
     (

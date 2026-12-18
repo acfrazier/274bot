@@ -23,8 +23,6 @@ use crate::client_handle::Client as AdaptedClient;
 use crate::convert::from_client_gens;
 use crate::obj_names::item_def_from_obj;
 
-const REPLAY_ZONE_WORDS: usize = 3;
-
 mod client_adapter_cache;
 mod config_models;
 mod decode;

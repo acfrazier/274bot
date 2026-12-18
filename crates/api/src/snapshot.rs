@@ -40,7 +40,9 @@ mod seed_actors;
 mod seed_core;
 mod seed_inventory;
 pub use seed_inventory::TransmissionReadiness;
+mod interface_ids;
 mod seed_ui;
+pub use interface_ids::*;
 
 const FIXTURE_BANK_SIDE_ROOT: i32 = 1;
 const FIXTURE_BANK_SIZE: i32 = 64;
@@ -50,8 +52,8 @@ const FIXTURE_BANK_SIZE: i32 = 64;
 pub const MAX_PROJECTILES_PER_SNAPSHOT: usize = 32;
 
 const REPLAY_ZONE_SIDE: usize = 13;
-#[cfg(any(test, feature = "test-support"))]
-const REPLAY_ZONE_WORDS: usize = 3;
+/// Number of 64-bit words in the replay-completion bitmap.
+pub const REPLAY_ZONE_WORDS: usize = 3;
 
 #[doc(hidden)]
 pub fn scene_zone_bit(scene: &SceneView, tile: WorldTile) -> Option<(usize, u64)> {
