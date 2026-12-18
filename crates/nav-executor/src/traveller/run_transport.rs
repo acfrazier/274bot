@@ -396,7 +396,7 @@ impl FollowRun {
             };
             return self.wait_or_block_transport(leg, here, snapshot.tick(), options, blocked);
         };
-        let action = if is_slashable_web(edge) {
+        let action = if edge.is_slashable_web() {
             match current_web_action(snapshot, edge, options.edges, options.quest_evidence) {
                 Ok(action) => std::borrow::Cow::Owned(action),
                 Err(reason) => {
@@ -439,7 +439,7 @@ impl FollowRun {
         let to = edge.to;
         let here = here(snapshot);
         let tries = if npc_backed(edge)
-            || (edge.kind == TransportKind::Door && !is_slashable_web(edge))
+            || (edge.kind == TransportKind::Door && !edge.is_slashable_web())
             || (edge.open_loc_id.is_some()
                 && edge.kind != TransportKind::Door
                 && edge_loc_open(snapshot, edge))

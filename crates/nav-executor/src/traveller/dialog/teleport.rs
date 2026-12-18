@@ -1,89 +1,11 @@
 use super::*;
 
+#[cfg(test)]
+mod tests;
+
 /// The magic side-tab index (the 2004 icon order: combat 0, stats 1,
 /// quests 2, inventory 3, equipment 4, prayer 5, magic 6).
 pub(super) const MAGIC_TAB: usize = 6;
-
-/// One standard spellbook teleport: the packed landing tile the edge's
-/// `to` identifies, the spellbook button's label word (`Cast @gre@<word>
-/// teleport`, the 2004 spellbook text), and the 2004 spellbook component
-/// id used when the live tree carries no matching button text.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct SpellTeleport {
-    dest: &'static str,
-    to: WorldTile,
-    fallback_com_id: i32,
-}
-
-/// The seven spell teleports `derive_transports` packs (from
-/// `magic_spells.dbrow` `tele_coord` + runes). A spell edge carries no
-/// widget on the wire (`loc_id` 0), so the traveller resolves the button
-/// from the landing.
-pub(super) const SPELL_TELEPORTS: &[SpellTeleport] = &[
-    SpellTeleport {
-        dest: "Varrock",
-        to: WorldTile {
-            x: 3213,
-            z: 3424,
-            level: 0,
-        },
-        fallback_com_id: 1164,
-    },
-    SpellTeleport {
-        dest: "Lumbridge",
-        to: WorldTile {
-            x: 3221,
-            z: 3218,
-            level: 0,
-        },
-        fallback_com_id: 1167,
-    },
-    SpellTeleport {
-        dest: "Falador",
-        to: WorldTile {
-            x: 2965,
-            z: 3378,
-            level: 0,
-        },
-        fallback_com_id: 1170,
-    },
-    SpellTeleport {
-        dest: "Camelot",
-        to: WorldTile {
-            x: 2757,
-            z: 3478,
-            level: 0,
-        },
-        fallback_com_id: 1174,
-    },
-    SpellTeleport {
-        dest: "Ardougne",
-        to: WorldTile {
-            x: 2661,
-            z: 3301,
-            level: 0,
-        },
-        fallback_com_id: 1540,
-    },
-    SpellTeleport {
-        dest: "Watchtower",
-        to: WorldTile {
-            x: 2933,
-            z: 4713,
-            level: 2,
-        },
-        fallback_com_id: 1541,
-    },
-    SpellTeleport {
-        dest: "Trollheim",
-        to: WorldTile {
-            x: 2890,
-            z: 3679,
-            level: 0,
-        },
-        fallback_com_id: 7455,
-    },
-];
 
 /// The outcome of sending a packed teleport hop's op.
 pub(in crate::traveller) enum TeleportSend {
@@ -115,27 +37,28 @@ impl From<TeleportWait> for BlockedWhy {
     }
 }
 
-/// The magic-tab button of a spell teleport edge: the standard spell the
-/// edge's landing names, looked up live by the spellbook button text
-/// (`Cast @gre@<dest> teleport`, the 2004 label), else the 2004
-/// spellbook component id. `None` when the landing is not one of the
-/// seven standard spellbook teleports (a pack row this model cannot
-/// execute).
-pub(super) fn spell_button(snapshot: &GameSnapshot, edge: &TransportEdge) -> Option<i32> {
-    let spell = SPELL_TELEPORTS.iter().find(|s| s.to == edge.to)?;
-    let root = snapshot
+fn spell_button(
+    snapshot: &GameSnapshot,
+    to: WorldTile,
+    revision: api::ClientRevision,
+) -> Option<i32> {
+    let data = api::game_data::for_revision(revision).ok()?;
+    let spell = data
+        .teleports()
+        .iter()
+        .find(|spell| WorldTile::new(spell.x, spell.z, spell.plane) == to && spell.available())?;
+    if let Some(tab) = snapshot
         .side_tabs()
         .get(MAGIC_TAB)
-        .map(|t| t.root_component_id)
-        .unwrap_or(-1);
-    let label = format!("Cast @gre@{} teleport", spell.dest);
-    if root != -1 {
-        let com_id = api::query::widget_search::button_by_text(snapshot, root, &label);
-        if com_id != -1 {
-            return Some(com_id);
+        .filter(|tab| tab.root_component_id != -1)
+    {
+        let label = format!("Cast @gre@{} teleport", spell.name);
+        let id = api::query::widget_search::button_by_text(snapshot, tab.root_component_id, &label);
+        if id != -1 {
+            return Some(id);
         }
     }
-    Some(spell.fallback_com_id)
+    Some(spell.component_id)
 }
 
 /// The widget view for `com_id` in the snapshot's open roots or side
@@ -320,7 +243,7 @@ fn teleport_spell_send<D: Driver>(
     d: &mut D,
     edge: &TransportEdge,
 ) -> TeleportSend {
-    let Some(com_id) = spell_button(snapshot, edge) else {
+    let Some(com_id) = spell_button(snapshot, edge.to, d.revision()) else {
         return TeleportSend::Blocked(BlockedWhy::UnsupportedSpellTeleport { to: edge.to });
     };
     let Some(widget) = find_component(snapshot, com_id) else {
@@ -340,8 +263,7 @@ fn teleport_spell_send<D: Driver>(
 /// Send a packed `TransportKind::Teleport` hop's op: a held-item Rub
 /// (`OP_HELD<option>` on the charged jewellery obj the edge names) or the
 /// spellbook button of the standard spell the edge's landing names (a
-/// gated IF_BUTTON press on the live button, else the unconditional 2004
-/// fallback id). Never the WalkTo `::tele` cheat.
+/// gated IF_BUTTON press on the live button, else the selected revision's component).
 ///
 /// A spell edge's requirements are the shared spell core's; a jewellery edge
 /// keeps the general skill and item loops (the charged item is the

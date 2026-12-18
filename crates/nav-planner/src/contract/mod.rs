@@ -48,7 +48,7 @@ pub use zones::{
 pub use crate::arrival::ArrivalKind;
 pub use crate::pack::{FORMAT_ID, VERSION};
 pub use crate::router::AvoidRect;
-pub use crate::transport::{DoorDir, TransportKind};
+pub use crate::transport::{DoorDir, TransportKind, CELLAR_SHIFT};
 pub use crate::zones::{ZoneClass, ZoneKey, AVOID_CATALOG_IDS, MAX_ZONE_KEYS};
 
 /// Opaque identity of one immutable pack lease. A numeric zone or route

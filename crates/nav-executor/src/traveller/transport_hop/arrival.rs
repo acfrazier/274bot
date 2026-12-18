@@ -23,11 +23,10 @@ pub(crate) fn current_web_action<'a>(
     let edges = edges.ok_or(WebCutFailure::PackedTransportEdgesUnavailable)?;
     let mut state = nav_planner::world_state::WorldState::from_snapshot(snapshot);
     state.quest_evidence = quest_evidence.cloned();
-    nav_planner::executor_adapter::select_web_action(edges.iter(), edge, |candidate| {
-        state.allows(candidate)
-    })
-    .map(|edge| edge.to_owned())
-    .ok_or(WebCutFailure::NoQualifyingSlashTool)
+    edges
+        .web_action(edge, |candidate| state.allows(candidate))
+        .map(|edge| edge.to_owned())
+        .ok_or(WebCutFailure::NoQualifyingSlashTool)
 }
 
 pub(crate) fn web_action_failure(

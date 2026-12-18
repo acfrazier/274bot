@@ -82,6 +82,13 @@ pub(crate) fn answer_option(answer: &Answer, options: &[ChatOptionView]) -> Opti
     })
 }
 
+pub(crate) fn shows_page<T: AsRef<str>>(answer: &Answer, texts: &[T]) -> bool {
+    answer.steps.iter().any(|step| match step {
+        Step::Page { lines, .. } => lines.iter().any(|line| chat_page_matches(texts, line)),
+        Step::Choice { .. } => false,
+    })
+}
+
 /// Whether the page shown now is the last step of this answer's dialogue, when
 /// that step is a page.
 pub(crate) fn shows_last_page<T: AsRef<str>>(answer: &Answer, modal_texts: &[T]) -> bool {
@@ -122,7 +129,7 @@ fn choice_matches(expected: &[Arc<str>], options: &[ChatOptionView]) -> bool {
 
 /// Option texts compare without case, surrounding space and a closing full
 /// stop, as chat options display them.
-fn same_option(live: &str, expected: &str) -> bool {
+pub(crate) fn same_option(live: &str, expected: &str) -> bool {
     live.trim()
         .trim_end_matches('.')
         .eq_ignore_ascii_case(expected.trim().trim_end_matches('.'))

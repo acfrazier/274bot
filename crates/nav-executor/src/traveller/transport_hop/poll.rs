@@ -238,7 +238,7 @@ impl FollowRun {
         };
         hop.troll |= edge.kind == TransportKind::Door
             && (edge.open_loc_id.is_some() || edge.dir.is_some())
-            && !is_slashable_web(edge)
+            && !edge.is_slashable_web()
             && !drives_hop_dialogs(edge, options)
             && !has_authored_crossing_metadata(edge, options);
     }

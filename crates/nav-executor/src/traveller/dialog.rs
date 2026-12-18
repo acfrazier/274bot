@@ -3,29 +3,11 @@ use super::*;
 mod teleport;
 pub(super) use teleport::*;
 
-/// The default 1-based chat choice used by one-option NPC rides and by
-/// jewellery/spirit hops when no packed sibling can identify a destination.
-/// NPC fare pages do not blindly use this fallback: [`npc_hop_dialog_choice`]
-/// recognizes the content's affirmative branch and returns `None` for an
-/// unknown page so a new option cannot silently select Crandor or another
-/// destination.
-pub(super) const NPC_RIDE_CHOICE: i32 = 1;
+mod fallback;
+use fallback::*;
+pub(super) use fallback::{door_rule, GLIDER_MAP_ROOT};
 
-/// Captain Shanks' two packed Boat edges share one NPC tile. Unlike a fare
-/// page, his final page names both destinations; keep the route-specific
-/// identity here so following Port Sarim cannot accidentally answer the
-/// first Khazard option.
-const SHANKS_NPC_ID: i32 = 518;
-const SHANKS_KHAZARD_DEST: WorldTile = WorldTile {
-    x: 2680,
-    z: 3150,
-    level: 0,
-};
-const SHANKS_PORT_SARIM_DEST: WorldTile = WorldTile {
-    x: 3047,
-    z: 3235,
-    level: 0,
-};
+pub(super) const NPC_RIDE_CHOICE: i32 = 1;
 
 /// The dialog choice a jewellery rub hop answers: the 1-based index of the
 /// edge's `to` among the packed same-`loc_id` rub edges — the
@@ -98,190 +80,55 @@ pub(super) fn hop_dialog_choice(
         return npc_hop_dialog_choice(edge, packed, chat_options);
     }
     if edge.kind == TransportKind::Door {
-        return door_hop_dialog_choice(edge.loc_id, chat_options);
+        return unique_choice(chat_options, door_rule(edge.loc_id)?.labels);
     }
     Some(dest_dialog_choice(leg, teleports, packed))
 }
 
-/// Content-driven Door chat: the Al Kharid border-guard pay option, the
-/// Shantay first-crossing disclaimer and the Ardougne lever's Wilderness
-/// warning. Unknown or duplicate labels fail closed — choice 1 on the toll
-/// page is "walk around", not pay.
-pub(super) fn door_hop_dialog_choice(
-    loc_id: i32,
-    chat_options: &[api::snapshot::ChatOptionView],
-) -> Option<i32> {
-    let matchers: &[fn(&str) -> bool] = if loc_id == SHANTAY_HENGE_LOC_ID {
-        &[is_shantay_disclaimer_choice]
-    } else if loc_id == AL_KHARID_TOLL_LEFT_LOC_ID || loc_id == AL_KHARID_TOLL_RIGHT_LOC_ID {
-        &[is_alkharid_pay_choice]
-    } else if loc_id == ARDOUGNE_WILDERNESS_LEVER_LOC_ID {
-        &[is_wilderness_lever_warning_choice]
-    } else {
-        return None;
-    };
-    for matcher in matchers {
-        match unique_option_choice(chat_options, *matcher) {
-            Err(()) => return None,
-            Ok(Some(choice)) => return Some(choice),
-            Ok(None) => {}
-        }
-    }
-    None
-}
-
-/// Select the affirmative branch of a packed NPC-backed transport dialog.
-///
-/// These labels are the actual 289 content branches:
-/// * sailors and cart/Elkoy fares use a "Yes please" answer;
-/// * Entrana monks use one of the explicit "ready to go" answers;
-/// * customs first asks to journey, then asks to search, then asks "Ok.";
-/// * a glider pilot asks "Can you take me on the glider?";
-/// * Captain Shanks' final page names Khazard and Port Sarim. Its target is
-///   selected only when the matching two-edge Boat family is present in the
-///   packed graph; an incomplete family fails closed.
-///
-/// The returned number is the live modal's 1-based option position, not the
-/// script's `switch_int` value.
-pub(super) fn npc_hop_dialog_choice(
+fn npc_hop_dialog_choice(
     edge: &TransportEdge,
     packed: Option<GraphView<'_>>,
     chat_options: &[api::snapshot::ChatOptionView],
 ) -> Option<i32> {
-    if is_shanks_destination_page(chat_options) {
-        return shanks_destination_choice(edge, packed, chat_options);
+    if chat_options.len() == SHANKS_PAGE.len()
+        && chat_options
+            .iter()
+            .zip(SHANKS_PAGE)
+            .all(|(option, label)| same_option(&option.text, label))
+    {
+        return shanks_destination_choice(edge, packed);
     }
-    for matcher in [
-        is_glider_ride_choice as fn(&str) -> bool,
-        is_customs_journey_choice,
-        is_customs_search_choice,
-        is_customs_ok_choice,
-        is_affirmative_ride_choice,
-    ] {
-        match unique_option_choice(chat_options, matcher) {
-            Err(()) => return None,
-            Ok(Some(choice)) => return Some(choice),
-            Ok(None) => {}
-        }
-    }
-    None
+    let labels = NPC_RULES.iter().find(|labels| {
+        chat_options
+            .iter()
+            .any(|option| matches_label(labels, &option.text))
+    })?;
+    unique_choice(chat_options, labels)
 }
 
-fn is_shanks_destination_page(chat_options: &[api::snapshot::ChatOptionView]) -> bool {
-    chat_options.len() == 3
-        && option_eq(&chat_options[0].text, "Khazard Port please.")
-        && option_eq(&chat_options[1].text, "Port Sarim please.")
-        && option_eq(&chat_options[2].text, "Nowhere just at the moment thanks.")
-}
-
-fn shanks_destination_choice(
-    edge: &TransportEdge,
-    packed: Option<GraphView<'_>>,
-    chat_options: &[api::snapshot::ChatOptionView],
-) -> Option<i32> {
+fn shanks_destination_choice(edge: &TransportEdge, packed: Option<GraphView<'_>>) -> Option<i32> {
     if edge.kind != TransportKind::Boat || edge.loc_id != SHANKS_NPC_ID {
         return None;
     }
-    let expected_position = match edge.to {
-        SHANKS_KHAZARD_DEST => 0,
-        SHANKS_PORT_SARIM_DEST => 1,
-        _ => return None,
-    };
-    let list = packed?;
-    let mut sibling_count = 0;
-    let mut target_position = None;
-    for sibling in list.iter().filter(|sibling| {
-        sibling.kind() == TransportKind::Boat
-            && sibling.loc_id() == SHANKS_NPC_ID
-            && sibling.at() == edge.at
-    }) {
-        if sibling.to() == edge.to {
-            if target_position.is_some() {
-                return None;
-            }
-            target_position = Some(sibling_count);
-        }
-        sibling_count += 1;
-    }
-    if sibling_count != 2 || target_position != Some(expected_position) {
+    let siblings = packed?.iter().filter(|sibling| {
+        sibling.kind() == edge.kind && sibling.loc_id() == edge.loc_id && sibling.at() == edge.at
+    });
+    if !siblings.map(|sibling| sibling.to()).eq(SHANKS_DESTINATIONS) {
         return None;
     }
-    let choice = expected_position + 1;
-    (choice <= chat_options.len()).then_some(choice as i32)
+    SHANKS_DESTINATIONS
+        .iter()
+        .position(|&to| to == edge.to)
+        .map(|index| index as i32 + 1)
 }
 
-fn unique_option_choice(
-    chat_options: &[api::snapshot::ChatOptionView],
-    matcher: fn(&str) -> bool,
-) -> Result<Option<i32>, ()> {
-    let mut found = None;
-    for (index, option) in chat_options.iter().enumerate() {
-        if matcher(option.text.trim()) {
-            let choice = index as i32 + 1;
-            if found.is_some() {
-                return Err(());
-            }
-            found = Some(choice);
-        }
-    }
-    Ok(found)
-}
-
-fn option_eq(text: &str, expected: &str) -> bool {
-    text.trim()
-        .trim_end_matches('.')
-        .eq_ignore_ascii_case(expected.trim_end_matches('.'))
-}
-
-fn option_starts_with(text: &str, prefix: &str) -> bool {
-    text.trim()
-        .get(..prefix.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
-}
-
-fn is_glider_ride_choice(text: &str) -> bool {
-    option_eq(text, "Can you take me on the glider?")
-}
-
-fn is_customs_journey_choice(text: &str) -> bool {
-    option_eq(text, "Can I journey on this ship?")
-}
-
-fn is_customs_search_choice(text: &str) -> bool {
-    option_eq(text, "Search away, I have nothing to hide.")
-}
-
-fn is_customs_ok_choice(text: &str) -> bool {
-    option_eq(text, "Ok.")
-}
-
-fn is_affirmative_ride_choice(text: &str) -> bool {
-    option_eq(text, "Yes please")
-        || option_starts_with(text, "Yes please, I'd like to go")
-        || option_eq(text, "Can you show me out of the village?")
-        || option_starts_with(text, "Yes, I'll buy a ticket for the ship")
-        || option_eq(text, "Yes, I'm ready to go")
-        || option_eq(text, "Yes, okay, I'm ready to go")
-}
-
-/// `border_gate.rs2` `~p_choice3(..., "Yes, ok.", 3)`: the only branch that
-/// pays and calls `@pass_toll_gate`. The first option walks around.
-fn is_alkharid_pay_choice(text: &str) -> bool {
-    option_eq(text, "Yes, ok")
-}
-
-/// `shantay_pass.rs2` first-crossing `~p_choice2_header(..., "Go into Desert?")`.
-fn is_shantay_disclaimer_choice(text: &str) -> bool {
-    option_eq(text, "Yeah, that poster doesn't scare me!")
-}
-
-/// `wilderness_lever.rs2` `[oploc1,wildinlever]` warning
-/// `~p_choice3_header("Yes I'm brave.", 1, ..., "Yes please, don't show this
-/// message again.", 3, ...)`. Both 1 and 3 pull the lever; 3 also sets the
-/// permanent `%warning_wilderness_teleport_lever`, an account setting a walk
-/// must not change, so the walk answers 1.
-fn is_wilderness_lever_warning_choice(text: &str) -> bool {
-    option_eq(text, "Yes I'm brave")
+fn unique_choice(options: &[api::snapshot::ChatOptionView], labels: &[Label]) -> Option<i32> {
+    let mut matches = options
+        .iter()
+        .enumerate()
+        .filter(|(_, option)| matches_label(labels, &option.text));
+    let (index, _) = matches.next()?;
+    matches.next().is_none().then_some(index as i32 + 1)
 }
 
 /// Check the live inventory before an affirmative fare answer. Routing
@@ -295,9 +142,9 @@ pub(super) fn door_hop_choice_blocked(
     let index = usize::try_from(choice.checked_sub(1)?).ok()?;
     let text = snapshot.chat_options().get(index)?.text.as_str();
     let pays = if edge.kind == TransportKind::Door {
-        is_alkharid_pay_choice(text)
+        door_rule(edge.loc_id).is_some_and(|rule| rule.fare)
     } else {
-        npc_backed(edge) && is_affirmative_ride_choice(text)
+        npc_backed(edge) && matches_label(FARE, text)
     };
     if !pays {
         return None;
@@ -325,7 +172,7 @@ pub(super) fn spirit_tree_choice(
 ) -> i32 {
     if let Some(index) = chat_options
         .iter()
-        .position(|option| option_eq(&option.text, "Where can I go?"))
+        .position(|option| same_option(&option.text, SPIRIT_DESTINATIONS))
     {
         return index as i32 + 1;
     }
@@ -350,55 +197,6 @@ pub(super) fn spirit_tree_dest_count(edge: &TransportEdge, packed: Option<GraphV
     }
     dests.len()
 }
-
-/// `glidermap` (interface.pack 802): dest IF_BUTTON children of
-/// `if_openmain(glidermap)` in `gnome_glider.rs2`.
-pub(super) const GLIDER_MAP_ROOT: i32 = 802;
-
-/// Packed glider `to` → `glidermap:com_21`..=`com_25` (interface.pack
-/// 824..=828). Pad tiles match `GLIDER_PADS` / `GLIDER_HUB` in transport.rs.
-pub(super) const GLIDER_DEST_BUTTONS: &[(WorldTile, i32)] = &[
-    (
-        WorldTile {
-            x: 2971,
-            z: 2969,
-            level: 0,
-        },
-        824,
-    ),
-    (
-        WorldTile {
-            x: 2465,
-            z: 3501,
-            level: 3,
-        },
-        825,
-    ),
-    (
-        WorldTile {
-            x: 2850,
-            z: 3497,
-            level: 0,
-        },
-        826,
-    ),
-    (
-        WorldTile {
-            x: 3320,
-            z: 3430,
-            level: 0,
-        },
-        827,
-    ),
-    (
-        WorldTile {
-            x: 3284,
-            z: 3211,
-            level: 0,
-        },
-        828,
-    ),
-];
 
 /// The glidermap dest button for a Glider hop's `to`, if that landing is
 /// one of the five Gnome Air pads. Other kinds (boat `ship_journey`) have

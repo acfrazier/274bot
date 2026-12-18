@@ -148,6 +148,10 @@ impl<'a> TransportView<'a> {
         }
     }
 
+    pub fn open_loc_id(self) -> Option<i32> {
+        self.edge().and_then(|edge| edge.open_loc_id())
+    }
+
     /// Door crossing direction, if any.
     pub fn direction(self) -> Option<DoorDir> {
         self.edge().and_then(|edge| edge.dir())

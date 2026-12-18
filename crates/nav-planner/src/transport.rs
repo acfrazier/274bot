@@ -310,7 +310,7 @@ impl TransportEdge {
 
     /// Whether this is one of the packed `bigweb_slashable` crossings.
     /// Revision 289 identifies the closed/slashed loc pair as 733/734.
-    pub(crate) fn is_slashable_web(&self) -> bool {
+    pub fn is_slashable_web(&self) -> bool {
         self.kind == TransportKind::Door
             && self.loc_id == 733
             && self.open_loc_id == Some(734)
@@ -403,30 +403,13 @@ pub const SCATTER_MAX_RADIUS: i32 = 2;
 /// both the bake and `map_findsquare` can choose any point within radius 2.
 pub const SCATTER_ARRIVE_RADIUS: i32 = 2 * SCATTER_MAX_RADIUS;
 
-/// The Shantay henge doorway loc id (`shantay_pass_henge_doorway` in
-/// `pack/loc.pack`): the two loc-4031 Door edges both interact it, and
-/// the traveller drives the gated branch's pass-handover chat dialogs
-/// for this loc (see [`crate::traveller`]).
-pub const SHANTAY_HENGE_LOC_ID: i32 = 4031;
-/// `border_gate_toll_left` in `pack/loc.pack`: the southern Al Kharid
-/// border gate (m51_50 (4,27) = (3268,3227)).
-pub const AL_KHARID_TOLL_LEFT_LOC_ID: i32 = 2882;
-/// `border_gate_toll_right` in `pack/loc.pack`: the northern Al Kharid
-/// border gate (m51_50 (4,28) = (3268,3228)).
-pub const AL_KHARID_TOLL_RIGHT_LOC_ID: i32 = 2883;
-/// `wildinlever` in `pack/loc.pack`: the Ardougne lever (m40_51 (1,47) =
-/// (2561,3311)) that teleports into the Wilderness.
-pub const ARDOUGNE_WILDERNESS_LEVER_LOC_ID: i32 = 1814;
-
-/// Dialogue-driven Door hops: the Al Kharid border toll (`border_gate.rs2`
-/// `oploc1` → border-guard `p_choice3`), the Shantay henge
-/// (`shantay_pass.rs2` `oploc1` pass handover / first-crossing disclaimer)
-/// and the Ardougne Wilderness lever (`wilderness_lever.rs2`
-/// `[oploc1,wildinlever]`: while `%warning_wilderness_teleport_lever` is
-/// false, a warning `~mesbox` and a `~p_choice3_header` come before the pull).
-pub(crate) fn is_dialogue_door_loc(loc_id: i32) -> bool {
-    loc_id == SHANTAY_HENGE_LOC_ID
-        || loc_id == AL_KHARID_TOLL_LEFT_LOC_ID
-        || loc_id == AL_KHARID_TOLL_RIGHT_LOC_ID
-        || loc_id == ARDOUGNE_WILDERNESS_LEVER_LOC_ID
+impl<'a> GraphView<'a> {
+    /// Re-evaluate the packed alternatives for a web at interaction time.
+    pub fn web_action(
+        self,
+        edge: &TransportEdge,
+        qualifies: impl FnMut(EdgeFactsRef<'a>) -> bool,
+    ) -> Option<EdgeFactsRef<'a>> {
+        select_web_action(self.iter(), edge, qualifies)
+    }
 }

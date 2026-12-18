@@ -1,7 +1,6 @@
 //! The per-leg hop state and the leg-phase callback helpers.
 
 use super::*;
-use nav_planner::executor_adapter::plan_owned_leg;
 
 /// One walk-leg hop: the leg's tiles, the aim tile, and the stall clock.
 pub(super) struct WalkHop {
@@ -59,7 +58,7 @@ impl WalkHop {
     pub(super) fn leg(&self) -> Leg {
         match &self.leg {
             FollowLeg::Legacy(leg) => leg.clone(),
-            FollowLeg::Plan { plan, index } => plan_owned_leg(plan, *index)
+            FollowLeg::Plan { plan, index } => Leg::from_plan(plan, *index)
                 .expect("retained route plan walk leg remains addressable"),
         }
     }
@@ -203,7 +202,7 @@ pub(super) fn fire_follow_leg(options: &mut TravelOptions<'_>, leg: &FollowLeg, 
         match leg {
             FollowLeg::Legacy(leg) => cb(leg, phase),
             FollowLeg::Plan { plan, index } => {
-                let leg = plan_owned_leg(plan, *index)
+                let leg = Leg::from_plan(plan, *index)
                     .expect("retained route plan leg remains addressable");
                 cb(&leg, phase);
             }
