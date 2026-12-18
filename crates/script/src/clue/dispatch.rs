@@ -65,7 +65,7 @@ pub(super) fn droppable_forms(selected: Option<&SelectedGameData>) -> Vec<String
     forms
 }
 
-/// Frozen pack-full pick: `hard` takes `SHARK_ID`, else the first row the
+/// Frozen pack-full pick: `hard` takes a shark, else the first row the
 /// selected food forms resolve. Rows without a name or positive count are
 /// skipped.
 pub(super) fn drop_row<'a>(
@@ -73,10 +73,15 @@ pub(super) fn drop_row<'a>(
     pages: &'a dyn Pages,
     hard: bool,
 ) -> Option<(i32, &'a str)> {
+    let shark = if hard {
+        Some(shark_id(selected?)?)
+    } else {
+        None
+    };
     let forms = (!hard).then(|| droppable_forms(selected));
     let mut found = None;
     pages.for_each_inv(&mut |row| {
-        if let Some(candidate) = drop_candidate(row, hard, forms.as_deref()) {
+        if let Some(candidate) = drop_candidate(row, shark, forms.as_deref()) {
             found = Some(candidate);
             return ControlFlow::Break(());
         }
@@ -89,11 +94,11 @@ pub(super) fn drop_row<'a>(
 /// shark when `hard`, and otherwise one of the selected food forms.
 fn drop_candidate<'a>(
     row: ItemRef<'a>,
-    hard: bool,
+    shark: Option<i32>,
     forms: Option<&[String]>,
 ) -> Option<(i32, &'a str)> {
     let id = row.id?;
-    if hard && id != SHARK_ID {
+    if shark.is_some_and(|shark| id != shark) {
         return None;
     }
     if !positive_count(row.count) {

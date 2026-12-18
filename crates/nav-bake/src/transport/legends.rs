@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
+use api::domain::CollisionFlag;
+use api::gather_tools::AXES;
 use api::obj_names::LocDefView;
 use api::query::loc_approach::LocApproach;
 use api::selected::{FactKey, QuestGate};
@@ -55,17 +57,10 @@ const JUNGLE_LOCS: [JungleLoc; 5] = [
 ];
 
 const JUNGLE_MAPS: [&str; 2] = ["thkaramjamap", "thkaramjamapcomp"];
-const AXES: [&str; 7] = [
-    "rune_axe",
-    "adamant_axe",
-    "mithril_axe",
-    "black_axe",
-    "steel_axe",
-    "iron_axe",
-    "bronze_axe",
-];
 const MACHETTE: &str = "machette";
-const MAP_BLOCKED_MASK: u32 = 0x240100;
+const MAP_BLOCKED_MASK: u32 =
+    (CollisionFlag::WR_GRND | CollisionFlag::WR_GROUND_DECOR | CollisionFlag::WALK_SCENERY) as u32;
+const _: () = assert!(MAP_BLOCKED_MASK == 0x240100);
 const LEGENDS_CONFIG: &str = "quests/quest_legends/configs/quest_legends.loc";
 
 #[derive(Clone, Copy)]
@@ -366,7 +361,8 @@ fn resolve_jungle_tools(
     let machette = unique_pack_id(content_root, "obj.pack", MACHETTE);
     let resolved_axes = AXES
         .iter()
-        .filter_map(|&name| Some((name, unique_pack_id(content_root, "obj.pack", name)?)))
+        .map(|axe| axe.alias)
+        .filter_map(|name| Some((name, unique_pack_id(content_root, "obj.pack", name)?)))
         .collect::<Vec<_>>();
     if map_ids.is_empty() || machette.is_none() || resolved_axes.is_empty() {
         bump(skipped, SKIP_JUNGLE_TOOLS, 1);

@@ -1,8 +1,5 @@
 //! Trail pack budgeting, hard-kit status, and the trail bank-stop keep
-//! predicate: pure arithmetic and name matching over the caller's own facts.
-//! Nothing here reads `host().snapshot`, `trails()`, `items()`,
-//! equipment, the bank, `questStatus`, `identify_step`, or `clue_row`, so a
-//! missing page or family is not an error of any method.
+//! predicate over caller observations and selected kit identities.
 //!
 //! Frozen source of truth: `packPlan.ts` (`trailFoodTarget`,
 //! `teleportRuneTarget`, `weaponNeeded`, `casketRewardSlots`), `hardClueKit.ts`
@@ -14,8 +11,9 @@
 //! wrapped or saturated `i32`. The dose and shark sums widen the same way, so a
 //! huge stack cannot wrap into a false failure.
 //!
-//! The V8 wrapper is the only production caller.
 
+use crate::combat::tables::{CombatTables, PotionFamily, PotionKind};
+use api::game_data::SelectedGameData;
 use serde_json::{json, Value};
 
 /// Hosts size `foodWithdraw()` for sustained combat (20+), which fills the pack
@@ -138,15 +136,9 @@ pub fn pack_plan(input: &PackPlanInput<'_>) -> Result<Value, &'static str> {
 /// with the caller who resolved them.
 pub const MIN_ATTACK: i32 = 60;
 
-/// Frozen `DDS_IDS`: the poisoned dragon dagger and the unpoisoned local one.
-pub const DDS_IDS: [i32; 2] = [1231, 1215];
-
-/// Frozen `SUPERANTI`: `(id, doses)` of the four superantipoison sizes.
-/// Ordinary antipoison (`2446`) is not one of them and contributes no dose.
-pub const SUPERANTI: [(i32, i64); 4] = [(2448, 4), (181, 3), (183, 2), (185, 1)];
-
-/// Frozen `SHARK_ID`: the only food this check counts.
-pub const SHARK_ID: i32 = 385;
+pub(crate) fn shark_id(data: &SelectedGameData) -> Option<i32> {
+    Some(data.item_by_alias("shark")?.id)
+}
 
 /// Frozen `MIN_SHARKS`: fifteen, however the stacks are split.
 pub const MIN_SHARKS: i64 = 15;
@@ -175,27 +167,24 @@ pub struct HardKitInput<'a> {
     pub items: &'a [HardKitItem],
 }
 
-/// The dose count one item contributes from the frozen superantipoison table.
-fn superanti_dose_count(item: &HardKitItem) -> i64 {
-    let doses = SUPERANTI
-        .iter()
-        .find(|(id, _)| *id == item.id)
-        .map_or(0, |(_, doses)| *doses);
-    i64::from(item.count) * doses
-}
-
-/// The frozen `superantiDoses`, widened: `1073741824` of `2448` is `4294967296`
-/// doses, so it is not a wrapped `0`.
-pub fn superanti_doses(items: &[HardKitItem]) -> i64 {
-    items.iter().map(superanti_dose_count).sum()
-}
-
-/// The frozen shark reduce, widened: two `i32::MAX` stacks are `4294967294`,
-/// so they are not a wrapped `-2` under the minimum.
-pub fn shark_count(items: &[HardKitItem]) -> i64 {
+fn superanti_doses(family: &PotionFamily, items: &[HardKitItem]) -> i64 {
     items
         .iter()
-        .filter(|item| item.id == SHARK_ID)
+        .filter_map(|item| {
+            let dose = family
+                .doses
+                .iter()
+                .flatten()
+                .find(|dose| dose.id == item.id)?;
+            Some(i64::from(item.count) * i64::from(dose.doses))
+        })
+        .sum()
+}
+
+fn shark_count(shark: i32, items: &[HardKitItem]) -> i64 {
+    items
+        .iter()
+        .filter(|item| item.id == shark)
         .map(|item| i64::from(item.count))
         .sum()
 }
@@ -204,24 +193,36 @@ pub fn shark_count(items: &[HardKitItem]) -> i64 {
 /// `lost-city`, then `dds`, then `superantipoison`, then `sharks`, else the one
 /// ok value `{ status: "ready" }`. A failure is the whole result, with no
 /// value: neither sum is ever published.
-pub fn hard_clue_kit(input: &HardKitInput<'_>) -> Result<Value, &'static str> {
+pub fn hard_clue_kit(
+    tables: &CombatTables,
+    input: &HardKitInput<'_>,
+) -> Result<Value, &'static str> {
     if input.attack < MIN_ATTACK {
         return Err(ATTACK);
     }
     if !input.lost_city {
         return Err(LOST_CITY);
     }
-    if !input
-        .items
-        .iter()
-        .any(|item| DDS_IDS.contains(&item.id) && item.count > 0)
-    {
+    let data = tables.selected();
+    let has_dagger = ["dragon_dagger_p", "dragon_dagger"]
+        .into_iter()
+        .filter_map(|alias| data.item_by_alias(alias))
+        .any(|dagger| {
+            input
+                .items
+                .iter()
+                .any(|item| item.id == dagger.id && item.count > 0)
+        });
+    if !has_dagger {
         return Err(DDS);
     }
-    if superanti_doses(input.items) == 0 {
+    let family = tables
+        .potion(PotionKind::SuperAntipoison)
+        .ok_or(SUPERANTIPOISON)?;
+    if superanti_doses(family, input.items) == 0 {
         return Err(SUPERANTIPOISON);
     }
-    if shark_count(input.items) < MIN_SHARKS {
+    if shark_count(shark_id(data).ok_or(SHARKS)?, input.items) < MIN_SHARKS {
         return Err(SHARKS);
     }
     Ok(json!({ "status": READY }))

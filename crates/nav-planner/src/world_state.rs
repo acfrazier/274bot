@@ -19,7 +19,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 
 use api::selected::{QuestGate, StageWindow, Truth};
-use api::snapshot::GameSnapshot;
+use api::snapshot::{GameSnapshot, QuestListStatus};
 
 use crate::contract::{ContractError, NavLease, PackId};
 use crate::quest_gates::{test_gate_list, QuestEvidence};
@@ -32,14 +32,6 @@ use snapshot::{
     base_combat_level, establishable_proves, owned_table_storage_bound, snapshot_inventory,
     worn_equipment_ids, ObservationReadiness,
 };
-
-/// The quest journal's "completed" green as the **client stores it**: the
-/// server sends `if_setcolour` as 15-bit 5-5-5 (`^green_rgb = 0xFF00` →
-/// `rgb24to15` = `0x3E0`), and the client decodes it back to
-/// `r<<19 | g<<11 | b<<3` — full green reads back `0xF800`, not the raw
-/// `0x00FF00`. A quest-tab entry painted this value is done. The
-/// not-started red (`0xF80000` as stored) and started yellow are not.
-pub const QUEST_COMPLETE_COLOUR: i32 = 0xF800;
 
 /// The facts a route may be gated against. [`WorldState::from_snapshot`]
 /// fills it from a live `GameSnapshot`; anything the snapshot does not
@@ -324,7 +316,7 @@ impl WorldState {
         let quests: HashSet<String> = s
             .quest_statuses()
             .iter()
-            .filter(|q| q.colour == QUEST_COMPLETE_COLOUR)
+            .filter(|q| q.status() == QuestListStatus::Complete)
             .map(|q| q.name.clone())
             .collect();
         WorldState {

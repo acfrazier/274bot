@@ -30,7 +30,6 @@ pub mod loadout_plan;
 /// Per-isolate step-machine host: families Rust begins, steps and aborts.
 mod machine;
 mod materialize;
-pub mod melee_weapons;
 pub mod ranged;
 pub mod runtime;
 pub mod scene;

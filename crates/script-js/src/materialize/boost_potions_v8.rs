@@ -1,7 +1,7 @@
 //! v1 `boostPotions` (frozen `bot/api/combat/boostPotions.ts`) as one native
 //! call per export: `__rs2b0t_boost_potions(op, ...args)`.
 //!
-//! The descriptor table, floor and dose forms are [`crate::boost_potions`].
+//! Dose names and vial come from the selected combat tables.
 //! `plannedPotions` walks the caller's carry list and `potionToSip` the
 //! caller's plans, calling `s.levels` then `s.held` (receiver `s`) exactly
 //! where the frozen loop does and returning the caller's own objects.
@@ -10,11 +10,9 @@ use super::callback_v8::{
     self as cb, array_length, call, call_method, get, has_index, not_impl, number, Callback, Flow,
     ForOf, JsResult, Poll,
 };
-use crate::boost_potions::{
-    boost_faded_by, BoostPotion, FadedOperand, BOOST_FLOOR, BOOST_POTIONS, DEFAULT_WANT,
-    EMPTY_VIAL, RANGING_POTION, SUPER_SET,
-};
+use crate::boost_potions::{boost_faded_by, FadedOperand, BOOST_FLOOR, DEFAULT_WANT};
 use crate::runtime::v8_runtime::Runtime;
+use script::combat::tables::{BoostPotion, CombatPotions, PotionKind};
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_boost_potions", boost_potions)
@@ -47,19 +45,15 @@ fn run<'s>(
     }
 }
 
-fn strings<'s>(scope: &mut v8::PinScope<'s, '_>, items: &[String]) -> v8::Local<'s, v8::Value> {
-    let values: Vec<_> = items.iter().map(|item| cb::string(scope, item)).collect();
-    v8::Array::new_with_elements(scope, &values).into()
-}
-
 fn potion_row<'s>(
     scope: &mut v8::PinScope<'s, '_>,
-    potion: &BoostPotion,
+    potion: &BoostPotion<'_>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let skill = cb::string(scope, potion.skill);
     let short = cb::string(scope, potion.short);
-    let flask = cb::string(scope, &potion.flask());
-    let doses = strings(scope, &potion.doses());
+    let names = potion.doses.map(|name| cb::string(scope, name));
+    let flask = names[1];
+    let doses = v8::Array::new_with_elements(scope, &names).into();
     cb::object(
         scope,
         &[
@@ -73,16 +67,31 @@ fn potion_row<'s>(
 
 /// The exported descriptor rows, the floor and the drained flask name.
 fn table<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let mut rows = Vec::with_capacity(SUPER_SET.len());
-    for potion in SUPER_SET {
-        rows.push(potion_row(scope, potion)?);
-    }
-    let ranging_potion = potion_row(scope, &RANGING_POTION)?;
-    let potions = v8::Array::new_with_elements(scope, &rows[..BOOST_POTIONS.len()]).into();
-    let super_defence = rows[BOOST_POTIONS.len()];
+    let data = crate::scene::selected_data::selected_data();
+    let tables = data
+        .as_deref()
+        .map(CombatPotions::build)
+        .transpose()
+        .map_err(|_| not_impl(scope, "boostPotions: invalid potion data"))?;
+    let mut boost = |kind| {
+        BoostPotion::descriptor(kind, tables.as_ref())
+            .ok_or_else(|| not_impl(scope, "boostPotions: incomplete dose family"))
+    };
+    let attack = boost(PotionKind::SuperAttack)?;
+    let strength = boost(PotionKind::SuperStrength)?;
+    let defence = boost(PotionKind::SuperDefence)?;
+    let ranging = boost(PotionKind::Ranging)?;
+    let rows = [
+        potion_row(scope, &attack)?,
+        potion_row(scope, &strength)?,
+        potion_row(scope, &defence)?,
+    ];
+    let ranging_potion = potion_row(scope, &ranging)?;
+    let potions = v8::Array::new_with_elements(scope, &rows[..2]).into();
+    let super_defence = rows[2];
     let super_set = v8::Array::new_with_elements(scope, &rows).into();
     let floor = cb::num(scope, BOOST_FLOOR);
-    let vial = cb::string(scope, EMPTY_VIAL);
+    let vial = cb::string(scope, attack.vial);
     cb::object(
         scope,
         &[

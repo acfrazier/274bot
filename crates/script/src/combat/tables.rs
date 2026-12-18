@@ -12,10 +12,12 @@ use api::game_data::{
     WeaponStyleFact,
 };
 
+pub mod melee;
 mod validate;
 use validate::validate_combat_indexes;
 mod potions;
 use potions::build_potions;
+pub use potions::{BoostPotion, CombatPotions};
 
 const STYLE_BITS: u8 = 0x0f;
 const PRAYER_TIERS: usize = 3;

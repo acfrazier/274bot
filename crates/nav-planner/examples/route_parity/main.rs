@@ -216,7 +216,7 @@ fn rich_account(data: &api::game_data::SelectedGameData) -> Result<WorldState, S
         .map(|row| {
             (
                 row.id.as_str(),
-                nav_planner::world_state::QUEST_COMPLETE_COLOUR,
+                api::snapshot::QuestStatusView::COMPLETE_COLOUR,
             )
         })
         .collect();

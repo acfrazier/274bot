@@ -13,20 +13,7 @@ pub(super) fn eq_name(a: &str, b: &str) -> bool {
 }
 
 pub(super) fn food_forms(food: &str) -> Vec<String> {
-    let key = food.trim().to_lowercase();
-    let forms: &[&str] = match key.as_str() {
-        "cake" => &["cake", "2/3 cake", "slice of cake"],
-        "chocolate cake" => &["chocolate cake", "2/3 chocolate cake", "chocolate slice"],
-        "plain pizza" => &["plain pizza", "1/2 plain pizza"],
-        "meat pizza" => &["meat pizza", "1/2 meat pizza"],
-        "anchovy pizza" => &["anchovy pizza", "1/2 anchovy pizza"],
-        "pineapple pizza" => &["pineapple pizza", "1/2 pineapple pizza"],
-        "redberry pie" => &["redberry pie", "half a redberry pie"],
-        "meat pie" => &["meat pie", "half a meat pie"],
-        "apple pie" => &["apple pie", "half an apple pie"],
-        _ => return vec![key],
-    };
-    forms.iter().map(|s| (*s).to_string()).collect()
+    script::food_policy::food_forms_for(crate::hunt::scene::selected_data().as_deref(), food)
 }
 
 pub(super) fn is_food_name(name: &str, forms: &[String]) -> bool {

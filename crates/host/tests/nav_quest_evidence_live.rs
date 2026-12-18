@@ -159,7 +159,7 @@ fn fresh_hero_row(snapshot: &GameSnapshot, hero_display: &str) -> Option<Value> 
         .iter()
         .enumerate()
         .find(|(_, row)| row.name.trim().eq_ignore_ascii_case(hero_display))?;
-    if row.colour != nav_planner::world_state::QUEST_COMPLETE_COLOUR
+    if row.status() != api::snapshot::QuestListStatus::Complete
         || !snapshot.quest_green_since_fresh_login(index)
     {
         return None;
