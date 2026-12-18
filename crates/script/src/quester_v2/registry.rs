@@ -149,8 +149,10 @@ const BUNDLED_289: &[(&str, &str)] = &[
 static PARSED_289: LazyLock<BTreeMap<String, Arc<QuestDoc>>> = LazyLock::new(|| {
     let mut map = BTreeMap::new();
     for &(id, raw) in BUNDLED_289 {
-        let doc: QuestDoc = serde_json::from_str(raw)
+        let mut doc: QuestDoc = serde_json::from_str(raw)
             .unwrap_or_else(|err| panic!("invalid bundled quester_v2 doc `{id}`: {err}"));
+        super::exec_repeat::expand_doc_macros(&mut doc)
+            .unwrap_or_else(|err| panic!("invalid macros in bundled quester_v2 doc `{id}`: {err}"));
         map.insert(doc.id.clone(), Arc::new(doc));
     }
     map
@@ -217,8 +219,10 @@ pub fn load_quest(id: &str, folder: Option<&Path>) -> Result<Arc<QuestDoc>, Stri
         if path.is_file() {
             let text = std::fs::read_to_string(&path)
                 .map_err(|err| format!("failed to read {}: {err}", path.display()))?;
-            let doc: QuestDoc = serde_json::from_str(&text)
+            let mut doc: QuestDoc = serde_json::from_str(&text)
                 .map_err(|err| format!("invalid {}: {err}", path.display()))?;
+            super::exec_repeat::expand_doc_macros(&mut doc)
+                .map_err(|err| format!("invalid macros in {}: {err}", path.display()))?;
             return Ok(Arc::new(doc));
         }
     }

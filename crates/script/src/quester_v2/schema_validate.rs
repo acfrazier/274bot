@@ -84,10 +84,16 @@ impl QuestDoc {
                 &mut errs,
             );
         }
+        for (name, steps) in &self.macros {
+            for (ti, step) in steps.iter().enumerate() {
+                let ctx = format!("{}.macros[{name}].step[{ti}]", self.id);
+                validate_step(data, step, &self.macros, &ctx, &mut errs);
+            }
+        }
         for (si, seq) in self.sequences.iter().enumerate() {
             for (ti, step) in seq.steps.iter().enumerate() {
                 let ctx = format!("{}.seq[{si}].step[{ti}]", self.id);
-                validate_step(data, step, &ctx, &mut errs);
+                validate_step(data, step, &self.macros, &ctx, &mut errs);
             }
         }
         if errs.is_empty() {
@@ -98,7 +104,13 @@ impl QuestDoc {
     }
 }
 
-fn validate_step(data: &SelectedGameData, step: &QuestStep, ctx: &str, errs: &mut Vec<String>) {
+fn validate_step(
+    data: &SelectedGameData,
+    step: &QuestStep,
+    macros: &BTreeMap<String, Vec<QuestStep>>,
+    ctx: &str,
+    errs: &mut Vec<String>,
+) {
     if let Some(skip) = step.skip_if() {
         validate_skip(data, skip, ctx, errs);
     }
@@ -146,6 +158,19 @@ fn validate_step(data: &SelectedGameData, step: &QuestStep, ctx: &str, errs: &mu
             forbid_slots,
             ..
         } => check_slots(data, locked_slots, forbid_slots, ctx, errs),
+        QuestStep::Repeat { until, steps, .. } => {
+            if let Some(cond) = until {
+                validate_skip(data, cond, ctx, errs);
+            }
+            for (i, inner) in steps.iter().enumerate() {
+                validate_step(data, inner, macros, &format!("{ctx}.repeat[{i}]"), errs);
+            }
+        }
+        QuestStep::Call { name, .. } => {
+            if !macros.contains_key(name) {
+                errs.push(format!("{ctx}: unknown macro `{name}`"));
+            }
+        }
         QuestStep::Combat { .. }
         | QuestStep::Talk { .. }
         | QuestStep::Walk { .. }

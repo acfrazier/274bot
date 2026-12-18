@@ -499,14 +499,14 @@ impl QuesterV2 {
         tick: &mut NativeTick<'_>,
     ) -> Result<ScriptFlow, ScriptFailure> {
         let suppress_eat = matches!(step, QuestStep::Wait { no_eat: true, .. })
-            || matches!(
-                self.active_step.as_ref(),
-                Some(StepExec::Combat(c)) if c.is_actively_fighting()
-            );
-        let in_dialogue = matches!(
-            self.active_step.as_ref(),
-            Some(StepExec::Talk(t)) if t.clicked_tick.is_some() || t.dialogue.is_some()
-        );
+            || self
+                .active_step
+                .as_ref()
+                .is_some_and(StepExec::suppress_eat);
+        let in_dialogue = self
+            .active_step
+            .as_ref()
+            .is_some_and(StepExec::is_in_dialogue);
         if self
             .passive_eat
             .poll(&self.selected, doc, suppress_eat, in_dialogue, tick)
@@ -519,6 +519,7 @@ impl QuesterV2 {
             walk_opts: step_walk_opts(self.walk_opts, step, &doc.id),
             must_keep: &doc.must_keep,
             quest_items: &doc.items,
+            quest_varp: self.last_stage,
         };
         if self.active_step.is_none() {
             match start_step(step, tick, ctx) {

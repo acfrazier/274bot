@@ -75,8 +75,10 @@ fn load_quest_docs(dir: &Path) -> Result<Vec<AuditQuestDoc>, String> {
     let mut all_docs = Vec::with_capacity(all_paths.len());
     for path in &all_paths {
         let raw = fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-        let doc: AuditQuestDoc =
+        let mut doc: AuditQuestDoc =
             serde_json::from_str(&raw).map_err(|e| format!("parse {}: {e}", path.display()))?;
+        doc.expand_macros()
+            .map_err(|e| format!("macros {}: {e}", path.display()))?;
         all_docs.push(doc);
     }
     Ok(all_docs)

@@ -28,6 +28,7 @@ mod exec_approach;
 mod exec_equip;
 mod exec_interact;
 mod exec_lookup;
+mod exec_repeat;
 #[cfg(test)]
 mod exec_tests;
 mod exec_use;

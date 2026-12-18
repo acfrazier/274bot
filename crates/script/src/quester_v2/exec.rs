@@ -11,6 +11,7 @@ use super::exec_interact::{
     poll_approach, ApproachGoal, ApproachState, InteractExec, TalkExec, UseExec,
 };
 use super::exec_lookup::chat_is_open;
+use super::exec_repeat::RepeatExec;
 use super::exec_widget::{WaitExec, WidgetExec};
 use super::schema::{resolve_item_id, tile_from_array, QuestItemReq, QuestStep, SkipCondition};
 use crate::acquire::run::AcquireRun;
@@ -33,6 +34,7 @@ pub struct StepCtx<'a> {
     pub walk_opts: WalkOptions,
     pub must_keep: &'a [String],
     pub quest_items: &'a [QuestItemReq],
+    pub quest_varp: Option<i32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,9 +68,34 @@ pub enum StepExec {
     Widget(WidgetExec),
     Wait(WaitExec),
     Custom(Box<CustomExec>),
+    Repeat(Box<RepeatExec>),
 }
 
 impl StepExec {
+    pub(super) fn is_actively_fighting(&self) -> bool {
+        match self {
+            Self::Combat(c) => c.is_actively_fighting(),
+            Self::Repeat(r) => r.is_actively_fighting(),
+            _ => false,
+        }
+    }
+
+    pub(super) fn is_in_dialogue(&self) -> bool {
+        match self {
+            Self::Talk(t) => t.clicked_tick.is_some() || t.dialogue.is_some(),
+            Self::Repeat(r) => r.is_in_dialogue(),
+            _ => false,
+        }
+    }
+
+    pub(super) fn suppress_eat(&self) -> bool {
+        match self {
+            Self::Combat(c) => c.is_actively_fighting(),
+            Self::Repeat(r) => r.suppress_eat(),
+            _ => false,
+        }
+    }
+
     pub(super) fn can_skip_now(&self, snapshot: &SnapshotView<'_>) -> bool {
         if chat_is_open(snapshot) {
             return false;
@@ -78,6 +105,7 @@ impl StepExec {
             Self::Interact(exec) => !exec.emit.busy() && exec.dialogue.is_none(),
             Self::Use(exec) => !exec.emit.busy() && exec.dialogue.is_none(),
             Self::Widget(exec) => !exec.emit.busy() && exec.dialogue.is_none(),
+            Self::Repeat(exec) => exec.can_skip_now(snapshot),
             Self::Done
             | Self::Walk { .. }
             | Self::DirectWalk { .. }
@@ -306,6 +334,20 @@ pub fn start_step(
         QuestStep::Widget { .. } => Ok(start_widget(step)),
         QuestStep::Wait { .. } => Ok(start_wait(step)),
         QuestStep::Custom { handler, args, .. } => start_custom(handler, args, ctx),
+        QuestStep::Repeat {
+            until,
+            max_iters,
+            steps,
+            ..
+        } => Ok(StepExec::Repeat(Box::new(RepeatExec::start(
+            until.clone(),
+            *max_iters,
+            steps.clone(),
+            tick,
+        )))),
+        QuestStep::Call { name, .. } => Err(ActionError::Blocked(
+            format!("unexpanded macro call `{name}`").into(),
+        )),
     }
 }
 
@@ -703,6 +745,7 @@ impl StepExec {
             }
             Self::Wait(exec) => exec.poll(tick.actions, &mut tick.cx),
             Self::Custom(exec) => exec.poll(tick, ctx),
+            Self::Repeat(exec) => exec.poll(tick, ctx),
             _ => Ok(StepPoll::Done),
         }
     }

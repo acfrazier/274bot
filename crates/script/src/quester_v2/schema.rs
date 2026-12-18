@@ -59,6 +59,9 @@ pub struct QuestDoc {
     /// Backpack slots reserved for quest items/loot when budgeting food.
     #[serde(default)]
     pub reserved_slots: Option<usize>,
+    /// Reusable named step sequences expanded at load time via `kind: "call"`.
+    #[serde(default)]
+    pub macros: BTreeMap<String, Vec<QuestStep>>,
     /// Stage-indexed sequences executed in order as quest progress advances.
     pub sequences: Vec<QuestSequence>,
 }
@@ -390,6 +393,28 @@ pub enum QuestStep {
         #[serde(default)]
         comment: Option<String>,
     },
+    Repeat {
+        #[serde(default)]
+        until: Option<SkipCondition>,
+        #[serde(default = "default_repeat_max")]
+        max_iters: u16,
+        steps: Vec<QuestStep>,
+        #[serde(default)]
+        skip_if: Option<SkipCondition>,
+        #[serde(default)]
+        comment: Option<String>,
+    },
+    Call {
+        name: String,
+        #[serde(default)]
+        skip_if: Option<SkipCondition>,
+        #[serde(default)]
+        comment: Option<String>,
+    },
+}
+
+fn default_repeat_max() -> u16 {
+    20
 }
 
 fn default_wait_ticks() -> u16 {
@@ -495,6 +520,8 @@ impl QuestStep {
                 None => format!("Wait {ticks} ticks"),
             },
             Self::Custom { handler, .. } => format!("Puzzle: {handler}"),
+            Self::Repeat { steps, .. } => format!("Repeat ({} steps)", steps.len()),
+            Self::Call { name, .. } => format!("Call {name}"),
             _ => String::new(),
         }
     }
@@ -520,7 +547,9 @@ impl QuestStep {
             | Self::Walk { comment, .. }
             | Self::Widget { comment, .. }
             | Self::Wait { comment, .. }
-            | Self::Custom { comment, .. } => comment.as_deref(),
+            | Self::Custom { comment, .. }
+            | Self::Repeat { comment, .. }
+            | Self::Call { comment, .. } => comment.as_deref(),
         }
     }
 
@@ -535,7 +564,9 @@ impl QuestStep {
             | Self::Walk { skip_if, .. }
             | Self::Widget { skip_if, .. }
             | Self::Wait { skip_if, .. }
-            | Self::Custom { skip_if, .. } => skip_if.as_ref(),
+            | Self::Custom { skip_if, .. }
+            | Self::Repeat { skip_if, .. }
+            | Self::Call { skip_if, .. } => skip_if.as_ref(),
         }
     }
 }

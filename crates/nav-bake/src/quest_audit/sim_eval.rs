@@ -488,12 +488,15 @@ fn quest_has_combat(doc: &AuditQuestDoc) -> bool {
     if doc.gear.is_some() {
         return true;
     }
-    for seq in &doc.sequences {
-        for step in &seq.steps {
-            if matches!(step, super::model::AuditStep::Combat { .. }) {
-                return true;
-            }
-        }
-    }
-    false
+    doc.sequences
+        .iter()
+        .any(|seq| steps_have_combat(&seq.steps))
+}
+
+fn steps_have_combat(steps: &[super::model::AuditStep]) -> bool {
+    steps.iter().any(|step| match step {
+        super::model::AuditStep::Combat { .. } => true,
+        super::model::AuditStep::Repeat { steps, .. } => steps_have_combat(steps),
+        _ => false,
+    })
 }

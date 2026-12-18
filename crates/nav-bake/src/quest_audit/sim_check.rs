@@ -156,12 +156,7 @@ impl<'a> SimCtx<'a> {
 
     fn handle_stuck_sequence(&mut self, si: usize, cur: i32) {
         let seq: &AuditSequence = &self.doc.sequences[si];
-        let has_opaque = seq.steps.iter().any(|s| {
-            matches!(
-                s,
-                AuditStep::Custom { .. } | AuditStep::Combat { .. } | AuditStep::Widget { .. }
-            )
-        });
+        let has_opaque = steps_have_opaque(&seq.steps);
         if has_opaque {
             return;
         }
@@ -264,7 +259,78 @@ impl<'a> SimCtx<'a> {
                 loot,
                 ..
             } => self.step_combat(npc.as_deref(), *npc_id, *tile, loot.as_deref(), site),
+            AuditStep::Repeat {
+                until,
+                max_iters,
+                steps,
+                ..
+            } => self.step_repeat(until.as_ref(), *max_iters, steps, site),
             _ => {}
+        }
+    }
+
+    fn step_repeat(
+        &mut self,
+        until: Option<&serde_json::Value>,
+        max_iters: u16,
+        steps: &[AuditStep],
+        site: &str,
+    ) {
+        let limit = if until.is_some() { max_iters.max(1) } else { 1 };
+        for iter in 0..limit {
+            if let Some(cond) = until {
+                if eval_skip_if(
+                    self.world,
+                    &self.state,
+                    self.quest_varp,
+                    &self.recent_msgs,
+                    cond,
+                ) {
+                    break;
+                }
+            }
+            let before_coord = self.state.player_pos;
+            let before_varp = self.quest_varp.map(|id| self.state.varp(id));
+            let before_inv = self
+                .state
+                .inv(self.state.inv_id)
+                .map(|inv| inv.slots.clone());
+            for (i, inner) in steps.iter().enumerate() {
+                if let Some(cond) = until {
+                    if eval_skip_if(
+                        self.world,
+                        &self.state,
+                        self.quest_varp,
+                        &self.recent_msgs,
+                        cond,
+                    ) {
+                        return;
+                    }
+                }
+                if let Some(skip) = inner.skip_if() {
+                    if eval_skip_if(
+                        self.world,
+                        &self.state,
+                        self.quest_varp,
+                        &self.recent_msgs,
+                        skip,
+                    ) {
+                        continue;
+                    }
+                }
+                let inner_site = format!("{site}.repeat[{iter}:{i}]");
+                self.run_step(inner, &inner_site);
+            }
+            let after_inv = self
+                .state
+                .inv(self.state.inv_id)
+                .map(|inv| inv.slots.clone());
+            if self.state.player_pos == before_coord
+                && self.quest_varp.map(|id| self.state.varp(id)) == before_varp
+                && after_inv == before_inv
+            {
+                break;
+            }
         }
     }
 
@@ -820,4 +886,12 @@ struct UseArgs<'a> {
     tile: Option<[i32; 3]>,
     choices: &'a [String],
     repeat: Option<u32>,
+}
+
+fn steps_have_opaque(steps: &[AuditStep]) -> bool {
+    steps.iter().any(|s| match s {
+        AuditStep::Custom { .. } | AuditStep::Combat { .. } | AuditStep::Widget { .. } => true,
+        AuditStep::Repeat { steps, .. } => steps_have_opaque(steps),
+        _ => false,
+    })
 }
