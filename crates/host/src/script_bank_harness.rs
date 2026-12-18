@@ -416,7 +416,7 @@ fn captured_request(
     (slot, request)
 }
 
-/// Writes the CPU evidence to `BOT_BANK_PICK_CPU_OUT` and echoes it to stderr.
+/// Writes the CPU evidence to `BOT_BANK_PICK_CPU_OUT` and logs it via host_log.
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 fn write_evidence(output: &serde_json::Value) {
     let out = std::env::var_os("BOT_BANK_PICK_CPU_OUT")
@@ -426,7 +426,12 @@ fn write_evidence(output: &serde_json::Value) {
         serde_json::to_vec_pretty(output).expect("serialize CPU output JSON"),
     )
     .expect("write BOT_BANK_PICK_CPU_OUT");
-    eprintln!("bank_pick_captured_cpu {output}");
+    api::host_log!(
+        stderr;
+        api::hostlog::Category::Lifecycle,
+        api::hostlog::Level::Info,
+        "bank_pick_captured_cpu {output}"
+    );
 }
 
 /// The synchronous facade replay: one `legacy_calculate` on the current thread.
