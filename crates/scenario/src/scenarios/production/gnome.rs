@@ -9,30 +9,12 @@ const MAGIC_LONGBOW_ID: i32 = 859;
 const NOTED_UNSTRUNG_MAGIC_SHORTBOW_ID: i32 = 73;
 const NOTED_UNSTRUNG_MAGIC_LONGBOW_ID: i32 = 71;
 pub(crate) const RUNE_AXE_ID: i32 = 1359;
-const MAGIC_TREE_ID: i32 = 1306;
 /// One Rune axe plus 26 unstackable Knives leaves one product slot. The
 /// frozen Gnome script preserves Knife as a tool during gear prep and bank trips.
-pub(crate) const GNOME_BALLAST_KNIVES: i32 = 26;
-const GNOME_SOUTH_BANK_MAGIC_STAND: WorldTile = WorldTile {
-    x: 2433,
-    z: 3409,
-    level: 0,
-};
-const GNOME_SOUTH_BANK_MAGIC_TREE: WorldTile = WorldTile {
-    x: 2432,
-    z: 3410,
-    level: 0,
-};
-pub(crate) const GNOME_BANK_STAND: WorldTile = WorldTile {
-    x: 2445,
-    z: 3425,
-    level: 1,
-};
-pub(crate) const GNOME_BANK_STAIR_SOUTH: WorldTile = WorldTile {
-    x: 2444,
-    z: 3416,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::GNOME_BALLAST_KNIVES;
+use crate::catalog_constants::MAGIC_TREE_ID;
+pub(crate) use crate::catalog_constants::{GNOME_BANK_STAIR_SOUTH, GNOME_BANK_STAND};
+use crate::catalog_constants::{GNOME_SOUTH_BANK_MAGIC_STAND, GNOME_SOUTH_BANK_MAGIC_TREE};
 const GNOME_CHOP_INJECT: &[ScriptSettingInject] = &[ScriptSettingInject {
     id: "fletchLogs",
     value: ScriptInjectValue::Bool(false),

@@ -499,18 +499,16 @@ fn insert_camelot_escape_stock(scenario: &mut Scenario) {
             .insert(hostile_teleport + 1, bank_fletcher_watch(name, arm));
     }
 }
-const CAMELOT_TELE_MAGIC: i32 = 45;
-const CAMELOT_TELE_AIR: i32 = 5;
-const CAMELOT_TELE_LAW: i32 = 1;
-const CAMELOT_TELE_STOCK: i32 = 2;
-const CAMELOT_AIR_CARRY: i32 = CAMELOT_TELE_AIR * (CAMELOT_TELE_STOCK + 1);
-const CAMELOT_LAW_CARRY: i32 = CAMELOT_TELE_LAW * (CAMELOT_TELE_STOCK + 1);
-pub(super) const FIRE_GIANT_FOOD: i32 = 12;
-pub(crate) const FIRE_GIANT_BANK_PREPARED_INITIAL_FOOD: i32 = 3;
-pub(crate) const FIRE_GIANT_BANK_PREPARED_RESTOCK: i32 = 25;
+use crate::catalog_constants::CAMELOT_TELE_MAGIC;
+
 /// Camelot escape restocks Air/Law after food; `foodWithdraw` 25 fills 28/28 and
 /// re-triggers frozen `BankRun.isFull()`. Barrel prepared keeps the shared 25.
-pub(crate) const FIRE_GIANT_CAMELOT_PREPARED_RESTOCK: i32 = 24;
+pub(crate) use crate::catalog_constants::FIRE_GIANT_CAMELOT_PREPARED_RESTOCK;
+pub(super) use crate::catalog_constants::FIRE_GIANT_FOOD;
+use crate::catalog_constants::{CAMELOT_AIR_CARRY, CAMELOT_LAW_CARRY};
+pub(crate) use crate::catalog_constants::{
+    FIRE_GIANT_BANK_PREPARED_INITIAL_FOOD, FIRE_GIANT_BANK_PREPARED_RESTOCK,
+};
 /// The complete prepared trip measured 622 game ticks at 600ms (373.2s).
 /// Its 600s deadline leaves 378 nominal ticks for setup and route variation.
 const FIRE_GIANT_BANK_PREPARED_DEADLINE: Duration = Duration::from_secs(600);
@@ -519,32 +517,8 @@ const FIRE_GIANT_BANK_PREPARED_DEADLINE: Duration = Duration::from_secs(600);
 const FIRE_GIANT_BANK_ORDINARY_DEADLINE: Duration = Duration::from_millis(746_100);
 pub(crate) const GLARIALS_AMULET_ID: i32 = 295;
 pub(crate) const ROPE_ID: i32 = 954;
-pub(crate) const FIRE_GIANT_ROOM: WorldTile = WorldTile {
-    x: 2575,
-    z: 9893,
-    level: 0,
-};
-pub(crate) const FIRE_GIANT_RAFT: WorldTile = WorldTile {
-    x: 2510,
-    z: 3493,
-    level: 0,
-};
-pub(crate) const FIRE_GIANT_WASH: WorldTile = WorldTile {
-    x: 2527,
-    z: 3413,
-    level: 0,
-};
-const FIRE_GIANT_BANK: WorldTile = WorldTile {
-    x: 2616,
-    z: 3332,
-    level: 0,
-};
-const CAMELOT_TELE_LAND: WorldTile = WorldTile {
-    x: 2757,
-    z: 3478,
-    level: 0,
-};
-const FIRE_GIANT_BANK_RESTOCK: i32 = 20;
+use crate::catalog_constants::{CAMELOT_TELE_LAND, FIRE_GIANT_BANK, FIRE_GIANT_BANK_RESTOCK};
+pub(crate) use crate::catalog_constants::{FIRE_GIANT_RAFT, FIRE_GIANT_ROOM, FIRE_GIANT_WASH};
 const FIRE_GIANT_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
         id: "loadout",

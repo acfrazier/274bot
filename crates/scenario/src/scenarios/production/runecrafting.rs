@@ -1,26 +1,11 @@
 use super::*;
 pub(crate) const RUNECRAFT_STAT: i32 = 20;
-pub(crate) const RUNE_ESSENCE_ID: i32 = 1436;
-pub(crate) const NOTED_ESSENCE_ID: i32 = 1437;
-pub(crate) const AIR_TALISMAN_ID: i32 = 1438;
+pub(crate) use crate::catalog_constants::{AIR_TALISMAN_ID, NOTED_ESSENCE_ID, RUNE_ESSENCE_ID};
 const EARTH_TALISMAN_ID: i32 = 1440;
 pub(crate) const EARTH_RUNE_ID: i32 = 557;
-pub(crate) const RUNE_ESSENCE_SEED: i32 = 200;
-const RUNECRAFTER_AIR_RUINS: WorldTile = WorldTile {
-    x: 2988,
-    z: 3294,
-    level: 0,
-};
-const RUNECRAFTER_EARTH_RUINS: WorldTile = WorldTile {
-    x: 3303,
-    z: 3477,
-    level: 0,
-};
-pub(crate) const MULECRAFTER_AIR_RUINS: WorldTile = WorldTile {
-    x: 2983,
-    z: 3288,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::MULECRAFTER_AIR_RUINS;
+pub(crate) use crate::catalog_constants::RUNE_ESSENCE_SEED;
+use crate::catalog_constants::{RUNECRAFTER_AIR_RUINS, RUNECRAFTER_EARTH_RUINS};
 const RUNE_CRAFTER_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
         id: "rune",

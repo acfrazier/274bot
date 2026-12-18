@@ -1,21 +1,8 @@
 use super::*;
 const NOTED_HERB_ID: i32 = 200;
-pub(crate) const CHAOS_DRUID_FOOD: i32 = 12;
-const CHAOS_DRUID_BANK_FOOD: i32 = 8;
-const CHAOS_DRUID_FIELD: WorldTile = WorldTile {
-    x: 3110,
-    z: 9936,
-    level: 0,
-};
-const CHAOS_DRUID_TOWER_FIELD: WorldTile = WorldTile {
-    x: 2562,
-    z: 3356,
-    level: 0,
-};
-const CHAOS_DRUID_YANILLE_FIELD: WorldTile = WorldTile {
-    x: 2580,
-    z: 9501,
-    level: 0,
+pub(crate) use crate::catalog_constants::CHAOS_DRUID_FOOD;
+use crate::catalog_constants::{
+    CHAOS_DRUID_BANK_FOOD, CHAOS_DRUID_FIELD, CHAOS_DRUID_TOWER_FIELD, CHAOS_DRUID_YANILLE_FIELD,
 };
 pub(super) const CHAOS_DRUID_FIXTURE_LOADOUTS: &[FixtureLoadout] = &[FixtureLoadout {
     name: "Scenario Chaos Druid food",

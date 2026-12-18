@@ -1,4 +1,6 @@
 use super::*;
+use crate::catalog_core::catalog_tile;
+use scenario::catalog_constants as shared;
 pub const CATALOG_COMMIT_A: &str = "100adccc037d9f6898080e1cad58fcfc43364775";
 pub const CATALOG_COMMIT_B: &str = "8e7d965be2071d6ec65c3265e12af797082d720a";
 
@@ -27,24 +29,21 @@ pub const DUEL_ARENA_LOGIC_SHA256: &str =
 pub const DUEL_INTERFACE_SHA256: &str =
     "658e20f50117f0d23b8524e0ca389399d6fd52de2de1585313081324434634f9";
 
-pub const ESSENCE_UNNOTED_ID: i32 = 1436;
-pub const ESSENCE_NOTED_ID: i32 = 1437;
-pub const AIR_RUNE_ID: i32 = 556;
-pub const AIR_TALISMAN_ID: i32 = 1438;
-pub const TRADE_CAP: i32 = 25;
-pub const MULE_TRADE_CAP: i32 = 27;
-pub const BANK_SEED_ESSENCE: i32 = 200;
+pub use scenario::catalog_constants::{
+    AIR_RUNE_ID, AIR_TALISMAN_ID, NOTED_ESSENCE_ID as ESSENCE_NOTED_ID,
+    PAIR_AIR_FIRST_LOAD as TRADE_CAP, PAIR_MULE_FIRST_LOAD as MULE_TRADE_CAP,
+    RUNE_ESSENCE_ID as ESSENCE_UNNOTED_ID, RUNE_ESSENCE_SEED as BANK_SEED_ESSENCE,
+};
 pub const TEMPLE_Z: i32 = 4000;
-pub const AIR_RUINS: (i32, i32, i32) = (2983, 3288, 0);
-pub const FALADOR_EAST: (i32, i32, i32) = (3013, 3355, 0);
-pub const FLAX_ID: i32 = 1779;
-pub const BOW_STRING_ID: i32 = 1777;
+pub const AIR_RUINS: (i32, i32, i32) = catalog_tile(shared::MULECRAFTER_AIR_RUINS);
+pub const FALADOR_EAST: (i32, i32, i32) = catalog_tile(shared::FALADOR_EAST_BANK);
+pub use scenario::catalog_constants::{BOW_STRING_ID, FLAX_ID};
 pub const FLAX_MIN_CAPACITY: i32 = 24;
-pub const FLAX_FIELD: (i32, i32, i32) = (2741, 3444, 0);
-pub const FLAX_MEET: (i32, i32, i32) = (2719, 3471, 0);
+pub const FLAX_FIELD: (i32, i32, i32) = catalog_tile(shared::FLAX_FIELD);
+pub const FLAX_MEET: (i32, i32, i32) = catalog_tile(shared::FLAX_MEET);
 pub const FLAX_BANK: (i32, i32, i32) = (2725, 3493, 0);
-pub const FLAX_WHEEL: (i32, i32, i32) = (2711, 3471, 1);
-pub const DUEL_CHALLENGE_ANCHOR: (i32, i32, i32) = (3368, 3274, 0);
+pub const FLAX_WHEEL: (i32, i32, i32) = catalog_tile(shared::FLAX_SPINNER_WHEEL);
+pub const DUEL_CHALLENGE_ANCHOR: (i32, i32, i32) = catalog_tile(shared::DUEL_CHALLENGE);
 pub const DUEL_WEAPON_ALIAS: &str = "bronze_scimitar";
 pub const SCRIPT_GOLD_DEADLINE_SECS: u64 = 180;
 pub const SCRIPT_GOLD_WATCH_TICKS: u32 = 150;

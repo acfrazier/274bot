@@ -59,11 +59,7 @@ pub(crate) use flour_collector::*;
 pub(crate) const STRENGTH_STAT: i32 = 2;
 
 /// East Ardougne market guard tile (rs2b0t Thiever live gold).
-pub(super) const ARDOUGNE_GUARD: WorldTile = WorldTile {
-    x: 2661,
-    z: 3306,
-    level: 0,
-};
+pub(super) use crate::catalog_constants::ARDOUGNE_GUARD;
 
 /// Durable prepare / run-prepared gates for Thiever (not script progress).
 pub(super) const THIEVER_FIXTURE_PREREQS: &[Proof] = &[
@@ -82,18 +78,14 @@ pub(super) const THIEVER_FIXTURE_PREREQS: &[Proof] = &[
 ];
 
 /// Varrock West bank stand (Alcher / BankFletcher gold).
-const VARROCK_WEST_BANK: WorldTile = WorldTile {
-    x: 3185,
-    z: 3440,
-    level: 0,
-};
+use crate::catalog_constants::VARROCK_WEST_BANK;
 
 pub(crate) const NATURE_RUNE_ID: i32 = 561;
 pub(crate) const COINS_ID: i32 = 995;
 pub(crate) const STAFF_OF_FIRE_ID: i32 = 1387;
 
 pub(crate) const LOGS_ID: i32 = 1511;
-pub(crate) const BOW_STRING_ID: i32 = 1777;
+pub(crate) use crate::catalog_constants::BOW_STRING_ID;
 const VARROCK_WEST_BANK_BOOTH_ID: i32 = 2213;
 
 pub(super) fn bank_fletcher_watch(name: &'static str, arm: Proof) -> Step {
@@ -162,18 +154,10 @@ pub(crate) const FLETCHING_STAT: i32 = 9;
 pub(crate) const CRAFTING_STAT: i32 = 12;
 pub(crate) const HERBLORE_STAT: i32 = 15;
 
-/// FlaxRunner meet tile. Same stand as the shared pair witness.
-pub(super) const FLAX_MEET: WorldTile = WorldTile {
-    x: 2719,
-    z: 3471,
-    level: 0,
-};
 /// Duel Arena challenge-area seed. Same stand as the shared pair witness.
-pub(super) const DUEL_CHALLENGE: WorldTile = WorldTile {
-    x: 3368,
-    z: 3274,
-    level: 0,
-};
+pub(super) use crate::catalog_constants::DUEL_CHALLENGE;
+/// FlaxRunner meet tile. Same stand as the shared pair witness.
+pub(super) use crate::catalog_constants::FLAX_MEET;
 
 pub(crate) const MAGIC_STAT: i32 = 6;
 pub(crate) const SMITHING_STAT: i32 = 13;
@@ -201,30 +185,17 @@ pub(super) const FALADOR_WEST_BOOTH: WorldTile = WorldTile {
     z: 3367,
     level: 0,
 };
-pub(crate) const FALADOR_EAST_BANK: WorldTile = WorldTile {
-    x: 3013,
-    z: 3355,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::FALADOR_EAST_BANK;
 
 pub(crate) const SOFT_LEATHER_ID: i32 = 1741;
 pub(crate) const HARD_LEATHER_ID: i32 = 1743;
 
-pub(crate) const AL_KHARID_BANK: WorldTile = WorldTile {
-    x: 3269,
-    z: 3167,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::AL_KHARID_BANK;
 
-pub(crate) const AIR_RUNE_ID: i32 = 556;
-pub(super) const PAIR_AIR_FIRST_LOAD: i32 = 25;
-pub(super) const PAIR_MULE_FIRST_LOAD: i32 = 27;
+pub(crate) use crate::catalog_constants::AIR_RUNE_ID;
+pub(super) use crate::catalog_constants::{PAIR_AIR_FIRST_LOAD, PAIR_MULE_FIRST_LOAD};
 
-pub(super) const VARROCK_EAST_BANK: WorldTile = WorldTile {
-    x: 3253,
-    z: 3420,
-    level: 0,
-};
+pub(super) use crate::catalog_constants::VARROCK_EAST_BANK;
 
 fn open_seed_booth(name: &'static str, booth: WorldTile, arm: Proof) -> Step {
     Step {
@@ -271,22 +242,14 @@ pub(crate) const HITPOINTS_STAT: i32 = 3;
 /// stall food.
 pub(crate) const KNIFE_ID: i32 = 946;
 
-pub(super) const CATHERBY_BANK: WorldTile = WorldTile {
-    x: 2809,
-    z: 3441,
-    level: 0,
-};
+pub(super) use crate::catalog_constants::CATHERBY_BANK;
 
 /// Stock-facing walkable adjacent for `DRAYNOR_BANK_BOOTH`. Capture
 /// `2026-09-18T06-11-18` booth 2213@3091,3243 is shape 10 angle 1 force 0
 /// 1×1; collision at 3092,3243 is open (0). Canonical `DRAYNOR_BANK`
 /// 3093,3243 is Chebyshev 2 — `open_booth_at_matching` refuses Unreachable
 /// and does not walk. Keep this seed stand separate from `DRAYNOR_BANK`.
-pub(crate) const DRAYNOR_BANK_APPROACH: WorldTile = WorldTile {
-    x: 3092,
-    z: 3243,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::DRAYNOR_BANK_APPROACH;
 /// Selected 274/289 Draynor booth with native `Use-quickly` (id 2213). Capture
 /// tile matches the open booth west of `DRAYNOR_BANK`; closed 2214/2215 are
 /// not operable. Keep the walk stand separate from the booth identity.

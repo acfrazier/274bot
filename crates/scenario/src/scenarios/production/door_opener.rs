@@ -1,30 +1,13 @@
 use super::*;
-pub(crate) const GATE_CLOSED_ID: i32 = 1551;
-pub(crate) const GATE_OPEN_ID: i32 = 1552;
 /// Packed closed wooden door 1530 on selected 274/289 m50_50, adjacent to
 /// DoorOpener's default Lumbridge stand.
-const LUMBRIDGE_DOOR: WorldTile = WorldTile {
-    x: 3208,
-    z: 3211,
-    level: 0,
-};
-const LUMBRIDGE_DOOR_STAND: WorldTile = WorldTile {
-    x: 3208,
-    z: 3212,
-    level: 0,
+use crate::catalog_constants::{LUMBRIDGE_DOOR, LUMBRIDGE_DOOR_STAND};
+pub(crate) use crate::catalog_constants::{
+    WOODEN_GATE_CLOSED_ID as GATE_CLOSED_ID, WOODEN_GATE_OPEN_ID as GATE_OPEN_ID,
 };
 
 /// Packed closed wooden gate 1551 on selected 274/289 m50_50.
-const LUMBRIDGE_GATE: WorldTile = WorldTile {
-    x: 3213,
-    z: 3261,
-    level: 0,
-};
-const LUMBRIDGE_GATE_STAND: WorldTile = WorldTile {
-    x: 3213,
-    z: 3260,
-    level: 0,
-};
+use crate::catalog_constants::{LUMBRIDGE_GATE, LUMBRIDGE_GATE_STAND};
 const DOOR_OPENER_INJECT: &[ScriptSettingInject] = &[ScriptSettingInject {
     id: "stand",
     value: ScriptInjectValue::Str("3208,3212,0"),

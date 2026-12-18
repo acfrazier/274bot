@@ -217,10 +217,9 @@ pub(crate) fn alcher_large_batch_scenario() -> Scenario {
 pub(crate) const RUNE_CHAINBODY_ID: i32 = 1113;
 pub(crate) const CERT_RUNE_CHAINBODY_ID: i32 = 1114;
 /// High Level Alchemy pays 60% of shop cost: floor(50000 * 0.6) = 30000.
-pub(crate) const RUNE_CHAINBODY_HIGH_ALCH_COINS: i32 = 30_000;
+pub(crate) use crate::catalog_constants::RUNE_CHAINBODY_HIGH_ALCH_COINS;
 /// Low Level Alchemy pays 40% of shop cost: floor(50000 * 0.4) = 20000.
-pub(crate) const RUNE_CHAINBODY_LOW_ALCH_COINS: i32 = 20_000;
-pub(crate) const LOW_ALCH_MAGIC_XP: i32 = 31;
+pub(crate) use crate::catalog_constants::{LOW_ALCH_MAGIC_XP, RUNE_CHAINBODY_LOW_ALCH_COINS};
 pub(crate) const ATTACK_STAT: i32 = 0;
 
 pub(crate) const ADAMANT_SCIMITAR_ID: i32 = 1331;
@@ -228,10 +227,10 @@ pub(crate) const CERT_ADAMANT_SCIMITAR_ID: i32 = 1332;
 pub(crate) const YEW_LONGBOW_ID: i32 = 855;
 const CERT_YEW_LONGBOW_ID: i32 = 856;
 /// High Level Alchemy pays 60% of shop cost: floor(2560 * 0.6) = 1536.
-pub(crate) const ADAMANT_SCIMITAR_ALCH_COINS: i32 = 1536;
+pub(crate) use crate::catalog_constants::ADAMANT_SCIMITAR_ALCH_COINS;
+pub(crate) use crate::catalog_constants::HIGH_ALCH_MAGIC_XP;
 /// High Level Alchemy pays 60% of shop cost: floor(1280 * 0.6) = 768.
-const YEW_LONGBOW_ALCH_COINS: i32 = 768;
-pub(crate) const HIGH_ALCH_MAGIC_XP: i32 = 65;
+use crate::catalog_constants::YEW_LONGBOW_ALCH_COINS;
 
 pub(crate) fn alcher_custom_alias_scenario() -> Scenario {
     alcher_generated_custom_scenario("alcher_custom_alias", ALCHER_CUSTOM_ALIAS_INJECT)

@@ -18,6 +18,7 @@
 
 pub mod actor;
 mod catalog;
+pub mod catalog_constants;
 pub mod evidence;
 pub mod file_journal;
 pub mod file_scenario;

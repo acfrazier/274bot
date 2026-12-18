@@ -21,13 +21,15 @@ const CLIMBING_BOOTS_TELEPORT_INJECT: &[ScriptSettingInject] = &[
 ];
 
 pub(crate) const CLIMBING_BOOTS_ID: i32 = 3105;
-const CLIMBING_BOOTS_PAIR_COINS: i32 = 12;
-const CLIMBING_BOOTS_TELE_MAGIC: i32 = 37;
+use crate::catalog_constants::{
+    CLIMBING_BOOTS_PAIR_COINS, FALADOR_TELE_MAGIC as CLIMBING_BOOTS_TELE_MAGIC,
+};
 /// `readyToBuy` wants coins === 12 * tripQty with no unrelated inventory.
 /// tripQty is 28 minus the carried rune stacks, so the walk cell carries
 /// 28 pairs and the teleport cell 25 pairs beside Law 1/Air 3/Water 1.
-pub(crate) const CLIMBING_BOOTS_WALK_PACK_COINS: i32 = 28 * CLIMBING_BOOTS_PAIR_COINS;
-pub(crate) const CLIMBING_BOOTS_TELE_PACK_COINS: i32 = 25 * CLIMBING_BOOTS_PAIR_COINS;
+pub(crate) use crate::catalog_constants::{
+    CLIMBING_BOOTS_TELE_PACK_COINS, CLIMBING_BOOTS_WALK_PACK_COINS,
+};
 /// Bank stock for the later withdrawals the full cycle claims: two further
 /// trips of coins, and — teleport cell only — the exact Law 1/Air 3/Water 1
 /// restock, because `runeStock=1` consumes the whole carried stack per cast.
@@ -68,17 +70,7 @@ pub(crate) const CLIMBING_BOOTS_TELE_DEADLINE: Duration = Duration::from_secs(72
 pub(crate) const WATER_RUNE_ID: i32 = 555;
 /// Tenzing's hut: the door tile the pack stands on and the inside tile the
 /// frozen script targets. Route/prep targets only, never PASS predicates.
-pub(crate) const TENZING_DOOR: WorldTile = WorldTile {
-    x: 2823,
-    z: 3555,
-    level: 0,
-};
-pub(crate) const TENZING_INSIDE: WorldTile = WorldTile {
-    x: 2820,
-    z: 3556,
-    level: 0,
-};
-pub(crate) const TENZING_NAME: &str = "Tenzing";
+pub(crate) use crate::catalog_constants::{TENZING_DOOR, TENZING_INSIDE, TENZING_NAME};
 pub(crate) fn climbing_boots_scenario() -> Scenario {
     climbing_boots_variant(
         "climbing_boots",

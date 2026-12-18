@@ -3,34 +3,13 @@ use api::snapshot::LocView;
 mod agility_wildy;
 pub(crate) use agility_wildy::wildy_agility_scenario;
 pub(crate) const AGILITY_STAT: i32 = 16;
-const GNOME_START: WorldTile = WorldTile {
-    x: 2474,
-    z: 3436,
-    level: 0,
-};
 /// Log Walk-across dest is coord z-7 from selected gnome_course.rs2.
-const GNOME_AFTER_LOG: WorldTile = WorldTile {
-    x: 2474,
-    z: 3429,
-    level: 0,
-};
+use crate::catalog_constants::GNOME_AFTER_LOG;
+use crate::catalog_constants::GNOME_START;
 /// Climb-down lands at packed 0_38_53_55_28.
-const GNOME_GROUND_RETURN: WorldTile = WorldTile {
-    x: 2487,
-    z: 3420,
-    level: 0,
-};
-const GNOME_PIPE: WorldTile = WorldTile {
-    x: 2484,
-    z: 3431,
-    level: 0,
-};
+use crate::catalog_constants::{GNOME_GROUND_RETURN, GNOME_PIPE};
 
-pub(crate) const WILDY_START: WorldTile = WorldTile {
-    x: 2998,
-    z: 3916,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::WILDY_START;
 /// North of the selected inner Gate at (2998,3931). Radius 2 cannot include
 /// the gate tile, so a ridge click without the world crossing fails closed.
 pub(crate) const WILDY_AFTER_RIDGE: WorldTile = WorldTile {
@@ -38,45 +17,21 @@ pub(crate) const WILDY_AFTER_RIDGE: WorldTile = WorldTile {
     z: 3934,
     level: 0,
 };
-/// Selected m46_61 loc 2288 at (3004,3938); rs2 lands at loc z+9.
-pub(crate) const WILDY_PIPE_DEST: WorldTile = WorldTile {
-    x: 3004,
-    z: 3947,
-    level: 0,
-};
-/// Selected m46_61 loc 2283 at (3005,3952); rs2 lands five north of its stand.
-pub(crate) const WILDY_ROPE_DEST: WorldTile = WorldTile {
-    x: 3005,
-    z: 3958,
-    level: 0,
-};
-/// Selected m46_61 loc 2311 at (3001,3960); the sixth jump lands x-5.
-pub(crate) const WILDY_STONE_DEST: WorldTile = WorldTile {
-    x: 2996,
-    z: 3960,
-    level: 0,
-};
 /// Selected m46_61 loc 2297 is raw plane 1 over a LinkBelow bridge; the
 /// player remains on observed scene plane 0 while the moves land x-7.
-pub(crate) const WILDY_LOG_DEST: WorldTile = WorldTile {
-    x: 2994,
-    z: 3945,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::WILDY_LOG_DEST;
+/// Selected m46_61 loc 2288 at (3004,3938); rs2 lands at loc z+9.
+pub(crate) use crate::catalog_constants::WILDY_PIPE_DEST;
 /// Centre tile of the selected three-wide rocks 2328; rs2 lands three south.
-pub(crate) const WILDY_ROCKS_DEST: WorldTile = WorldTile {
-    x: 2994,
-    z: 3933,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::WILDY_ROCKS_DEST;
+/// Selected m46_61 loc 2283 at (3005,3952); rs2 lands five north of its stand.
+pub(crate) use crate::catalog_constants::WILDY_ROPE_DEST;
+/// Selected m46_61 loc 2311 at (3001,3960); the sixth jump lands x-5.
+pub(crate) use crate::catalog_constants::WILDY_STONE_DEST;
 
-const BRIMHAVEN_ENTRANCE: WorldTile = WorldTile {
-    x: 2809,
-    z: 3194,
-    level: 0,
-};
+use crate::catalog_constants::BRIMHAVEN_START as BRIMHAVEN_ENTRANCE;
 const AGILITY_TICKET_ID: i32 = 2996;
-const AGILITY_ARENA_VARP: i32 = 309;
+use crate::catalog_constants::BRIMHAVEN_ARENA_VARP as AGILITY_ARENA_VARP;
 /// Search radius the radius cell injects, in tiles.
 const GNOME_COURSE_RADIUS: i32 = 10;
 /// The card's own default `searchRadius` (`AgilityBot.ts:34`).
@@ -118,11 +73,7 @@ const GNOME_COURSE_RADIUS_INJECT: &[ScriptSettingInject] = &[ScriptSettingInject
 ///   it walkable and routes it to the course start in one 13-game-tick walk leg,
 ///   and the engine accepts a loc click from anywhere in the scene (engine
 ///   `OpLocHandler.ts:20-33`), so a bot that does click the log walks off.
-pub(crate) const GNOME_RADIUS_WITNESS_TILE: WorldTile = WorldTile {
-    x: 2474,
-    z: 3446,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::GNOME_RADIUS_WITNESS_TILE;
 /// Observed game ticks (`GameSnapshot::tick`, one per PLAYER_INFO) the witness
 /// must see pass without the bot acting. A bot that ignores the radius clicks
 /// the Log balance in its first `loop()`. `onStart` parks one `delayUntil`

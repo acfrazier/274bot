@@ -1,15 +1,8 @@
 use super::script_basics::{script_live_seed_steps, watch_send_noop};
 use crate::*;
 
-pub(crate) const BRIMHAVEN_BANK: WorldTile = WorldTile {
-    x: 2655,
-    z: 3283,
-    level: 0,
-};
-pub(crate) const BRIMHAVEN_PIER: WorldTile = WorldTile {
-    x: 2683,
-    z: 3272,
-    level: 0,
+pub(crate) use crate::catalog_constants::{
+    BRIMHAVEN_INSPECT_BANK as BRIMHAVEN_BANK, BRIMHAVEN_INSPECT_PIER as BRIMHAVEN_PIER,
 };
 
 /// Bank-cycle return can exceed ordinary script gold deadlines.

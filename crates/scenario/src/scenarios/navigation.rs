@@ -476,11 +476,7 @@ const BRASS_HUT_INSIDE: WorldTile = WorldTile {
     level: 0,
 };
 /// Varrock West bank stand HillGiant walks after the hut exit.
-const VARROCK_WEST_BANK: WorldTile = WorldTile {
-    x: 3185,
-    z: 3440,
-    level: 0,
-};
+use crate::catalog_constants::VARROCK_WEST_BANK;
 
 fn drain_brass_hut_continues(name: &'static str) -> Step {
     Step {

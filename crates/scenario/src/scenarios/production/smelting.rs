@@ -6,11 +6,7 @@ const NOTED_BRONZE_BAR_ID: i32 = 2350;
 const NOTED_STEEL_BAR_ID: i32 = 2354;
 pub(crate) const SMELT_ORE_SEED: i32 = 56;
 pub(crate) const STEEL_COAL_SEED: i32 = 112;
-pub(crate) const AL_KHARID_FURNACE: WorldTile = WorldTile {
-    x: 3275,
-    z: 3185,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::AL_KHARID_FURNACE;
 const SMELTER_BOT_BRONZE_INJECT: &[ScriptSettingInject] = &[ScriptSettingInject {
     id: "bar",
     value: ScriptInjectValue::Str("Bronze"),

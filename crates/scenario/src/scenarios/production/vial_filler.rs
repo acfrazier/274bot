@@ -6,11 +6,7 @@ pub(crate) const FALADOR_EAST_BOOTH: WorldTile = WorldTile {
     z: 3354,
     level: 0,
 };
-const FALADOR_FOUNTAIN: WorldTile = WorldTile {
-    x: 2949,
-    z: 3381,
-    level: 0,
-};
+use crate::catalog_constants::FALADOR_FOUNTAIN;
 const VIAL_FILLER_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
         id: "bank",

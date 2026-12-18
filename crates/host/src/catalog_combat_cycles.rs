@@ -2,7 +2,7 @@ use super::combat::*;
 use super::*;
 
 /// Maximum further bank returns accepted by the ChickenKiller bank check.
-const CHICKEN_BANK_MAX_RESTARTS: u8 = 3;
+use scenario::catalog_constants::CHICKEN_BANK_MAX_RESTARTS;
 
 /// Sustained selected-target combat: two engagements, a verified defeat
 /// that is not mere despawn, fresh selected work after that defeat,

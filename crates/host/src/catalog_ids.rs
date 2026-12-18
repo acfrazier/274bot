@@ -1,4 +1,9 @@
+use scenario::catalog_constants as shared;
 use std::sync::{Arc, LazyLock};
+
+pub(crate) const fn catalog_tile(tile: api::snapshot::WorldTile) -> (i32, i32, i32) {
+    (tile.x, tile.z, tile.level)
+}
 
 static R289_GAME_DATA: LazyLock<Arc<api::game_data::SelectedGameData>> = LazyLock::new(|| {
     api::game_data::for_revision(client_adapter::io::ClientRevision::R289)
@@ -16,18 +21,18 @@ pub const CORE_SCENARIOS: &str = "bone_burier|chicken_killer|chicken_killer_bank
 pub const CATALOG_COMMIT_A: &str = "100adccc037d9f6898080e1cad58fcfc43364775";
 pub const CATALOG_COMMIT_B: &str = "8e7d965be2071d6ec65c3265e12af797082d720a";
 /// High Level Alchemy pays 60% of shop cost: floor(2560 * 0.6) = 1536.
-pub const ADAMANT_SCIMITAR_ALCH_COINS: i32 = 1536;
-pub const YEW_LONGBOW_ALCH_COINS: i32 = 768;
-pub const HIGH_ALCH_MAGIC_XP: i32 = 65;
+pub use scenario::catalog_constants::{
+    ADAMANT_SCIMITAR_ALCH_COINS, HIGH_ALCH_MAGIC_XP, YEW_LONGBOW_ALCH_COINS,
+};
 /// Canonical 289 `magic_spells.dbrow`: Low needs 21 Magic and 31 client-scale
 /// XP per cast; High needs 55 and 65. Low pays 40% of shop cost, High 60%.
 pub const LOW_ALCH_LEVEL: i32 = 21;
 pub const HIGH_ALCH_LEVEL: i32 = 55;
-pub const LOW_ALCH_MAGIC_XP: i32 = 31;
+pub use scenario::catalog_constants::LOW_ALCH_MAGIC_XP;
 /// High Level Alchemy pays 60% of shop cost: floor(50000 * 0.6) = 30000.
-pub const RUNE_CHAINBODY_HIGH_ALCH_COINS: i32 = 30_000;
+pub use scenario::catalog_constants::RUNE_CHAINBODY_HIGH_ALCH_COINS;
 /// Low Level Alchemy pays 40% of shop cost: floor(50000 * 0.4) = 20000.
-pub const RUNE_CHAINBODY_LOW_ALCH_COINS: i32 = 20_000;
+pub use scenario::catalog_constants::RUNE_CHAINBODY_LOW_ALCH_COINS;
 /// Both selected catalogs require Attack 30 to wield a Fire battlestaff.
 pub const FIRE_BATTLESTAFF_WIELD_ATTACK: i32 = 30;
 /// Fire-rune staves, the default first: a spelled row proves the one it selected.
@@ -39,129 +44,121 @@ pub static ALCHER_FIRE_STAFFS: LazyLock<[i32; 2]> = LazyLock::new(|| {
 });
 /// Stock289 `rune_arrow`. MossGiant dart SETTINGS leave this unused on purpose.
 /// Pinned `e2e/mossgiant-dart-test.ts` bank-only dart stack and food.
-pub const MOSS_GIANT_DART_SUPPLY: i32 = 80;
-pub const MOSS_GIANT_DART_BANK_FOOD: i32 = 15;
-pub const MOSS_GIANT_DART_RANGED: i32 = 50;
-pub const MOSS_GIANT_DART_FIELD_RADIUS: i32 = 12;
-pub const WOODEN_DOOR_CLOSED_ID: i32 = 1530;
-pub const WOODEN_DOOR_OPEN_ID: i32 = 1531;
-pub const WOODEN_GATE_CLOSED_ID: i32 = 1551;
-pub const WOODEN_GATE_OPEN_ID: i32 = 1552;
-pub const LUMBRIDGE_DOOR: (i32, i32, i32) = (3208, 3211, 0);
-pub const LUMBRIDGE_DOOR_STAND: (i32, i32, i32) = (3208, 3212, 0);
-pub const LUMBRIDGE_GATE: (i32, i32, i32) = (3213, 3261, 0);
-pub const LUMBRIDGE_GATE_STAND: (i32, i32, i32) = (3213, 3260, 0);
-pub const GNOME_START: (i32, i32, i32) = (2474, 3436, 0);
-pub const GNOME_RADIUS_START: (i32, i32, i32) = (2474, 3446, 0);
-pub const GNOME_AFTER_LOG: (i32, i32, i32) = (2474, 3429, 0);
-pub const GNOME_GROUND_RETURN: (i32, i32, i32) = (2487, 3420, 0);
-pub const GNOME_PIPE: (i32, i32, i32) = (2484, 3431, 0);
+pub use scenario::catalog_constants::{
+    MOSS_GIANT_DART_BANK_FOOD, MOSS_GIANT_DART_FIELD_RADIUS, MOSS_GIANT_DART_RANGED,
+    MOSS_GIANT_DART_SUPPLY, WOODEN_DOOR_CLOSED_ID, WOODEN_DOOR_OPEN_ID, WOODEN_GATE_CLOSED_ID,
+    WOODEN_GATE_OPEN_ID,
+};
+pub const LUMBRIDGE_DOOR: (i32, i32, i32) = catalog_tile(shared::LUMBRIDGE_DOOR);
+pub const LUMBRIDGE_DOOR_STAND: (i32, i32, i32) = catalog_tile(shared::LUMBRIDGE_DOOR_STAND);
+pub const LUMBRIDGE_GATE: (i32, i32, i32) = catalog_tile(shared::LUMBRIDGE_GATE);
+pub const LUMBRIDGE_GATE_STAND: (i32, i32, i32) = catalog_tile(shared::LUMBRIDGE_GATE_STAND);
+pub const GNOME_START: (i32, i32, i32) = catalog_tile(shared::GNOME_START);
+pub const GNOME_RADIUS_START: (i32, i32, i32) = catalog_tile(shared::GNOME_RADIUS_WITNESS_TILE);
+pub const GNOME_AFTER_LOG: (i32, i32, i32) = catalog_tile(shared::GNOME_AFTER_LOG);
+pub const GNOME_GROUND_RETURN: (i32, i32, i32) = catalog_tile(shared::GNOME_GROUND_RETURN);
+pub const GNOME_PIPE: (i32, i32, i32) = catalog_tile(shared::GNOME_PIPE);
 pub const GNOME_SECOND_LOG_XP: i32 = 94;
-pub const WILDY_START: (i32, i32, i32) = (2998, 3916, 0);
-pub const WILDY_PIPE_DEST: (i32, i32, i32) = (3004, 3947, 0);
-pub const WILDY_ROPE_DEST: (i32, i32, i32) = (3005, 3958, 0);
-pub const WILDY_STONE_DEST: (i32, i32, i32) = (2996, 3960, 0);
-pub const WILDY_LOG_DEST: (i32, i32, i32) = (2994, 3945, 0);
-pub const WILDY_ROCKS_DEST: (i32, i32, i32) = (2994, 3933, 0);
+pub const WILDY_START: (i32, i32, i32) = catalog_tile(shared::WILDY_START);
+pub const WILDY_PIPE_DEST: (i32, i32, i32) = catalog_tile(shared::WILDY_PIPE_DEST);
+pub const WILDY_ROPE_DEST: (i32, i32, i32) = catalog_tile(shared::WILDY_ROPE_DEST);
+pub const WILDY_STONE_DEST: (i32, i32, i32) = catalog_tile(shared::WILDY_STONE_DEST);
+pub const WILDY_LOG_DEST: (i32, i32, i32) = catalog_tile(shared::WILDY_LOG_DEST);
+pub const WILDY_ROCKS_DEST: (i32, i32, i32) = catalog_tile(shared::WILDY_ROCKS_DEST);
 pub const WILDY_LAP_XP: i32 = 586;
 pub const WILDY_FURTHER_XP: i32 = 598;
-pub const BRIMHAVEN_START: (i32, i32, i32) = (2809, 3194, 0);
-pub const BRIMHAVEN_ARENA_VARP: i32 = 309;
-pub const FLAX_FIELD: (i32, i32, i32) = (2741, 3444, 0);
+pub const BRIMHAVEN_START: (i32, i32, i32) = catalog_tile(shared::BRIMHAVEN_START);
+pub use scenario::catalog_constants::BRIMHAVEN_ARENA_VARP;
+pub const FLAX_FIELD: (i32, i32, i32) = catalog_tile(shared::FLAX_FIELD);
 pub const FLAX_FIELD_SCOPE: i32 = 12;
-pub const FALADOR_CHICKENS: (i32, i32, i32) = (3029, 3294, 0);
+pub const FALADOR_CHICKENS: (i32, i32, i32) = catalog_tile(shared::FALADOR_CHICKENS);
 pub const FALADOR_WEST_BANK: (i32, i32, i32) = (2946, 3369, 0);
-pub const FALADOR_EAST_BANK: (i32, i32, i32) = (3013, 3355, 0);
-pub const FALADOR_FOUNTAIN: (i32, i32, i32) = (2949, 3381, 0);
+pub const FALADOR_EAST_BANK: (i32, i32, i32) = catalog_tile(shared::FALADOR_EAST_BANK);
+pub const FALADOR_FOUNTAIN: (i32, i32, i32) = catalog_tile(shared::FALADOR_FOUNTAIN);
 pub const TANNER_IF: i32 = 679;
 pub const SOFT_TAN_ALL_COM: i32 = 8686;
 pub const HARD_TAN_ALL_COM: i32 = 8690;
 pub const SHOPMAIN: i32 = 3824;
-pub const AL_KHARID_BANK: (i32, i32, i32) = (3269, 3167, 0);
-pub const TANNER_STAND: (i32, i32, i32) = (3277, 3191, 0);
+pub const AL_KHARID_BANK: (i32, i32, i32) = catalog_tile(shared::AL_KHARID_BANK);
+pub const TANNER_STAND: (i32, i32, i32) = catalog_tile(shared::TANNER_STAND);
 pub const DOMMIK_STAND: (i32, i32, i32) = (3316, 3192, 0);
 pub const TEMPLE_Z: i32 = 4000;
-pub const VARROCK_EAST_BANK: (i32, i32, i32) = (3253, 3420, 0);
-pub const RUNECRAFTER_AIR_RUINS: (i32, i32, i32) = (2988, 3294, 0);
-pub const RUNECRAFTER_EARTH_RUINS: (i32, i32, i32) = (3303, 3477, 0);
-pub const MULECRAFTER_AIR_RUINS: (i32, i32, i32) = (2983, 3288, 0);
+pub const VARROCK_EAST_BANK: (i32, i32, i32) = catalog_tile(shared::VARROCK_EAST_BANK);
+pub const RUNECRAFTER_AIR_RUINS: (i32, i32, i32) = catalog_tile(shared::RUNECRAFTER_AIR_RUINS);
+pub const RUNECRAFTER_EARTH_RUINS: (i32, i32, i32) = catalog_tile(shared::RUNECRAFTER_EARTH_RUINS);
+pub const MULECRAFTER_AIR_RUINS: (i32, i32, i32) = catalog_tile(shared::MULECRAFTER_AIR_RUINS);
 pub const AIR_ALTAR: (i32, i32, i32) = (2841, 4829, 0);
 pub const EARTH_ALTAR: (i32, i32, i32) = (2655, 4830, 0);
-pub const ARDY_CAKES_BALLAST_KNIVES: i32 = 22;
-pub const ARDY_CAKES_STAND: (i32, i32, i32) = (2668, 3312, 0);
-pub const ARDY_THIEVER_STAND: (i32, i32, i32) = (2661, 3306, 0);
-pub const AUTO_FIGHTER_MAGE_LEVEL: i32 = 13;
-pub const AUTO_FIGHTER_MAGE_CASTS: i32 = 150;
-pub const AUTO_FIGHTER_MAGE_AIR_RUNES: i32 = AUTO_FIGHTER_MAGE_CASTS * 2;
-pub const AUTOCAST_MAGIC_VARP: i32 = 108;
-pub const AUTOCAST_ARMED_VALUE: i32 = 3;
-pub const ARDY_BANK: (i32, i32, i32) = (2655, 3286, 0);
-pub const GNOME_BALLAST_KNIVES: i32 = 26;
-pub const MAGIC_TREE_ID: i32 = 1306;
-pub const COAL_BALLAST_KNIVES: i32 = 26;
-pub const GNOME_SOUTH_BANK_MAGIC_STAND: (i32, i32, i32) = (2433, 3409, 0);
-pub const GNOME_SOUTH_BANK_MAGIC_TREE: (i32, i32, i32) = (2432, 3410, 0);
+pub use scenario::catalog_constants::ARDY_CAKES_BALLAST_KNIVES;
+pub const ARDY_CAKES_STAND: (i32, i32, i32) = catalog_tile(shared::ARDY_CAKES_STAND);
+pub const ARDY_THIEVER_STAND: (i32, i32, i32) = catalog_tile(shared::ARDOUGNE_GUARD);
+pub use scenario::catalog_constants::{
+    AUTOCAST_ARMED_VALUE, AUTOCAST_MAGIC_VARP, AUTO_FIGHTER_MAGE_AIR_RUNES,
+    AUTO_FIGHTER_MAGE_CASTS, AUTO_FIGHTER_MAGE_LEVEL,
+};
+pub const ARDY_BANK: (i32, i32, i32) = catalog_tile(shared::ARDY_BANK);
+pub use scenario::catalog_constants::{COAL_BALLAST_KNIVES, GNOME_BALLAST_KNIVES, MAGIC_TREE_ID};
+pub const GNOME_SOUTH_BANK_MAGIC_STAND: (i32, i32, i32) =
+    catalog_tile(shared::GNOME_SOUTH_BANK_MAGIC_STAND);
+pub const GNOME_SOUTH_BANK_MAGIC_TREE: (i32, i32, i32) =
+    catalog_tile(shared::GNOME_SOUTH_BANK_MAGIC_TREE);
 
-pub const GNOME_BANK_STAND: (i32, i32, i32) = (2445, 3425, 1);
-pub const GNOME_BANK_STAIR_SOUTH: (i32, i32, i32) = (2444, 3416, 0);
-pub const COAL_MINE: (i32, i32, i32) = (2582, 3481, 0);
-pub const COAL_MINE_TRUCK_STAND: (i32, i32, i32) = (2575, 3486, 0);
-pub const SEERS_BANK: (i32, i32, i32) = (2725, 3491, 0);
-pub const COOKING_FIXTURE_LEVEL: i32 = 80;
-pub const CATHERBY_BANK: (i32, i32, i32) = (2809, 3441, 0);
-pub const CATHERBY_RANGE_STAND: (i32, i32, i32) = (2817, 3443, 0);
-pub const AL_KHARID_FURNACE: (i32, i32, i32) = (3275, 3185, 0);
-pub const FLAX_SPINNER_BANK: (i32, i32, i32) = (2722, 3493, 0);
-pub const FLAX_SPINNER_WHEEL: (i32, i32, i32) = (2711, 3471, 1);
+pub const GNOME_BANK_STAND: (i32, i32, i32) = catalog_tile(shared::GNOME_BANK_STAND);
+pub const GNOME_BANK_STAIR_SOUTH: (i32, i32, i32) = catalog_tile(shared::GNOME_BANK_STAIR_SOUTH);
+pub const COAL_MINE: (i32, i32, i32) = catalog_tile(shared::COAL_MINE);
+pub const COAL_MINE_TRUCK_STAND: (i32, i32, i32) = catalog_tile(shared::COAL_MINE_TRUCK_STAND);
+pub const SEERS_BANK: (i32, i32, i32) = catalog_tile(shared::SEERS_BANK);
+pub use scenario::catalog_constants::COOKING_FIXTURE_LEVEL;
+pub const CATHERBY_BANK: (i32, i32, i32) = catalog_tile(shared::CATHERBY_BANK);
+pub const CATHERBY_RANGE_STAND: (i32, i32, i32) = catalog_tile(shared::CATHERBY_RANGE_STAND);
+pub const AL_KHARID_FURNACE: (i32, i32, i32) = catalog_tile(shared::AL_KHARID_FURNACE);
+pub const FLAX_SPINNER_BANK: (i32, i32, i32) = catalog_tile(shared::FLAX_SPINNER_BANK);
+pub const FLAX_SPINNER_WHEEL: (i32, i32, i32) = catalog_tile(shared::FLAX_SPINNER_WHEEL);
 pub const FLAX_AIO_BANK: (i32, i32, i32) = (2725, 3493, 0);
-pub const EGG_FIELD: (i32, i32, i32) = (3120, 9952, 0);
-pub const BETTY_SHOP: (i32, i32, i32) = (3012, 3259, 0);
-pub const CHAOS_DRUID_FIELD: (i32, i32, i32) = (3110, 9936, 0);
-pub const CHAOS_DRUID_TOWER_FIELD: (i32, i32, i32) = (2562, 3356, 0);
-pub const CHAOS_DRUID_YANILLE_FIELD: (i32, i32, i32) = (2580, 9501, 0);
+pub const EGG_FIELD: (i32, i32, i32) = catalog_tile(shared::EGG_FIELD);
+pub const BETTY_SHOP: (i32, i32, i32) = catalog_tile(shared::BETTY_SHOP);
+pub const CHAOS_DRUID_FIELD: (i32, i32, i32) = catalog_tile(shared::CHAOS_DRUID_FIELD);
+pub const CHAOS_DRUID_TOWER_FIELD: (i32, i32, i32) = catalog_tile(shared::CHAOS_DRUID_TOWER_FIELD);
+pub const CHAOS_DRUID_YANILLE_FIELD: (i32, i32, i32) =
+    catalog_tile(shared::CHAOS_DRUID_YANILLE_FIELD);
 /// ArdyCakes / ArdyThiever Flee kite tile. Fight mode must kill instead of landing here.
 pub const ARDY_FLEE_TILE: (i32, i32, i32) = (2655, 3298, 0);
-pub const MOSS_GIANT_SAFESPOT: (i32, i32, i32) = (2553, 3406, 0);
-pub const HILL_GIANT_PIT: (i32, i32, i32) = (3110, 9832, 0);
-pub const CHAOS_DRUID_FOOD: i32 = 12;
-pub const MOSS_GIANT_FOOD: i32 = 10;
-pub const HILL_GIANT_FOOD: i32 = 8;
-pub const AUTO_FIGHTER_FOOD: i32 = 8;
+pub const MOSS_GIANT_SAFESPOT: (i32, i32, i32) = catalog_tile(shared::MOSS_GIANT_SAFESPOT);
+pub const HILL_GIANT_PIT: (i32, i32, i32) = catalog_tile(shared::HILL_GIANT_PIT);
+/// AutoFighter's BankRun withdraws food up to its declared `foodWithdraw`
+/// default of 10.
+pub use scenario::catalog_constants::AUTO_FIGHTER_BANK_RESTOCK;
+/// ChaosDruidKiller's `tripPrepared` needs `foodWithdraw` (12) carried in the
+/// field; below that its own first trip end is `prepare-trip`, so the bank cell
+/// prepares the shortfall instead of a full pack.
+pub use scenario::catalog_constants::CHAOS_DRUID_BANK_FOOD;
 /// Bank cells prepare the pack below the card's own restock line so the bank
 /// trip itself has to withdraw: MossGiant only banks once its food is gone.
 /// Five Lobster matches the `moss_giant_bank` seed
 /// (`crates/scenario/src/scenarios/combat/moss_giant.rs`).
-pub const MOSS_GIANT_BANK_FOOD: i32 = 5;
-/// ChaosDruidKiller's `tripPrepared` needs `foodWithdraw` (12) carried in the
-/// field; below that its own first trip end is `prepare-trip`, so the bank cell
-/// prepares the shortfall instead of a full pack.
-pub const CHAOS_DRUID_BANK_FOOD: i32 = 8;
-/// AutoFighter's BankRun withdraws food up to its declared `foodWithdraw`
-/// default of 10.
-pub const AUTO_FIGHTER_BANK_RESTOCK: i32 = 10;
+pub use scenario::catalog_constants::MOSS_GIANT_BANK_FOOD;
+pub use scenario::catalog_constants::{
+    AUTO_FIGHTER_FOOD, CHAOS_DRUID_FOOD, HILL_GIANT_FOOD, MOSS_GIANT_FOOD,
+};
 /// Restock lines the other bank cards withdraw to: MossGiant's declared
 /// `foodWithdraw` default 20 and HillGiant's 12 (8 carried + 4 withdrawn).
-pub const MOSS_GIANT_BANK_RESTOCK: i32 = 20;
-pub const HILL_GIANT_BANK_RESTOCK: i32 = 4;
+pub use scenario::catalog_constants::{HILL_GIANT_BANK_RESTOCK, MOSS_GIANT_BANK_RESTOCK};
 pub const HILL_GIANT_BANK_PREPARED_RESTOCK: i32 = 12;
-pub const ROCK_CRAB_FOOD: i32 = 8;
+pub use scenario::catalog_constants::ROCK_CRAB_FOOD;
+/// Camelot escape restock line; barrel prepared keeps `FIRE_GIANT_BANK_PREPARED_RESTOCK`.
+pub use scenario::catalog_constants::{
+    BANK_PRESSURE_PREPARED_LEVEL, COMBAT_ATTACK_LEVEL, FIRE_GIANT_CAMELOT_PREPARED_RESTOCK,
+    GREEN_DRAGON_TELE_PREPARED_HP, GREEN_DRAGON_TELE_PREPARED_LEVEL,
+    REMAINING_COMBAT_PREPARED_LEVEL,
+};
 /// Base GreenDragon's ordinary trip withdraws twenty Lobsters.
 /// Special, potion, bank, and teleport cells retain their twelve-food inputs.
-pub const GREEN_DRAGON_BASE_FOOD: i32 = 20;
-pub const GREEN_DRAGON_FOOD: i32 = 12;
-pub const GREEN_DRAGON_BANK_PREPARED_FOOD: i32 = 26;
-pub const GREEN_DRAGON_BANK_PREPARED_RESTOCK: i32 = 27;
-pub const FIRE_GIANT_FOOD: i32 = 12;
-pub const FIRE_GIANT_BANK_PREPARED_INITIAL_FOOD: i32 = 3;
-pub const FIRE_GIANT_BANK_PREPARED_RESTOCK: i32 = 25;
-/// Camelot escape restock line; barrel prepared keeps `FIRE_GIANT_BANK_PREPARED_RESTOCK`.
-pub const FIRE_GIANT_CAMELOT_PREPARED_RESTOCK: i32 = 24;
-pub const COMBAT_ATTACK_LEVEL: i32 = 40;
-pub const REMAINING_COMBAT_PREPARED_LEVEL: i32 = 70;
-pub const BANK_PRESSURE_PREPARED_LEVEL: i32 = 99;
-pub const GREEN_DRAGON_TELE_PREPARED_LEVEL: i32 = 99;
-pub const GREEN_DRAGON_TELE_PREPARED_HP: i32 = 70;
-pub const ROCK_CRAB_SPOT: (i32, i32, i32) = (2704, 3726, 0);
+pub use scenario::catalog_constants::{
+    FIRE_GIANT_BANK_PREPARED_INITIAL_FOOD, FIRE_GIANT_BANK_PREPARED_RESTOCK, FIRE_GIANT_FOOD,
+    GREEN_DRAGON_BANK_PREPARED_FOOD, GREEN_DRAGON_BANK_PREPARED_RESTOCK, GREEN_DRAGON_BASE_FOOD,
+    GREEN_DRAGON_FOOD,
+};
+pub const ROCK_CRAB_SPOT: (i32, i32, i32) = catalog_tile(shared::ROCK_CRAB_SPOT);
 /// The dormant field resource the RockCrab branches wake: the frozen 289
 /// content's `Rocks` NPC, which the source's own AI turns into the
 /// `Rock Crab` target.
@@ -176,22 +173,22 @@ pub const ROCK_CRAB_FIELD_RADIUS: i32 = 50;
 pub const DORMANT_ROCK_FACTS_MAX: usize = 8;
 /// Inside the native visibility window while remaining outside dormant
 /// RockCrab wake range; the live witness observes Rocks before Start.
-pub const ROCK_CRAB_SAFE_STAND: (i32, i32, i32) = (2712, 3707, 0);
-pub const GREEN_DRAGON_FIELD: (i32, i32, i32) = (3096, 3814, 0);
-pub const FIRE_GIANT_ROOM: (i32, i32, i32) = (2575, 9893, 0);
+pub const ROCK_CRAB_SAFE_STAND: (i32, i32, i32) = catalog_tile(shared::ROCK_CRAB_SAFE_STAND);
+pub const GREEN_DRAGON_FIELD: (i32, i32, i32) = catalog_tile(shared::GREEN_DRAGON_FIELD);
+pub const FIRE_GIANT_ROOM: (i32, i32, i32) = catalog_tile(shared::FIRE_GIANT_ROOM);
 pub const WILDERNESS_MIN_Z: i32 = 3520;
 pub const DUNGEON_MIN_Z: i32 = 9000;
 /// `com_mode`: the combat-tab style varp the ranged branches set directly.
-pub const COMBAT_MODE_VARP: i32 = 43;
+pub use scenario::catalog_constants::COMBAT_MODE_VARP;
 /// `rapid`, the ranged style the range branches select through `setCombatMode`.
-pub const RAPID_COMBAT_MODE: i32 = 1;
+pub use scenario::catalog_constants::RAPID_COMBAT_MODE;
 /// `%sa_energy`, the special-attack bar's 0-1000 pool.
-pub const SA_ENERGY_VARP: i32 = 300;
+pub use scenario::catalog_constants::SPECIAL_ENERGY_VARP as SA_ENERGY_VARP;
 /// `%sa_attack`, set while a special is armed and cleared when the hit lands.
 pub const SA_ARMED_VARP: i32 = 301;
 pub const SA_ARMED_VALUE: i32 = 1;
 /// Dragon dagger special cost, per the frozen card's own weapon table.
-pub const DRAGON_DAGGER_SPECIAL_COST: i32 = 250;
+pub use scenario::catalog_constants::DRAGON_DAGGER_SPECIAL_COST;
 /// Ranged level both range branches need before Start.
 pub const RANGED_LEVEL: i32 = 40;
 /// The bank stands the five bank cells have to reach. These are the frozen
@@ -199,8 +196,8 @@ pub const RANGED_LEVEL: i32 = 40;
 /// WEST_BANK, ChaosDruidKiller Edgeville `bankStand`) or the nearest bank the
 /// card's own `nearestBank(here)` ranking resolves from its anchor (the two
 /// Ardougne cards: East Ardougne, 3 tiles from `ARDY_BANK`).
-pub const MOSS_GIANT_BANK: (i32, i32, i32) = (2615, 3332, 0);
-pub const HILL_GIANT_BANK: (i32, i32, i32) = (3185, 3440, 0);
+pub const MOSS_GIANT_BANK: (i32, i32, i32) = catalog_tile(shared::MOSS_GIANT_BANK);
+pub const HILL_GIANT_BANK: (i32, i32, i32) = catalog_tile(shared::VARROCK_WEST_BANK);
 pub const CHAOS_DRUID_BANK: (i32, i32, i32) = (3094, 3491, 0);
 pub const ARDOUGNE_EAST_BANK: (i32, i32, i32) = (2655, 3283, 0);
 /// ArdyFighter's own DEFAULT_LOOT names, minus `clue scroll` (the card keeps
@@ -225,54 +222,48 @@ pub static GUARD_DROP_IDS: LazyLock<[i32; 6]> = LazyLock::new(|| {
 /// Varrock teleport Magic level and the frozen GreenDragon rune recipe
 /// (`Law×1 + Air×3 + Fire×1`). The cell carries three casts so one failed
 /// click cannot starve the escape.
-pub const VARROCK_TELE_MAGIC: i32 = 25;
-pub const VARROCK_TELE_LAW: i32 = 3;
-pub const VARROCK_TELE_AIR: i32 = 9;
-pub const VARROCK_TELE_FIRE: i32 = 3;
-pub const GREEN_DRAGON_BANK_RESTOCK: i32 = 20;
-pub const FIRE_GIANT_BANK_RESTOCK: i32 = 20;
+pub use scenario::catalog_constants::{
+    FIRE_GIANT_BANK_RESTOCK, GREEN_DRAGON_BANK_RESTOCK, VARROCK_TELE_AIR, VARROCK_TELE_FIRE,
+    VARROCK_TELE_LAW, VARROCK_TELE_MAGIC,
+};
 /// GreenDragon `bankTile` default (Edgeville), distinct from ChaosDruidKiller's
 /// Edgeville stand at z=3491.
 pub const GREEN_DRAGON_BANK: (i32, i32, i32) = (3094, 3493, 0);
 /// FireGiantLogic `RAFT_STAND` / `WASHED_OUT` / `BARREL_BANK`.
-pub const FIRE_GIANT_RAFT: (i32, i32, i32) = (2510, 3493, 0);
-pub const FIRE_GIANT_WASH: (i32, i32, i32) = (2527, 3413, 0);
-pub const FIRE_GIANT_BANK: (i32, i32, i32) = (2616, 3332, 0);
+pub const FIRE_GIANT_RAFT: (i32, i32, i32) = catalog_tile(shared::FIRE_GIANT_RAFT);
+pub const FIRE_GIANT_WASH: (i32, i32, i32) = catalog_tile(shared::FIRE_GIANT_WASH);
+pub const FIRE_GIANT_BANK: (i32, i32, i32) = catalog_tile(shared::FIRE_GIANT_BANK);
 /// FireGiantLogic `ESCAPE_TELES.Camelot` land and Magic 45 / Air×5+Law×1.
-pub const CAMELOT_TELE_LAND: (i32, i32, i32) = (2757, 3478, 0);
-pub const CAMELOT_TELE_MAGIC: i32 = 45;
-pub const CAMELOT_TELE_AIR: i32 = 5;
-pub const CAMELOT_TELE_LAW: i32 = 1;
+pub const CAMELOT_TELE_LAND: (i32, i32, i32) = catalog_tile(shared::CAMELOT_TELE_LAND);
 /// Source `teleStock` default 2 spare casts plus the one needed to leave.
-pub const CAMELOT_TELE_STOCK: i32 = 2;
-pub const CAMELOT_AIR_CARRY: i32 = CAMELOT_TELE_AIR * (CAMELOT_TELE_STOCK + 1);
-pub const CAMELOT_LAW_CARRY: i32 = CAMELOT_TELE_LAW * (CAMELOT_TELE_STOCK + 1);
+pub use scenario::catalog_constants::{CAMELOT_AIR_CARRY, CAMELOT_LAW_CARRY, CAMELOT_TELE_STOCK};
+pub use scenario::catalog_constants::{CAMELOT_TELE_AIR, CAMELOT_TELE_LAW, CAMELOT_TELE_MAGIC};
 /// Frozen Varrock teleport land (the same tile FireGiant's Varrock escape uses).
-pub const VARROCK_TELE_LAND: (i32, i32, i32) = (3213, 3424, 0);
+pub const VARROCK_TELE_LAND: (i32, i32, i32) = catalog_tile(shared::VARROCK_TELE_LAND);
 /// AIO Teleport start: Lumbridge bank, r8, so Varrock/Falador arrival is a
 /// real tile change. Generated tele_coord `0_46_52_21_50` is Falador land.
-pub const LUMBRIDGE_BANK: (i32, i32, i32) = (3092, 3245, 0);
-pub const FALADOR_TELE_LAND: (i32, i32, i32) = (2965, 3378, 0);
-pub const FALADOR_TELE_MAGIC: i32 = 37;
+pub const LUMBRIDGE_BANK: (i32, i32, i32) = catalog_tile(shared::LUMBRIDGE_BANK);
+pub const FALADOR_TELE_LAND: (i32, i32, i32) = catalog_tile(shared::FALADOR_TELE_LAND);
+pub use scenario::catalog_constants::FALADOR_TELE_MAGIC;
 pub const AIO_LAW_PACK: i32 = 2;
 pub const AIO_ELEMENT_PACK: i32 = 20;
 pub const AIO_LAW_BANK: i32 = 200;
 /// Frozen ShopBuyout presets: Aemad, Aubury, Lowe, Hickton, Harry, Betty, Gerrant.
-pub const AEMAD_STAND: (i32, i32, i32) = (2613, 3294, 0);
-pub const AUBURY_STAND: (i32, i32, i32) = (3253, 3401, 0);
-pub const LOWE_STAND: (i32, i32, i32) = (3231, 3421, 0);
-pub const HICKTON_STAND: (i32, i32, i32) = (2821, 3442, 0);
-pub const HARRY_STAND: (i32, i32, i32) = (2833, 3443, 0);
+pub const AEMAD_STAND: (i32, i32, i32) = catalog_tile(shared::AEMAD_STAND);
+pub const AUBURY_STAND: (i32, i32, i32) = catalog_tile(shared::AUBURY_STAND);
+pub const LOWE_STAND: (i32, i32, i32) = catalog_tile(shared::LOWE_STAND);
+pub const HICKTON_STAND: (i32, i32, i32) = catalog_tile(shared::HICKTON_STAND);
+pub const HARRY_STAND: (i32, i32, i32) = catalog_tile(shared::HARRY_STAND);
 /// Frozen shopPresets Betty stand (3012,3258) — not herblore BETTY_SHOP 3259.
-pub const BETTY_STAND: (i32, i32, i32) = (3012, 3258, 0);
-pub const GERRANT_STAND: (i32, i32, i32) = (3013, 3224, 0);
+pub const BETTY_STAND: (i32, i32, i32) = catalog_tile(shared::BETTY_STAND);
+pub const GERRANT_STAND: (i32, i32, i32) = catalog_tile(shared::GERRANT_STAND);
 /// Frozen Gerrant bankStand / Draynor operable approach (not canonical 3093,3243).
-pub const DRAYNOR_BANK: (i32, i32, i32) = (3092, 3243, 0);
-pub const SHOP_COIN_BANK: i32 = 20_000;
+pub const DRAYNOR_BANK: (i32, i32, i32) = catalog_tile(shared::DRAYNOR_BANK_APPROACH);
+pub use scenario::catalog_constants::SHOP_BUYOUT_COIN_SEED as SHOP_COIN_BANK;
 /// Varrock West anvil used by SmithingBot. Bronze platebody is Smithing 18,
 /// not the audit's copied Smithing 1 (dagger) seed.
-pub const VARROCK_WEST_BANK: (i32, i32, i32) = (3185, 3440, 0);
-pub const VARROCK_ANVIL: (i32, i32, i32) = (3188, 3425, 0);
+pub const VARROCK_WEST_BANK: (i32, i32, i32) = catalog_tile(shared::VARROCK_WEST_BANK);
+pub const VARROCK_ANVIL: (i32, i32, i32) = catalog_tile(shared::VARROCK_ANVIL);
 pub const BRONZE_PLATEBODY_SMITHING: i32 = 18;
 pub const SMITH_BAR_BANK: i32 = 28;
 /// Selected 274 leather-interface identity. 289 mismatch is LIVE unavailable,
@@ -294,13 +285,14 @@ pub const FIRE_PLOT_VARROCK_EAST_Z1: i32 = 3432;
 /// inside tile he is bought from. These are route targets, never PASS
 /// predicates. Boots id 3105 and the 12-coin pair come from
 /// `death_sherpa.rs2` (inv_del(coins,12) + inv_add(death_climbingboots,1)).
-pub const CLIMBING_BOOTS_PAIR_COINS: i32 = 12;
-pub const TENZING_HUT_DOOR: (i32, i32, i32) = (2823, 3555, 0);
-pub const TENZING_INSIDE: (i32, i32, i32) = (2820, 3556, 0);
-pub const TENZING_NAME: &str = "Tenzing";
+pub use scenario::catalog_constants::CLIMBING_BOOTS_PAIR_COINS;
+pub const TENZING_HUT_DOOR: (i32, i32, i32) = catalog_tile(shared::TENZING_DOOR);
+pub const TENZING_INSIDE: (i32, i32, i32) = catalog_tile(shared::TENZING_INSIDE);
+pub use scenario::catalog_constants::TENZING_NAME;
 /// `useTeleport`/`runeStock` bounds and the Falador cast cost. Magic below 37
 /// walks even with useTeleport=true, so the teleport cell must prove a real
 /// cast: magic XP plus a Law/Air/Water spend and a landing, not the option.
 pub const CLIMBING_BOOTS_RUNE_STOCK_MIN: i32 = 1;
-pub const CLIMBING_BOOTS_WALK_PACK_COINS: i32 = 28 * CLIMBING_BOOTS_PAIR_COINS;
-pub const CLIMBING_BOOTS_TELE_PACK_COINS: i32 = 25 * CLIMBING_BOOTS_PAIR_COINS;
+pub use scenario::catalog_constants::{
+    CLIMBING_BOOTS_TELE_PACK_COINS, CLIMBING_BOOTS_WALK_PACK_COINS,
+};

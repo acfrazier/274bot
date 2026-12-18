@@ -1,25 +1,13 @@
 use super::*;
-pub(crate) const FLAX_ID: i32 = 1779;
+pub(crate) use crate::catalog_constants::FLAX_ID;
 
-pub(crate) const FLAX_FIELD: WorldTile = WorldTile {
-    x: 2741,
-    z: 3444,
-    level: 0,
-};
+pub(crate) use crate::catalog_constants::FLAX_FIELD;
 const NOTED_FLAX_ID: i32 = 1780;
 const NOTED_BOW_STRING_ID: i32 = 1778;
 pub(crate) const BALL_OF_WOOL_ID: i32 = 1759;
 pub(crate) const FLAX_SPIN_SEED: i32 = 56;
-const FLAX_SPINNER_BANK: WorldTile = WorldTile {
-    x: 2722,
-    z: 3493,
-    level: 0,
-};
-pub(crate) const FLAX_SPINNER_WHEEL: WorldTile = WorldTile {
-    x: 2711,
-    z: 3471,
-    level: 1,
-};
+use crate::catalog_constants::FLAX_SPINNER_BANK;
+pub(crate) use crate::catalog_constants::FLAX_SPINNER_WHEEL;
 const FLAX_AIO_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
         id: "picking",
