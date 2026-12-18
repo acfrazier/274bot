@@ -47,7 +47,7 @@ const BONES_ID: i32 = 526;
 const KEBAB_ID: i32 = 1971;
 const BEER_ID: i32 = 1917;
 
-pub(crate) const STRANGE_BOX_ID: i32 = 3062;
+pub(crate) const STRANGE_BOX_ID: i32 = api::random::RandomEventIds::DEFAULT.strange_box_obj;
 pub(crate) const STRANGE_BOX_LOAD_FILE: &str = "guardian_claim_toggle.js";
 pub(crate) const STRANGE_BOX_ARMED_RECEIPT: &str = "guardian-box:armed";
 pub(crate) const STRANGE_BOX_OWNED_RECEIPT: &str = "guardian-box:ignored";

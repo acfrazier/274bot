@@ -110,7 +110,7 @@ pub(crate) fn bone_burier_scenario() -> Scenario {
     }
 }
 
-const GENIE_LAMP_ID: i32 = 2528;
+const GENIE_LAMP_ID: i32 = api::random::RandomEventIds::DEFAULT.lamp_obj;
 const LAMP_STRENGTH_STAT: i32 = 2;
 pub(crate) const PRAYER_STAT: i32 = 5;
 

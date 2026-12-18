@@ -7,14 +7,19 @@ pub struct RandomEventIds {
     pub lamp_if_root: i32,
     pub lamp_if_first: i32,
     pub lamp_if_confirm: i32,
-    /// `xplamp.if` option order, not the full client skill list.
+    /// 274 and 289 `xplamp.if` declare 19 option buttons (2812..=2830) in
+    /// attack → fletching order. `runecraft` is 12th; `slayer` has no button.
     pub lamp_if_skills: [&'static str; 19],
     pub mime_square: (i32, i32),
+    /// The 274 interface jag verifies `macro_mime_emotes` root 6543 with
+    /// children 6544..6553; `com_2..com_9` are the emote buttons.
     pub mime_if_root: i32,
     pub mime_if_buttons: [i32; 8],
     /// `macro_event_mime` animation sequence to answer index.
     pub mime_emote_by_seq: [(i32, usize); 8],
     pub strange_box_obj: i32,
+    /// The 274 interface jag verifies `macro_cube` root 6554 with three
+    /// TYPE_MODEL children, the question text and the answer buttons.
     pub cube_if_root: i32,
     pub cube_if_models: [i32; 3],
     pub cube_if_question: i32,
@@ -34,6 +39,8 @@ pub struct RandomEventIds {
     pub whirlpool_npc_ids: [usize; 4],
     pub angry_plant_npc: usize,
     pub swarm_npc: usize,
+    /// `content/pack/npc.pack:392-444` hostile macros, excluding the angry
+    /// triffid and swarm above, which can only be evaded.
     pub(super) fight_npcs: [(usize, usize, FightEvent); 6],
 }
 
@@ -41,7 +48,7 @@ impl RandomEventIds {
     /// Shared layout for callers without a revision, including const contexts.
     pub const DEFAULT: &'static Self = Self::REV_274_289;
 
-    /// Revision 377 retains the same random-event layout as 274 and 289.
+    /// Shared layout currently used across 274, 289 and 377.
     pub const fn for_revision(rev: u16) -> Option<&'static Self> {
         match rev {
             274 | 289 | 377 => Some(Self::DEFAULT),

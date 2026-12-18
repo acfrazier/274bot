@@ -20,7 +20,7 @@ use super::{run_with_template, SharedClientTemplate};
 use client_adapter::SnapshotExt;
 
 const HARPOON: i32 = 311;
-const BOX: i32 = 3062;
+const BOX: i32 = api::random::RandomEventIds::DEFAULT.strange_box_obj;
 const SHARK: i32 = 383;
 // Raw bass (obj.pack `363=raw_bass`) is the big-net secondary at the same
 // Catherby memberfish spot (`memberfish.rs2:207-215`); the harpoon op3 path
