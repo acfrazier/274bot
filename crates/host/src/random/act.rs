@@ -68,7 +68,7 @@ pub const FISHING_GEAR: &[&str] = &[
 pub const GEAR_LOSS_WINDOW_MS: u64 = 90_000;
 
 /// Macro whirlpool fishing-spot type ids (rs2b0t `WHIRLPOOL_NPC_IDS`).
-pub const WHIRLPOOL_NPC_IDS: &[usize] = &[403, 404, 405, 406];
+pub const WHIRLPOOL_NPC_IDS: &[usize] = &super::IDS.whirlpool_npc_ids;
 
 /// The random's axe/pickaxe handle sits in the inventory, worn, or on
 /// the ground near us (rs2b0t `handleLocation` vs inv/ground).

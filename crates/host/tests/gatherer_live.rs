@@ -1034,7 +1034,7 @@ struct UnsettledItem {
 const UNSETTLED_WINDOW: Duration = Duration::from_secs(2);
 /// `macro_genilamp` (`content/pack/obj.pack:2529`), the genie lamp the
 /// host's random-event handler rubs (`host/src/random.rs` `LAMP_OBJ`).
-const GENIE_LAMP_ID: i32 = 2528;
+const GENIE_LAMP_ID: i32 = api::random::RandomEventIds::DEFAULT.lamp_obj;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct FishTarget {
@@ -4760,7 +4760,14 @@ impl GatherSlot {
                     .snapshot
                     .npcs()
                     .iter()
-                    .filter(|npc| matches!(npc.r#type, Some(320 | 390 | 403..=406 | 444..=452)))
+                    .filter(|npc| {
+                        npc.r#type.is_some_and(|id| {
+                            matches!(id, 320 | 390 | 444..=452)
+                                || api::random::RandomEventIds::DEFAULT
+                                    .whirlpool_npc_ids
+                                    .contains(&id)
+                        })
+                    })
                     .map(|npc| {
                         json!({
                             "index": npc.index,
@@ -10666,7 +10673,7 @@ mod bank_conservation_tests {
             .observe_running(Some(observation.clone()), observation.clone())
             .unwrap_err();
         assert!(
-            error.contains("id 2528 count 1 was not conserved"),
+            error.contains(&format!("id {GENIE_LAMP_ID} count 1 was not conserved")),
             "{error}"
         );
     }

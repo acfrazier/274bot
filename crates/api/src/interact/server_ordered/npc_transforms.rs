@@ -3,6 +3,7 @@
 use serde::Deserialize;
 
 use super::ContractError;
+use crate::random::RandomEventIds;
 
 /// One numeric operation admitted by the complete selected transform proof.
 ///
@@ -159,7 +160,10 @@ impl NpcTransformEvidence {
                 .iter()
                 .any(|action| {
                     action.npc_type_id < 0
-                        || matches!(action.npc_type_id, 390 | 403..=406)
+                        || action.npc_type_id == 390
+                        || RandomEventIds::DEFAULT
+                            .whirlpool_npc_ids
+                            .contains(&(action.npc_type_id as usize))
                         || !(1..=5).contains(&action.slot)
                 })
         {

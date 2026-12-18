@@ -132,33 +132,17 @@ pub type CooldownMap = HashMap<usize, u64>;
 /// evidence — see [`owned_pickable_plant`].
 const PICK_NAME: &str = "strange plant";
 
-/// `Strange box` obj id (verified against the Lost City pack).
-const STRANGE_BOX_OBJ: i32 = 3062;
-/// `Lamp` (the genie lamp) obj id (verified against the Lost City pack).
-const LAMP_OBJ: i32 = 2528;
-
-/// Mime emote-chat root (rs2b0t `MIME_IF.root`; Lost City
-/// `macro_mime_emotes` — the 274 interface jag verifies 6543 with
-/// children 6544..6553, `com_2..com_9` the emote buttons).
-const MIME_IF_ROOT: i32 = 6543;
-/// The eight emote buttons, answer index → child id (`com_2..com_9`).
-const MIME_IF_BUTTONS: [i32; 8] = [6546, 6547, 6548, 6549, 6550, 6551, 6552, 6553];
-
-/// Genie-lamp skill IF root (Lost City `xplamp.if`; rs2b0t `LAMP_IF.root`).
-const LAMP_IF_ROOT: i32 = 2808;
-/// Confirm button after the skill pick.
-const LAMP_IF_CONFIRM: i32 = 2831;
-
-/// Strange-box cube root (rs2b0t `CUBE_IF.root`; Lost City `macro_cube`,
-/// the 274 interface jag verifies 6554 with three TYPE_MODEL children,
-/// the question text and the answer buttons).
-const CUBE_IF_ROOT: i32 = 6554;
-/// The three spinning obj models, in answer-button order.
-const CUBE_IF_MODELS: [i32; 3] = [6555, 6557, 6559];
-/// The cube's question TYPE_TEXT child.
-const CUBE_IF_QUESTION: i32 = 6561;
-/// The three answer buttons (center/side/top, rs2b0t `CUBE_IF.buttons`).
-const CUBE_IF_BUTTONS: [i32; 3] = [6562, 6563, 6564];
+const IDS: &api::random::RandomEventIds = api::random::RandomEventIds::DEFAULT;
+const STRANGE_BOX_OBJ: i32 = IDS.strange_box_obj;
+const LAMP_OBJ: i32 = IDS.lamp_obj;
+const MIME_IF_ROOT: i32 = IDS.mime_if_root;
+const MIME_IF_BUTTONS: [i32; 8] = IDS.mime_if_buttons;
+const LAMP_IF_ROOT: i32 = IDS.lamp_if_root;
+const LAMP_IF_CONFIRM: i32 = IDS.lamp_if_confirm;
+const CUBE_IF_ROOT: i32 = IDS.cube_if_root;
+const CUBE_IF_MODELS: [i32; 3] = IDS.cube_if_models;
+const CUBE_IF_QUESTION: i32 = IDS.cube_if_question;
+const CUBE_IF_BUTTONS: [i32; 3] = IDS.cube_if_buttons;
 
 /// The dialog-continue ceiling (rs2b0t `MAX_DIALOGUE_STEPS`).
 const MAX_CONTINUES: u32 = 25;

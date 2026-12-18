@@ -25,8 +25,8 @@ const MAINLAND: (i32, i32, i32) = (3220, 3212, 0);
 const DOOR: (i32, i32, i32) = (2816, 3438, 0);
 const DOOR_CLOSED: i32 = 1530;
 const DOOR_OPEN: i32 = 1531;
-const LAMP_OBJ: i32 = 2528;
-const LAMP_IF_ROOT: i32 = 2808;
+const LAMP_OBJ: i32 = api::random::RandomEventIds::DEFAULT.lamp_obj;
+const LAMP_IF_ROOT: i32 = api::random::RandomEventIds::DEFAULT.lamp_if_root;
 const STRENGTH: i32 = 2;
 
 fn required(name: &str) -> String {

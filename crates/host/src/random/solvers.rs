@@ -2,72 +2,9 @@
 //! `2026-09-01-random-event-guardian-design.md`): the genie-lamp skill
 //! table, the mime emote-answer table and the strange-box cube parts.
 
-use super::LAMP_OBJ;
+use super::{IDS, LAMP_OBJ};
 use api::random::RandomKind;
 use api::snapshot::{GameSnapshot, StatView};
-
-/// First skill button (`attack`); `strength` is 2813, `fletching` is 2830.
-const LAMP_IF_FIRST: i32 = 2812;
-/// Skill names in xplamp.if component order (2812..=2830). The 274 and
-/// 289 `xplamp.if` declare the nineteen `option` buttons in exactly this
-/// order (`attack` → `fletching`), which is also rs2b0t's `LAMP_IF.skills`
-/// map. `runecraft` is the 12th button; the client's own skill table
-/// spells it `runecraft` (`Skill.names`). `slayer` has no lamp button.
-const LAMP_IF_SKILLS: [&str; 19] = [
-    "attack",
-    "strength",
-    "ranged",
-    "magic",
-    "defence",
-    "hitpoints",
-    "prayer",
-    "agility",
-    "herblore",
-    "thieving",
-    "crafting",
-    "runecraft",
-    "mining",
-    "smithing",
-    "fishing",
-    "cooking",
-    "firemaking",
-    "woodcutting",
-    "fletching",
-];
-
-/// Mime anim seq → answer index (rs2b0t `MIME_EMOTE_BY_SEQ`; the Lost
-/// City `macro_event_mime` `case` order: cry, think, laugh, dance,
-/// climb-rope, lean, glass-wall, glass-box). Unknown seq → `None`.
-const MIME_EMOTE_BY_SEQ: [(i32, usize); 8] = [
-    (860, 0),
-    (857, 1),
-    (861, 2),
-    (866, 3),
-    (1130, 4),
-    (1129, 5),
-    (1128, 6),
-    (1131, 7),
-];
-
-/// Strange-box cube part model id → (shape, colour) (rs2b0t
-/// `CUBE_PARTS`, all 15 shape×colour combos).
-const CUBE_PARTS: [(i32, &str, &str); 15] = [
-    (3063, "triangle", "red"),
-    (3065, "triangle", "blue"),
-    (3067, "triangle", "yellow"),
-    (3069, "square", "red"),
-    (3071, "square", "blue"),
-    (3073, "square", "yellow"),
-    (3075, "circle", "red"),
-    (3077, "circle", "blue"),
-    (3079, "circle", "yellow"),
-    (3081, "star", "red"),
-    (3083, "star", "blue"),
-    (3085, "star", "yellow"),
-    (3087, "half moon", "red"),
-    (3089, "half moon", "blue"),
-    (3091, "half moon", "yellow"),
-];
 
 /// Whether the lamp dialogue offers `skill` (case and surrounding space
 /// ignored): the values a profile's `lamp_skill` can usefully hold.
@@ -79,10 +16,10 @@ pub fn is_lamp_skill(skill: &str) -> bool {
 /// → 2813). Unknown skills → `None` (fail-closed: no click).
 pub fn lamp_skill_button(skill: &str) -> Option<i32> {
     let want = skill.trim().to_lowercase();
-    LAMP_IF_SKILLS
+    IDS.lamp_if_skills
         .iter()
         .position(|s| *s == want.as_str())
-        .map(|i| LAMP_IF_FIRST + i as i32)
+        .map(|i| IDS.lamp_if_first + i as i32)
 }
 
 /// Genie lamps held: the stacked count of obj 2528 across the inventory.
@@ -117,7 +54,7 @@ pub fn reward_landed(snap: &GameSnapshot, skill: &str, baseline: Option<(i32, i3
 
 /// Mime anim seq → answer index; unknown → `None`.
 pub fn mime_answer(seq: i32) -> Option<usize> {
-    MIME_EMOTE_BY_SEQ
+    IDS.mime_emote_by_seq
         .iter()
         .find(|(emote_seq, _)| *emote_seq == seq)
         .map(|(_, answer)| *answer)
@@ -125,7 +62,7 @@ pub fn mime_answer(seq: i32) -> Option<usize> {
 
 /// Strange-box cube part model id → (shape, colour); unknown → `None`.
 fn cube_part(id: i32) -> Option<(&'static str, &'static str)> {
-    CUBE_PARTS
+    IDS.cube_parts
         .iter()
         .find(|(part_id, _, _)| *part_id == id)
         .map(|(_, shape, colour)| (*shape, *colour))
