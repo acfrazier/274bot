@@ -226,7 +226,14 @@
             3509,
             0
           ],
-          "radius": 4,
+          "radius": 1,
+          "until_in_area": [
+            3288,
+            3493,
+            3327,
+            3527,
+            1
+          ],
           "skip_if": {
             "in_area": [
               3288,
@@ -378,7 +385,14 @@
             3509,
             0
           ],
-          "radius": 4,
+          "radius": 1,
+          "until_in_area": [
+            3288,
+            3493,
+            3327,
+            3527,
+            1
+          ],
           "skip_if": {
             "on_level": 1
           },
@@ -444,6 +458,25 @@
             "on_level": 0
           },
           "comment": "Climb down into the lumber yard"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3306,
+            3508,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "in_area": [
+              3300,
+              3490,
+              3306,
+              3508,
+              0
+            ]
+          },
+          "comment": "Step west into the open x=3306 corridor before heading south"
         },
         {
           "kind": "walk",
@@ -583,8 +616,28 @@
         {
           "kind": "walk",
           "tile": [
+            3306,
+            3508,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 1
+              },
+              {
+                "lacks_item": "gertrudekittens"
+              }
+            ]
+          },
+          "comment": "Step into the open x=3306 corridor before heading to the ladder"
+        },
+        {
+          "kind": "walk",
+          "tile": [
             3310,
-            3509,
+            3508,
             0
           ],
           "radius": 1,
@@ -610,7 +663,14 @@
             3509,
             0
           ],
-          "radius": 4,
+          "radius": 1,
+          "until_in_area": [
+            3288,
+            3493,
+            3327,
+            3527,
+            1
+          ],
           "skip_if": {
             "any": [
               {
@@ -701,6 +761,25 @@
             "on_level": 0
           },
           "comment": "Climb down into the lumber yard"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3306,
+            3508,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "in_area": [
+              3300,
+              3490,
+              3306,
+              3508,
+              0
+            ]
+          },
+          "comment": "Step west into the open x=3306 corridor before heading south"
         },
         {
           "kind": "walk",

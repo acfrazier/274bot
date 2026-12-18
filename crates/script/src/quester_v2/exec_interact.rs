@@ -153,7 +153,7 @@ impl TalkExec {
                         self.dialogue = None;
                         self.clicked_tick = None;
                         self.item_attempts = self.item_attempts.saturating_add(1);
-                        if self.item_attempts < 16 {
+                        if self.item_attempts < 40 {
                             return Ok(idle_working());
                         }
                     }
@@ -399,6 +399,7 @@ impl InteractExec {
             2
         } else {
             match self.kind {
+                TargetKind::Loc | TargetKind::Npc if !self.choices.is_empty() => 10,
                 TargetKind::Loc | TargetKind::Npc => 5,
                 TargetKind::Item if self.until_chat.is_some() => 12,
                 TargetKind::Ground | TargetKind::Item => 3,

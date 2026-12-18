@@ -58,6 +58,42 @@ struct EquipSupplyArgs {
     members: bool,
 }
 
+pub(super) fn start_bank_juggle_withdraw(
+    item_id: i32,
+    want_qty: i32,
+    needed_slots: usize,
+    tick: &NativeTick<'_>,
+    ctx: StepCtx<'_>,
+) -> Option<StepExec> {
+    let snapshot = tick.cx.snapshot();
+    let inv = snapshot.inventory()?;
+    let free_slots = 28usize.saturating_sub(inv.value.len());
+    if needed_slots == 0 || free_slots >= needed_slots {
+        return None;
+    }
+    let req = GearRequest::default();
+    let mut policy = build_juggle_policy(needed_slots, &req, &[], &ctx).with_must_keep(item_id);
+    if let Some(coins_id) = resolve_item_id(ctx.selected, "coins") {
+        policy = policy.with_must_keep(coins_id);
+    }
+    let keep: Arc<[i32]> = policy.must_keep.iter().copied().collect();
+    let slots = u8::try_from(needed_slots.min(28)).unwrap_or(28);
+    Some(StepExec::Equip(EquipExec {
+        pending_wear: Vec::new(),
+        pending_unequip: Vec::new(),
+        locked_ids: Vec::new(),
+        must_deposit_forbidden: false,
+        deposit_capacity: Some((keep, slots)),
+        withdraw_queue: vec![(item_id, want_qty)],
+        active_acquire: None,
+        in_flight: None,
+        emit_retries: 0,
+        bank_retries: 0,
+        emit: PendingEmit::new(),
+        last_send_tick: None,
+    }))
+}
+
 pub(super) fn start_equip(
     step: &QuestStep,
     tick: &NativeTick<'_>,

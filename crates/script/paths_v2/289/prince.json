@@ -318,6 +318,7 @@
             "How about some sort of wig?",
             "I have that now. Please, make me a wig."
           ],
+          "until_item": "plainwig",
           "skip_if": {
             "any": [
               {
@@ -345,6 +346,7 @@
             "What do you need to make yellow dye?",
             "Okay, make me some yellow dye please."
           ],
+          "until_item": "yellowdye",
           "skip_if": {
             "any": [
               {
@@ -381,28 +383,20 @@
             "Could you think of a way to make skin paste?",
             "Yes please. Mix me some skin paste."
           ],
+          "until_item": "skinpaste",
           "skip_if": {
             "has_item": "skinpaste"
           },
           "comment": "Have Aggie mix skin paste"
         },
         {
-          "kind": "talk",
-          "npc": "Lady Keli",
-          "npc_id": 919,
+          "kind": "walk",
           "tile": [
-            3128,
-            3244,
+            3134,
+            3247,
             0
           ],
-          "radius": 4,
-          "choices": [
-            "Heard of you? You are famous in RuneScape!",
-            "What is your latest plan then?",
-            "Can you be sure they will not try to get him out?",
-            "Could I see the key please?",
-            "Could I touch the key for a moment?"
-          ],
+          "radius": 2,
           "skip_if": {
             "any": [
               {
@@ -413,7 +407,7 @@
               }
             ]
           },
-          "comment": "Press Lady Keli's cell key into soft clay"
+          "comment": "Approach Draynor Jail from the east to avoid aggroing west-side jail guards"
         },
         {
           "kind": "talk",
@@ -432,35 +426,7 @@
             "Could I see the key please?",
             "Could I touch the key for a moment?"
           ],
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "keyprint"
-              },
-              {
-                "has_item": "princeskey"
-              }
-            ]
-          },
-          "comment": "Press Lady Keli's cell key into soft clay"
-        },
-        {
-          "kind": "talk",
-          "npc": "Lady Keli",
-          "npc_id": 919,
-          "tile": [
-            3128,
-            3244,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "Heard of you? You are famous in RuneScape!",
-            "What is your latest plan then?",
-            "Can you be sure they will not try to get him out?",
-            "Could I see the key please?",
-            "Could I touch the key for a moment?"
-          ],
+          "until_item": "keyprint",
           "skip_if": {
             "any": [
               {
@@ -487,14 +453,7 @@
             "Thank you. I will try to find the other items."
           ],
           "skip_if": {
-            "any": [
-              {
-                "has_item": "princeskey"
-              },
-              {
-                "lacks_item": "keyprint"
-              }
-            ]
+            "has_item": "princeskey"
           },
           "comment": "Give Osman the key print and bronze bar to cast a duplicate key"
         },
@@ -540,18 +499,38 @@
       "comment": "Get Joe the jail guard drunk with three beers",
       "steps": [
         {
-          "kind": "use",
-          "item": "beer",
-          "target_kind": "npc",
-          "target": "Joe",
-          "target_id": 916,
+          "kind": "walk",
+          "tile": [
+            3134,
+            3247,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              3122,
+              3242,
+              3130,
+              3248,
+              0
+            ]
+          },
+          "comment": "Approach Draynor Jail from the east to avoid west-side jail guards"
+        },
+        {
+          "kind": "talk",
+          "npc": "Joe",
+          "npc_id": 916,
           "tile": [
             3123,
             3245,
             0
           ],
           "radius": 4,
-          "repeat": 0,
+          "choices": [
+            "I have some beer here, fancy one?"
+          ],
+          "until_dialog": "no longer a problem",
           "comment": "Give Joe 3 beers to get him drunk"
         }
       ]
@@ -561,18 +540,28 @@
       "comment": "Tie up Lady Keli with rope",
       "steps": [
         {
-          "kind": "use",
-          "item": "rope",
-          "target_kind": "npc",
-          "target": "Lady Keli",
-          "target_id": 919,
-          "tile": [
-            3128,
-            3244,
-            0
+          "kind": "repeat",
+          "max_iters": 8,
+          "until": {
+            "lacks_item": "rope"
+          },
+          "steps": [
+            {
+              "kind": "use",
+              "item": "rope",
+              "target_kind": "npc",
+              "target": "Lady Keli",
+              "target_id": 919,
+              "tile": [
+                3128,
+                3244,
+                0
+              ],
+              "radius": 4,
+              "comment": "Tie up Lady Keli with rope"
+            }
           ],
-          "radius": 4,
-          "comment": "Tie up Lady Keli with rope"
+          "comment": "Retry tying up Lady Keli until the rope is consumed"
         }
       ]
     },
@@ -581,19 +570,35 @@
       "comment": "Unlock Prince Ali's cell door and disguise him",
       "steps": [
         {
-          "kind": "use",
-          "item": "princeskey",
-          "target_kind": "loc",
-          "target": "alidoor",
-          "target_id": 2881,
-          "tile": [
-            3123,
-            3243,
-            0
+          "kind": "repeat",
+          "max_iters": 4,
+          "until": {
+            "in_area": [
+              3120,
+              3240,
+              3125,
+              3243,
+              0
+            ]
+          },
+          "steps": [
+            {
+              "kind": "use",
+              "item": "princeskey",
+              "target_kind": "loc",
+              "target": "alidoor",
+              "target_id": 2881,
+              "tile": [
+                3123,
+                3244,
+                0
+              ],
+              "radius": 6,
+              "repeat": 0,
+              "comment": "Unlock Prince Ali's cell door"
+            }
           ],
-          "radius": 2,
-          "repeat": 0,
-          "comment": "Unlock Prince Ali's cell door"
+          "comment": "Unlock and step through Prince Ali's cell door"
         },
         {
           "kind": "talk",

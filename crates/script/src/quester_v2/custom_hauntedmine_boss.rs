@@ -52,8 +52,8 @@ const TOGGLE_SETTLE: u64 = 5;
 const STALE: u64 = 10;
 const WALK_GAP: u64 = 5;
 
-/// Four live-proven walkable tiles in `m43_69.jm2` (all stood on by the server in R73).
-/// Every Treus Dayth spawn section (0..=5) lies within bow range (<= 6 tiles) of at least one.
+/// Four live-proven walkable tiles in `m43_69.jm2` outside all minecart tracks and cranes.
+/// Every Treus Dayth spawn section (0..=5) lies within bow range (<= 7 tiles) of at least one.
 const RANGED_SPOTS: [WorldTile; 4] = [
     WorldTile {
         x: 2792,
@@ -71,8 +71,8 @@ const RANGED_SPOTS: [WorldTile; 4] = [
         level: 0,
     },
     WorldTile {
-        x: 2793,
-        z: 4448,
+        x: 2788,
+        z: 4449,
         level: 0,
     },
 ];
@@ -326,6 +326,13 @@ impl HauntedMineBossExec {
             return Ok(false);
         }
         let ghost = self.ghost(snap)?;
+        let bow = wielding_bow(snap);
+        if bow {
+            if let Some(npc) = ghost.filter(|n| n.r#type != Some(FADED)) {
+                let range = engage_range(snap);
+                return Ok(chebyshev(here, npc.network) > range && chebyshev(here, target) > 0);
+            }
+        }
         if target == HUB {
             let solid = ghost.is_some_and(|n| n.r#type != Some(FADED));
             let need_hub = !solid || self.via_hub;
@@ -335,9 +342,6 @@ impl HauntedMineBossExec {
             return Ok(false);
         };
         let range = engage_range(snap);
-        if wielding_bow(snap) {
-            return Ok(chebyshev(here, npc.network) > range && chebyshev(here, target) > 0);
-        }
         Ok(chebyshev(here, npc.network) > range && chebyshev(npc.network, target) <= 1)
     }
 

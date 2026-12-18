@@ -1040,11 +1040,11 @@
       "steps": [
         {
           "kind": "wait",
-          "ticks": 2,
+          "ticks": 8,
           "skip_if": {
             "has_item": "raw_chompy"
           },
-          "comment": "Wait 2 ticks for the dead chompy bird carcass to finish spawning"
+          "comment": "Wait 8 ticks for npc_death + npc_add to spawn the dead chompy bird carcass"
         },
         {
           "kind": "interact",

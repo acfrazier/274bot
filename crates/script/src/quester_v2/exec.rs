@@ -509,6 +509,11 @@ fn start_acquire(
     let Some(effective_method) = effective_method else {
         return Ok(StepExec::Done);
     };
+    if effective_method == crate::acquire::AcquireMethod::Bank {
+        if let Some(exec) = maybe_juggle_bank_acquire(item, want_qty, tick, ctx) {
+            return Ok(exec);
+        }
+    }
     let args = AcquireSeatArgs {
         item: item.clone(),
         qty: want_qty,
@@ -520,6 +525,31 @@ fn start_acquire(
         Some(run) => Ok(StepExec::Acquire(Box::new(run))),
         None => Ok(StepExec::Done),
     }
+}
+
+fn maybe_juggle_bank_acquire(
+    item: &str,
+    want_qty: i32,
+    tick: &NativeTick<'_>,
+    ctx: StepCtx<'_>,
+) -> Option<StepExec> {
+    let id = resolve_item_id(ctx.selected, item)?;
+    let snapshot = tick.cx.snapshot();
+    let held = snapshot.stock().held(id).unwrap_or(0);
+    let delta = want_qty.saturating_sub(held);
+    if delta <= 0 {
+        return None;
+    }
+    let stackable = ctx
+        .selected
+        .item_by_id(id)
+        .is_some_and(|row| row.stackable || row.certificate_template != -1);
+    let needed_slots = if stackable {
+        usize::from(held == 0)
+    } else {
+        usize::try_from(delta).unwrap_or(28)
+    };
+    super::exec_equip::start_bank_juggle_withdraw(id, want_qty, needed_slots, tick, ctx)
 }
 
 fn resolve_acquire_method(
