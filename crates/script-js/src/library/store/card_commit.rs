@@ -96,7 +96,7 @@ impl JsLibrary {
         }
         self.cards
             .iter()
-            .position(|c| c.source == source && script::identity::paths_match(name, &c.path))
+            .position(|c| c.source == source && script::paths_match(name, &c.path))
             .or_else(|| self.position_by_name(source, name))
     }
 

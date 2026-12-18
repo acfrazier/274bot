@@ -137,7 +137,7 @@ impl LoadFailure {
         let sibling = extract_sibling(diagnostic);
         let stage = classify_stage(diagnostic, sibling.as_deref());
         Self {
-            identity_key: script::identity::card_identity_key(source, path, name),
+            identity_key: script::card_identity_key(source, path, name),
             name: name.to_string(),
             path: path.to_path_buf(),
             stage,
@@ -195,15 +195,15 @@ where
 
 impl JsCard {
     pub fn identity_id(&self) -> String {
-        script::identity::card_identity_id(self.source, &self.path, &self.name)
+        script::card_identity_id(self.source, &self.path, &self.name)
     }
 
     pub fn identity_key(&self) -> String {
-        script::identity::card_identity_key(self.source, &self.path, &self.name)
+        script::card_identity_key(self.source, &self.path, &self.name)
     }
 
     pub fn assignment(&self) -> vault::ScriptAssignment {
-        script::identity::card_assignment(self.source, &self.path, &self.name)
+        script::card_assignment(self.source, &self.path, &self.name)
     }
 
     /// The checked loader shape.
@@ -324,7 +324,7 @@ fn merge_file_card_references(
     let mut next = Vec::with_capacity(stored_references.len() + file_cards.len());
     for stored in stored_references {
         let matching = file_cards.iter().enumerate().find_map(|(index, card)| {
-            (!matched[index] && script::identity::paths_match(&stored.reference.path, &card.path))
+            (!matched[index] && script::paths_match(&stored.reference.path, &card.path))
                 .then_some(index)
         });
         if let Some(index) = matching {

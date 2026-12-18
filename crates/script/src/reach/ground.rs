@@ -118,7 +118,6 @@ impl Reach {
         }
         self.chat_mark = receipt.chat_since;
         attempt.settlement = Some(TakeSettlement::new(
-            attempt.key,
             attempt.baseline_pack,
             attempt.baseline_rows,
             receipt.evidence,

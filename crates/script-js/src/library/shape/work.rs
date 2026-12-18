@@ -48,17 +48,17 @@ impl PreparationFingerprintWork {
             }
             let graph = self.graph.take().expect("fingerprint graph exists");
             self.nodes = Some(graph.finish());
-            self.entry_hash = Some(script::identity::raw_sha(origin.as_bytes()));
+            self.entry_hash = Some(script::raw_sha(origin.as_bytes()));
             return Ok(None);
         }
         let nodes = self.nodes.as_ref().expect("fingerprint nodes exist");
         if let Some((relative, _, _, text)) = nodes.get(self.sibling_index) {
             self.sibling_hashes
-                .push((relative.clone(), script::identity::raw_sha(text.as_bytes())));
+                .push((relative.clone(), script::raw_sha(text.as_bytes())));
             self.sibling_index += 1;
             return Ok(None);
         }
-        let fingerprint = script::identity::combine_fingerprints(
+        let fingerprint = script::combine_fingerprints(
             self.entry_hash
                 .as_deref()
                 .expect("entry fingerprint exists"),

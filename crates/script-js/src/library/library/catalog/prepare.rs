@@ -255,7 +255,7 @@ impl CatalogCandidateWork {
                 }
             })?
         };
-        let identity_key = script::identity::card_identity_key(ScriptSource::Catalog, &path, name);
+        let identity_key = script::card_identity_key(ScriptSource::Catalog, &path, name);
         Ok(CardPreparationSnapshot {
             template,
             cache_root: snapshot.cache_root.clone(),
@@ -348,7 +348,7 @@ impl CatalogCandidateWork {
             .ok_or(CatalogWorkerError::UnchangedCandidateIndexInvalid)?;
         let stored = self.diff.incoming.get(&name).map(|incoming| {
             let identity_key =
-                script::identity::card_identity_key(ScriptSource::Catalog, &incoming.path, &name);
+                script::card_identity_key(ScriptSource::Catalog, &incoming.path, &name);
             snapshot.fingerprints.get(&identity_key).cloned()
         });
         let before = self.usage.bytes;

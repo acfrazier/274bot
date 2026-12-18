@@ -407,7 +407,7 @@ fn benchmark_card(
     if scenario_name == "gatherer" && config.n > 1 {
         return Ok(Some(ScriptCard {
             catalog: None,
-            bag: Arc::new(script::settings_store::merge_bag(
+            bag: Arc::new(script::merge_bag(
                 (script::gatherer::CARD.schema)(),
                 &serde_json::Map::new(),
                 inject.as_ref(),
@@ -439,7 +439,7 @@ fn catalog_card(
         .get(script::ScriptSource::Catalog, card_name)
         .cloned()
         .ok_or_else(|| format!("missing catalog card {card_name}"))?;
-    let bag = script::settings_store::merge_bag(
+    let bag = script::merge_bag(
         &card.settings_schema,
         &serde_json::Map::new(),
         inject.as_ref(),

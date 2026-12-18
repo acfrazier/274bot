@@ -409,7 +409,7 @@ impl Scripts {
             let refused = refused.to_string_lossy();
             if let Some(failure) = self.js.load_failures().into_iter().find(|failure| {
                 failure.identity_key.starts_with("file:")
-                    && script::identity::paths_match(&refused, &failure.path)
+                    && script::paths_match(&refused, &failure.path)
             }) {
                 return Some(LoadFailureView::new(failure));
             }

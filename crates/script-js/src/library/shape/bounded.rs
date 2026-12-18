@@ -105,13 +105,13 @@ pub fn collect_raw_sibling_hashes(card_path: &Path, origin: &str) -> Vec<(String
         };
         let origin_text = String::from_utf8_lossy(&bytes).into_owned();
         pending.extend(sibling_js_imports(&origin_text));
-        out.push((import_rel, script::identity::raw_sha(&bytes)));
+        out.push((import_rel, script::raw_sha(&bytes)));
     }
     out
 }
 
 pub fn raw_content_fingerprint(card_path: &Path, origin: &str) -> String {
-    let entry = script::identity::raw_sha(origin.as_bytes());
+    let entry = script::raw_sha(origin.as_bytes());
     let siblings = collect_raw_sibling_hashes(card_path, origin);
-    script::identity::combine_fingerprints(&entry, &siblings)
+    script::combine_fingerprints(&entry, &siblings)
 }

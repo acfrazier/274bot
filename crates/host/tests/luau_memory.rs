@@ -155,8 +155,7 @@ fn memory_luau_gatherer_asks_for_the_settings_of_its_native_control() {
     let inject = scenario::settings_inject_map(scenario.settings.script_settings_inject)
         .expect("the gatherer scenario injects settings");
     let schema = (script::gatherer::CARD.schema)();
-    let control: SettingsBag =
-        script::settings_store::merge_bag(schema, &serde_json::Map::new(), Some(&inject));
+    let control: SettingsBag = script::merge_bag(schema, &serde_json::Map::new(), Some(&inject));
 
     let mut run = support::spawn_with(MEMORY_LUAU_GATHERER, Some(control.clone()))
         .expect("the memory Luau script starts");
@@ -178,7 +177,7 @@ fn memory_luau_gatherer_asks_for_the_settings_of_its_native_control() {
         inject.keys().collect::<BTreeSet<_>>(),
         "the script sets exactly the injected settings"
     );
-    let luau = script::settings_store::merge_bag(schema, asked, None);
+    let luau = script::merge_bag(schema, asked, None);
     assert_eq!(
         script::gatherer::GathererSettings::from_bag(&luau).expect("Luau session settings"),
         script::gatherer::GathererSettings::from_bag(&control).expect("control settings"),

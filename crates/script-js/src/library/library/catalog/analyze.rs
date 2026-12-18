@@ -495,11 +495,8 @@ impl CatalogDiffWork {
                 return record_catalog_failure(&mut self.diff, &mut self.usage, failure);
             }
         };
-        let identity_key = script::identity::card_identity_key(
-            ScriptSource::Catalog,
-            &analysis.path,
-            &registration.name,
-        );
+        let identity_key =
+            script::card_identity_key(ScriptSource::Catalog, &analysis.path, &registration.name);
         let is_changed = !analysis.is_added
             && snapshot.fingerprints.get(&identity_key).map(String::as_str)
                 != Some(fingerprint.as_str());
