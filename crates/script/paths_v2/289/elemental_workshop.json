@@ -6,9 +6,18 @@
   "complete_bit": 20,
   "members": true,
   "skills": [
-    { "skill": "mining", "level": 20 },
-    { "skill": "smithing", "level": 20 },
-    { "skill": "crafting", "level": 20 }
+    {
+      "skill": "mining",
+      "level": 20
+    },
+    {
+      "skill": "smithing",
+      "level": 20
+    },
+    {
+      "skill": "crafting",
+      "level": 20
+    }
   ],
   "must_keep": [
     "elemental_workshop_shield_book",
@@ -19,13 +28,30 @@
     "elemental_workshop_bar"
   ],
   "items": [
-    { "item": "knife", "qty": 1 },
-    { "item": "hammer", "qty": 1 },
-    { "item": "thread", "qty": 1 },
-    { "item": "coal", "qty": 4 },
-    { "item": "bronze_pickaxe", "qty": 1 }
+    {
+      "item": "knife",
+      "qty": 1
+    },
+    {
+      "item": "hammer",
+      "qty": 1
+    },
+    {
+      "item": "thread",
+      "qty": 1
+    },
+    {
+      "item": "coal",
+      "qty": 4
+    },
+    {
+      "item": "bronze_pickaxe",
+      "qty": 1
+    }
   ],
-  "gear": { "style": "melee" },
+  "gear": {
+    "style": "melee"
+  },
   "food_hp": 80,
   "reserved_slots": 12,
   "sequences": [
@@ -33,28 +59,61 @@
       "stage": 0,
       "comment": "Find battered book in Seers Village, read & slash spine for key",
       "steps": [
-        { "kind": "acquire", "item": "knife", "qty": 1 },
-        { "kind": "acquire", "item": "hammer", "qty": 1 },
-        { "kind": "acquire", "item": "thread", "qty": 1 },
-        { "kind": "acquire", "item": "coal", "qty": 4 },
-        { "kind": "acquire", "item": "bronze_pickaxe", "qty": 1 },
-        { "kind": "equip", "style": "melee", "food_hp": 80, "reserved_slots": 12 },
+        {
+          "kind": "acquire",
+          "item": "knife",
+          "qty": 1
+        },
+        {
+          "kind": "acquire",
+          "item": "hammer",
+          "qty": 1
+        },
+        {
+          "kind": "acquire",
+          "item": "thread",
+          "qty": 1
+        },
+        {
+          "kind": "acquire",
+          "item": "coal",
+          "qty": 4
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_pickaxe",
+          "qty": 1
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 80,
+          "reserved_slots": 12
+        },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 3389,
           "name": "Bookcase",
           "action": "Search",
-          "tile": [2716, 3481, 0],
+          "tile": [
+            2716,
+            3481,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "has_item": "elemental_workshop_shield_book" }
+          "skip_if": {
+            "has_item": "elemental_workshop_shield_book"
+          }
         },
         {
           "kind": "interact",
           "target_kind": "item",
           "name": "Battered book",
           "action": "Read",
-          "skip_if": { "varp_bit_set": 1 }
+          "skip_if": {
+            "varp_bit_set": 1
+          }
         }
       ]
     },
@@ -76,7 +135,9 @@
           "item": "knife",
           "target_kind": "item",
           "target": "elemental_workshop_shield_book",
-          "skip_if": { "has_item": "elemental_workshop_key" }
+          "skip_if": {
+            "has_item": "elemental_workshop_key"
+          }
         },
         {
           "kind": "use",
@@ -84,9 +145,21 @@
           "target_kind": "loc",
           "target_id": 3391,
           "target": "Odd looking wall",
-          "tile": [2709, 3495, 0],
+          "tile": [
+            2709,
+            3495,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "in_area": [2680, 9860, 2750, 9930, 0] }
+          "skip_if": {
+            "in_area": [
+              2680,
+              9860,
+              2750,
+              9930,
+              0
+            ]
+          }
         },
         {
           "kind": "interact",
@@ -94,9 +167,21 @@
           "id": 3415,
           "name": "Staircase",
           "action": "Climb-down",
-          "tile": [2710, 3497, 0],
+          "tile": [
+            2710,
+            3497,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "in_area": [2680, 9860, 2750, 9930, 0] }
+          "skip_if": {
+            "in_area": [
+              2680,
+              9860,
+              2750,
+              9930,
+              0
+            ]
+          }
         },
         {
           "kind": "interact",
@@ -104,9 +189,15 @@
           "id": 3394,
           "name": "Crate",
           "action": "Search",
-          "tile": [2717, 9894, 0],
+          "tile": [
+            2717,
+            9894,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "has_item": "elemental_workshop_lava_bowl" }
+          "skip_if": {
+            "has_item": "elemental_workshop_lava_bowl"
+          }
         },
         {
           "kind": "interact",
@@ -114,9 +205,15 @@
           "id": 3395,
           "name": "Crate",
           "action": "Search",
-          "tile": [2700, 9887, 0],
+          "tile": [
+            2700,
+            9887,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "has_item": "needle" }
+          "skip_if": {
+            "has_item": "needle"
+          }
         },
         {
           "kind": "interact",
@@ -124,9 +221,15 @@
           "id": 3397,
           "name": "Boxes",
           "action": "Search",
-          "tile": [2724, 9894, 0],
+          "tile": [
+            2724,
+            9894,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "has_item": "leather" }
+          "skip_if": {
+            "has_item": "leather"
+          }
         },
         {
           "kind": "interact",
@@ -134,9 +237,15 @@
           "id": 3404,
           "name": "Water Valve",
           "action": "Turn",
-          "tile": [2726, 9908, 0],
+          "tile": [
+            2726,
+            9908,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "varp_bit_set": 5 }
+          "skip_if": {
+            "varp_bit_set": 5
+          }
         },
         {
           "kind": "interact",
@@ -144,9 +253,15 @@
           "id": 3405,
           "name": "Water Valve",
           "action": "Turn",
-          "tile": [2713, 9908, 0],
+          "tile": [
+            2713,
+            9908,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "varp_bit_set": 5 }
+          "skip_if": {
+            "varp_bit_set": 5
+          }
         },
         {
           "kind": "interact",
@@ -154,9 +269,15 @@
           "id": 3406,
           "name": "Lever",
           "action": "Pull",
-          "tile": [2722, 9906, 0],
+          "tile": [
+            2722,
+            9906,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "varp_bit_set": 5 }
+          "skip_if": {
+            "varp_bit_set": 5
+          }
         },
         {
           "kind": "interact",
@@ -164,9 +285,15 @@
           "id": 3410,
           "name": "Bellows",
           "action": "Fix",
-          "tile": [2734, 9882, 0],
+          "tile": [
+            2734,
+            9882,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "varp_bit_set": 6 }
+          "skip_if": {
+            "varp_bit_set": 6
+          }
         },
         {
           "kind": "interact",
@@ -174,9 +301,15 @@
           "id": 3409,
           "name": "Lever",
           "action": "Pull",
-          "tile": [2734, 9887, 0],
+          "tile": [
+            2734,
+            9887,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "varp_bit_set": 9 }
+          "skip_if": {
+            "varp_bit_set": 9
+          }
         },
         {
           "kind": "use",
@@ -184,9 +317,15 @@
           "target_kind": "loc",
           "target": "Lava trough",
           "target_id": 3414,
-          "tile": [2714, 9871, 0],
+          "tile": [
+            2714,
+            9871,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "has_item": "elemental_workshop_lava_bowl_full" }
+          "skip_if": {
+            "has_item": "elemental_workshop_lava_bowl_full"
+          }
         },
         {
           "kind": "use",
@@ -194,9 +333,15 @@
           "target_kind": "loc",
           "target": "Furnace",
           "target_id": 3413,
-          "tile": [2724, 9874, 0],
+          "tile": [
+            2724,
+            9874,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "varp_bit_set": 7 }
+          "skip_if": {
+            "varp_bit_set": 7
+          }
         },
         {
           "kind": "interact",
@@ -204,21 +349,33 @@
           "id": 3403,
           "name": "Pile of Rock",
           "action": "Mine",
-          "tile": [2703, 9911, 0],
+          "tile": [
+            2703,
+            9911,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "has_item": "elemental_workshop_ore" }
+          "skip_if": {
+            "has_item": "elemental_workshop_ore"
+          }
         },
         {
           "kind": "combat",
           "npc": "Earth elemental",
           "npc_id": 1023,
-          "tile": [2703, 9911, 0],
+          "tile": [
+            2703,
+            9911,
+            0
+          ],
           "radius": 6,
-          "neural": true,
+          "neural": false,
           "loot": "elemental_workshop_ore",
           "kill_count": 1,
           "budget_ticks": 160,
-          "skip_if": { "has_item": "elemental_workshop_ore" }
+          "skip_if": {
+            "has_item": "elemental_workshop_ore"
+          }
         },
         {
           "kind": "use",
@@ -226,9 +383,15 @@
           "target_kind": "loc",
           "target": "Furnace",
           "target_id": 3413,
-          "tile": [2724, 9874, 0],
+          "tile": [
+            2724,
+            9874,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "has_item": "elemental_workshop_bar" }
+          "skip_if": {
+            "has_item": "elemental_workshop_bar"
+          }
         },
         {
           "kind": "use",
@@ -236,7 +399,11 @@
           "target_kind": "loc",
           "target": "Workbench",
           "target_id": 3402,
-          "tile": [2717, 9887, 0],
+          "tile": [
+            2717,
+            9887,
+            0
+          ],
           "radius": 2
         }
       ]

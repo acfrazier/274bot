@@ -3,6 +3,7 @@
 mod bytes;
 mod opcode;
 mod pack;
+mod pack_extra;
 mod script;
 mod signature;
 
@@ -170,6 +171,88 @@ pub struct ObjConfig {
     pub dummy_item: bool,
 }
 
+/// Extended server-side object metadata used by concrete quest simulation.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ObjMeta {
+    /// Server object category (`code 94`).
+    pub category: Option<i32>,
+    /// Primary equipment slot (`code 13`).
+    pub wearpos: Option<u8>,
+    /// Secondary equipment slot (`code 14`).
+    pub wearpos2: Option<u8>,
+    /// Tertiary equipment slot (`code 27`).
+    pub wearpos3: Option<u8>,
+    /// Signed item weight (`code 75`).
+    pub weight: i16,
+    /// Whether the item is tradeable (defaults true, `code 15` sets false).
+    pub tradeable: bool,
+    /// Linked certificate id (`code 97`).
+    pub certlink: Option<i32>,
+    /// Parameters indexed by parameter id (`code 249`).
+    pub params: BTreeMap<i32, ConfigValue>,
+    /// Server debug name (`code 250`).
+    pub name: Box<str>,
+}
+
+/// Extended server-side inventory metadata (`inv.dat`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InvMeta {
+    /// Maximum slot count (`code 2`).
+    pub size: u16,
+    /// Whether all items stack in this inventory (`code 3`).
+    pub stackall: bool,
+    /// Whether this inventory only accepts dummy items (`code 9`).
+    pub dummyinv: bool,
+}
+
+/// Server-side configuration for one NPC type (`npc.dat`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NpcConfig {
+    /// NPC category (`code 18`).
+    pub category: Option<i32>,
+    /// Combat stats `[atk, def, str, hp, ranged, magic]` (`codes 74..=79`).
+    pub stats: [u16; 6],
+    /// Attack range (`code 207`).
+    pub attackrange: u16,
+    /// Parameters indexed by parameter id (`code 249`).
+    pub params: BTreeMap<i32, ConfigValue>,
+    /// Engine debug name (`code 250`).
+    pub name: Box<str>,
+}
+
+/// Server-side configuration for one struct (`struct.dat`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StructConfig {
+    /// Parameters indexed by parameter id (`code 249`).
+    pub params: BTreeMap<i32, ConfigValue>,
+    /// Engine debug name (`code 250`).
+    pub name: Box<str>,
+}
+
+/// Server-side database table definition (`dbtable.dat`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DbTable {
+    /// Column tuple value types indexed by column id.
+    pub types: Vec<Vec<u8>>,
+    /// Column default values indexed by column id.
+    pub defaults: Vec<Vec<ConfigValue>>,
+    /// Engine debug name (`code 250`).
+    pub name: Box<str>,
+}
+
+/// Server-side database row (`dbrow.dat`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DbRow {
+    /// Owning table id (`code 4`).
+    pub table_id: i32,
+    /// Column tuple value types indexed by column id.
+    pub types: Vec<Vec<u8>>,
+    /// Flattened column values indexed by column id.
+    pub values: Vec<Vec<ConfigValue>>,
+    /// Engine debug name (`code 250`).
+    pub name: Box<str>,
+}
+
 /// Decoded server configuration packs used by the interpreter.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Packs {
@@ -185,12 +268,24 @@ pub struct Packs {
     pub varss: BTreeMap<u16, bool>,
     /// Inventory debug names, indexed by id.
     pub invs: BTreeMap<i32, Box<str>>,
+    /// Extended inventory metadata indexed by id.
+    pub inv_meta: BTreeMap<i32, InvMeta>,
     /// Object configurations indexed by object id.
     pub objs: BTreeMap<i32, ObjConfig>,
+    /// Extended object metadata indexed by object id.
+    pub obj_meta: BTreeMap<i32, ObjMeta>,
     /// Enum configs indexed by id.
     pub enums: BTreeMap<i32, Enum>,
     /// Loc configs indexed by id.
     pub locs: BTreeMap<LocTypeId, LocConfig>,
+    /// Server NPC configs indexed by npc id (present when `npc.dat` exists).
+    pub npcs: BTreeMap<i32, NpcConfig>,
+    /// Server struct configs indexed by struct id (present when `struct.dat` exists).
+    pub structs: BTreeMap<i32, StructConfig>,
+    /// Server database table configs indexed by table id (present when `dbtable.dat` exists).
+    pub dbtables: BTreeMap<i32, DbTable>,
+    /// Server database rows indexed by row id (present when `dbrow.dat` exists).
+    pub dbrows: BTreeMap<i32, DbRow>,
 }
 
 /// A typed failure while loading a program or one of its inputs.

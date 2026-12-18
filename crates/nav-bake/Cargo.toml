@@ -24,3 +24,7 @@ allocation-counter = "0.8.1"
 name = "nav-pack"
 path = "src/bin/nav-pack.rs"
 
+[[bin]]
+name = "quest-audit"
+path = "src/bin/quest-audit.rs"
+

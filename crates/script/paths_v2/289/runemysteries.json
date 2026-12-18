@@ -41,13 +41,10 @@
     },
     {
       "stage": 1,
-      "stage_max": 5,
-      "comment": "Deliver the air talisman to Sedridor, carry the research package to Aubury in Varrock, then return Aubury's notes to Sedridor",
+      "stage_max": 2,
+      "comment": "Deliver the air talisman to Sedridor in the Wizards' Tower basement",
       "journal_markers": [
-        "I need to find the",
-        "I should take this",
-        "I should speak to",
-        "I should take the"
+        "I need to find the"
       ],
       "steps": [
         {
@@ -64,11 +61,17 @@
             "Ok, here you are.",
             "Yes, certainly."
           ],
-          "skip_if": {
-            "lacks_item": "air_talisman"
-          },
           "comment": "Give the air talisman to the Head Wizard and receive the research package"
-        },
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Deliver the research package to Aubury in Varrock",
+      "journal_markers": [
+        "I should take this"
+      ],
+      "steps": [
         {
           "kind": "talk",
           "npc": "Aubury",
@@ -99,10 +102,58 @@
             "I have been sent here with a package for you."
           ],
           "skip_if": {
+            "lacks_item": "research_package"
+          },
+          "comment": "Retry delivering the research package if interrupted"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Talk to Aubury again to collect his research notes",
+      "journal_markers": [
+        "I should speak to"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Aubury",
+          "tile": [
+            3253,
+            3402,
+            0
+          ],
+          "radius": 4,
+          "choices": [],
+          "skip_if": {
             "has_item": "research_notes"
           },
           "comment": "Talk to Aubury again to collect his research notes"
         },
+        {
+          "kind": "talk",
+          "npc": "Aubury",
+          "tile": [
+            3253,
+            3402,
+            0
+          ],
+          "radius": 4,
+          "choices": [],
+          "skip_if": {
+            "has_item": "research_notes"
+          },
+          "comment": "Retry collecting research notes if interrupted"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Return Aubury's research notes to Sedridor to complete the quest",
+      "journal_markers": [
+        "I should take the"
+      ],
+      "steps": [
         {
           "kind": "talk",
           "npc": "Sedridor",
@@ -117,9 +168,6 @@
             "Ok, here you are.",
             "Yes, certainly."
           ],
-          "skip_if": {
-            "lacks_item": "research_notes"
-          },
           "comment": "Return Aubury's research notes to Sedridor to complete the quest"
         }
       ]

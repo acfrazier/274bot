@@ -4,242 +4,3029 @@
   "varp": "upass",
   "complete": 10,
   "members": true,
-  "prereqs": [
-    "biohazard"
-  ],
+  "prereqs": ["biohazard"],
   "skills": [
-    {
-      "skill": "ranged",
-      "level": 25
-    },
-    {
-      "skill": "agility",
-      "level": 25
-    }
+    { "skill": "ranged", "level": 25 },
+    { "skill": "agility", "level": 75 },
+    { "skill": "attack", "level": 80 },
+    { "skill": "strength", "level": 80 },
+    { "skill": "defence", "level": 80 },
+    { "skill": "hitpoints", "level": 80 }
+  ],
+  "items": [
+    { "item": "rope", "qty": 3 },
+    { "item": "spade", "qty": 1 },
+    { "item": "tinderbox", "qty": 1 },
+    { "item": "woodplank", "qty": 1 },
+    { "item": "4doseprayerrestore", "qty": 2 },
+    { "item": "bucket_empty", "qty": 1 },
+    { "item": "shortbow", "qty": 1 },
+    { "item": "bronze_arrow", "qty": 20 }
   ],
   "must_keep": [
     "rope",
     "spade",
     "tinderbox",
     "woodplank",
+    "bucket_empty",
+    "shortbow",
+    "bronze_arrow",
+    "damp_cloth",
+    "unlitarrow",
+    "litarrow",
+    "caveorb1",
+    "caveorb2",
+    "caveorb3",
+    "caveorb4",
+    "caverailing",
+    "cave_unicorn_horn",
+    "paladinbadge1",
+    "paladinbadge2",
+    "paladinbadge3",
+    "cavewitchcat",
     "ibandoll",
-    "ibansdove",
+    "old_journal",
+    "klanks_gauntlets",
+    "upassdwarfbrew",
     "ibans_ashes",
+    "ibansdove",
+    "othainian_amulet",
+    "doomion_amulet",
+    "holthion_amulet",
     "ibansshadow",
-    "klanks_gauntlets"
+    "zamrobetop",
+    "zamrobebottom",
+    "ibanstaff",
+    "4doseprayerrestore",
+    "3doseprayerrestore",
+    "2doseprayerrestore",
+    "1doseprayerrestore",
+    "deathrune",
+    "firerune"
   ],
-  "items": [
-    {
-      "item": "rope",
-      "qty": 1
-    },
-    {
-      "item": "spade",
-      "qty": 1
-    },
-    {
-      "item": "tinderbox",
-      "qty": 1
-    },
-    {
-      "item": "woodplank",
-      "qty": 1
-    },
-    {
-      "item": "bucket_empty",
-      "qty": 1
-    },
-    {
-      "item": "shortbow",
-      "qty": 1
-    },
-    {
-      "item": "bronze_arrow",
-      "qty": 20
-    }
-  ],
-  "gear": {
-    "style": "melee"
+  "gear": { "style": "melee" },
+  "food_hp": 240,
+  "reserved_slots": 4,
+  "macros": {
+    "upass_entry": [
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3213,
+        "action": "Enter",
+        "tile": [2433, 3313, 0],
+        "radius": 1,
+        "until_in_area": [2494, 9716, 2494, 9716, 0],
+        "skip_if": { "not_in_area": [2420, 3280, 2557, 3350, 0] },
+        "choices": ["I'll take my chances."]
+      },
+      {
+        "kind": "walk",
+        "tile": [2480, 9629, 0],
+        "radius": 0,
+        "skip_if": { "not_in_area": [2480, 9625, 2495, 9655, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3309,
+        "action": "Climb-over",
+        "tile": [2479, 9629, 0],
+        "radius": 1,
+        "until_in_area": [2478, 9629, 2478, 9629, 0],
+        "skip_if": { "not_in_area": [2480, 9625, 2495, 9655, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2468, 9646, 0],
+        "radius": 0,
+        "skip_if": { "not_in_area": [2467, 9625, 2495, 9655, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3309,
+        "action": "Climb-over",
+        "tile": [2467, 9646, 0],
+        "radius": 1,
+        "until_in_area": [2466, 9646, 2466, 9646, 0],
+        "skip_if": { "not_in_area": [2467, 9625, 2495, 9655, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2457, 9633, 0],
+        "radius": 0,
+        "skip_if": { "not_in_area": [2457, 9625, 2495, 9655, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3309,
+        "action": "Climb-over",
+        "tile": [2456, 9633, 0],
+        "radius": 1,
+        "until_in_area": [2455, 9633, 2455, 9633, 0],
+        "skip_if": { "not_in_area": [2457, 9625, 2495, 9655, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2456, 9647, 0],
+        "radius": 0,
+        "skip_if": {
+          "any": [
+            { "not_in_area": [2440, 9625, 2495, 9655, 0] },
+            { "in_area": [2440, 9645, 2454, 9655, 0] }
+          ]
+        }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3309,
+        "action": "Climb-over",
+        "tile": [2455, 9647, 0],
+        "radius": 1,
+        "until_in_area": [2454, 9647, 2454, 9647, 0],
+        "skip_if": {
+          "any": [
+            { "not_in_area": [2440, 9625, 2495, 9655, 0] },
+            { "in_area": [2440, 9645, 2454, 9655, 0] }
+          ]
+        }
+      },
+      {
+        "kind": "walk",
+        "tile": [2449, 9650, 0],
+        "radius": 0,
+        "skip_if": { "not_in_area": [2449, 9625, 2495, 9655, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3309,
+        "action": "Climb-over",
+        "tile": [2448, 9650, 0],
+        "radius": 1,
+        "until_in_area": [2447, 9650, 2447, 9650, 0],
+        "skip_if": { "not_in_area": [2449, 9625, 2495, 9655, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3265,
+        "action": "Climb",
+        "tile": [2443, 9651, 0],
+        "radius": 1,
+        "until_in_area": [2482, 9715, 2482, 9715, 0],
+        "skip_if": { "not_in_area": [2440, 9625, 2495, 9655, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2479, 9721, 0],
+        "radius": 0,
+        "skip_if": { "not_in_area": [2479, 9709, 2496, 9730, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3309,
+        "action": "Climb-over",
+        "tile": [2478, 9721, 0],
+        "radius": 1,
+        "until_in_area": [2477, 9721, 2477, 9721, 0],
+        "skip_if": { "not_in_area": [2479, 9709, 2496, 9730, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2468, 9723, 0],
+        "radius": 0,
+        "skip_if": { "not_in_area": [2468, 9710, 2477, 9730, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3309,
+        "action": "Climb-over",
+        "tile": [2467, 9723, 0],
+        "radius": 1,
+        "until_in_area": [2466, 9723, 2466, 9723, 0],
+        "skip_if": { "not_in_area": [2468, 9710, 2477, 9730, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2460, 9721, 0],
+        "radius": 0,
+        "skip_if": { "not_in_area": [2459, 9721, 2466, 9730, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3309,
+        "action": "Climb-over",
+        "tile": [2460, 9720, 0],
+        "radius": 1,
+        "until_in_area": [2460, 9719, 2460, 9719, 0],
+        "skip_if": { "not_in_area": [2459, 9721, 2466, 9730, 0] }
+      }
+    ],
+    "koftik_fire_arrow": [
+      {
+        "kind": "repeat",
+        "comment": "Prepare and shoot lit arrow at guide rope until across the swamp bridge",
+        "until": { "not_in_area": [2443, 9710, 2460, 9727, 0] },
+        "max_iters": 25,
+        "steps": [
+          {
+            "kind": "talk",
+            "npc_id": 973,
+            "tile": [2449, 9716, 0],
+            "choices": ["Not to worry, probably just litter."],
+            "until_dialog": "Well.. maybe?",
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2444, 9710, 2460, 9727, 0] },
+                { "has_item": "damp_cloth" },
+                { "has_item": "unlitarrow" },
+                { "has_item": "litarrow" },
+                { "worn_item": "litarrow" }
+              ]
+            }
+          },
+          {
+            "kind": "use",
+            "item": "bronze_arrow",
+            "target_kind": "item",
+            "target": "damp_cloth",
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2444, 9710, 2460, 9727, 0] },
+                { "lacks_item": "damp_cloth" }
+              ]
+            }
+          },
+          {
+            "kind": "use",
+            "item": "unlitarrow",
+            "target_kind": "item",
+            "target": "tinderbox",
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2444, 9710, 2460, 9727, 0] },
+                { "lacks_item": "unlitarrow" }
+              ]
+            }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "item",
+            "name": "shortbow",
+            "action": "Wield",
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2444, 9710, 2460, 9727, 0] },
+                { "worn_item": "shortbow" }
+              ]
+            }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "item",
+            "name": "litarrow",
+            "action": "Wield",
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2444, 9710, 2460, 9727, 0] },
+                { "worn_item": "litarrow" }
+              ]
+            }
+          },
+          {
+            "kind": "walk",
+            "tile": [2446, 9723, 0],
+            "radius": 0,
+            "skip_if": { "not_in_area": [2444, 9710, 2460, 9727, 0] }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3340,
+            "action": "Fire-at",
+            "tile": [2443, 9718, 0],
+            "radius": 5,
+            "skip_if": {
+              "any": [
+                { "in_area": [2442, 9716, 2442, 9716, 0] },
+                { "not_in_area": [2443, 9710, 2460, 9727, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "wait",
+            "ticks": 4,
+            "until_chat": "You rush across the bridge.",
+            "skip_if": { "not_in_area": [2443, 9716, 2447, 9719, 0] }
+          }
+        ]
+      }
+    ],
+    "trap_corridor_west": [
+      {
+        "kind": "walk",
+        "tile": [2444, 9677, 0],
+        "radius": 0,
+        "skip_if": { "in_area": [2370, 9666, 2442, 9699, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3234,
+        "action": "Search",
+        "tile": [2443, 9677, 0],
+        "radius": 1,
+        "choices": ["Yes, I'll give it a go."],
+        "until_in_area": [2442, 9677, 2442, 9677, 0],
+        "skip_if": { "in_area": [2370, 9666, 2442, 9699, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2441, 9677, 0],
+        "radius": 0,
+        "skip_if": { "in_area": [2370, 9666, 2439, 9699, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3234,
+        "action": "Search",
+        "tile": [2440, 9677, 0],
+        "radius": 1,
+        "choices": ["Yes, I'll give it a go."],
+        "until_in_area": [2439, 9677, 2439, 9677, 0],
+        "skip_if": { "in_area": [2370, 9666, 2439, 9699, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2436, 9676, 0],
+        "radius": 0,
+        "skip_if": { "in_area": [2370, 9666, 2434, 9699, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3234,
+        "action": "Search",
+        "tile": [2435, 9675, 0],
+        "radius": 1,
+        "choices": ["Yes, I'll give it a go."],
+        "until_in_area": [2434, 9676, 2434, 9676, 0],
+        "skip_if": { "in_area": [2370, 9666, 2434, 9699, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2433, 9676, 0],
+        "radius": 0,
+        "skip_if": { "in_area": [2370, 9666, 2431, 9699, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3234,
+        "action": "Search",
+        "tile": [2432, 9675, 0],
+        "radius": 1,
+        "choices": ["Yes, I'll give it a go."],
+        "until_in_area": [2431, 9676, 2431, 9676, 0],
+        "skip_if": { "in_area": [2370, 9666, 2431, 9699, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2431, 9676, 0],
+        "radius": 0,
+        "skip_if": { "in_area": [2370, 9666, 2429, 9699, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3234,
+        "action": "Search",
+        "tile": [2430, 9675, 0],
+        "radius": 1,
+        "choices": ["Yes, I'll give it a go."],
+        "until_in_area": [2429, 9676, 2429, 9676, 0],
+        "skip_if": { "in_area": [2370, 9666, 2429, 9699, 0] }
+      }
+    ]
   },
-  "food_hp": 140,
-  "reserved_slots": 12,
   "sequences": [
     {
       "stage": 0,
-      "comment": "Speak to King Lathas in East Ardougne Castle to start Underground Pass",
+      "journal_markers": ["I can start this quest", "asked me to meet a tracker"],
       "steps": [
         {
           "kind": "acquire",
           "item": "rope",
-          "qty": 1
+          "qty": 3,
+          "skip_if": { "in_area": [2420, 3280, 2557, 3350, 0] }
         },
         {
           "kind": "acquire",
           "item": "spade",
-          "qty": 1
+          "qty": 1,
+          "skip_if": { "in_area": [2420, 3280, 2557, 3350, 0] }
         },
         {
           "kind": "acquire",
           "item": "tinderbox",
-          "qty": 1
+          "qty": 1,
+          "skip_if": { "in_area": [2420, 3280, 2557, 3350, 0] }
         },
         {
           "kind": "acquire",
           "item": "woodplank",
-          "qty": 1
+          "qty": 1,
+          "skip_if": { "in_area": [2420, 3280, 2557, 3350, 0] }
         },
         {
           "kind": "acquire",
           "item": "bucket_empty",
-          "qty": 1
+          "qty": 1,
+          "skip_if": { "in_area": [2420, 3280, 2557, 3350, 0] }
+        },
+        {
+          "kind": "acquire",
+          "item": "shortbow",
+          "qty": 1,
+          "skip_if": { "in_area": [2420, 3280, 2557, 3350, 0] }
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_arrow",
+          "qty": 20,
+          "skip_if": { "in_area": [2420, 3280, 2557, 3350, 0] }
         },
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 140,
-          "reserved_slots": 12
+          "food_hp": 200,
+          "reserved_slots": 6,
+          "skip_if": { "in_area": [2420, 3280, 2557, 3350, 0] },
+          "comment": "Bank surplus junk and gear up with 6 free slots before withdrawing prayer potions"
+        },
+        {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 2,
+          "method": "bank",
+          "skip_if": { "has_item": "4doseprayerrestore", "has_qty": 2 },
+          "comment": "Withdraw prayer potions for Protect from Melee against the Paladins"
         },
         {
           "kind": "talk",
-          "npc": "King Lathas",
-          "tile": [
-            2578,
-            3293,
-            1
-          ],
-          "radius": 4,
-          "choices": [
-            "I am. What's our plan?",
-            "I'm ready."
-          ]
+          "npc_id": 364,
+          "tile": [2578, 3293, 1],
+          "choices": [],
+          "skip_if": { "in_area": [2420, 3280, 2557, 3350, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2048,
+          "action": "Open",
+          "tile": [2558, 3299, 0],
+          "radius": 1,
+          "until_in_area": [2420, 3280, 2557, 3350, 0],
+          "skip_if": { "in_area": [2420, 3280, 2557, 3350, 0] }
+        },
+        {
+          "kind": "talk",
+          "npc_id": 972,
+          "tile": [2436, 3315, 0],
+          "choices": ["I'll take my chances."],
+          "until_dialog": "I'll catch up"
         }
       ]
     },
     {
       "stage": 1,
-      "stage_max": 2,
-      "comment": "Speak to Koftik outside the cave entrance and cross the swamp & bridge",
-      "journal_markers": [
-        "Koftik",
-        "bridge"
-      ],
+      "journal_markers": ["I have met Koftik"],
+      "steps": [
+        { "kind": "call", "name": "upass_entry" },
+        { "kind": "call", "name": "koftik_fire_arrow" }
+      ]
+    },
+    {
+      "stage": 2,
+      "journal_markers": ["I managed to cross the bridge"],
       "steps": [
         {
-          "kind": "talk",
-          "npc": "Koftik",
-          "tile": [
-            2436,
-            3315,
-            0
-          ],
-          "radius": 6,
-          "choices": [
-            "I'll take my chances."
+          "kind": "repeat",
+          "comment": "Enter Underground Pass, fire arrow across bridge, and swing rope across chasm (retries on fall)",
+          "until": {
+            "any": [
+              { "in_area": [2466, 9692, 2496, 9705, 0] },
+              { "in_area": [2466, 9656, 2496, 9691, 0] },
+              { "in_area": [2360, 9540, 2465, 9691, 0] },
+              { "on_level": 1 }
+            ]
+          },
+          "max_iters": 8,
+          "steps": [
+            { "kind": "call", "name": "upass_entry" },
+            { "kind": "call", "name": "koftik_fire_arrow" },
+            {
+              "kind": "use",
+              "item": "rope",
+              "target_kind": "loc",
+              "target_id": 2276,
+              "tile": [2460, 9699, 0],
+              "radius": 1,
+              "skip_if": {
+                "any": [
+                  { "not_in_area": [2430, 9692, 2462, 9729, 0] },
+                  { "in_area": [2444, 9710, 2460, 9727, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "wait",
+              "ticks": 5,
+              "until_chat": "You've lost your rope.",
+              "skip_if": { "not_in_area": [2459, 9698, 2465, 9700, 0] }
+            }
           ]
+        },
+        {
+          "kind": "walk",
+          "tile": [2491, 9692, 0],
+          "radius": 0,
+          "skip_if": { "not_in_area": [2466, 9692, 2496, 9705, 0] }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Cave entrance",
-          "action": "Enter",
-          "tile": [
-            2434,
-            3315,
-            0
-          ],
-          "radius": 3
+          "id": 3309,
+          "action": "Climb-over",
+          "tile": [2491, 9691, 0],
+          "radius": 1,
+          "until_in_area": [2491, 9690, 2491, 9690, 0],
+          "skip_if": { "not_in_area": [2466, 9692, 2496, 9705, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2483, 9679, 0],
+          "radius": 0,
+          "skip_if": { "not_in_area": [2482, 9640, 2496, 9690, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3309,
+          "action": "Climb-over",
+          "tile": [2482, 9679, 0],
+          "radius": 1,
+          "until_in_area": [2481, 9679, 2481, 9679, 0],
+          "skip_if": { "not_in_area": [2482, 9640, 2496, 9690, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3365,
+          "tile": [2395, 9559, 0],
+          "action": "Climb",
+          "radius": 1,
+          "until_in_area": [2477, 9677, 2477, 9677, 0],
+          "skip_if": { "not_in_area": [2395, 9559, 2396, 9560, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2477, 9677, 0],
+          "radius": 0,
+          "skip_if": { "not_in_area": [2477, 9670, 2481, 9685, 0] }
+        },
+        {
+          "kind": "custom",
+          "handler": "upass_grid",
+          "skip_if": { "in_area": [2370, 9660, 2466, 9700, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2466, 9673, 0],
+          "radius": 0,
+          "skip_if": { "not_in_area": [2466, 9673, 2466, 9682, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3337,
+          "action": "Pull",
+          "tile": [2466, 9672, 0],
+          "radius": 1,
+          "until_in_area": [2464, 9677, 2464, 9677, 0],
+          "skip_if": { "not_in_area": [2466, 9673, 2466, 9682, 0] }
+        },
+        { "kind": "call", "name": "trap_corridor_west" },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3339,
+          "action": "Search",
+          "tile": [2382, 9668, 0],
+          "radius": 1,
+          "choices": ["Yes, I'll give it a go."],
+          "until_item": "caveorb1",
+          "skip_if": { "has_item": "caveorb1" }
+        },
+        {
+          "kind": "walk",
+          "tile": [2409, 9674, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb2" },
+              { "in_area": [2380, 9674, 2407, 9678, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2408, 9674, 0],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb2" },
+              { "in_area": [2380, 9674, 2407, 9678, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2405, 9675, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb2" },
+              { "in_area": [2380, 9674, 2403, 9678, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2404, 9675, 0],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb2" },
+              { "in_area": [2380, 9674, 2403, 9678, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2402, 9675, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb2" },
+              { "in_area": [2380, 9674, 2400, 9678, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2401, 9675, 0],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb2" },
+              { "in_area": [2380, 9674, 2400, 9678, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2397, 9677, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb2" },
+              { "in_area": [2380, 9674, 2395, 9678, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2396, 9677, 0],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb2" },
+              { "in_area": [2380, 9674, 2395, 9678, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2394, 9676, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb2" },
+              { "in_area": [2380, 9674, 2392, 9678, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2393, 9676, 0],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb2" },
+              { "in_area": [2380, 9674, 2392, 9678, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "id": 1482,
+          "action": "Take",
+          "tile": [2386, 9677, 0],
+          "radius": 1,
+          "until_item": "caveorb2",
+          "skip_if": { "has_item": "caveorb2" }
+        },
+        {
+          "kind": "walk",
+          "tile": [2392, 9676, 0],
+          "radius": 0,
+          "skip_if": { "not_in_area": [2380, 9674, 2392, 9678, 0] }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2393, 9676, 0],
+          "radius": 1,
+          "skip_if": { "not_in_area": [2380, 9674, 2392, 9678, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2395, 9677, 0],
+          "radius": 0,
+          "skip_if": { "not_in_area": [2380, 9674, 2395, 9678, 0] }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2396, 9677, 0],
+          "radius": 1,
+          "skip_if": { "not_in_area": [2380, 9674, 2395, 9678, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2400, 9675, 0],
+          "radius": 0,
+          "skip_if": { "not_in_area": [2380, 9674, 2400, 9678, 0] }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2401, 9675, 0],
+          "radius": 1,
+          "skip_if": { "not_in_area": [2380, 9674, 2400, 9678, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2403, 9675, 0],
+          "radius": 0,
+          "skip_if": { "not_in_area": [2380, 9674, 2403, 9678, 0] }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2404, 9675, 0],
+          "radius": 1,
+          "skip_if": { "not_in_area": [2380, 9674, 2403, 9678, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2407, 9674, 0],
+          "radius": 0,
+          "skip_if": { "not_in_area": [2380, 9674, 2407, 9678, 0] }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2408, 9674, 0],
+          "radius": 1,
+          "skip_if": { "not_in_area": [2380, 9674, 2407, 9678, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "id": 1483,
+          "action": "Take",
+          "tile": [2385, 9685, 0],
+          "radius": 1,
+          "until_item": "caveorb3",
+          "skip_if": { "has_item": "caveorb3" }
+        },
+        {
+          "kind": "walk",
+          "tile": [2418, 9680, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb4" },
+              { "in_area": [2413, 9682, 2421, 9701, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2418, 9681, 0],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb4" },
+              { "in_area": [2413, 9682, 2421, 9701, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2418, 9684, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb4" },
+              { "in_area": [2413, 9686, 2421, 9701, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2418, 9685, 0],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb4" },
+              { "in_area": [2413, 9686, 2421, 9701, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2416, 9688, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb4" },
+              { "in_area": [2413, 9690, 2421, 9701, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2416, 9689, 0],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              { "has_item": "caveorb4" },
+              { "in_area": [2413, 9690, 2421, 9701, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "id": 1484,
+          "action": "Take",
+          "tile": [2416, 9698, 0],
+          "radius": 1,
+          "until_item": "caveorb4",
+          "skip_if": { "has_item": "caveorb4" }
+        },
+        {
+          "kind": "walk",
+          "tile": [2416, 9690, 0],
+          "radius": 0,
+          "skip_if": { "not_in_area": [2413, 9690, 2421, 9701, 0] }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2416, 9689, 0],
+          "radius": 1,
+          "skip_if": { "not_in_area": [2413, 9690, 2421, 9701, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2418, 9686, 0],
+          "radius": 0,
+          "skip_if": { "not_in_area": [2413, 9686, 2421, 9701, 0] }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2418, 9685, 0],
+          "radius": 1,
+          "skip_if": { "not_in_area": [2413, 9686, 2421, 9701, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2418, 9682, 0],
+          "radius": 0,
+          "skip_if": { "not_in_area": [2413, 9682, 2421, 9701, 0] }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2418, 9681, 0],
+          "radius": 1,
+          "skip_if": { "not_in_area": [2413, 9682, 2421, 9701, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2429, 9676, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2431, 9666, 2465, 9699, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3234,
+          "action": "Search",
+          "tile": [2430, 9675, 0],
+          "radius": 1,
+          "choices": ["Yes, I'll give it a go."],
+          "until_in_area": [2431, 9676, 2431, 9676, 0],
+          "skip_if": { "in_area": [2431, 9666, 2465, 9699, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2431, 9676, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2433, 9666, 2465, 9699, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3234,
+          "action": "Search",
+          "tile": [2432, 9675, 0],
+          "radius": 1,
+          "choices": ["Yes, I'll give it a go."],
+          "until_in_area": [2433, 9676, 2433, 9676, 0],
+          "skip_if": { "in_area": [2433, 9666, 2465, 9699, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2434, 9676, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2436, 9666, 2465, 9699, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3234,
+          "action": "Search",
+          "tile": [2435, 9675, 0],
+          "radius": 1,
+          "choices": ["Yes, I'll give it a go."],
+          "until_in_area": [2436, 9676, 2436, 9676, 0],
+          "skip_if": { "in_area": [2436, 9666, 2465, 9699, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2439, 9677, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2441, 9666, 2465, 9699, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3234,
+          "action": "Search",
+          "tile": [2440, 9677, 0],
+          "radius": 1,
+          "choices": ["Yes, I'll give it a go."],
+          "until_in_area": [2441, 9677, 2441, 9677, 0],
+          "skip_if": { "in_area": [2441, 9666, 2465, 9699, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2442, 9677, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2444, 9666, 2465, 9699, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3234,
+          "action": "Search",
+          "tile": [2443, 9677, 0],
+          "radius": 1,
+          "choices": ["Yes, I'll give it a go."],
+          "until_in_area": [2444, 9677, 2444, 9677, 0],
+          "skip_if": { "in_area": [2444, 9666, 2465, 9699, 0] }
+        },
+        {
+          "kind": "use",
+          "item": "caveorb1",
+          "target_kind": "loc",
+          "target_id": 3294,
+          "tile": [2454, 9682, 0],
+          "radius": 1,
+          "repeat": 0,
+          "skip_if": { "lacks_item": "caveorb1" }
+        },
+        {
+          "kind": "use",
+          "item": "caveorb2",
+          "target_kind": "loc",
+          "target_id": 3294,
+          "tile": [2454, 9682, 0],
+          "radius": 1,
+          "repeat": 0,
+          "skip_if": { "lacks_item": "caveorb2" }
+        },
+        {
+          "kind": "use",
+          "item": "caveorb3",
+          "target_kind": "loc",
+          "target_id": 3294,
+          "tile": [2454, 9682, 0],
+          "radius": 1,
+          "repeat": 0,
+          "skip_if": { "lacks_item": "caveorb3" }
+        },
+        {
+          "kind": "use",
+          "item": "caveorb4",
+          "target_kind": "loc",
+          "target_id": 3294,
+          "tile": [2454, 9682, 0],
+          "radius": 1,
+          "repeat": 0,
+          "skip_if": { "lacks_item": "caveorb4" }
+        },
+        { "kind": "call", "name": "trap_corridor_west" },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3264,
+          "action": "Climb-down",
+          "tile": [2416, 9674, 0],
+          "radius": 1,
+          "until_in_area": [2423, 9660, 2423, 9660, 0]
         }
       ]
     },
     {
       "stage": 3,
-      "stage_max": 4,
-      "comment": "Cross the Underground Pass floor grid puzzle via custom upass_grid handler",
-      "journal_markers": [
-        "climb down a well",
-        "Something is watching me"
-      ],
+      "journal_markers": ["After destroying four orbs"],
       "steps": [
         {
-          "kind": "custom",
-          "handler": "upass_grid",
-          "args": {
-            "arrival": [
-              2466,
-              9677,
-              0
+          "kind": "repeat",
+          "comment": "Pick-lock cage, cross gate, and cross log bridge (retries on fall)",
+          "skip_if": {
+            "any": [
+              { "in_area": [2360, 9588, 2390, 9611, 0] },
+              { "in_area": [2365, 9665, 2432, 9730, 0] },
+              { "has_item": "cave_unicorn_horn" }
             ]
           },
-          "comment": "Learn and cross the 3-column Underground Pass floor grid"
+          "until": { "in_area": [2368, 9588, 2432, 9639, 0] },
+          "max_iters": 6,
+          "steps": [
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3266,
+              "action": "Pick-lock",
+              "tile": [2393, 9655, 0],
+              "radius": 1,
+              "until_in_area": [2392, 9650, 2394, 9654, 0],
+              "skip_if": {
+                "any": [
+                  { "in_area": [2360, 9588, 2390, 9611, 0] },
+                  { "in_area": [2365, 9665, 2432, 9730, 0] },
+                  { "has_item": "cave_unicorn_horn" },
+                  { "in_area": [2368, 9588, 2432, 9639, 0] },
+                  { "in_area": [2392, 9650, 2394, 9654, 0] },
+                  { "in_area": [2374, 9640, 2395, 9649, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "use",
+              "item": "spade",
+              "target_kind": "loc",
+              "target_id": 3216,
+              "tile": [2393, 9650, 0],
+              "radius": 1,
+              "skip_if": { "not_in_area": [2392, 9650, 2394, 9654, 0] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2375, 9644, 0],
+              "radius": 0,
+              "skip_if": {
+                "any": [
+                  { "in_area": [2360, 9588, 2390, 9611, 0] },
+                  { "in_area": [2365, 9665, 2432, 9730, 0] },
+                  { "has_item": "cave_unicorn_horn" },
+                  { "in_area": [2368, 9588, 2432, 9639, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3238,
+              "action": "Cross",
+              "tile": [2374, 9644, 0],
+              "radius": 1,
+              "until_not_in_area": [2375, 9644, 2375, 9644, 0],
+              "skip_if": {
+                "any": [
+                  { "in_area": [2360, 9588, 2390, 9611, 0] },
+                  { "in_area": [2365, 9665, 2432, 9730, 0] },
+                  { "has_item": "cave_unicorn_horn" },
+                  { "in_area": [2368, 9588, 2432, 9639, 0] },
+                  { "in_area": [2370, 9641, 2373, 9648, 0] }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "repeat",
+          "comment": "Cross the five south-cave ledges (retries from ledge 1 on fall)",
+          "skip_if": {
+            "any": [
+              { "in_area": [2360, 9588, 2390, 9611, 0] },
+              { "in_area": [2365, 9665, 2432, 9730, 0] },
+              { "has_item": "cave_unicorn_horn" }
+            ]
+          },
+          "until": {
+            "any": [
+              { "in_area": [2390, 9588, 2412, 9611, 0] },
+              { "in_area": [2407, 9600, 2432, 9639, 0] }
+            ]
+          },
+          "max_iters": 10,
+          "steps": [
+            {
+              "kind": "walk",
+              "tile": [2379, 9634, 0],
+              "radius": 0,
+              "skip_if": {
+                "any": [
+                  { "in_area": [2360, 9588, 2390, 9611, 0] },
+                  { "in_area": [2365, 9665, 2432, 9730, 0] },
+                  { "has_item": "cave_unicorn_horn" },
+                  { "in_area": [2390, 9588, 2412, 9611, 0] },
+                  { "in_area": [2381, 9600, 2432, 9639, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3276,
+              "action": "Cross",
+              "tile": [2380, 9634, 0],
+              "radius": 1,
+              "until_in_area": [2381, 9630, 2386, 9638, 0],
+              "skip_if": {
+                "any": [
+                  { "in_area": [2360, 9588, 2390, 9611, 0] },
+                  { "in_area": [2365, 9665, 2432, 9730, 0] },
+                  { "has_item": "cave_unicorn_horn" },
+                  { "in_area": [2390, 9588, 2412, 9611, 0] },
+                  { "in_area": [2381, 9600, 2432, 9639, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "walk",
+              "tile": [2386, 9631, 0],
+              "radius": 0,
+              "skip_if": {
+                "any": [
+                  { "in_area": [2360, 9588, 2390, 9611, 0] },
+                  { "in_area": [2365, 9665, 2432, 9730, 0] },
+                  { "has_item": "cave_unicorn_horn" },
+                  { "in_area": [2390, 9588, 2412, 9611, 0] },
+                  { "in_area": [2388, 9600, 2432, 9639, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3276,
+              "action": "Cross",
+              "tile": [2387, 9631, 0],
+              "radius": 1,
+              "rewind_to": 10,
+              "until_in_area": [2388, 9628, 2392, 9634, 0],
+              "skip_if": {
+                "any": [
+                  { "in_area": [2360, 9588, 2390, 9611, 0] },
+                  { "in_area": [2365, 9665, 2432, 9730, 0] },
+                  { "has_item": "cave_unicorn_horn" },
+                  { "in_area": [2390, 9588, 2412, 9611, 0] },
+                  { "in_area": [2388, 9600, 2432, 9639, 0] },
+                  { "in_area": [2387, 9629, 2387, 9630, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "walk",
+              "tile": [2391, 9627, 0],
+              "radius": 0,
+              "skip_if": {
+                "any": [
+                  { "in_area": [2360, 9588, 2390, 9611, 0] },
+                  { "in_area": [2365, 9665, 2432, 9730, 0] },
+                  { "has_item": "cave_unicorn_horn" },
+                  { "in_area": [2390, 9588, 2412, 9611, 0] },
+                  { "in_area": [2393, 9600, 2432, 9639, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3276,
+              "action": "Cross",
+              "tile": [2392, 9627, 0],
+              "radius": 1,
+              "until_not_in_area": [2391, 9627, 2392, 9627, 0],
+              "rewind_to": 12,
+              "skip_if": {
+                "any": [
+                  { "in_area": [2360, 9588, 2390, 9611, 0] },
+                  { "in_area": [2365, 9665, 2432, 9730, 0] },
+                  { "has_item": "cave_unicorn_horn" },
+                  { "in_area": [2390, 9588, 2412, 9611, 0] },
+                  { "in_area": [2393, 9600, 2432, 9639, 0] },
+                  { "in_area": [2392, 9625, 2392, 9626, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "walk",
+              "tile": [2398, 9632, 0],
+              "radius": 0,
+              "skip_if": {
+                "any": [
+                  { "in_area": [2360, 9588, 2390, 9611, 0] },
+                  { "in_area": [2365, 9665, 2432, 9730, 0] },
+                  { "has_item": "cave_unicorn_horn" },
+                  { "in_area": [2390, 9588, 2412, 9611, 0] },
+                  { "in_area": [2400, 9600, 2432, 9639, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3276,
+              "action": "Cross",
+              "tile": [2399, 9632, 0],
+              "radius": 1,
+              "until_not_in_area": [2398, 9632, 2399, 9632, 0],
+              "skip_if": {
+                "any": [
+                  { "in_area": [2360, 9588, 2390, 9611, 0] },
+                  { "in_area": [2365, 9665, 2432, 9730, 0] },
+                  { "has_item": "cave_unicorn_horn" },
+                  { "in_area": [2390, 9588, 2412, 9611, 0] },
+                  { "in_area": [2400, 9600, 2432, 9639, 0] },
+                  { "in_area": [2399, 9633, 2399, 9634, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "walk",
+              "tile": [2405, 9637, 0],
+              "radius": 0,
+              "skip_if": {
+                "any": [
+                  { "in_area": [2360, 9588, 2390, 9611, 0] },
+                  { "in_area": [2365, 9665, 2432, 9730, 0] },
+                  { "has_item": "cave_unicorn_horn" },
+                  { "in_area": [2390, 9588, 2412, 9611, 0] },
+                  { "in_area": [2407, 9600, 2432, 9639, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3276,
+              "action": "Cross",
+              "tile": [2406, 9637, 0],
+              "radius": 1,
+              "until_in_area": [2407, 9637, 2407, 9637, 0],
+              "skip_if": {
+                "any": [
+                  { "in_area": [2360, 9588, 2390, 9611, 0] },
+                  { "in_area": [2365, 9665, 2432, 9730, 0] },
+                  { "has_item": "cave_unicorn_horn" },
+                  { "in_area": [2390, 9588, 2412, 9611, 0] },
+                  { "in_area": [2407, 9600, 2432, 9639, 0] },
+                  { "in_area": [2406, 9635, 2406, 9636, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "walk",
+              "tile": [2407, 9632, 0],
+              "radius": 0,
+              "skip_if": { "not_in_area": [2406, 9632, 2409, 9636, 0] }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3276,
+              "action": "Cross",
+              "tile": [2406, 9632, 0],
+              "radius": 1,
+              "until_in_area": [2405, 9632, 2405, 9632, 0],
+              "skip_if": { "not_in_area": [2406, 9632, 2409, 9636, 0] }
+            }
+          ]
+        },
+        {
+          "kind": "walk",
+          "tile": [2419, 9605, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2360, 9588, 2390, 9611, 0] },
+              { "in_area": [2365, 9665, 2432, 9730, 0] },
+              { "has_item": "cave_unicorn_horn" },
+              { "in_area": [2390, 9588, 2412, 9611, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3237,
+          "action": "Squeeze-through",
+          "tile": [2417, 9605, 0],
+          "radius": 2,
+          "until_in_area": [2412, 9605, 2412, 9605, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2360, 9588, 2390, 9611, 0] },
+              { "in_area": [2365, 9665, 2432, 9730, 0] },
+              { "has_item": "cave_unicorn_horn" },
+              { "in_area": [2412, 9605, 2412, 9605, 0] },
+              { "in_area": [2390, 9588, 2411, 9611, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3267,
+          "action": "Search",
+          "tile": [2397, 9605, 0],
+          "radius": 1,
+          "until_item": "caverailing",
+          "skip_if": {
+            "any": [
+              { "in_area": [2360, 9588, 2390, 9611, 0] },
+              { "in_area": [2365, 9665, 2432, 9730, 0] },
+              { "has_item": "cave_unicorn_horn" },
+              { "has_item": "caverailing" }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "caverailing",
+          "target_kind": "npc",
+          "target_id": 986,
+          "tile": [2396, 9595, 0],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              { "in_area": [2360, 9588, 2390, 9611, 0] },
+              { "in_area": [2365, 9665, 2432, 9730, 0] },
+              { "has_item": "cave_unicorn_horn" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "journal_markers": ["I have found yet another"],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3308,
+          "action": "Search",
+          "tile": [2371, 9603, 0],
+          "radius": 1,
+          "until_item": "cave_unicorn_horn",
+          "skip_if": {
+            "any": [
+              { "in_area": [2365, 9665, 2432, 9730, 0] },
+              { "has_item": "cave_unicorn_horn" }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3219,
+          "action": "Pass-through",
+          "tile": [2375, 9611, 0],
+          "radius": 1,
+          "until_in_area": [2371, 9666, 2371, 9666, 0],
+          "skip_if": { "in_area": [2365, 9665, 2432, 9730, 0] }
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "skip_if": { "in_area": [2365, 9713, 2405, 9728, 0] }
+        },
+        {
+          "kind": "combat",
+          "neural": false,
+          "npc_id": 988,
+          "tile": [2424, 9721, 0],
+          "loot": "paladinbadge1",
+          "skip_if": {
+            "any": [
+              { "has_item": "paladinbadge1" },
+              { "in_area": [2365, 9713, 2405, 9728, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "combat",
+          "neural": false,
+          "npc_id": 989,
+          "tile": [2422, 9718, 0],
+          "loot": "paladinbadge2",
+          "skip_if": {
+            "any": [
+              { "has_item": "paladinbadge2" },
+              { "in_area": [2365, 9713, 2405, 9728, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "combat",
+          "neural": false,
+          "npc_id": 990,
+          "tile": [2426, 9718, 0],
+          "loot": "paladinbadge3",
+          "skip_if": {
+            "any": [
+              { "has_item": "paladinbadge3" },
+              { "in_area": [2365, 9713, 2405, 9728, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2407, 9725, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2365, 9713, 2405, 9728, 0] }
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target_id": 3230,
+          "tile": [2406, 9725, 0],
+          "radius": 1,
+          "skip_if": { "in_area": [2365, 9713, 2405, 9728, 0] }
+        },
+        {
+          "kind": "use",
+          "item": "cave_unicorn_horn",
+          "target_kind": "loc",
+          "target_id": 3305,
+          "tile": [2373, 9718, 0],
+          "radius": 1,
+          "skip_if": { "lacks_item": "cave_unicorn_horn" }
+        },
+        {
+          "kind": "use",
+          "item": "paladinbadge1",
+          "target_kind": "loc",
+          "target_id": 3305,
+          "tile": [2373, 9718, 0],
+          "radius": 4,
+          "skip_if": { "lacks_item": "paladinbadge1" }
+        },
+        {
+          "kind": "use",
+          "item": "paladinbadge2",
+          "target_kind": "loc",
+          "target_id": 3305,
+          "tile": [2373, 9718, 0],
+          "radius": 4,
+          "skip_if": { "lacks_item": "paladinbadge2" }
+        },
+        {
+          "kind": "use",
+          "item": "paladinbadge3",
+          "target_kind": "loc",
+          "target_id": 3305,
+          "tile": [2373, 9718, 0],
+          "radius": 4,
+          "skip_if": { "lacks_item": "paladinbadge3" }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3220,
+          "action": "Open",
+          "tile": [2368, 9717, 0],
+          "radius": 1,
+          "until_in_area": [2173, 4725, 2173, 4725, 1]
         }
       ]
     },
     {
       "stage": 5,
-      "stage_max": 8,
-      "comment": "Confront Iban's disciples, assemble Iban's doll, and destroy it in the well",
+      "journal_markers": ["After 'feeding' crests", "I have seen Koftik again"],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3222,
+          "action": "Descend",
+          "tile": [2150, 4545, 1],
+          "radius": 1,
+          "until_in_area": [2336, 9794, 2336, 9794, 0],
+          "skip_if": { "on_level": 0 }
+        },
+        {
+          "kind": "talk",
+          "npc_id": 994,
+          "tile": [2315, 9806, 0],
+          "choices": [],
+          "until_dialog": "take some food to aid your journey"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "journal_markers": ["I have met some dwarfs"],
+      "steps": [
+        {
+          "kind": "repeat",
+          "comment": "Ascend and cross upper walkways to Kardia's cat platform (retries on fall)",
+          "skip_if": {
+            "any": [
+              { "has_item": "ibandoll" },
+              { "has_item": "cavewitchcat" },
+              { "in_area": [2153, 4564, 2157, 4567, 1] }
+            ]
+          },
+          "until": { "in_area": [2126, 4580, 2146, 4604, 1] },
+          "max_iters": 8,
+          "steps": [
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3223,
+              "action": "Ascend",
+              "tile": [2336, 9793, 0],
+              "radius": 1,
+              "until_in_area": [2150, 4546, 2150, 4546, 1],
+              "skip_if": {
+                "any": [
+                  { "on_level": 1 },
+                  { "has_item": "ibandoll" }
+                ]
+              }
+            },
+            {
+              "kind": "walk",
+              "tile": [2159, 4582, 1],
+              "radius": 0,
+              "skip_if": {
+                "any": [
+                  { "has_item": "ibandoll" },
+                  { "in_area": [2126, 4580, 2146, 4604, 1] },
+                  { "in_area": [2150, 4559, 2158, 4589, 1] }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3255,
+              "action": "Cross",
+              "tile": [2156, 4582, 1],
+              "radius": 3,
+              "until_in_area": [2155, 4582, 2155, 4582, 1],
+              "skip_if": {
+                "any": [
+                  { "has_item": "ibandoll" },
+                  { "in_area": [2126, 4580, 2146, 4604, 1] },
+                  { "in_area": [2150, 4559, 2158, 4589, 1] },
+                  { "in_area": [2335, 9821, 2335, 9821, 0] },
+                  { "in_area": [2333, 9866, 2333, 9866, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "walk",
+              "tile": [2150, 4583, 1],
+              "radius": 0,
+              "skip_if": {
+                "any": [
+                  { "has_item": "ibandoll" },
+                  { "in_area": [2126, 4580, 2146, 4604, 1] },
+                  { "has_item": "cavewitchcat" },
+                  { "in_area": [2153, 4564, 2157, 4567, 1] }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3255,
+              "action": "Cross",
+              "tile": [2147, 4583, 1],
+              "radius": 3,
+              "until_in_area": [2146, 4583, 2146, 4583, 1],
+              "skip_if": {
+                "any": [
+                  { "has_item": "ibandoll" },
+                  { "in_area": [2126, 4580, 2146, 4604, 1] },
+                  { "has_item": "cavewitchcat" },
+                  { "in_area": [2153, 4564, 2157, 4567, 1] },
+                  { "in_area": [2335, 9821, 2335, 9821, 0] },
+                  { "in_area": [2333, 9866, 2333, 9866, 0] }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "id": 993,
+          "action": "Pick-up",
+          "tile": [2131, 4602, 1],
+          "radius": 1,
+          "until_item": "cavewitchcat",
+          "rewind_to": 9,
+          "skip_if": {
+            "any": [
+              { "has_item": "ibandoll" },
+              { "has_item": "cavewitchcat" },
+              { "in_area": [2153, 4564, 2157, 4567, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2146, 4583, 1],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "ibandoll" },
+              { "in_area": [2150, 4559, 2158, 4589, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3255,
+          "action": "Cross",
+          "tile": [2147, 4583, 1],
+          "radius": 1,
+          "until_in_area": [2150, 4583, 2150, 4583, 1],
+          "skip_if": {
+            "any": [
+              { "has_item": "ibandoll" },
+              { "in_area": [2150, 4559, 2158, 4589, 1] },
+              { "in_area": [2335, 9821, 2335, 9821, 0] },
+              { "in_area": [2333, 9866, 2333, 9866, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3223,
+          "action": "Ascend",
+          "tile": [2336, 9793, 0],
+          "radius": 1,
+          "until_in_area": [2150, 4546, 2150, 4546, 1],
+          "skip_if": { "not_in_area": [2300, 9780, 2370, 9920, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2159, 4582, 1],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "not_in_area": [2150, 4544, 2176, 4589, 1] },
+              { "in_area": [2150, 4580, 2155, 4586, 1] },
+              { "in_area": [2153, 4564, 2157, 4567, 1] },
+              { "in_area": [2158, 4566, 2158, 4566, 1] },
+              { "has_item": "ibandoll" }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3255,
+          "action": "Cross",
+          "tile": [2156, 4582, 1],
+          "radius": 3,
+          "until_in_area": [2155, 4582, 2155, 4582, 1],
+          "skip_if": {
+            "any": [
+              { "not_in_area": [2150, 4544, 2176, 4589, 1] },
+              { "in_area": [2150, 4580, 2155, 4586, 1] },
+              { "in_area": [2153, 4564, 2157, 4567, 1] },
+              { "in_area": [2158, 4566, 2158, 4566, 1] },
+              { "has_item": "ibandoll" }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "cavewitchcat",
+          "target_kind": "loc",
+          "target_id": 3270,
+          "tile": [2158, 4566, 1],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              { "has_item": "ibandoll" },
+              { "lacks_item": "cavewitchcat" },
+              { "in_area": [2153, 4564, 2157, 4567, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "wait",
+          "ticks": 6,
+          "until_chat": "The witch takes the cat inside.",
+          "skip_if": {
+            "any": [
+              { "has_item": "ibandoll" },
+              { "in_area": [2153, 4564, 2157, 4567, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3270,
+          "action": "Open",
+          "tile": [2158, 4566, 1],
+          "radius": 1,
+          "until_in_area": [2153, 4564, 2157, 4567, 1],
+          "skip_if": {
+            "any": [
+              { "has_item": "ibandoll" },
+              { "in_area": [2153, 4564, 2157, 4567, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3272,
+          "action": "Open",
+          "tile": [2157, 4564, 1],
+          "radius": 1,
+          "until_item": "ibandoll",
+          "skip_if": { "has_item": "ibandoll" },
+          "name": "cavewitchchest"
+        }
+      ]
+    },
+    {
+      "stage": 7,
       "journal_markers": [
-        "Nilhoof",
-        "doll",
-        "Iban"
+        "After distracting the witch",
+        "Having burned",
+        "I killed the huge",
+        "Collecting Shadow",
+        "After searching some cages",
+        "I have completed the doll"
       ],
       "steps": [
         {
-          "kind": "talk",
-          "npc": "Koftik",
-          "tile": [
-            2364,
-            9715,
-            0
-          ],
-          "radius": 6,
-          "choices": []
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "ibandoll",
+          "action": "Search",
+          "until_chat": "The doll is made from old wood and cloth.",
+          "skip_if": { "in_area": [2128, 4642, 2142, 4652, 1] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3270,
+          "action": "Open",
+          "tile": [2158, 4566, 1],
+          "radius": 1,
+          "until_not_in_area": [2153, 4564, 2157, 4567, 1],
+          "skip_if": { "not_in_area": [2153, 4564, 2157, 4567, 1] }
+        },
+        {
+          "kind": "repeat",
+          "comment": "Cross walkways to southern witch platform (retries via Ascend 3223 on fall)",
+          "skip_if": {
+            "any": [
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "has_item": "ibansshadow" },
+              { "has_item": "doomion_amulet" }
+            ]
+          },
+          "until": {
+            "any": [
+              { "in_area": [2129, 4549, 2141, 4579, 1] },
+              { "in_area": [2116, 4550, 2125, 4581, 1] },
+              { "in_area": [2142, 4561, 2142, 4561, 1] }
+            ]
+          },
+          "max_iters": 8,
+          "steps": [
+            {
+              "kind": "walk",
+              "tile": [2150, 4583, 1],
+              "radius": 0,
+              "skip_if": {
+                "any": [
+                  { "on_level": 0 },
+                  { "in_area": [2100, 4610, 2179, 4739, 1] },
+                  { "in_area": [2126, 4580, 2146, 4604, 1] },
+                  { "in_area": [2129, 4549, 2141, 4579, 1] },
+                  { "in_area": [2116, 4550, 2125, 4581, 1] }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3255,
+              "action": "Cross",
+              "tile": [2147, 4583, 1],
+              "radius": 3,
+              "until_in_area": [2146, 4583, 2146, 4583, 1],
+              "skip_if": {
+                "any": [
+                  { "on_level": 0 },
+                  { "in_area": [2100, 4610, 2179, 4739, 1] },
+                  { "in_area": [2126, 4580, 2146, 4604, 1] },
+                  { "in_area": [2129, 4549, 2141, 4579, 1] },
+                  { "in_area": [2116, 4550, 2125, 4581, 1] },
+                  { "in_area": [2335, 9821, 2335, 9821, 0] },
+                  { "in_area": [2333, 9866, 2333, 9866, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3223,
+              "action": "Ascend",
+              "tile": [2336, 9793, 0],
+              "radius": 1,
+              "until_in_area": [2150, 4546, 2150, 4546, 1],
+              "skip_if": { "not_in_area": [2300, 9780, 2370, 9920, 0] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2159, 4582, 1],
+              "radius": 0,
+              "skip_if": {
+                "any": [
+                  { "not_in_area": [2150, 4544, 2176, 4589, 1] },
+                  { "in_area": [2150, 4580, 2155, 4586, 1] },
+                  { "in_area": [2153, 4564, 2157, 4567, 1] },
+                  { "in_area": [2158, 4566, 2158, 4566, 1] }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3255,
+              "action": "Cross",
+              "tile": [2156, 4582, 1],
+              "radius": 3,
+              "until_in_area": [2155, 4582, 2155, 4582, 1],
+              "skip_if": {
+                "any": [
+                  { "not_in_area": [2150, 4544, 2176, 4589, 1] },
+                  { "in_area": [2150, 4580, 2155, 4586, 1] },
+                  { "in_area": [2153, 4564, 2157, 4567, 1] },
+                  { "in_area": [2158, 4566, 2158, 4566, 1] }
+                ]
+              }
+            },
+            {
+              "kind": "walk",
+              "tile": [2150, 4583, 1],
+              "radius": 0,
+              "skip_if": { "not_in_area": [2150, 4578, 2155, 4586, 1] }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3255,
+              "action": "Cross",
+              "tile": [2147, 4583, 1],
+              "radius": 3,
+              "until_in_area": [2146, 4583, 2146, 4583, 1],
+              "skip_if": { "not_in_area": [2150, 4578, 2155, 4586, 1] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2142, 4565, 1],
+              "radius": 0,
+              "skip_if": {
+                "any": [
+                  { "on_level": 0 },
+                  { "in_area": [2100, 4610, 2179, 4739, 1] },
+                  { "in_area": [2129, 4549, 2141, 4579, 1] },
+                  { "in_area": [2116, 4550, 2125, 4581, 1] },
+                  { "in_area": [2142, 4561, 2142, 4561, 1] },
+                  { "has_item": "ibansshadow" }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3254,
+              "action": "Cross",
+              "tile": [2142, 4562, 1],
+              "radius": 3,
+              "until_in_area": [2142, 4561, 2142, 4561, 1],
+              "skip_if": {
+                "any": [
+                  { "on_level": 0 },
+                  { "in_area": [2100, 4610, 2179, 4739, 1] },
+                  { "in_area": [2129, 4549, 2141, 4579, 1] },
+                  { "in_area": [2116, 4550, 2125, 4581, 1] },
+                  { "in_area": [2142, 4561, 2142, 4561, 1] },
+                  { "has_item": "ibansshadow" },
+                  { "in_area": [2335, 9821, 2335, 9821, 0] },
+                  { "in_area": [2333, 9866, 2333, 9866, 0] }
+                ]
+              }
+            }
+          ]
         },
         {
           "kind": "combat",
-          "npc": "Iban disciple",
-          "npc_id": 1002,
-          "tile": [
-            2150,
-            4648,
-            1
-          ],
-          "radius": 8,
-          "neural": true,
-          "kill_count": 1,
-          "budget_ticks": 180
+          "neural": false,
+          "npc_id": 999,
+          "tile": [2134, 4565, 1],
+          "loot": "doomion_amulet",
+          "skip_if": {
+            "any": [
+              { "has_item": "doomion_amulet" },
+              { "on_level": 0 },
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "has_item": "ibansshadow" }
+            ]
+          }
         },
+        {
+          "kind": "combat",
+          "neural": false,
+          "npc_id": 1000,
+          "tile": [2132, 4554, 1],
+          "loot": "holthion_amulet",
+          "skip_if": {
+            "any": [
+              { "has_item": "holthion_amulet" },
+              { "on_level": 0 },
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "has_item": "ibansshadow" }
+            ]
+          }
+        },
+        {
+          "kind": "repeat",
+          "comment": "Cross to west witch platform for Othainian's amulet (retries on fall)",
+          "skip_if": {
+            "any": [
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "has_item": "ibansshadow" },
+              { "has_item": "othainian_amulet" }
+            ]
+          },
+          "until": { "in_area": [2116, 4550, 2125, 4581, 1] },
+          "max_iters": 8,
+          "steps": [
+            {
+              "kind": "walk",
+              "tile": [2129, 4566, 1],
+              "radius": 0,
+              "skip_if": {
+                "any": [
+                  { "on_level": 0 },
+                  { "in_area": [2100, 4610, 2179, 4739, 1] },
+                  { "has_item": "ibansshadow" },
+                  { "has_item": "othainian_amulet" },
+                  { "in_area": [2116, 4550, 2125, 4581, 1] }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3255,
+              "action": "Cross",
+              "tile": [2126, 4566, 1],
+              "radius": 3,
+              "until_in_area": [2125, 4566, 2125, 4566, 1],
+              "skip_if": {
+                "any": [
+                  { "on_level": 0 },
+                  { "in_area": [2100, 4610, 2179, 4739, 1] },
+                  { "has_item": "ibansshadow" },
+                  { "has_item": "othainian_amulet" },
+                  { "in_area": [2116, 4550, 2125, 4581, 1] },
+                  { "in_area": [2335, 9821, 2335, 9821, 0] },
+                  { "in_area": [2333, 9866, 2333, 9866, 0] }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3223,
+              "action": "Ascend",
+              "tile": [2336, 9793, 0],
+              "radius": 1,
+              "until_in_area": [2150, 4546, 2150, 4546, 1],
+              "skip_if": { "not_in_area": [2300, 9780, 2370, 9920, 0] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2159, 4582, 1],
+              "radius": 0,
+              "skip_if": {
+                "any": [
+                  { "not_in_area": [2150, 4544, 2176, 4589, 1] },
+                  { "in_area": [2150, 4580, 2155, 4586, 1] },
+                  { "in_area": [2153, 4564, 2157, 4567, 1] },
+                  { "in_area": [2158, 4566, 2158, 4566, 1] }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3255,
+              "action": "Cross",
+              "tile": [2156, 4582, 1],
+              "radius": 3,
+              "until_in_area": [2155, 4582, 2155, 4582, 1],
+              "skip_if": {
+                "any": [
+                  { "not_in_area": [2150, 4544, 2176, 4589, 1] },
+                  { "in_area": [2150, 4580, 2155, 4586, 1] },
+                  { "in_area": [2153, 4564, 2157, 4567, 1] },
+                  { "in_area": [2158, 4566, 2158, 4566, 1] }
+                ]
+              }
+            },
+            {
+              "kind": "walk",
+              "tile": [2150, 4583, 1],
+              "radius": 0,
+              "skip_if": { "not_in_area": [2150, 4578, 2155, 4586, 1] }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3255,
+              "action": "Cross",
+              "tile": [2147, 4583, 1],
+              "radius": 3,
+              "until_in_area": [2146, 4583, 2146, 4583, 1],
+              "skip_if": { "not_in_area": [2150, 4578, 2155, 4586, 1] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2142, 4565, 1],
+              "radius": 0,
+              "skip_if": { "not_in_area": [2139, 4565, 2146, 4585, 1] }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3254,
+              "action": "Cross",
+              "tile": [2142, 4562, 1],
+              "radius": 3,
+              "until_in_area": [2142, 4561, 2142, 4561, 1],
+              "skip_if": { "not_in_area": [2139, 4565, 2146, 4585, 1] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2129, 4566, 1],
+              "radius": 0,
+              "skip_if": { "not_in_area": [2129, 4559, 2142, 4569, 1] }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3255,
+              "action": "Cross",
+              "tile": [2126, 4566, 1],
+              "radius": 3,
+              "until_in_area": [2125, 4566, 2125, 4566, 1],
+              "skip_if": { "not_in_area": [2129, 4559, 2142, 4569, 1] }
+            }
+          ]
+        },
+        {
+          "kind": "combat",
+          "neural": false,
+          "npc_id": 998,
+          "tile": [2122, 4562, 1],
+          "loot": "othainian_amulet",
+          "skip_if": {
+            "any": [
+              { "has_item": "othainian_amulet" },
+              { "on_level": 0 },
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "has_item": "ibansshadow" }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2125, 4566, 1],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "on_level": 0 },
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "not_in_area": [2116, 4550, 2125, 4581, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3255,
+          "action": "Cross",
+          "tile": [2126, 4566, 1],
+          "radius": 1,
+          "until_in_area": [2129, 4566, 2129, 4566, 1],
+          "skip_if": {
+            "any": [
+              { "on_level": 0 },
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "not_in_area": [2116, 4550, 2125, 4581, 1] },
+              { "in_area": [2335, 9821, 2335, 9821, 0] },
+              { "in_area": [2333, 9866, 2333, 9866, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3223,
+          "action": "Ascend",
+          "tile": [2336, 9793, 0],
+          "radius": 1,
+          "until_in_area": [2150, 4546, 2150, 4546, 1],
+          "skip_if": { "not_in_area": [2300, 9780, 2370, 9920, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2159, 4582, 1],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "not_in_area": [2150, 4544, 2176, 4589, 1] },
+              { "in_area": [2150, 4580, 2155, 4586, 1] },
+              { "in_area": [2153, 4564, 2157, 4567, 1] },
+              { "in_area": [2158, 4566, 2158, 4566, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3255,
+          "action": "Cross",
+          "tile": [2156, 4582, 1],
+          "radius": 3,
+          "until_in_area": [2155, 4582, 2155, 4582, 1],
+          "skip_if": {
+            "any": [
+              { "not_in_area": [2150, 4544, 2176, 4589, 1] },
+              { "in_area": [2150, 4580, 2155, 4586, 1] },
+              { "in_area": [2153, 4564, 2157, 4567, 1] },
+              { "in_area": [2158, 4566, 2158, 4566, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2150, 4583, 1],
+          "radius": 0,
+          "skip_if": { "not_in_area": [2150, 4578, 2155, 4586, 1] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3255,
+          "action": "Cross",
+          "tile": [2147, 4583, 1],
+          "radius": 3,
+          "until_in_area": [2146, 4583, 2146, 4583, 1],
+          "skip_if": { "not_in_area": [2150, 4578, 2155, 4586, 1] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2142, 4565, 1],
+          "radius": 0,
+          "skip_if": { "not_in_area": [2139, 4565, 2146, 4585, 1] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3254,
+          "action": "Cross",
+          "tile": [2142, 4562, 1],
+          "radius": 3,
+          "until_in_area": [2142, 4561, 2142, 4561, 1],
+          "skip_if": { "not_in_area": [2139, 4565, 2146, 4585, 1] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3274,
+          "action": "Open",
+          "tile": [2136, 4578, 1],
+          "radius": 1,
+          "until_item": "ibansshadow",
+          "skip_if": {
+            "any": [
+              { "on_level": 0 },
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "has_item": "ibansshadow" }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "ibansshadow",
+          "target_kind": "item",
+          "target": "ibandoll",
+          "skip_if": {
+            "any": [
+              { "lacks_item": "ibansshadow" },
+              { "in_area": [2128, 4642, 2142, 4652, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2142, 4561, 1],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "on_level": 0 },
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "in_area": [2126, 4580, 2146, 4604, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3254,
+          "action": "Cross",
+          "tile": [2142, 4562, 1],
+          "radius": 1,
+          "until_in_area": [2142, 4565, 2142, 4565, 1],
+          "skip_if": {
+            "any": [
+              { "on_level": 0 },
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "in_area": [2126, 4580, 2146, 4604, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2146, 4583, 1],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "on_level": 0 },
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "in_area": [2150, 4559, 2158, 4589, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3255,
+          "action": "Cross",
+          "tile": [2147, 4583, 1],
+          "radius": 1,
+          "until_in_area": [2150, 4583, 2150, 4583, 1],
+          "skip_if": {
+            "any": [
+              { "on_level": 0 },
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "in_area": [2150, 4559, 2158, 4589, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2155, 4582, 1],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "on_level": 0 },
+              { "in_area": [2100, 4610, 2179, 4739, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3255,
+          "action": "Cross",
+          "tile": [2156, 4582, 1],
+          "radius": 1,
+          "until_in_area": [2159, 4582, 2159, 4582, 1],
+          "skip_if": {
+            "any": [
+              { "on_level": 0 },
+              { "in_area": [2100, 4610, 2179, 4739, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3222,
+          "action": "Descend",
+          "tile": [2150, 4545, 1],
+          "radius": 1,
+          "until_in_area": [2336, 9794, 2336, 9794, 0],
+          "skip_if": {
+            "any": [
+              { "on_level": 0 },
+              { "in_area": [2100, 4610, 2179, 4739, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "talk",
+          "npc_id": 995,
+          "tile": [2323, 9804, 0],
+          "choices": [],
+          "until_dialog": "give Iban a slap for me",
+          "skip_if": {
+            "any": [
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "has_item": "klanks_gauntlets" },
+              { "worn_item": "klanks_gauntlets" }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1530,
+          "action": "Open",
+          "tile": [2325, 9801, 0],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "has_item": "upassdwarfbrew" },
+              { "has_item": "ibans_ashes" },
+              { "in_area": [2323, 9797, 2328, 9800, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "bucket_empty",
+          "target_kind": "loc",
+          "target_id": 3344,
+          "tile": [2327, 9799, 0],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "has_item": "upassdwarfbrew" },
+              { "has_item": "ibans_ashes" }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "upassdwarfbrew",
+          "target_kind": "loc",
+          "target_id": 3353,
+          "tile": [2356, 9800, 0],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "has_item": "ibans_ashes" },
+              { "lacks_item": "upassdwarfbrew" }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "tinderbox",
+          "target_kind": "loc",
+          "target_id": 3353,
+          "tile": [2356, 9800, 0],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "has_item": "ibans_ashes" }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "ibans_ashes",
+          "target_kind": "item",
+          "target": "ibandoll",
+          "skip_if": {
+            "any": [
+              { "in_area": [2100, 4610, 2179, 4739, 1] },
+              { "lacks_item": "ibans_ashes" }
+            ]
+          }
+        },
+        {
+          "kind": "wait",
+          "ticks": 8,
+          "until_chat": "You rub the ashes into the doll.",
+          "skip_if": { "in_area": [2100, 4610, 2179, 4739, 1] }
+        },
+        {
+          "kind": "combat",
+          "neural": false,
+          "npc_id": 997,
+          "tile": [2356, 9911, 0],
+          "skip_if": { "in_area": [2100, 4610, 2179, 4739, 1] }
+        },
+        {
+          "kind": "wait",
+          "ticks": 6,
+          "until_chat": "It smells horrific.",
+          "skip_if": { "in_area": [2100, 4610, 2179, 4739, 1] }
+        },
+        {
+          "kind": "repeat",
+          "comment": "Ascend north ledge and cross to Klank's dove platform (retries on fall)",
+          "skip_if": {
+            "any": [
+              { "in_area": [2159, 4657, 2167, 4662, 1] },
+              { "in_area": [2143, 4638, 2165, 4653, 1] },
+              { "in_area": [2128, 4642, 2142, 4652, 1] },
+              { "has_item": "ibansdove" }
+            ]
+          },
+          "until": { "in_area": [2124, 4666, 2164, 4708, 1] },
+          "max_iters": 8,
+          "steps": [
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3223,
+              "action": "Ascend",
+              "tile": [2304, 9915, 0],
+              "radius": 1,
+              "until_in_area": [2113, 4729, 2113, 4729, 1],
+              "skip_if": { "on_level": 1 }
+            },
+            {
+              "kind": "walk",
+              "tile": [2120, 4686, 1],
+              "radius": 0,
+              "skip_if": {
+                "any": [
+                  { "in_area": [2124, 4666, 2165, 4716, 1] },
+                  { "in_area": [2159, 4657, 2167, 4662, 1] },
+                  { "in_area": [2143, 4638, 2165, 4653, 1] },
+                  { "in_area": [2128, 4642, 2142, 4652, 1] }
+                ]
+              }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3255,
+              "action": "Cross",
+              "tile": [2121, 4686, 1],
+              "radius": 1,
+              "until_in_area": [2124, 4686, 2124, 4686, 1],
+              "skip_if": {
+                "any": [
+                  { "in_area": [2124, 4666, 2165, 4716, 1] },
+                  { "in_area": [2159, 4657, 2167, 4662, 1] },
+                  { "in_area": [2143, 4638, 2165, 4653, 1] },
+                  { "in_area": [2128, 4642, 2142, 4652, 1] },
+                  { "in_area": [2335, 9821, 2335, 9821, 0] },
+                  { "in_area": [2333, 9866, 2333, 9866, 0] }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "klanks_gauntlets",
+          "action": "Wear",
+          "skip_if": {
+            "any": [
+              { "worn_item": "klanks_gauntlets" },
+              { "in_area": [2159, 4657, 2167, 4662, 1] },
+              { "in_area": [2143, 4638, 2165, 4653, 1] },
+              { "in_area": [2128, 4642, 2142, 4652, 1] },
+              { "has_item": "ibansdove" }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3351,
+          "action": "Search",
+          "tile": [2134, 4702, 1],
+          "radius": 1,
+          "until_item": "ibansdove",
+          "skip_if": {
+            "any": [
+              { "has_item": "ibansdove" },
+              { "in_area": [2159, 4657, 2167, 4662, 1] },
+              { "in_area": [2143, 4638, 2165, 4653, 1] },
+              { "in_area": [2128, 4642, 2142, 4652, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "ibansdove",
+          "target_kind": "item",
+          "target": "ibandoll",
+          "skip_if": {
+            "any": [
+              { "lacks_item": "ibansdove" },
+              { "in_area": [2159, 4657, 2167, 4662, 1] },
+              { "in_area": [2143, 4638, 2165, 4653, 1] },
+              { "in_area": [2128, 4642, 2142, 4652, 1] }
+            ]
+          }
+        },
+        {
+          "kind": "repeat",
+          "comment": "Cross walkways to Zamorak mage platform (retries on fall)",
+          "skip_if": {
+            "any": [
+              { "in_area": [2128, 4642, 2142, 4652, 1] },
+              { "has_item": "zamrobetop" },
+              { "worn_item": "zamrobetop" }
+            ]
+          },
+          "until": { "in_area": [2143, 4638, 2165, 4653, 1] },
+          "max_iters": 8,
+          "steps": [
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3223,
+              "action": "Ascend",
+              "tile": [2304, 9915, 0],
+              "radius": 1,
+              "until_in_area": [2113, 4729, 2113, 4729, 1],
+              "skip_if": { "not_in_area": [2300, 9780, 2370, 9920, 0] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2120, 4686, 1],
+              "radius": 0,
+              "skip_if": { "not_in_area": [2109, 4684, 2120, 4733, 1] }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3255,
+              "action": "Cross",
+              "tile": [2121, 4686, 1],
+              "radius": 1,
+              "until_in_area": [2124, 4686, 2124, 4686, 1],
+              "skip_if": { "not_in_area": [2109, 4684, 2120, 4733, 1] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2162, 4666, 1],
+              "radius": 0,
+              "skip_if": { "not_in_area": [2124, 4666, 2164, 4708, 1] }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3254,
+              "action": "Cross",
+              "tile": [2162, 4663, 1],
+              "radius": 3,
+              "until_in_area": [2162, 4662, 2162, 4662, 1],
+              "skip_if": { "not_in_area": [2124, 4666, 2164, 4708, 1] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2161, 4657, 1],
+              "radius": 0,
+              "skip_if": { "not_in_area": [2159, 4657, 2164, 4662, 1] }
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 3255,
+              "action": "Cross",
+              "tile": [2161, 4654, 1],
+              "radius": 3,
+              "until_in_area": [2161, 4653, 2161, 4653, 1],
+              "skip_if": { "not_in_area": [2159, 4657, 2164, 4662, 1] }
+            }
+          ]
+        },
+        {
+          "kind": "combat",
+          "neural": false,
+          "npc_id": 1002,
+          "tile": [2150, 4648, 1],
+          "loot": "zamrobetop",
+          "skip_if": {
+            "any": [
+              { "has_item": "zamrobetop" },
+              { "in_area": [2128, 4642, 2142, 4652, 1] },
+              { "worn_item": "zamrobetop" }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "id": 1033,
+          "action": "Take",
+          "until_item": "zamrobebottom",
+          "skip_if": {
+            "any": [
+              { "in_area": [2128, 4642, 2142, 4652, 1] },
+              { "worn_item": "zamrobebottom" },
+              { "has_item": "zamrobebottom" }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "spade",
+          "action": "Drop",
+          "skip_if": {
+            "any": [
+              { "lacks_item": "spade" },
+              { "in_area": [2128, 4642, 2142, 4652, 1] }
+            ]
+          },
+          "comment": "Free inventory for unequip_only before Iban's temple door: spent pass item, never used in stages 8-9"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "woodplank",
+          "action": "Drop",
+          "skip_if": {
+            "any": [
+              { "lacks_item": "woodplank" },
+              { "in_area": [2128, 4642, 2142, 4652, 1] }
+            ]
+          },
+          "comment": "Free inventory for unequip_only before Iban's temple door: spent pass item, never used in stages 8-9"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "bucket_empty",
+          "action": "Drop",
+          "skip_if": {
+            "any": [
+              { "lacks_item": "bucket_empty" },
+              { "in_area": [2128, 4642, 2142, 4652, 1] }
+            ]
+          },
+          "comment": "Free inventory for unequip_only before Iban's temple door: spent pass item, never used in stages 8-9"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "rope",
+          "action": "Drop",
+          "skip_if": {
+            "any": [
+              { "lacks_item": "rope" },
+              { "in_area": [2128, 4642, 2142, 4652, 1] }
+            ]
+          },
+          "comment": "Free inventory for unequip_only before Iban's temple door: spent pass item, never used in stages 8-9"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "tinderbox",
+          "action": "Drop",
+          "skip_if": {
+            "any": [
+              { "lacks_item": "tinderbox" },
+              { "in_area": [2128, 4642, 2142, 4652, 1] }
+            ]
+          },
+          "comment": "Free inventory for unequip_only before Iban's temple door: spent pass item, never used in stages 8-9"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "shortbow",
+          "action": "Drop",
+          "skip_if": {
+            "any": [
+              { "lacks_item": "shortbow" },
+              { "in_area": [2128, 4642, 2142, 4652, 1] }
+            ]
+          },
+          "comment": "Free inventory for unequip_only before Iban's temple door: spent pass item, never used in stages 8-9"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "bronze_arrow",
+          "action": "Drop",
+          "skip_if": {
+            "any": [
+              { "lacks_item": "bronze_arrow" },
+              { "in_area": [2128, 4642, 2142, 4652, 1] }
+            ]
+          },
+          "comment": "Free inventory for unequip_only before Iban's temple door: spent pass item, never used in stages 8-9"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "unlitarrow",
+          "action": "Drop",
+          "skip_if": {
+            "any": [
+              { "lacks_item": "unlitarrow" },
+              { "in_area": [2128, 4642, 2142, 4652, 1] }
+            ]
+          },
+          "comment": "Free inventory for unequip_only before Iban's temple door: spent pass item, never used in stages 8-9"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "litarrow",
+          "action": "Drop",
+          "skip_if": {
+            "any": [
+              { "lacks_item": "litarrow" },
+              { "in_area": [2128, 4642, 2142, 4652, 1] }
+            ]
+          },
+          "comment": "Free inventory for unequip_only before Iban's temple door: spent pass item, never used in stages 8-9"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "damp_cloth",
+          "action": "Drop",
+          "skip_if": {
+            "any": [
+              { "lacks_item": "damp_cloth" },
+              { "in_area": [2128, 4642, 2142, 4652, 1] }
+            ]
+          },
+          "comment": "Free inventory for unequip_only before Iban's temple door: spent pass item, never used in stages 8-9"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "old_journal",
+          "action": "Drop",
+          "skip_if": {
+            "any": [
+              { "lacks_item": "old_journal" },
+              { "in_area": [2128, 4642, 2142, 4652, 1] }
+            ]
+          },
+          "comment": "Free inventory for unequip_only before Iban's temple door: spent pass item, never used in stages 8-9"
+        },
+        {
+          "kind": "equip",
+          "forbid_slots": ["head", "cape", "neck", "weapon", "shield", "hands", "feet", "ring", "ammo"],
+          "unequip_only": true,
+          "locked_slots": {},
+          "skip_if": { "in_area": [2128, 4642, 2142, 4652, 1] },
+          "comment": "Unequip all non-robe slots before opening Iban's temple door (open_iban_door requires inv_freespace(worn) == inv_size(worn) - 2)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "zamrobetop",
+          "action": "Wear",
+          "skip_if": {
+            "any": [
+              { "in_area": [2128, 4642, 2142, 4652, 1] },
+              { "worn_item": "zamrobetop" }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "zamrobebottom",
+          "action": "Wear",
+          "skip_if": {
+            "any": [
+              { "in_area": [2128, 4642, 2142, 4652, 1] },
+              { "worn_item": "zamrobebottom" }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2145, 4647, 1],
+          "radius": 0,
+          "skip_if": { "in_area": [2128, 4642, 2142, 4652, 1] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3334,
+          "action": "Open",
+          "tile": [2143, 4647, 1],
+          "radius": 3,
+          "until_in_area": [2142, 4647, 2142, 4647, 1],
+          "skip_if": { "in_area": [2128, 4642, 2142, 4652, 1] }
+        }
+      ]
+    },
+    {
+      "stage": 8,
+      "journal_markers": [],
+      "steps": [
         {
           "kind": "use",
           "item": "ibandoll",
           "target_kind": "loc",
-          "target": "Well",
-          "tile": [
-            2133,
-            4647,
-            1
-          ],
-          "radius": 4
+          "target_id": 3359,
+          "tile": [2136, 4647, 1],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              { "lacks_item": "ibandoll" },
+              { "on_level": 0 }
+            ]
+          }
+        },
+        {
+          "kind": "wait",
+          "ticks": 17,
+          "until_chat": "thrown from the temple platform",
+          "skip_if": { "on_level": 0 }
         }
       ]
     },
     {
       "stage": 9,
-      "comment": "Return to King Lathas in East Ardougne Castle to complete Underground Pass",
-      "journal_markers": [
-        "defeated Iban"
-      ],
+      "journal_markers": ["Throwing Iban's doll", "I must report back"],
       "steps": [
         {
+          "kind": "wait",
+          "ticks": 7,
+          "until_chat": "thrown from the temple platform",
+          "skip_if": { "on_level": 0 }
+        },
+        {
           "kind": "talk",
-          "npc": "King Lathas",
-          "tile": [
-            2578,
-            3293,
-            1
-          ],
-          "radius": 4,
-          "choices": []
+          "npc_id": 976,
+          "tile": [2443, 9607, 0],
+          "choices": [],
+          "until_dialog": "I've had enough of caves",
+          "skip_if": { "not_in_area": [2432, 9600, 2495, 9615, 0] }
+        },
+        {
+          "kind": "wait",
+          "ticks": 3,
+          "until_chat": "back to the cave entrance.",
+          "skip_if": { "not_in_area": [2432, 9600, 2495, 9615, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3214,
+          "action": "Leave",
+          "tile": [2496, 9713, 0],
+          "radius": 1,
+          "until_in_area": [2436, 3315, 2436, 3315, 0],
+          "skip_if": { "not_in_area": [2478, 9708, 2496, 9727, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2048,
+          "action": "Open",
+          "tile": [2557, 3300, 0],
+          "radius": 1,
+          "until_in_area": [2558, 3298, 2560, 3301, 0],
+          "skip_if": { "not_in_area": [2420, 3280, 2557, 3350, 0] }
+        },
+        {
+          "kind": "talk",
+          "npc_id": 364,
+          "tile": [2578, 3293, 1],
+          "choices": [],
+          "until_dialog": "Your loyalty is appreciated"
         }
       ]
     }

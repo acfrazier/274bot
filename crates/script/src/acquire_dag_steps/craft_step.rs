@@ -17,7 +17,7 @@ use super::stations::{self, PlacementQuery};
 use super::StepOutcome;
 use crate::acquire::AcquireRequest;
 use crate::interact::InteractReq;
-use crate::native::{ActionError, ActionHandle, NativeActions, NativeTick, WalkEnd};
+use crate::native::{ActionError, ActionHandle, NativeActions, NativeTick, WalkEnd, WalkRequest};
 use crate::native_production::{MakeMachine, MakeRequest};
 use crate::prereq::reach::PrereqReach;
 use crate::prereq::walk::PrereqWalk;
@@ -249,6 +249,20 @@ impl DagCraftStep {
         if recipe.ui == RecipeUi::Choice {
             return self.answer_modal_choice(recipe, tick);
         }
+        if recipe.station.is_some() {
+            let now = tick.cx.evidence().tick;
+            let deadline = *self
+                .choice_wait_deadline
+                .get_or_insert_with(|| now.saturating_add(12));
+            let snap = tick.cx.snapshot();
+            let menu_open = snap
+                .make_products()
+                .is_some_and(|rows| !rows.value.is_empty())
+                || snap.main_make().is_some_and(|rows| !rows.value.is_empty());
+            if !menu_open && now < deadline {
+                return Ok(StepOutcome::Pending);
+            }
+        }
         self.trigger_ready = false;
         self.choice_wait_deadline = None;
         let stock = tick.cx.snapshot().stock();
@@ -353,10 +367,10 @@ impl DagCraftStep {
             )));
         };
         self.active_station = Some(anchor);
-        if stations::tile_dist_sq(here, anchor) > 36 {
+        if stations::tile_dist_sq(here, anchor) > 4 {
             self.station_wait_deadline = None;
             self.walk = Some(PrereqWalk::begin(
-                stations::walk_request(request, anchor, tick),
+                station_walk(request, anchor, tick),
                 tick.actions,
                 &mut tick.cx,
             )?);
@@ -730,4 +744,10 @@ fn held_on_loc_req(
         target_item_id: Some(loc.id),
         target_item_slot: None,
     })
+}
+fn station_walk(request: &AcquireRequest, target: WorldTile, tick: &NativeTick<'_>) -> WalkRequest {
+    let mut walk = stations::walk_request(request, target, tick);
+    walk.radius = 2;
+    walk.arrival = nav_planner::contract::ArrivalKind::Area;
+    walk
 }

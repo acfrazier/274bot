@@ -121,7 +121,10 @@ impl RouteJob {
             .state
             .take()
             .unwrap_or_else(|| Arc::new(WorldState::empty()));
-        if !(request.opts.allow_bank_fetch || request.prereq_catalog.is_some()) {
+        if !(request.opts.allow_bank_fetch
+            || request.prereq_catalog.is_some()
+            || request.bypass_quest.is_some())
+        {
             return Ok(state);
         }
         let mut private = match Arc::try_unwrap(state) {
@@ -131,6 +134,9 @@ impl RouteJob {
         };
         if let Some(catalog) = request.prereq_catalog.as_ref() {
             private.establishable = Some(catalog.establishable_windows());
+        }
+        if let Some(quest) = request.bypass_quest.as_ref() {
+            private.bypass_quest = Some(Arc::clone(quest));
         }
         Ok(Arc::new(private))
     }

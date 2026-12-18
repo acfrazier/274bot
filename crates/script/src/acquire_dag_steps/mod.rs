@@ -3,6 +3,7 @@
 pub(crate) mod batch_bank;
 pub(crate) mod craft_step;
 pub(crate) mod demand;
+pub(crate) mod gather_helpers;
 pub(crate) mod gather_step;
 pub(crate) mod shop_step;
 pub(crate) mod stations;

@@ -10,7 +10,12 @@
     "priest",
     "priestperil"
   ],
-  "skills": [],
+  "skills": [
+    {
+      "skill": "crafting",
+      "level": 18
+    }
+  ],
   "extra_coins": 0,
   "must_keep": [
     "amulet_of_ghostspeak",
@@ -19,6 +24,7 @@
     "bloom_spell",
     "used_bloom_spell",
     "mortmyremushroom",
+    "sickle_mould",
     "silver_sickle",
     "silver_sickle_blessed",
     "druid_pouch_empty",
@@ -45,16 +51,40 @@
       "comment": "Start Nature Spirit with Drezel in the Mausoleum beneath Paterdomus",
       "steps": [
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "pipeastsidetrapdoor",
-          "action": "Open",
+          "kind": "talk",
+          "npc": "Father Urhney",
           "tile": [
-            3422,
-            3485,
+            3235,
+            3153,
             0
           ],
-          "radius": 4,
+          "radius": 6,
+          "choices": [
+            "I've lost the amulet."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "amulet_of_ghostspeak"
+              },
+              {
+                "worn_item": "amulet_of_ghostspeak"
+              }
+            ]
+          },
+          "comment": "Obtain a Ghostspeak amulet from Father Urhney before heading to Mort Myre"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3405,
+            3507,
+            0
+          ],
+          "radius": 3,
           "skip_if": {
             "in_area": [
               3395,
@@ -64,29 +94,134 @@
               0
             ]
           },
-          "comment": "Open the east Paterdomus trapdoor to reach Drezel underground"
+          "comment": "Climb down the west Paterdomus trapdoor"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "pipeastsidetrapdoor_open",
+          "id": 3444,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3395,
+              9875,
+              3455,
+              9894,
+              0
+            ]
+          },
+          "comment": "Open the first Paterdomus underground gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3445,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3431,
+            9897,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3432,
+              9875,
+              3455,
+              9920,
+              0
+            ]
+          },
+          "comment": "Open the second Paterdomus underground gate to Drezel"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bridge",
+          "action": "Jump",
+          "tile": [
+            3440,
+            3331,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3433,
+              3331,
+              3449,
+              3345,
+              0
+            ]
+          },
+          "comment": "Jump south off Filliman's grotto island back into Mort Myre Swamp",
+          "id": 3522
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3507,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3443,
+            3458,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3390,
+                  3459,
+                  3600,
+                  3600,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9915,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Exit Mort Myre Swamp north through the swamp gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
           "action": "Climb-down",
           "tile": [
             3422,
             3485,
             0
           ],
-          "radius": 4,
+          "radius": 3,
           "skip_if": {
             "in_area": [
               3395,
               9875,
               3455,
-              9920,
+              9915,
               0
             ]
           },
-          "comment": "Climb down into the Paterdomus dungeon to reach Drezel"
+          "comment": "Climb down the east Paterdomus trapdoor to Drezel"
         },
         {
           "kind": "talk",
@@ -98,10 +233,31 @@
           ],
           "radius": 4,
           "choices": [
+            "Is there anything else interesting to do around here?",
             "Well, what is it, I may be able to help?",
-            "Yes, I'll go and look for him."
+            "Yes, I'll go and look for him.",
+            "Yes, I'm sure.",
+            "Ok, thanks."
           ],
-          "comment": "Accept the search for Filliman Tarlock from Drezel"
+          "comment": "Complete Drezel's post-Priest-in-Peril dialogue and accept Nature Spirit"
+        },
+        {
+          "kind": "talk",
+          "npc": "Drezel",
+          "tile": [
+            3440,
+            9895,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Is there anything else interesting to do around here?",
+            "Well, what is it, I may be able to help?",
+            "Yes, I'll go and look for him.",
+            "Yes, I'm sure.",
+            "Ok, thanks."
+          ],
+          "comment": "Follow up with Drezel if the first conversation only reclaimed Wolfbane or unlocked the barrier"
         }
       ]
     },
@@ -112,6 +268,88 @@
         "I need to look for Filliman Tarlock"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3443,
+          "name": "Holy barrier",
+          "action": "Pass-through",
+          "tile": [
+            3440,
+            9886,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              3395,
+              9875,
+              3455,
+              9920,
+              0
+            ]
+          },
+          "comment": "Pass through the Holy barrier into Morytania"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3445,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3431,
+            9897,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              3432,
+              9875,
+              3455,
+              9920,
+              0
+            ]
+          },
+          "comment": "Open the second Paterdomus underground gate heading west"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3444,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "not_in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9920,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9896,
+                  3412,
+                  9912,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the first Paterdomus underground gate heading north to the ladder"
+        },
         {
           "kind": "interact",
           "target_kind": "loc",
@@ -174,11 +412,11 @@
           "name": "Gate",
           "action": "Open",
           "tile": [
-            3444,
+            3443,
             3458,
             0
           ],
-          "radius": 3,
+          "radius": 2,
           "skip_if": {
             "in_area": [
               3392,
@@ -188,7 +426,8 @@
               0
             ]
           },
-          "comment": "Open the Mort Myre gate by Ulizius"
+          "comment": "Open the Mort Myre gate by Ulizius",
+          "id": 3507
         },
         {
           "kind": "interact",
@@ -197,20 +436,27 @@
           "action": "Jump",
           "tile": [
             3440,
-            3330,
+            3328,
             0
           ],
-          "radius": 4,
+          "radius": 1,
           "skip_if": {
             "in_area": [
-              3437,
+              3435,
               3331,
-              3445,
+              3447,
               3342,
               0
             ]
           },
-          "comment": "Jump across to the grotto island (agility roll can hurt)"
+          "comment": "Jump across to the grotto island (agility roll can hurt)",
+          "until_in_area": [
+            3435,
+            3331,
+            3447,
+            3342,
+            0
+          ]
         },
         {
           "kind": "walk",
@@ -233,7 +479,11 @@
             0
           ],
           "radius": 4,
-          "comment": "Enter the grotto to meet the spirit of Filliman Tarlock"
+          "comment": "Enter the grotto to meet the spirit of Filliman Tarlock",
+          "choices": [
+            "How long have you been a ghost?",
+            "Ok, thanks."
+          ]
         },
         {
           "kind": "talk",
@@ -248,9 +498,6 @@
             "How long have you been a ghost?",
             "Ok, thanks."
           ],
-          "skip_if": {
-            "varp_bit_set": 20
-          },
           "comment": "Speak to the apparition while wearing the amulet of ghostspeak"
         }
       ]
@@ -305,9 +552,6 @@
             0
           ],
           "radius": 6,
-          "skip_if": {
-            "varp_bit_set": 25
-          },
           "comment": "Show Filliman his reflection to prove he is dead"
         }
       ]
@@ -329,13 +573,14 @@
             3338,
             0
           ],
-          "radius": 5,
+          "radius": 3,
           "until_item": "filliman_journal",
           "until_qty": 1,
           "skip_if": {
             "has_item": "filliman_journal"
           },
-          "comment": "Search the grotto tree for Filliman's journal"
+          "comment": "Search the grotto tree for Filliman's journal",
+          "id": 3517
         },
         {
           "kind": "use",
@@ -348,10 +593,30 @@
             0
           ],
           "radius": 6,
-          "skip_if": {
-            "varp_bit_set": 30
-          },
-          "comment": "Give the journal back to Filliman"
+          "comment": "Give the journal back to Filliman",
+          "choices": [
+            "How can I help?",
+            "Ok thanks."
+          ]
+        }
+      ]
+    },
+    {
+      "stage": 30,
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3516,
+          "name": "Grotto",
+          "action": "Enter",
+          "tile": [
+            3440,
+            3337,
+            0
+          ],
+          "radius": 3,
+          "comment": "Click Grotto entrance to respawn Filliman Tarlock if his 100-tick timer expired"
         },
         {
           "kind": "talk",
@@ -366,9 +631,6 @@
             "How can I help?",
             "Ok thanks."
           ],
-          "skip_if": {
-            "varp_bit_set": 35
-          },
           "comment": "Offer to help Filliman become a nature spirit and receive the bloom spell"
         }
       ]
@@ -381,6 +643,87 @@
       ],
       "steps": [
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bridge",
+          "action": "Jump",
+          "tile": [
+            3440,
+            3331,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3433,
+              3331,
+              3449,
+              3345,
+              0
+            ]
+          },
+          "comment": "Jump south off Filliman's grotto island back into Mort Myre Swamp",
+          "id": 3522
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3507,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3443,
+            3458,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3390,
+                  3459,
+                  3600,
+                  3600,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9915,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Exit Mort Myre Swamp north through the swamp gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3422,
+            3485,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3395,
+              9875,
+              3455,
+              9915,
+              0
+            ]
+          },
+          "comment": "Climb down the east Paterdomus trapdoor to Drezel"
+        },
+        {
           "kind": "talk",
           "npc": "Drezel",
           "tile": [
@@ -389,10 +732,6 @@
             0
           ],
           "radius": 4,
-          "continue_only": true,
-          "skip_if": {
-            "varp_bit_set": 40
-          },
           "comment": "Ask Drezel to bless you so the bloom spell can be cast"
         }
       ]
@@ -404,6 +743,52 @@
         "I've been blessed at the temple by Drezel"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3443,
+          "name": "Holy barrier",
+          "action": "Pass-through",
+          "tile": [
+            3440,
+            9886,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3400,
+              3150,
+              3700,
+              3600,
+              0
+            ]
+          },
+          "comment": "Pass back through the Holy barrier into Morytania"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3507,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3444,
+            3458,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3400,
+              3150,
+              3700,
+              3457,
+              0
+            ]
+          },
+          "comment": "Open the Mort Myre Swamp gate south of Canifis"
+        },
         {
           "kind": "walk",
           "tile": [
@@ -419,9 +804,6 @@
           "target_kind": "item",
           "name": "Druidic spell",
           "action": "Cast",
-          "skip_if": {
-            "varp_bit_set": 45
-          },
           "comment": "Cast the bloom spell to make the swamp bloom"
         }
       ]
@@ -446,9 +828,6 @@
           "radius": 3,
           "until_item": "mortmyremushroom",
           "until_qty": 1,
-          "skip_if": {
-            "varp_bit_set": 50
-          },
           "comment": "Pick the Mort Myre fungi that grew from the bloom spell"
         }
       ]
@@ -461,6 +840,36 @@
       ],
       "steps": [
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3522,
+          "name": "Bridge",
+          "action": "Jump",
+          "tile": [
+            3440,
+            3328,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              3435,
+              3331,
+              3447,
+              3342,
+              0
+            ]
+          },
+          "comment": "Jump across the broken bridge onto the grotto island",
+          "until_in_area": [
+            3435,
+            3331,
+            3447,
+            3342,
+            0
+          ]
+        },
+        {
           "kind": "use",
           "item": "mortmyremushroom",
           "target_kind": "loc",
@@ -472,9 +881,6 @@
           ],
           "radius": 4,
           "repeat": 0,
-          "skip_if": {
-            "varp_bit_set": 0
-          },
           "comment": "Place the fungi on the nature stone"
         },
         {
@@ -489,9 +895,6 @@
           ],
           "radius": 4,
           "repeat": 0,
-          "skip_if": {
-            "varp_bit_set": 1
-          },
           "comment": "Place the used spell scroll on the spirit stone"
         },
         {
@@ -505,7 +908,11 @@
             0
           ],
           "radius": 4,
-          "comment": "Enter the grotto to speak with Filliman"
+          "comment": "Enter the grotto to speak with Filliman",
+          "choices": [
+            "I think I've solved the puzzle!",
+            "Ok, thanks."
+          ]
         },
         {
           "kind": "walk",
@@ -530,12 +937,10 @@
             "I think I've solved the puzzle!",
             "Ok, thanks."
           ],
-          "skip_if": {
-            "varp_bit_set": 60
-          },
           "comment": "Tell Filliman the puzzle is solved so he can cast the transformation spell"
         }
-      ]
+      ],
+      "stage_max": 55
     },
     {
       "stage": 60,
@@ -577,10 +982,10 @@
             0
           ],
           "radius": 5,
-          "skip_if": {
-            "varp_bit_set": 70
-          },
-          "comment": "Search the grotto to trigger Filliman's transformation into a Nature Spirit"
+          "comment": "Search the grotto to trigger Filliman's transformation into a Nature Spirit",
+          "choices": [
+            "Ok, thanks."
+          ]
         },
         {
           "kind": "talk",
@@ -595,12 +1000,10 @@
             "Where would I get a silver sickle?",
             "Ok, thanks."
           ],
-          "skip_if": {
-            "varp_bit_set": 70
-          },
           "comment": "Speak with the newly transformed Nature Spirit"
         }
-      ]
+      ],
+      "stage_max": 65
     },
     {
       "stage": 70,
@@ -609,6 +1012,296 @@
         "Filliman has turned into a nature spirit"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Grotto",
+          "action": "Exit",
+          "tile": [
+            3442,
+            9733,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "not_in_area": [
+                  3430,
+                  9720,
+                  3455,
+                  9750,
+                  0
+                ]
+              },
+              {
+                "has_item": "silver_sickle"
+              },
+              {
+                "has_item": "silver_sickle_blessed"
+              }
+            ]
+          },
+          "comment": "Exit Filliman's grotto before banking/crafting a silver sickle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3522,
+          "name": "Bridge",
+          "action": "Jump",
+          "tile": [
+            3440,
+            3331,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "not_in_area": [
+                  3433,
+                  3331,
+                  3449,
+                  3345,
+                  0
+                ]
+              },
+              {
+                "has_item": "silver_sickle"
+              },
+              {
+                "has_item": "silver_sickle_blessed"
+              }
+            ]
+          },
+          "comment": "Jump south off Filliman's island before banking/crafting silver sickle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3507,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3443,
+            3458,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3390,
+                  3459,
+                  3600,
+                  3600,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9915,
+                  0
+                ]
+              },
+              {
+                "has_item": "silver_sickle"
+              },
+              {
+                "has_item": "silver_sickle_blessed"
+              }
+            ]
+          },
+          "comment": "Exit Mort Myre Swamp north through the swamp gate before banking/crafting silver sickle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3422,
+            3485,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silver_sickle"
+              },
+              {
+                "has_item": "silver_sickle_blessed"
+              },
+              {
+                "in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9920,
+                  0
+                ]
+              },
+              {
+                "not_in_area": [
+                  3420,
+                  3150,
+                  3700,
+                  3600,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb down the Morytania trapdoor to leave Morytania for a furnace"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3445,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3431,
+            9897,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silver_sickle"
+              },
+              {
+                "has_item": "silver_sickle_blessed"
+              },
+              {
+                "not_in_area": [
+                  3432,
+                  9875,
+                  3455,
+                  9920,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the second Paterdomus underground gate heading west"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3444,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silver_sickle"
+              },
+              {
+                "has_item": "silver_sickle_blessed"
+              },
+              {
+                "not_in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9920,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9896,
+                  3412,
+                  9912,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the first Paterdomus underground gate heading north to the ladder"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "ladder_from_cellar",
+          "action": "Climb-up",
+          "tile": [
+            3405,
+            9907,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silver_sickle"
+              },
+              {
+                "has_item": "silver_sickle_blessed"
+              },
+              {
+                "not_in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9920,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb up out of Paterdomus dungeon into Misthalin to reach a furnace"
+        },
+        {
+          "kind": "equip",
+          "min_free_slots": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silver_sickle"
+              },
+              {
+                "has_item": "silver_sickle_blessed"
+              }
+            ]
+          },
+          "comment": "Free inventory slots before withdrawing silver bar to craft silver sickle"
+        },
+        {
+          "kind": "acquire",
+          "item": "sickle_mould",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "sickle_mould"
+              },
+              {
+                "has_item": "silver_sickle"
+              },
+              {
+                "has_item": "silver_sickle_blessed"
+              }
+            ]
+          },
+          "comment": "Withdraw sickle mould so the furnace exposes silver sickle in skill_multi3"
+        },
         {
           "kind": "acquire",
           "item": "silver_sickle",
@@ -629,6 +1322,255 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3405,
+            3507,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9920,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3422,
+                  3150,
+                  3700,
+                  3600,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb down the west Paterdomus trapdoor to return to Morytania"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3444,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3422,
+                  3150,
+                  3700,
+                  3600,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9894,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the first Paterdomus underground gate heading back to Morytania"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3445,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3431,
+            9897,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3422,
+                  3150,
+                  3700,
+                  3600,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3432,
+                  9875,
+                  3455,
+                  9920,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the second Paterdomus underground gate toward the Holy barrier"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3443,
+          "name": "Holy barrier",
+          "action": "Pass-through",
+          "tile": [
+            3440,
+            9886,
+            0
+          ],
+          "radius": 3,
+          "until_not_in_area": [
+            3395,
+            9875,
+            3455,
+            9920,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              3422,
+              3150,
+              3700,
+              3600,
+              0
+            ]
+          },
+          "comment": "Pass back through the Holy barrier into Morytania"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3507,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3443,
+            3458,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3390,
+                  3260,
+                  3580,
+                  3457,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3430,
+                  9720,
+                  3455,
+                  9750,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Re-enter Mort Myre Swamp south through the swamp gate with the silver sickle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3522,
+          "name": "Bridge",
+          "action": "Jump",
+          "tile": [
+            3440,
+            3328,
+            0
+          ],
+          "radius": 1,
+          "until_in_area": [
+            3435,
+            3331,
+            3447,
+            3342,
+            0
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3435,
+                  3331,
+                  3447,
+                  3342,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3430,
+                  9720,
+                  3455,
+                  9750,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Jump back onto Filliman's island with the silver sickle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Grotto",
+          "action": "Enter",
+          "tile": [
+            3440,
+            3337,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              3430,
+              9720,
+              3455,
+              9750,
+              0
+            ]
+          },
+          "comment": "Re-enter Filliman's grotto with the silver sickle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "id": 552,
+          "name": "Ghostspeak amulet",
+          "action": "Wear",
+          "skip_if": {
+            "worn_item": "amulet_of_ghostspeak"
+          },
+          "comment": "Re-equip Ghostspeak amulet (Stage 70 equip may have swapped in Amulet of power) so Nature Spirit understands us"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Grotto",
           "action": "Search",
           "tile": [
@@ -637,10 +1579,11 @@
             0
           ],
           "radius": 5,
-          "skip_if": {
-            "varp_bit_set": 75
-          },
-          "comment": "Hand the silver sickle to the Nature Spirit for blessing"
+          "until_item": "druid_pouch_empty",
+          "comment": "Hand the silver sickle to the Nature Spirit for blessing and receive the druid pouch",
+          "choices": [
+            "Ok, thanks."
+          ]
         }
       ]
     },
@@ -662,6 +1605,13 @@
             0
           ],
           "radius": 5,
+          "until_not_in_area": [
+            3430,
+            9720,
+            3455,
+            9750,
+            0
+          ],
           "skip_if": {
             "not_in_area": [
               3430,
@@ -672,6 +1622,36 @@
             ]
           },
           "comment": "Exit the grotto back into Mort Myre"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3522,
+          "name": "Bridge",
+          "action": "Jump",
+          "tile": [
+            3440,
+            3331,
+            0
+          ],
+          "radius": 4,
+          "until_not_in_area": [
+            3432,
+            3331,
+            3452,
+            3348,
+            0
+          ],
+          "skip_if": {
+            "not_in_area": [
+              3432,
+              3332,
+              3452,
+              3348,
+              0
+            ]
+          },
+          "comment": "Jump south off Filliman's grotto island back into Mort Myre Swamp"
         },
         {
           "kind": "walk",
@@ -688,9 +1668,6 @@
           "target_kind": "item",
           "name": "Silver sickle(b)",
           "action": "Cast Bloom",
-          "skip_if": {
-            "varp_bit_set": 80
-          },
           "comment": "Cast bloom with the blessed silver sickle"
         }
       ]
@@ -703,6 +1680,31 @@
       ],
       "steps": [
         {
+          "kind": "walk",
+          "tile": [
+            3443,
+            3352,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "has_item": "mortmyremushroom",
+            "has_qty": 1
+          },
+          "comment": "Stand directly beside the rotting log before casting bloom"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Silver sickle(b)",
+          "action": "Cast Bloom",
+          "skip_if": {
+            "has_item": "mortmyremushroom",
+            "has_qty": 1
+          },
+          "comment": "Cast bloom right before picking so the 25-tick fungi never despawns"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Fungi on log",
@@ -713,13 +1715,14 @@
             0
           ],
           "radius": 3,
+          "rewind_to": 1,
           "until_item": "mortmyremushroom",
           "until_qty": 1,
           "skip_if": {
             "has_item": "mortmyremushroom",
             "has_qty": 1
           },
-          "comment": "Pick the first bloomed fungi"
+          "comment": "Pick the first bloomed fungi (rewind to Cast Bloom if 25-tick fungi expired)"
         },
         {
           "kind": "wait",
@@ -803,37 +1806,147 @@
     },
     {
       "stage": 85,
-      "comment": "Fill the druid pouch with nature's bounty",
+      "comment": "Collect 2 extra bloomed fungi (5 total) then fill the druid pouch so stray ghasts cannot drain all charges before killing 3",
       "journal_markers": [
         "I collected some bloomed items from the swamp"
       ],
       "steps": [
         {
+          "kind": "wait",
+          "ticks": 30,
+          "skip_if": {
+            "has_item": "mortmyremushroom",
+            "has_qty": 4
+          },
+          "comment": "Wait for log to reset before blooming 4th fungi"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Silver sickle(b)",
+          "action": "Cast Bloom",
+          "skip_if": {
+            "has_item": "mortmyremushroom",
+            "has_qty": 4
+          },
+          "comment": "Cast bloom for 4th fungi"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Fungi on log",
+          "action": "Pick",
+          "tile": [
+            3443,
+            3352,
+            0
+          ],
+          "radius": 3,
+          "rewind_to": 1,
+          "until_item": "mortmyremushroom",
+          "until_qty": 4,
+          "skip_if": {
+            "has_item": "mortmyremushroom",
+            "has_qty": 4
+          },
+          "comment": "Pick 4th fungi"
+        },
+        {
+          "kind": "wait",
+          "ticks": 30,
+          "skip_if": {
+            "has_item": "mortmyremushroom",
+            "has_qty": 5
+          },
+          "comment": "Wait for log to reset before blooming 5th fungi"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Silver sickle(b)",
+          "action": "Cast Bloom",
+          "skip_if": {
+            "has_item": "mortmyremushroom",
+            "has_qty": 5
+          },
+          "comment": "Cast bloom for 5th fungi"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Fungi on log",
+          "action": "Pick",
+          "tile": [
+            3443,
+            3352,
+            0
+          ],
+          "radius": 3,
+          "rewind_to": 4,
+          "until_item": "mortmyremushroom",
+          "until_qty": 5,
+          "skip_if": {
+            "has_item": "mortmyremushroom",
+            "has_qty": 5
+          },
+          "comment": "Pick 5th fungi"
+        },
+        {
+          "kind": "wait",
+          "ticks": 30,
+          "skip_if": {
+            "has_item": "mortmyremushroom",
+            "has_qty": 6
+          },
+          "comment": "Wait for log to reset before blooming 6th fungi (pouch Fill requires multiples of 3)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Silver sickle(b)",
+          "action": "Cast Bloom",
+          "skip_if": {
+            "has_item": "mortmyremushroom",
+            "has_qty": 6
+          },
+          "comment": "Cast bloom for 6th fungi"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Fungi on log",
+          "action": "Pick",
+          "tile": [
+            3443,
+            3352,
+            0
+          ],
+          "radius": 3,
+          "rewind_to": 7,
+          "until_item": "mortmyremushroom",
+          "until_qty": 6,
+          "skip_if": {
+            "has_item": "mortmyremushroom",
+            "has_qty": 6
+          },
+          "comment": "Pick 6th fungi so second Druid pouch Fill has 3 full fungi"
+        },
+        {
           "kind": "interact",
           "target_kind": "item",
           "name": "Druid pouch",
           "action": "Fill",
-          "skip_if": {
-            "varp_bit_set": 90
-          },
-          "comment": "Fill the druid pouch with the three bloomed items to summon the ghasts"
+          "comment": "Fill the druid pouch with 3 bloomed items (keeping 3 spare for refill before Ghast 2/3)"
         }
       ]
     },
     {
       "stage": 90,
-      "comment": "Kill three ghasts in Mort Myre",
+      "comment": "Kill three ghasts in Mort Myre (stay in Mort Myre without banking so stray ghasts do not drain the druid pouch)",
       "journal_markers": [
         "Filliman asked me to kill three ghasts"
       ],
       "steps": [
-        {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 60,
-          "reserved_slots": 8,
-          "comment": "Equip melee gear and food for the ghast fight"
-        },
         {
           "kind": "combat",
           "npc": "Ghast",
@@ -844,13 +1957,20 @@
             0
           ],
           "radius": 12,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 200,
-          "skip_if": {
-            "varp_bit_set": 95
-          },
           "comment": "Kill the first ghast bound by the druid pouch"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Druid pouch",
+          "action": "Fill",
+          "skip_if": {
+            "lacks_item": "mortmyremushroom"
+          },
+          "comment": "Top up the druid pouch with spare Mort myre fungi before the second ghast"
         },
         {
           "kind": "combat",
@@ -862,13 +1982,20 @@
             0
           ],
           "radius": 12,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 200,
-          "skip_if": {
-            "varp_bit_set": 100
-          },
           "comment": "Kill the second ghast"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Druid pouch",
+          "action": "Fill",
+          "skip_if": {
+            "lacks_item": "mortmyremushroom"
+          },
+          "comment": "Top up the druid pouch with spare Mort myre fungi before the third ghast"
         },
         {
           "kind": "combat",
@@ -880,28 +2007,137 @@
             0
           ],
           "radius": 12,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 200,
-          "skip_if": {
-            "varp_bit_set": 105
-          },
           "comment": "Kill the third ghast"
         },
         {
-          "kind": "talk",
-          "npc": "Nature Spirit",
+          "kind": "walk",
+          "tile": [
+            3440,
+            3328,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3432,
+                  3332,
+                  3452,
+                  3348,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3430,
+                  9730,
+                  3455,
+                  9750,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Walk directly to the south bank of Filliman's bridge before jumping"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3522,
+          "name": "Bridge",
+          "action": "Jump",
+          "tile": [
+            3440,
+            3328,
+            0
+          ],
+          "radius": 1,
+          "until_in_area": [
+            3435,
+            3331,
+            3447,
+            3342,
+            0
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3432,
+                  3332,
+                  3452,
+                  3348,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3430,
+                  9730,
+                  3455,
+                  9750,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Jump across the bridge back onto Filliman's grotto island"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3516,
+          "name": "Grotto",
+          "action": "Enter",
+          "tile": [
+            3440,
+            3337,
+            0
+          ],
+          "radius": 3,
+          "until_in_area": [
+            3430,
+            9730,
+            3455,
+            9750,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              3430,
+              9730,
+              3455,
+              9750,
+              0
+            ]
+          },
+          "comment": "Re-enter the underground grotto to report the three ghast kills to Nature Spirit"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Grotto",
+          "action": "Search",
           "tile": [
             3441,
             9740,
             0
           ],
-          "radius": 6,
+          "radius": 5,
           "choices": [
             "Yes, I've killed all three and their spirits have been released!",
             "Ok thanks."
           ],
-          "comment": "Report the three ghast kills to complete the quest"
+          "comment": "Search the grotto altar to summon Nature Spirit and complete the quest"
+        },
+        {
+          "kind": "talk",
+          "continue_only": true,
+          "comment": "Finish Nature Spirit's completion dialogue"
         }
       ]
     }

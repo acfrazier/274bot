@@ -22,12 +22,36 @@
   "must_keep": [
     "troll_key_prison",
     "troll_key_godric",
-    "troll_key_eadgar"
+    "troll_key_eadgar",
+    "death_climbingboots",
+    "4doseprayerrestore",
+    "3doseprayerrestore",
+    "2doseprayerrestore",
+    "1doseprayerrestore",
+    "airrune",
+    "firerune",
+    "chaosrune"
   ],
   "items": [
     {
       "item": "death_climbingboots",
       "qty": 1
+    },
+    {
+      "item": "4doseprayerrestore",
+      "qty": 4
+    },
+    {
+      "item": "airrune",
+      "qty": 200
+    },
+    {
+      "item": "firerune",
+      "qty": 300
+    },
+    {
+      "item": "chaosrune",
+      "qty": 80
     }
   ],
   "gear": {
@@ -70,6 +94,23 @@
       ],
       "steps": [
         {
+          "kind": "acquire",
+          "item": "death_climbingboots",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "death_climbingboots"
+              },
+              {
+                "worn_item": "death_climbingboots"
+              }
+            ]
+          },
+          "comment": "Withdraw climbing boots from bank if already owned"
+        },
+        {
           "kind": "talk",
           "npc": "Tenzing",
           "tile": [
@@ -96,37 +137,104 @@
           "comment": "Buy a pair of climbing boots from Tenzing for 12 coins"
         },
         {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 4,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "4doseprayerrestore",
+            "has_qty": 4
+          },
+          "comment": "Withdraw prayer potions for Protect from Melee against Dad"
+        },
+        {
+          "kind": "acquire",
+          "item": "airrune",
+          "qty": 200,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "airrune",
+            "has_qty": 200
+          },
+          "comment": "Withdraw air runes for Dad Fire Bolt"
+        },
+        {
+          "kind": "acquire",
+          "item": "firerune",
+          "qty": 300,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "firerune",
+            "has_qty": 300
+          },
+          "comment": "Withdraw fire runes for Dad Fire Bolt"
+        },
+        {
+          "kind": "acquire",
+          "item": "chaosrune",
+          "qty": 80,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "chaosrune",
+            "has_qty": 80
+          },
+          "comment": "Withdraw chaos runes for Dad Fire Bolt"
+        },
+        {
           "kind": "equip",
+          "style": "melee",
           "locked_slots": {
             "feet": "death_climbingboots"
           },
-          "skip_if": {
-            "worn_item": "death_climbingboots"
-          },
-          "comment": "Wear the climbing boots - required to climb the rocks"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2896,
-            3618,
-            0
-          ],
-          "radius": 3,
-          "comment": "Head north-east out of Burthorpe to the Troll Arena rocks"
+          "food_hp": 300,
+          "reserved_slots": 6,
+          "comment": "Wear melee gear + climbing boots and carry food before climbing Death Plateau rocks"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 3723,
           "name": "Rocks",
           "action": "Climb",
           "tile": [
-            2896,
-            3618,
+            2880,
+            3594,
             0
           ],
           "radius": 3,
-          "comment": "Climb the agility rocks up to the Troll Arena"
+          "skip_if": {
+            "in_area": [
+              2840,
+              3595,
+              2930,
+              3700,
+              0
+            ]
+          },
+          "comment": "Climb Death Plateau rocks north toward Trollheim"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3791,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2878,
+            3622,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2879,
+              3600,
+              2930,
+              3660,
+              0
+            ]
+          },
+          "comment": "Climb the eastern Trollheim arena rocks toward Dad"
         },
         {
           "kind": "walk",
@@ -137,17 +245,7 @@
           ],
           "radius": 4,
           "comment": "Walk into the Troll Arena towards Dad"
-        }
-      ]
-    },
-    {
-      "stage": 20,
-      "comment": "Accept Dad's challenge and defeat the Troll Champion",
-      "journal_markers": [
-        "I have accepted the Troll Champion's challenge",
-        "I have defeated the Troll Champion"
-      ],
-      "steps": [
+        },
         {
           "kind": "talk",
           "npc": "Dad",
@@ -158,20 +256,9 @@
           ],
           "radius": 4,
           "choices": [
-            "Why are you called Dad?",
             "I accept your challenge!"
           ],
-          "skip_if": {
-            "varp_bit_set": 20
-          },
           "comment": "Accept the Troll Champion's challenge"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 120,
-          "reserved_slots": 8,
-          "comment": "Gear up for the level 101 Troll Champion"
         },
         {
           "kind": "combat",
@@ -183,12 +270,9 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
-          "budget_ticks": 240,
-          "skip_if": {
-            "varp_bit_set": 20
-          },
+          "budget_ticks": 400,
           "comment": "Defeat Dad in the arena"
         },
         {
@@ -199,43 +283,60 @@
             3612,
             0
           ],
-          "radius": 4,
+          "radius": 6,
           "choices": [
             "I'll be going now."
           ],
-          "skip_if": {
-            "varp_bit_set": 20
-          },
-          "comment": "Dad concedes the fight"
+          "continue_only": true,
+          "comment": "Finish Dad's auto-opened surrender dialogue"
         }
       ]
     },
     {
-      "stage": 25,
-      "comment": "Leave the arena and enter the Troll Stronghold through the main door",
+      "stage": 20,
+      "comment": "Leave the arena, enter Troll Stronghold, defeat a Troll General for the prison key, and unlock the prison door",
       "journal_markers": [
         "I have to find a way to get into the Troll Stronghold",
         "I have found my way into the Troll Stronghold"
       ],
       "steps": [
         {
+          "kind": "talk",
+          "npc": "Dad",
+          "choices": [
+            "I'll be going now."
+          ],
+          "continue_only": true,
+          "skip_if": {
+            "not_in_area": [
+              2890,
+              3595,
+              2930,
+              3630,
+              0
+            ]
+          },
+          "comment": "Close Dad's surrender dialogue if still open when stage reaches 20"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Arena Exit",
           "action": "Open",
           "tile": [
-            2911,
-            3600,
+            2916,
+            3629,
             0
           ],
           "radius": 3,
-          "comment": "Open the arena exit gate now that Dad has been beaten"
+          "comment": "Open the arena exit gate now that Dad has been beaten",
+          "id": 3785
         },
         {
           "kind": "walk",
           "tile": [
-            2896,
-            3590,
+            2840,
+            3686,
             0
           ],
           "radius": 4,
@@ -247,18 +348,52 @@
           "name": "Stronghold",
           "action": "Enter",
           "tile": [
-            2893,
-            3585,
+            2839,
+            3689,
             0
           ],
           "radius": 3,
-          "comment": "Enter the Troll Stronghold"
+          "comment": "Enter the Troll Stronghold",
+          "id": 3771
+        },
+        {
+          "kind": "combat",
+          "npc": "Troll general",
+          "npc_id": 1115,
+          "tile": [
+            2831,
+            10086,
+            2
+          ],
+          "radius": 14,
+          "neural": false,
+          "loot": "troll_key_prison",
+          "kill_count": 1,
+          "budget_ticks": 400,
+          "skip_if": {
+            "has_item": "troll_key_prison"
+          },
+          "comment": "Defeat a Troll General inside Troll Stronghold for the prison key"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Prison Door",
+          "action": "Unlock",
+          "tile": [
+            2848,
+            10107,
+            1
+          ],
+          "radius": 3,
+          "comment": "Unlock the troll prison door with the prison key",
+          "id": 3780
         }
       ]
     },
     {
       "stage": 30,
-      "comment": "Find the prison key by pickpocketing the sleeping guards and unlock the prison door",
+      "comment": "Pickpocket Twig and Berry for the cell keys and free Godric and Mad Eadgar",
       "journal_markers": [
         "I have to find a way to get into the prison",
         "I have the prison key",
@@ -276,68 +411,43 @@
           "comment": "Head down to the prison guard room"
         },
         {
-          "kind": "interact",
-          "target_kind": "npc",
-          "name": "Twig",
-          "action": "Pickpocket",
+          "kind": "combat",
+          "npc": "Twig",
+          "npc_id": 1128,
           "tile": [
             2832,
             10079,
             0
           ],
-          "radius": 3,
-          "until_item": "troll_key_godric",
-          "until_qty": 1,
+          "radius": 8,
+          "neural": false,
+          "loot": "troll_key_godric",
+          "kill_count": 1,
+          "budget_ticks": 350,
           "skip_if": {
             "has_item": "troll_key_godric"
           },
-          "comment": "Pickpocket Twig for Godric's cell key"
+          "comment": "Defeat Twig for Godric's cell key (deterministic 100% drop)"
         },
         {
-          "kind": "interact",
-          "target_kind": "npc",
-          "name": "Berry",
-          "action": "Pickpocket",
+          "kind": "combat",
+          "npc": "Berry",
+          "npc_id": 1129,
           "tile": [
             2832,
             10083,
             0
           ],
-          "radius": 3,
-          "until_item": "troll_key_eadgar",
-          "until_qty": 1,
+          "radius": 8,
+          "neural": false,
+          "loot": "troll_key_eadgar",
+          "kill_count": 1,
+          "budget_ticks": 350,
           "skip_if": {
             "has_item": "troll_key_eadgar"
           },
-          "comment": "Pickpocket Berry for Mad Eadgar's cell key"
+          "comment": "Defeat Berry for Mad Eadgar's cell key (deterministic 100% drop)"
         },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Prison Door",
-          "action": "Unlock",
-          "tile": [
-            2832,
-            10075,
-            0
-          ],
-          "radius": 3,
-          "skip_if": {
-            "varp_bit_set": 30
-          },
-          "comment": "Unlock the troll prison door with the prison key"
-        }
-      ]
-    },
-    {
-      "stage": 40,
-      "comment": "Free Godric and Mad Eadgar from their cells",
-      "journal_markers": [
-        "I have to rescue Godric",
-        "I've rescued Mad Eadgar",
-        "I've rescued Godric"
-      ],
-      "steps": [
         {
           "kind": "use",
           "item": "troll_key_godric",
@@ -350,9 +460,6 @@
           ],
           "radius": 2,
           "repeat": 0,
-          "skip_if": {
-            "varp_bit_set": 40
-          },
           "comment": "Unlock Godric's cell door"
         },
         {
@@ -368,39 +475,206 @@
           "radius": 2,
           "repeat": 0,
           "comment": "Unlock Mad Eadgar's cell door"
-        },
-        {
-          "kind": "talk",
-          "npc": "Godric",
-          "tile": [
-            2827,
-            10077,
-            0
-          ],
-          "radius": 4,
-          "comment": "Godric thanks you and leaves the prison"
-        },
-        {
-          "kind": "talk",
-          "npc": "Eadgar",
-          "tile": [
-            2829,
-            10083,
-            0
-          ],
-          "radius": 4,
-          "comment": "Mad Eadgar thanks you and heads home"
         }
       ]
     },
     {
-      "stage": 50,
+      "stage": 40,
       "comment": "Return to Dunstan in Burthorpe to complete the quest",
       "journal_markers": [
         "I should return and tell Dunstan his son is safe",
         "I talked to Dunstan and he gave me the Law Talisman"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3788,
+          "name": "Stone Staircase",
+          "action": "Climb-up",
+          "tile": [
+            2852,
+            10106,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2815,
+              10045,
+              2875,
+              10115,
+              0
+            ]
+          },
+          "comment": "Climb up out of the Troll Stronghold prison to level 1"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3788,
+          "name": "Stone Staircase",
+          "action": "Climb-up",
+          "tile": [
+            2842,
+            10108,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2815,
+              10045,
+              2875,
+              10115,
+              1
+            ]
+          },
+          "comment": "Climb up to the Troll Stronghold top floor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3772,
+          "name": "Exit",
+          "action": "Use",
+          "tile": [
+            2838,
+            10091,
+            2
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2815,
+              10045,
+              2875,
+              10115,
+              2
+            ]
+          },
+          "comment": "Exit the Troll Stronghold back to the surface"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3785,
+          "name": "Arena Exit",
+          "action": "Open",
+          "tile": [
+            2916,
+            3629,
+            0
+          ],
+          "radius": 3,
+          "until_in_area": [
+            2898,
+            3600,
+            2930,
+            3628,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              2800,
+              3500,
+              2935,
+              3628,
+              0
+            ]
+          },
+          "comment": "Re-enter Troll Arena south through the Arena Exit gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3782,
+          "name": "Arena Entrance",
+          "action": "Open",
+          "tile": [
+            2897,
+            3618,
+            0
+          ],
+          "radius": 3,
+          "until_in_area": [
+            2879,
+            3600,
+            2896,
+            3630,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              2800,
+              3500,
+              2896,
+              3630,
+              0
+            ]
+          },
+          "comment": "Exit Troll Arena west through the Arena Entrance gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3790,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2879,
+            3622,
+            0
+          ],
+          "radius": 3,
+          "until_in_area": [
+            2840,
+            3595,
+            2878,
+            3635,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              2800,
+              3500,
+              2878,
+              3635,
+              0
+            ]
+          },
+          "comment": "Climb down the eastern Trollheim arena rocks"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3722,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2880,
+            3595,
+            0
+          ],
+          "radius": 3,
+          "until_in_area": [
+            2840,
+            3520,
+            2935,
+            3594,
+            0
+          ],
+          "skip_if": {
+            "in_area": [
+              2800,
+              3500,
+              2935,
+              3594,
+              0
+            ]
+          },
+          "comment": "Climb down Death Plateau rocks back toward Burthorpe"
+        },
         {
           "kind": "walk",
           "tile": [
@@ -415,12 +689,13 @@
           "kind": "talk",
           "npc": "Dunstan",
           "tile": [
-            2896,
-            3528,
+            2919,
+            3574,
             0
           ],
           "radius": 8,
-          "comment": "Tell Dunstan his son is safe and receive the Law Talisman"
+          "comment": "Tell Dunstan his son is safe and receive the Law Talisman",
+          "npc_id": 1082
         }
       ]
     }

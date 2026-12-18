@@ -27,8 +27,10 @@ pub(super) fn resolve_op_target<'a>(
     }
 }
 
-/// The NPC of the queried type and index standing on the queried tile, whose
-/// name matches the query when one is named.
+/// The NPC of the queried type and index on the queried plane, whose name
+/// matches the query when one is named. Exact x/z equality is omitted because
+/// live NPCs can step between snapshot capture and dispatch while keeping the
+/// same server index and type id (matching `npc_still_present`).
 fn resolve_npc_by_type<'a>(
     snapshot: &'a GameSnapshot,
     query: &OpTargetQuery<'_>,
@@ -38,8 +40,6 @@ fn resolve_npc_by_type<'a>(
     snapshot.npcs().iter().find(|npc| {
         npc.index == wanted_index
             && npc.r#type == Some(wanted_type)
-            && npc.network.x == query.tile.x
-            && npc.network.z == query.tile.z
             && npc.network.level == query.tile.level
             && name_matches(npc.name.as_deref(), query.target_name)
     })

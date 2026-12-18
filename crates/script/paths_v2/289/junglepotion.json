@@ -686,6 +686,32 @@
       ],
       "steps": [
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 80,
+          "reserved_slots": 8,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_rogues_purse"
+              },
+              {
+                "has_item": "rogues_purse"
+              },
+              {
+                "in_area": [
+                  2820,
+                  9472,
+                  2865,
+                  9540,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Equip melee armour and food before entering the Jogre cavern"
+        },
+        {
           "kind": "walk",
           "tile": [
             2823,
@@ -756,7 +782,7 @@
             9477,
             0
           ],
-          "radius": 2,
+          "radius": 0,
           "skip_if": {
             "any": [
               {
@@ -781,14 +807,17 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2583,
           "name": "Fungus covered Cavern wall",
           "action": "Search",
           "tile": [
             2850,
-            9477,
+            9476,
             0
           ],
-          "radius": 2,
+          "radius": 1,
+          "until_item": "unidentified_rogues_purse",
+          "until_qty": 1,
           "skip_if": {
             "any": [
               {
@@ -876,6 +905,32 @@
       ],
       "steps": [
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 80,
+          "reserved_slots": 8,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_rogues_purse"
+              },
+              {
+                "has_item": "rogues_purse"
+              },
+              {
+                "in_area": [
+                  2820,
+                  9472,
+                  2865,
+                  9540,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Equip melee armour and food before entering the Jogre cavern"
+        },
+        {
           "kind": "walk",
           "tile": [
             2823,
@@ -946,7 +1001,7 @@
             9477,
             0
           ],
-          "radius": 2,
+          "radius": 0,
           "skip_if": {
             "any": [
               {
@@ -971,14 +1026,17 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2583,
           "name": "Fungus covered Cavern wall",
           "action": "Search",
           "tile": [
             2850,
-            9477,
+            9476,
             0
           ],
-          "radius": 2,
+          "radius": 1,
+          "until_item": "unidentified_rogues_purse",
+          "until_qty": 1,
           "skip_if": {
             "any": [
               {

@@ -41,15 +41,21 @@ impl NativeMachine for EmitOp {
 }
 
 #[derive(Default)]
-pub(super) struct PendingEmit(Option<ActionHandle<EmitOp>>);
+pub(super) struct PendingEmit {
+    handle: Option<ActionHandle<EmitOp>>,
+    swallow_receipt: bool,
+}
 
 impl PendingEmit {
     pub(super) const fn new() -> Self {
-        Self(None)
+        Self {
+            handle: None,
+            swallow_receipt: false,
+        }
     }
 
     pub(super) fn busy(&self) -> bool {
-        self.0.is_some()
+        self.handle.is_some()
     }
 
     pub(super) fn poll(
@@ -57,16 +63,24 @@ impl PendingEmit {
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
     ) -> Option<bool> {
-        let handle = self.0.as_ref()?;
+        let handle = self.handle.as_ref()?;
         match actions.poll(handle, cx) {
             Poll::Pending => None,
             Poll::Ready(Ok(accepted)) => {
-                self.0 = None;
-                Some(accepted)
+                self.handle = None;
+                if std::mem::take(&mut self.swallow_receipt) {
+                    None
+                } else {
+                    Some(accepted)
+                }
             }
             Poll::Ready(Err(_)) => {
-                self.0 = None;
-                Some(false)
+                self.handle = None;
+                if std::mem::take(&mut self.swallow_receipt) {
+                    None
+                } else {
+                    Some(false)
+                }
             }
         }
     }
@@ -77,12 +91,32 @@ impl PendingEmit {
         cx: &mut ActionContext<'_>,
         req: InteractReq,
     ) -> bool {
-        if self.0.is_some() {
+        self.send_inner(actions, cx, req, false)
+    }
+
+    pub(super) fn send_swallowed(
+        &mut self,
+        actions: &mut NativeActions,
+        cx: &mut ActionContext<'_>,
+        req: InteractReq,
+    ) -> bool {
+        self.send_inner(actions, cx, req, true)
+    }
+
+    fn send_inner(
+        &mut self,
+        actions: &mut NativeActions,
+        cx: &mut ActionContext<'_>,
+        req: InteractReq,
+        swallow_receipt: bool,
+    ) -> bool {
+        if self.handle.is_some() {
             return false;
         }
         match actions.begin::<EmitOp>(req, cx) {
             Ok(handle) => {
-                self.0 = Some(handle);
+                self.handle = Some(handle);
+                self.swallow_receipt = swallow_receipt;
                 true
             }
             Err(_) => false,

@@ -41,9 +41,9 @@ fn native_combat_ripcord(snapshot: Option<&GameSnapshot>) -> NeuralRipcord {
     };
     let safe_for_pct = max_hp >= 30 && hp.saturating_mul(2) > max_hp;
     NeuralRipcord {
-        flee_out_of_food_hp_pct: safe_for_pct.then_some(50),
+        flee_out_of_food_hp_pct: safe_for_pct.then_some(25),
         flee_out_of_prayer: false,
-        emergency_hp: (max_hp >= 50).then_some(25),
+        emergency_hp: (max_hp >= 50).then_some(15),
     }
 }
 

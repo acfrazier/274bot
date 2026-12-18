@@ -33,21 +33,43 @@ fn resolve_npc_config_id(selected: Option<&SelectedGameData>, name: &str) -> Opt
         .map(|row| row.id)
 }
 
+pub(super) fn op_matches(have: &str, want: &str) -> bool {
+    let mut a = have
+        .bytes()
+        .filter(|b| !matches!(b, b'-' | b'_' | b' '))
+        .map(|b| b.to_ascii_lowercase());
+    let mut b = want
+        .bytes()
+        .filter(|b| !matches!(b, b'-' | b'_' | b' '))
+        .map(|b| b.to_ascii_lowercase());
+    loop {
+        match (a.next(), b.next()) {
+            (Some(x), Some(y)) if x == y => {}
+            (None, None) => return true,
+            _ => return false,
+        }
+    }
+}
+
 pub(super) fn find_npc<'a>(
     snapshot: &'a SnapshotView<'_>,
     selected: Option<&SelectedGameData>,
     name: &str,
     id: Option<i32>,
+    anchor: Option<WorldTile>,
 ) -> Option<&'a NpcView> {
     let npcs = snapshot.npcs()?.value;
-    let here = snapshot.here().map(|h| h.value);
+    let origin = match anchor {
+        Some(tile) => Some(tile),
+        None => snapshot.here().map(|h| h.value),
+    };
     let alias_id = id.or_else(|| resolve_npc_config_id(selected, name));
     let mut best: Option<(&NpcView, i32)> = None;
     for npc in npcs {
         if !npc_matches(npc, name, id, alias_id) {
             continue;
         }
-        let dist = here.map_or(0, |h| loc_dist(npc.tile, h));
+        let dist = origin.map_or(0, |o| loc_dist(npc.tile, o));
         if best.is_none_or(|(_, prev)| dist < prev) {
             best = Some((npc, dist));
         }
@@ -69,15 +91,10 @@ fn npc_matches(npc: &NpcView, name: &str, explicit_id: Option<i32>, alias_id: Op
 }
 
 fn find_npc_op<'a>(ops: &'a [String], want: &str) -> Option<&'a str> {
-    ops.iter()
-        .find(|o| o.eq_ignore_ascii_case(want))
-        .map(String::as_str)
+    ops.iter().find(|o| op_matches(o, want)).map(String::as_str)
 }
 
 fn resolve_npc_action(selected: &SelectedGameData, npc: &NpcView, action: &str) -> String {
-    if !action.eq_ignore_ascii_case("Talk-to") {
-        return action.to_owned();
-    }
     let Some(tid) = npc.r#type.and_then(|t| i32::try_from(t).ok()) else {
         return action.to_owned();
     };
@@ -87,24 +104,25 @@ fn resolve_npc_action(selected: &SelectedGameData, npc: &NpcView, action: &str) 
     let Some(row) = facts.rows.iter().find(|r| r.id == tid) else {
         return action.to_owned();
     };
-    if find_npc_op(&row.ops, action).is_some() {
-        return action.to_owned();
+    if let Some(exact) = find_npc_op(&row.ops, action) {
+        return exact.to_owned();
     }
-    find_npc_op(&row.ops, "Talk")
-        .or_else(|| find_npc_op(&row.ops, "Talk to"))
-        .unwrap_or(action)
-        .to_owned()
+    if op_matches(action, "Talk-to") {
+        if let Some(alt) = find_npc_op(&row.ops, "Talk") {
+            return alt.to_owned();
+        }
+    }
+    action.to_owned()
 }
 
 pub(super) fn build_talk_req(
+    exec: &super::exec_interact::TalkExec,
     snapshot: &SnapshotView<'_>,
     selected: &SelectedGameData,
-    npc_name: &str,
-    npc_id: Option<i32>,
-    action: &str,
 ) -> Option<InteractReq> {
-    let npc = find_npc(snapshot, Some(selected), npc_name, npc_id)?;
-    let resolved_action = resolve_npc_action(selected, npc, action);
+    let npc_name = exec.npc.as_deref().unwrap_or_default();
+    let npc = find_npc(snapshot, Some(selected), npc_name, exec.npc_id, exec.tile)?;
+    let resolved_action = resolve_npc_action(selected, npc, &exec.action);
     Some(InteractReq::Npc {
         name: npc.name.clone().unwrap_or_else(|| npc_name.to_owned()),
         action: resolved_action,
@@ -128,6 +146,23 @@ pub(super) fn build_interact_req(
 /// When an interact step asks to `Search` a loc (cupboard, chest, drawer, etc.)
 /// and no open variant offering `Search` is visible yet, look for a closed
 /// variant offering `Open` so the executor can open it first.
+fn resolve_loc_display_name<'a>(
+    selected: &'a SelectedGameData,
+    want: Option<&'a str>,
+) -> Option<&'a str> {
+    let raw = want?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let facts = selected.loc_names()?;
+    facts
+        .rows
+        .iter()
+        .find(|row| row.config.eq_ignore_ascii_case(raw))
+        .and_then(|row| row.display.as_deref())
+        .or(Some(raw))
+}
+
 pub(super) fn container_already_open(
     exec: &InteractExec,
     selected: &SelectedGameData,
@@ -136,25 +171,22 @@ pub(super) fn container_already_open(
     if exec.kind != TargetKind::Loc || !exec.action.eq_ignore_ascii_case("Open") {
         return false;
     }
-    find_nearest_loc(
-        snapshot,
-        Some(selected),
-        None,
-        exec.name.as_deref(),
-        Some("Search"),
-        exec.tile,
-    )
-    .or_else(|| {
-        find_nearest_loc(
-            snapshot,
-            Some(selected),
-            None,
-            exec.name.as_deref(),
-            Some("Close"),
-            exec.tile,
-        )
-    })
-    .is_some()
+    let display = resolve_loc_display_name(selected, exec.name.as_deref());
+    find_nearest_loc(snapshot, None, None, display, Some("Search"), exec.tile)
+        .or_else(|| find_nearest_loc(snapshot, None, None, display, Some("Close"), exec.tile))
+        .is_some()
+}
+
+pub(super) fn container_already_closed(
+    exec: &InteractExec,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> bool {
+    if exec.kind != TargetKind::Loc || !exec.action.eq_ignore_ascii_case("Close") {
+        return false;
+    }
+    let display = resolve_loc_display_name(selected, exec.name.as_deref());
+    find_nearest_loc(snapshot, None, None, display, Some("Open"), exec.tile).is_some()
 }
 
 pub(super) fn build_closed_container_open_req(
@@ -162,9 +194,13 @@ pub(super) fn build_closed_container_open_req(
     selected: &SelectedGameData,
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
-    if exec.kind != TargetKind::Loc || !exec.action.eq_ignore_ascii_case("Search") {
+    let needs_open = op_matches(&exec.action, "Search")
+        || op_matches(&exec.action, "Climb-down")
+        || op_matches(&exec.action, "Enter");
+    if exec.kind != TargetKind::Loc || !needs_open {
         return None;
     }
+    let display = resolve_loc_display_name(selected, exec.name.as_deref());
     let loc = find_nearest_loc(
         snapshot,
         Some(selected),
@@ -172,7 +208,8 @@ pub(super) fn build_closed_container_open_req(
         exec.name.as_deref(),
         Some("Open"),
         exec.tile,
-    )?;
+    )
+    .or_else(|| find_nearest_loc(snapshot, None, None, display, Some("Open"), exec.tile))?;
     Some(InteractReq::Loc {
         x: loc.tile.x,
         z: loc.tile.z,
@@ -188,7 +225,7 @@ fn build_interact_npc(
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
     let fallback = exec.name.as_deref().unwrap_or_default();
-    let npc = find_npc(snapshot, Some(selected), fallback, exec.id)?;
+    let npc = find_npc(snapshot, Some(selected), fallback, exec.id, exec.tile)?;
     let resolved_action = resolve_npc_action(selected, npc, &exec.action);
     Some(InteractReq::Npc {
         name: npc.name.clone().unwrap_or_else(|| fallback.to_owned()),
@@ -202,19 +239,40 @@ fn build_interact_loc(
     selected: &SelectedGameData,
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
-    let loc = find_nearest_loc(
+    let needs_open = op_matches(&exec.action, "Search")
+        || op_matches(&exec.action, "Climb-down")
+        || op_matches(&exec.action, "Enter");
+    let mut found = find_nearest_loc(
         snapshot,
         Some(selected),
         exec.id,
         exec.name.as_deref(),
         Some(exec.action.as_str()),
         exec.tile,
-    )?;
+    );
+    if found.is_none() && needs_open && exec.id.is_some() && exec.name.is_some() {
+        found = find_nearest_loc(
+            snapshot,
+            Some(selected),
+            None,
+            exec.name.as_deref(),
+            Some(exec.action.as_str()),
+            exec.tile,
+        );
+    }
+    let loc = found?;
+    let resolved_action = loc
+        .actions
+        .iter()
+        .flatten()
+        .find(|a| op_matches(a, &exec.action))
+        .cloned()
+        .unwrap_or_else(|| exec.action.clone());
     Some(InteractReq::Loc {
         x: loc.tile.x,
         z: loc.tile.z,
         level: loc.tile.level,
-        action: exec.action.clone(),
+        action: resolved_action,
         id: Some(loc.id),
     })
 }
@@ -247,17 +305,18 @@ fn build_interact_item(
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
     let rows = snapshot.inventory()?;
-    let resolved_id = match (exec.id, exec.name.as_deref()) {
-        (Some(id), _) => Some(id),
-        (None, Some(n)) => resolve_item_id(selected, n),
-        (None, None) => None,
-    };
+    let alias_id = exec
+        .id
+        .is_none()
+        .then(|| resolve_item_id(selected, exec.name.as_deref()?))
+        .flatten();
     let item = rows.value.iter().find(|r| {
         r.count > 0
             && matches_id_or_name(
                 r.def.id,
                 r.def.name.as_deref(),
-                resolved_id,
+                exec.id,
+                alias_id,
                 exec.name.as_deref(),
             )
     })?;
@@ -329,6 +388,7 @@ fn build_use_on_npc(
         Some(selected),
         exec.target.as_deref().unwrap_or_default(),
         exec.target_id,
+        exec.tile,
     )?;
     Some(InteractReq::UseOn {
         name: src.def.name.clone().unwrap_or_else(|| exec.item.clone()),
@@ -409,10 +469,14 @@ fn build_use_on_item(
 fn matches_id_or_name(
     row_id: i32,
     row_name: Option<&str>,
-    want_id: Option<i32>,
+    explicit_id: Option<i32>,
+    alias_id: Option<i32>,
     want_name: Option<&str>,
 ) -> bool {
-    if want_id == Some(row_id) {
+    if let Some(id) = explicit_id {
+        return row_id == id;
+    }
+    if alias_id == Some(row_id) {
         return true;
     }
     match (want_name, row_name) {
@@ -435,13 +499,22 @@ pub(super) fn find_nearest_ground<'a>(
         Some(tile) => Some(tile),
         None => snapshot.here().map(|h| h.value),
     };
-    let resolved_id = want_id.or_else(|| {
-        let data = selected?;
-        resolve_item_id(data, want_name?)
-    });
+    let alias_id = want_id
+        .is_none()
+        .then(|| {
+            let data = selected?;
+            resolve_item_id(data, want_name?)
+        })
+        .flatten();
     let mut best: Option<(&GroundItemView, i32)> = None;
     for obj in rows {
-        if !matches_id_or_name(obj.def.id, obj.def.name.as_deref(), resolved_id, want_name) {
+        if !matches_id_or_name(
+            obj.def.id,
+            obj.def.name.as_deref(),
+            want_id,
+            alias_id,
+            want_name,
+        ) {
             continue;
         }
         let dist = origin.map_or(0, |o| loc_dist(obj.tile, o));
@@ -468,10 +541,13 @@ pub(super) fn find_nearest_loc<'a>(
         Some(tile) => Some(tile),
         None => snapshot.here().map(|h| h.value),
     };
-    let resolved_id = want_id.or_else(|| resolve_loc_config_id(selected, want_name));
+    let alias_id = want_id
+        .is_none()
+        .then(|| resolve_loc_config_id(selected, want_name))
+        .flatten();
     let mut best: Option<(&LocView, i32)> = None;
     for loc in rows {
-        if !matches_id_or_name(loc.id, loc.name.as_deref(), resolved_id, want_name) {
+        if !matches_id_or_name(loc.id, loc.name.as_deref(), want_id, alias_id, want_name) {
             continue;
         }
         if let Some(act) = want_action.filter(|a| !a.is_empty()) {
@@ -491,10 +567,7 @@ pub(super) fn find_nearest_loc<'a>(
 }
 
 fn loc_has_action(loc: &LocView, act: &str) -> bool {
-    loc.actions
-        .iter()
-        .flatten()
-        .any(|a| a.eq_ignore_ascii_case(act))
+    loc.actions.iter().flatten().any(|a| op_matches(a, act))
 }
 
 const fn loc_dist(a: WorldTile, b: WorldTile) -> i32 {

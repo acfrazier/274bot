@@ -15,16 +15,45 @@
     "dragonmap",
     "hammer",
     "woodplank",
-    "nails"
+    "nails",
+    "4doseprayerrestore",
+    "3doseprayerrestore",
+    "2doseprayerrestore",
+    "1doseprayerrestore"
   ],
   "items": [
-    { "item": "hammer", "qty": 1 },
-    { "item": "woodplank", "qty": 3 },
-    { "item": "nails", "qty": 12 },
-    { "item": "silk", "qty": 1 },
-    { "item": "lobster_pot", "qty": 1 },
-    { "item": "wizards_mind_bomb", "qty": 1 },
-    { "item": "bowl_unfired", "qty": 1 }
+    {
+      "item": "hammer",
+      "qty": 1
+    },
+    {
+      "item": "woodplank",
+      "qty": 3
+    },
+    {
+      "item": "nails",
+      "qty": 12
+    },
+    {
+      "item": "silk",
+      "qty": 1
+    },
+    {
+      "item": "lobster_pot",
+      "qty": 1
+    },
+    {
+      "item": "wizards_mind_bomb",
+      "qty": 1
+    },
+    {
+      "item": "bowl_unfired",
+      "qty": 1
+    },
+    {
+      "item": "4doseprayerrestore",
+      "qty": 2
+    }
   ],
   "gear": {
     "style": "melee"
@@ -39,7 +68,11 @@
         {
           "kind": "talk",
           "npc": "Guild master",
-          "tile": [3191, 3362, 0],
+          "tile": [
+            3191,
+            3362,
+            0
+          ],
           "radius": 4,
           "choices": [
             "Do you know where I could get a Rune Plate mail body?"
@@ -50,18 +83,28 @@
     {
       "stage": 1,
       "comment": "Speak to Oziach in Edgeville to learn about Elvarg, map pieces, shield, and Melzar's key",
-      "journal_markers": ["speak to Oziach"],
+      "journal_markers": [
+        "speak to Oziach"
+      ],
       "steps": [
         {
           "kind": "walk",
-          "tile": [3070, 3516, 0],
+          "tile": [
+            3070,
+            3516,
+            0
+          ],
           "radius": 1,
           "comment": "Enter Oziach's hut"
         },
         {
           "kind": "talk",
           "npc": "Oziach",
-          "tile": [3069, 3517, 0],
+          "tile": [
+            3069,
+            3517,
+            0
+          ],
           "radius": 3,
           "choices": [
             "Can you sell me some Rune plate mail?",
@@ -81,12 +124,19 @@
     {
       "stage": 2,
       "comment": "Get Dragonfire shield, all 3 Crandor map pieces (Oracle, Wormbrain, Melzar's Maze), assemble map, and buy Lady Lumbridge",
-      "journal_markers": ["return to Oziach", "ship for sale in Port Sarim"],
+      "journal_markers": [
+        "return to Oziach",
+        "ship for sale in Port Sarim"
+      ],
       "steps": [
         {
           "kind": "talk",
           "npc": "Oziach",
-          "tile": [3069, 3517, 0],
+          "tile": [
+            3069,
+            3517,
+            0
+          ],
           "radius": 3,
           "choices": [
             "So where can I find this dragon?",
@@ -96,41 +146,89 @@
             "Where can I get an antidragon shield?",
             "Ok I'll try and get everything together."
           ],
-          "skip_if": { "has_item": "melzarkey" }
+          "skip_if": {
+            "has_item": "melzarkey"
+          }
         },
         {
           "kind": "talk",
           "npc": "Duke Horacio",
-          "tile": [3212, 3220, 1],
+          "tile": [
+            3212,
+            3220,
+            1
+          ],
           "radius": 4,
           "choices": [
             "I seek a shield that will protect me from the dragon's breath."
           ],
-          "skip_if": { "has_item": "antidragonbreathshield" }
+          "skip_if": {
+            "has_item": "antidragonbreathshield"
+          }
         },
         {
           "kind": "talk",
           "npc": "Oracle",
-          "tile": [3015, 3504, 0],
+          "tile": [
+            3015,
+            3504,
+            0
+          ],
           "radius": 4,
           "choices": [
             "I seek a piece of the map to the island of Crandor."
           ],
-          "skip_if": { "has_item": "mappart3" }
+          "skip_if": {
+            "has_item": "mappart3"
+          }
         },
-        { "kind": "acquire", "item": "silk", "qty": 1, "skip_if": { "has_item": "mappart3" } },
-        { "kind": "acquire", "item": "lobster_pot", "qty": 1, "skip_if": { "has_item": "mappart3" } },
-        { "kind": "acquire", "item": "wizards_mind_bomb", "qty": 1, "skip_if": { "has_item": "mappart3" } },
-        { "kind": "acquire", "item": "bowl_unfired", "qty": 1, "skip_if": { "has_item": "mappart3" } },
+        {
+          "kind": "acquire",
+          "item": "silk",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "mappart3"
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "lobster_pot",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "mappart3"
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "wizards_mind_bomb",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "mappart3"
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "bowl_unfired",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "mappart3"
+          }
+        },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 2586,
           "name": "Door",
           "action": "Open",
-          "tile": [3051, 9840, 0],
+          "tile": [
+            3051,
+            9840,
+            0
+          ],
           "radius": 1,
-          "skip_if": { "has_item": "mappart3" }
+          "skip_if": {
+            "has_item": "mappart3"
+          }
         },
         {
           "kind": "interact",
@@ -138,9 +236,15 @@
           "id": 2587,
           "name": "Chest",
           "action": "Open",
-          "tile": [3057, 9841, 0],
+          "tile": [
+            3057,
+            9841,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "has_item": "mappart3" }
+          "skip_if": {
+            "has_item": "mappart3"
+          }
         },
         {
           "kind": "interact",
@@ -148,9 +252,15 @@
           "id": 2588,
           "name": "Chest",
           "action": "Search",
-          "tile": [3057, 9841, 0],
+          "tile": [
+            3057,
+            9841,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "has_item": "mappart3" }
+          "skip_if": {
+            "has_item": "mappart3"
+          }
         },
         {
           "kind": "interact",
@@ -158,43 +268,71 @@
           "id": 2586,
           "name": "Door",
           "action": "Open",
-          "tile": [3051, 9840, 0],
+          "tile": [
+            3051,
+            9840,
+            0
+          ],
           "radius": 2,
           "comment": "Leave Oracle magic door chamber",
-          "skip_if": { "not_in_area": [3051, 9837, 3060, 9844, 0] }
+          "skip_if": {
+            "not_in_area": [
+              3051,
+              9837,
+              3060,
+              9844,
+              0
+            ]
+          }
         },
         {
           "kind": "acquire",
           "item": "coins",
           "qty": 12000,
           "method": "bank",
-          "skip_if": { "has_item": "mappart2" }
+          "skip_if": {
+            "has_item": "mappart2"
+          }
         },
         {
           "kind": "walk",
-          "tile": [3012, 3186, 0],
+          "tile": [
+            3012,
+            3186,
+            0
+          ],
           "radius": 1,
           "comment": "Approach Wormbrain's cell",
-          "skip_if": { "has_item": "mappart2" }
+          "skip_if": {
+            "has_item": "mappart2"
+          }
         },
         {
           "kind": "talk",
           "npc": "Wormbrain",
-          "tile": [3012, 3186, 0],
+          "tile": [
+            3012,
+            3186,
+            0
+          ],
           "radius": 3,
           "choices": [
             "I believe you've got a piece of map that I need.",
             "I suppose I could pay you for the map piece...",
             "Alright then, 10,000 it is."
           ],
-          "skip_if": { "has_item": "mappart2" }
+          "skip_if": {
+            "has_item": "mappart2"
+          }
         },
         {
           "kind": "equip",
           "style": "melee",
-          "locked_slots": { "lefthand": "antidragonbreathshield" },
-          "food_hp": 280,
-          "reserved_slots": 2
+          "locked_slots": {
+            "lefthand": "antidragonbreathshield"
+          },
+          "food_hp": 460,
+          "reserved_slots": 3
         },
         {
           "kind": "use",
@@ -202,19 +340,31 @@
           "target_kind": "loc",
           "target": "Door",
           "target_id": 2595,
-          "tile": [2941, 3248, 0],
+          "tile": [
+            2941,
+            3248,
+            0
+          ],
           "radius": 1,
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "combat",
           "npc": "Giant rat",
           "npc_id": 748,
-          "tile": [2934, 3248, 0],
+          "tile": [
+            2934,
+            3248,
+            0
+          ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "redkey",
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "use",
@@ -222,10 +372,16 @@
           "target_kind": "loc",
           "target": "Door",
           "target_id": 2596,
-          "tile": [2926, 3253, 0],
+          "tile": [
+            2926,
+            3253,
+            0
+          ],
           "radius": 1,
           "repeat": 0,
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "interact",
@@ -233,20 +389,32 @@
           "id": 1747,
           "name": "Ladder",
           "action": "Climb-up",
-          "tile": [2928, 3256, 0],
+          "tile": [
+            2928,
+            3256,
+            0
+          ],
           "radius": 2,
           "comment": "Climb to Melzar's Maze floor 1 (Ghosts)",
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "combat",
           "npc": "Ghost",
           "npc_id": 749,
-          "tile": [2927, 3253, 1],
+          "tile": [
+            2927,
+            3253,
+            1
+          ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "orangekey",
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "use",
@@ -254,10 +422,16 @@
           "target_kind": "loc",
           "target": "Door",
           "target_id": 2597,
-          "tile": [2931, 3253, 1],
+          "tile": [
+            2931,
+            3253,
+            1
+          ],
           "radius": 1,
           "repeat": 0,
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "interact",
@@ -265,20 +439,32 @@
           "id": 1747,
           "name": "Ladder",
           "action": "Climb-up",
-          "tile": [2934, 3254, 1],
+          "tile": [
+            2934,
+            3254,
+            1
+          ],
           "radius": 2,
           "comment": "Climb to Melzar's Maze floor 2 (Skeletons)",
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "combat",
           "npc": "Skeleton",
           "npc_id": 750,
-          "tile": [2933, 3253, 2],
+          "tile": [
+            2933,
+            3253,
+            2
+          ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "yellowkey",
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "use",
@@ -286,10 +472,16 @@
           "target_kind": "loc",
           "target": "Door",
           "target_id": 2598,
-          "tile": [2924, 3249, 2],
+          "tile": [
+            2924,
+            3249,
+            2
+          ],
           "radius": 1,
           "repeat": 0,
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "interact",
@@ -297,10 +489,16 @@
           "id": 1746,
           "name": "Ladder",
           "action": "Climb-down",
-          "tile": [2940, 3240, 2],
+          "tile": [
+            2940,
+            3240,
+            2
+          ],
           "radius": 2,
           "comment": "Descend Melzar's Maze floor 2 to 1",
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "interact",
@@ -308,10 +506,16 @@
           "id": 1746,
           "name": "Ladder",
           "action": "Climb-down",
-          "tile": [2937, 3240, 1],
+          "tile": [
+            2937,
+            3240,
+            1
+          ],
           "radius": 2,
           "comment": "Descend Melzar's Maze floor 1 to 0",
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "interact",
@@ -319,20 +523,32 @@
           "id": 2605,
           "name": "Ladder",
           "action": "Climb-down",
-          "tile": [2932, 3240, 0],
+          "tile": [
+            2932,
+            3240,
+            0
+          ],
           "radius": 2,
           "comment": "Climb down to Melzar's Maze basement",
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "combat",
           "npc": "Zombie",
           "npc_id": 751,
-          "tile": [2933, 9641, 0],
+          "tile": [
+            2933,
+            9641,
+            0
+          ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "bluekey",
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "use",
@@ -340,20 +556,32 @@
           "target_kind": "loc",
           "target": "Door",
           "target_id": 2599,
-          "tile": [2931, 9643, 0],
+          "tile": [
+            2931,
+            9643,
+            0
+          ],
           "radius": 1,
           "repeat": 0,
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "combat",
           "npc": "Melzar the mad",
           "npc_id": 753,
-          "tile": [2929, 9649, 0],
+          "tile": [
+            2929,
+            9649,
+            0
+          ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "magentakey",
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "use",
@@ -361,20 +589,32 @@
           "target_kind": "loc",
           "target": "Door",
           "target_id": 2600,
-          "tile": [2929, 9652, 0],
+          "tile": [
+            2929,
+            9652,
+            0
+          ],
           "radius": 1,
           "repeat": 0,
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "combat",
           "npc": "Lesser demon",
           "npc_id": 752,
-          "tile": [2935, 9655, 0],
+          "tile": [
+            2935,
+            9655,
+            0
+          ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "greenkey",
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "use",
@@ -382,10 +622,16 @@
           "target_kind": "loc",
           "target": "Door",
           "target_id": 2601,
-          "tile": [2936, 9655, 0],
+          "tile": [
+            2936,
+            9655,
+            0
+          ],
           "radius": 1,
           "repeat": 0,
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "interact",
@@ -393,9 +639,15 @@
           "id": 2603,
           "name": "Chest",
           "action": "Open",
-          "tile": [2935, 9657, 0],
+          "tile": [
+            2935,
+            9657,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "interact",
@@ -403,9 +655,15 @@
           "id": 2604,
           "name": "Chest",
           "action": "Search",
-          "tile": [2935, 9657, 0],
+          "tile": [
+            2935,
+            9657,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "has_item": "mappart1" }
+          "skip_if": {
+            "has_item": "mappart1"
+          }
         },
         {
           "kind": "interact",
@@ -413,10 +671,22 @@
           "id": 1755,
           "name": "Ladder",
           "action": "Climb-up",
-          "tile": [2939, 9657, 0],
+          "tile": [
+            2939,
+            9657,
+            0
+          ],
           "radius": 2,
           "comment": "Climb exit ladder out of Melzar's Maze basement",
-          "skip_if": { "not_in_area": [2924, 9636, 2944, 9662, 0] }
+          "skip_if": {
+            "not_in_area": [
+              2924,
+              9636,
+              2944,
+              9662,
+              0
+            ]
+          }
         },
         {
           "kind": "interact",
@@ -424,10 +694,22 @@
           "id": 2602,
           "name": "Door",
           "action": "Open",
-          "tile": [2938, 3252, 0],
+          "tile": [
+            2938,
+            3252,
+            0
+          ],
           "radius": 2,
           "comment": "Open Melzar's Maze one-way exit door",
-          "skip_if": { "not_in_area": [2935, 3252, 2942, 3258, 0] }
+          "skip_if": {
+            "not_in_area": [
+              2935,
+              3252,
+              2942,
+              3258,
+              0
+            ]
+          }
         },
         {
           "kind": "use",
@@ -435,10 +717,22 @@
           "target_kind": "loc",
           "target": "Door",
           "target_id": 2595,
-          "tile": [2941, 3248, 0],
+          "tile": [
+            2941,
+            3248,
+            0
+          ],
           "radius": 2,
           "comment": "Exit Melzar's Maze front door",
-          "skip_if": { "not_in_area": [2924, 3238, 2940, 3258, 0] }
+          "skip_if": {
+            "not_in_area": [
+              2924,
+              3238,
+              2940,
+              3258,
+              0
+            ]
+          }
         },
         {
           "kind": "use",
@@ -446,12 +740,18 @@
           "target_kind": "item",
           "target": "mappart2",
           "comment": "Assemble Crandor map",
-          "skip_if": { "has_item": "dragonmap" }
+          "skip_if": {
+            "has_item": "dragonmap"
+          }
         },
         {
           "kind": "talk",
           "npc": "Klarense",
-          "tile": [3047, 3204, 0],
+          "tile": [
+            3047,
+            3204,
+            0
+          ],
           "radius": 4,
           "choices": [
             "I don't suppose I could buy it?",
@@ -464,18 +764,36 @@
       "stage": 3,
       "stage_max": 6,
       "comment": "Repair Lady Lumbridge with 3 planks, 12 nails, and hammer",
-      "journal_markers": ["bought a ship in Port Sarim called the Lady Lumbridge"],
+      "journal_markers": [
+        "bought a ship in Port Sarim called the Lady Lumbridge"
+      ],
       "steps": [
-        { "kind": "acquire", "item": "hammer", "qty": 1 },
-        { "kind": "acquire", "item": "woodplank", "qty": 3 },
-        { "kind": "acquire", "item": "nails", "qty": 12 },
+        {
+          "kind": "acquire",
+          "item": "hammer",
+          "qty": 1
+        },
+        {
+          "kind": "acquire",
+          "item": "woodplank",
+          "qty": 3
+        },
+        {
+          "kind": "acquire",
+          "item": "nails",
+          "qty": 12
+        },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 2593,
           "name": "Gangplank",
           "action": "Cross",
-          "tile": [3047, 3205, 0],
+          "tile": [
+            3047,
+            3205,
+            0
+          ],
           "radius": 2
         },
         {
@@ -484,7 +802,11 @@
           "id": 2590,
           "name": "Ladder",
           "action": "Climb-down",
-          "tile": [3049, 3208, 1],
+          "tile": [
+            3049,
+            3208,
+            1
+          ],
           "radius": 2
         },
         {
@@ -493,7 +815,11 @@
           "target_kind": "loc",
           "target": "Hole",
           "target_id": 2589,
-          "tile": [3047, 9639, 1],
+          "tile": [
+            3047,
+            9639,
+            1
+          ],
           "radius": 2
         },
         {
@@ -502,7 +828,11 @@
           "target_kind": "loc",
           "target": "Hole",
           "target_id": 2589,
-          "tile": [3047, 9639, 1],
+          "tile": [
+            3047,
+            9639,
+            1
+          ],
           "radius": 2
         },
         {
@@ -511,7 +841,11 @@
           "target_kind": "loc",
           "target": "Hole",
           "target_id": 2589,
-          "tile": [3047, 9639, 1],
+          "tile": [
+            3047,
+            9639,
+            1
+          ],
           "radius": 2
         }
       ]
@@ -519,7 +853,9 @@
     {
       "stage": 7,
       "comment": "Leave repaired ship, hire Ned in Draynor, and hand him the Crandor map",
-      "journal_markers": ["still need to find a captain"],
+      "journal_markers": [
+        "still need to find a captain"
+      ],
       "steps": [
         {
           "kind": "interact",
@@ -527,9 +863,21 @@
           "id": 2592,
           "name": "Ladder",
           "action": "Climb-up",
-          "tile": [3048, 9640, 2],
+          "tile": [
+            3048,
+            9640,
+            2
+          ],
           "radius": 3,
-          "skip_if": { "not_in_area": [3040, 9630, 3055, 9648, 2] }
+          "skip_if": {
+            "not_in_area": [
+              3040,
+              9630,
+              3055,
+              9648,
+              2
+            ]
+          }
         },
         {
           "kind": "interact",
@@ -537,14 +885,30 @@
           "id": 2594,
           "name": "Gangplank",
           "action": "Cross",
-          "tile": [3047, 3206, 1],
+          "tile": [
+            3047,
+            3206,
+            1
+          ],
           "radius": 3,
-          "skip_if": { "not_in_area": [3042, 3200, 3055, 3214, 1] }
+          "skip_if": {
+            "not_in_area": [
+              3042,
+              3200,
+              3055,
+              3214,
+              1
+            ]
+          }
         },
         {
           "kind": "talk",
           "npc": "Ned",
-          "tile": [3100, 3258, 0],
+          "tile": [
+            3100,
+            3258,
+            0
+          ],
           "radius": 4,
           "choices": [
             "You're a sailor? Could you take me to the island of Crandor?"
@@ -556,7 +920,11 @@
           "target_kind": "npc",
           "target": "Ned",
           "target_id": 918,
-          "tile": [3100, 3258, 0],
+          "tile": [
+            3100,
+            3258,
+            0
+          ],
           "radius": 4
         }
       ]
@@ -565,14 +933,30 @@
       "stage": 8,
       "stage_max": 9,
       "comment": "Equip best legal melee gear + Dragonfire shield + fresh food, sail to Crandor, slay Elvarg with Neural PvE",
-      "journal_markers": ["set sail for Crandor", "kill the dragon"],
+      "journal_markers": [
+        "set sail for Crandor",
+        "kill the dragon"
+      ],
       "steps": [
+        {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 2,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "4doseprayerrestore",
+            "has_qty": 2
+          },
+          "comment": "Withdraw 2 prayer potions for Protect from Melee uptime"
+        },
         {
           "kind": "equip",
           "style": "melee",
-          "locked_slots": { "lefthand": "antidragonbreathshield" },
-          "food_hp": 280,
-          "reserved_slots": 2
+          "locked_slots": {
+            "lefthand": "antidragonbreathshield"
+          },
+          "food_hp": 500,
+          "reserved_slots": 5
         },
         {
           "kind": "interact",
@@ -580,9 +964,21 @@
           "id": 2593,
           "name": "Gangplank",
           "action": "Cross",
-          "tile": [3047, 3205, 0],
+          "tile": [
+            3047,
+            3205,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "in_area": [2815, 3220, 2875, 3310, 0] }
+          "skip_if": {
+            "in_area": [
+              2815,
+              3220,
+              2875,
+              3310,
+              0
+            ]
+          }
         },
         {
           "kind": "interact",
@@ -590,17 +986,43 @@
           "id": 2590,
           "name": "Ladder",
           "action": "Climb-down",
-          "tile": [3049, 3208, 1],
+          "tile": [
+            3049,
+            3208,
+            1
+          ],
           "radius": 2,
-          "skip_if": { "in_area": [2815, 3220, 2875, 3310, 0] }
+          "skip_if": {
+            "in_area": [
+              2815,
+              3220,
+              2875,
+              3310,
+              0
+            ]
+          }
         },
         {
           "kind": "talk",
           "npc": "Ned",
-          "tile": [3047, 9640, 3],
+          "tile": [
+            3047,
+            9640,
+            3
+          ],
           "radius": 5,
-          "choices": ["Yep lets go!"],
-          "skip_if": { "in_area": [2815, 3220, 2875, 3310, 0] }
+          "choices": [
+            "Yep lets go!"
+          ],
+          "skip_if": {
+            "in_area": [
+              2815,
+              3220,
+              2875,
+              3310,
+              0
+            ]
+          }
         },
         {
           "kind": "interact",
@@ -608,9 +1030,21 @@
           "id": 2609,
           "name": "Rock opening",
           "action": "Climb-down",
-          "tile": [2833, 3255, 0],
+          "tile": [
+            2833,
+            3255,
+            0
+          ],
           "radius": 2,
-          "skip_if": { "in_area": [2820, 9590, 2870, 9670, 0] }
+          "skip_if": {
+            "in_area": [
+              2820,
+              9590,
+              2870,
+              9670,
+              0
+            ]
+          }
         },
         {
           "kind": "interact",
@@ -618,19 +1052,35 @@
           "id": 2608,
           "name": "Gate",
           "action": "Open",
-          "tile": [2846, 9637, 0],
+          "tile": [
+            2846,
+            9637,
+            0
+          ],
           "radius": 1,
-          "skip_if": { "in_area": [2847, 9625, 2865, 9645, 0] }
+          "skip_if": {
+            "in_area": [
+              2847,
+              9625,
+              2865,
+              9645,
+              0
+            ]
+          }
         },
         {
           "kind": "combat",
           "npc": "Elvarg",
           "npc_id": 742,
-          "tile": [2852, 9637, 0],
+          "tile": [
+            2852,
+            9637,
+            0
+          ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
-          "budget_ticks": 450
+          "budget_ticks": 900
         }
       ]
     }

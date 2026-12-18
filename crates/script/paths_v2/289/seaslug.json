@@ -378,7 +378,9 @@
           "skip_if": {
             "has_item": "torch_lit"
           },
-          "comment": "Rub the dry sticks together to light the torch (Firemaking 30)"
+          "comment": "Rub the dry sticks together to light the torch (Firemaking 30)",
+          "until_item": "torch_lit",
+          "until_qty": 1
         }
       ]
     },
@@ -527,6 +529,22 @@
         "I need to take the boat back to shore"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2784,
+            3286,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Climb down from the crane level to the platform floor"
+        },
         {
           "kind": "talk",
           "npc": "Holgart",

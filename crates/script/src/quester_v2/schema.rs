@@ -59,6 +59,9 @@ pub struct QuestDoc {
     /// Backpack slots reserved for quest items/loot when budgeting food.
     #[serde(default)]
     pub reserved_slots: Option<usize>,
+    /// Reusable named step sequences expanded at load time via `kind: "call"`.
+    #[serde(default)]
+    pub macros: BTreeMap<String, Vec<QuestStep>>,
     /// Stage-indexed sequences executed in order as quest progress advances.
     pub sequences: Vec<QuestSequence>,
 }
@@ -189,6 +192,12 @@ pub enum QuestStep {
         #[serde(default)]
         continue_only: bool,
         #[serde(default)]
+        until_dialog: Option<String>,
+        #[serde(default)]
+        until_item: Option<String>,
+        #[serde(default)]
+        rewind_to: Option<usize>,
+        #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
         comment: Option<String>,
@@ -211,6 +220,23 @@ pub enum QuestStep {
         until_item: Option<String>,
         #[serde(default = "default_one")]
         until_qty: i32,
+        /// Optional repeat-until chat substring (e.g. railing repair / web slash retries).
+        #[serde(default)]
+        until_chat: Option<String>,
+        /// Optional repeat-until player lands inside `[min_x, min_z, max_x, max_z, level]`.
+        #[serde(default)]
+        until_in_area: Option<[i32; 5]>,
+        /// Optional repeat-until player leaves `[min_x, min_z, max_x, max_z, level]`.
+        #[serde(default)]
+        until_not_in_area: Option<[i32; 5]>,
+        #[serde(default)]
+        drop_items: Vec<String>,
+        #[serde(default)]
+        allow_wilderness: Option<bool>,
+        #[serde(default)]
+        allow_teleports: Option<bool>,
+        #[serde(default)]
+        rewind_to: Option<usize>,
         #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
@@ -232,6 +258,10 @@ pub enum QuestStep {
         /// Optional repetition count: `None` or `Some(1)` = once, `Some(0)` = repeat while source item is held.
         #[serde(default)]
         repeat: Option<u32>,
+        #[serde(default)]
+        skip_if_missing: bool,
+        #[serde(default)]
+        rewind_to: Option<usize>,
         #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
@@ -264,6 +294,8 @@ pub enum QuestStep {
         #[serde(default)]
         min_free_slots: Option<usize>,
         #[serde(default)]
+        unequip_only: bool,
+        #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
         comment: Option<String>,
@@ -277,8 +309,8 @@ pub enum QuestStep {
         tile: Option<[i32; 3]>,
         #[serde(default = "default_radius")]
         radius: i32,
-        /// Defaults to `true` (Neural PvE combat when compiled with `neural-combat`).
-        #[serde(default = "default_true")]
+        /// Defaults to `false` (deterministic `Combat` state machine; set `true` to opt into neural PvE).
+        #[serde(default)]
         neural: bool,
         #[serde(default)]
         loot: Option<String>,
@@ -295,6 +327,17 @@ pub enum QuestStep {
         tile: [i32; 3],
         #[serde(default = "default_walk_radius")]
         radius: i32,
+        /// Emit a direct client `WalkTo` click instead of querying the global navpack.
+        /// Used for short intra-scene hops where the navpack would route through an
+        /// unwanted transport (e.g., chopping a jungle border tree that spills holy water).
+        #[serde(default)]
+        direct: bool,
+        #[serde(default)]
+        allow_wilderness: Option<bool>,
+        #[serde(default)]
+        allow_teleports: Option<bool>,
+        #[serde(default)]
+        rewind_to: Option<usize>,
         #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
@@ -302,6 +345,10 @@ pub enum QuestStep {
     },
     Widget {
         component_id: i32,
+        #[serde(default)]
+        make_slot: Option<i32>,
+        #[serde(default)]
+        make_item_id: Option<i32>,
         #[serde(default)]
         target_kind: Option<TargetKind>,
         #[serde(default)]
@@ -317,6 +364,8 @@ pub enum QuestStep {
         #[serde(default)]
         repeat: Option<u32>,
         #[serde(default)]
+        until_chat: Option<String>,
+        #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
         comment: Option<String>,
@@ -328,6 +377,8 @@ pub enum QuestStep {
         until_chat: Option<String>,
         #[serde(default)]
         close_modal: bool,
+        #[serde(default)]
+        no_eat: bool,
         #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
@@ -342,6 +393,28 @@ pub enum QuestStep {
         #[serde(default)]
         comment: Option<String>,
     },
+    Repeat {
+        #[serde(default)]
+        until: Option<SkipCondition>,
+        #[serde(default = "default_repeat_max")]
+        max_iters: u16,
+        steps: Vec<QuestStep>,
+        #[serde(default)]
+        skip_if: Option<SkipCondition>,
+        #[serde(default)]
+        comment: Option<String>,
+    },
+    Call {
+        name: String,
+        #[serde(default)]
+        skip_if: Option<SkipCondition>,
+        #[serde(default)]
+        comment: Option<String>,
+    },
+}
+
+fn default_repeat_max() -> u16 {
+    20
 }
 
 fn default_wait_ticks() -> u16 {
@@ -363,15 +436,38 @@ fn default_walk_radius() -> i32 {
     2
 }
 
-fn default_true() -> bool {
-    true
-}
-
 fn default_combat_budget() -> u16 {
     600
 }
 
 impl QuestStep {
+    pub fn allow_wilderness(&self) -> Option<bool> {
+        match self {
+            Self::Acquire {
+                allow_wilderness, ..
+            }
+            | Self::Walk {
+                allow_wilderness, ..
+            }
+            | Self::Interact {
+                allow_wilderness, ..
+            } => *allow_wilderness,
+            _ => None,
+        }
+    }
+
+    pub fn allow_teleports(&self) -> Option<bool> {
+        match self {
+            Self::Walk {
+                allow_teleports, ..
+            }
+            | Self::Interact {
+                allow_teleports, ..
+            } => *allow_teleports,
+            _ => None,
+        }
+    }
+
     pub fn summary(&self) -> String {
         if let Some(comment) = self.comment() {
             if !comment.trim().is_empty() {
@@ -424,7 +520,19 @@ impl QuestStep {
                 None => format!("Wait {ticks} ticks"),
             },
             Self::Custom { handler, .. } => format!("Puzzle: {handler}"),
+            Self::Repeat { steps, .. } => format!("Repeat ({} steps)", steps.len()),
+            Self::Call { name, .. } => format!("Call {name}"),
             _ => String::new(),
+        }
+    }
+
+    pub fn rewind_to(&self) -> Option<usize> {
+        match self {
+            Self::Walk { rewind_to, .. }
+            | Self::Interact { rewind_to, .. }
+            | Self::Talk { rewind_to, .. }
+            | Self::Use { rewind_to, .. } => *rewind_to,
+            _ => None,
         }
     }
 
@@ -439,7 +547,9 @@ impl QuestStep {
             | Self::Walk { comment, .. }
             | Self::Widget { comment, .. }
             | Self::Wait { comment, .. }
-            | Self::Custom { comment, .. } => comment.as_deref(),
+            | Self::Custom { comment, .. }
+            | Self::Repeat { comment, .. }
+            | Self::Call { comment, .. } => comment.as_deref(),
         }
     }
 
@@ -454,7 +564,9 @@ impl QuestStep {
             | Self::Walk { skip_if, .. }
             | Self::Widget { skip_if, .. }
             | Self::Wait { skip_if, .. }
-            | Self::Custom { skip_if, .. } => skip_if.as_ref(),
+            | Self::Custom { skip_if, .. }
+            | Self::Repeat { skip_if, .. }
+            | Self::Call { skip_if, .. } => skip_if.as_ref(),
         }
     }
 }

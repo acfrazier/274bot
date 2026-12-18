@@ -169,7 +169,7 @@ pub(super) fn label(supply: &dyn Supply, id: i32) -> std::sync::Arc<str> {
         return std::sync::Arc::from("coins");
     }
     match supply.item(id) {
-        Some(item) => std::sync::Arc::from(item.alias),
+        Some(item) => std::sync::Arc::from(item.name),
         None => std::sync::Arc::from(format!("item {id}")),
     }
 }

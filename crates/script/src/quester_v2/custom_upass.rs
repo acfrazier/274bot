@@ -6,7 +6,7 @@
 //! across to `x < 2467` (arrival `[2466, 9677, 0]`) once all 3 lanes are known.
 
 use super::emit::PendingEmit;
-use super::exec::{walk_near, StepPoll};
+use super::exec::{latest_chat_seq, walk_near, StepPoll};
 use crate::interact::InteractReq;
 use crate::native::walk::Walk;
 use crate::native::{ActionError, ActionHandle, NativeTick, WalkOptions};
@@ -33,6 +33,7 @@ enum Phase {
         col: usize,
         lane: u8,
         start_tick: u64,
+        since_seq: i32,
     },
     ClimbPit {
         last_click_tick: Option<u64>,
@@ -94,7 +95,8 @@ impl UpassGridExec {
                 col,
                 lane,
                 start_tick,
-            }) => self.poll_observe(col, lane, start_tick, tick),
+                since_seq,
+            }) => self.poll_observe(col, lane, start_tick, since_seq, tick),
             Some(Phase::ClimbPit { .. }) | None => self.begin_next_move(here, tick),
         }
     }
@@ -147,12 +149,14 @@ impl UpassGridExec {
         col: usize,
         lane: u8,
         start_tick: u64,
+        since_seq: i32,
         tick: &mut NativeTick<'_>,
     ) -> Result<StepPoll, ActionError> {
         let now = tick.cx.evidence().tick;
-        let trapped = saw_trap_message(&tick.cx.snapshot());
+        let trapped = saw_trap_message(&tick.cx.snapshot(), since_seq);
         if trapped {
             self.tried_mask[col] |= 1u8 << lane;
+            self.active_probe = None;
             self.phase = Some(Phase::ClimbPit {
                 last_click_tick: None,
             });
@@ -167,6 +171,7 @@ impl UpassGridExec {
             col,
             lane,
             start_tick,
+            since_seq,
         });
         Ok(working())
     }
@@ -180,7 +185,8 @@ impl UpassGridExec {
         if last.is_none_or(|t| now.saturating_sub(t) >= 4) {
             let req = {
                 let snap = tick.cx.snapshot();
-                find_hand_holds(&snap, self.hand_holds_id).map(|loc| InteractReq::Loc {
+                let here = snap.here().map(|h| h.value);
+                find_hand_holds(&snap, self.hand_holds_id, here).map(|loc| InteractReq::Loc {
                     x: loc.tile.x,
                     z: loc.tile.z,
                     level: loc.tile.level,
@@ -203,15 +209,28 @@ impl UpassGridExec {
         Ok(working())
     }
 
+    fn start_walk_to(
+        &mut self,
+        target: WorldTile,
+        radius: i32,
+        tick: &mut NativeTick<'_>,
+    ) -> Result<StepPoll, ActionError> {
+        let req = walk_near(target, radius, self.walk_opts, tick.cx.evidence());
+        self.phase = Some(Phase::Walk(tick.actions.begin::<Walk>(req, &mut tick.cx)?));
+        Ok(working())
+    }
+
     fn begin_next_move(
         &mut self,
         here: WorldTile,
         tick: &mut NativeTick<'_>,
     ) -> Result<StepPoll, ActionError> {
         if here.x > ENTRY_TILE.x + 2 {
-            let req = walk_near(ENTRY_TILE, 1, self.walk_opts, tick.cx.evidence());
-            self.phase = Some(Phase::Walk(tick.actions.begin::<Walk>(req, &mut tick.cx)?));
-            return Ok(working());
+            return self.start_walk_to(ENTRY_TILE, 1, tick);
+        }
+        if let Some(step) = self.next_safe_bridge_tile(here) {
+            self.active_probe = None;
+            return self.start_walk_to(step, 0, tick);
         }
         if let Some((col, lane)) = self.next_unknown_probe() {
             self.active_probe = Some((col, lane));
@@ -225,21 +244,32 @@ impl UpassGridExec {
                     col,
                     lane,
                     start_tick: tick.cx.evidence().tick,
+                    since_seq: latest_chat_seq(&tick.cx.snapshot()),
                 });
                 return Ok(working());
             }
-            let req = walk_near(target, 0, self.walk_opts, tick.cx.evidence());
-            self.phase = Some(Phase::Walk(tick.actions.begin::<Walk>(req, &mut tick.cx)?));
-            return Ok(working());
+            return self.start_walk_to(target, 0, tick);
         }
         let exit = WorldTile {
             x: EXIT_X,
             z: lane_z(self.known[2].unwrap_or(3)),
             level: 0,
         };
-        let req = walk_near(exit, 0, self.walk_opts, tick.cx.evidence());
-        self.phase = Some(Phase::Walk(tick.actions.begin::<Walk>(req, &mut tick.cx)?));
-        Ok(working())
+        self.start_walk_to(exit, 0, tick)
+    }
+
+    fn next_safe_bridge_tile(&self, here: WorldTile) -> Option<WorldTile> {
+        for (&known, &probe_x) in self.known.iter().zip(PROBE_X.iter()) {
+            let lane = known?;
+            if here.x > probe_x {
+                return Some(WorldTile {
+                    x: probe_x,
+                    z: lane_z(lane),
+                    level: 0,
+                });
+            }
+        }
+        None
     }
 
     fn next_unknown_probe(&self) -> Option<(usize, u8)> {
@@ -278,14 +308,13 @@ const fn working() -> StepPoll {
     }
 }
 
-fn saw_trap_message(snapshot: &api::snapshot::SnapshotView<'_>) -> bool {
-    let Some(lines) = snapshot.chat_lines(0) else {
+fn saw_trap_message(snapshot: &api::snapshot::SnapshotView<'_>, since_seq: i32) -> bool {
+    let Some(lines) = snapshot.chat_lines(since_seq) else {
         return false;
     };
     let found = lines
         .value
         .iter()
-        .take(4)
         .any(|row| row.text.contains("It's a trap!"));
     found
 }
@@ -301,9 +330,17 @@ fn is_hand_holds(loc: &api::snapshot::LocView, hand_holds_id: Option<i32>) -> bo
 fn find_hand_holds<'a>(
     snapshot: &'a api::snapshot::SnapshotView<'_>,
     hand_holds_id: Option<i32>,
+    here: Option<WorldTile>,
 ) -> Option<&'a api::snapshot::LocView> {
     let rows = snapshot.locs()?;
-    rows.value
+    let mut iter = rows
+        .value
         .iter()
-        .find(|loc| is_hand_holds(loc, hand_holds_id))
+        .filter(|loc| is_hand_holds(loc, hand_holds_id));
+    match here {
+        Some(origin) => {
+            iter.min_by_key(|loc| (loc.tile.x - origin.x).abs() + (loc.tile.z - origin.z).abs())
+        }
+        None => iter.next(),
+    }
 }

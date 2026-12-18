@@ -21,7 +21,7 @@
       "qty": 1
     },
     {
-      "item": "bucket_empty",
+      "item": "bucket_milk",
       "qty": 1
     },
     {
@@ -49,9 +49,6 @@
           "choices": [
             "Well, I suppose I could"
           ],
-          "skip_if": {
-            "varp_bit_set": 1
-          },
           "comment": "Accept the challenge of finding Fluffs"
         }
       ]
@@ -67,9 +64,6 @@
           "kind": "acquire",
           "item": "coins",
           "qty": 100,
-          "skip_if": {
-            "varp_bit_set": 2
-          },
           "comment": "Have 100 coins to pay the boy"
         },
         {
@@ -85,9 +79,6 @@
             "What will make you tell me?",
             "Okay then, I'll pay."
           ],
-          "skip_if": {
-            "varp_bit_set": 2
-          },
           "comment": "Buy the play area location from Shilop (Wilough if he is the one present)"
         }
       ]
@@ -131,18 +122,9 @@
         },
         {
           "kind": "acquire",
-          "item": "bucket_empty",
-          "qty": 1,
-          "skip_if": {
-            "has_item": "bucket_milk"
-          },
-          "comment": "Grab an empty bucket in Lumbridge"
-        },
-        {
-          "kind": "acquire",
           "item": "bucket_milk",
           "qty": 1,
-          "method": "craft",
+          "method": "auto",
           "skip_if": {
             "has_item": "bucket_milk"
           },
@@ -168,7 +150,13 @@
                 ]
               },
               {
-                "on_level": 1
+                "in_area": [
+                  3288,
+                  3493,
+                  3327,
+                  3527,
+                  1
+                ]
               }
             ]
           },
@@ -197,7 +185,13 @@
                 ]
               },
               {
-                "on_level": 1
+                "in_area": [
+                  3288,
+                  3493,
+                  3327,
+                  3527,
+                  1
+                ]
               }
             ]
           },
@@ -212,7 +206,13 @@
           ],
           "radius": 1,
           "skip_if": {
-            "on_level": 1
+            "in_area": [
+              3288,
+              3493,
+              3327,
+              3527,
+              1
+            ]
           },
           "comment": "Walk to the base of the ladder"
         },
@@ -228,7 +228,13 @@
           ],
           "radius": 4,
           "skip_if": {
-            "on_level": 1
+            "in_area": [
+              3288,
+              3493,
+              3327,
+              3527,
+              1
+            ]
           },
           "comment": "Climb up to the mill floor"
         },
@@ -253,9 +259,6 @@
             1
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 3
-          },
           "comment": "Give Fluffs a bucket of milk"
         }
       ]
@@ -402,9 +405,6 @@
             1
           ],
           "radius": 4,
-          "skip_if": {
-            "varp_bit_set": 4
-          },
           "comment": "Give Fluffs the seasoned sardine"
         }
       ]
@@ -448,11 +448,11 @@
         {
           "kind": "walk",
           "tile": [
-            3305,
-            3504,
+            3308,
+            3508,
             0
           ],
-          "radius": 1,
+          "radius": 4,
           "skip_if": {
             "has_item": "gertrudekittens"
           },
@@ -469,8 +469,6 @@
             0
           ],
           "radius": 1,
-          "until_item": "gertrudekittens",
-          "until_qty": 1,
           "skip_if": {
             "has_item": "gertrudekittens"
           },
@@ -487,12 +485,23 @@
             0
           ],
           "radius": 1,
-          "until_item": "gertrudekittens",
-          "until_qty": 1,
           "skip_if": {
             "has_item": "gertrudekittens"
           },
           "comment": "Search the west crate"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3308,
+            3505,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "gertrudekittens"
+          },
+          "comment": "Walk around the east side of the shack to avoid the crate-blocked doorway at (3302,3503)"
         },
         {
           "kind": "interact",
@@ -505,8 +514,6 @@
             0
           ],
           "radius": 1,
-          "until_item": "gertrudekittens",
-          "until_qty": 1,
           "skip_if": {
             "has_item": "gertrudekittens"
           },
@@ -523,12 +530,23 @@
             0
           ],
           "radius": 1,
-          "until_item": "gertrudekittens",
-          "until_qty": 1,
           "skip_if": {
             "has_item": "gertrudekittens"
           },
           "comment": "Search the east crate"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3311,
+            3514,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "gertrudekittens"
+          },
+          "comment": "Walk around the north side of the lumber shack to reach the north crate"
         },
         {
           "kind": "interact",
@@ -541,8 +559,6 @@
             0
           ],
           "radius": 1,
-          "until_item": "gertrudekittens",
-          "until_qty": 1,
           "skip_if": {
             "has_item": "gertrudekittens"
           },
@@ -559,8 +575,6 @@
             0
           ],
           "radius": 1,
-          "until_item": "gertrudekittens",
-          "until_qty": 1,
           "skip_if": {
             "has_item": "gertrudekittens"
           },
@@ -648,9 +662,6 @@
         {
           "kind": "wait",
           "ticks": 20,
-          "skip_if": {
-            "varp_bit_set": 5
-          },
           "comment": "Wait for the reunion cutscene to finish"
         }
       ]
@@ -694,11 +705,11 @@
         {
           "kind": "walk",
           "tile": [
-            3305,
-            3504,
+            3308,
+            3508,
             0
           ],
-          "radius": 1,
+          "radius": 4,
           "skip_if": {
             "not_in_area": [
               3288,

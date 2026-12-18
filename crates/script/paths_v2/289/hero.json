@@ -27,16 +27,44 @@
     {
       "skill": "cooking",
       "level": 53
+    },
+    {
+      "skill": "ranged",
+      "level": 85
+    },
+    {
+      "skill": "magic",
+      "level": 75
+    },
+    {
+      "skill": "defence",
+      "level": 60
+    },
+    {
+      "skill": "hitpoints",
+      "level": 60
     }
   ],
   "extra_coins": 131,
   "must_keep": [
+    "coins",
+    "ice_gloves",
     "hot_feather",
+    "lava_eel",
     "petecandlestick",
     "master_thief_armband",
     "grip_keys",
     "id_papers",
-    "misc_key"
+    "misc_key",
+    "4doseprayerrestore",
+    "3doseprayerrestore",
+    "2doseprayerrestore",
+    "1doseprayerrestore",
+    "airrune",
+    "firerune",
+    "chaosrune",
+    "jail_key",
+    "dusty_key"
   ],
   "items": [
     {
@@ -64,8 +92,36 @@
       "qty": 5
     },
     {
+      "item": "yew_shortbow",
+      "qty": 1
+    },
+    {
       "item": "rune_arrow",
       "qty": 100
+    },
+    {
+      "item": "4doseprayerrestore",
+      "qty": 4
+    },
+    {
+      "item": "airrune",
+      "qty": 250
+    },
+    {
+      "item": "firerune",
+      "qty": 350
+    },
+    {
+      "item": "chaosrune",
+      "qty": 100
+    },
+    {
+      "item": "misc_key",
+      "qty": 1
+    },
+    {
+      "item": "petecandlestick",
+      "qty": 1
     }
   ],
   "gear": {
@@ -112,6 +168,70 @@
           "comment": "Ensure a pickaxe is held to clear the rockslide"
         },
         {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 4,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "4doseprayerrestore",
+            "has_qty": 4
+          },
+          "comment": "Withdraw 2 prayer potions for Protect from Melee uptime against Ice Queen"
+        },
+        {
+          "kind": "acquire",
+          "item": "airrune",
+          "qty": 250,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "airrune",
+            "has_qty": 250
+          },
+          "comment": "Withdraw air runes for Ice Queen Fire Bolt"
+        },
+        {
+          "kind": "acquire",
+          "item": "firerune",
+          "qty": 350,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "firerune",
+            "has_qty": 350
+          },
+          "comment": "Withdraw fire runes for Ice Queen Fire Bolt"
+        },
+        {
+          "kind": "acquire",
+          "item": "chaosrune",
+          "qty": 100,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "chaosrune",
+            "has_qty": 100
+          },
+          "comment": "Withdraw chaos runes for Ice Queen Fire Bolt"
+        },
+        {
+          "kind": "equip",
+          "style": "magic",
+          "food_hp": 360,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ice_gloves"
+              },
+              {
+                "worn_item": "ice_gloves"
+              },
+              {
+                "has_item": "hot_feather"
+              }
+            ]
+          },
+          "comment": "Gear up for the Ice Queen before climbing White Wolf Mountain",
+          "reserved_slots": 5
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "herorockslide",
@@ -132,15 +252,32 @@
               },
               {
                 "has_item": "hot_feather"
+              },
+              {
+                "in_area": [
+                  2820,
+                  9900,
+                  2890,
+                  9980,
+                  0
+                ]
               }
             ]
           },
           "comment": "Clear the rockslide blocking the Ice Queen's cave"
         },
         {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 120,
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1759,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2845,
+            3516,
+            0
+          ],
+          "radius": 2,
           "skip_if": {
             "any": [
               {
@@ -151,10 +288,19 @@
               },
               {
                 "has_item": "hot_feather"
+              },
+              {
+                "in_area": [
+                  2820,
+                  9900,
+                  2890,
+                  9980,
+                  0
+                ]
               }
             ]
           },
-          "comment": "Gear up for the Ice Queen"
+          "comment": "Climb down the White Wolf Mountain ladder into the Ice Queen's lair"
         },
         {
           "kind": "combat",
@@ -165,10 +311,10 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "ice_gloves",
           "kill_count": 1,
-          "budget_ticks": 200,
+          "budget_ticks": 600,
           "skip_if": {
             "any": [
               {
@@ -194,6 +340,72 @@
         "I need to defeat the firebird on Entrana"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2845,
+            9916,
+            0
+          ],
+          "radius": 3,
+          "until_not_in_area": [
+            2816,
+            9880,
+            2910,
+            9980,
+            0
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2816,
+              9880,
+              2910,
+              9980,
+              0
+            ]
+          },
+          "comment": "Leave Ice Queen cavern before banking weapons and armour for Entrana"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "hands": "ice_gloves"
+          },
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2816,
+                  3328,
+                  2879,
+                  3391,
+                  0
+                ]
+              },
+              {
+                "has_item": "hot_feather"
+              }
+            ]
+          },
+          "comment": "Wear ice gloves so the fire feather can be picked up",
+          "forbid_slots": [
+            "hat",
+            "cape",
+            "neck",
+            "righthand",
+            "torso",
+            "lefthand",
+            "legs",
+            "feet",
+            "ring",
+            "quiver"
+          ],
+          "food_hp": 100,
+          "reserved_slots": 6
+        },
         {
           "kind": "talk",
           "npc": "Monk of Entrana",
@@ -222,24 +434,8 @@
               }
             ]
           },
-          "comment": "Sail to Entrana unarmed and unarmoured"
-        },
-        {
-          "kind": "equip",
-          "locked_slots": {
-            "lefthand": "ice_gloves"
-          },
-          "skip_if": {
-            "any": [
-              {
-                "worn_item": "ice_gloves"
-              },
-              {
-                "has_item": "hot_feather"
-              }
-            ]
-          },
-          "comment": "Wear ice gloves so the fire feather can be picked up"
+          "comment": "Sail to Entrana unarmed and unarmoured",
+          "until_dialog": "All is satisfactory"
         },
         {
           "kind": "combat",
@@ -250,7 +446,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "hot_feather",
           "kill_count": 1,
           "budget_ticks": 200,
@@ -356,6 +552,16 @@
           "comment": "Identify the herb"
         },
         {
+          "kind": "acquire",
+          "item": "vial_water",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "vial_water"
+          },
+          "comment": "Withdraw vial_water from bank before use"
+        },
+        {
           "kind": "use",
           "item": "harralander",
           "target_kind": "item",
@@ -405,6 +611,16 @@
           "comment": "Mix slime with harralander to make blamish oil"
         },
         {
+          "kind": "acquire",
+          "item": "fishing_rod",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "fishing_rod"
+          },
+          "comment": "Withdraw fishing_rod from bank before use"
+        },
+        {
           "kind": "use",
           "item": "blamish_oil",
           "target_kind": "item",
@@ -440,6 +656,158 @@
             ]
           },
           "comment": "Buy fishing bait from Harry"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 160,
+          "reserved_slots": 10,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "dusty_key"
+              },
+              {
+                "has_item": "raw_lava_eel"
+              },
+              {
+                "has_item": "lava_eel"
+              }
+            ]
+          },
+          "comment": "Re-equip melee gear after Entrana to kill the Taverley Dungeon Jailer for the dusty key"
+        },
+        {
+          "kind": "combat",
+          "npc": "Jailer",
+          "npc_id": 201,
+          "tile": [
+            2933,
+            9693,
+            0
+          ],
+          "radius": 10,
+          "neural": false,
+          "loot": "jail_key",
+          "kill_count": 1,
+          "budget_ticks": 300,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "jail_key"
+              },
+              {
+                "has_item": "dusty_key"
+              },
+              {
+                "has_item": "raw_lava_eel"
+              },
+              {
+                "has_item": "lava_eel"
+              }
+            ]
+          },
+          "comment": "Defeat the Taverley Dungeon Jailer for the jail key"
+        },
+        {
+          "kind": "use",
+          "item": "jail_key",
+          "target_kind": "loc",
+          "target": "Door",
+          "target_id": 2631,
+          "tile": [
+            2931,
+            9690,
+            0
+          ],
+          "radius": 4,
+          "repeat": 1,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2926,
+                  9680,
+                  2934,
+                  9689,
+                  0
+                ]
+              },
+              {
+                "has_item": "dusty_key"
+              },
+              {
+                "has_item": "raw_lava_eel"
+              },
+              {
+                "has_item": "lava_eel"
+              }
+            ]
+          },
+          "comment": "Unlock Velrak's cell door with the jail key"
+        },
+        {
+          "kind": "talk",
+          "npc": "Velrak the explorer",
+          "npc_id": 798,
+          "tile": [
+            2931,
+            9685,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "So... do you know anywhere good to explore?",
+            "Yes please!"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "dusty_key"
+              },
+              {
+                "has_item": "raw_lava_eel"
+              },
+              {
+                "has_item": "lava_eel"
+              }
+            ]
+          },
+          "comment": "Ask Velrak for the dusty key to the deeper Taverley Dungeon"
+        },
+        {
+          "kind": "use",
+          "item": "dusty_key",
+          "target_kind": "loc",
+          "target": "Gate",
+          "target_id": 2623,
+          "tile": [
+            2924,
+            9803,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "raw_lava_eel"
+              },
+              {
+                "has_item": "lava_eel"
+              },
+              {
+                "in_area": [
+                  2875,
+                  9740,
+                  2923,
+                  9820,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Unlock the Taverley Dungeon deep gate with the dusty key"
         },
         {
           "kind": "interact",
@@ -500,10 +868,39 @@
             0
           ],
           "radius": 6,
-          "skip_if": {
-            "varp_bit_set": 3
-          },
           "comment": "Discuss the master thief's armband with Straven"
+        },
+        {
+          "kind": "acquire",
+          "item": "misc_key",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "misc_key"
+          },
+          "comment": "Withdraw the Black Arm partner's miscellaneous key before sailing to Brimhaven"
+        },
+        {
+          "kind": "equip",
+          "style": "ranged",
+          "locked_slots": {
+            "righthand": "yew_shortbow",
+            "quiver": "rune_arrow"
+          },
+          "food_hp": 200,
+          "reserved_slots": 6,
+          "comment": "Gear up ranged (yew shortbow + rune arrows) before Scarface Pete's hideout"
+        },
+        {
+          "kind": "acquire",
+          "item": "coins",
+          "qty": 100,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "coins",
+            "has_qty": 60
+          },
+          "comment": "Ensure boat fare coins are carried before sailing to Brimhaven"
         },
         {
           "kind": "talk",
@@ -515,12 +912,33 @@
           ],
           "radius": 6,
           "choices": [
-            "Do you sell Gherkins?"
+            "Do you sell Gherkins?",
+            "Yes please."
           ],
-          "skip_if": {
-            "varp_bit_set": 3
-          },
           "comment": "Give Alfonse the Phoenix password 'Gherkin'"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2628,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2788,
+            3189,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2787,
+              3190,
+              2798,
+              3193,
+              0
+            ]
+          },
+          "comment": "Open the kitchen door into Charlie the cook's kitchen"
         },
         {
           "kind": "talk",
@@ -530,29 +948,62 @@
             3191,
             0
           ],
-          "radius": 4,
+          "radius": 2,
           "choices": [
             "I'm a fellow member of the Phoenix gang.",
             "I want to steal Scarface Pete's candlesticks."
           ],
-          "skip_if": {
-            "varp_bit_set": 4
-          },
           "comment": "Charlie reveals the secret door into Scarface Pete's hideout"
         }
       ]
     },
     {
       "stage": 5,
-      "comment": "Enter the mansion via the kitchen panel, get Grip's key, kill Grip and loot the candlestick chest",
+      "comment": "Enter Scarface Pete's hideout via the kitchen panel, unlock the side door with the partner's miscellaneous key, and range Grip",
       "journal_markers": [
-        "Charlie told me about a secret door",
-        "A rival gang member collected a candlestick for me"
+        "Charlie told me about a secret door"
       ],
       "steps": [
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2628,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2788,
+            3189,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2787,
+                  3190,
+                  2798,
+                  3193,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2770,
+                  3180,
+                  2786,
+                  3200,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Re-enter Charlie the cook's kitchen after banking"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2629,
           "name": "Wall",
           "action": "Push",
           "tile": [
@@ -565,112 +1016,85 @@
             "in_area": [
               2770,
               3180,
-              2790,
+              2786,
               3200,
               0
             ]
           },
-          "comment": "Push the kitchen panel to enter Scarface Pete's mansion"
+          "comment": "Push the kitchen panel to enter Scarface Pete's courtyard"
         },
         {
-          "kind": "talk",
-          "npc": "Grip",
+          "kind": "walk",
           "tile": [
-            2774,
-            3192,
+            2781,
+            3196,
             0
           ],
-          "radius": 4,
-          "choices": [
-            "Anything I can do now?"
-          ],
+          "radius": 0,
           "skip_if": {
-            "has_item": "misc_key"
+            "in_area": [
+              2780,
+              3197,
+              2782,
+              3199,
+              0
+            ]
           },
-          "comment": "Ask Grip for work and receive the miscellaneous key"
+          "comment": "Stand directly south of Door 2622 (angle=3 south wall of 2781,3197) before unlocking with misc_key"
         },
         {
           "kind": "use",
           "item": "misc_key",
           "target_kind": "loc",
           "target": "Door",
+          "target_id": 2622,
           "tile": [
             2781,
-            3198,
+            3197,
             0
           ],
-          "radius": 2,
-          "repeat": 0,
+          "radius": 5,
+          "repeat": 1,
           "skip_if": {
             "in_area": [
-              2770,
-              3180,
-              2790,
-              3200,
+              2780,
+              3197,
+              2782,
+              3199,
               0
             ]
           },
-          "comment": "Unlock the side door with Grip's miscellaneous key"
+          "comment": "Unlock the side door with the miscellaneous key to enter the ranged sniping room"
         },
         {
-          "kind": "equip",
-          "style": "ranged",
-          "food_hp": 120,
-          "skip_if": {
-            "has_item": "petecandlestick"
-          },
-          "comment": "Gear up ranged for Grip"
+          "kind": "walk",
+          "tile": [
+            2780,
+            3198,
+            0
+          ],
+          "radius": 0,
+          "comment": "Position behind snipable_wall 2637 within bow range of Grip"
+        },
+        {
+          "kind": "wait",
+          "ticks": 18,
+          "comment": "Hold the firing tile through the cupboard dialogue and Grip's six-tick approach before attacking"
         },
         {
           "kind": "combat",
           "npc": "Grip",
+          "npc_id": 792,
           "tile": [
-            2774,
-            3192,
+            2780,
+            3198,
             0
           ],
-          "radius": 8,
-          "neural": true,
-          "loot": "grip_keys",
+          "radius": 0,
+          "neural": false,
           "kill_count": 1,
-          "budget_ticks": 400,
-          "skip_if": {
-            "has_item": "petecandlestick"
-          },
-          "comment": "Defeat Grip and take the treasure room keyring"
-        },
-        {
-          "kind": "use",
-          "item": "grip_keys",
-          "target_kind": "loc",
-          "target": "Door",
-          "tile": [
-            2774,
-            3196,
-            0
-          ],
-          "radius": 2,
-          "repeat": 0,
-          "skip_if": {
-            "has_item": "petecandlestick"
-          },
-          "comment": "Unlock the treasure room door with Grip's keys"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Chest",
-          "action": "Open",
-          "tile": [
-            2770,
-            3199,
-            0
-          ],
-          "radius": 2,
-          "skip_if": {
-            "has_item": "petecandlestick"
-          },
-          "comment": "Open the chest and take Pete's candlestick"
+          "budget_ticks": 150,
+          "comment": "Defeat Grip with ranged from exact tile (2780,3198) behind snipable_wall 2637 once Black Arm partner summons him"
         }
       ]
     },
@@ -682,6 +1106,132 @@
         "I have all required items"
       ],
       "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2781,
+            3197,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "not_in_area": [
+              2780,
+              3197,
+              2782,
+              3199,
+              0
+            ]
+          },
+          "comment": "Step to inside tile of pete_sidedoor (2622) before opening it to leave the alcove"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2622,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2781,
+            3197,
+            0
+          ],
+          "radius": 2,
+          "until_not_in_area": [
+            2780,
+            3197,
+            2782,
+            3199,
+            0
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2780,
+              3197,
+              2782,
+              3199,
+              0
+            ]
+          },
+          "comment": "Open pete_sidedoor from inside (coordz == 3197 opens free) to leave the ranged alcove"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2629,
+          "name": "Wall",
+          "action": "Push",
+          "tile": [
+            2786,
+            3190,
+            0
+          ],
+          "radius": 2,
+          "until_not_in_area": [
+            2770,
+            3180,
+            2786,
+            3200,
+            0
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2770,
+              3180,
+              2786,
+              3200,
+              0
+            ]
+          },
+          "comment": "Push the kitchen panel from inside Scarface Pete's courtyard back into Charlie's kitchen"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2628,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2788,
+            3190,
+            0
+          ],
+          "radius": 2,
+          "until_not_in_area": [
+            2787,
+            3190,
+            2798,
+            3193,
+            0
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2787,
+              3190,
+              2798,
+              3193,
+              0
+            ]
+          },
+          "comment": "Open Charlie's kitchen door to exit into Brimhaven"
+        },
+        {
+          "kind": "acquire",
+          "item": "petecandlestick",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "petecandlestick"
+              },
+              {
+                "has_item": "master_thief_armband"
+              }
+            ]
+          },
+          "comment": "Withdraw Pete's candlestick traded from the Black Arm partner"
+        },
         {
           "kind": "talk",
           "npc": "Straven",
@@ -695,6 +1245,26 @@
             "has_item": "master_thief_armband"
           },
           "comment": "Hand the candlestick to Straven for the master thief's armband"
+        },
+        {
+          "kind": "acquire",
+          "item": "hot_feather",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "hot_feather"
+          },
+          "comment": "Ensure Entranan firebird feather is in inventory before turning in Hero's Quest"
+        },
+        {
+          "kind": "acquire",
+          "item": "lava_eel",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "lava_eel"
+          },
+          "comment": "Ensure cooked lava eel is in inventory before turning in Hero's Quest"
         },
         {
           "kind": "talk",

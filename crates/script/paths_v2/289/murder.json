@@ -161,80 +161,6 @@
           "comment": "Learn from the poison salesman who bought poison"
         },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2650,
-          "name": "Sinclair family compost heap",
-          "action": "Investigate",
-          "tile": [
-            2730,
-            3572,
-            0
-          ],
-          "radius": 3
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Sinclair family beehive",
-          "action": "Investigate",
-          "tile": [
-            2730,
-            3559,
-            0
-          ],
-          "radius": 3
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Sinclair mansion drain",
-          "action": "Investigate",
-          "tile": [
-            2736,
-            3573,
-            0
-          ],
-          "radius": 3
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2653,
-          "name": "Spiders' nest",
-          "action": "Investigate",
-          "tile": [
-            2740,
-            3574,
-            1
-          ],
-          "radius": 3
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Sinclair family fountain",
-          "action": "Investigate",
-          "tile": [
-            2747,
-            3563,
-            0
-          ],
-          "radius": 3
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Sinclair family crest",
-          "action": "Investigate",
-          "tile": [
-            2746,
-            3573,
-            0
-          ],
-          "radius": 3
-        },
-        {
           "kind": "talk",
           "npc": "Anna",
           "npc_id": 814,
@@ -317,6 +243,80 @@
           "choices": [
             "Why'd you buy poison the other day?"
           ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2650,
+          "name": "Sinclair family compost heap",
+          "action": "Investigate",
+          "tile": [
+            2730,
+            3572,
+            0
+          ],
+          "radius": 3
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sinclair family beehive",
+          "action": "Investigate",
+          "tile": [
+            2730,
+            3559,
+            0
+          ],
+          "radius": 3
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sinclair mansion drain",
+          "action": "Investigate",
+          "tile": [
+            2736,
+            3573,
+            0
+          ],
+          "radius": 3
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2653,
+          "name": "Spiders' nest",
+          "action": "Investigate",
+          "tile": [
+            2740,
+            3574,
+            1
+          ],
+          "radius": 3
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sinclair family fountain",
+          "action": "Investigate",
+          "tile": [
+            2747,
+            3563,
+            0
+          ],
+          "radius": 3
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sinclair family crest",
+          "action": "Investigate",
+          "tile": [
+            2746,
+            3573,
+            0
+          ],
+          "radius": 3
         }
       ]
     },

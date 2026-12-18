@@ -52,9 +52,16 @@
       ],
       "steps": [
         {
+          "kind": "equip",
+          "food_hp": 120,
+          "reserved_slots": 14,
+          "comment": "Withdraw food so railing repair failures never kill the character"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Railing",
+          "id": 15,
           "action": "Inspect",
           "tile": [
             2556,
@@ -65,6 +72,7 @@
           "choices": [
             "Try to replace the railing."
           ],
+          "until_chat": "no problems|already fixed",
           "skip_if": {
             "lacks_item": "mcannonrailing1_obj"
           },
@@ -74,6 +82,7 @@
           "kind": "interact",
           "target_kind": "loc",
           "name": "Railing",
+          "id": 16,
           "action": "Inspect",
           "tile": [
             2558,
@@ -84,6 +93,7 @@
           "choices": [
             "Try to replace the railing."
           ],
+          "until_chat": "no problems|already fixed",
           "skip_if": {
             "lacks_item": "mcannonrailing1_obj"
           },
@@ -93,6 +103,7 @@
           "kind": "interact",
           "target_kind": "loc",
           "name": "Railing",
+          "id": 17,
           "action": "Inspect",
           "tile": [
             2557,
@@ -103,6 +114,7 @@
           "choices": [
             "Try to replace the railing."
           ],
+          "until_chat": "no problems|already fixed",
           "skip_if": {
             "lacks_item": "mcannonrailing1_obj"
           },
@@ -112,6 +124,7 @@
           "kind": "interact",
           "target_kind": "loc",
           "name": "Railing",
+          "id": 18,
           "action": "Inspect",
           "tile": [
             2559,
@@ -122,6 +135,7 @@
           "choices": [
             "Try to replace the railing."
           ],
+          "until_chat": "no problems|already fixed",
           "skip_if": {
             "lacks_item": "mcannonrailing1_obj"
           },
@@ -131,6 +145,7 @@
           "kind": "interact",
           "target_kind": "loc",
           "name": "Railing",
+          "id": 19,
           "action": "Inspect",
           "tile": [
             2564,
@@ -141,6 +156,7 @@
           "choices": [
             "Try to replace the railing."
           ],
+          "until_chat": "no problems|already fixed",
           "skip_if": {
             "lacks_item": "mcannonrailing1_obj"
           },
@@ -150,6 +166,7 @@
           "kind": "interact",
           "target_kind": "loc",
           "name": "Railing",
+          "id": 20,
           "action": "Inspect",
           "tile": [
             2572,
@@ -160,6 +177,7 @@
           "choices": [
             "Try to replace the railing."
           ],
+          "until_chat": "no problems|already fixed",
           "skip_if": {
             "lacks_item": "mcannonrailing1_obj"
           },
@@ -266,23 +284,12 @@
             0
           ],
           "radius": 5,
-          "comment": "Search the crate and untie the captured dwarf child"
-        },
-        {
-          "kind": "talk",
-          "npc": "Dwarf youngster",
-          "npc_id": 207,
-          "tile": [
-            2571,
-            9850,
-            0
-          ],
-          "radius": 8,
+          "comment": "Search the crate and untie the captured dwarf child",
+          "id": 1,
           "choices": [
             "Are you okay?",
             "That's right, you get going. I'll catch up."
-          ],
-          "comment": "Talk to the rescued child so he runs back to the camp"
+          ]
         }
       ]
     },
@@ -391,7 +398,8 @@
           "choices": [
             "Pipe"
           ],
-          "comment": "Attempt to fix the damaged pipe"
+          "comment": "Attempt to fix the damaged pipe",
+          "until_chat": "manage to fix it|already fixed this part"
         },
         {
           "kind": "interact",
@@ -407,7 +415,8 @@
           "choices": [
             "Barrel"
           ],
-          "comment": "Attempt to fix the damaged barrel"
+          "comment": "Attempt to fix the damaged barrel",
+          "until_chat": "manage to fix it|already fixed this part"
         },
         {
           "kind": "interact",
@@ -423,7 +432,8 @@
           "choices": [
             "Axle"
           ],
-          "comment": "Attempt to fix the damaged axle"
+          "comment": "Attempt to fix the damaged axle",
+          "until_chat": "manage to fix it|already fixed this part"
         },
         {
           "kind": "interact",
@@ -439,7 +449,8 @@
           "choices": [
             "Shaft"
           ],
-          "comment": "Attempt to fix the damaged shaft"
+          "comment": "Attempt to fix the damaged shaft",
+          "until_chat": "manage to fix it|already fixed this part"
         },
         {
           "kind": "interact",
@@ -534,7 +545,27 @@
               0
             ]
           },
-          "comment": "Open Nulodion's armoury door"
+          "comment": "Open Nulodion's armoury door",
+          "id": 3
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3012,
+            3453,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              3008,
+              3449,
+              3014,
+              3454,
+              0
+            ]
+          },
+          "comment": "Step inside Nulodion's armoury after opening door 3"
         },
         {
           "kind": "talk",
@@ -582,7 +613,8 @@
               0
             ]
           },
-          "comment": "Leave Nulodion's armoury"
+          "comment": "Leave Nulodion's armoury",
+          "id": 3
         },
         {
           "kind": "talk",
@@ -616,5 +648,6 @@
         }
       ]
     }
-  ]
+  ],
+  "food_hp": 80
 }

@@ -31,6 +31,7 @@ pub(crate) const BREAD: i32 = 2309;
 pub(crate) const ANTIPOISON4: i32 = 2446;
 pub(crate) const RAW_LOBSTER: i32 = 377;
 pub(crate) const LOBSTER: i32 = 379;
+pub(crate) const SHEARS: i32 = 1735;
 
 pub(crate) const SHOPKEEPER_NPC: i32 = 520;
 pub(crate) const IRON_ROCK_LOC: i32 = 2092;
@@ -160,6 +161,7 @@ fn build_game_data() -> Arc<SelectedGameData> {
             ItemKind::Plain,
         ),
         item_json(LOBSTER, "lobster", "Lobster", 120, ItemKind::Plain),
+        item_json(SHEARS, "shears", "Shears", 1, ItemKind::Plain),
     ];
     let payload = json!({
         "schema_version": 5,
@@ -186,6 +188,12 @@ fn build_game_data() -> Arc<SelectedGameData> {
         "bank_placements": {
             "rows": [{"name": "Varrock West", "kind": "object", "id": BANK_BOOTH_LOC, "x": 3186, "z": 3436, "level": 0, "width": 1, "length": 1}],
             "missing": [],
+        },
+        "obj_spawns": {
+            "rows": [
+                {"obj_id": SHEARS, "x": 3188, "z": 3436, "plane": 0, "count": 1, "free": true},
+                {"obj_id": SHEARS, "x": 3194, "z": 3436, "plane": 0, "count": 1, "free": true},
+            ],
         },
         "shop_stock": {
             "rows": [{

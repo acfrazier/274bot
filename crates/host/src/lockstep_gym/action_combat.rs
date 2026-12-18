@@ -134,8 +134,29 @@ fn dispatch_attack_npc(
     if !npc_is_attackable(target, ctx.tables) {
         return 0;
     }
+    if should_cast_pve_magic(ctx, effective_rhand) {
+        if let Some(com_id) = best_pvp_combat_spell(ctx.snapshot, ctx.tables, effective_rhand) {
+            let used = u8::from(
+                ProtSend::opnpct(target.index as i32, com_id)
+                    .and_then(|pkt| Driver::send_packet(ctx.client, &pkt))
+                    .is_ok(),
+            );
+            return record_attack_admission(used, effective_rhand, true, ctx);
+        }
+    }
     let used = emit_npc_attack_packets(ctx.snapshot, ctx.client, target, budget);
     record_attack_admission(used, effective_rhand, false, ctx)
+}
+
+fn should_cast_pve_magic(ctx: &ActionDispatchCtx<'_>, effective_rhand: Option<i32>) -> bool {
+    let Some(id) = effective_rhand else {
+        return true;
+    };
+    ctx.tables.selected().staves().iter().any(|s| s.id == id)
+        || ctx
+            .tables
+            .weapon_style(id)
+            .is_some_and(|ws| ws.style & StyleMask::MAGIC.bits() != 0)
 }
 
 /// Send the attack on `target`. An attached slot goes only through the

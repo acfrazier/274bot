@@ -19,6 +19,10 @@
     {
       "item": "cabbage",
       "qty": 10
+    },
+    {
+      "item": "arravshield2",
+      "qty": 1
     }
   ],
   "gear": {
@@ -77,9 +81,6 @@
           "target_kind": "item",
           "name": "Book",
           "action": "Read",
-          "skip_if": {
-            "varp_bit_set": 2
-          },
           "comment": "Read the book to learn about the Phoenix Gang"
         }
       ]
@@ -186,7 +187,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "intelligence_report",
           "kill_count": 1,
           "budget_ticks": 200,
@@ -219,34 +220,35 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "phoenixladder",
-          "action": "Climb-up",
-          "tile": [
-            3246,
-            9780,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "has_item": "arravshield1"
-          },
-          "comment": "Climb the ladder out of the Phoenix Gang hideout to the weapons store"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Chest",
+          "id": 2397,
+          "name": "Door",
           "action": "Open",
           "tile": [
-            3235,
-            9761,
+            3247,
+            9779,
             0
           ],
           "radius": 2,
           "skip_if": {
-            "has_item": "arravshield1"
+            "any": [
+              {
+                "has_item": "arravshield1"
+              },
+              {
+                "has_item": "arravcertificate"
+              },
+              {
+                "in_area": [
+                  3230,
+                  9755,
+                  3255,
+                  9778,
+                  0
+                ]
+              }
+            ]
           },
-          "comment": "Open the Phoenix Gang weapons store chest"
+          "comment": "Open the Phoenix Gang hideout door behind Straven"
         },
         {
           "kind": "interact",
@@ -262,9 +264,79 @@
           "until_item": "arravshield1",
           "until_qty": 1,
           "skip_if": {
-            "has_item": "arravshield1"
+            "any": [
+              {
+                "has_item": "arravshield1"
+              },
+              {
+                "has_item": "arravcertificate"
+              }
+            ]
           },
-          "comment": "Take half of the Shield of Arrav from the chest"
+          "comment": "Open and search the Phoenix Gang weapons store chest for half of the Shield of Arrav"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2397,
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3247,
+            9779,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              3230,
+              9755,
+              3255,
+              9778,
+              0
+            ]
+          },
+          "comment": "Leave the Phoenix Gang hideout via the door behind Straven"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2405,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            3244,
+            9783,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              3228,
+              9755,
+              3260,
+              9790,
+              0
+            ]
+          },
+          "comment": "Climb out of the Phoenix Gang cellar to surface Varrock"
+        },
+        {
+          "kind": "acquire",
+          "item": "arravshield2",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "arravshield2"
+              },
+              {
+                "has_item": "arravcertificate"
+              }
+            ]
+          },
+          "comment": "Withdraw the Black Arm partner shield half from the bank"
         },
         {
           "kind": "talk",

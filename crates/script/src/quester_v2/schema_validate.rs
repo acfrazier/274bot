@@ -35,7 +35,29 @@ const VALID_SKILLS: &[&str] = &[
     "runecrafting",
 ];
 
-const VALID_CUSTOM_HANDLERS: &[&str] = &["upass_grid", "combination_lock", "mm_puzzle"];
+const VALID_CUSTOM_HANDLERS: &[&str] = &[
+    "upass_grid",
+    "combination_lock",
+    "mm_puzzle",
+    "mm_jail_escape",
+    "mm_temple_trapdoor",
+    "mm_temple_exit",
+    "mm_wait_aunt",
+    "mortton_temple_repair",
+    "death_harold_dice",
+    "digsite_pan",
+    "digsite_dig",
+    "ikov_ice_arrows",
+    "misc_approval",
+    "ball_garden_stealth",
+    "sheep_herd",
+    "viking_draugen",
+    "hauntedmine_points",
+    "hauntedmine_cart_wait",
+    "hauntedmine_boss",
+    "horror_mother",
+    "regicide_still",
+];
 
 impl QuestDoc {
     /// Validate every item, loc, NPC, action, tile level, worn slot, and skill against `data`.
@@ -62,10 +84,16 @@ impl QuestDoc {
                 &mut errs,
             );
         }
+        for (name, steps) in &self.macros {
+            for (ti, step) in steps.iter().enumerate() {
+                let ctx = format!("{}.macros[{name}].step[{ti}]", self.id);
+                validate_step(data, step, &self.macros, &ctx, &mut errs);
+            }
+        }
         for (si, seq) in self.sequences.iter().enumerate() {
             for (ti, step) in seq.steps.iter().enumerate() {
                 let ctx = format!("{}.seq[{si}].step[{ti}]", self.id);
-                validate_step(data, step, &ctx, &mut errs);
+                validate_step(data, step, &self.macros, &ctx, &mut errs);
             }
         }
         if errs.is_empty() {
@@ -76,7 +104,13 @@ impl QuestDoc {
     }
 }
 
-fn validate_step(data: &SelectedGameData, step: &QuestStep, ctx: &str, errs: &mut Vec<String>) {
+fn validate_step(
+    data: &SelectedGameData,
+    step: &QuestStep,
+    macros: &BTreeMap<String, Vec<QuestStep>>,
+    ctx: &str,
+    errs: &mut Vec<String>,
+) {
     if let Some(skip) = step.skip_if() {
         validate_skip(data, skip, ctx, errs);
     }
@@ -124,6 +158,19 @@ fn validate_step(data: &SelectedGameData, step: &QuestStep, ctx: &str, errs: &mu
             forbid_slots,
             ..
         } => check_slots(data, locked_slots, forbid_slots, ctx, errs),
+        QuestStep::Repeat { until, steps, .. } => {
+            if let Some(cond) = until {
+                validate_skip(data, cond, ctx, errs);
+            }
+            for (i, inner) in steps.iter().enumerate() {
+                validate_step(data, inner, macros, &format!("{ctx}.repeat[{i}]"), errs);
+            }
+        }
+        QuestStep::Call { name, .. } => {
+            if !macros.contains_key(name) {
+                errs.push(format!("{ctx}: unknown macro `{name}`"));
+            }
+        }
         QuestStep::Combat { .. }
         | QuestStep::Talk { .. }
         | QuestStep::Walk { .. }
@@ -272,17 +319,18 @@ fn row_name_matches(config: &str, display: Option<&str>, name: &str) -> bool {
 }
 
 fn ops_contain(ops: &[String], want: &str) -> bool {
-    ops.iter().any(|o| o.eq_ignore_ascii_case(want))
+    ops.iter().any(|o| super::exec_lookup::op_matches(o, want))
 }
 
 fn loc_row_has_op(ops: &[String], want: &str) -> bool {
-    ops_contain(ops, want) || (want.eq_ignore_ascii_case("Search") && ops_contain(ops, "Open"))
+    let openable = super::exec_lookup::op_matches(want, "Search")
+        || super::exec_lookup::op_matches(want, "Climb-down");
+    ops_contain(ops, want) || (openable && ops_contain(ops, "Open"))
 }
 
 fn npc_row_has_op(ops: &[String], want: &str) -> bool {
     ops_contain(ops, want)
-        || (want.eq_ignore_ascii_case("Talk-to")
-            && (ops_contain(ops, "Talk") || ops_contain(ops, "Talk to")))
+        || (super::exec_lookup::op_matches(want, "Talk-to") && ops_contain(ops, "Talk"))
 }
 
 fn check_loc_ref(

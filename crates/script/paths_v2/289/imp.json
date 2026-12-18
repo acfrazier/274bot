@@ -82,7 +82,7 @@
             0
           ],
           "radius": 12,
-          "neural": true,
+          "neural": false,
           "loot": "red_bead",
           "kill_count": 1,
           "budget_ticks": 50,

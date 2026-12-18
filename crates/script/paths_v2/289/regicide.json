@@ -4,26 +4,35 @@
   "varp": "regicide_quest",
   "complete": 15,
   "members": true,
-  "min_qp": 0,
-  "prereqs": [
-    "upass",
-    "biohazard"
-  ],
+  "prereqs": ["upass", "biohazard"],
   "skills": [
-    {
-      "skill": "agility",
-      "level": 56
-    },
-    {
-      "skill": "crafting",
-      "level": 10
-    },
-    {
-      "skill": "mining",
-      "level": 30
-    }
+    { "skill": "agility", "level": 90 },
+    { "skill": "crafting", "level": 10 },
+    { "skill": "ranged", "level": 60 },
+    { "skill": "prayer", "level": 43 },
+    { "skill": "attack", "level": 85 },
+    { "skill": "strength", "level": 85 },
+    { "skill": "defence", "level": 85 },
+    { "skill": "hitpoints", "level": 85 },
+    { "skill": "thieving", "level": 65 }
   ],
-  "extra_coins": 0,
+  "items": [
+    { "item": "shortbow", "qty": 1, "method": "bank" },
+    { "item": "bronze_arrow", "qty": 25, "method": "bank" },
+    { "item": "tinderbox", "qty": 1, "method": "bank" },
+    { "item": "rope", "qty": 2, "method": "bank" },
+    { "item": "spade", "qty": 1, "method": "bank" },
+    { "item": "woodplank", "qty": 1, "method": "bank" },
+    { "item": "ball_of_wool", "qty": 4, "method": "bank" },
+    { "item": "amulet_of_glory_1", "qty": 1, "method": "bank" },
+    { "item": "coal", "qty": 5, "method": "bank" },
+    { "item": "limestone", "qty": 1, "method": "bank" },
+    { "item": "klanks_gauntlets", "qty": 1, "method": "bank" },
+    { "item": "pestle_and_mortar", "qty": 1, "method": "bank" },
+    { "item": "pot_empty", "qty": 1, "method": "bank" },
+    { "item": "cooked_rabbit", "qty": 1, "method": "bank" },
+    { "item": "4doseprayerrestore", "qty": 1, "method": "bank" }
+  ],
   "must_keep": [
     "regicide_quest_kings_summons",
     "regicide_iorwerth_message",
@@ -35,513 +44,3274 @@
     "regicide_barrel_naphtha_sulphar_mix",
     "regicide_barrel_naphtha_quicklime_mix",
     "regicide_barrel_lid",
-    "regicide_barrel_lid_fused"
+    "regicide_barrel_lid_fused",
+    "regicide_sulphar",
+    "regicide_sulphar_dust",
+    "regicide_quicklime",
+    "regicide_quicklime_dust",
+    "regicide_cloth",
+    "damp_cloth",
+    "unlitarrow",
+    "litarrow",
+    "cooked_rabbit",
+    "shortbow",
+    "bronze_arrow",
+    "tinderbox",
+    "rope",
+    "spade",
+    "woodplank",
+    "ball_of_wool",
+    "amulet_of_glory_1"
   ],
-  "items": [
-    {
-      "item": "limestone",
-      "qty": 2
-    },
-    {
-      "item": "coal",
-      "qty": 4
-    },
-    {
-      "item": "pot_empty",
-      "qty": 1
-    },
-    {
-      "item": "hammer",
-      "qty": 1
-    },
-    {
-      "item": "knife",
-      "qty": 1
-    },
-    {
-      "item": "tinderbox",
-      "qty": 1
-    },
-    {
-      "item": "shortbow",
-      "qty": 1
-    },
-    {
-      "item": "bronze_arrow",
-      "qty": 10
-    },
-    {
-      "item": "rope",
-      "qty": 1
-    }
-  ],
-  "gear": {
-    "style": "melee"
-  },
+  "gear": { "style": "melee" },
   "food_hp": 120,
-  "reserved_slots": 12,
+  "reserved_slots": 16,
+  "macros": {
+    "traverse_upass_to_tirannwn": [
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 2048,
+        "action": "Open",
+        "tile": [2558, 3299, 0],
+        "radius": 1,
+        "until_in_area": [2420, 3280, 2557, 3350, 0],
+        "skip_if": {
+          "any": [
+            { "in_area": [2420, 3280, 2557, 3350, 0] },
+            { "in_area": [2494, 9716, 2494, 9716, 0] }
+          ]
+        }
+      },
+      {
+        "kind": "walk",
+        "tile": [2436, 3315, 0],
+        "radius": 2,
+        "skip_if": { "in_area": [2494, 9716, 2494, 9716, 0] },
+        "comment": "Walk across West Ardougne to the Underground Pass entrance clearing"
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3213,
+        "action": "Enter",
+        "tile": [2433, 3313, 0],
+        "radius": 1,
+        "until_in_area": [2494, 9716, 2494, 9716, 0],
+        "skip_if": { "in_area": [2494, 9716, 2494, 9716, 0] }
+      },
+      {
+        "kind": "repeat",
+        "comment": "Traverse Underground Pass entrance rocks, fire-arrow bridge, and rope swing (recovers from swamp falls)",
+        "until": {
+          "any": [
+            { "in_area": [2466, 9692, 2496, 9705, 0] },
+            { "in_area": [2466, 9656, 2496, 9691, 0] },
+            { "in_area": [2360, 9540, 2465, 9691, 0] },
+            { "on_level": 1 }
+          ]
+        },
+        "max_iters": 8,
+        "steps": [
+          {
+            "kind": "walk",
+            "tile": [2480, 9629, 0],
+            "radius": 0,
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2440, 9620, 2490, 9653, 0] },
+                { "in_area": [2478, 9629, 2478, 9629, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3309,
+            "action": "Climb-over",
+            "tile": [2479, 9629, 0],
+            "radius": 1,
+            "until_in_area": [2478, 9629, 2478, 9629, 0],
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2440, 9620, 2490, 9653, 0] },
+                { "in_area": [2478, 9629, 2478, 9629, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "walk",
+            "tile": [2468, 9646, 0],
+            "radius": 0,
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2440, 9620, 2490, 9653, 0] },
+                { "in_area": [2466, 9646, 2466, 9646, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3309,
+            "action": "Climb-over",
+            "tile": [2467, 9646, 0],
+            "radius": 1,
+            "until_in_area": [2466, 9646, 2466, 9646, 0],
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2440, 9620, 2490, 9653, 0] },
+                { "in_area": [2466, 9646, 2466, 9646, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "walk",
+            "tile": [2457, 9633, 0],
+            "radius": 0,
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2440, 9620, 2490, 9653, 0] },
+                { "in_area": [2455, 9633, 2455, 9633, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3309,
+            "action": "Climb-over",
+            "tile": [2456, 9633, 0],
+            "radius": 1,
+            "until_in_area": [2455, 9633, 2455, 9633, 0],
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2440, 9620, 2490, 9653, 0] },
+                { "in_area": [2455, 9633, 2455, 9633, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "walk",
+            "tile": [2456, 9647, 0],
+            "radius": 0,
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2440, 9620, 2490, 9653, 0] },
+                { "in_area": [2454, 9647, 2454, 9647, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3309,
+            "action": "Climb-over",
+            "tile": [2455, 9647, 0],
+            "radius": 1,
+            "until_in_area": [2454, 9647, 2454, 9647, 0],
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2440, 9620, 2490, 9653, 0] },
+                { "in_area": [2454, 9647, 2454, 9647, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "walk",
+            "tile": [2449, 9650, 0],
+            "radius": 0,
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2440, 9620, 2490, 9653, 0] },
+                { "in_area": [2447, 9650, 2447, 9650, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3309,
+            "action": "Climb-over",
+            "tile": [2448, 9650, 0],
+            "radius": 1,
+            "until_in_area": [2447, 9650, 2447, 9650, 0],
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2440, 9620, 2490, 9653, 0] },
+                { "in_area": [2447, 9650, 2447, 9650, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3265,
+            "action": "Climb",
+            "tile": [2443, 9651, 0],
+            "radius": 1,
+            "until_in_area": [2482, 9715, 2482, 9715, 0],
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2440, 9620, 2490, 9653, 0] },
+                { "in_area": [2482, 9715, 2482, 9715, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "walk",
+            "tile": [2479, 9721, 0],
+            "radius": 0,
+            "skip_if": {
+              "any": [
+                { "in_area": [2477, 9721, 2477, 9721, 0] },
+                { "not_in_area": [2459, 9709, 2496, 9730, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3309,
+            "action": "Climb-over",
+            "tile": [2478, 9721, 0],
+            "radius": 1,
+            "until_in_area": [2477, 9721, 2477, 9721, 0],
+            "skip_if": {
+              "any": [
+                { "in_area": [2477, 9721, 2477, 9721, 0] },
+                { "not_in_area": [2459, 9709, 2496, 9730, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "walk",
+            "tile": [2468, 9723, 0],
+            "radius": 0,
+            "skip_if": {
+              "any": [
+                { "in_area": [2466, 9723, 2466, 9723, 0] },
+                { "not_in_area": [2459, 9709, 2496, 9730, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3309,
+            "action": "Climb-over",
+            "tile": [2467, 9723, 0],
+            "radius": 1,
+            "until_in_area": [2466, 9723, 2466, 9723, 0],
+            "skip_if": {
+              "any": [
+                { "in_area": [2466, 9723, 2466, 9723, 0] },
+                { "not_in_area": [2459, 9709, 2496, 9730, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "walk",
+            "tile": [2460, 9721, 0],
+            "radius": 0,
+            "skip_if": {
+              "any": [
+                { "in_area": [2460, 9719, 2460, 9719, 0] },
+                { "not_in_area": [2459, 9709, 2496, 9730, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3309,
+            "action": "Climb-over",
+            "tile": [2460, 9720, 0],
+            "radius": 1,
+            "until_in_area": [2460, 9719, 2460, 9719, 0],
+            "skip_if": {
+              "any": [
+                { "in_area": [2460, 9719, 2460, 9719, 0] },
+                { "not_in_area": [2459, 9709, 2496, 9730, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "repeat",
+            "comment": "Prepare and shoot lit arrow at guide rope until across the swamp bridge",
+            "until": { "not_in_area": [2443, 9710, 2463, 9723, 0] },
+            "max_iters": 25,
+            "steps": [
+              {
+                "kind": "talk",
+                "npc_id": 973,
+                "tile": [2449, 9716, 0],
+                "skip_if": {
+                  "any": [
+                    { "not_in_area": [2443, 9710, 2463, 9723, 0] },
+                    { "has_item": "litarrow" },
+                    { "worn_item": "litarrow" },
+                    { "has_item": "unlitarrow" },
+                    { "has_item": "damp_cloth" }
+                  ]
+                }
+              },
+              {
+                "kind": "use",
+                "item": "bronze_arrow",
+                "target_kind": "item",
+                "target": "damp_cloth",
+                "skip_if": {
+                  "any": [
+                    { "not_in_area": [2443, 9710, 2463, 9723, 0] },
+                    { "has_item": "litarrow" },
+                    { "worn_item": "litarrow" },
+                    { "has_item": "unlitarrow" }
+                  ]
+                }
+              },
+              {
+                "kind": "use",
+                "item": "unlitarrow",
+                "target_kind": "item",
+                "target": "tinderbox",
+                "skip_if": {
+                  "any": [
+                    { "not_in_area": [2443, 9710, 2463, 9723, 0] },
+                    { "has_item": "litarrow" },
+                    { "worn_item": "litarrow" }
+                  ]
+                }
+              },
+              {
+                "kind": "interact",
+                "target_kind": "item",
+                "id": 841,
+                "action": "Wield",
+                "skip_if": {
+                  "any": [
+                    { "not_in_area": [2443, 9710, 2463, 9723, 0] },
+                    { "worn_item": "shortbow" }
+                  ]
+                }
+              },
+              {
+                "kind": "interact",
+                "target_kind": "item",
+                "id": 942,
+                "action": "Wield",
+                "skip_if": {
+                  "any": [
+                    { "not_in_area": [2443, 9710, 2463, 9723, 0] },
+                    { "worn_item": "litarrow" }
+                  ]
+                }
+              },
+              {
+                "kind": "walk",
+                "tile": [2446, 9723, 0],
+                "radius": 0,
+                "skip_if": { "not_in_area": [2443, 9710, 2463, 9723, 0] }
+              },
+              {
+                "kind": "interact",
+                "target_kind": "loc",
+                "id": 3340,
+                "action": "Fire-at",
+                "tile": [2443, 9718, 0],
+                "radius": 5,
+                "skip_if": {
+                  "any": [
+                    { "in_area": [2442, 9716, 2442, 9716, 0] },
+                    { "not_in_area": [2443, 9710, 2463, 9727, 0] }
+                  ]
+                },
+                "comment": "Shoot from the bank; on a miss make a new lit arrow."
+              },
+              {
+                "kind": "wait",
+                "ticks": 10,
+                "skip_if": { "not_in_area": [2443, 9710, 2463, 9723, 0] },
+                "until_chat": "You rush across the bridge."
+              }
+            ]
+          },
+          {
+            "kind": "interact",
+            "target_kind": "item",
+            "id": 1333,
+            "name": "Rune scimitar",
+            "action": "Wield",
+            "skip_if": {
+              "any": [
+                { "worn_item": "rune_scimitar" },
+                { "lacks_item": "rune_scimitar" }
+              ]
+            },
+            "comment": "Re-wield Rune scimitar after firing lit arrow so empty-quiver shortbow auto-retaliate does not freeze walking"
+          },
+          {
+            "kind": "walk",
+            "tile": [2444, 9699, 0],
+            "radius": 0,
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2432, 9695, 2444, 9718, 0] },
+                { "in_area": [2443, 9710, 2444, 9718, 0] }
+              ]
+            },
+            "comment": "Follow the west passage to the overlapping patrols below the bridge"
+          },
+          {
+            "kind": "walk",
+            "tile": [2449, 9696, 0],
+            "radius": 0,
+            "skip_if": { "not_in_area": [2434, 9695, 2449, 9706, 0] },
+            "comment": "Round the southern bend before approaching the rope swing"
+          },
+          {
+            "kind": "use",
+            "item": "rope",
+            "target_kind": "loc",
+            "target_id": 2276,
+            "tile": [2460, 9699, 0],
+            "radius": 2,
+            "skip_if": { "in_area": [2466, 9699, 2466, 9699, 0] }
+          },
+          {
+            "kind": "wait",
+            "ticks": 5,
+            "skip_if": { "in_area": [2462, 9699, 2462, 9699, 0] }
+          }
+        ]
+      },
+      {
+        "kind": "walk",
+        "tile": [2491, 9692, 0],
+        "radius": 0,
+        "skip_if": { "in_area": [2491, 9690, 2491, 9690, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3309,
+        "action": "Climb-over",
+        "tile": [2491, 9691, 0],
+        "radius": 1,
+        "until_in_area": [2491, 9690, 2491, 9690, 0],
+        "skip_if": { "in_area": [2491, 9690, 2491, 9690, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2483, 9679, 0],
+        "radius": 0,
+        "skip_if": { "in_area": [2481, 9679, 2481, 9679, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3309,
+        "action": "Climb-over",
+        "tile": [2482, 9679, 0],
+        "radius": 1,
+        "until_in_area": [2481, 9679, 2481, 9679, 0],
+        "skip_if": { "in_area": [2481, 9679, 2481, 9679, 0] }
+      },
+      {
+        "kind": "custom",
+        "handler": "upass_grid",
+        "comment": "Probe and cross Underground Pass 5x5 floor grid via custom handler",
+        "skip_if": {
+          "any": [
+            { "in_area": [2360, 9540, 2466, 9691, 0] },
+            { "on_level": 1 }
+          ]
+        }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3337,
+        "action": "Pull",
+        "tile": [2466, 9672, 0],
+        "radius": 1,
+        "until_in_area": [2464, 9677, 2464, 9677, 0],
+        "skip_if": { "in_area": [2464, 9677, 2464, 9677, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2444, 9677, 0],
+        "radius": 0,
+        "skip_if": { "in_area": [2442, 9677, 2442, 9677, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3234,
+        "action": "Search",
+        "tile": [2443, 9677, 0],
+        "radius": 1,
+        "until_in_area": [2442, 9677, 2442, 9677, 0],
+        "choices": ["Yes, I'll give it a go."],
+        "skip_if": { "in_area": [2442, 9677, 2442, 9677, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2441, 9677, 0],
+        "radius": 0,
+        "skip_if": { "in_area": [2439, 9677, 2439, 9677, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3234,
+        "action": "Search",
+        "tile": [2440, 9677, 0],
+        "radius": 1,
+        "until_in_area": [2439, 9677, 2439, 9677, 0],
+        "choices": ["Yes, I'll give it a go."],
+        "skip_if": { "in_area": [2439, 9677, 2439, 9677, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2436, 9676, 0],
+        "radius": 0,
+        "skip_if": { "in_area": [2434, 9676, 2434, 9676, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3234,
+        "action": "Search",
+        "tile": [2435, 9675, 0],
+        "radius": 1,
+        "until_in_area": [2434, 9676, 2434, 9676, 0],
+        "choices": ["Yes, I'll give it a go."],
+        "skip_if": { "in_area": [2434, 9676, 2434, 9676, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2433, 9676, 0],
+        "radius": 0,
+        "skip_if": { "in_area": [2431, 9676, 2431, 9676, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3234,
+        "action": "Search",
+        "tile": [2432, 9675, 0],
+        "radius": 1,
+        "until_in_area": [2431, 9676, 2431, 9676, 0],
+        "choices": ["Yes, I'll give it a go."],
+        "skip_if": { "in_area": [2431, 9676, 2431, 9676, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2431, 9676, 0],
+        "radius": 0,
+        "skip_if": { "in_area": [2429, 9676, 2429, 9676, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3234,
+        "action": "Search",
+        "tile": [2430, 9675, 0],
+        "radius": 1,
+        "until_in_area": [2429, 9676, 2429, 9676, 0],
+        "choices": ["Yes, I'll give it a go."],
+        "skip_if": { "in_area": [2429, 9676, 2429, 9676, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3264,
+        "action": "Climb-down",
+        "tile": [2416, 9674, 0],
+        "radius": 1,
+        "until_in_area": [2423, 9660, 2423, 9660, 0],
+        "skip_if": { "in_area": [2423, 9660, 2423, 9660, 0] }
+      },
+      {
+        "kind": "repeat",
+        "comment": "Pick-lock cage, cross log bridge and 5 south-cave ledges (retries on fall)",
+        "until": {
+          "any": [
+            { "in_area": [2407, 9600, 2432, 9640, 0] },
+            { "in_area": [2360, 9588, 2432, 9619, 0] },
+            { "in_area": [2360, 9666, 2432, 9735, 0] },
+            { "on_level": 1 }
+          ]
+        },
+        "max_iters": 10,
+        "steps": [
+          {
+            "kind": "walk",
+            "tile": [2393, 9656, 0],
+            "radius": 0,
+            "skip_if": { "not_in_area": [2370, 9620, 2430, 9665, 0] }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3266,
+            "action": "Pick-lock",
+            "tile": [2393, 9655, 0],
+            "radius": 1,
+            "until_in_area": [2393, 9650, 2393, 9654, 0],
+            "skip_if": { "not_in_area": [2393, 9655, 2393, 9656, 0] }
+          },
+          {
+            "kind": "walk",
+            "tile": [2393, 9651, 0],
+            "radius": 0,
+            "skip_if": { "not_in_area": [2392, 9649, 2395, 9655, 0] }
+          },
+          {
+            "kind": "use",
+            "item": "spade",
+            "target_kind": "loc",
+            "target_id": 3216,
+            "tile": [2393, 9650, 0],
+            "radius": 1,
+            "skip_if": {
+              "any": [
+                { "not_in_area": [2393, 9651, 2393, 9651, 0] },
+                { "in_area": [2392, 9646, 2392, 9646, 0] }
+              ]
+            }
+          },
+          {
+            "kind": "walk",
+            "tile": [2375, 9644, 0],
+            "radius": 0,
+            "skip_if": { "not_in_area": [2375, 9644, 2392, 9648, 0] }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3238,
+            "action": "Cross",
+            "tile": [2374, 9644, 0],
+            "radius": 1,
+            "until_not_in_area": [2375, 9644, 2375, 9644, 0],
+            "skip_if": { "not_in_area": [2375, 9644, 2375, 9644, 0] }
+          },
+          {
+            "kind": "wait",
+            "ticks": 6,
+            "comment": "Wait for ledge crossing/fall animation to settle before checking landing tile"
+          },
+          {
+            "kind": "walk",
+            "tile": [2379, 9634, 0],
+            "radius": 0,
+            "skip_if": { "not_in_area": [2373, 9633, 2380, 9641, 0] }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3276,
+            "action": "Cross",
+            "tile": [2380, 9634, 0],
+            "radius": 1,
+            "until_not_in_area": [2379, 9634, 2380, 9634, 0],
+            "skip_if": { "not_in_area": [2379, 9634, 2379, 9634, 0] }
+          },
+          { "kind": "wait", "ticks": 4 },
+          {
+            "kind": "walk",
+            "tile": [2386, 9631, 0],
+            "radius": 0,
+            "skip_if": { "not_in_area": [2381, 9630, 2387, 9635, 0] }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3276,
+            "action": "Cross",
+            "tile": [2387, 9631, 0],
+            "radius": 1,
+            "until_not_in_area": [2386, 9631, 2387, 9631, 0],
+            "skip_if": { "not_in_area": [2386, 9631, 2386, 9631, 0] }
+          },
+          {
+            "kind": "wait",
+            "ticks": 6,
+            "comment": "Wait for bridge fall animation to settle on (2387,9629) before checking island box"
+          },
+          {
+            "kind": "walk",
+            "tile": [2391, 9627, 0],
+            "radius": 0,
+            "skip_if": { "not_in_area": [2388, 9627, 2391, 9632, 0] }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3276,
+            "action": "Cross",
+            "tile": [2392, 9627, 0],
+            "radius": 1,
+            "until_not_in_area": [2391, 9627, 2392, 9627, 0],
+            "skip_if": { "not_in_area": [2391, 9627, 2391, 9627, 0] }
+          },
+          { "kind": "wait", "ticks": 4 },
+          {
+            "kind": "walk",
+            "tile": [2398, 9632, 0],
+            "radius": 0,
+            "skip_if": { "not_in_area": [2393, 9626, 2399, 9633, 0] }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3276,
+            "action": "Cross",
+            "tile": [2399, 9632, 0],
+            "radius": 1,
+            "until_not_in_area": [2398, 9632, 2399, 9632, 0],
+            "skip_if": { "not_in_area": [2398, 9632, 2398, 9632, 0] }
+          },
+          { "kind": "wait", "ticks": 4 },
+          {
+            "kind": "walk",
+            "tile": [2405, 9637, 0],
+            "radius": 0,
+            "skip_if": { "not_in_area": [2400, 9631, 2406, 9638, 0] }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3276,
+            "action": "Cross",
+            "tile": [2406, 9637, 0],
+            "radius": 1,
+            "until_not_in_area": [2405, 9637, 2406, 9637, 0],
+            "skip_if": { "not_in_area": [2405, 9637, 2405, 9637, 0] }
+          }
+        ]
+      },
+      {
+        "kind": "walk",
+        "tile": [2419, 9605, 0],
+        "radius": 0,
+        "skip_if": { "in_area": [2387, 9605, 2387, 9605, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3237,
+        "action": "Squeeze-through",
+        "tile": [2417, 9605, 0],
+        "radius": 2,
+        "until_in_area": [2387, 9605, 2387, 9605, 0],
+        "skip_if": { "in_area": [2387, 9605, 2387, 9605, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2376, 9610, 0],
+        "radius": 0,
+        "skip_if": { "in_area": [2371, 9666, 2371, 9666, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3218,
+        "action": "Pass-through",
+        "tile": [2376, 9611, 0],
+        "radius": 1,
+        "until_in_area": [2371, 9666, 2371, 9666, 0],
+        "skip_if": { "in_area": [2371, 9666, 2371, 9666, 0] }
+      },
+      {
+        "kind": "walk",
+        "tile": [2407, 9725, 0],
+        "radius": 0,
+        "skip_if": { "in_area": [2405, 9725, 2405, 9725, 0] }
+      },
+      {
+        "kind": "use",
+        "item": "woodplank",
+        "target_kind": "loc",
+        "target_id": 3230,
+        "tile": [2406, 9725, 0],
+        "radius": 1,
+        "skip_if": { "in_area": [2405, 9725, 2405, 9725, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3221,
+        "action": "Open",
+        "tile": [2368, 9719, 0],
+        "radius": 1,
+        "until_in_area": [2173, 4725, 2173, 4725, 1],
+        "skip_if": { "in_area": [2173, 4725, 2173, 4725, 1] }
+      },
+      {
+        "kind": "repeat",
+        "comment": "Cross upper walkways to Iban's temple entrance (recovers via Ascend 3223 on fall)",
+        "until": {
+          "any": [
+            { "in_area": [2143, 4638, 2165, 4653, 1] },
+            { "in_area": [1984, 4672, 2047, 4735, 1] },
+            { "in_area": [2304, 9600, 2360, 9660, 0] }
+          ]
+        },
+        "max_iters": 10,
+        "steps": [
+          {
+            "kind": "walk",
+            "tile": [2120, 4686, 1],
+            "radius": 0,
+            "skip_if": { "not_in_area": [2100, 4680, 2175, 4735, 1] }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3255,
+            "action": "Cross",
+            "tile": [2121, 4686, 1],
+            "radius": 3,
+            "until_not_in_area": [2120, 4686, 2120, 4686, 1],
+            "skip_if": { "not_in_area": [2120, 4686, 2120, 4686, 1] }
+          },
+          {
+            "kind": "walk",
+            "tile": [2162, 4666, 1],
+            "radius": 0,
+            "skip_if": { "not_in_area": [2123, 4665, 2175, 4710, 1] }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3254,
+            "action": "Cross",
+            "tile": [2162, 4663, 1],
+            "radius": 3,
+            "until_not_in_area": [2162, 4666, 2162, 4666, 1],
+            "skip_if": { "not_in_area": [2162, 4666, 2162, 4666, 1] }
+          },
+          {
+            "kind": "walk",
+            "tile": [2161, 4657, 1],
+            "radius": 0,
+            "skip_if": { "not_in_area": [2159, 4656, 2164, 4662, 1] }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3255,
+            "action": "Cross",
+            "tile": [2161, 4654, 1],
+            "radius": 3,
+            "until_not_in_area": [2161, 4657, 2161, 4657, 1],
+            "skip_if": { "not_in_area": [2161, 4657, 2161, 4657, 1] }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3223,
+            "action": "Ascend",
+            "tile": [2304, 9915, 0],
+            "radius": 1,
+            "until_in_area": [2113, 4729, 2113, 4729, 1],
+            "skip_if": { "not_in_area": [2304, 9810, 2340, 9920, 0] }
+          },
+          {
+            "kind": "interact",
+            "target_kind": "loc",
+            "id": 3223,
+            "action": "Ascend",
+            "tile": [2336, 9793, 0],
+            "radius": 2,
+            "until_in_area": [2150, 4546, 2150, 4546, 1],
+            "skip_if": { "on_level": 1 },
+            "comment": "If a level-1 bridge fall dropped us to level 0, ascend 3223 back up to level 1"
+          }
+        ]
+      },
+      {
+        "kind": "walk",
+        "tile": [2145, 4648, 1],
+        "radius": 0,
+        "skip_if": { "in_area": [2014, 4712, 2014, 4712, 1] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 3333,
+        "action": "Open",
+        "tile": [2143, 4648, 1],
+        "radius": 2,
+        "until_in_area": [2014, 4712, 2014, 4712, 1],
+        "skip_if": { "in_area": [2014, 4712, 2014, 4712, 1] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 4004,
+        "action": "Climb-down",
+        "tile": [2008, 4711, 1],
+        "radius": 1,
+        "until_in_area": [2343, 9622, 2343, 9622, 0],
+        "skip_if": { "in_area": [2343, 9622, 2343, 9622, 0] }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 4007,
+        "action": "Exit",
+        "tile": [2312, 9623, 0],
+        "radius": 1,
+        "until_in_area": [2312, 3216, 2312, 3216, 0],
+        "skip_if": { "in_area": [2312, 3216, 2312, 3216, 0] }
+      }
+    ]
+  },
   "sequences": [
     {
       "stage": 0,
-      "comment": "Receive the King's summons from King Lathas's messenger in East Ardougne castle",
+      "journal_markers": ["will send word"],
       "steps": [
         {
+          "kind": "wait",
+          "ticks": 300,
+          "comment": "After a login with Underground Pass complete, leave a free slot for the automatic courier.",
+          "skip_if": { "has_item": "regicide_quest_kings_summons" }
+        },
+        {
+          "kind": "wait",
+          "ticks": 300,
+          "skip_if": { "has_item": "regicide_quest_kings_summons" }
+        },
+        {
+          "kind": "wait",
+          "ticks": 300,
+          "skip_if": { "has_item": "regicide_quest_kings_summons" }
+        },
+        {
+          "kind": "wait",
+          "ticks": 300,
+          "skip_if": { "has_item": "regicide_quest_kings_summons" }
+        },
+        {
+          "kind": "wait",
+          "ticks": 300,
+          "skip_if": { "has_item": "regicide_quest_kings_summons" }
+        },
+        {
           "kind": "talk",
-          "npc": "Kings messenger",
-          "tile": [
-            2620,
-            3330,
-            0
-          ],
-          "radius": 6,
-          "comment": "Start Regicide and receive the King's message"
-        }
+          "npc_id": 1210,
+          "until_dialog": "king lathas sent this message",
+          "skip_if": { "has_item": "regicide_quest_kings_summons" }
+        },
+        { "kind": "talk", "continue_only": true }
       ]
     },
     {
       "stage": 1,
-      "comment": "Travel through the Well of Voyage to Isafdar and meet Idris's scouting party",
+      "journal_markers": ["A courier"],
       "steps": [
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Well",
-          "action": "Climb-down",
-          "tile": [
-            2550,
-            3280,
-            0
-          ],
-          "radius": 3,
-          "comment": "Climb into the Well of Voyage to Isafdar"
-        },
-        {
-          "kind": "wait",
-          "ticks": 6,
-          "comment": "Wait for the Well of Voyage teleport to Isafdar"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2200,
-            3250,
-            0
-          ],
-          "radius": 6,
-          "comment": "Walk to the elven scouting party in Isafdar"
-        },
-        {
-          "kind": "wait",
-          "ticks": 40,
-          "until_chat": "You should speak with Lord Iorwerth",
-          "comment": "Idris and the elves ambush you; the scouts send you to Lord Iorwerth"
+          "kind": "talk",
+          "npc_id": 364,
+          "npc": "King Lathas",
+          "tile": [2578, 3293, 1],
+          "until_dialog": "you will be well rewarded"
         }
       ]
     },
     {
       "stage": 2,
-      "comment": "Speak with Lord Iorwerth, then find the Elf Tracker at Tyras's old camp",
-      "journal_markers": [
-        "Welcome to Isafdar",
-        "tracker"
-      ],
+      "journal_markers": ["re-enter"],
       "steps": [
         {
-          "kind": "talk",
-          "npc": "Lord Iorwerth",
-          "tile": [
-            2205,
-            3252,
-            0
-          ],
-          "radius": 3,
-          "choices": [
-            "Hello I'm your name. Your scouts said that I should come and see you."
-          ],
-          "comment": "Report to Lord Iorwerth in the elven camp"
+          "kind": "acquire",
+          "item": "shortbow",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3100, 2367, 3263, 0] },
+              { "worn_item": "shortbow" }
+            ]
+          }
         },
         {
-          "kind": "walk",
-          "tile": [
-            2257,
-            3149,
-            0
-          ],
-          "radius": 6,
-          "comment": "Head to Tyras's old camp in the north-west of the forest"
+          "kind": "acquire",
+          "item": "bronze_arrow",
+          "qty": 5,
+          "method": "bank",
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
         },
         {
-          "kind": "talk",
-          "npc": "Elf Tracker",
-          "tile": [
-            2257,
-            3149,
-            0
-          ],
-          "radius": 4,
-          "comment": "Ask the Elf Tracker to help follow the tracks"
+          "kind": "acquire",
+          "item": "rope",
+          "qty": 2,
+          "method": "bank",
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
         },
         {
-          "kind": "talk",
-          "npc": "Lord Iorwerth",
-          "tile": [
-            2205,
-            3252,
-            0
-          ],
-          "radius": 3,
-          "comment": "The tracker demands proof; Lord Iorwerth gives the crystal pendant"
+          "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
         },
         {
+          "kind": "acquire",
+          "item": "woodplank",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
+        },
+        {
+          "kind": "acquire",
+          "item": "spade",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
+        },
+        {
+          "kind": "acquire",
+          "item": "ball_of_wool",
+          "qty": 4,
+          "method": "bank",
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
+        },
+        {
+          "kind": "acquire",
+          "item": "amulet_of_glory_1",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 16,
+          "min_free_slots": 2,
+          "locked_slots": { "neck": "amulet_of_power" },
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
+        },
+        {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3100, 2367, 3263, 0] },
+              { "has_item": "4doseprayerrestore" },
+              { "has_item": "3doseprayerrestore" },
+              { "has_item": "2doseprayerrestore" },
+              { "has_item": "1doseprayerrestore" }
+            ]
+          },
+          "comment": "Carry prayer potion for Protect from Melee against Tyras Guard (#1200/#1203)"
+        },
+        {
+          "kind": "call",
+          "name": "traverse_upass_to_tirannwn",
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
+        },
+        { "kind": "wait", "ticks": 16 },
+        {
           "kind": "talk",
-          "npc": "Elf Tracker",
-          "tile": [
-            2257,
-            3149,
-            0
-          ],
-          "radius": 4,
-          "comment": "Show the crystal pendant to the Elf Tracker"
+          "continue_only": true,
+          "until_dialog": "you should speak with lord iorwerth",
+          "comment": "Idris and the scouts approach automatically at the exit."
         }
       ]
     },
     {
       "stage": 3,
-      "comment": "Follow the footprints through the forest, crossing the dense forest and traps",
-      "journal_markers": [
-        "footprints",
-        "tracks"
-      ],
+      "journal_markers": ["scout party"],
       "steps": [
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Tracks",
-          "action": "Follow",
-          "tile": [
-            2260,
-            3145,
-            0
-          ],
-          "radius": 4,
-          "comment": "Follow the footprints at Tyras's old camp"
-        },
-        {
           "kind": "walk",
-          "tile": [
-            2240,
-            3160,
-            0
-          ],
-          "radius": 6,
-          "comment": "Follow the trail south through the forest"
+          "tile": [2267, 3205, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2267, 3201, 2267, 3201, 0] },
+              { "in_area": [2354, 9656, 2355, 9657, 0] }
+            ]
+          }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Dense forest",
-          "action": "Enter",
-          "tile": [
-            2230,
-            3170,
-            0
-          ],
-          "radius": 4,
-          "comment": "Cross the dense forest (Agility 56)"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2210,
-            3180,
-            0
-          ],
-          "radius": 6,
-          "comment": "Continue along the trail past the traps"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Tripwire",
-          "action": "Step-over",
-          "tile": [
-            2205,
-            3185,
-            0
-          ],
-          "radius": 3,
-          "comment": "Step over the tripwire trap"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Leaves",
+          "id": 3925,
           "action": "Jump",
-          "tile": [
-            2200,
-            3190,
-            0
-          ],
-          "radius": 3,
-          "comment": "Jump across the pitfall traps"
+          "tile": [2267, 3204, 0],
+          "radius": 1,
+          "until_not_in_area": [2266, 3202, 2268, 3205, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2267, 3201, 2267, 3201, 0] },
+              { "in_area": [2354, 9656, 2355, 9657, 0] }
+            ]
+          }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Sticks",
-          "action": "Pass",
-          "tile": [
-            2195,
-            3195,
-            0
-          ],
-          "radius": 3,
-          "comment": "Pass the woodspring trap"
+          "id": 3927,
+          "action": "Climb",
+          "radius": 1,
+          "rewind_to": 0,
+          "until_in_area": [2267, 3201, 2267, 3201, 0],
+          "skip_if": { "not_in_area": [2354, 9656, 2355, 9657, 0] }
         },
         {
           "kind": "walk",
-          "tile": [
-            2190,
-            3200,
-            0
-          ],
-          "radius": 6,
-          "comment": "Reach the old camp area"
+          "tile": [2238, 3181, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2234, 3181, 2234, 3181, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3922,
+          "action": "Pass",
+          "tile": [2235, 3181, 0],
+          "radius": 3,
+          "until_in_area": [2234, 3181, 2234, 3181, 0],
+          "skip_if": { "in_area": [2234, 3181, 2234, 3181, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2209, 3201, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2209, 3205, 2209, 3205, 0] },
+              { "in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3925,
+          "action": "Jump",
+          "tile": [2209, 3202, 0],
+          "radius": 1,
+          "until_not_in_area": [2208, 3201, 2210, 3204, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2209, 3205, 2209, 3205, 0] },
+              { "in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3927,
+          "action": "Climb",
+          "radius": 1,
+          "rewind_to": 5,
+          "until_in_area": [2209, 3205, 2209, 3205, 0],
+          "skip_if": { "not_in_area": [2313, 9656, 2314, 9657, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2202, 3237, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2196, 3237, 2196, 3237, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3931,
+          "action": "Cross",
+          "tile": [2201, 3237, 0],
+          "radius": 1,
+          "until_in_area": [2196, 3237, 2196, 3237, 0],
+          "skip_if": { "in_area": [2196, 3237, 2196, 3237, 0] }
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1182,
+          "npc": "Lord Iorwerth",
+          "tile": [2206, 3253, 0],
+          "until_dialog": "when my task is complete",
+          "radius": 4
         }
       ]
     },
     {
       "stage": 4,
-      "comment": "Fight through the Tyras guards and report back to Lord Iorwerth",
-      "journal_markers": [
-        "heavy resistance"
-      ],
+      "journal_markers": ["trackers"],
       "steps": [
         {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 120,
-          "reserved_slots": 12,
-          "comment": "Equip melee gear and food for the Tyras guards"
+          "kind": "walk",
+          "tile": [2196, 3237, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2202, 3237, 2202, 3237, 0] }
         },
         {
-          "kind": "combat",
-          "npc": "Tyras guard",
-          "tile": [
-            2188,
-            3171,
-            0
-          ],
-          "radius": 8,
-          "neural": true,
-          "kill_count": 1,
-          "budget_ticks": 200,
-          "comment": "Defeat the Tyras guard blocking the trail"
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3931,
+          "action": "Cross",
+          "tile": [2197, 3237, 0],
+          "radius": 1,
+          "until_in_area": [2202, 3237, 2202, 3237, 0],
+          "skip_if": { "in_area": [2202, 3237, 2202, 3237, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2209, 3205, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2209, 3201, 2209, 3201, 0] },
+              { "in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3925,
+          "action": "Jump",
+          "tile": [2209, 3204, 0],
+          "radius": 1,
+          "until_not_in_area": [2208, 3202, 2210, 3205, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2209, 3201, 2209, 3201, 0] },
+              { "in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3927,
+          "action": "Climb",
+          "radius": 1,
+          "rewind_to": 2,
+          "until_in_area": [2209, 3201, 2209, 3201, 0],
+          "skip_if": { "not_in_area": [2313, 9656, 2314, 9657, 0] }
         },
         {
           "kind": "talk",
-          "npc": "Lord Iorwerth",
-          "tile": [
-            2205,
-            3252,
-            0
-          ],
-          "radius": 3,
-          "comment": "Report the resistance; Lord Iorwerth gives the Big book of bangs"
+          "npc_id": 1199,
+          "npc": "Elf Tracker",
+          "tile": [2257, 3149, 0],
+          "until_dialog": "brigands",
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_crystal_pendant" },
+              { "worn_item": "regicide_crystal_pendant" }
+            ]
+          }
         }
       ]
     },
     {
       "stage": 5,
-      "comment": "Enter Tyras's camp, gather coal-tar and naphtha, and build the barrel bomb",
-      "journal_markers": [
-        "camp",
-        "barrel"
-      ],
+      "journal_markers": ["didn't trust", "his pendant"],
       "steps": [
         {
           "kind": "walk",
-          "tile": [
-            2185,
-            3150,
-            0
-          ],
-          "radius": 6,
-          "comment": "Enter Tyras's camp in the secluded forest"
+          "tile": [2209, 3201, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_crystal_pendant" },
+              { "worn_item": "regicide_crystal_pendant" },
+              { "in_area": [2209, 3205, 2209, 3205, 0] },
+              { "in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Tar",
-          "action": "Take",
-          "tile": [
-            2180,
-            3160,
-            0
-          ],
-          "radius": 3,
-          "until_item": "regicide_barrel_tar",
-          "until_qty": 1,
+          "id": 3925,
+          "action": "Jump",
+          "tile": [2209, 3202, 0],
+          "radius": 1,
+          "until_not_in_area": [2208, 3201, 2210, 3204, 0],
           "skip_if": {
-            "has_item": "regicide_barrel_tar"
-          },
-          "comment": "Collect coal-tar into the empty barrel"
+            "any": [
+              { "has_item": "regicide_crystal_pendant" },
+              { "worn_item": "regicide_crystal_pendant" },
+              { "in_area": [2209, 3205, 2209, 3205, 0] },
+              { "in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Fractionalizing still",
-          "action": "Operate",
-          "tile": [
-            2180,
-            3155,
-            0
-          ],
-          "radius": 3,
-          "until_item": "regicide_barrel_naphtha",
-          "until_qty": 1,
+          "id": 3927,
+          "action": "Climb",
+          "radius": 1,
+          "rewind_to": 0,
+          "until_in_area": [2209, 3205, 2209, 3205, 0],
           "skip_if": {
-            "has_item": "regicide_barrel_naphtha"
-          },
-          "comment": "Operate the fractionalizing still to collect naphtha"
+            "any": [
+              { "has_item": "regicide_crystal_pendant" },
+              { "worn_item": "regicide_crystal_pendant" },
+              { "not_in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2202, 3237, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_crystal_pendant" },
+              { "worn_item": "regicide_crystal_pendant" },
+              { "in_area": [2196, 3237, 2196, 3237, 0] }
+            ]
+          }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Sulphur",
-          "action": "Take",
-          "tile": [
-            2175,
-            3165,
-            0
-          ],
-          "radius": 3,
-          "until_item": "regicide_sulphar",
-          "until_qty": 1,
+          "id": 3931,
+          "action": "Cross",
+          "tile": [2201, 3237, 0],
+          "radius": 1,
+          "until_in_area": [2196, 3237, 2196, 3237, 0],
           "skip_if": {
-            "has_item": "regicide_sulphar"
+            "any": [
+              { "has_item": "regicide_crystal_pendant" },
+              { "worn_item": "regicide_crystal_pendant" },
+              { "in_area": [2196, 3237, 2196, 3237, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1182,
+          "npc": "Lord Iorwerth",
+          "tile": [2206, 3253, 0],
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_crystal_pendant" },
+              { "worn_item": "regicide_crystal_pendant" }
+            ]
           },
-          "comment": "Take sulphur from the swamp formation"
+          "until_dialog": "he will recognise this",
+          "radius": 4
+        },
+        {
+          "kind": "walk",
+          "tile": [2196, 3237, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2190, 3120, 2280, 3201, 0] },
+              { "in_area": [2202, 3237, 2202, 3237, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3931,
+          "action": "Cross",
+          "tile": [2197, 3237, 0],
+          "radius": 1,
+          "until_in_area": [2202, 3237, 2202, 3237, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2190, 3120, 2280, 3201, 0] },
+              { "in_area": [2202, 3237, 2202, 3237, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2209, 3205, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2190, 3120, 2280, 3201, 0] },
+              { "in_area": [2209, 3201, 2209, 3201, 0] },
+              { "in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3925,
+          "action": "Jump",
+          "tile": [2209, 3204, 0],
+          "radius": 1,
+          "until_not_in_area": [2208, 3202, 2210, 3205, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2190, 3120, 2280, 3201, 0] },
+              { "in_area": [2209, 3201, 2209, 3201, 0] },
+              { "in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3927,
+          "action": "Climb",
+          "radius": 1,
+          "rewind_to": 8,
+          "until_in_area": [2209, 3201, 2209, 3201, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2190, 3120, 2280, 3201, 0] },
+              { "not_in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1199,
+          "npc": "Elf Tracker",
+          "tile": [2257, 3149, 0],
+          "until_dialog": "west end of the camp"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "journal_markers": ["After proving"],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3941,
+          "action": "Follow",
+          "tile": [2240, 3150, 0],
+          "radius": 1
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "journal_markers": ["found some tracks"],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc_id": 1199,
+          "npc": "Elf Tracker",
+          "tile": [2257, 3149, 0],
+          "until_dialog": "i'll see what i can find"
+        }
+      ]
+    },
+    {
+      "stage": 8,
+      "journal_markers": ["I asked the tracker"],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": { "neck": "amulet_of_power" }
+        },
+        {
+          "kind": "walk",
+          "tile": [2240, 3149, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2191, 3183, 0] },
+              { "in_area": [2237, 3149, 2237, 3149, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3939,
+          "action": "Enter",
+          "tile": [2238, 3148, 0],
+          "radius": 2,
+          "until_in_area": [2237, 3149, 2237, 3149, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2191, 3183, 0] },
+              { "in_area": [2237, 3149, 2237, 3149, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2237, 3149, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2191, 3183, 0] },
+              { "in_area": [2234, 3149, 2234, 3149, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3938,
+          "action": "Enter",
+          "tile": [2235, 3148, 0],
+          "radius": 2,
+          "until_in_area": [2234, 3149, 2234, 3149, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2191, 3183, 0] },
+              { "in_area": [2234, 3149, 2234, 3149, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2234, 3149, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2191, 3183, 0] },
+              { "in_area": [2231, 3149, 2231, 3149, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3937,
+          "action": "Enter",
+          "tile": [2232, 3148, 0],
+          "radius": 2,
+          "until_in_area": [2231, 3149, 2231, 3149, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2191, 3183, 0] },
+              { "in_area": [2231, 3149, 2231, 3149, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "combat",
+          "npc_id": 1200,
+          "tile": [2228, 3146, 0],
+          "neural": false,
+          "skip_if": { "in_area": [2176, 3169, 2191, 3183, 0] }
+        },
+        {
+          "kind": "combat",
+          "npc_id": 1203,
+          "tile": [2188, 3171, 0],
+          "neural": false,
+          "skip_if": { "not_in_area": [2176, 3169, 2191, 3183, 0] }
+        }
+      ]
+    },
+    {
+      "stage": 9,
+      "journal_markers": ["Pushing my way"],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [2220, 3152, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2220, 3155, 2220, 3155, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3921,
+          "action": "Step-over",
+          "tile": [2220, 3153, 0],
+          "radius": 1,
+          "until_in_area": [2220, 3155, 2220, 3155, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2220, 3155, 2220, 3155, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2217, 3160, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2217, 3163, 2217, 3163, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3939,
+          "action": "Enter",
+          "tile": [2216, 3161, 0],
+          "radius": 2,
+          "until_in_area": [2217, 3163, 2217, 3163, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2217, 3163, 2217, 3163, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2217, 3163, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2217, 3166, 2217, 3166, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3938,
+          "action": "Enter",
+          "tile": [2216, 3164, 0],
+          "radius": 2,
+          "until_in_area": [2217, 3166, 2217, 3166, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2217, 3166, 2217, 3166, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2217, 3166, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2217, 3169, 2217, 3169, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3939,
+          "action": "Enter",
+          "tile": [2216, 3167, 0],
+          "radius": 2,
+          "until_in_area": [2217, 3169, 2217, 3169, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2217, 3169, 2217, 3169, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2188, 3171, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2188, 3168, 2188, 3168, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3998,
+          "action": "Enter",
+          "tile": [2187, 3169, 0],
+          "radius": 2,
+          "until_in_area": [2188, 3168, 2188, 3168, 0],
+          "skip_if": { "in_area": [2188, 3168, 2188, 3168, 0] }
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "journal_markers": ["found the camp"],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [2188, 3168, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2188, 3171, 2188, 3171, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3998,
+          "action": "Enter",
+          "tile": [2187, 3169, 0],
+          "radius": 2,
+          "until_in_area": [2188, 3171, 2188, 3171, 0],
+          "skip_if": { "in_area": [2188, 3171, 2188, 3171, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2217, 3169, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2217, 3166, 2217, 3166, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3939,
+          "action": "Enter",
+          "tile": [2216, 3167, 0],
+          "radius": 2,
+          "until_in_area": [2217, 3166, 2217, 3166, 0],
+          "skip_if": { "in_area": [2217, 3166, 2217, 3166, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2217, 3166, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2217, 3163, 2217, 3163, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3938,
+          "action": "Enter",
+          "tile": [2216, 3164, 0],
+          "radius": 2,
+          "until_in_area": [2217, 3163, 2217, 3163, 0],
+          "skip_if": { "in_area": [2217, 3163, 2217, 3163, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2217, 3163, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2217, 3160, 2217, 3160, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3939,
+          "action": "Enter",
+          "tile": [2216, 3161, 0],
+          "radius": 2,
+          "until_in_area": [2217, 3160, 2217, 3160, 0],
+          "skip_if": { "in_area": [2217, 3160, 2217, 3160, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2220, 3155, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2220, 3152, 2220, 3152, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3921,
+          "action": "Step-over",
+          "tile": [2220, 3153, 0],
+          "radius": 1,
+          "until_in_area": [2220, 3152, 2220, 3152, 0],
+          "skip_if": { "in_area": [2220, 3152, 2220, 3152, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2231, 3149, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2234, 3149, 2234, 3149, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3937,
+          "action": "Enter",
+          "tile": [2232, 3148, 0],
+          "radius": 2,
+          "until_in_area": [2234, 3149, 2234, 3149, 0],
+          "skip_if": { "in_area": [2234, 3149, 2234, 3149, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2234, 3149, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2237, 3149, 2237, 3149, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3938,
+          "action": "Enter",
+          "tile": [2235, 3148, 0],
+          "radius": 2,
+          "until_in_area": [2237, 3149, 2237, 3149, 0],
+          "skip_if": { "in_area": [2237, 3149, 2237, 3149, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2237, 3149, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2240, 3149, 2240, 3149, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3939,
+          "action": "Enter",
+          "tile": [2238, 3148, 0],
+          "radius": 2,
+          "until_in_area": [2240, 3149, 2240, 3149, 0],
+          "skip_if": { "in_area": [2240, 3149, 2240, 3149, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2209, 3201, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2209, 3205, 2209, 3205, 0] },
+              { "in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3925,
+          "action": "Jump",
+          "tile": [2209, 3202, 0],
+          "radius": 1,
+          "until_not_in_area": [2208, 3201, 2210, 3204, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2209, 3205, 2209, 3205, 0] },
+              { "in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3927,
+          "action": "Climb",
+          "radius": 1,
+          "rewind_to": 16,
+          "until_in_area": [2209, 3205, 2209, 3205, 0],
+          "skip_if": { "not_in_area": [2313, 9656, 2314, 9657, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2202, 3237, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2196, 3237, 2196, 3237, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3931,
+          "action": "Cross",
+          "tile": [2201, 3237, 0],
+          "radius": 1,
+          "until_in_area": [2196, 3237, 2196, 3237, 0],
+          "skip_if": { "in_area": [2196, 3237, 2196, 3237, 0] }
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1182,
+          "npc": "Lord Iorwerth",
+          "tile": [2206, 3253, 0],
+          "until_item": "regicide_alchemy",
+          "radius": 4
+        }
+      ]
+    },
+    {
+      "stage": 11,
+      "journal_markers": ["go bang", "chemist read", "bomb was quite", "to a chemist"],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc_id": 1182,
+          "npc": "Lord Iorwerth",
+          "tile": [2206, 3253, 0],
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_alchemy" },
+              { "has_item": "regicide_barrel_naphtha" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" },
+              { "not_in_area": [2190, 3240, 2220, 3263, 0] }
+            ]
+          },
+          "radius": 4
+        },
+        {
+          "kind": "walk",
+          "tile": [2199, 3249, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_cloth" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
         },
         {
           "kind": "use",
-          "item": "regicide_sulphar",
-          "target_kind": "item",
-          "target": "regicide_barrel_naphtha",
+          "item": "ball_of_wool",
+          "target_kind": "loc",
+          "target_id": 787,
+          "tile": [2198, 3249, 0],
           "skip_if": {
-            "has_item": "regicide_barrel_naphtha_sulphar_mix"
+            "any": [
+              { "has_item": "regicide_cloth" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "id": 3216,
+          "action": "Take",
+          "tile": [2205, 3257, 0],
+          "until_item": "regicide_barrel_empty",
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_barrel_empty" },
+              { "has_item": "regicide_barrel_tar" },
+              { "has_item": "regicide_barrel_naphtha" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
           },
-          "comment": "Add ground sulphur to the naphtha barrel"
+          "radius": 1
+        },
+        {
+          "kind": "walk",
+          "tile": [2196, 3237, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_barrel_tar" },
+              { "has_item": "regicide_barrel_naphtha" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" },
+              { "in_area": [2190, 3120, 2280, 3201, 0] },
+              { "in_area": [2202, 3237, 2202, 3237, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3931,
+          "action": "Cross",
+          "tile": [2197, 3237, 0],
+          "radius": 1,
+          "until_in_area": [2202, 3237, 2202, 3237, 0],
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_barrel_tar" },
+              { "has_item": "regicide_barrel_naphtha" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" },
+              { "in_area": [2190, 3120, 2280, 3201, 0] },
+              { "in_area": [2202, 3237, 2202, 3237, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2209, 3205, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_barrel_tar" },
+              { "has_item": "regicide_barrel_naphtha" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" },
+              { "in_area": [2190, 3120, 2280, 3201, 0] },
+              { "in_area": [2209, 3201, 2209, 3201, 0] },
+              { "in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3925,
+          "action": "Jump",
+          "tile": [2209, 3204, 0],
+          "radius": 1,
+          "until_not_in_area": [2208, 3202, 2210, 3205, 0],
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_barrel_tar" },
+              { "has_item": "regicide_barrel_naphtha" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" },
+              { "in_area": [2190, 3120, 2280, 3201, 0] },
+              { "in_area": [2209, 3201, 2209, 3201, 0] },
+              { "in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3927,
+          "action": "Climb",
+          "radius": 1,
+          "rewind_to": 6,
+          "until_in_area": [2209, 3201, 2209, 3201, 0],
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_barrel_tar" },
+              { "has_item": "regicide_barrel_naphtha" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" },
+              { "in_area": [2190, 3120, 2280, 3201, 0] },
+              { "not_in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2262, 3130, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_sulphar" },
+              { "has_item": "regicide_sulphar_dust" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3963,
+          "action": "Take",
+          "tile": [2261, 3130, 0],
+          "until_item": "regicide_sulphar",
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_sulphar" },
+              { "has_item": "regicide_sulphar_dust" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          },
+          "radius": 1
+        },
+        {
+          "kind": "walk",
+          "tile": [2263, 3128, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_barrel_tar" },
+              { "has_item": "regicide_barrel_naphtha" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "regicide_barrel_empty",
+          "target_kind": "loc",
+          "target_id": 3975,
+          "tile": [2263, 3127, 0],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_barrel_tar" },
+              { "has_item": "regicide_barrel_naphtha" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "id": 1706,
+          "action": "Rub",
+          "choices": ["Draynor Village."],
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_barrel_naphtha" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" },
+              { "lacks_item": "amulet_of_glory_1" }
+            ]
+          },
+          "until_in_area": [3103, 3249, 3107, 3253, 0]
+        },
+        {
+          "kind": "acquire",
+          "item": "coal",
+          "qty": 5,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_barrel_naphtha" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
+        },
+        {
+          "kind": "talk",
+          "npc_id": 367,
+          "npc": "Chemist",
+          "tile": [2934, 3210, 0],
+          "choices": ["This all looks too tricky, I'll leave it."],
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_barrel_naphtha" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2927, 3212, 0],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_barrel_naphtha" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
+        },
+        {
+          "kind": "custom",
+          "handler": "regicide_still",
+          "args": { "still_id": 4026, "tile": [2927, 3212, 0] },
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_barrel_naphtha" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "limestone",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_quicklime" },
+              { "has_item": "regicide_quicklime_dust" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "klanks_gauntlets",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_quicklime" },
+              { "has_item": "regicide_quicklime_dust" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" },
+              { "worn_item": "klanks_gauntlets" }
+            ]
+          }
+        },
+        {
+          "kind": "equip",
+          "locked_slots": { "gloves": "klanks_gauntlets" },
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_quicklime" },
+              { "has_item": "regicide_quicklime_dust" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "pot_empty",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_quicklime_dust" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "pestle_and_mortar",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" },
+              {
+                "has_item": "regicide_quicklime_dust",
+                "any": [
+                  { "has_item": "regicide_sulphar_dust" },
+                  { "has_item": "regicide_barrel_naphtha_sulphar_mix" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2604, 3311, 0],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_quicklime" },
+              { "has_item": "regicide_quicklime_dust" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
         },
         {
           "kind": "use",
           "item": "limestone",
           "target_kind": "loc",
-          "target": "Small furnace",
-          "tile": [
-            2185,
-            3145,
-            0
-          ],
-          "radius": 3,
-          "comment": "Put limestone into the furnace to make quicklime"
+          "target_id": 2781,
+          "tile": [2601, 3310, 0],
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_quicklime" },
+              { "has_item": "regicide_quicklime_dust" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
         },
         {
           "kind": "use",
-          "item": "regicide_quicklime",
+          "item": "pestle_and_mortar",
+          "target_kind": "item",
+          "target": "regicide_quicklime",
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_quicklime_dust" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "pestle_and_mortar",
+          "target_kind": "item",
+          "target": "regicide_sulphar",
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_sulphar_dust" },
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "regicide_sulphar_dust",
           "target_kind": "item",
           "target": "regicide_barrel_naphtha",
           "skip_if": {
-            "has_item": "regicide_barrel_naphtha_quicklime_mix"
-          },
-          "comment": "Add quicklime to the naphtha barrel"
+            "any": [
+              { "has_item": "regicide_barrel_naphtha_sulphar_mix" },
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "regicide_quicklime_dust",
+          "target_kind": "item",
+          "target": "regicide_barrel_naphtha_sulphar_mix",
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_barrel_naphtha_quicklime_mix" },
+              { "has_item": "regicide_barrel_lid" },
+              { "has_item": "regicide_barrel_lid_fused" }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "regicide_sulphar_dust",
+          "target_kind": "item",
+          "target": "regicide_barrel_naphtha_quicklime_mix",
+          "skip_if": { "lacks_item": "regicide_barrel_naphtha_quicklime_mix" }
         },
         {
           "kind": "use",
           "item": "regicide_cloth",
           "target_kind": "item",
           "target": "regicide_barrel_lid",
+          "skip_if": { "has_item": "regicide_barrel_lid_fused" }
+        },
+        {
+          "kind": "acquire",
+          "item": "shortbow",
+          "qty": 1,
+          "method": "bank",
           "skip_if": {
-            "has_item": "regicide_barrel_lid_fused"
-          },
-          "comment": "Fit the fuse cloth to the barrel bomb"
+            "any": [
+              { "in_area": [2176, 3100, 2367, 3263, 0] },
+              { "worn_item": "shortbow" }
+            ]
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_arrow",
+          "qty": 5,
+          "method": "bank",
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
+        },
+        {
+          "kind": "acquire",
+          "item": "rope",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
+        },
+        {
+          "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
+        },
+        {
+          "kind": "acquire",
+          "item": "woodplank",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
+        },
+        {
+          "kind": "acquire",
+          "item": "spade",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
+        },
+        {
+          "kind": "acquire",
+          "item": "cooked_rabbit",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 16,
+          "min_free_slots": 2,
+          "locked_slots": { "neck": "amulet_of_power" },
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
+        },
+        {
+          "kind": "call",
+          "name": "traverse_upass_to_tirannwn",
+          "skip_if": { "in_area": [2176, 3100, 2367, 3263, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2267, 3205, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3136, 2231, 3199, 0] },
+              { "in_area": [2267, 3201, 2267, 3201, 0] },
+              { "in_area": [2354, 9656, 2355, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3925,
+          "action": "Jump",
+          "tile": [2267, 3204, 0],
+          "radius": 1,
+          "until_not_in_area": [2266, 3202, 2268, 3205, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3136, 2231, 3199, 0] },
+              { "in_area": [2267, 3201, 2267, 3201, 0] },
+              { "in_area": [2354, 9656, 2355, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3927,
+          "action": "Climb",
+          "radius": 1,
+          "rewind_to": 585,
+          "until_in_area": [2267, 3201, 2267, 3201, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3136, 2231, 3199, 0] },
+              { "not_in_area": [2354, 9656, 2355, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2238, 3181, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3136, 2231, 3199, 0] },
+              { "in_area": [2234, 3181, 2234, 3181, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3922,
+          "action": "Pass",
+          "tile": [2235, 3181, 0],
+          "radius": 3,
+          "until_in_area": [2234, 3181, 2234, 3181, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3136, 2231, 3199, 0] },
+              { "in_area": [2234, 3181, 2234, 3181, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2240, 3149, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3136, 2231, 3199, 0] },
+              { "in_area": [2237, 3149, 2237, 3149, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3939,
+          "action": "Enter",
+          "tile": [2238, 3148, 0],
+          "radius": 2,
+          "until_in_area": [2237, 3149, 2237, 3149, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3136, 2231, 3199, 0] },
+              { "in_area": [2237, 3149, 2237, 3149, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2237, 3149, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3136, 2231, 3199, 0] },
+              { "in_area": [2234, 3149, 2234, 3149, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3938,
+          "action": "Enter",
+          "tile": [2235, 3148, 0],
+          "radius": 2,
+          "until_in_area": [2234, 3149, 2234, 3149, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3136, 2231, 3199, 0] },
+              { "in_area": [2234, 3149, 2234, 3149, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2234, 3149, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3136, 2231, 3199, 0] },
+              { "in_area": [2231, 3149, 2231, 3149, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3937,
+          "action": "Enter",
+          "tile": [2232, 3148, 0],
+          "radius": 2,
+          "until_in_area": [2231, 3149, 2231, 3149, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3136, 2231, 3199, 0] },
+              { "in_area": [2231, 3149, 2231, 3149, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2220, 3152, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2220, 3155, 2220, 3155, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3921,
+          "action": "Step-over",
+          "tile": [2220, 3153, 0],
+          "radius": 1,
+          "until_in_area": [2220, 3155, 2220, 3155, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2220, 3155, 2220, 3155, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2217, 3160, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2217, 3163, 2217, 3163, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3939,
+          "action": "Enter",
+          "tile": [2216, 3161, 0],
+          "radius": 2,
+          "until_in_area": [2217, 3163, 2217, 3163, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2217, 3163, 2217, 3163, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2217, 3163, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2217, 3166, 2217, 3166, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3938,
+          "action": "Enter",
+          "tile": [2216, 3164, 0],
+          "radius": 2,
+          "until_in_area": [2217, 3166, 2217, 3166, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2217, 3166, 2217, 3166, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2217, 3166, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2217, 3169, 2217, 3169, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3939,
+          "action": "Enter",
+          "tile": [2216, 3167, 0],
+          "radius": 2,
+          "until_in_area": [2217, 3169, 2217, 3169, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2176, 3169, 2218, 3199, 0] },
+              { "in_area": [2217, 3169, 2217, 3169, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2182, 3184, 0],
+          "radius": 0,
+          "skip_if": { "lacks_item": "cooked_rabbit" }
+        },
+        {
+          "kind": "use",
+          "item": "cooked_rabbit",
+          "target_kind": "npc",
+          "target_id": 1205,
+          "tile": [2181, 3184, 0],
+          "skip_if": { "lacks_item": "cooked_rabbit" }
+        },
+        { "kind": "walk", "tile": [2185, 3182, 0], "radius": 0 },
+        {
+          "kind": "use",
+          "item": "regicide_barrel_lid_fused",
+          "target_kind": "loc",
+          "target_id": 3976,
+          "tile": [2185, 3183, 0]
+        },
+        {
+          "kind": "wait",
+          "ticks": 32,
+          "comment": "Stay still through the blast, scene transfer, return and animation clear."
         },
         {
           "kind": "use",
           "item": "regicide_barrel_lid_fused",
           "target_kind": "loc",
-          "target": "Catapult",
-          "tile": [
-            2185,
-            3140,
-            0
-          ],
-          "radius": 3,
-          "comment": "Load the barrel bomb onto the catapult"
+          "target_id": 3976,
+          "tile": [2185, 3183, 0],
+          "skip_if": { "lacks_item": "regicide_barrel_lid_fused" }
+        },
+        {
+          "kind": "wait",
+          "ticks": 32,
+          "skip_if": { "in_area": [2183, 3185, 2183, 3185, 0] }
         }
       ]
     },
     {
-      "stage": 6,
-      "comment": "Report Tyras's death to Lord Iorwerth and deliver the message to King Lathas",
-      "journal_markers": [
-        "ball of flame",
-        "Arandar"
-      ],
+      "stage": 12,
+      "journal_markers": ["catapult provided"],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [2217, 3169, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2217, 3166, 2217, 3166, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3939,
+          "action": "Enter",
+          "tile": [2216, 3167, 0],
+          "radius": 2,
+          "until_in_area": [2217, 3166, 2217, 3166, 0],
+          "skip_if": { "in_area": [2217, 3166, 2217, 3166, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2217, 3166, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2217, 3163, 2217, 3163, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3938,
+          "action": "Enter",
+          "tile": [2216, 3164, 0],
+          "radius": 2,
+          "until_in_area": [2217, 3163, 2217, 3163, 0],
+          "skip_if": { "in_area": [2217, 3163, 2217, 3163, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2217, 3163, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2217, 3160, 2217, 3160, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3939,
+          "action": "Enter",
+          "tile": [2216, 3161, 0],
+          "radius": 2,
+          "until_in_area": [2217, 3160, 2217, 3160, 0],
+          "skip_if": { "in_area": [2217, 3160, 2217, 3160, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2220, 3155, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2220, 3152, 2220, 3152, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3921,
+          "action": "Step-over",
+          "tile": [2220, 3153, 0],
+          "radius": 1,
+          "until_in_area": [2220, 3152, 2220, 3152, 0],
+          "skip_if": { "in_area": [2220, 3152, 2220, 3152, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2231, 3149, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2234, 3149, 2234, 3149, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3937,
+          "action": "Enter",
+          "tile": [2232, 3148, 0],
+          "radius": 2,
+          "until_in_area": [2234, 3149, 2234, 3149, 0],
+          "skip_if": { "in_area": [2234, 3149, 2234, 3149, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2234, 3149, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2237, 3149, 2237, 3149, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3938,
+          "action": "Enter",
+          "tile": [2235, 3148, 0],
+          "radius": 2,
+          "until_in_area": [2237, 3149, 2237, 3149, 0],
+          "skip_if": { "in_area": [2237, 3149, 2237, 3149, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2237, 3149, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2240, 3149, 2240, 3149, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3939,
+          "action": "Enter",
+          "tile": [2238, 3148, 0],
+          "radius": 2,
+          "until_in_area": [2240, 3149, 2240, 3149, 0],
+          "skip_if": { "in_area": [2240, 3149, 2240, 3149, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2209, 3201, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2209, 3205, 2209, 3205, 0] },
+              { "in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3925,
+          "action": "Jump",
+          "tile": [2209, 3202, 0],
+          "radius": 1,
+          "until_not_in_area": [2208, 3201, 2210, 3204, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2209, 3205, 2209, 3205, 0] },
+              { "in_area": [2313, 9656, 2314, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3927,
+          "action": "Climb",
+          "radius": 1,
+          "rewind_to": 14,
+          "until_in_area": [2209, 3205, 2209, 3205, 0],
+          "skip_if": { "not_in_area": [2313, 9656, 2314, 9657, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2202, 3237, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2196, 3237, 2196, 3237, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3931,
+          "action": "Cross",
+          "tile": [2201, 3237, 0],
+          "radius": 1,
+          "until_in_area": [2196, 3237, 2196, 3237, 0],
+          "skip_if": { "in_area": [2196, 3237, 2196, 3237, 0] }
+        },
+        {
+          "kind": "talk",
+          "npc_id": 1182,
+          "npc": "Lord Iorwerth",
+          "tile": [2206, 3253, 0],
+          "until_dialog": "thank you my lord",
+          "radius": 4
+        }
+      ]
+    },
+    {
+      "stage": 13,
+      "journal_markers": ["over the mountains"],
       "steps": [
         {
           "kind": "talk",
+          "npc_id": 1182,
           "npc": "Lord Iorwerth",
-          "tile": [
-            2205,
-            3252,
-            0
-          ],
+          "tile": [2206, 3253, 0],
+          "skip_if": {
+            "any": [
+              { "has_item": "regicide_iorwerth_message" },
+              { "not_in_area": [2176, 3100, 2367, 3263, 0] }
+            ]
+          },
+          "radius": 4
+        },
+        {
+          "kind": "walk",
+          "tile": [2230, 3249, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2233, 3249, 2233, 3249, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3938,
+          "action": "Enter",
+          "tile": [2231, 3248, 0],
+          "radius": 2,
+          "until_in_area": [2233, 3249, 2233, 3249, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2233, 3249, 2233, 3249, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2233, 3249, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2236, 3249, 2236, 3249, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3939,
+          "action": "Enter",
+          "tile": [2234, 3248, 0],
+          "radius": 2,
+          "until_in_area": [2236, 3249, 2236, 3249, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2236, 3249, 2236, 3249, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2236, 3249, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2239, 3249, 2239, 3249, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3937,
+          "action": "Enter",
+          "tile": [2237, 3248, 0],
+          "radius": 2,
+          "until_in_area": [2239, 3249, 2239, 3249, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2239, 3249, 2239, 3249, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2267, 3201, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2267, 3205, 2267, 3205, 0] },
+              { "in_area": [2354, 9656, 2355, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3925,
+          "action": "Jump",
+          "tile": [2267, 3202, 0],
+          "radius": 1,
+          "until_not_in_area": [2266, 3201, 2268, 3204, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2267, 3205, 2267, 3205, 0] },
+              { "in_area": [2354, 9656, 2355, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3927,
+          "action": "Climb",
+          "radius": 1,
+          "rewind_to": 7,
+          "until_in_area": [2267, 3205, 2267, 3205, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "not_in_area": [2354, 9656, 2355, 9657, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2303, 3213, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2303, 3216, 2303, 3216, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3937,
+          "action": "Enter",
+          "tile": [2302, 3214, 0],
+          "radius": 2,
+          "until_in_area": [2303, 3216, 2303, 3216, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2303, 3216, 2303, 3216, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2303, 3216, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2303, 3219, 2303, 3219, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3938,
+          "action": "Enter",
+          "tile": [2302, 3217, 0],
+          "radius": 2,
+          "until_in_area": [2303, 3219, 2303, 3219, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2303, 3219, 2303, 3219, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2303, 3219, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2303, 3222, 2303, 3222, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3939,
+          "action": "Enter",
+          "tile": [2302, 3220, 0],
+          "radius": 2,
+          "until_in_area": [2303, 3222, 2303, 3222, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2303, 3222, 2303, 3222, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2303, 3222, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2303, 3225, 2303, 3225, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3938,
+          "action": "Enter",
+          "tile": [2302, 3223, 0],
+          "radius": 2,
+          "until_in_area": [2303, 3225, 2303, 3225, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2303, 3225, 2303, 3225, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [2290, 3232, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2290, 3239, 2290, 3239, 0] }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3933,
+          "action": "Cross",
+          "tile": [2290, 3233, 0],
           "radius": 3,
-          "comment": "Tell Lord Iorwerth the deed is done; receive Iorwerths message"
+          "until_in_area": [2290, 3239, 2290, 3239, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2290, 3239, 2290, 3239, 0] }
+            ]
+          }
         },
         {
           "kind": "walk",
-          "tile": [
-            2385,
-            3334,
-            0
-          ],
-          "radius": 6,
-          "comment": "Head to the Arandar pass"
+          "tile": [2385, 3333, 0],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2385, 3335, 2385, 3335, 0] }
+            ]
+          }
         },
         {
-          "kind": "talk",
-          "npc": "Elf warrior",
-          "tile": [
-            2382,
-            3334,
-            0
-          ],
-          "radius": 4,
-          "comment": "Pass the Arandar palisade with Lord Iorwerth's letter"
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3945,
+          "action": "Enter",
+          "tile": [2384, 3334, 0],
+          "radius": 1,
+          "until_in_area": [2384, 3335, 2387, 3335, 0],
+          "skip_if": {
+            "any": [
+              { "in_area": [2390, 3100, 3500, 3500, 0] },
+              { "in_area": [2380, 3335, 2600, 3500, 0] },
+              { "in_area": [2385, 3335, 2385, 3335, 0] }
+            ]
+          }
         },
         {
           "kind": "walk",
-          "tile": [
-            2620,
-            3330,
-            0
-          ],
-          "radius": 6,
-          "comment": "Return to East Ardougne castle"
+          "tile": [2592, 3296, 0],
+          "radius": 0,
+          "skip_if": { "not_in_area": [2584, 3296, 2591, 3303, 0] }
+        },
+        {
+          "kind": "walk",
+          "tile": [2590, 3296, 0],
+          "radius": 0,
+          "skip_if": { "in_area": [2584, 3296, 2591, 3303, 0] }
         },
         {
           "kind": "talk",
-          "npc": "Kings messenger",
-          "tile": [
-            2620,
-            3330,
-            0
-          ],
-          "radius": 6,
-          "comment": "Deliver Iorwerths message to King Lathas and complete Regicide"
+          "continue_only": true,
+          "until_dialog": "seal on the message",
+          "comment": "Arianwyn approaches automatically on entering the castle zone."
+        },
+        { "kind": "widget", "component_id": 4912 },
+        {
+          "kind": "talk",
+          "continue_only": true,
+          "until_dialog": "deliver your message, act normal"
         }
+      ]
+    },
+    {
+      "stage": 14,
+      "journal_markers": ["returning home"],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc_id": 364,
+          "npc": "King Lathas",
+          "tile": [2578, 3293, 1],
+          "until_dialog": "wanting your reward"
+        },
+        { "kind": "wait", "ticks": 3, "close_modal": true }
       ]
     }
   ]

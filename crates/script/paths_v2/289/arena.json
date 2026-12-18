@@ -106,11 +106,14 @@
       "steps": [
         {
           "kind": "equip",
+          "style": "melee",
           "locked_slots": {
             "hat": "khazard_helmet",
             "torso": "khazard_platemail"
           },
-          "comment": "Wear the Khazard helmet and platemail as a guard disguise"
+          "food_hp": 440,
+          "reserved_slots": 2,
+          "comment": "Wear the Khazard disguise plus melee weapon, legs, and food for the Fight Arena bosses"
         },
         {
           "kind": "interact",
@@ -237,11 +240,11 @@
           "kind": "talk",
           "npc": "Jeremy Servil",
           "tile": [
-            2616,
-            3168,
+            2602,
+            3154,
             0
           ],
-          "radius": 4,
+          "radius": 8,
           "comment": "Talk to Jeremy after freeing him"
         }
       ]
@@ -288,13 +291,6 @@
           "comment": "Ask Jeremy where his father is; this releases the Khazard Ogre from its cage"
         },
         {
-          "kind": "equip",
-          "style": "magic",
-          "food_hp": 150,
-          "reserved_slots": 10,
-          "comment": "Prepare magic gear and food for the ogre"
-        },
-        {
           "kind": "combat",
           "npc": "Khazard Ogre",
           "npc_id": 270,
@@ -304,7 +300,7 @@
             0
           ],
           "radius": 14,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 600,
           "comment": "Defeat the Khazard Ogre before it kills Justin Servil"
@@ -366,13 +362,6 @@
           "comment": "Wait through the escort cutscene and the scorpion release message"
         },
         {
-          "kind": "equip",
-          "style": "magic",
-          "food_hp": 150,
-          "reserved_slots": 10,
-          "comment": "Prepare magic gear and food for the scorpion"
-        },
-        {
           "kind": "combat",
           "npc": "Khazard Scorpion",
           "npc_id": 271,
@@ -382,7 +371,7 @@
             0
           ],
           "radius": 14,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 600,
           "comment": "Defeat the Khazard Scorpion"
@@ -397,11 +386,31 @@
       ],
       "steps": [
         {
-          "kind": "equip",
-          "style": "magic",
-          "food_hp": 180,
-          "reserved_slots": 10,
-          "comment": "Prepare magic gear and food for Bouncer (level 137)"
+          "kind": "wait",
+          "ticks": 12,
+          "comment": "Continue General Khazard's dialogue and wait for Bouncer's cage gate to open"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "fightarena_door2",
+          "action": "Open",
+          "tile": [
+            2606,
+            3152,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2583,
+              3152,
+              2606,
+              3170,
+              0
+            ]
+          },
+          "comment": "Re-enter the Fight Arena before fighting Bouncer"
         },
         {
           "kind": "combat",
@@ -409,11 +418,11 @@
           "npc_id": 269,
           "tile": [
             2602,
-            3154,
+            3160,
             0
           ],
-          "radius": 14,
-          "neural": true,
+          "radius": 10,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 700,
           "comment": "Defeat Bouncer"

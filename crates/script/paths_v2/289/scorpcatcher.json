@@ -12,7 +12,7 @@
       "level": 31
     }
   ],
-  "extra_coins": 826,
+  "extra_coins": 3000,
   "must_keep": [
     "scorpioncageempty",
     "scorpioncagea",
@@ -22,7 +22,9 @@
     "scorpioncagefull",
     "jail_key",
     "dusty_key",
-    "barcrawl_card"
+    "barcrawl_card",
+    "antidragonbreathshield",
+    "coins"
   ],
   "items": [
     {
@@ -33,6 +35,10 @@
       "item": "3doseantipoison",
       "qty": 1,
       "optional": true
+    },
+    {
+      "item": "antidragonbreathshield",
+      "qty": 1
     }
   ],
   "gear": {
@@ -48,9 +54,12 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 120,
+          "food_hp": 160,
           "reserved_slots": 12,
-          "comment": "Wear melee gear and carry food; route crosses White Wolf Mountain"
+          "comment": "Wear melee gear and carry food; route crosses White Wolf Mountain",
+          "locked_slots": {
+            "lefthand": "antidragonbreathshield"
+          }
         },
         {
           "kind": "talk",
@@ -104,7 +113,7 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 120,
+          "food_hp": 200,
           "reserved_slots": 12,
           "skip_if": {
             "any": [
@@ -128,7 +137,49 @@
               }
             ]
           },
-          "comment": "The Jailer is combat 47 with 47 hitpoints"
+          "comment": "The Jailer is combat 47 with 47 hitpoints",
+          "locked_slots": {
+            "lefthand": "antidragonbreathshield"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1759,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2884,
+            3397,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2816,
+                  9664,
+                  2943,
+                  9855,
+                  0
+                ]
+              },
+              {
+                "has_item": "scorpioncagea"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncageac"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Climb down the Taverley Dungeon entrance ladder"
         },
         {
           "kind": "combat",
@@ -139,7 +190,7 @@
             0
           ],
           "radius": 20,
-          "neural": true,
+          "neural": false,
           "loot": "jail_key",
           "kill_count": 1,
           "budget_ticks": 500,
@@ -171,16 +222,25 @@
           "kind": "use",
           "item": "jail_key",
           "target_kind": "loc",
-          "target": "Jail door",
+          "target": "Door",
           "tile": [
             2931,
             9690,
             0
           ],
           "radius": 2,
-          "repeat": 0,
+          "repeat": 1,
           "skip_if": {
             "any": [
+              {
+                "in_area": [
+                  2926,
+                  9684,
+                  2934,
+                  9689,
+                  0
+                ]
+              },
               {
                 "has_item": "dusty_key"
               },
@@ -198,7 +258,8 @@
               }
             ]
           },
-          "comment": "Unlock Vellrak's cell"
+          "comment": "Unlock Vellrak's cell",
+          "target_id": 2631
         },
         {
           "kind": "talk",
@@ -312,6 +373,29 @@
           "comment": "Search the wall to reveal the secret door"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2117,
+          "name": "Old wall",
+          "action": "Search",
+          "tile": [
+            2875,
+            9799,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2873,
+              9793,
+              2879,
+              9798,
+              0
+            ]
+          },
+          "comment": "Push the hidden Taverley Dungeon old wall to reach the first Kharid Scorpion"
+        },
+        {
           "kind": "use",
           "item": "scorpioncageempty",
           "target_kind": "npc",
@@ -344,14 +428,14 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Wall",
+          "name": "Old wall",
           "action": "Search",
           "tile": [
             2875,
             9798,
             0
           ],
-          "radius": 1,
+          "radius": 2,
           "skip_if": {
             "not_in_area": [
               2874,
@@ -361,7 +445,31 @@
               0
             ]
           },
-          "comment": "Open the secret wall again to leave the scorpion room"
+          "comment": "Open the secret wall again to leave the scorpion room",
+          "id": 2117
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1755,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2884,
+            9797,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2816,
+              9664,
+              2943,
+              9855,
+              0
+            ]
+          },
+          "comment": "Climb back up out of Taverley Dungeon"
         },
         {
           "kind": "talk",
@@ -388,6 +496,17 @@
         "I need to take the Kharid Scorpions to Thormac"
       ],
       "steps": [
+        {
+          "kind": "acquire",
+          "item": "coins",
+          "qty": 1000,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "coins",
+            "has_qty": 400
+          },
+          "comment": "Ensure coins are in pack for all 10 Barcrawl drinks and boat fares"
+        },
         {
           "kind": "talk",
           "npc": "Barbarian guard",
@@ -775,6 +894,29 @@
           "comment": "Catch the second Kharid Scorpion in the outpost"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2116,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2545,
+            3569,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2546,
+              3556,
+              2560,
+              3582,
+              0
+            ]
+          },
+          "comment": "Exit Barbarian Outpost gate before heading to the Monastery"
+        },
+        {
           "kind": "talk",
           "npc": "Abbot Langley",
           "tile": [
@@ -794,7 +936,13 @@
                 "has_item": "scorpioncagefull"
               },
               {
-                "on_level": 1
+                "in_area": [
+                  3045,
+                  3480,
+                  3064,
+                  3500,
+                  1
+                ]
               }
             ]
           },
@@ -817,7 +965,13 @@
                 "has_item": "scorpioncagefull"
               },
               {
-                "on_level": 1
+                "in_area": [
+                  3045,
+                  3480,
+                  3064,
+                  3500,
+                  1
+                ]
               }
             ]
           },

@@ -15,10 +15,13 @@ use api::WorldTile;
 use std::sync::Arc;
 
 const MAX_WIDGET_RETRIES: u8 = 6;
+const MAX_WIDGET_CHAT_TRIES: u32 = 12;
 const MISSING_TARGET_TICKS: u64 = 45;
 
 pub struct WidgetExec {
     pub component_id: i32,
+    pub make_slot: Option<i32>,
+    pub make_item_id: Option<i32>,
     pub target_kind: Option<TargetKind>,
     pub target: Option<String>,
     pub target_id: Option<i32>,
@@ -28,6 +31,8 @@ pub struct WidgetExec {
     pub dialogue: Option<DialogueDrive>,
     pub choices: Vec<String>,
     pub repeat: Option<u32>,
+    pub until_chat: Option<String>,
+    pub start_chat_seq: Option<i32>,
     pub done_count: u32,
     pub accepted_tick: Option<u64>,
     pub arrived_tick: Option<u64>,
@@ -41,6 +46,7 @@ pub struct WaitExec {
     pub close_modal: bool,
     pub start_tick: Option<u64>,
     pub start_chat_seq: Option<i32>,
+    pub dialogue: Option<DialogueDrive>,
     pub(super) emit: PendingEmit,
 }
 
@@ -113,12 +119,24 @@ impl WidgetExec {
         if self.dialogue.is_some() {
             return self.poll_dialogue(actions, cx);
         }
-        let Some(accepted) = self.accepted_tick else {
-            return Ok(None);
-        };
         let snapshot = cx.snapshot();
         if chat_is_open(&snapshot) {
             self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
+            return Ok(Some(idle()));
+        }
+        let Some(accepted) = self.accepted_tick else {
+            return Ok(None);
+        };
+        if let Some(needle) = self.until_chat.as_deref() {
+            let since = *self
+                .start_chat_seq
+                .get_or_insert_with(|| latest_chat_seq(&snapshot));
+            if chat_seen_since(&snapshot, needle, since) {
+                return Ok(Some(StepPoll::Done));
+            }
+            if cx.evidence().tick.saturating_sub(accepted) >= 6 {
+                return Ok(Some(self.after_chat_retry()));
+            }
             return Ok(Some(idle()));
         }
         if cx.evidence().tick.saturating_sub(accepted) >= 3 {
@@ -139,7 +157,12 @@ impl WidgetExec {
             DialoguePoll::Working => Ok(Some(idle())),
             DialoguePoll::Done => {
                 self.dialogue = None;
-                Ok(Some(self.after_cycle()))
+                let next = if self.accepted_tick.is_some() {
+                    self.after_cycle()
+                } else {
+                    idle()
+                };
+                Ok(Some(next))
             }
             DialoguePoll::TimedOut => {
                 self.dialogue = None;
@@ -164,7 +187,11 @@ impl WidgetExec {
     ) -> Result<StepPoll, ActionError> {
         let now = cx.evidence().tick;
         let arrived = *self.arrived_tick.get_or_insert(now);
-        let Some(req) = build_widget_req(self, selected, &cx.snapshot()) else {
+        let snap = cx.snapshot();
+        if self.until_chat.is_some() && self.start_chat_seq.is_none() {
+            self.start_chat_seq = Some(latest_chat_seq(&snap));
+        }
+        let Some(req) = build_widget_req(self, selected, &snap) else {
             if now.saturating_sub(arrived) >= MISSING_TARGET_TICKS {
                 return Err(ActionError::Blocked(Arc::from(format!(
                     "widget #{} target not found",
@@ -184,6 +211,15 @@ impl WidgetExec {
             idle()
         } else {
             StepPoll::Done
+        }
+    }
+
+    fn after_chat_retry(&mut self) -> StepPoll {
+        if self.done_count >= MAX_WIDGET_CHAT_TRIES {
+            StepPoll::Done
+        } else {
+            self.accepted_tick = None;
+            idle()
         }
     }
 }
@@ -207,6 +243,15 @@ impl WaitExec {
         let since_seq = *self
             .start_chat_seq
             .get_or_insert_with(|| latest_chat_seq(&snapshot));
+        if self.dialogue.is_some() || chat_is_open(&snapshot) {
+            let drive = self
+                .dialogue
+                .get_or_insert_with(|| DialogueDrive::new(Vec::new()));
+            if !matches!(drive.poll(actions, cx), DialoguePoll::Working) {
+                self.dialogue = None;
+            }
+            return Ok(idle());
+        }
         if let Some(needle) = self.until_chat.as_deref() {
             if chat_seen_since(&snapshot, needle, since_seq) {
                 return Ok(StepPoll::Done);
@@ -237,6 +282,14 @@ fn build_widget_req(
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
     let Some(kind) = exec.target_kind else {
+        if let (Some(slot), Some(id)) = (exec.make_slot, exec.make_item_id) {
+            return Some(InteractReq::MakePanel {
+                id,
+                slot,
+                component: exec.component_id,
+                operation: 1,
+            });
+        }
         return Some(InteractReq::IfButton {
             component_id: exec.component_id,
         });
@@ -286,14 +339,15 @@ fn build_widget_npc(
         Some(selected),
         exec.target.as_deref().unwrap_or_default(),
         exec.target_id,
+        exec.tile,
     )?;
     Some(InteractReq::UseWidgetOn {
         component_id: exec.component_id,
         kind: "npc".to_owned(),
         target_name: npc.name.clone(),
-        x: npc.tile.x,
-        z: npc.tile.z,
-        level: npc.tile.level,
+        x: npc.network.x,
+        z: npc.network.z,
+        level: npc.network.level,
         index: Some(npc.index as i32),
         target_id: npc.r#type.and_then(|t| i32::try_from(t).ok()),
         target_item_id: None,

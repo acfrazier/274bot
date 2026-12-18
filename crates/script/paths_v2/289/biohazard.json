@@ -211,6 +211,29 @@
       ],
       "steps": [
         {
+          "kind": "talk",
+          "npc": "Omart",
+          "tile": [
+            2559,
+            3266,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Ok, lets do it."
+          ],
+          "skip_if": {
+            "in_area": [
+              2500,
+              3250,
+              2557,
+              3340,
+              0
+            ]
+          },
+          "comment": "Have Omart put up the rope ladder and climb into West Ardougne"
+        },
+        {
           "kind": "acquire",
           "item": "rottenapples",
           "qty": 1,
@@ -327,7 +350,7 @@
             1
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "mournerkeytw",
           "kill_count": 1,
           "budget_ticks": 240,
@@ -379,6 +402,22 @@
         "I managed to find Elena's distillator"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Staircase",
+          "action": "Climb-down",
+          "tile": [
+            2543,
+            3325,
+            1
+          ],
+          "radius": 6,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Climb down Mourner HQ stairs before heading to Kilron"
+        },
         {
           "kind": "talk",
           "npc": "Kilron",

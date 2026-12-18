@@ -16,6 +16,8 @@ mod slots;
 mod status;
 mod step_lifecycle;
 mod table;
+#[cfg(test)]
+mod table_tests;
 mod terminal;
 mod tick;
 mod types;

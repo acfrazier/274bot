@@ -22,6 +22,10 @@
     {
       "item": "woadleaf",
       "qty": 2
+    },
+    {
+      "item": "goblin_armour",
+      "qty": 3
     }
   ],
   "sequences": [
@@ -228,7 +232,7 @@
             0
           ],
           "radius": 18,
-          "neural": true,
+          "neural": false,
           "loot": "goblin_armour",
           "kill_count": 3,
           "budget_ticks": 240,

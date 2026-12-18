@@ -89,12 +89,39 @@ impl QuestGates {
     }
 }
 
-/// Evaluate a borrowed canonical gate list without rebuilding its owner.
-pub(crate) fn test_gate_list(gates: &[QuestGate], evidence: Option<&QuestEvidence>) -> Truth {
-    match evidence {
-        Some(evidence) => Truth::all(gates.iter().map(|gate| evidence.test(gate))),
-        None => Truth::Unknown,
+/// Whether `gate` belongs to the active quest `bypass` (case-insensitive).
+pub(crate) fn gate_matches_bypass(gate: &QuestGate, bypass: Option<&str>) -> bool {
+    let Some(quest_id) = bypass else {
+        return false;
+    };
+    let gate_quest = match gate {
+        QuestGate::Complete(quest) => &*quest.0,
+        QuestGate::Window(window) | QuestGate::WindowOrComplete(window) => &*window.quest.0,
+    };
+    gate_quest.eq_ignore_ascii_case(quest_id)
+}
+
+/// Evaluate a borrowed canonical gate list without rebuilding its owner,
+/// treating any gate belonging to `bypass` as `Truth::True` while keeping
+/// unrelated quests strictly checked against `evidence`.
+pub(crate) fn test_gate_list_with_bypass(
+    gates: &[QuestGate],
+    evidence: Option<&QuestEvidence>,
+    bypass: Option<&str>,
+) -> Truth {
+    if bypass.is_none() {
+        return match evidence {
+            Some(evidence) => Truth::all(gates.iter().map(|gate| evidence.test(gate))),
+            None => Truth::Unknown,
+        };
     }
+    Truth::all(gates.iter().map(|gate| {
+        if gate_matches_bypass(gate, bypass) {
+            Truth::True
+        } else {
+            evidence.map_or(Truth::Unknown, |ev| ev.test(gate))
+        }
+    }))
 }
 
 impl PartialOrd for QuestGates {

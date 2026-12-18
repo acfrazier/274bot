@@ -32,7 +32,17 @@
     }
   ],
   "extra_coins": 10,
-  "must_keep": [],
+  "must_keep": [
+    "steel_longsword",
+    "steel_sword",
+    "steel_dagger",
+    "steel_mace",
+    "steel_warhammer",
+    "druid_pouch",
+    "woodplank",
+    "nails",
+    "hammer"
+  ],
   "items": [
     {
       "item": "steel_longsword",
@@ -56,7 +66,7 @@
     },
     {
       "item": "druid_pouch",
-      "qty": 5
+      "qty": 15
     },
     {
       "item": "woodplank",
@@ -79,17 +89,17 @@
     "style": "melee"
   },
   "food_hp": 120,
-  "reserved_slots": 12,
+  "reserved_slots": 16,
   "sequences": [
     {
       "stage": 0,
-      "comment": "Start the quest with the Stranger (Vanstrom Klause) in the Hair of the Dog Inn, Canifis",
+      "comment": "Prepare the delivery and accept the quest in Canifis.",
       "steps": [
         {
           "kind": "equip",
           "style": "melee",
           "food_hp": 120,
-          "reserved_slots": 12,
+          "reserved_slots": 16,
           "comment": "Equip melee protection before crossing Mort Myre"
         },
         {
@@ -130,9 +140,9 @@
         {
           "kind": "acquire",
           "item": "druid_pouch",
-          "qty": 5,
+          "qty": 15,
           "method": "bank",
-          "comment": "At least 5 druid pouch charges to defend against ghasts"
+          "comment": "15 druid pouch charges so at least 5 remain after crossing Mort Myre"
         },
         {
           "kind": "acquire",
@@ -163,11 +173,171 @@
           "comment": "Ten gold boat loan fee"
         },
         {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 120,
-          "reserved_slots": 12,
-          "comment": "Food for Mort Myre and the level-97 Skeleton Hellhound"
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1568,
+          "name": "Trapdoor",
+          "action": "Open",
+          "tile": [
+            3405,
+            3507,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3422,
+                  3150,
+                  3700,
+                  3600,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9915,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the west Paterdomus trapdoor before climbing down"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3405,
+            3507,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3422,
+                  3150,
+                  3700,
+                  3600,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9915,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb down the west Paterdomus trapdoor",
+          "id": 1569
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3444,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3422,
+                  3150,
+                  3700,
+                  3600,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9894,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the first Paterdomus underground gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3445,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3431,
+            9897,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3422,
+                  3150,
+                  3700,
+                  3600,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3432,
+                  9875,
+                  3455,
+                  9915,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the second Paterdomus underground gate to Drezel"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3443,
+          "name": "Holy barrier",
+          "action": "Pass-through",
+          "tile": [
+            3440,
+            9886,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3422,
+              3150,
+              3700,
+              3600,
+              0
+            ]
+          },
+          "comment": "Pass through the Holy barrier into Morytania"
         },
         {
           "kind": "talk",
@@ -180,23 +350,47 @@
           ],
           "radius": 4,
           "choices": [
-            "Perhaps I could help you out here.",
             "Why do they need help? Are they in trouble?",
+            "Perhaps I could help you out here.",
             "Yes, I'll do it!"
           ],
-          "comment": "Accept Vanstrom Klause's request to deliver weapons to the Myreque"
+          "comment": "Accept Vanstrom Klause's request to deliver weapons to the Myreque",
+          "until_dialog": "That's great news"
         }
       ]
     },
     {
       "stage": 5,
-      "comment": "Cross Mort Myre to Mort'ton and persuade Cyreg Paddlehorn to lend the boat",
       "journal_markers": [
-        "the weapons i need to collect are",
-        "the boatman",
-        "won't take me"
+        "The weapons I need to collect are",
+        "Vanstrom did say I have to be persuasive",
+        "I should give them to the",
+        "unless I can defend against"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3507,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3443,
+            3458,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3392,
+              3270,
+              3530,
+              3457,
+              0
+            ]
+          },
+          "comment": "Open the Mort Myre gate south of Canifis"
+        },
         {
           "kind": "walk",
           "tile": [
@@ -205,7 +399,16 @@
             0
           ],
           "radius": 3,
-          "comment": "Head south out of Canifis toward the Mort Myre gate"
+          "comment": "Head south out of Canifis toward the Mort Myre gate",
+          "skip_if": {
+            "in_area": [
+              3392,
+              3270,
+              3530,
+              3457,
+              0
+            ]
+          }
         },
         {
           "kind": "walk",
@@ -215,7 +418,16 @@
             0
           ],
           "radius": 3,
-          "comment": "Second leg through the swamp ghast zone"
+          "comment": "Second leg through the swamp ghast zone",
+          "skip_if": {
+            "in_area": [
+              3392,
+              3270,
+              3530,
+              3383,
+              0
+            ]
+          }
         },
         {
           "kind": "walk",
@@ -225,7 +437,16 @@
             0
           ],
           "radius": 3,
-          "comment": "Third leg to the west edge of Mort'ton"
+          "comment": "Third leg to the west edge of Mort'ton",
+          "skip_if": {
+            "in_area": [
+              3392,
+              3270,
+              3530,
+              3304,
+              0
+            ]
+          }
         },
         {
           "kind": "talk",
@@ -236,64 +457,34 @@
             3284,
             0
           ],
-          "radius": 4,
+          "radius": 3,
           "choices": [
-            "Hello there, I have some weapons for you to give to the 'Myreque'."
-          ],
-          "comment": "Offer the weapons to the boatman"
-        },
-        {
-          "kind": "talk",
-          "npc": "Cyreg Paddlehorn",
-          "npc_id": 1567,
-          "tile": [
-            3522,
-            3284,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "Can you tell me how to find the Myreque?",
             "Well, I guess they'll just die without weapons.",
             "Resourceful enough to get their own steel weapons?",
             "If you don't tell me, their deaths are on your head!",
-            "What kind of a man are you to say that you don't care?"
-          ],
-          "comment": "Work through Cyreg's interrogation pages until he agrees to help"
-        },
-        {
-          "kind": "talk",
-          "npc": "Cyreg Paddlehorn",
-          "npc_id": 1567,
-          "tile": [
-            3522,
-            3284,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "Will you still take me to the Myreque?",
+            "What kind of a man are you to say that you don't care?",
             "Give wooden planks to Cyreg."
           ],
-          "comment": "Hand over three planks so Cyreg repairs the boat"
+          "until_dialog": "takes 3 wooden planks"
         }
-      ]
+      ],
+      "stage_max": 15
     },
     {
       "stage": 20,
-      "comment": "Pay for the boat loan and row to the Hollows in Mort Myre",
       "journal_markers": [
-        "the boatman",
-        "but i can use his"
+        "but I can use his",
+        "I borrowed the"
       ],
       "steps": [
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Swamp Boaty",
+          "id": 5051,
           "action": "Board",
           "tile": [
-            3522,
+            3523,
             3284,
             0
           ],
@@ -301,89 +492,420 @@
           "choices": [
             "Yes, I'll pay ten gold."
           ],
-          "comment": "Pay Cyreg ten gold to borrow the boat"
+          "skip_if": {
+            "in_area": [
+              3456,
+              3328,
+              3519,
+              3455,
+              0
+            ]
+          },
+          "until_in_area": [
+            3498,
+            3380,
+            3498,
+            3380,
+            0
+          ]
         },
-        {
-          "kind": "wait",
-          "ticks": 20,
-          "close_modal": true,
-          "comment": "Wait for the boat journey cutscene to the Hollows"
-        }
-      ]
-    },
-    {
-      "stage": 25,
-      "comment": "Repair the swamp bridge rungs and pass the guard Curpile Fyod",
-      "journal_markers": [
-        "i borrowed the",
-        "hollows",
-        "a guard named"
-      ],
-      "steps": [
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "harmless_dead_palm_mid",
+          "name": "Tree",
+          "id": 5005,
           "action": "Climb up",
           "tile": [
             3502,
             3426,
             0
           ],
-          "radius": 3,
-          "comment": "Climb the palm to reach the broken rope bridge"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Rope bridge",
-          "action": "Repair",
-          "tile": [
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              3456,
+              3427,
+              3519,
+              3455,
+              0
+            ]
+          },
+          "until_in_area": [
+            3502,
+            3427,
             3502,
             3427,
             0
-          ],
-          "radius": 2,
-          "comment": "Repair first bridge rung (1 plank, 10 nails, hammer)"
+          ]
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Rope bridge",
+          "id": 5002,
           "action": "Repair",
           "tile": [
             3502,
             3428,
             0
           ],
-          "radius": 2,
-          "comment": "Repair second bridge rung"
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3502,
+              3427,
+              3502,
+              3427,
+              0
+            ]
+          }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Rope bridge",
+          "id": 5002,
+          "action": "Walk-here",
+          "tile": [
+            3502,
+            3428,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3502,
+              3427,
+              3502,
+              3427,
+              0
+            ]
+          },
+          "until_in_area": [
+            3502,
+            3428,
+            3502,
+            3428,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rope bridge",
+          "id": 5002,
           "action": "Repair",
           "tile": [
             3502,
             3429,
             0
           ],
-          "radius": 2,
-          "comment": "Repair third bridge rung"
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3502,
+              3428,
+              3502,
+              3428,
+              0
+            ]
+          }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "harmless_dead_palm_mid",
+          "name": "Rope bridge",
+          "id": 5002,
+          "action": "Walk-here",
+          "tile": [
+            3502,
+            3429,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3502,
+              3428,
+              3502,
+              3428,
+              0
+            ]
+          },
+          "until_in_area": [
+            3502,
+            3429,
+            3502,
+            3429,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rope bridge",
+          "id": 5002,
+          "action": "Repair",
+          "tile": [
+            3502,
+            3430,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3502,
+              3429,
+              3502,
+              3429,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rope bridge",
+          "id": 5002,
+          "action": "Walk-here",
+          "tile": [
+            3502,
+            3430,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3502,
+              3429,
+              3502,
+              3429,
+              0
+            ]
+          },
+          "until_in_area": [
+            3502,
+            3430,
+            3502,
+            3430,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Tree",
+          "id": 5005,
           "action": "Climb down",
           "tile": [
             3502,
             3431,
             0
           ],
-          "radius": 3,
-          "comment": "Climb down the far palm past the bridge"
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3502,
+              3430,
+              3502,
+              3430,
+              0
+            ]
+          },
+          "until_in_area": [
+            3503,
+            3432,
+            3503,
+            3432,
+            0
+          ]
+        }
+      ],
+      "stage_max": 25,
+      "comment": "Repair from the previous rung. Walk-here only if the repair did not move us."
+    },
+    {
+      "stage": 52,
+      "journal_markers": [
+        "A guard named"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Swamp Boaty",
+          "id": 5051,
+          "action": "Board",
+          "tile": [
+            3523,
+            3284,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll pay ten gold."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              3515,
+              3278,
+              3530,
+              3290,
+              0
+            ]
+          },
+          "until_in_area": [
+            3498,
+            3380,
+            3498,
+            3380,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Tree",
+          "id": 5005,
+          "action": "Climb up",
+          "tile": [
+            3502,
+            3426,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              3456,
+              3427,
+              3519,
+              3455,
+              0
+            ]
+          },
+          "until_in_area": [
+            3502,
+            3427,
+            3502,
+            3427,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rope bridge",
+          "id": 5002,
+          "action": "Repair",
+          "tile": [
+            3502,
+            3428,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3502,
+              3427,
+              3502,
+              3427,
+              0
+            ]
+          },
+          "until_in_area": [
+            3502,
+            3428,
+            3502,
+            3428,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rope bridge",
+          "id": 5002,
+          "action": "Repair",
+          "tile": [
+            3502,
+            3429,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3502,
+              3428,
+              3502,
+              3428,
+              0
+            ]
+          },
+          "until_in_area": [
+            3502,
+            3429,
+            3502,
+            3429,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rope bridge",
+          "id": 5002,
+          "action": "Repair",
+          "tile": [
+            3502,
+            3430,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3502,
+              3428,
+              3502,
+              3429,
+              0
+            ]
+          },
+          "until_in_area": [
+            3502,
+            3430,
+            3502,
+            3430,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Tree",
+          "id": 5005,
+          "action": "Climb down",
+          "tile": [
+            3502,
+            3431,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3502,
+              3430,
+              3502,
+              3430,
+              0
+            ]
+          },
+          "until_in_area": [
+            3503,
+            3432,
+            3503,
+            3432,
+            0
+          ]
         },
         {
           "kind": "talk",
@@ -397,70 +919,75 @@
           "radius": 3,
           "choices": [
             "I've come to help the Myreque, I've brought weapons.",
-            "But I just want to help deliver these weapons.",
-            "Sounds fine to me...go ahead, shoot!"
-          ],
-          "comment": "Pass Curpile's weapon check and agree to his quiz"
-        },
-        {
-          "kind": "talk",
-          "npc": "Curpile Fyod",
-          "npc_id": 1568,
-          "tile": [
-            3508,
-            3440,
-            0
-          ],
-          "radius": 3,
-          "choices": [
             "Ivan Strom",
-            "Sani Piliu",
             "Veliaf Hurtz",
             "Polmafi Ferdygris",
+            "Sani Piliu",
             "Cyreg Paddlehorn",
             "Drakan"
           ],
-          "comment": "Answer Curpile's three random Myreque questions correctly"
-        },
-        {
-          "kind": "talk",
-          "npc": "Curpile Fyod",
-          "npc_id": 1568,
-          "tile": [
-            3508,
-            3440,
-            0
-          ],
-          "radius": 3,
-          "choices": [
-            "What's the combination to the door?"
-          ],
-          "comment": "Ask Curpile to unlock the hideout door"
-        },
+          "until_dialog": "I believes ya"
+        }
+      ],
+      "comment": "After a knockout, return from Mort'ton across the repaired bridge before repeating the quiz."
+    },
+    {
+      "stage": 55,
+      "journal_markers": [
+        "I need to find the"
+      ],
+      "steps": [
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Door",
+          "name": "Wooden doors",
+          "id": 5061,
           "action": "Open",
           "tile": [
-            3508,
-            3440,
+            3509,
+            3447,
             0
           ],
-          "radius": 4,
-          "comment": "Enter the freedom fighter entrance to the Myreque hideout"
+          "radius": 1,
+          "until_in_area": [
+            3500,
+            9811,
+            3500,
+            9811,
+            0
+          ]
         }
       ]
     },
     {
       "stage": 60,
-      "comment": "Meet Veliaf Hurtz and introduce yourself to every member of the Myreque",
       "journal_markers": [
-        "i entered an underground area",
-        "i met veliaf",
-        "i need to talk to"
+        "I need to look for the"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stalagmite",
+          "id": 5050,
+          "action": "Squeeze-past",
+          "tile": [
+            3492,
+            9824,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "on_level": 3
+          },
+          "until_in_area": [
+            3505,
+            9832,
+            3505,
+            9832,
+            3
+          ]
+        },
         {
           "kind": "talk",
           "npc": "Veliaf Hurtz",
@@ -471,7 +998,41 @@
             3
           ],
           "radius": 3,
-          "comment": "Meet the Myreque leader Veliaf Hurtz"
+          "choices": [
+            "Ok, thanks."
+          ],
+          "until_dialog": "Ok, thanks."
+        }
+      ]
+    },
+    {
+      "stage": 65,
+      "journal_markers": [
+        "I need to talk to :"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stalagmite",
+          "id": 5050,
+          "action": "Squeeze-past",
+          "tile": [
+            3492,
+            9824,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "on_level": 3
+          },
+          "until_in_area": [
+            3505,
+            9832,
+            3505,
+            9832,
+            3
+          ]
         },
         {
           "kind": "talk",
@@ -483,7 +1044,10 @@
             3
           ],
           "radius": 3,
-          "comment": "Introduce yourself to Sani Piliu"
+          "choices": [
+            "Ok, thanks."
+          ],
+          "until_dialog": "Ok, thanks."
         },
         {
           "kind": "talk",
@@ -495,7 +1059,10 @@
             3
           ],
           "radius": 3,
-          "comment": "Introduce yourself to Harold Evans"
+          "choices": [
+            "Ok, thanks."
+          ],
+          "until_dialog": "Ok, thanks."
         },
         {
           "kind": "talk",
@@ -507,7 +1074,10 @@
             3
           ],
           "radius": 3,
-          "comment": "Introduce yourself to Radigad Ponfit"
+          "choices": [
+            "Ok, thanks."
+          ],
+          "until_dialog": "Ok, thanks."
         },
         {
           "kind": "talk",
@@ -519,7 +1089,10 @@
             3
           ],
           "radius": 3,
-          "comment": "Introduce yourself to Polmafi Ferdygris"
+          "choices": [
+            "Ok, thanks."
+          ],
+          "until_dialog": "Ok, thanks."
         },
         {
           "kind": "talk",
@@ -531,7 +1104,10 @@
             3
           ],
           "radius": 3,
-          "comment": "Introduce yourself to Ivan Strom"
+          "choices": [
+            "Ok, thanks."
+          ],
+          "until_dialog": "Ok, thanks."
         },
         {
           "kind": "talk",
@@ -543,31 +1119,125 @@
             3
           ],
           "radius": 3,
-          "comment": "Return to Veliaf after meeting everyone; the ambush cutscene begins"
+          "choices": [
+            "Not yet, I'll go do that now.",
+            "Ok, I'll go get them."
+          ],
+          "until_dialog": "These weapons look great"
+        }
+      ]
+    },
+    {
+      "stage": 70,
+      "journal_markers": [
+        "when he's less"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stalagmite",
+          "id": 5050,
+          "action": "Squeeze-past",
+          "tile": [
+            3492,
+            9824,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3472,
+              9809,
+              3498,
+              9849,
+              0
+            ]
+          },
+          "until_in_area": [
+            3505,
+            9832,
+            3505,
+            9832,
+            3
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Veliaf Hurtz",
+          "npc_id": 1569,
+          "tile": [
+            3506,
+            9838,
+            3
+          ],
+          "radius": 3,
+          "choices": [
+            "Not yet, I'll go do that now."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              3499,
+              9826,
+              3518,
+              9849,
+              3
+            ]
+          }
         },
         {
           "kind": "wait",
-          "ticks": 40,
-          "close_modal": true,
-          "comment": "Wait through the Vanstrom ambush cutscene"
+          "ticks": 55,
+          "until_chat": "Ha ha ha ha ha",
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Wait for Vanstrom\u2019s last line or the full cutscene delay budget."
+        },
+        {
+          "kind": "wait",
+          "ticks": 10,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Allow the disappearance, camera reset and hound summon to finish."
         }
       ]
     },
     {
       "stage": 80,
-      "comment": "Kill the summoned Skeleton Hellhound to save the Myreque",
       "journal_markers": [
-        "hell hound",
-        "i have to try and kill the",
-        "i killed the hell hound"
+        "I have to try and kill the"
       ],
       "steps": [
         {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 150,
-          "reserved_slots": 12,
-          "comment": "Equip best melee gear and food for the level-97 Skeleton Hellhound"
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stalagmite",
+          "id": 5050,
+          "action": "Squeeze-past",
+          "tile": [
+            3492,
+            9824,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              3499,
+              9826,
+              3518,
+              9849,
+              0
+            ]
+          },
+          "until_in_area": [
+            3499,
+            9826,
+            3518,
+            9849,
+            0
+          ]
         },
         {
           "kind": "combat",
@@ -576,37 +1246,20 @@
           "tile": [
             3506,
             9834,
-            3
+            0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 400,
           "comment": "Defeat Vanstrom's summoned Skeleton Hellhound"
-        },
-        {
-          "kind": "talk",
-          "npc": "Veliaf Hurtz",
-          "npc_id": 1569,
-          "tile": [
-            3506,
-            9838,
-            3
-          ],
-          "radius": 3,
-          "comment": "Speak with Veliaf after the ambush; he reveals the exit route"
         }
       ]
     },
     {
-      "stage": 90,
-      "comment": "Take the secret wall into the Hair of the Dog Inn basement and climb out into Canifis",
+      "stage": 85,
       "journal_markers": [
-        "i talked to",
-        "through a",
-        "secret wall",
-        "i should try to find a way up to the",
-        "i climbed out of the"
+        "I killed the hell hound"
       ],
       "steps": [
         {
@@ -616,37 +1269,102 @@
           "tile": [
             3506,
             9838,
-            3
+            0
           ],
           "radius": 3,
-          "comment": "Ask Veliaf how to leave the hideout"
+          "choices": [
+            "How do I get out of here?",
+            "Ok, thanks."
+          ],
+          "until_dialog": "search the wall"
+        }
+      ]
+    },
+    {
+      "stage": 90,
+      "journal_markers": [
+        "he says I can get into the"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "id": 5046,
+          "action": "Enter",
+          "tile": [
+            3505,
+            9831,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3499,
+              9826,
+              3518,
+              9849,
+              0
+            ]
+          },
+          "until_not_in_area": [
+            3499,
+            9826,
+            3518,
+            9849,
+            0
+          ]
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Wall",
+          "id": 5052,
           "action": "Search",
           "tile": [
-            3506,
-            9838,
-            3
+            3480,
+            9837,
+            0
           ],
-          "radius": 4,
-          "comment": "Find the secret wall Veliaf described into the inn basement"
-        },
+          "radius": 1,
+          "until_chat": "You walk through."
+        }
+      ]
+    },
+    {
+      "stage": 95,
+      "journal_markers": [
+        "I should try to find a way up to the"
+      ],
+      "steps": [
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Ladder",
+          "id": 5054,
           "action": "Climb-up",
           "tile": [
-            3503,
             3477,
+            9846,
             0
           ],
-          "radius": 6,
-          "comment": "Climb the ladder out of the inn basement into Canifis"
-        },
+          "radius": 1,
+          "until_in_area": [
+            3493,
+            3463,
+            3495,
+            3465,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "stage": 97,
+      "journal_markers": [
+        "I climbed out of the"
+      ],
+      "steps": [
         {
           "kind": "talk",
           "npc": "Vanstrom Klause",
@@ -656,10 +1374,13 @@
             3477,
             0
           ],
-          "radius": 6,
-          "comment": "Confront the Stranger/Vanstrom back in the inn to finish the quest"
+          "radius": 3,
+          "choices": [],
+          "until_dialog": "I definitely do!",
+          "comment": "Talking to seated Vanstrom changes him into the Stranger (1576)."
         }
-      ]
+      ],
+      "stage_max": 100
     }
   ]
 }

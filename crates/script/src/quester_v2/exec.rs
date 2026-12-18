@@ -2,16 +2,16 @@
 //! `acquire`, `equip`, `combat`, `walk`, `custom`).
 
 use super::combat::{CombatStepArgs, CombatStepPoll, CombatStepRunner};
-use super::custom_lock::ComboLockExec;
-use super::custom_mm::MmPuzzleExec;
-use super::custom_upass::UpassGridExec;
+use super::custom::CustomExec;
 use super::dialogue::DialogueDrive;
 use super::emit::PendingEmit;
+use super::exec_approach::{poll_direct_walk, DirectWalkState};
 use super::exec_equip::{start_equip, EquipExec};
 use super::exec_interact::{
     poll_approach, ApproachGoal, ApproachState, InteractExec, TalkExec, UseExec,
 };
 use super::exec_lookup::chat_is_open;
+use super::exec_repeat::RepeatExec;
 use super::exec_widget::{WaitExec, WidgetExec};
 use super::schema::{resolve_item_id, tile_from_array, QuestItemReq, QuestStep, SkipCondition};
 use crate::acquire::run::AcquireRun;
@@ -34,6 +34,7 @@ pub struct StepCtx<'a> {
     pub walk_opts: WalkOptions,
     pub must_keep: &'a [String],
     pub quest_items: &'a [QuestItemReq],
+    pub quest_varp: Option<i32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,7 +49,15 @@ pub enum StepExec {
     Walk {
         target: WorldTile,
         radius: i32,
+        /// The step authored `rewind_to`: a relocation ends the walk as `Blocked` so the
+        /// runner rewinds instead of treating the new position as progress.
+        rewind_on_relocate: bool,
         approach: ApproachState,
+    },
+    DirectWalk {
+        target: WorldTile,
+        radius: i32,
+        state: DirectWalkState,
     },
     Acquire(Box<AcquireRun>),
     Talk(TalkExec),
@@ -58,12 +67,35 @@ pub enum StepExec {
     Combat(Box<CombatStepRunner>),
     Widget(WidgetExec),
     Wait(WaitExec),
-    UpassGrid(Box<UpassGridExec>),
-    ComboLock(Box<ComboLockExec>),
-    MmPuzzle(Box<MmPuzzleExec>),
+    Custom(Box<CustomExec>),
+    Repeat(Box<RepeatExec>),
 }
 
 impl StepExec {
+    pub(super) fn is_actively_fighting(&self) -> bool {
+        match self {
+            Self::Combat(c) => c.is_actively_fighting(),
+            Self::Repeat(r) => r.is_actively_fighting(),
+            _ => false,
+        }
+    }
+
+    pub(super) fn is_in_dialogue(&self) -> bool {
+        match self {
+            Self::Talk(t) => t.clicked_tick.is_some() || t.dialogue.is_some(),
+            Self::Repeat(r) => r.is_in_dialogue(),
+            _ => false,
+        }
+    }
+
+    pub(super) fn suppress_eat(&self) -> bool {
+        match self {
+            Self::Combat(c) => c.is_actively_fighting(),
+            Self::Repeat(r) => r.suppress_eat(),
+            _ => false,
+        }
+    }
+
     pub(super) fn can_skip_now(&self, snapshot: &SnapshotView<'_>) -> bool {
         if chat_is_open(snapshot) {
             return false;
@@ -73,15 +105,15 @@ impl StepExec {
             Self::Interact(exec) => !exec.emit.busy() && exec.dialogue.is_none(),
             Self::Use(exec) => !exec.emit.busy() && exec.dialogue.is_none(),
             Self::Widget(exec) => !exec.emit.busy() && exec.dialogue.is_none(),
+            Self::Repeat(exec) => exec.can_skip_now(snapshot),
             Self::Done
             | Self::Walk { .. }
+            | Self::DirectWalk { .. }
             | Self::Acquire(_)
             | Self::Equip(_)
             | Self::Combat(_)
             | Self::Wait(_)
-            | Self::UpassGrid(_)
-            | Self::ComboLock(_)
-            | Self::MmPuzzle(_) => true,
+            | Self::Custom(_) => true,
         }
     }
 }
@@ -112,7 +144,7 @@ pub(super) fn walk_reach(
 ) -> WalkRequest {
     walk_with_arrival(
         target,
-        radius,
+        radius.min(1),
         loc_id,
         nav_planner::contract::ArrivalKind::Reach,
         options,
@@ -125,9 +157,10 @@ fn walk_with_arrival(
     radius: i32,
     loc_id: Option<i32>,
     arrival: nav_planner::contract::ArrivalKind,
-    options: WalkOptions,
+    mut options: WalkOptions,
     required_after: EvidenceStamp,
 ) -> WalkRequest {
+    options.allow_danger_zones = WalkBit::Allow;
     WalkRequest {
         target,
         candidate_goals: None,
@@ -258,10 +291,7 @@ fn check_lacks_item(
     data: &SelectedGameData,
 ) -> Option<bool> {
     let item = skip.lacks_item.as_deref()?;
-    Some(
-        resolve_item_id(data, item)
-            .is_some_and(|id| snapshot.stock().carried(id).unwrap_or(0) == 0),
-    )
+    Some(resolve_item_id(data, item).is_some_and(|id| snapshot.stock().carried(id) == Some(0)))
 }
 
 fn check_worn_item(
@@ -288,10 +318,14 @@ pub fn start_step(
     ctx: StepCtx<'_>,
 ) -> Result<StepExec, ActionError> {
     match step {
-        QuestStep::Walk { tile, radius, .. } => start_walk(*tile, *radius, tick, ctx.walk_opts),
-        QuestStep::Acquire { .. } => {
-            start_acquire(step, tick, ctx.selected, ctx.banks, ctx.walk_opts)
-        }
+        QuestStep::Walk {
+            tile,
+            radius,
+            direct,
+            rewind_to,
+            ..
+        } => Ok(start_walk(*tile, *radius, *direct, rewind_to.is_some())),
+        QuestStep::Acquire { .. } => start_acquire(step, tick, ctx),
         QuestStep::Talk { .. } => Ok(start_talk(step)),
         QuestStep::Interact { .. } => Ok(start_interact(step)),
         QuestStep::Use { .. } => Ok(start_use(step)),
@@ -300,6 +334,20 @@ pub fn start_step(
         QuestStep::Widget { .. } => Ok(start_widget(step)),
         QuestStep::Wait { .. } => Ok(start_wait(step)),
         QuestStep::Custom { handler, args, .. } => start_custom(handler, args, ctx),
+        QuestStep::Repeat {
+            until,
+            max_iters,
+            steps,
+            ..
+        } => Ok(StepExec::Repeat(Box::new(RepeatExec::start(
+            until.clone(),
+            *max_iters,
+            steps.clone(),
+            tick,
+        )))),
+        QuestStep::Call { name, .. } => Err(ActionError::Blocked(
+            format!("unexpanded macro call `{name}`").into(),
+        )),
     }
 }
 
@@ -308,36 +356,25 @@ fn start_custom(
     args: &serde_json::Value,
     ctx: StepCtx<'_>,
 ) -> Result<StepExec, ActionError> {
-    match handler {
-        "upass_grid" => Ok(StepExec::UpassGrid(Box::new(UpassGridExec::new(
-            ctx.selected,
-            ctx.walk_opts,
-        )))),
-        "combination_lock" => Ok(StepExec::ComboLock(Box::new(ComboLockExec::from_args(
-            args,
-            ctx.selected,
-        )?))),
-        "mm_puzzle" => Ok(StepExec::MmPuzzle(Box::new(MmPuzzleExec::from_args(
-            args,
-            ctx.selected,
-        )?))),
-        _ => Err(ActionError::Blocked(Arc::from(format!(
-            "custom handler `{handler}` is not yet bound in quester_v2"
-        )))),
-    }
+    Ok(StepExec::Custom(Box::new(CustomExec::start(
+        handler, args, ctx,
+    )?)))
 }
 
-fn start_walk(
-    tile: [i32; 3],
-    radius: i32,
-    _tick: &mut NativeTick<'_>,
-    _walk_opts: WalkOptions,
-) -> Result<StepExec, ActionError> {
-    Ok(StepExec::Walk {
+fn start_walk(tile: [i32; 3], radius: i32, direct: bool, rewind_on_relocate: bool) -> StepExec {
+    if direct {
+        return StepExec::DirectWalk {
+            target: tile_from_array(tile),
+            radius: radius.max(0),
+            state: DirectWalkState::default(),
+        };
+    }
+    StepExec::Walk {
         target: tile_from_array(tile),
         radius: radius.max(0),
+        rewind_on_relocate,
         approach: ApproachState::default(),
-    })
+    }
 }
 
 fn start_talk(step: &QuestStep) -> StepExec {
@@ -349,6 +386,8 @@ fn start_talk(step: &QuestStep) -> StepExec {
         radius,
         choices,
         continue_only,
+        until_dialog,
+        until_item,
         ..
     } = step
     else {
@@ -363,9 +402,13 @@ fn start_talk(step: &QuestStep) -> StepExec {
         tile: authored,
         radius: *radius,
         approach: ApproachState::default(),
-        dialogue: continue_only.then(|| DialogueDrive::new(choices.clone())),
+        dialogue: continue_only
+            .then(|| DialogueDrive::new(choices.clone()).with_until_dialog(until_dialog.clone())),
         choices: choices.clone(),
         continue_only: *continue_only,
+        until_dialog: until_dialog.clone(),
+        until_item: until_item.clone(),
+        item_attempts: 0,
         clicked_tick: None,
         arrived_tick: None,
         retries: 0,
@@ -384,6 +427,10 @@ fn start_interact(step: &QuestStep) -> StepExec {
         choices,
         until_item,
         until_qty,
+        until_chat,
+        until_in_area,
+        until_not_in_area,
+        drop_items,
         ..
     } = step
     else {
@@ -401,6 +448,13 @@ fn start_interact(step: &QuestStep) -> StepExec {
         choices: choices.clone(),
         until_item: until_item.clone(),
         until_qty: (*until_qty).max(1),
+        until_chat: until_chat.clone(),
+        until_in_area: *until_in_area,
+        until_not_in_area: *until_not_in_area,
+        drop_items: drop_items.clone(),
+        start_chat_seq: None,
+        chat_attempts: 0,
+        area_attempts: 0,
         accepted_tick: None,
         accepted_chat_seq: 0,
         last_tile: None,
@@ -421,6 +475,7 @@ fn start_use(step: &QuestStep) -> StepExec {
         radius,
         choices,
         repeat,
+        skip_if_missing,
         skip_if,
         ..
     } = step
@@ -443,8 +498,10 @@ fn start_use(step: &QuestStep) -> StepExec {
         arrived_tick: None,
         retries: 0,
         repeat: *repeat,
+        skip_if_missing: *skip_if_missing,
         has_skip_if: skip_if.is_some(),
         pre_use_count: None,
+        pre_target_count: None,
         uses_done: 0,
         emit: PendingEmit::new(),
     })
@@ -453,6 +510,8 @@ fn start_use(step: &QuestStep) -> StepExec {
 fn start_widget(step: &QuestStep) -> StepExec {
     let QuestStep::Widget {
         component_id,
+        make_slot,
+        make_item_id,
         target_kind,
         target,
         target_id,
@@ -460,6 +519,7 @@ fn start_widget(step: &QuestStep) -> StepExec {
         radius,
         choices,
         repeat,
+        until_chat,
         ..
     } = step
     else {
@@ -467,6 +527,8 @@ fn start_widget(step: &QuestStep) -> StepExec {
     };
     StepExec::Widget(WidgetExec {
         component_id: *component_id,
+        make_slot: *make_slot,
+        make_item_id: *make_item_id,
         target_kind: *target_kind,
         target: target.clone(),
         target_id: *target_id,
@@ -476,6 +538,8 @@ fn start_widget(step: &QuestStep) -> StepExec {
         dialogue: None,
         choices: choices.clone(),
         repeat: *repeat,
+        until_chat: until_chat.clone(),
+        start_chat_seq: None,
         done_count: 0,
         accepted_tick: None,
         arrived_tick: None,
@@ -500,6 +564,7 @@ fn start_wait(step: &QuestStep) -> StepExec {
         close_modal: *close_modal,
         start_tick: None,
         start_chat_seq: None,
+        dialogue: None,
         emit: PendingEmit::new(),
     })
 }
@@ -534,9 +599,7 @@ fn start_combat(step: &QuestStep) -> StepExec {
 fn start_acquire(
     step: &QuestStep,
     tick: &NativeTick<'_>,
-    selected: &Arc<SelectedGameData>,
-    banks: &Arc<NamedBankFacts>,
-    mut walk_opts: WalkOptions,
+    ctx: StepCtx<'_>,
 ) -> Result<StepExec, ActionError> {
     let QuestStep::Acquire {
         item,
@@ -548,6 +611,7 @@ fn start_acquire(
     else {
         return Ok(StepExec::Done);
     };
+    let mut walk_opts = ctx.walk_opts;
     if let Some(allow) = *allow_wilderness {
         walk_opts.allow_wilderness = if allow {
             WalkBit::Allow
@@ -555,17 +619,55 @@ fn start_acquire(
             WalkBit::Forbid
         };
     }
+    let want_qty = (*qty).max(1);
+    let effective_method = resolve_acquire_method(item, want_qty, *method, tick, ctx);
+    let Some(effective_method) = effective_method else {
+        return Ok(StepExec::Done);
+    };
     let args = AcquireSeatArgs {
         item: item.clone(),
-        qty: (*qty).max(1),
-        method: *method,
+        qty: want_qty,
+        method: effective_method,
         walk: walk_opts,
         dry_run: false,
     };
-    match start_acquire_run(&args, selected, banks, &tick.cx)? {
+    match start_acquire_run(&args, ctx.selected, ctx.banks, &tick.cx)? {
         Some(run) => Ok(StepExec::Acquire(Box::new(run))),
         None => Ok(StepExec::Done),
     }
+}
+
+fn resolve_acquire_method(
+    item: &str,
+    want_qty: i32,
+    method: crate::acquire::AcquireMethod,
+    tick: &NativeTick<'_>,
+    ctx: StepCtx<'_>,
+) -> Option<crate::acquire::AcquireMethod> {
+    let Some(id) = resolve_item_id(ctx.selected, item) else {
+        return Some(method);
+    };
+    let snapshot = tick.cx.snapshot();
+    let stock = snapshot.stock();
+    let carried = stock.carried(id).unwrap_or(0);
+    if carried >= want_qty {
+        return None;
+    }
+    let bank = stock.banked(id);
+    if method == crate::acquire::AcquireMethod::Bank {
+        let in_manifest = ctx
+            .quest_items
+            .iter()
+            .any(|req| resolve_item_id(ctx.selected, &req.item) == Some(id));
+        if !in_manifest && bank == Some(0) {
+            return None;
+        }
+        return Some(method);
+    }
+    if bank.is_some_and(|b| carried.saturating_add(b) >= want_qty) {
+        return Some(crate::acquire::AcquireMethod::Bank);
+    }
+    Some(method)
 }
 
 pub(super) fn start_acquire_run(
@@ -599,8 +701,27 @@ impl StepExec {
             Self::Walk {
                 target,
                 radius,
+                rewind_on_relocate,
                 approach,
-            } => poll_walk(*target, *radius, approach, tick, ctx.walk_opts),
+            } => poll_walk(
+                *target,
+                *radius,
+                *rewind_on_relocate,
+                approach,
+                tick,
+                ctx.walk_opts,
+            ),
+            Self::DirectWalk {
+                target,
+                radius,
+                state,
+            } => {
+                if poll_direct_walk(state, *target, *radius, tick.actions, &mut tick.cx)? {
+                    Ok(StepPoll::Done)
+                } else {
+                    Ok(idle())
+                }
+            }
             Self::Acquire(run) => poll_acquire(run, tick),
             Self::Talk(exec) => exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts),
             Self::Interact(exec) => {
@@ -623,9 +744,8 @@ impl StepExec {
                 exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts)
             }
             Self::Wait(exec) => exec.poll(tick.actions, &mut tick.cx),
-            Self::UpassGrid(exec) => exec.poll(tick),
-            Self::ComboLock(exec) => exec.poll(tick, ctx.walk_opts),
-            Self::MmPuzzle(exec) => exec.poll(tick),
+            Self::Custom(exec) => exec.poll(tick, ctx),
+            Self::Repeat(exec) => exec.poll(tick, ctx),
             _ => Ok(StepPoll::Done),
         }
     }
@@ -634,6 +754,7 @@ impl StepExec {
 fn poll_walk(
     target: WorldTile,
     radius: i32,
+    rewind_on_relocate: bool,
     approach: &mut ApproachState,
     tick: &mut NativeTick<'_>,
     walk_opts: WalkOptions,
@@ -644,7 +765,14 @@ fn poll_walk(
         require_reach: false,
         loc_id: None,
     };
-    if poll_approach(approach, goal, tick.actions, &mut tick.cx, walk_opts)? {
+    let done = poll_approach(approach, goal, tick.actions, &mut tick.cx, walk_opts)?;
+    if rewind_on_relocate && approach.relocated {
+        return Err(ActionError::Blocked(Arc::from(format!(
+            "walk to [{},{},{}] relocated by the server; rewinding",
+            target.x, target.z, target.level
+        ))));
+    }
+    if done {
         Ok(StepPoll::Done)
     } else {
         Ok(idle())
@@ -662,7 +790,7 @@ fn poll_combat(
             Ok(StepPoll::Working { in_combat, neural })
         }
         CombatStepPoll::Done => Ok(StepPoll::Done),
-        CombatStepPoll::Failed(reason) => Err(ActionError::Blocked(Arc::from(reason))),
+        CombatStepPoll::Failed(reason) => Err(ActionError::Blocked(reason)),
     }
 }
 
@@ -684,8 +812,7 @@ pub(super) fn latest_chat_seq(snapshot: &SnapshotView<'_>) -> i32 {
     let Some(lines) = snapshot.chat_lines(0) else {
         return 0;
     };
-    let seq = lines.value.iter().last().map_or(0, |r| r.sequence);
-    seq
+    lines.value.iter().map(|r| r.sequence).max().unwrap_or(0)
 }
 
 pub(super) const fn idle() -> StepPoll {

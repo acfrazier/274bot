@@ -52,6 +52,7 @@ struct WalkDraft {
     danger: DangerDecision,
     request_admission: Option<crate::admission::Admission>,
     candidate_goals: Option<script::native::WalkGoals>,
+    bypass_quest: Option<Arc<str>>,
     exclusions: Option<Arc<ScriptRouteExclusions>>,
     opts: FindOptions,
     state: Option<Arc<WorldState>>,
@@ -252,6 +253,7 @@ impl ScriptWalkArm {
             danger: ask.danger,
             request_admission: ask.request_admission,
             candidate_goals: ask.candidate_goals.take(),
+            bypass_quest: ask.bypass_quest.take(),
             exclusions,
             opts,
             state,
@@ -517,6 +519,7 @@ impl ScriptWalkArm {
                 .as_ref()
                 .and_then(|context| context.prereq_catalog.clone()),
             compat_tile_intent: walk.compat_tile_intent,
+            bypass_quest: walk.bypass_quest,
             bank_origin: self.bank.origin,
             bank: self.bank.rows.clone(),
             live_geometry: walk.live_geometry,

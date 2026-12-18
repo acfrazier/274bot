@@ -134,6 +134,7 @@ impl Supply for Shelf {
         let (alias, members, stackable) = self.items.get(&id)?;
         Some(ItemFact {
             alias,
+            name: alias,
             members: *members,
             stackable: *stackable,
         })

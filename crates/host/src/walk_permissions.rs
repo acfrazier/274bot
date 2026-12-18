@@ -494,6 +494,7 @@ fn resolve_compiled_options(
         allow_danger_zones: bit(opts.zones != ZoneExempt::NONE),
         allow_prereq_dialogue: WalkBit::Inherit,
         allow_quest_start: WalkBit::Inherit,
+        bypass_quest: None,
     };
     let decision = globals
         .danger_level()

@@ -6,16 +6,42 @@
   "complete_bit": null,
   "members": true,
   "min_qp": 0,
-  "prereqs": [],
+  "prereqs": [
+    "priestperil",
+    "druidspirit"
+  ],
   "skills": [
     {
       "skill": "herblore",
       "level": 15
+    },
+    {
+      "skill": "crafting",
+      "level": 20
+    },
+    {
+      "skill": "firemaking",
+      "level": 5
+    },
+    {
+      "skill": "attack",
+      "level": 70
+    },
+    {
+      "skill": "strength",
+      "level": 70
+    },
+    {
+      "skill": "defence",
+      "level": 70
+    },
+    {
+      "skill": "hitpoints",
+      "level": 70
     }
   ],
   "extra_coins": 0,
   "must_keep": [
-    "serum_book",
     "mort_serum4",
     "mort_serum3",
     "mort_serum2",
@@ -35,20 +61,26 @@
     "sacred_oil1",
     "logs_pyre",
     "oak_logs_pyre",
-    "limestonebrick"
+    "limestonebrick",
+    "logs",
+    "tinderbox",
+    "tarrominvial",
+    "hammer",
+    "woodplank",
+    "swamppaste"
   ],
   "items": [
     {
       "item": "vial_empty",
-      "qty": 2
+      "qty": 3
     },
     {
       "item": "tarromin",
-      "qty": 1
+      "qty": 3
     },
     {
       "item": "ashes",
-      "qty": 1
+      "qty": 3
     },
     {
       "item": "logs",
@@ -63,24 +95,28 @@
       "qty": 1
     },
     {
-      "item": "limestone",
-      "qty": 5
-    },
-    {
-      "item": "woodplank",
-      "qty": 5
-    },
-    {
-      "item": "nails",
-      "qty": 5
-    },
-    {
       "item": "oliveoil4",
       "qty": 1
     },
     {
       "item": "coins",
       "qty": 200
+    },
+    {
+      "item": "limestonebrick",
+      "qty": 15
+    },
+    {
+      "item": "woodplank",
+      "qty": 15
+    },
+    {
+      "item": "swamppaste",
+      "qty": 75
+    },
+    {
+      "item": "hammer",
+      "qty": 1
     }
   ],
   "gear": {
@@ -94,6 +130,198 @@
       "comment": "Find Herbi Flax's diary on the apothecary shelf and read to the last page",
       "journal_markers": [],
       "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 10,
+          "comment": "Equip armour and food before crossing Mort Myre swamp"
+        },
+        {
+          "kind": "acquire",
+          "item": "vial_empty",
+          "qty": 3,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "vial_empty",
+                "has_qty": 3
+              },
+              {
+                "has_item": "vial_water",
+                "has_qty": 3
+              },
+              {
+                "has_item": "tarrominvial",
+                "has_qty": 3
+              }
+            ]
+          },
+          "comment": "Withdraw empty vials from bank for Serum 207"
+        },
+        {
+          "kind": "acquire",
+          "item": "ashes",
+          "qty": 3,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "ashes"
+          },
+          "comment": "Withdraw ashes from bank for Serum 207"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3405,
+            3507,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3422,
+                  3150,
+                  3700,
+                  3600,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9915,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb down the west Paterdomus trapdoor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3444,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3422,
+                  3150,
+                  3700,
+                  3600,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9894,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the first Paterdomus underground gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3445,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3431,
+            9897,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3422,
+                  3150,
+                  3700,
+                  3600,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3432,
+                  9875,
+                  3455,
+                  9915,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the second Paterdomus underground gate to Drezel"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3443,
+          "name": "Holy barrier",
+          "action": "Pass-through",
+          "tile": [
+            3440,
+            9886,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3422,
+              3150,
+              3700,
+              3600,
+              0
+            ]
+          },
+          "comment": "Pass through the Holy barrier into Morytania"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3444,
+            3458,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3400,
+              3150,
+              3700,
+              3457,
+              0
+            ]
+          },
+          "comment": "Open the Mort Myre Swamp gate south of Canifis"
+        },
         {
           "kind": "interact",
           "target_kind": "loc",
@@ -111,14 +339,32 @@
           "comment": "Take the diary from the apothecary shelf"
         },
         {
+          "kind": "walk",
+          "tile": [
+            3495,
+            3488,
+            0
+          ],
+          "radius": 4,
+          "comment": "Walk to safe Canifis square (no Shades/Ghasts) before reading Diary of Herbi Flax"
+        },
+        {
           "kind": "interact",
           "target_kind": "item",
           "name": "Diary",
           "action": "Read",
-          "skip_if": {
-            "varp_bit_set": 5
-          },
           "comment": "Flip through to the final page to start the quest"
+        },
+        {
+          "kind": "widget",
+          "component_id": 841,
+          "repeat": 12,
+          "comment": "Flip through all 12 pages of Diary of Herbi Flax to start the quest"
+        },
+        {
+          "kind": "widget",
+          "component_id": 10162,
+          "comment": "Close Diary of Herbi Flax"
         }
       ]
     },
@@ -173,6 +419,29 @@
           "comment": "Identify the tarromin herb (Herblore 11)"
         },
         {
+          "kind": "acquire",
+          "item": "vial_empty",
+          "qty": 3,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "vial_empty",
+                "has_qty": 3
+              },
+              {
+                "has_item": "vial_water",
+                "has_qty": 3
+              },
+              {
+                "has_item": "tarrominvial",
+                "has_qty": 3
+              }
+            ]
+          },
+          "comment": "Withdraw three empty vials from bank before filling"
+        },
+        {
           "kind": "use",
           "item": "vial_empty",
           "target_kind": "loc",
@@ -183,93 +452,66 @@
             0
           ],
           "radius": 5,
+          "repeat": 3,
           "skip_if": {
             "any": [
               {
-                "has_item": "vial_water"
+                "has_item": "vial_water",
+                "has_qty": 3
               },
               {
-                "has_item": "tarrominvial"
+                "has_item": "tarrominvial",
+                "has_qty": 3
               }
             ]
           },
-          "comment": "Fill an empty vial at the town sink"
+          "comment": "Fill three empty vials at the town sink"
+        },
+        {
+          "kind": "acquire",
+          "item": "tarromin",
+          "qty": 3,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "tarromin",
+            "has_qty": 3
+          },
+          "comment": "Withdraw three tarromin from bank before use"
         },
         {
           "kind": "use",
           "item": "tarromin",
           "target_kind": "item",
           "target": "vial_water",
+          "repeat": 3,
           "skip_if": {
-            "has_item": "tarrominvial"
+            "has_item": "tarrominvial",
+            "has_qty": 3
           },
-          "comment": "Add tarromin to the water vial (Herblore 12)"
+          "comment": "Add tarromin to all three water vials (Herblore 12)"
         },
         {
           "kind": "acquire",
-          "item": "logs",
-          "qty": 1,
-          "method": "gather",
+          "item": "ashes",
+          "qty": 3,
+          "method": "bank",
           "skip_if": {
-            "any": [
-              {
-                "has_item": "logs"
-              },
-              {
-                "has_item": "ashes"
-              }
-            ]
+            "has_item": "ashes",
+            "has_qty": 3
           },
-          "comment": "Chop a normal tree near Mort'ton for logs"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            3483,
-            3284,
-            0
-          ],
-          "radius": 2,
-          "skip_if": {
-            "has_item": "ashes"
-          },
-          "comment": "Stand at the fire site in Mort'ton"
-        },
-        {
-          "kind": "use",
-          "item": "tinderbox",
-          "target_kind": "item",
-          "target": "logs",
-          "skip_if": {
-            "has_item": "ashes"
-          },
-          "comment": "Burn the logs into ashes"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "ground",
-          "name": "ashes",
-          "action": "Take",
-          "tile": [
-            3483,
-            3284,
-            0
-          ],
-          "radius": 2,
-          "skip_if": {
-            "has_item": "ashes"
-          },
-          "comment": "Collect the ashes (fyrneght)"
+          "comment": "Withdraw three ashes from bank before brewing Serum 207"
         },
         {
           "kind": "use",
           "item": "ashes",
           "target_kind": "item",
           "target": "tarrominvial",
+          "repeat": 3,
           "skip_if": {
-            "has_item": "mort_serum3"
+            "has_item": "mort_serum3",
+            "has_qty": 3
           },
-          "comment": "Brew Serum 207 from tarromin, water and ashes"
+          "comment": "Brew three Serum 207(3) vials from tarromin, water and ashes"
         }
       ]
     },
@@ -290,8 +532,9 @@
             3296,
             0
           ],
-          "radius": 8,
-          "comment": "Use Serum 207 on the afflicted Razmire"
+          "radius": 3,
+          "comment": "Use Serum 207 on the afflicted Razmire",
+          "target_id": 1253
         },
         {
           "kind": "talk",
@@ -304,7 +547,8 @@
           ],
           "radius": 8,
           "choices": [
-            "What are all these shadow creatures?",
+            "I have other questions for you.",
+            "Is there anything worth doing around here?",
             "Yes, I'll dispatch those dark and evil creatures."
           ],
           "comment": "Ask about the shades and accept the kill task"
@@ -313,20 +557,16 @@
     },
     {
       "stage": 15,
-      "comment": "Kill five Loar Shadows in Mort'ton and collect their remains",
+      "comment": "Equip and kill Loar Shadow #1/5",
       "journal_markers": [
-        "I have to kill five shades",
-        "I've killed one shade",
-        "I've killed two shades",
-        "I've killed three shades",
-        "I've killed four shades"
+        "I have to kill five shades"
       ],
       "steps": [
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 80,
-          "reserved_slots": 10,
+          "food_hp": 200,
+          "reserved_slots": 12,
           "comment": "Equip melee gear and food for the shades"
         },
         {
@@ -334,20 +574,116 @@
           "npc": "Loar Shadow",
           "npc_id": 1240,
           "tile": [
-            3483,
-            3295,
+            3485,
+            3303,
             0
           ],
-          "radius": 20,
-          "neural": true,
+          "radius": 10,
+          "neural": false,
           "loot": "shade_bones1",
-          "kill_count": 5,
-          "budget_ticks": 400,
-          "skip_if": {
-            "has_item": "shade_bones1",
-            "has_qty": 5
-          },
-          "comment": "Slay five Loar Shadows around Mort'ton for their remains"
+          "kill_count": 1,
+          "budget_ticks": 250,
+          "comment": "Slay Loar Shadow #1/5 for its remains"
+        }
+      ]
+    },
+    {
+      "stage": 20,
+      "comment": "Kill Loar Shadow #2/5",
+      "journal_markers": [
+        "I've killed one shade"
+      ],
+      "steps": [
+        {
+          "kind": "combat",
+          "npc": "Loar Shadow",
+          "npc_id": 1240,
+          "tile": [
+            3485,
+            3303,
+            0
+          ],
+          "radius": 10,
+          "neural": false,
+          "loot": "shade_bones1",
+          "kill_count": 1,
+          "budget_ticks": 250,
+          "comment": "Slay Loar Shadow #2/5 for its remains"
+        }
+      ]
+    },
+    {
+      "stage": 25,
+      "comment": "Kill Loar Shadow #3/5",
+      "journal_markers": [
+        "I've killed two shades"
+      ],
+      "steps": [
+        {
+          "kind": "combat",
+          "npc": "Loar Shadow",
+          "npc_id": 1240,
+          "tile": [
+            3485,
+            3303,
+            0
+          ],
+          "radius": 10,
+          "neural": false,
+          "loot": "shade_bones1",
+          "kill_count": 1,
+          "budget_ticks": 250,
+          "comment": "Slay Loar Shadow #3/5 for its remains"
+        }
+      ]
+    },
+    {
+      "stage": 30,
+      "comment": "Kill Loar Shadow #4/5",
+      "journal_markers": [
+        "I've killed three shades"
+      ],
+      "steps": [
+        {
+          "kind": "combat",
+          "npc": "Loar Shadow",
+          "npc_id": 1240,
+          "tile": [
+            3485,
+            3303,
+            0
+          ],
+          "radius": 10,
+          "neural": false,
+          "loot": "shade_bones1",
+          "kill_count": 1,
+          "budget_ticks": 250,
+          "comment": "Slay Loar Shadow #4/5 for its remains"
+        }
+      ]
+    },
+    {
+      "stage": 35,
+      "comment": "Kill Loar Shadow #5/5",
+      "journal_markers": [
+        "I've killed four shades"
+      ],
+      "steps": [
+        {
+          "kind": "combat",
+          "npc": "Loar Shadow",
+          "npc_id": 1240,
+          "tile": [
+            3485,
+            3303,
+            0
+          ],
+          "radius": 10,
+          "neural": false,
+          "loot": "shade_bones1",
+          "kill_count": 1,
+          "budget_ticks": 250,
+          "comment": "Slay Loar Shadow #5/5 for its remains"
         }
       ]
     },
@@ -358,6 +694,106 @@
         "I've killed all five shades"
       ],
       "steps": [
+        {
+          "kind": "combat",
+          "npc": "Loar Shadow",
+          "npc_id": 1240,
+          "tile": [
+            3485,
+            3303,
+            0
+          ],
+          "radius": 10,
+          "neural": false,
+          "loot": "shade_bones1",
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "has_item": "shade_bones1",
+            "has_qty": 5
+          },
+          "comment": "Top up Loar remains (#1) before handing over to Razmire"
+        },
+        {
+          "kind": "combat",
+          "npc": "Loar Shadow",
+          "npc_id": 1240,
+          "tile": [
+            3485,
+            3303,
+            0
+          ],
+          "radius": 10,
+          "neural": false,
+          "loot": "shade_bones1",
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "has_item": "shade_bones1",
+            "has_qty": 5
+          },
+          "comment": "Top up Loar remains (#2) before handing over to Razmire"
+        },
+        {
+          "kind": "combat",
+          "npc": "Loar Shadow",
+          "npc_id": 1240,
+          "tile": [
+            3485,
+            3303,
+            0
+          ],
+          "radius": 10,
+          "neural": false,
+          "loot": "shade_bones1",
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "has_item": "shade_bones1",
+            "has_qty": 5
+          },
+          "comment": "Top up Loar remains (#3) before handing over to Razmire"
+        },
+        {
+          "kind": "combat",
+          "npc": "Loar Shadow",
+          "npc_id": 1240,
+          "tile": [
+            3485,
+            3303,
+            0
+          ],
+          "radius": 10,
+          "neural": false,
+          "loot": "shade_bones1",
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "has_item": "shade_bones1",
+            "has_qty": 5
+          },
+          "comment": "Top up Loar remains (#4) before handing over to Razmire"
+        },
+        {
+          "kind": "combat",
+          "npc": "Loar Shadow",
+          "npc_id": 1240,
+          "tile": [
+            3485,
+            3303,
+            0
+          ],
+          "radius": 10,
+          "neural": false,
+          "loot": "shade_bones1",
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "has_item": "shade_bones1",
+            "has_qty": 5
+          },
+          "comment": "Top up Loar remains (#5) before handing over to Razmire"
+        },
         {
           "kind": "walk",
           "tile": [
@@ -370,32 +806,57 @@
         },
         {
           "kind": "use",
-          "item": "mort_serum2",
+          "item": "mort_serum3",
           "target_kind": "npc",
           "target": "Afflicted(Razmire)",
+          "target_id": 1253,
           "tile": [
             3489,
             3296,
             0
           ],
           "radius": 8,
+          "skip_if_missing": true,
           "skip_if": {
-            "any": [
-              {
-                "lacks_item": "mort_serum2"
-              },
-              {
-                "not_in_area": [
-                  3456,
-                  3264,
-                  3583,
-                  3391,
-                  0
-                ]
-              }
-            ]
+            "lacks_item": "mort_serum3"
           },
-          "comment": "Re-cure Razmire if his serum effect expired"
+          "comment": "Re-cure Razmire with Serum 207(3) if afflicted"
+        },
+        {
+          "kind": "use",
+          "item": "mort_serum2",
+          "target_kind": "npc",
+          "target": "Afflicted(Razmire)",
+          "target_id": 1253,
+          "tile": [
+            3489,
+            3296,
+            0
+          ],
+          "radius": 8,
+          "skip_if_missing": true,
+          "skip_if": {
+            "lacks_item": "mort_serum2"
+          },
+          "comment": "Re-cure Razmire with Serum 207(2) if afflicted"
+        },
+        {
+          "kind": "use",
+          "item": "mort_serum1",
+          "target_kind": "npc",
+          "target": "Afflicted(Razmire)",
+          "target_id": 1253,
+          "tile": [
+            3489,
+            3296,
+            0
+          ],
+          "radius": 8,
+          "skip_if_missing": true,
+          "skip_if": {
+            "lacks_item": "mort_serum1"
+          },
+          "comment": "Re-cure Razmire with Serum 207(1) if afflicted"
         },
         {
           "kind": "talk",
@@ -407,10 +868,12 @@
             0
           ],
           "radius": 8,
+          "until_dialog": "Can I see the general store please?",
+          "rewind_to": 6,
           "choices": [
             "Ok, thanks."
           ],
-          "comment": "Hand over two shade remains to Razmire"
+          "comment": "Hand over two shade remains to Razmire (retry if interrupted by Afflicted hit)"
         }
       ]
     },
@@ -433,35 +896,57 @@
         },
         {
           "kind": "use",
-          "item": "mort_serum2",
+          "item": "mort_serum3",
           "target_kind": "npc",
           "target": "Afflicted(Ulsquire)",
+          "target_id": 1251,
           "tile": [
             3496,
             3289,
             0
           ],
           "radius": 8,
+          "skip_if_missing": true,
+          "skip_if": {
+            "lacks_item": "mort_serum3"
+          },
+          "comment": "Cure Ulsquire with Serum 207(3) if afflicted"
+        },
+        {
+          "kind": "use",
+          "item": "mort_serum2",
+          "target_kind": "npc",
+          "target": "Afflicted(Ulsquire)",
+          "target_id": 1251,
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 8,
+          "skip_if_missing": true,
           "skip_if": {
             "lacks_item": "mort_serum2"
           },
-          "comment": "Cure Ulsquire if he is still afflicted"
+          "comment": "Cure Ulsquire with Serum 207(2) if afflicted"
         },
         {
           "kind": "use",
           "item": "mort_serum1",
           "target_kind": "npc",
           "target": "Afflicted(Ulsquire)",
+          "target_id": 1251,
           "tile": [
             3496,
             3289,
             0
           ],
           "radius": 8,
+          "skip_if_missing": true,
           "skip_if": {
             "lacks_item": "mort_serum1"
           },
-          "comment": "Use the last dose on Ulsquire"
+          "comment": "Cure Ulsquire with Serum 207(1) if afflicted"
         },
         {
           "kind": "talk",
@@ -473,7 +958,13 @@
             0
           ],
           "radius": 8,
-          "comment": "Show Ulsquire the shade remains"
+          "rewind_to": 1,
+          "choices": [
+            "Ok thanks",
+            "Ok, thanks",
+            "Ok, thanks."
+          ],
+          "comment": "Show Ulsquire the shade remains (rewind to re-cure if Ulsquire reverts to afflicted; exit cleanly if Serum use already advanced to stage 47)"
         }
       ]
     },
@@ -485,6 +976,60 @@
       ],
       "steps": [
         {
+          "kind": "use",
+          "item": "mort_serum3",
+          "target_kind": "npc",
+          "target": "Afflicted(Ulsquire)",
+          "target_id": 1251,
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 8,
+          "skip_if_missing": true,
+          "skip_if": {
+            "lacks_item": "mort_serum3"
+          },
+          "comment": "Cure Ulsquire with Serum 207(3) if afflicted (skip if still cured)"
+        },
+        {
+          "kind": "use",
+          "item": "mort_serum2",
+          "target_kind": "npc",
+          "target": "Afflicted(Ulsquire)",
+          "target_id": 1251,
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 8,
+          "skip_if_missing": true,
+          "skip_if": {
+            "lacks_item": "mort_serum2"
+          },
+          "comment": "Cure Ulsquire with Serum 207(2) if afflicted"
+        },
+        {
+          "kind": "use",
+          "item": "mort_serum1",
+          "target_kind": "npc",
+          "target": "Afflicted(Ulsquire)",
+          "target_id": 1251,
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 8,
+          "skip_if_missing": true,
+          "skip_if": {
+            "lacks_item": "mort_serum1"
+          },
+          "comment": "Cure Ulsquire with Serum 207(1) if afflicted"
+        },
+        {
           "kind": "talk",
           "npc": "Ulsquire Shauncy",
           "npc_id": 1252,
@@ -494,8 +1039,11 @@
             0
           ],
           "radius": 8,
+          "until_dialog": "Flaemtaer",
+          "rewind_to": 0,
           "choices": [
             "What can you tell me about that temple?",
+            "Ok, thanks.",
             "Ok thanks"
           ],
           "comment": "Learn about rebuilding the temple"
@@ -510,40 +1058,95 @@
       ],
       "steps": [
         {
+          "kind": "equip",
+          "min_free_slots": 16,
+          "comment": "Free 16 inventory slots before withdrawing Flamtaer temple supplies"
+        },
+        {
+          "kind": "acquire",
+          "item": "hammer",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "hammer"
+          },
+          "comment": "Withdraw hammer for Flamtaer temple repair"
+        },
+        {
           "kind": "acquire",
           "item": "limestonebrick",
           "qty": 5,
-          "method": "craft",
-          "comment": "Carve limestone into bricks with a chisel (Crafting 12)"
+          "method": "bank",
+          "skip_if": {
+            "has_item": "limestonebrick",
+            "has_qty": 5
+          },
+          "comment": "Withdraw limestone bricks for Flamtaer temple repair"
         },
         {
           "kind": "acquire",
           "item": "woodplank",
           "qty": 5,
-          "method": "shop",
-          "comment": "Buy wooden planks from Razmire's building store"
+          "method": "bank",
+          "skip_if": {
+            "has_item": "woodplank",
+            "has_qty": 5
+          },
+          "comment": "Withdraw wooden planks for Flamtaer temple repair"
         },
         {
           "kind": "acquire",
-          "item": "nails",
-          "qty": 5,
-          "method": "shop",
-          "comment": "Buy nails from Razmire's building store"
+          "item": "swamppaste",
+          "qty": 75,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "swamppaste",
+            "has_qty": 75
+          },
+          "comment": "Withdraw swamp paste for Flamtaer temple repair"
+        },
+        {
+          "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "tinderbox"
+          },
+          "comment": "Withdraw tinderbox to light the Fire altar"
+        },
+        {
+          "kind": "acquire",
+          "item": "oliveoil4",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "oliveoil4"
+          },
+          "comment": "Withdraw olive oil for sanctifying"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 40,
+          "reserved_slots": 24,
+          "comment": "Wear melee armour and bring 8 sharks to survive Loar Shades while rebuilding Flamtaer temple"
         },
         {
           "kind": "walk",
           "tile": [
-            3502,
-            3318,
+            3506,
+            3313,
             0
           ],
-          "radius": 6,
+          "radius": 4,
           "comment": "Go to the Flamtaer temple ruins north-east of Mort'ton"
         },
         {
-          "kind": "wait",
-          "ticks": 20,
-          "comment": "GAP: temple repair requires monitored wall repairs until the fire altar appears"
+          "kind": "custom",
+          "handler": "mortton_temple_repair",
+          "args": {},
+          "comment": "Repair all 15 Flamtaer temple walls until the Fire altar appears"
         }
       ]
     },
@@ -556,15 +1159,47 @@
       "steps": [
         {
           "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "tinderbox"
+          },
+          "comment": "Ensure tinderbox is held to light the Fire altar"
+        },
+        {
+          "kind": "acquire",
           "item": "oliveoil4",
           "qty": 1,
-          "comment": "Bring a flask of olive oil (from afflicted rewards or bank)"
+          "method": "bank",
+          "skip_if": {
+            "has_item": "oliveoil4"
+          },
+          "comment": "Ensure olive oil is held before sanctifying"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 4091,
+          "name": "Fire altar",
+          "action": "Light",
+          "tile": [
+            3506,
+            3316,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "sacred_oil4"
+          },
+          "comment": "Light the sanctified Fire altar"
         },
         {
           "kind": "use",
           "item": "oliveoil4",
           "target_kind": "loc",
-          "target": "templefire_altar_nofire",
+          "target": "Flaming Fire altar",
+          "target_id": 4090,
           "tile": [
             3506,
             3316,
@@ -572,7 +1207,10 @@
           ],
           "radius": 4,
           "repeat": 0,
-          "comment": "Place the olive oil in the sacred flame to make sacred oil"
+          "skip_if": {
+            "has_item": "sacred_oil4"
+          },
+          "comment": "Use olive oil on the flaming Fire altar to make sacred oil"
         }
       ]
     },
@@ -585,6 +1223,23 @@
       ],
       "steps": [
         {
+          "kind": "acquire",
+          "item": "logs",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "logs_pyre"
+              },
+              {
+                "has_item": "logs"
+              }
+            ]
+          },
+          "comment": "Withdraw logs before applying sacred oil to make pyre logs"
+        },
+        {
           "kind": "use",
           "item": "sacred_oil4",
           "target_kind": "item",
@@ -596,45 +1251,91 @@
           "comment": "Use sacred oil on logs to create pyre logs"
         },
         {
+          "kind": "walk",
+          "tile": [
+            3466,
+            3281,
+            0
+          ],
+          "radius": 1,
+          "comment": "Walk directly beside the Mort'ton funeral pyre before placing pyre logs"
+        },
+        {
           "kind": "use",
           "item": "logs_pyre",
           "target_kind": "loc",
-          "target": "temple_pyre",
+          "target": "Funeral Pyre",
+          "target_id": 4093,
           "tile": [
-            3506,
-            3316,
+            3466,
+            3282,
             0
           ],
-          "radius": 4,
-          "repeat": 0,
+          "radius": 1,
+          "skip_if": {
+            "lacks_item": "logs_pyre"
+          },
           "comment": "Place the pyre logs on the funeral pyre"
+        },
+        {
+          "kind": "wait",
+          "ticks": 4,
+          "comment": "Wait for pyre logs placement to settle"
+        },
+        {
+          "kind": "use",
+          "item": "logs_pyre",
+          "target_kind": "loc",
+          "target": "Funeral Pyre",
+          "target_id": 4093,
+          "tile": [
+            3466,
+            3282,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "lacks_item": "logs_pyre"
+          },
+          "comment": "Retry placing pyre logs if still held"
         },
         {
           "kind": "use",
           "item": "shade_bones1",
           "target_kind": "loc",
-          "target": "temple_pyre",
+          "target": "Funeral Pyre",
+          "target_id": 4094,
           "tile": [
-            3506,
-            3316,
+            3466,
+            3282,
             0
           ],
-          "radius": 4,
-          "repeat": 0,
-          "comment": "Put the shade remains on the pyre"
+          "radius": 1,
+          "comment": "Put the shade remains on the pyre logs (loc 4094)"
+        },
+        {
+          "kind": "wait",
+          "ticks": 4,
+          "comment": "Wait for shade remains placement to settle"
         },
         {
           "kind": "use",
           "item": "tinderbox",
           "target_kind": "loc",
-          "target": "temple_pyre",
+          "target": "Funeral Pyre",
+          "target_id": 4100,
           "tile": [
-            3506,
-            3316,
+            3466,
+            3282,
             0
           ],
-          "radius": 4,
-          "comment": "Light the pyre to lay the shade spirit to rest"
+          "radius": 1,
+          "comment": "Light the pyre with logs and remains (loc 4100) to lay the shade spirit to rest"
+        },
+        {
+          "kind": "wait",
+          "ticks": 8,
+          "comment": "Wait for cremation animation and quest stage update to finish"
         }
       ]
     },
@@ -646,6 +1347,42 @@
       ],
       "steps": [
         {
+          "kind": "use",
+          "item": "mort_serum3",
+          "target_kind": "npc",
+          "target": "Afflicted(Ulsquire)",
+          "target_id": 1251,
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 8,
+          "skip_if_missing": true,
+          "skip_if": {
+            "lacks_item": "mort_serum3"
+          },
+          "comment": "Cure Ulsquire with Serum 207(3) if afflicted"
+        },
+        {
+          "kind": "use",
+          "item": "mort_serum2",
+          "target_kind": "npc",
+          "target": "Afflicted(Ulsquire)",
+          "target_id": 1251,
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 8,
+          "skip_if_missing": true,
+          "skip_if": {
+            "lacks_item": "mort_serum2"
+          },
+          "comment": "Cure Ulsquire with Serum 207(2) if afflicted"
+        },
+        {
           "kind": "talk",
           "npc": "Ulsquire Shauncy",
           "npc_id": 1252,
@@ -655,6 +1392,7 @@
             0
           ],
           "radius": 8,
+          "rewind_to": 0,
           "comment": "Report the completed cremation to Ulsquire"
         }
       ]

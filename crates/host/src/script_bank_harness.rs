@@ -336,6 +336,7 @@ fn decode_world_state(captured: &serde_json::Value) -> WorldState {
         quest_evidence: None,
         loc_state: None,
         admit_unknown_quest_gates: false,
+        bypass_quest: None,
     }
 }
 

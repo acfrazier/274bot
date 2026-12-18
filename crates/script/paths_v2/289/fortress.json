@@ -125,7 +125,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Door",
+          "name": "Sturdy door",
           "action": "Open",
           "tile": [
             3016,
@@ -133,7 +133,8 @@
             0
           ],
           "radius": 2,
-          "comment": "Open the guard entrance door; the Fortress Guard accepts the disguise"
+          "comment": "Open the guard entrance door; the Fortress Guard accepts the disguise",
+          "id": 2337
         },
         {
           "kind": "interact",
@@ -158,30 +159,6 @@
           "comment": "Push the ground floor wall to reveal the secret passage"
         },
         {
-          "kind": "combat",
-          "npc": "Black Knight",
-          "npc_id": 179,
-          "tile": [
-            3016,
-            3517,
-            0
-          ],
-          "radius": 8,
-          "neural": true,
-          "kill_count": 1,
-          "budget_ticks": 120,
-          "skip_if": {
-            "not_in_area": [
-              3010,
-              3500,
-              3035,
-              3520,
-              0
-            ]
-          },
-          "comment": "Clear any aggressive Black Knight guarding the entrance hall"
-        },
-        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Door",
@@ -202,30 +179,6 @@
             ]
           },
           "comment": "Open the grill room door on the first floor; Black Knights near the ladder aggro"
-        },
-        {
-          "kind": "combat",
-          "npc": "Black Knight",
-          "npc_id": 179,
-          "tile": [
-            3025,
-            3511,
-            1
-          ],
-          "radius": 8,
-          "neural": true,
-          "kill_count": 1,
-          "budget_ticks": 120,
-          "skip_if": {
-            "not_in_area": [
-              3010,
-              3500,
-              3035,
-              3520,
-              0
-            ]
-          },
-          "comment": "Fight off the Black Knights alerted by the grill door"
         },
         {
           "kind": "interact",
@@ -261,6 +214,47 @@
           "comment": "Ensure an ordinary cabbage is held for the sabotage"
         },
         {
+          "kind": "walk",
+          "tile": [
+            3019,
+            3515,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3022,
+                  3516,
+                  3032,
+                  3519,
+                  1
+                ]
+              },
+              {
+                "in_area": [
+                  3029,
+                  3505,
+                  3032,
+                  3519,
+                  1
+                ]
+              },
+              {
+                "in_area": [
+                  3020,
+                  3513,
+                  3031,
+                  3518,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Return to the entrance hall west of the Black Knights' meeting room door"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Door",
@@ -270,48 +264,102 @@
             3515,
             0
           ],
-          "radius": 2,
+          "radius": 1,
           "choices": [
             "I don't care. I'm going in anyway."
           ],
           "skip_if": {
-            "in_area": [
-              3020,
-              3505,
-              3031,
-              3518,
-              0
+            "any": [
+              {
+                "in_area": [
+                  3022,
+                  3516,
+                  3032,
+                  3519,
+                  1
+                ]
+              },
+              {
+                "in_area": [
+                  3029,
+                  3505,
+                  3032,
+                  3519,
+                  1
+                ]
+              },
+              {
+                "in_area": [
+                  3020,
+                  3513,
+                  3031,
+                  3518,
+                  0
+                ]
+              }
             ]
           },
           "comment": "Ignore the Fortress Guard's warning and enter the Black Knights' meeting room"
         },
         {
-          "kind": "combat",
-          "npc": "Black Knight",
-          "npc_id": 179,
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1750,
+          "name": "Ladder",
+          "action": "Climb-up",
           "tile": [
-            3020,
-            3515,
+            3022,
+            3518,
             0
           ],
-          "radius": 8,
-          "neural": true,
-          "kill_count": 1,
-          "budget_ticks": 120,
+          "radius": 2,
           "skip_if": {
-            "not_in_area": [
-              3010,
-              3500,
-              3035,
-              3520,
-              0
+            "any": [
+              {
+                "in_area": [
+                  3022,
+                  3516,
+                  3032,
+                  3519,
+                  1
+                ]
+              },
+              {
+                "in_area": [
+                  3029,
+                  3505,
+                  3032,
+                  3519,
+                  1
+                ]
+              }
             ]
           },
-          "comment": "Fight off the Black Knights that aggro when you barge into the meeting"
+          "comment": "Climb the north meeting-room ladder onto the unobstructed L1 north-east walkway"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3030,
+            3510,
+            1
+          ],
+          "radius": 0,
+          "skip_if": {
+            "in_area": [
+              3030,
+              3505,
+              3032,
+              3510,
+              1
+            ]
+          },
+          "comment": "Walk along the L1 north and east corridor to the upper secret wall"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2341,
           "name": "Wall",
           "action": "Push",
           "tile": [
@@ -319,7 +367,16 @@
             3510,
             1
           ],
-          "radius": 2,
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              3029,
+              3505,
+              3033,
+              3509,
+              1
+            ]
+          },
           "comment": "Push the upper secret wall to reach the cauldron room"
         },
         {

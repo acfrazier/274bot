@@ -154,7 +154,7 @@
             2
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 240,
           "comment": "Defeat Sir Mordred so Morgan Le Faye appears"
@@ -221,21 +221,22 @@
         },
         {
           "kind": "combat",
-          "npc": "Bat",
+          "npc": "Giant bat",
           "tile": [
             2752,
             3409,
             0
           ],
           "radius": 12,
-          "neural": true,
+          "neural": false,
           "loot": "bat_bones",
           "kill_count": 1,
           "budget_ticks": 500,
           "skip_if": {
             "has_item": "bat_bones"
           },
-          "comment": "Kill bats for bat bones"
+          "comment": "Kill bats for bat bones",
+          "npc_id": 78
         },
         {
           "kind": "acquire",
@@ -337,10 +338,10 @@
         },
         {
           "kind": "talk",
-          "npc": "Arhein",
+          "npc": "Candle maker",
           "tile": [
-            2803,
-            3430,
+            2798,
+            3439,
             0
           ],
           "radius": 4,
@@ -361,10 +362,10 @@
         },
         {
           "kind": "talk",
-          "npc": "Arhein",
+          "npc": "Candle maker",
           "tile": [
-            2803,
-            3430,
+            2798,
+            3439,
             0
           ],
           "radius": 4,
@@ -451,7 +452,8 @@
             0
           ],
           "radius": 2,
-          "comment": "Walk to the Chaos Altar in the Wilderness"
+          "comment": "Walk to the Chaos Altar in the Wilderness",
+          "allow_wilderness": true
         },
         {
           "kind": "interact",
@@ -464,7 +466,8 @@
             0
           ],
           "radius": 4,
-          "comment": "Read the inscription for the words of binding"
+          "comment": "Read the inscription for the words of binding",
+          "allow_wilderness": true
         },
         {
           "kind": "walk",

@@ -44,6 +44,7 @@
     },
     {
       "stage": 2,
+      "stage_max": 3,
       "comment": "Enter the forest cave south of the mansion and meet Clivet, then refuse the cult",
       "journal_markers": [
         "cult who were responsible live in a cave"
@@ -99,67 +100,6 @@
             "No. I won't do it."
           ],
           "comment": "Hear Clivet out and refuse to join the cult (good side)"
-        }
-      ]
-    },
-    {
-      "stage": 3,
-      "comment": "Resume path for varp 3: talk to Clivet again and refuse",
-      "journal_markers": [
-        "he told me a pack of lies about the carnilleans",
-        "obviously, i refused"
-      ],
-      "steps": [
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Cave entrance",
-          "action": "Enter",
-          "tile": [
-            2585,
-            3233,
-            0
-          ],
-          "radius": 5,
-          "skip_if": {
-            "any": [
-              {
-                "in_area": [
-                  2560,
-                  9672,
-                  2576,
-                  9690,
-                  0
-                ]
-              },
-              {
-                "in_area": [
-                  2598,
-                  9660,
-                  2620,
-                  9702,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-enter the cult cave if not already underground"
-        },
-        {
-          "kind": "talk",
-          "npc": "Clivet",
-          "tile": [
-            2566,
-            9683,
-            0
-          ],
-          "radius": 8,
-          "choices": [
-            "What do you mean?",
-            "You're crazy, I'd never help you.",
-            "No. I won't do it."
-          ],
-          "comment": "Decline Clivet's offer to join the cult"
         }
       ]
     },
@@ -317,6 +257,22 @@
           "comment": "Valve 5: turn right"
         },
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 60,
+          "reserved_slots": 8,
+          "skip_if": {
+            "in_area": [
+              2598,
+              9660,
+              2620,
+              9702,
+              0
+            ]
+          },
+          "comment": "Gear up for Alomone and the cultists before entering the cave"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Cave entrance",
@@ -374,13 +330,6 @@
           "comment": "Ride the entry raft to the cult hideout"
         },
         {
-          "kind": "equip",
-          "style": "melee",
-          "food_hp": 60,
-          "reserved_slots": 8,
-          "comment": "Gear up for Alomone and the cultists"
-        },
-        {
           "kind": "combat",
           "npc": "Alomone",
           "npc_id": 891,
@@ -390,7 +339,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "carnillean_armour",
           "kill_count": 1,
           "budget_ticks": 240,
@@ -496,7 +445,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "carnillean_armour",
           "kill_count": 1,
           "budget_ticks": 240,

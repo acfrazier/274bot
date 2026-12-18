@@ -241,7 +241,11 @@ impl Combat {
                 .any(|action| action == "Attack")
             && distance(row.network, self.request.stand.unwrap_or(frame.here))
                 <= i32::from(self.request.lost_radius);
-        let killed = same && row.total_health > 0 && row.health == 0;
+        let killed = same
+            && row.total_health > 0
+            && row.health == 0
+            && (self.flags & ENGAGEMENT_ATTACK != 0)
+            && !(row.target.is_some() && !row.in_combat);
         if present && !same {
             self.identity_kind = EngagementKind::Npc;
             self.identity = ty;

@@ -18,6 +18,10 @@
     {
       "skill": "thieving",
       "level": 30
+    },
+    {
+      "skill": "agility",
+      "level": 15
     }
   ],
   "extra_coins": 38,
@@ -31,7 +35,13 @@
     "eadgar_ground_troll_thistle_potion",
     "eadgar_fake_man",
     "eadgar_troll_storeroom_key",
-    "eadgar_goutweed_herb"
+    "eadgar_goutweed_herb",
+    "pestle_and_mortar",
+    "ranarrvial",
+    "ranarr_weed",
+    "unidentified_ranarr",
+    "vial_water",
+    "death_climbingboots"
   ],
   "items": [
     {
@@ -138,7 +148,7 @@
       ]
     },
     {
-      "stage": 1,
+      "stage": 10,
       "comment": "Ask Mad Eadgar about goutweed, then Burntmeat the Troll Cook, then return to Eadgar for the plan",
       "journal_markers": [
         "mad eadgar may",
@@ -146,6 +156,92 @@
         "i need to get a tasty human"
       ],
       "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2880,
+            3592,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2870,
+                  3595,
+                  2930,
+                  3700,
+                  0
+                ]
+              },
+              {
+                "on_level": 2
+              }
+            ]
+          },
+          "comment": "Stand immediately south of Death Plateau rocks 3723"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3723,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2880,
+            3594,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2870,
+                  3595,
+                  2930,
+                  3700,
+                  0
+                ]
+              },
+              {
+                "on_level": 2
+              }
+            ]
+          },
+          "comment": "Climb Death Plateau rocks north toward Trollheim"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3791,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2878,
+            3622,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2879,
+                  3600,
+                  2930,
+                  3700,
+                  0
+                ]
+              },
+              {
+                "on_level": 2
+              }
+            ]
+          },
+          "comment": "Climb eastern Trollheim rocks toward Mad Eadgar's cave"
+        },
         {
           "kind": "walk",
           "tile": [
@@ -184,9 +280,6 @@
           "choices": [
             "I need to find some goutweed."
           ],
-          "skip_if": {
-            "varp_bit_set": 15
-          },
           "comment": "Ask Mad Eadgar where goutweed comes from"
         },
         {
@@ -218,9 +311,6 @@
             "I'm on a quest to find some goutweed.",
             "Really? What is it?"
           ],
-          "skip_if": {
-            "varp_bit_set": 20
-          },
           "comment": "Ask the Troll Cook about goutweed and accept his tasty-human request"
         },
         {
@@ -261,9 +351,6 @@
           "choices": [
             "No thanks, Eadgar."
           ],
-          "skip_if": {
-            "varp_bit_set": 30
-          },
           "comment": "Report Burntmeat's demand and hear the parrot plan"
         },
         {
@@ -282,10 +369,11 @@
           },
           "comment": "Leave the cave"
         }
-      ]
+      ],
+      "stage_max": 25
     },
     {
-      "stage": 2,
+      "stage": 30,
       "comment": "Buy vodka and pineapple, dice the pineapple, make alco-chunks and catch the parrot at Ardougne Zoo",
       "journal_markers": [
         "i need to bring eadgar a parrot"
@@ -335,6 +423,16 @@
           "comment": "Buy a pineapple from Heckel Funch"
         },
         {
+          "kind": "acquire",
+          "item": "knife",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "knife"
+          },
+          "comment": "Withdraw knife from bank before use"
+        },
+        {
           "kind": "use",
           "item": "knife",
           "target_kind": "item",
@@ -369,9 +467,6 @@
           "choices": [
             "When did you add it?"
           ],
-          "skip_if": {
-            "varp_bit_set": 0
-          },
           "comment": "Trigger Pete's vodka story so alco-chunks can be made"
         },
         {
@@ -386,9 +481,6 @@
           "choices": [
             "What do you feed them?"
           ],
-          "skip_if": {
-            "varp_bit_set": 11
-          },
           "comment": "Learn that pineapple chunks are the parrots' favourite"
         },
         {
@@ -428,7 +520,7 @@
       ]
     },
     {
-      "stage": 3,
+      "stage": 60,
       "comment": "Gather 10 sheaves of grain, show the parrot to Eadgar, then hide it under the torture rack",
       "journal_markers": [
         "i got the parrot eadgar wanted",
@@ -492,9 +584,6 @@
           "choices": [
             "No thanks, Eadgar."
           ],
-          "skip_if": {
-            "varp_bit_set": 50
-          },
           "comment": "Hand over the parrot and hear the full scarecrow plan"
         },
         {
@@ -535,15 +624,12 @@
           ],
           "radius": 3,
           "repeat": 0,
-          "skip_if": {
-            "varp_bit_set": 60
-          },
           "comment": "Hide the parrot under the torture rack so it learns troll catchphrases"
         }
       ]
     },
     {
-      "stage": 4,
+      "stage": 70,
       "comment": "Report the hidden parrot, get the dirty druid robe from Tegid, and deliver the scarecrow materials",
       "journal_markers": [
         "i should go and find out the rest",
@@ -588,9 +674,6 @@
           "choices": [
             "No thanks, Eadgar."
           ],
-          "skip_if": {
-            "varp_bit_set": 70
-          },
           "comment": "Report the hidden parrot and list the scarecrow materials needed"
         },
         {
@@ -690,7 +773,18 @@
               }
             ]
           },
-          "comment": "Fill the vial at the Taverley fountain"
+          "comment": "Fill the vial at the Taverley fountain",
+          "repeat": 0
+        },
+        {
+          "kind": "acquire",
+          "item": "unidentified_ranarr",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "unidentified_ranarr"
+          },
+          "comment": "Withdraw unidentified_ranarr from bank before use"
         },
         {
           "kind": "interact",
@@ -725,6 +819,38 @@
             ]
           },
           "comment": "Brew a potion of ranarr weed as the troll truth potion base"
+        },
+        {
+          "kind": "acquire",
+          "item": "logs",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "logs"
+          },
+          "comment": "Withdraw logs for Eadgar's scarecrow"
+        },
+        {
+          "kind": "acquire",
+          "item": "raw_chicken",
+          "qty": 5,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "raw_chicken",
+            "has_qty": 5
+          },
+          "comment": "Withdraw 5 raw chickens for Eadgar's scarecrow"
+        },
+        {
+          "kind": "acquire",
+          "item": "grain",
+          "qty": 10,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "grain",
+            "has_qty": 10
+          },
+          "comment": "Ensure 10 grain are carried for Eadgar's scarecrow"
         },
         {
           "kind": "walk",
@@ -764,9 +890,6 @@
           "choices": [
             "No thanks, Eadgar."
           ],
-          "skip_if": {
-            "varp_bit_set": 80
-          },
           "comment": "Deliver logs, 5 raw chickens, 10 grain and the dirty robe"
         },
         {
@@ -788,7 +911,7 @@
       ]
     },
     {
-      "stage": 5,
+      "stage": 80,
       "comment": "Pick troll thistle, dry it on a fire, grind it, mix the troll truth potion and give it to Eadgar",
       "journal_markers": [
         "i need to make a troll truth potion"
@@ -823,33 +946,24 @@
           "comment": "Pick a Troll Thistle near Trollheim"
         },
         {
-          "kind": "use",
-          "item": "tinderbox",
-          "target_kind": "item",
-          "target": "logs",
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 200,
+          "reserved_slots": 14,
           "skip_if": {
-            "any": [
-              {
-                "has_item": "eadgar_dried_troll_thistle"
-              },
-              {
-                "has_item": "eadgar_ground_troll_thistle"
-              },
-              {
-                "has_item": "eadgar_ground_troll_thistle_potion"
-              }
-            ]
+            "has_item": "eadgar_ground_troll_thistle_potion"
           },
-          "comment": "Light a fire on the logs"
+          "comment": "Equip melee armour and bring sharks to survive Mountain Trolls while drying Troll Thistle"
         },
         {
           "kind": "use",
           "item": "eadgar_troll_thistle",
           "target_kind": "loc",
           "target": "Fire",
+          "target_id": 3769,
           "tile": [
-            2891,
-            3676,
+            2851,
+            3684,
             0
           ],
           "radius": 4,
@@ -934,9 +1048,6 @@
           "choices": [
             "No thanks, Eadgar."
           ],
-          "skip_if": {
-            "varp_bit_set": 85
-          },
           "comment": "Hand over the troll truth potion"
         },
         {
@@ -958,7 +1069,7 @@
       ]
     },
     {
-      "stage": 6,
+      "stage": 85,
       "comment": "Fetch the parrot back from the rack, receive the fake man, and give it to Burntmeat",
       "journal_markers": [
         "i need to fetch the parrot back",
@@ -967,6 +1078,22 @@
       ],
       "steps": [
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 160,
+          "reserved_slots": 14,
+          "skip_if": {
+            "in_area": [
+              2800,
+              10040,
+              2860,
+              10110,
+              0
+            ]
+          },
+          "comment": "Bring sharks before re-entering Troll Stronghold for the parrot"
+        },
+        {
           "kind": "walk",
           "tile": [
             2828,
@@ -974,7 +1101,17 @@
             0
           ],
           "radius": 4,
-          "comment": "Walk to the torture rack in the Troll prison"
+          "comment": "Walk to the torture rack in the Troll prison",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "eadgar_drunk_parrot"
+              },
+              {
+                "has_item": "eadgar_fake_man"
+              }
+            ]
+          }
         },
         {
           "kind": "interact",
@@ -990,7 +1127,14 @@
           "until_item": "eadgar_drunk_parrot",
           "until_qty": 1,
           "skip_if": {
-            "has_item": "eadgar_drunk_parrot"
+            "any": [
+              {
+                "has_item": "eadgar_drunk_parrot"
+              },
+              {
+                "has_item": "eadgar_fake_man"
+              }
+            ]
           },
           "comment": "Look under the rack and free the parrot"
         },
@@ -1002,7 +1146,10 @@
             0
           ],
           "radius": 3,
-          "comment": "Return to the cave entrance"
+          "comment": "Return to the cave entrance",
+          "skip_if": {
+            "has_item": "eadgar_fake_man"
+          }
         },
         {
           "kind": "interact",
@@ -1016,7 +1163,14 @@
           ],
           "radius": 3,
           "skip_if": {
-            "on_level": 2
+            "any": [
+              {
+                "on_level": 2
+              },
+              {
+                "has_item": "eadgar_fake_man"
+              }
+            ]
           },
           "comment": "Enter the cave"
         },
@@ -1032,10 +1186,10 @@
           "choices": [
             "No thanks, Eadgar."
           ],
+          "comment": "Return the parrot and receive the fake man",
           "skip_if": {
-            "varp_bit_set": 87
-          },
-          "comment": "Return the parrot and receive the fake man"
+            "has_item": "eadgar_fake_man"
+          }
         },
         {
           "kind": "interact",
@@ -1065,15 +1219,13 @@
           "choices": [
             "So, where can I get some goutweed?"
           ],
-          "skip_if": {
-            "varp_bit_set": 90
-          },
           "comment": "Give the fake man to Burntmeat and learn where the goutweed is"
         }
-      ]
+      ],
+      "stage_max": 87
     },
     {
-      "stage": 7,
+      "stage": 90,
       "comment": "Search the kitchen drawers for the storeroom key, unlock the door, take goutweed and return to Sanfew",
       "journal_markers": [
         "i should get the key to the storeroom",
@@ -1114,26 +1266,28 @@
           "item": "eadgar_troll_storeroom_key",
           "target_kind": "loc",
           "target": "Storeroom door",
+          "target_id": 3810,
           "tile": [
-            2857,
-            10075,
+            2869,
+            10085,
             0
           ],
           "radius": 2,
           "repeat": 0,
           "skip_if": {
-            "varp_bit_set": 100
+            "lacks_item": "eadgar_troll_storeroom_key"
           },
           "comment": "Unlock the troll storeroom"
         },
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Crate",
+          "id": 3822,
+          "name": "Goutweed Crate",
           "action": "Search",
           "tile": [
             2857,
-            10075,
+            10074,
             0
           ],
           "radius": 4,
@@ -1165,7 +1319,8 @@
           "radius": 3,
           "comment": "Deliver the goutweed and finish Eadgar's Ruse"
         }
-      ]
+      ],
+      "stage_max": 100
     }
   ]
 }

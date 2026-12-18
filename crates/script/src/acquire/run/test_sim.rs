@@ -76,6 +76,9 @@ pub(super) struct SimWorld {
     pub saw_transfer_in_flight: bool,
     pub iron_mined: u32,
     pub coal_mined: u32,
+    pub walk_arrivals: Vec<(WorldTile, nav_planner::contract::ArrivalKind)>,
+    pub blocked_walk_targets: Vec<WorldTile>,
+    pub ground_items: Vec<(i32, WorldTile)>,
     last_effect: String,
     ledger: Option<Box<Ledger>>,
 }
@@ -106,6 +109,9 @@ impl SimWorld {
             saw_transfer_in_flight: false,
             iron_mined: 0,
             coal_mined: 0,
+            walk_arrivals: Vec::new(),
+            blocked_walk_targets: Vec::new(),
+            ground_items: Vec::new(),
             last_effect: String::new(),
             ledger: None,
         }
@@ -302,7 +308,36 @@ impl SimWorld {
         let npcs = self.nearby_npcs();
         self.snap.seed_locs(locs);
         self.snap.seed_npcs(npcs);
-        self.snap.seed_ground_items(Vec::<GroundItemView>::new());
+        let ground_views: Vec<GroundItemView> = self
+            .ground_items
+            .iter()
+            .map(|(id, tile)| {
+                let def_row = self.fw.data.item_by_id(*id);
+                let name = def_row
+                    .and_then(|item| item.name.clone())
+                    .unwrap_or_else(|| format!("item_{id}"));
+                let dist = (tile.x - self.here.x)
+                    .abs()
+                    .max((tile.z - self.here.z).abs());
+                GroundItemView {
+                    def: ItemDefView {
+                        id: *id,
+                        name: Some(name),
+                        stackable: def_row.is_some_and(|i| i.stackable),
+                        members: def_row.is_some_and(|i| i.members),
+                        base_value: def_row.map_or(1, |i| i.cost),
+                        noted: false,
+                        certificate_link: -1,
+                        certificate_template: -1,
+                    },
+                    count: 1,
+                    actions: vec![Some("Take".into())],
+                    tile: *tile,
+                    distance: dist,
+                }
+            })
+            .collect();
+        self.snap.seed_ground_items(ground_views);
         &self.snap
     }
 
@@ -536,6 +571,11 @@ impl SimWorld {
         let data = Arc::clone(&self.fw.data);
         let banks = Arc::clone(&self.fw.banks);
         self.snapshot(stats, &ui);
+        let reach0 = {
+            let scene_reach = api::query::SceneQuery::new(self.snap.scene(), Some(self.here));
+            let flood = scene_reach.flood_reach();
+            api::query::pack_reach_query(self.snap.scene(), flood.as_ref())
+        };
         let mut run = with_test_tick(
             HostFrame::for_test(
                 Some(here0),
@@ -545,6 +585,7 @@ impl SimWorld {
                     selected: Some(&data),
                     bank_memory: Some(&mem0),
                     walk_danger: Some(&AllowWalkDanger),
+                    reach: Some(&reach0),
                     ..CompiledTick::default()
                 },
             ),
@@ -565,6 +606,11 @@ impl SimWorld {
             let here = (self.here.x, self.here.z, self.here.level);
             let ev = self.evidence();
             let mem = self.bank_memory();
+            let reach_view = {
+                let scene_reach = api::query::SceneQuery::new(self.snap.scene(), Some(self.here));
+                let flood = scene_reach.flood_reach();
+                api::query::pack_reach_query(self.snap.scene(), flood.as_ref())
+            };
             let polled = with_test_tick(
                 HostFrame::for_test(
                     Some(here),
@@ -574,6 +620,7 @@ impl SimWorld {
                         selected: Some(&data),
                         bank_memory: Some(&mem),
                         walk_danger: Some(&AllowWalkDanger),
+                        reach: Some(&reach_view),
                         ..CompiledTick::default()
                     },
                 ),
@@ -658,15 +705,23 @@ impl SimWorld {
                 }
                 HostEffect::Walk(walk_req) => {
                     self.last_effect = format!("Walk({:?})", walk_req.target);
-                    self.here = walk_req.target;
+                    self.walk_arrivals.push((walk_req.target, walk_req.arrival));
                     self.close_modals(ui);
+                    let blocked = self.blocked_walk_targets.contains(&walk_req.target);
+                    if !blocked {
+                        self.here = walk_req.target;
+                    }
                     ledger_box.walk = Some(WalkReceipt {
                         request_id,
                         evidence,
                         goal: None,
-                        end: WalkEnd::Arrived,
+                        end: if blocked {
+                            WalkEnd::NoPath
+                        } else {
+                            WalkEnd::Arrived
+                        },
                         blocked: None,
-                        detail: None,
+                        detail: blocked.then(|| Arc::from("blocked by solid wall")),
                         refusal: None,
                         assessment: None,
                         prereq_allow: None,
@@ -835,6 +890,23 @@ impl SimWorld {
                 self.remove_pack(STEEL_BAR, avail);
                 self.add_pack(NAILS, avail * 2);
                 ui.anvil_open = false;
+            }
+            InteractReq::Obj {
+                id: Some(id),
+                x,
+                z,
+                level,
+                ..
+            } => {
+                let tile = WorldTile::new(*x, *z, *level);
+                if let Some(pos) = self
+                    .ground_items
+                    .iter()
+                    .position(|(item_id, t)| item_id == id && *t == tile)
+                {
+                    self.ground_items.remove(pos);
+                    self.add_pack(*id, 1);
+                }
             }
             _ => {}
         }

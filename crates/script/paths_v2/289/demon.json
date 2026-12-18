@@ -83,8 +83,8 @@
         {
           "kind": "equip",
           "style": "melee",
-          "food_hp": 80,
-          "reserved_slots": 12,
+          "food_hp": 0,
+          "reserved_slots": 26,
           "skip_if": {
             "has_item": "silverlight_key_1"
           },
@@ -132,12 +132,27 @@
           "radius": 4,
           "choices": [
             "I need to get a key given to you by Sir Prysin.",
+            "Well, have you got any keys knocking around?",
             "I'll get the bones for you."
           ],
           "skip_if": {
             "has_item": "silverlight_key_1"
           },
           "comment": "Hand bones to Traiborn for the 3rd key"
+        },
+        {
+          "kind": "talk",
+          "npc": "Traiborn",
+          "tile": [
+            3112,
+            3162,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "silverlight_key_1"
+          },
+          "comment": "Hand the 25 bones to Traiborn on second talk for the 1st key"
         },
         {
           "kind": "walk",
@@ -169,6 +184,14 @@
             "has_item": "silverlight_key_2"
           },
           "comment": "Receive the 2nd key from Captain Rovin"
+        },
+        {
+          "kind": "wait",
+          "ticks": 5,
+          "skip_if": {
+            "has_item": "silverlight_key_2"
+          },
+          "comment": "Wait for Captain Rovin's p_delay(2) key handoff"
         },
         {
           "kind": "acquire",
@@ -211,6 +234,32 @@
           "comment": "Fill the bucket at the palace kitchen sink"
         },
         {
+          "kind": "walk",
+          "tile": [
+            3225,
+            3496,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silverlight_key_3"
+              },
+              {
+                "in_area": [
+                  3200,
+                  9856,
+                  3263,
+                  9919,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Walk outside the north palace wall to reach the drain"
+        },
+        {
           "kind": "use",
           "item": "bucket_water",
           "target_kind": "loc",
@@ -220,7 +269,7 @@
             3495,
             0
           ],
-          "radius": 3,
+          "radius": 1,
           "skip_if": {
             "any": [
               {
@@ -238,35 +287,6 @@
             ]
           },
           "comment": "Pour water down the kitchen drain to dislodge the key"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Manhole",
-          "action": "Open",
-          "tile": [
-            3237,
-            3458,
-            0
-          ],
-          "radius": 3,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "silverlight_key_3"
-              },
-              {
-                "in_area": [
-                  3200,
-                  9856,
-                  3263,
-                  9919,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Open the manhole near the Varrock east wall"
         },
         {
           "kind": "interact",
@@ -295,7 +315,7 @@
               }
             ]
           },
-          "comment": "Climb down into the Varrock sewers"
+          "comment": "Open and climb down the manhole into the Varrock sewers"
         },
         {
           "kind": "walk",
@@ -361,7 +381,14 @@
             "I'm still looking."
           ],
           "skip_if": {
-            "varp_bit_set": 29
+            "any": [
+              {
+                "has_item": "silverlight"
+              },
+              {
+                "worn_item": "silverlight"
+              }
+            ]
           },
           "comment": "Hand all three keys to Sir Prysin to receive Silverlight"
         }
@@ -375,6 +402,21 @@
         "stone circle south of the city"
       ],
       "steps": [
+        {
+          "kind": "wait",
+          "ticks": 20,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silverlight"
+              },
+              {
+                "worn_item": "silverlight"
+              }
+            ]
+          },
+          "comment": "Wait for Sir Prysin's Silverlight unlock cutscene to finish"
+        },
         {
           "kind": "talk",
           "npc": "Sir Prysin",
@@ -401,6 +443,14 @@
         },
         {
           "kind": "equip",
+          "locked_slots": {
+            "righthand": "silverlight"
+          },
+          "min_free_slots": 26,
+          "comment": "Bank rune scimitar so Neural PvE stays on Silverlight"
+        },
+        {
+          "kind": "equip",
           "style": "melee",
           "locked_slots": {
             "righthand": "silverlight"
@@ -419,16 +469,10 @@
             0
           ],
           "radius": 10,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 200,
           "comment": "Weaken Delrith at the stone circle south of Varrock"
-        },
-        {
-          "kind": "wait",
-          "until_chat": "Now what was that incantation again?",
-          "close_modal": true,
-          "comment": "Wait for the incantation prompt after Delrith is weakened"
         },
         {
           "kind": "talk",

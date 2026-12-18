@@ -4,6 +4,7 @@ pub mod bake;
 pub mod canlight;
 pub mod collision;
 pub mod pack;
+pub mod quest_audit;
 pub mod reachability;
 pub mod services;
 pub mod transport;

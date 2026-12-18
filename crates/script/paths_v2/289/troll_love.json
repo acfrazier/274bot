@@ -20,7 +20,14 @@
     "trollromance_toboggon",
     "trollromance_toboggon_waxed",
     "trollromance_wax",
-    "trollromance_rare_flower"
+    "trollromance_rare_flower",
+    "4doseprayerrestore",
+    "3doseprayerrestore",
+    "2doseprayerrestore",
+    "1doseprayerrestore",
+    "chaosrune",
+    "airrune",
+    "firerune"
   ],
   "items": [
     {
@@ -66,6 +73,10 @@
     {
       "item": "firerune",
       "qty": 280
+    },
+    {
+      "item": "4doseprayerrestore",
+      "qty": 4
     }
   ],
   "gear": {
@@ -84,11 +95,6 @@
         {
           "kind": "equip",
           "style": "melee",
-          "locked_slots": {
-            "hat": "rune_full_helm",
-            "torso": "rune_chainbody",
-            "legs": "rune_platelegs"
-          },
           "food_hp": 120,
           "reserved_slots": 14,
           "comment": "Wear armour for the Stronghold and the ice troll caves; keep both hands free for the sled"
@@ -297,8 +303,8 @@
           ],
           "radius": 4,
           "choices": [
-            "I need a sled!!",
-            "Yes."
+            "Where can I get wax from?",
+            "See you!"
           ],
           "comment": "Hand over the sled materials"
         },
@@ -516,7 +522,26 @@
           ],
           "radius": 5,
           "skip_if": {
-            "on_level": 1
+            "any": [
+              {
+                "in_area": [
+                  2752,
+                  10176,
+                  2815,
+                  10239,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  3776,
+                  2815,
+                  3839,
+                  0
+                ]
+              }
+            ]
           },
           "comment": "Enter the snow cave north of the Stronghold"
         },
@@ -711,6 +736,46 @@
       ],
       "steps": [
         {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 4,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "4doseprayerrestore",
+                "has_qty": 4
+              },
+              {
+                "in_area": [
+                  2890,
+                  3595,
+                  2930,
+                  3630,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Withdraw 4 prayer potions for Protect from Melee against Arrg"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 260,
+          "reserved_slots": 6,
+          "skip_if": {
+            "in_area": [
+              2890,
+              3595,
+              2930,
+              3630,
+              0
+            ]
+          },
+          "comment": "Equip melee gear and food for Arrg (melee prevents his ranged boulder attack)"
+        },
+        {
           "kind": "walk",
           "tile": [
             2828,
@@ -718,6 +783,15 @@
             1
           ],
           "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2890,
+              3595,
+              2930,
+              3630,
+              0
+            ]
+          },
           "comment": "Cross to Arrg's chamber"
         },
         {
@@ -728,19 +802,16 @@
             1
           ],
           "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2890,
+              3595,
+              2930,
+              3630,
+              0
+            ]
+          },
           "comment": "Stand clear of the hunting mountain troll before challenging"
-        },
-        {
-          "kind": "equip",
-          "style": "magic",
-          "forbid_slots": [
-            "hat",
-            "torso",
-            "legs"
-          ],
-          "food_hp": 200,
-          "reserved_slots": 14,
-          "comment": "Remove magic-penalty armour and prepare for the duel"
         },
         {
           "kind": "talk",
@@ -752,25 +823,56 @@
           ],
           "radius": 4,
           "choices": [
-            "I am here to kill you!",
-            "Ok."
+            "I am here to kill you!"
           ],
-          "comment": "Challenge Arrg to a fight outside the chamber"
+          "skip_if": {
+            "in_area": [
+              2890,
+              3595,
+              2930,
+              3630,
+              0
+            ]
+          },
+          "comment": "Challenge Arrg to a duel in the Troll Arena"
+        },
+        {
+          "kind": "talk",
+          "npc": "Arrg",
+          "tile": [
+            2827,
+            10096,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "I am here to kill you!"
+          ],
+          "skip_if": {
+            "in_area": [
+              2890,
+              3595,
+              2930,
+              3630,
+              0
+            ]
+          },
+          "comment": "Retry Arrg challenge if interrupted by a Mountain Troll"
         },
         {
           "kind": "combat",
           "npc": "Arrg",
           "npc_id": 1556,
           "tile": [
-            2824,
-            10096,
-            1
+            2910,
+            3611,
+            0
           ],
-          "radius": 10,
-          "neural": true,
+          "radius": 14,
+          "neural": false,
           "kill_count": 1,
-          "budget_ticks": 400,
-          "comment": "Defeat Arrg the level 113 troll"
+          "budget_ticks": 800,
+          "comment": "Defeat Arrg in the Troll Arena with melee + Protect from Melee"
         }
       ]
     },

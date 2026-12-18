@@ -79,19 +79,18 @@
           "comment": "Shear unshorn sheep with shears until 20 wool are collected"
         },
         {
-          "kind": "interact",
+          "kind": "use",
+          "item": "wool",
           "target_kind": "loc",
-          "id": 2644,
-          "name": "Spinning wheel",
-          "action": "Spin",
+          "target_id": 2644,
+          "target": "Spinning wheel",
           "tile": [
-            2982,
-            3315,
+            2981,
+            3314,
             0
           ],
-          "radius": 3,
-          "until_item": "ball_of_wool",
-          "until_qty": 20,
+          "radius": 2,
+          "repeat": 0,
           "skip_if": {
             "has_item": "ball_of_wool",
             "has_qty": 20

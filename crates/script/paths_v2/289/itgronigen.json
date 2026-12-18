@@ -80,35 +80,13 @@
         {
           "kind": "acquire",
           "item": "woodplank",
-          "qty": 1,
-          "method": "ground",
-          "skip_if": {
-            "has_item": "woodplank",
-            "has_qty": 1
-          },
-          "comment": "Plank spawn west of the barbarian outpost"
-        },
-        {
-          "kind": "acquire",
-          "item": "woodplank",
-          "qty": 1,
-          "method": "ground",
-          "skip_if": {
-            "has_item": "woodplank",
-            "has_qty": 2
-          },
-          "comment": "Second plank spawn"
-        },
-        {
-          "kind": "acquire",
-          "item": "woodplank",
-          "qty": 1,
+          "qty": 3,
           "method": "ground",
           "skip_if": {
             "has_item": "woodplank",
             "has_qty": 3
           },
-          "comment": "Third plank spawn"
+          "comment": "Gather three planks from the plank spawn west of the Barbarian Outpost"
         },
         {
           "kind": "talk",
@@ -249,7 +227,7 @@
           "kind": "acquire",
           "item": "bucket_empty",
           "qty": 1,
-          "method": "ground",
+          "method": "shop",
           "skip_if": {
             "any": [
               {
@@ -269,10 +247,11 @@
           "kind": "use",
           "item": "bucket_empty",
           "target_kind": "loc",
-          "target": "Sandpit",
+          "target": "Sand pit",
+          "target_id": 2645,
           "tile": [
-            2816,
-            3341,
+            2542,
+            3103,
             0
           ],
           "radius": 3,
@@ -366,10 +345,10 @@
               },
               {
                 "in_area": [
-                  2385,
-                  9451,
+                  2388,
+                  9452,
                   2391,
-                  9457,
+                  9456,
                   0
                 ]
               }
@@ -396,10 +375,10 @@
               },
               {
                 "in_area": [
-                  2385,
-                  9451,
+                  2388,
+                  9452,
                   2391,
-                  9457,
+                  9456,
                   0
                 ]
               }
@@ -420,10 +399,10 @@
           "radius": 3,
           "skip_if": {
             "in_area": [
-              2385,
-              9451,
+              2388,
+              9452,
               2391,
-              9457,
+              9456,
               0
             ]
           },
@@ -459,10 +438,10 @@
           "radius": 3,
           "skip_if": {
             "not_in_area": [
-              2385,
-              9451,
+              2388,
+              9452,
               2391,
-              9457,
+              9456,
               0
             ]
           },
@@ -512,6 +491,23 @@
         "create the lens by using the molten glass with the mould"
       ],
       "steps": [
+        {
+          "kind": "acquire",
+          "item": "molten_glass",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "molten_glass"
+              },
+              {
+                "has_item": "lens"
+              }
+            ]
+          },
+          "comment": "Withdraw molten glass from bank if not already held"
+        },
         {
           "kind": "use",
           "item": "molten_glass",
@@ -625,14 +621,10 @@
           "comment": "Look through the repaired telescope"
         },
         {
-          "kind": "walk",
-          "tile": [
-            2442,
-            3161,
-            0
-          ],
-          "radius": 0,
-          "comment": "Step away to close the telescope interface and trigger the constellation dialogue"
+          "kind": "wait",
+          "ticks": 4,
+          "close_modal": true,
+          "comment": "Close the telescope interface to trigger the queued constellation dialogue"
         },
         {
           "kind": "talk",
@@ -652,5 +644,6 @@
         }
       ]
     }
-  ]
+  ],
+  "food_hp": 80
 }

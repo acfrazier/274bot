@@ -481,6 +481,7 @@ fn leak_str(s: &str) -> &'static str {
 }
 
 fn collect_prereq_cheats(
+    root_quest_id: &str,
     quest_id: &str,
     visited: &mut std::collections::HashSet<String>,
     out: &mut Vec<String>,
@@ -490,22 +491,45 @@ fn collect_prereq_cheats(
     };
     for prereq in &doc.prereqs {
         if visited.insert(prereq.clone()) {
-            collect_prereq_cheats(prereq, visited, out);
+            collect_prereq_cheats(root_quest_id, prereq, visited, out);
             if let Some(pdoc) = script::quester_v2::registry::bundled_quest(prereq) {
-                let val = pdoc.complete_bit.map_or(pdoc.complete, |bit| 1i32 << bit);
+                let mut val = pdoc.complete_bit.map_or(pdoc.complete, |bit| 1i32 << bit);
+                if pdoc.id == "priestperil" {
+                    val = val.max(61);
+                }
                 out.push(format!("setvar {} {val}", pdoc.varp));
+                if pdoc.id == "death" {
+                    out.push("setvar death_map 7".to_owned());
+                }
+                if pdoc.id == "troll" {
+                    out.push("setvar troll_varbit 63".to_owned());
+                }
+                if pdoc.id == "upass" {
+                    out.push("setvar ibanmulti 510432".to_owned());
+                }
+                if pdoc.id == "upass" && root_quest_id != "regicide" {
+                    out.push("setvar regicide_quest 1".to_owned());
+                }
             }
         }
     }
 }
 
 fn doc_has_fight(doc: &script::quester_v2::schema::QuestDoc) -> bool {
+    if doc.food_hp.is_some_and(|hp| hp > 0) {
+        return true;
+    }
     for seq in &doc.sequences {
-        if seq
-            .steps
-            .iter()
-            .any(|step| matches!(step, script::quester_v2::schema::QuestStep::Combat { .. }))
-        {
+        if seq.steps.iter().any(|step| {
+            matches!(
+                step,
+                script::quester_v2::schema::QuestStep::Combat { .. }
+                    | script::quester_v2::schema::QuestStep::Equip {
+                        food_hp: Some(1..),
+                        ..
+                    }
+            )
+        }) {
             return true;
         }
     }
@@ -537,17 +561,76 @@ fn sweep_stat_levels(
     levels
 }
 
+const QP_FILLER_QUESTS: [(&str, i32, i32); 37] = [
+    ("runemysteries", 6, 1),
+    ("doricquest", 100, 1),
+    ("cookquest", 2, 1),
+    ("rjquest", 100, 5),
+    ("hetty", 3, 1),
+    ("chompybird", 65, 2),
+    ("prieststart", 5, 1),
+    ("squire", 7, 1),
+    ("imp", 2, 1),
+    ("goblinquest", 6, 5),
+    ("sheep", 22, 1),
+    ("fluffs", 6, 1),
+    ("demonstart", 30, 3),
+    ("princequest", 110, 3),
+    ("spy", 4, 3),
+    ("haunted", 3, 4),
+    ("hunt", 4, 2),
+    ("drunkmonkquest", 80, 1),
+    ("vampire", 3, 3),
+    ("totemquest", 5, 1),
+    ("fishingcompo", 5, 1),
+    ("scorpcatcher", 6, 1),
+    ("seaslugquest", 12, 1),
+    ("treequest", 9, 2),
+    ("grail", 10, 2),
+    ("ballquest", 7, 4),
+    ("murderquest", 2, 3),
+    ("hazeelcultquest", 9, 1),
+    ("itgronigen", 7, 2),
+    ("arenaquest", 14, 2),
+    ("ikov", 80, 1),
+    ("sheepherderquest", 3, 4),
+    ("mcannon", 11, 1),
+    ("grandtree", 160, 5),
+    ("itexamlevel", 9, 2),
+    ("desertrescue", 30, 2),
+    ("misc_quest", 100, 1),
+];
+
 fn build_sweep_cheats(doc: &script::quester_v2::schema::QuestDoc) -> Vec<String> {
     let mut cheats = Vec::new();
     let mut visited = std::collections::HashSet::new();
-    collect_prereq_cheats(&doc.id, &mut visited, &mut cheats);
+    collect_prereq_cheats(&doc.id, &doc.id, &mut visited, &mut cheats);
+    if doc.min_qp > 0 {
+        let mut seeded: std::collections::HashSet<String> = cheats
+            .iter()
+            .filter_map(|c| c.strip_prefix("setvar "))
+            .filter_map(|rest| rest.split_whitespace().next())
+            .map(str::to_owned)
+            .collect();
+        seeded.insert(doc.varp.clone());
+        let mut filler_qp = 0;
+        for &(varp, val, qp) in &QP_FILLER_QUESTS {
+            if filler_qp >= doc.min_qp {
+                break;
+            }
+            if seeded.insert(varp.to_owned()) {
+                cheats.push(format!("setvar {varp} {val}"));
+                filler_qp += qp;
+            }
+        }
+    }
     for (skill, lvl) in sweep_stat_levels(doc) {
         cheats.push(format!("setstat {skill} {lvl}"));
     }
     cheats
 }
 
-fn splice_post_relog_cheats(scenario: &mut scenario::Scenario, cheats: Vec<String>) {
+fn splice_post_relog_cheats(scenario: &mut scenario::Scenario, cheats: Vec<String>, min_qp: i32) {
     if cheats.is_empty() {
         return;
     }
@@ -569,7 +652,10 @@ fn splice_post_relog_cheats(scenario: &mut scenario::Scenario, cheats: Vec<Strin
                 }),
             },
             wait: scenario::Wait {
-                arm: scenario::Proof::Stat { id: 16, min: 0 },
+                arm: scenario::Proof::Varp {
+                    id: 101,
+                    min: min_qp,
+                },
                 budget_ticks: 40,
             },
         },
@@ -789,22 +875,49 @@ fn build_sweep_seed_plan(
     if has_fight {
         for (alias, qty) in [
             ("rune_scimitar", 1),
+            ("rune_full_helm", 1),
             ("rune_chainbody", 1),
-            ("adamant_platelegs", 1),
+            ("rune_platelegs", 1),
+            ("rune_kiteshield", 1),
+            ("amulet_of_power", 1),
         ] {
             bank_items.push((alias.to_owned(), qty));
         }
     }
+    let equip_food_sum: i32 = doc
+        .sequences
+        .iter()
+        .flat_map(|seq| seq.steps.iter())
+        .filter_map(|step| match step {
+            script::quester_v2::schema::QuestStep::Equip { food_hp, .. } => *food_hp,
+            _ => None,
+        })
+        .fold(0i32, i32::saturating_add)
+        .min(800);
     let need_hp = doc
         .food_hp
         .unwrap_or(0)
+        .max(equip_food_sum)
         .max(if has_fight { 168 } else { 0 });
     let mut shark_qty = if need_hp > 0 {
-        ((need_hp + 19) / 20).max(10)
+        ((need_hp + 19) / 20).max(28)
     } else {
         0
     };
     if let Ok(data) = api::game_data::for_revision(client_adapter::io::ClientRevision::R289) {
+        for req in &doc.items {
+            if req.item.eq_ignore_ascii_case("coins") {
+                continue;
+            }
+            if let Some(alias) = resolve_sweep_alias(&data, doc, &req.item, &bank_items) {
+                let want = req.qty.max(1);
+                if let Some(existing) = bank_items.iter_mut().find(|(a, _)| a == &alias) {
+                    existing.1 = existing.1.max(want);
+                } else {
+                    bank_items.push((alias, want));
+                }
+            }
+        }
         let stats = build_sweep_stats(doc);
         let spec = doc.to_preflight_spec(&data);
         let mut bank_refs: Vec<(&str, i32)> =
@@ -869,12 +982,15 @@ fn build_sweep_seed_plan(
                         }
                     }
                     script::prep::preflight::PreflightShortage::Food { need_hp, .. } => {
-                        shark_qty = shark_qty.max((need_hp + 19) / 20);
+                        shark_qty = shark_qty.max(((need_hp + 19) / 20 + 6).min(60));
                     }
                     _ => {}
                 }
             }
         }
+    }
+    if coins_override.is_none() {
+        coins = coins.saturating_add(500);
     }
     if shark_qty > 0 {
         bank_items.push(("shark".to_owned(), shark_qty));
@@ -942,13 +1058,13 @@ fn sweep_preflight_passes_for_every_bundled_quest() {
 }
 
 #[test]
-#[ignore = "requires QUEST=<id> (or QUESTER_V2_QUEST=<id>) and a live engine (defaults to Engine A; set BOT_GAME_PORT/BOT_HTTP_PORT for Engine Q)"]
+#[ignore = "requires LIVE=1, QUESTER_V2_QUEST=<id>, and Engine Q (44694/1180)"]
 fn live_v2_quest_by_env() {
-    let quest_env = std::env::var("QUESTER_V2_QUEST").or_else(|_| std::env::var("QUEST"));
-    if quest_env.is_err() && !require_live_env() {
+    if !require_live_env() {
         return;
     }
-    let quest_id = quest_env.expect("set QUEST=<bundled quest id> (or QUESTER_V2_QUEST=<id>)");
+    let quest_id =
+        std::env::var("QUESTER_V2_QUEST").expect("set QUESTER_V2_QUEST=<bundled quest id>");
     let doc = script::quester_v2::registry::bundled_quest(&quest_id)
         .unwrap_or_else(|| panic!("unknown bundled Quester v2 quest `{quest_id}`"));
     let deadline_secs = std::env::var("QUESTER_V2_DEADLINE_SECS")
@@ -964,6 +1080,11 @@ fn live_v2_quest_by_env() {
     let quest_static = leak_str(&doc.id);
     let pack_items: &'static [(&'static str, i32)] =
         Box::leak(vec![("coins", seed_plan.coins)].into_boxed_slice());
+    let watch_ticks = if matches!(quest_id.as_str(), "legends" | "mm") {
+        20_000
+    } else {
+        10_000
+    };
     let mut scenario = scenario::quester_stage_with_watch(
         scenario::QuesterStageSpec {
             name: leak_str(&format!("qv2-sweep-{quest_id}")),
@@ -977,7 +1098,7 @@ fn live_v2_quest_by_env() {
                 level: 0,
             },
         },
-        5400,
+        watch_ticks,
     );
     let mut cheats = build_sweep_cheats(&doc);
     for (alias, qty) in &seed_plan.bank_items {
@@ -985,7 +1106,11 @@ fn live_v2_quest_by_env() {
     }
     splice_pre_start_cheats(&mut scenario, cheats);
     if doc.min_qp > 0 {
-        splice_post_relog_cheats(&mut scenario, vec![format!("setvar qp {}", doc.min_qp)]);
+        splice_post_relog_cheats(
+            &mut scenario,
+            vec![format!("setvar qp {}", doc.min_qp)],
+            doc.min_qp,
+        );
     }
     scenario.settings.deadline = Duration::from_secs(deadline_secs);
     let start_fn: quester_live::StartFamily = Box::new(move |handle, account, _| {
@@ -1001,34 +1126,205 @@ fn live_v2_quest_by_env() {
             .expect("valid v2 settings"),
         )
     });
-    let receipt = quester_live::run_family(
-        Cell {
-            quest: quest_static,
-            display: display_static,
-            label: format!("v2-sweep-{quest_id}"),
-            scenario,
-            start_settings: serde_json::from_value(json!({"quests": [quest_static]})).unwrap(),
-            mode: Mode::Clean,
-            observe_start: None,
-        },
-        start_fn,
-        Box::new(move |snapshot, _status, lifecycle| {
-            if is_quest_complete(snapshot, display_static) {
-                return Ok(Some(json!({"quest": quest_static, "complete": true})));
-            }
-            let listed_in_tab = snapshot
-                .quest_statuses()
-                .iter()
-                .any(|row| row.name.trim().eq_ignore_ascii_case(display_static));
-            if !listed_in_tab
-                && !snapshot.quest_statuses().is_empty()
-                && lifecycle.is_some_and(|l| l.state == script::ScriptTerminalState::Completed)
-            {
-                return Ok(Some(json!({"quest": quest_static, "complete": true})));
-            }
-            Ok(None)
-        }),
-    )
+    let primary_cell = Cell {
+        quest: quest_static,
+        display: display_static,
+        label: format!("v2-sweep-{quest_id}"),
+        scenario,
+        start_settings: serde_json::from_value(json!({"quests": [quest_static]})).unwrap(),
+        mode: Mode::Clean,
+        observe_start: None,
+    };
+    let receipt = if quest_id == "hero" {
+        let (partner_cell, partner_tick) =
+            build_hero_black_arm_partner_cell(display_static, deadline_secs);
+        quester_live::run_family_with_partner(
+            primary_cell,
+            partner_cell,
+            start_fn,
+            partner_tick,
+            Box::new(move |snapshots| {
+                if is_quest_complete(snapshots[0], display_static) {
+                    return Ok(Some(json!({"quest": quest_static, "complete": true})));
+                }
+                Ok(None)
+            }),
+        )
+    } else {
+        quester_live::run_family(
+            primary_cell,
+            start_fn,
+            Box::new(move |snapshot, _status, lifecycle| {
+                if is_quest_complete(snapshot, display_static) {
+                    return Ok(Some(json!({"quest": quest_static, "complete": true})));
+                }
+                let listed_in_tab = snapshot
+                    .quest_statuses()
+                    .iter()
+                    .any(|row| row.name.trim().eq_ignore_ascii_case(display_static));
+                if !listed_in_tab
+                    && !snapshot.quest_statuses().is_empty()
+                    && lifecycle.is_some_and(|l| l.state == script::ScriptTerminalState::Completed)
+                {
+                    return Ok(Some(json!({"quest": quest_static, "complete": true})));
+                }
+                Ok(None)
+            }),
+        )
+    }
     .unwrap_or_else(|err| panic!("Quester v2 `{quest_id}` failed: {err}"));
-    assert_eq!(receipt["family_receipt"]["complete"], json!(true));
+    let receipt_key = if quest_id == "hero" {
+        "pair_receipt"
+    } else {
+        "family_receipt"
+    };
+    assert_eq!(receipt[receipt_key]["complete"], json!(true));
+}
+
+fn build_hero_black_arm_partner_cell(
+    display: &'static str,
+    deadline_secs: u64,
+) -> (Cell, quester_live::PartnerTick) {
+    let mut partner_scenario = scenario::quester_stage_with_watch(
+        scenario::QuesterStageSpec {
+            name: "qv2-sweep-hero-partner",
+            quest_display: display,
+            varp: "heroquest",
+            value: 11,
+            items: &[("coins", 100)],
+            stand: WorldTile {
+                x: 2776,
+                z: 3197,
+                level: 0,
+            },
+        },
+        10_000,
+    );
+    splice_pre_start_cheats(
+        &mut partner_scenario,
+        vec![
+            "setvar blackarmgang 4".to_owned(),
+            "setvar heroquest 11".to_owned(),
+        ],
+    );
+    partner_scenario.settings.start_script = None;
+    partner_scenario.settings.deadline = Duration::from_secs(deadline_secs);
+    let mut last_action_tick: u64 = 0;
+    let mut logged_start = false;
+    let mut last_diag_tick: u64 = 0;
+    let partner_tick: quester_live::PartnerTick = Box::new(move |client, snapshot| {
+        let tick = snapshot.tick() as u64;
+        if tick == last_action_tick {
+            return;
+        }
+        if !logged_start {
+            logged_start = true;
+            eprintln!(
+                "hero partner active tick={tick} players={} npcs={} locs={}",
+                snapshot.players().len(),
+                snapshot.npcs().len(),
+                snapshot.locs().len(),
+            );
+        }
+        let mut ix = api::interact::Interactions::new(snapshot, client);
+        if snapshot.chat_continue_component_id() >= 0 {
+            if matches!(
+                ix.continue_dialog(None),
+                api::interact::SendResult::Sent { .. }
+            ) {
+                last_action_tick = tick;
+            }
+            return;
+        }
+        if let Some((idx, _)) = snapshot
+            .chat_options()
+            .iter()
+            .enumerate()
+            .find(|(_, opt)| opt.text.contains("quick look"))
+        {
+            if matches!(
+                ix.answer_choice((idx + 1) as i32),
+                api::interact::SendResult::Sent { .. }
+            ) {
+                last_action_tick = tick;
+            }
+            return;
+        }
+        let in_alcove = |t: WorldTile| {
+            t.level == 0 && (2780..=2782).contains(&t.x) && (3197..=3199).contains(&t.z)
+        };
+        let at_window = snapshot
+            .players()
+            .iter()
+            .any(|p| in_alcove(p.network) || in_alcove(p.actor.tile));
+        let grip = snapshot
+            .npcs()
+            .iter()
+            .find(|npc| npc.r#type == Some(792) || npc.name.as_deref() == Some("Grip"));
+        let cupboard = snapshot
+            .locs()
+            .iter()
+            .find(|loc| loc.id == 2635 || loc.id == 2636);
+        if at_window && tick >= last_diag_tick.saturating_add(50) {
+            last_diag_tick = tick;
+            let alcove_player = snapshot
+                .players()
+                .iter()
+                .find(|p| in_alcove(p.network) || in_alcove(p.actor.tile))
+                .map(|p| (p.network, p.actor.tile));
+            eprintln!(
+                "hero partner diag tick={tick} at_window={at_window} alcove={alcove_player:?} grip={:?} cupboard={:?}",
+                grip.map(|g| (g.r#type, g.tile, g.in_combat)),
+                cupboard.map(|c| (c.id, c.tile)),
+            );
+        }
+        if !at_window {
+            return;
+        }
+        let Some(grip) = grip else {
+            return;
+        };
+        // summon_grip walks Grip to (2777, 3198) for p_delay(6) after the last dialogue page.
+        // Only (2777, 3198) has unobstructed LOS from (2780, 3198) past barrel 362 at (2779, 3197).
+        let grip_at_window = grip.tile
+            == WorldTile {
+                x: 2777,
+                z: 3198,
+                level: 0,
+            };
+        if grip_at_window || grip.in_combat || tick <= last_action_tick.saturating_add(10) {
+            return;
+        }
+        if let Some(cupboard) = cupboard {
+            let result = ix.interact(
+                api::interact::OpTarget::Loc(cupboard),
+                api::interact::ActionSpec::Operation(1),
+            );
+            match result {
+                api::interact::SendResult::Sent { .. } => {
+                    eprintln!(
+                        "hero partner tick={tick} Grip={:?} sent cupboard id={} op1",
+                        grip.tile, cupboard.id
+                    );
+                    last_action_tick = tick;
+                }
+                api::interact::SendResult::Refused { reason, .. } => {
+                    eprintln!(
+                        "hero partner tick={tick} Grip={:?} cupboard refused: {reason:?}",
+                        grip.tile
+                    );
+                }
+            }
+        }
+    });
+    let cell = Cell {
+        quest: "hero",
+        display,
+        label: "v2-sweep-hero-partner".to_owned(),
+        scenario: partner_scenario,
+        start_settings: serde_json::Map::new(),
+        mode: Mode::Clean,
+        observe_start: None,
+    };
+    (cell, partner_tick)
 }

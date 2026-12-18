@@ -300,6 +300,7 @@ pub(super) fn manual_outer_walk(
                 allow_danger_zones: permission(decision.policy == RiskPolicy::Proceed),
                 allow_prereq_dialogue: script::native::WalkBit::Inherit,
                 allow_quest_start: script::native::WalkBit::Inherit,
+                bypass_quest: None,
             },
             allow_bank_fetch: find.allow_bank_fetch,
             prereq_allow: globals.manual_prereq_allow(),

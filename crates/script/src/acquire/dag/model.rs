@@ -116,6 +116,7 @@ pub enum DagVerdict {
 #[derive(Debug, Clone, Copy)]
 pub struct ItemFact<'a> {
     pub alias: &'a str,
+    pub name: &'a str,
     pub members: bool,
     pub stackable: bool,
 }

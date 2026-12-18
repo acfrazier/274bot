@@ -67,6 +67,24 @@ pub(crate) fn inventory_can_grow(
         .any(|edge| !edge.item_returns().is_empty() && edge_allowed(state, edge, relax))
 }
 
+pub(super) async fn inventory_can_grow_scan(
+    graph: &TransportGraph,
+    state: &WorldState,
+    relax: Relax,
+    allow_teleports: bool,
+) -> bool {
+    for edge in graph
+        .edges()
+        .chain(graph.teleports().filter(|_| allow_teleports))
+    {
+        work_unit().await;
+        if !edge.item_returns().is_empty() && edge_allowed(state, edge, relax) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Whether `state` proves `edge`'s requirements under `relax`.
 pub(crate) fn edge_allowed<'a>(state: &WorldState, edge: impl EdgeFacts<'a>, relax: Relax) -> bool {
     match relax {
@@ -159,6 +177,7 @@ pub(crate) struct ProofGates<'a> {
     pub(crate) allow_wilderness: bool,
     pub(crate) relax: Relax,
     pub(crate) inventory_can_grow: bool,
+    pub(crate) zones: Option<&'a ZoneFilter<'a>>,
     pub(crate) cooperative_storage: bool,
 }
 
@@ -180,12 +199,12 @@ impl<'a> ReverseRun<'a> {
     pub(crate) async fn run_to(
         &mut self,
         gates: ProofGates<'a>,
-        seeds: &[WorldTile],
+        seeds: &'a [WorldTile],
         steps: usize,
     ) -> Result<Option<ReverseProof>, SearchCursorError> {
         if !self.started {
             self.started = true;
-            let mut closure = ReverseClosure::new(gates).await?;
+            let mut closure = ReverseClosure::new(gates, seeds).await?;
             for &seed in seeds {
                 work_unit().await;
                 let proof = {
@@ -247,8 +266,8 @@ pub(crate) struct ReverseClosure<'a> {
     allow_wilderness: bool,
     relax: Relax,
     inventory_can_grow: bool,
-    pub(crate) zones: Option<&'a ZoneFilter<'a>>,
-    pub(crate) targets: &'a [WorldTile],
+    zones: Option<&'a ZoneFilter<'a>>,
+    targets: &'a [WorldTile],
     /// Landings of the gated teleports usable from `from` itself.
     landings: HashSet<WorldTile>,
     seen: HashSet<WorldTile>,
@@ -256,7 +275,10 @@ pub(crate) struct ReverseClosure<'a> {
 }
 
 impl<'a> ReverseClosure<'a> {
-    pub(crate) async fn new(gates: ProofGates<'a>) -> Result<Self, SearchCursorError> {
+    pub(crate) async fn new(
+        gates: ProofGates<'a>,
+        targets: &'a [WorldTile],
+    ) -> Result<Self, SearchCursorError> {
         let ProofGates {
             collision,
             graph,
@@ -267,6 +289,7 @@ impl<'a> ReverseClosure<'a> {
             allow_wilderness,
             relax,
             inventory_can_grow,
+            zones,
             cooperative_storage,
         } = gates;
         let mut landings = HashSet::new();
@@ -304,8 +327,8 @@ impl<'a> ReverseClosure<'a> {
             allow_wilderness,
             relax,
             inventory_can_grow,
-            zones: None,
-            targets: &[],
+            zones,
+            targets,
             landings,
             seen,
             queue,

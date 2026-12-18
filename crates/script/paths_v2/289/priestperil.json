@@ -167,7 +167,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 300,
           "comment": "Defeat the level 30 Temple guardian dog"
@@ -295,15 +295,16 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Stairs",
+          "name": "Staircase",
           "action": "Climb-up",
           "tile": [
-            3416,
+            3417,
             3484,
             0
           ],
-          "radius": 2,
-          "comment": "Climb to the temple's upper floor"
+          "radius": 3,
+          "comment": "Climb to the temple's upper floor",
+          "id": 1738
         },
         {
           "kind": "walk",
@@ -362,6 +363,28 @@
           "comment": "Equip melee gear for the Zamorakian monks"
         },
         {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Large door",
+          "action": "Open",
+          "tile": [
+            3408,
+            3488,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3409,
+              3482,
+              3420,
+              3496,
+              0
+            ]
+          },
+          "comment": "Open the Paterdomus temple door to reach the Monk of Zamorak"
+        },
+        {
           "kind": "combat",
           "npc": "Monk of Zamorak",
           "npc_id": 1046,
@@ -371,7 +394,7 @@
             0
           ],
           "radius": 8,
-          "neural": true,
+          "neural": false,
           "loot": "pipkey_gold",
           "kill_count": 1,
           "budget_ticks": 240,
@@ -592,19 +615,6 @@
           "comment": "Climb out of the crypt"
         },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Large door",
-          "action": "Open",
-          "tile": [
-            3409,
-            3489,
-            0
-          ],
-          "radius": 2,
-          "comment": "Leave the temple"
-        },
-        {
           "kind": "walk",
           "tile": [
             3407,
@@ -612,7 +622,7 @@
             0
           ],
           "radius": 2,
-          "comment": "Re-enter through the large door"
+          "comment": "Approach the temple's large door from the west"
         },
         {
           "kind": "interact",
@@ -625,20 +635,40 @@
             0
           ],
           "radius": 2,
+          "skip_if": {
+            "in_area": [
+              3409,
+              3482,
+              3420,
+              3496,
+              0
+            ]
+          },
           "comment": "Enter the temple"
         },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Stairs",
-          "action": "Climb-up",
+          "kind": "walk",
           "tile": [
             3416,
             3484,
             0
           ],
           "radius": 2,
-          "comment": "Climb the south stairs"
+          "comment": "Approach the south spiral stairs inside the temple"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Staircase",
+          "action": "Climb-up",
+          "tile": [
+            3417,
+            3484,
+            0
+          ],
+          "radius": 3,
+          "comment": "Climb the south stairs",
+          "id": 1738
         },
         {
           "kind": "interact",
@@ -806,19 +836,6 @@
           "comment": "Climb out of the crypt"
         },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Large door",
-          "action": "Open",
-          "tile": [
-            3409,
-            3489,
-            0
-          ],
-          "radius": 2,
-          "comment": "Leave the temple"
-        },
-        {
           "kind": "walk",
           "tile": [
             3407,
@@ -826,7 +843,7 @@
             0
           ],
           "radius": 2,
-          "comment": "Approach the temple door again"
+          "comment": "Approach the temple's large door from the west"
         },
         {
           "kind": "interact",
@@ -839,20 +856,40 @@
             0
           ],
           "radius": 2,
+          "skip_if": {
+            "in_area": [
+              3409,
+              3482,
+              3420,
+              3496,
+              0
+            ]
+          },
           "comment": "Enter the temple"
         },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Stairs",
-          "action": "Climb-up",
+          "kind": "walk",
           "tile": [
             3416,
             3484,
             0
           ],
           "radius": 2,
-          "comment": "Climb the south stairs"
+          "comment": "Approach the south spiral stairs inside the temple"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Staircase",
+          "action": "Climb-up",
+          "tile": [
+            3417,
+            3484,
+            0
+          ],
+          "radius": 3,
+          "comment": "Climb the south stairs",
+          "id": 1738
         },
         {
           "kind": "interact",
@@ -868,17 +905,56 @@
           "comment": "Climb to the cell floor"
         },
         {
-          "kind": "use",
-          "item": "bucket_murkywater",
-          "target_kind": "npc",
-          "target": "Drezel",
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3463,
+          "name": "Cell door",
+          "action": "Open",
+          "tile": [
+            3414,
+            3489,
+            2
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              3416,
+              3486,
+              3420,
+              3492,
+              2
+            ]
+          },
+          "comment": "Open Drezel's unlocked cell door before speaking to him"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3417,
+            3489,
+            2
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              3416,
+              3486,
+              3420,
+              3492,
+              2
+            ]
+          },
+          "comment": "Step inside Drezel's cell before talking to Drezel"
+        },
+        {
+          "kind": "talk",
+          "npc": "Drezel",
           "tile": [
             3417,
             3489,
             2
           ],
           "radius": 2,
-          "repeat": 0,
           "skip_if": {
             "has_item": "bucket_blessedwater"
           },
@@ -926,6 +1002,48 @@
           "radius": 4,
           "repeat": 0,
           "comment": "Pour the blessed water over the vampire's coffin"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3463,
+          "name": "Cell door",
+          "action": "Open",
+          "tile": [
+            3414,
+            3489,
+            2
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              3416,
+              3486,
+              3420,
+              3492,
+              2
+            ]
+          },
+          "comment": "Open Drezel's unlocked cell door before reporting the trapped vampire"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3417,
+            3489,
+            2
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              3416,
+              3486,
+              3420,
+              3492,
+              2
+            ]
+          },
+          "comment": "Step inside Drezel's cell before talking to Drezel"
         },
         {
           "kind": "talk",
@@ -997,15 +1115,16 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Stairs",
+          "name": "Staircase",
           "action": "Climb-down",
           "tile": [
-            3416,
+            3417,
             3485,
             1
           ],
-          "radius": 2,
-          "comment": "Climb down to the temple ground floor"
+          "radius": 3,
+          "comment": "Climb down to the temple ground floor",
+          "id": 1740
         },
         {
           "kind": "interact",
@@ -1106,8 +1225,80 @@
         {
           "kind": "acquire",
           "item": "blankrune",
-          "qty": 50,
-          "comment": "Gather or withdraw fifty rune essences"
+          "qty": 25,
+          "skip_if": {
+            "has_item": "blankrune",
+            "has_qty": 25
+          },
+          "comment": "Withdraw 25 rune essence from bank"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3405,
+            3507,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3395,
+              9875,
+              3455,
+              9915,
+              0
+            ]
+          },
+          "comment": "Climb down the west Paterdomus trapdoor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3444,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3395,
+              9875,
+              3455,
+              9894,
+              0
+            ]
+          },
+          "comment": "Open the first Paterdomus underground gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3445,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3431,
+            9897,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3432,
+              9875,
+              3455,
+              9915,
+              0
+            ]
+          },
+          "comment": "Open the second Paterdomus underground gate to Drezel"
         },
         {
           "kind": "talk",
@@ -1118,7 +1309,177 @@
             0
           ],
           "radius": 3,
-          "comment": "Deliver the rune essences to Drezel and receive Wolfbane"
+          "comment": "Deliver 25 rune essences to Drezel"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3445,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3431,
+            9897,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              3432,
+              9875,
+              3455,
+              9915,
+              0
+            ]
+          },
+          "comment": "Open second gate heading west for trip 2"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3444,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "not_in_area": [
+                  3395,
+                  9875,
+                  3455,
+                  9920,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3395,
+                  9896,
+                  3412,
+                  9912,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open first gate heading north for trip 2"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "ladder_from_cellar",
+          "action": "Climb-up",
+          "tile": [
+            3405,
+            9907,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              3395,
+              9875,
+              3455,
+              9920,
+              0
+            ]
+          },
+          "comment": "Climb out of Paterdomus dungeon for second essence trip"
+        },
+        {
+          "kind": "acquire",
+          "item": "blankrune",
+          "qty": 25,
+          "skip_if": {
+            "has_item": "blankrune",
+            "has_qty": 25
+          },
+          "comment": "Withdraw 25 rune essence from bank"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3405,
+            3507,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3395,
+              9875,
+              3455,
+              9915,
+              0
+            ]
+          },
+          "comment": "Climb down the west Paterdomus trapdoor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3444,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3395,
+              9875,
+              3455,
+              9894,
+              0
+            ]
+          },
+          "comment": "Open the first Paterdomus underground gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 3445,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3431,
+            9897,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3432,
+              9875,
+              3455,
+              9915,
+              0
+            ]
+          },
+          "comment": "Open the second Paterdomus underground gate to Drezel"
+        },
+        {
+          "kind": "talk",
+          "npc": "Drezel",
+          "tile": [
+            3440,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "comment": "Deliver 25 rune essences to Drezel"
         }
       ]
     }

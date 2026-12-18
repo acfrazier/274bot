@@ -16,7 +16,11 @@
   "extra_coins": 10,
   "must_keep": [
     "fishing_competition_pass",
-    "hemenster_fishing_trophy"
+    "hemenster_fishing_trophy",
+    "red_vine_worm",
+    "spade",
+    "garlic",
+    "fishing_rod"
   ],
   "items": [
     {
@@ -206,6 +210,16 @@
           "comment": "Buy a fishing rod from Harry's Fishing Shop"
         },
         {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 80,
+          "reserved_slots": 8,
+          "skip_if": {
+            "has_item": "red_vine_worm"
+          },
+          "comment": "Equip melee armour and food before McGrubor's Wood guard dogs"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Loose railing",
@@ -285,6 +299,28 @@
         },
         {
           "kind": "talk",
+          "npc": "Morris",
+          "action": "",
+          "tile": [
+            2642,
+            3441,
+            0
+          ],
+          "radius": 4,
+          "continue_only": true,
+          "skip_if": {
+            "in_area": [
+              2627,
+              3425,
+              2642,
+              3448,
+              0
+            ]
+          },
+          "comment": "Continue Morris's pass check dialogue to enter Hemenster"
+        },
+        {
+          "kind": "talk",
           "npc": "Bonzo",
           "npc_id": 225,
           "tile": [
@@ -308,16 +344,34 @@
       ],
       "steps": [
         {
-          "kind": "use",
-          "item": "garlic",
-          "target_kind": "loc",
-          "target": "Pipe",
+          "kind": "walk",
           "tile": [
-            2637,
+            2638,
             3446,
             0
           ],
-          "radius": 5,
+          "radius": 0,
+          "skip_if": {
+            "lacks_item": "garlic"
+          },
+          "comment": "Stand directly on dry grass [2638, 3446, 0] in front of the shape-5 Wall Pipe"
+        },
+        {
+          "kind": "use",
+          "item": "garlic",
+          "target_kind": "loc",
+          "target": "Wall Pipe",
+          "target_id": 41,
+          "tile": [
+            2638,
+            3446,
+            0
+          ],
+          "radius": 0,
+          "repeat": 0,
+          "skip_if": {
+            "lacks_item": "garlic"
+          },
           "comment": "Use garlic on the wall pipe to move the vampire away"
         },
         {
@@ -335,6 +389,37 @@
         "next to the pipes"
       ],
       "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2638,
+            3446,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "lacks_item": "garlic"
+          },
+          "comment": "Stand directly on dry grass [2638, 3446, 0] in front of the shape-5 Wall Pipe"
+        },
+        {
+          "kind": "use",
+          "item": "garlic",
+          "target_kind": "loc",
+          "target": "Wall Pipe",
+          "target_id": 41,
+          "tile": [
+            2638,
+            3446,
+            0
+          ],
+          "radius": 0,
+          "repeat": 0,
+          "skip_if": {
+            "lacks_item": "garlic"
+          },
+          "comment": "Use garlic on the wall pipe to move the vampire away"
+        },
         {
           "kind": "interact",
           "target_kind": "npc",

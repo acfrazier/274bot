@@ -12,154 +12,496 @@
       "level": 1
     }
   ],
-  "extra_coins": 0,
+  "extra_coins": 200,
   "must_keep": [
-    "princeskey",
-    "keyprint",
+    "rope",
+    "ball_of_wool",
+    "plainwig",
+    "yellowdye",
     "blondwig",
+    "onion",
+    "redberries",
+    "pot_flour",
+    "bucket_water",
+    "ashes",
     "skinpaste",
+    "softclay",
+    "keyprint",
+    "bronze_bar",
+    "princeskey",
     "pink_skirt",
-    "rope"
+    "beer",
+    "coins"
   ],
   "items": [
     {
       "item": "rope",
+      "qty": 1
+    },
+    {
+      "item": "ball_of_wool",
+      "qty": 3
+    },
+    {
+      "item": "onion",
       "qty": 2
     },
     {
-      "item": "beer",
-      "qty": 3
+      "item": "redberries",
+      "qty": 1
+    },
+    {
+      "item": "pot_flour",
+      "qty": 1
+    },
+    {
+      "item": "bucket_water",
+      "qty": 1
+    },
+    {
+      "item": "ashes",
+      "qty": 1
+    },
+    {
+      "item": "softclay",
+      "qty": 1
+    },
+    {
+      "item": "bronze_bar",
+      "qty": 1
     },
     {
       "item": "pink_skirt",
       "qty": 1
+    },
+    {
+      "item": "beer",
+      "qty": 3
     }
   ],
   "sequences": [
     {
       "stage": 0,
-      "comment": "Start with Hassan in Al-Kharid Palace, then speak to Osman the spy master",
+      "comment": "Start Prince Ali Rescue with Hassan in Al-Kharid Palace",
       "steps": [
         {
           "kind": "talk",
           "npc": "Hassan",
+          "npc_id": 923,
           "tile": [
-            3286,
-            3177,
+            3302,
+            3163,
             0
           ],
-          "radius": 4,
-          "comment": "Start Prince Ali Rescue with Hassan in Al-Kharid Palace"
-        },
+          "radius": 6,
+          "comment": "Accept the quest from Hassan in Al-Kharid Palace"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Speak with Osman the spy master outside Al-Kharid Palace",
+      "steps": [
         {
           "kind": "talk",
           "npc": "Osman",
+          "npc_id": 924,
           "tile": [
             3286,
             3180,
             0
           ],
           "radius": 4,
-          "comment": "Receive quest details from Osman the spy master"
-        }
-      ]
-    },
-    {
-      "stage": 10,
-      "comment": "Talk to Leela near Draynor Village for advice on the rescue",
-      "journal_markers": [
-        "speak to Osman"
-      ],
-      "steps": [
-        {
-          "kind": "talk",
-          "npc": "Leela",
-          "tile": [
-            3113,
-            3263,
-            0
+          "choices": [
+            "What is the first thing I must do?",
+            "What is the second thing you need?",
+            "Okay, I better go find some things."
           ],
-          "radius": 6,
-          "comment": "Get rescue advice from Leela near Draynor Village"
+          "comment": "Learn the disguise and key plan from Osman"
         }
       ]
     },
     {
       "stage": 20,
-      "comment": "Gather escape equipment: rope, blonde wig, skin paste, pink skirt, and duplicate bronze key",
-      "journal_markers": [
-        "Talk to Leela",
-        "duplicate of the key",
-        "Get some rope",
-        "colour the Princes' skin",
-        "skirt similar",
-        "Get a Wig"
-      ],
+      "comment": "Craft the blonde wig, skin paste, and duplicate key, then brief Leela",
       "steps": [
         {
           "kind": "acquire",
-          "item": "rope",
+          "item": "ball_of_wool",
+          "qty": 3,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ball_of_wool",
+                "has_qty": 3
+              },
+              {
+                "has_item": "plainwig"
+              },
+              {
+                "has_item": "blondwig"
+              }
+            ]
+          },
+          "comment": "Withdraw 3 balls of wool for Ned's wig"
+        },
+        {
+          "kind": "acquire",
+          "item": "onion",
           "qty": 2,
-          "comment": "Buy two coils of rope from Ned in Draynor Village"
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "onion",
+                "has_qty": 2
+              },
+              {
+                "has_item": "yellowdye"
+              },
+              {
+                "has_item": "blondwig"
+              }
+            ]
+          },
+          "comment": "Withdraw 2 onions for Aggie's yellow dye"
         },
         {
           "kind": "acquire",
-          "item": "blondwig",
+          "item": "redberries",
           "qty": 1,
-          "comment": "Obtain a blonde wig (Ned makes wigs from wool, or buy pre-made)"
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "redberries"
+              },
+              {
+                "has_item": "skinpaste"
+              }
+            ]
+          },
+          "comment": "Withdraw redberries for Aggie's skin paste"
         },
         {
           "kind": "acquire",
-          "item": "skinpaste",
+          "item": "pot_flour",
           "qty": 1,
-          "comment": "Obtain skin paste from Aggie in Draynor Village"
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "pot_flour"
+              },
+              {
+                "has_item": "skinpaste"
+              }
+            ]
+          },
+          "comment": "Withdraw pot of flour for Aggie's skin paste"
+        },
+        {
+          "kind": "acquire",
+          "item": "bucket_water",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bucket_water"
+              },
+              {
+                "has_item": "skinpaste"
+              }
+            ]
+          },
+          "comment": "Withdraw bucket of water for Aggie's skin paste"
+        },
+        {
+          "kind": "acquire",
+          "item": "ashes",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ashes"
+              },
+              {
+                "has_item": "skinpaste"
+              }
+            ]
+          },
+          "comment": "Withdraw ashes for Aggie's skin paste"
+        },
+        {
+          "kind": "acquire",
+          "item": "softclay",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "softclay"
+              },
+              {
+                "has_item": "keyprint"
+              },
+              {
+                "has_item": "princeskey"
+              }
+            ]
+          },
+          "comment": "Withdraw soft clay for Lady Keli's key print"
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_bar",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bronze_bar"
+              },
+              {
+                "has_item": "princeskey"
+              }
+            ]
+          },
+          "comment": "Withdraw bronze bar for Osman's duplicate key"
         },
         {
           "kind": "acquire",
           "item": "pink_skirt",
           "qty": 1,
-          "method": "shop",
-          "comment": "Buy a pink skirt from Thessalia in Varrock"
+          "method": "bank",
+          "skip_if": {
+            "has_item": "pink_skirt"
+          },
+          "comment": "Withdraw pink skirt disguise"
         },
         {
           "kind": "acquire",
-          "item": "princeskey",
+          "item": "rope",
           "qty": 1,
-          "comment": "Make a duplicate bronze key from soft clay and a bronze bar"
-        }
-      ]
-    },
-    {
-      "stage": 30,
-      "comment": "Get the guard drunk with beer, then return to Leela",
-      "journal_markers": [
-        "deal with the Guard",
-        "getting him drunk"
-      ],
-      "steps": [
+          "method": "bank",
+          "skip_if": {
+            "has_item": "rope"
+          },
+          "comment": "Withdraw rope to tie up Lady Keli"
+        },
         {
           "kind": "acquire",
           "item": "beer",
           "qty": 3,
-          "comment": "Buy three beers from the Rusty Anchor bartender in Port Sarim"
+          "method": "bank",
+          "skip_if": {
+            "has_item": "beer",
+            "has_qty": 3
+          },
+          "comment": "Withdraw 3 beers to get Joe drunk"
         },
         {
-          "kind": "use",
-          "item": "beer",
-          "target_kind": "npc",
-          "target": "Guard",
+          "kind": "talk",
+          "npc": "Ned",
+          "npc_id": 918,
           "tile": [
-            3123,
-            3245,
+            3098,
+            3257,
             0
           ],
           "radius": 4,
-          "repeat": 0,
-          "comment": "Give beer to the jail guard to make him drunk"
+          "choices": [
+            "Ned, could you make other things from wool?",
+            "How about some sort of wig?",
+            "I have that now. Please, make me a wig."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "plainwig"
+              },
+              {
+                "has_item": "blondwig"
+              }
+            ]
+          },
+          "comment": "Have Ned craft a plain wig from 3 balls of wool"
+        },
+        {
+          "kind": "talk",
+          "npc": "Aggie",
+          "npc_id": 922,
+          "tile": [
+            3086,
+            3258,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Can you make dyes for me please?",
+            "What do you need to make yellow dye?",
+            "Okay, make me some yellow dye please."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "yellowdye"
+              },
+              {
+                "has_item": "blondwig"
+              }
+            ]
+          },
+          "comment": "Have Aggie make yellow dye from 2 onions"
+        },
+        {
+          "kind": "use",
+          "item": "yellowdye",
+          "target_kind": "item",
+          "target": "plainwig",
+          "skip_if": {
+            "has_item": "blondwig"
+          },
+          "comment": "Dye the plain wig blonde"
+        },
+        {
+          "kind": "talk",
+          "npc": "Aggie",
+          "npc_id": 922,
+          "tile": [
+            3086,
+            3258,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Could you think of a way to make skin paste?",
+            "Yes please. Mix me some skin paste."
+          ],
+          "skip_if": {
+            "has_item": "skinpaste"
+          },
+          "comment": "Have Aggie mix skin paste"
+        },
+        {
+          "kind": "talk",
+          "npc": "Lady Keli",
+          "npc_id": 919,
+          "tile": [
+            3128,
+            3244,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Heard of you? You are famous in RuneScape!",
+            "What is your latest plan then?",
+            "Can you be sure they will not try to get him out?",
+            "Could I see the key please?",
+            "Could I touch the key for a moment?"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "keyprint"
+              },
+              {
+                "has_item": "princeskey"
+              }
+            ]
+          },
+          "comment": "Press Lady Keli's cell key into soft clay"
+        },
+        {
+          "kind": "talk",
+          "npc": "Lady Keli",
+          "npc_id": 919,
+          "tile": [
+            3128,
+            3244,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Heard of you? You are famous in RuneScape!",
+            "What is your latest plan then?",
+            "Can you be sure they will not try to get him out?",
+            "Could I see the key please?",
+            "Could I touch the key for a moment?"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "keyprint"
+              },
+              {
+                "has_item": "princeskey"
+              }
+            ]
+          },
+          "comment": "Press Lady Keli's cell key into soft clay"
+        },
+        {
+          "kind": "talk",
+          "npc": "Lady Keli",
+          "npc_id": 919,
+          "tile": [
+            3128,
+            3244,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Heard of you? You are famous in RuneScape!",
+            "What is your latest plan then?",
+            "Can you be sure they will not try to get him out?",
+            "Could I see the key please?",
+            "Could I touch the key for a moment?"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "keyprint"
+              },
+              {
+                "has_item": "princeskey"
+              }
+            ]
+          },
+          "comment": "Press Lady Keli's cell key into soft clay"
+        },
+        {
+          "kind": "talk",
+          "npc": "Osman",
+          "npc_id": 924,
+          "tile": [
+            3286,
+            3180,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Thank you. I will try to find the other items."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "princeskey"
+              },
+              {
+                "lacks_item": "keyprint"
+              }
+            ]
+          },
+          "comment": "Give Osman the key print and bronze bar to cast a duplicate key"
         },
         {
           "kind": "talk",
           "npc": "Leela",
+          "npc_id": 915,
           "tile": [
             3113,
             3263,
@@ -167,43 +509,77 @@
           ],
           "radius": 6,
           "choices": [
-            "I hoped to get him drunk."
+            "I hoped to get him drunk.",
+            "I will go and get the rest of the escape equipment."
           ],
-          "comment": "Report the guard is drunk to Leela"
+          "skip_if": {
+            "has_item": "princeskey"
+          },
+          "comment": "Collect the duplicate bronze key from Leela"
+        },
+        {
+          "kind": "talk",
+          "npc": "Leela",
+          "npc_id": 915,
+          "tile": [
+            3113,
+            3263,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "I hoped to get him drunk.",
+            "I will go and get the rest of the escape equipment."
+          ],
+          "comment": "Tell Leela you plan to get Joe drunk (advances to stage 30)"
         }
       ]
     },
     {
-      "stage": 40,
-      "comment": "Enter the jail, tie up Lady Keli with rope, and free Prince Ali",
-      "journal_markers": [
-        "deal with Lady Keli",
-        "use some Rope"
-      ],
+      "stage": 30,
+      "comment": "Get Joe the jail guard drunk with three beers",
       "steps": [
         {
-          "kind": "walk",
+          "kind": "use",
+          "item": "beer",
+          "target_kind": "npc",
+          "target": "Joe",
+          "target_id": 916,
           "tile": [
             3123,
             3245,
             0
           ],
-          "radius": 2,
-          "comment": "Enter Draynor jail"
-        },
+          "radius": 4,
+          "repeat": 0,
+          "comment": "Give Joe 3 beers to get him drunk"
+        }
+      ]
+    },
+    {
+      "stage": 40,
+      "comment": "Tie up Lady Keli with rope",
+      "steps": [
         {
           "kind": "use",
           "item": "rope",
           "target_kind": "npc",
           "target": "Lady Keli",
+          "target_id": 919,
           "tile": [
             3128,
             3244,
             0
           ],
-          "radius": 2,
+          "radius": 4,
           "comment": "Tie up Lady Keli with rope"
-        },
+        }
+      ]
+    },
+    {
+      "stage": 50,
+      "comment": "Unlock Prince Ali's cell door and disguise him",
+      "steps": [
         {
           "kind": "use",
           "item": "princeskey",
@@ -217,69 +593,40 @@
           ],
           "radius": 2,
           "repeat": 0,
-          "comment": "Unlock Prince Ali's cell door with the duplicate bronze key"
+          "comment": "Unlock Prince Ali's cell door"
         },
         {
-          "kind": "use",
-          "item": "blondwig",
-          "target_kind": "npc",
-          "target": "Prince Ali",
+          "kind": "talk",
+          "npc": "Prince Ali",
+          "npc_id": 920,
           "tile": [
-            3128,
-            3244,
+            3123,
+            3242,
             0
           ],
-          "radius": 2,
-          "comment": "Give Prince Ali the blonde wig disguise"
-        },
-        {
-          "kind": "use",
-          "item": "pink_skirt",
-          "target_kind": "npc",
-          "target": "Prince Ali",
-          "tile": [
-            3128,
-            3244,
-            0
-          ],
-          "radius": 2,
-          "comment": "Give Prince Ali the pink skirt disguise"
-        },
-        {
-          "kind": "use",
-          "item": "skinpaste",
-          "target_kind": "npc",
-          "target": "Prince Ali",
-          "tile": [
-            3128,
-            3244,
-            0
-          ],
-          "radius": 2,
-          "comment": "Apply skin paste to Prince Ali for the disguise"
+          "radius": 4,
+          "comment": "Give Prince Ali the disguise so he escapes"
         }
       ]
     },
     {
       "stage": 100,
-      "comment": "Return to Hassan in Al-Kharid to claim the quest reward",
-      "journal_markers": [
-        "return to Hassan",
-        "claim my reward"
-      ],
+      "comment": "Return to Hassan in Al-Kharid Palace to complete the quest",
       "steps": [
         {
           "kind": "talk",
           "npc": "Hassan",
+          "npc_id": 923,
           "tile": [
-            3286,
-            3177,
+            3302,
+            3163,
             0
           ],
-          "radius": 4,
+          "radius": 6,
           "comment": "Report Prince Ali's rescue to Hassan and claim reward"
         }
       ]
     }
-  ]
+  ],
+  "food_hp": 40
 }

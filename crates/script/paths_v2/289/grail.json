@@ -20,12 +20,24 @@
     "magic_whistle",
     "grail_bell",
     "magic_golden_feather",
-    "holy_grail"
+    "holy_grail",
+    "4doseprayerrestore",
+    "3doseprayerrestore",
+    "2doseprayerrestore",
+    "1doseprayerrestore"
   ],
   "items": [
     {
       "item": "coins",
       "qty": 1000
+    },
+    {
+      "item": "excalibur",
+      "qty": 1
+    },
+    {
+      "item": "4doseprayerrestore",
+      "qty": 2
     }
   ],
   "gear": {
@@ -295,6 +307,55 @@
           "comment": "Have Excalibur reissued for 500 coins"
         },
         {
+          "kind": "equip",
+          "locked_slots": {
+            "righthand": "excalibur"
+          },
+          "min_free_slots": 20,
+          "skip_if": {
+            "on_level": 0,
+            "in_area": [
+              2752,
+              4672,
+              2815,
+              4735,
+              0
+            ]
+          },
+          "comment": "Bank rune scimitar so Neural PvE stays on Excalibur for Black Knight Titan"
+        },
+        {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 2,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "4doseprayerrestore",
+            "has_qty": 2
+          },
+          "comment": "Withdraw prayer potions for Protect from Melee against the Black Knight Titan"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": {
+            "righthand": "excalibur"
+          },
+          "food_hp": 440,
+          "reserved_slots": 4,
+          "skip_if": {
+            "on_level": 0,
+            "in_area": [
+              2752,
+              4672,
+              2815,
+              4735,
+              0
+            ]
+          },
+          "comment": "Wield Excalibur and bring food for the Black Knight Titan"
+        },
+        {
           "kind": "walk",
           "tile": [
             2741,
@@ -366,33 +427,6 @@
           "comment": "Blow the whistle to cross into the Realm of the Fisher King"
         },
         {
-          "kind": "equip",
-          "style": "melee",
-          "locked_slots": {
-            "righthand": "excalibur"
-          },
-          "food_hp": 120,
-          "reserved_slots": 12,
-          "skip_if": {
-            "any": [
-              {
-                "worn_item": "excalibur"
-              },
-              {
-                "on_level": 0,
-                "in_area": [
-                  2752,
-                  4712,
-                  2790,
-                  4727,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Wield Excalibur, the only thing that can defeat the Titan"
-        },
-        {
           "kind": "combat",
           "npc": "Black Knight Titan",
           "npc_id": 221,
@@ -402,9 +436,9 @@
             0
           ],
           "radius": 6,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
-          "budget_ticks": 400,
+          "budget_ticks": 800,
           "skip_if": {
             "on_level": 0,
             "in_area": [
@@ -457,21 +491,123 @@
           "action": "Ring",
           "tile": [
             2762,
-            4694,
+            4693,
             0
           ],
-          "radius": 2,
+          "radius": 0,
           "skip_if": {
-            "on_level": 1,
-            "in_area": [
-              2624,
-              4672,
-              2687,
-              4735,
-              1
+            "any": [
+              {
+                "in_area": [
+                  2755,
+                  4678,
+                  2778,
+                  4692,
+                  0
+                ]
+              },
+              {
+                "on_level": 1,
+                "in_area": [
+                  2755,
+                  4678,
+                  2778,
+                  4692,
+                  1
+                ]
+              }
             ]
           },
           "comment": "Ring the bell near the Grail Maiden to be teleported inside the castle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Grail bell",
+          "action": "Ring",
+          "tile": [
+            2762,
+            4693,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2755,
+                  4678,
+                  2778,
+                  4692,
+                  0
+                ]
+              },
+              {
+                "on_level": 1,
+                "in_area": [
+                  2755,
+                  4678,
+                  2778,
+                  4692,
+                  1
+                ]
+              }
+            ]
+          },
+          "comment": "Ring the bell near the Grail Maiden to be teleported inside the castle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Grail bell",
+          "action": "Ring",
+          "tile": [
+            2762,
+            4693,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2755,
+                  4678,
+                  2778,
+                  4692,
+                  0
+                ]
+              },
+              {
+                "on_level": 1,
+                "in_area": [
+                  2755,
+                  4678,
+                  2778,
+                  4692,
+                  1
+                ]
+              }
+            ]
+          },
+          "comment": "Ring the bell near the Grail Maiden to be teleported inside the castle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 1738,
+          "name": "Staircase",
+          "action": "Climb-up",
+          "tile": [
+            2761,
+            4680,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 1
+          },
+          "comment": "Climb the Fisher Realm castle spiral stairs up to the Fisher King"
         },
         {
           "kind": "talk",
@@ -509,12 +645,25 @@
             "Yes, I'm ready to go."
           ],
           "skip_if": {
-            "not_in_area": [
-              2816,
-              3328,
-              2879,
-              3391,
-              0
+            "any": [
+              {
+                "not_in_area": [
+                  2816,
+                  3328,
+                  2879,
+                  3391,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
+              }
             ]
           },
           "comment": "Sail back from Entrana"
@@ -550,6 +699,15 @@
                   4735,
                   0
                 ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
               }
             ]
           },
@@ -580,6 +738,15 @@
                   2815,
                   4735,
                   0
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
                 ]
               }
             ]
@@ -614,6 +781,15 @@
                   4735,
                   0
                 ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
               }
             ]
           },
@@ -638,10 +814,83 @@
               },
               {
                 "worn_item": "excalibur"
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
               }
             ]
           },
           "comment": "Have Excalibur reissued for 500 coins"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "righthand": "excalibur"
+          },
+          "min_free_slots": 20,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
+              }
+            ]
+          },
+          "comment": "Bank rune scimitar so Neural PvE stays on Excalibur for Black Knight Titan"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": {
+            "righthand": "excalibur"
+          },
+          "food_hp": 500,
+          "reserved_slots": 3,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
+              }
+            ]
+          },
+          "comment": "Wield Excalibur and bring food"
         },
         {
           "kind": "walk",
@@ -671,6 +920,15 @@
                   2687,
                   4735,
                   0
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
                 ]
               }
             ]
@@ -709,37 +967,19 @@
                   4735,
                   0
                 ]
-              }
-            ]
-          },
-          "comment": "Cross into the Realm of the Fisher King"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "locked_slots": {
-            "righthand": "excalibur"
-          },
-          "food_hp": 120,
-          "reserved_slots": 12,
-          "skip_if": {
-            "any": [
-              {
-                "worn_item": "excalibur"
               },
               {
-                "on_level": 0,
                 "in_area": [
                   2752,
-                  4712,
-                  2790,
-                  4727,
-                  0
+                  4672,
+                  2815,
+                  4735,
+                  1
                 ]
               }
             ]
           },
-          "comment": "Wield Excalibur"
+          "comment": "Cross into the Realm of the Fisher King"
         },
         {
           "kind": "combat",
@@ -751,17 +991,30 @@
             0
           ],
           "radius": 6,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
-          "budget_ticks": 400,
+          "budget_ticks": 800,
           "skip_if": {
-            "on_level": 0,
-            "in_area": [
-              2752,
-              4712,
-              2790,
-              4727,
-              0
+            "any": [
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4712,
+                  2790,
+                  4727,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
+              }
             ]
           },
           "comment": "Defeat the Black Knight Titan"
@@ -779,7 +1032,20 @@
             "Any idea how to get into the castle?"
           ],
           "skip_if": {
-            "has_item": "grail_bell"
+            "any": [
+              {
+                "has_item": "grail_bell"
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
+              }
+            ]
           },
           "comment": "Ask the fisherman about the bells"
         },
@@ -795,7 +1061,20 @@
           ],
           "radius": 4,
           "skip_if": {
-            "has_item": "grail_bell"
+            "any": [
+              {
+                "has_item": "grail_bell"
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
+              }
+            ]
           },
           "comment": "Pick up the grail bell"
         },
@@ -811,13 +1090,26 @@
           ],
           "radius": 2,
           "skip_if": {
-            "on_level": 1,
-            "in_area": [
-              2624,
-              4672,
-              2687,
-              4735,
-              1
+            "any": [
+              {
+                "on_level": 1,
+                "in_area": [
+                  2624,
+                  4672,
+                  2687,
+                  4735,
+                  1
+                ]
+              },
+              {
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  1
+                ]
+              }
             ]
           },
           "comment": "Ring the bell to enter the Grail castle"
@@ -850,18 +1142,12 @@
           "target_kind": "item",
           "name": "Magic whistle",
           "action": "Blow",
-          "tile": [
-            2741,
-            3235,
-            0
-          ],
-          "radius": 2,
           "skip_if": {
-            "not_in_area": [
-              2752,
-              4672,
-              2815,
-              4735,
+            "in_area": [
+              2400,
+              3100,
+              3200,
+              3700,
               0
             ]
           },
@@ -996,18 +1282,12 @@
           "target_kind": "item",
           "name": "Magic whistle",
           "action": "Blow",
-          "tile": [
-            2741,
-            3235,
-            0
-          ],
-          "radius": 2,
           "skip_if": {
-            "not_in_area": [
-              2624,
-              4672,
-              2687,
-              4735,
+            "in_area": [
+              2400,
+              3100,
+              3200,
+              3700,
               0
             ]
           },

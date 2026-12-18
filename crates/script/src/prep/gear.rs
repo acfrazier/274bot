@@ -338,6 +338,17 @@ fn select_ranged_pair(
     best.map(|(_, wep, quiver)| (wep, quiver))
 }
 
+fn hurts_style(data: &SelectedGameData, style: GearStyle, obj_id: i32) -> bool {
+    let Some(bonus) = data.item_combat_bonus(obj_id) else {
+        return false;
+    };
+    match style {
+        GearStyle::Magic => bonus.magicattack < 0,
+        GearStyle::Ranged => bonus.rangeattack < 0,
+        GearStyle::Melee | GearStyle::Unarmed => false,
+    }
+}
+
 fn pick_best_for_slot(
     slot: WornSlot,
     style: GearStyle,
@@ -357,6 +368,9 @@ fn pick_best_for_slot(
             && ((!allow_two_handed && item.is_two_handed())
                 || !matches_weapon_style(world.data, style, id))
         {
+            continue;
+        }
+        if slot != WornSlot::RightHand && hurts_style(world.data, style, id) {
             continue;
         }
         let score = score_item(world.data, slot, style, id);
@@ -517,6 +531,21 @@ fn populate_transfers(
 ) {
     for &slot in &request.forbid_slots {
         if current.contains_key(&slot) {
+            plan.unequip.push(slot);
+        }
+    }
+    let style = request.effective_style();
+    for (&slot, &worn_id) in current {
+        if request.locked_slots.contains_key(&slot)
+            || plan.desired.contains_key(&slot)
+            || plan.unequip.contains(&slot)
+        {
+            continue;
+        }
+        let wrong_weapon = slot == WornSlot::RightHand
+            && matches!(style, GearStyle::Magic | GearStyle::Ranged)
+            && !matches_weapon_style(world.data, style, worn_id);
+        if wrong_weapon || hurts_style(world.data, style, worn_id) {
             plan.unequip.push(slot);
         }
     }

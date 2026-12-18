@@ -5,6 +5,7 @@
 use super::bank_scan::{BankScan, ScanPoll};
 use super::card::{PreparedV2, CARD};
 use super::exec::{latest_chat_seq, should_skip, start_step, StepCtx, StepExec, StepPoll};
+use super::passive_eat::PassiveEat;
 use super::schema::{QuestDoc, QuestStep};
 use super::ui_state::{clear_ui_state, publish_ui_state, QuesterUiSnapshot};
 use crate::acquire::dag::SnapshotQuests;
@@ -69,8 +70,10 @@ pub struct QuesterV2 {
     step_chat_seq: i32,
     seq_end_tick: Option<u64>,
     seq_retries: u8,
+    step_rewinds: u8,
     active_step: Option<StepExec>,
     shortages: Vec<String>,
+    passive_eat: PassiveEat,
 }
 
 impl QuesterV2 {
@@ -96,8 +99,10 @@ impl QuesterV2 {
             step_chat_seq: 0,
             seq_end_tick: None,
             seq_retries: 0,
+            step_rewinds: 0,
             active_step: None,
             shortages: Vec::new(),
+            passive_eat: PassiveEat::new(),
         }
     }
 
@@ -242,13 +247,18 @@ impl QuesterV2 {
         let Some(mut scan) = self.bank_scan.take() else {
             return Ok(false);
         };
-        match scan.poll(self.walk_opts, tick).map_err(action_to_failure)? {
-            ScanPoll::Working(msg) => {
+        match scan.poll(self.walk_opts, tick) {
+            Ok(ScanPoll::Working(msg)) => {
                 self.bank_scan = Some(scan);
                 self.publish_ui(msg, UI_RUNNING);
                 Ok(true)
             }
-            ScanPoll::Done => Ok(false),
+            Ok(ScanPoll::Done) => Ok(false),
+            Err(err) if is_transient_action_err(&err) => {
+                self.bank_scan = Some(scan);
+                Ok(true)
+            }
+            Err(err) => Err(action_to_failure(err)),
         }
     }
 
@@ -263,7 +273,7 @@ impl QuesterV2 {
                 self.publish_ui("Selecting nearest reachable bank...", UI_RUNNING);
                 Ok(())
             }
-            Err(ActionError::BudgetExhausted) => Ok(()),
+            Err(err) if is_transient_action_err(&err) => Ok(()),
             Err(err) => Err(action_to_failure(err)),
         }
     }
@@ -389,6 +399,7 @@ impl QuesterV2 {
                 self.step_chat_seq = latest_chat_seq(snapshot);
                 self.seq_end_tick = None;
                 self.seq_retries = 0;
+                self.step_rewinds = 0;
                 self.active_step = None;
             }
         }
@@ -459,24 +470,61 @@ impl QuesterV2 {
         Ok(())
     }
 
+    fn handle_step_err(
+        &mut self,
+        step: &QuestStep,
+        err: ActionError,
+        tick: &mut NativeTick<'_>,
+    ) -> Result<ScriptFlow, ScriptFailure> {
+        if is_transient_action_err(&err) {
+            return Ok(ScriptFlow::Continue);
+        }
+        if let (ActionError::Blocked(_), Some(target)) = (&err, step.rewind_to()) {
+            if target < self.step_index && self.step_rewinds < 8 {
+                self.step_rewinds = self.step_rewinds.saturating_add(1);
+                self.active_step = None;
+                self.step_index = target;
+                self.seq_end_tick = None;
+                tick.note_progress();
+                return Ok(ScriptFlow::Continue);
+            }
+        }
+        Err(action_to_failure(err))
+    }
+
     fn drive_step(
         &mut self,
         doc: &QuestDoc,
         step: &QuestStep,
         tick: &mut NativeTick<'_>,
     ) -> Result<ScriptFlow, ScriptFailure> {
+        let suppress_eat = matches!(step, QuestStep::Wait { no_eat: true, .. })
+            || self
+                .active_step
+                .as_ref()
+                .is_some_and(StepExec::suppress_eat);
+        let in_dialogue = self
+            .active_step
+            .as_ref()
+            .is_some_and(StepExec::is_in_dialogue);
+        if self
+            .passive_eat
+            .poll(&self.selected, doc, suppress_eat, in_dialogue, tick)
+        {
+            return Ok(ScriptFlow::Continue);
+        }
         let ctx = StepCtx {
             selected: &self.selected,
             banks: &self.banks,
-            walk_opts: self.walk_opts,
+            walk_opts: step_walk_opts(self.walk_opts, step, &doc.id),
             must_keep: &doc.must_keep,
             quest_items: &doc.items,
+            quest_varp: self.last_stage,
         };
         if self.active_step.is_none() {
             match start_step(step, tick, ctx) {
                 Ok(exec) => self.active_step = Some(exec),
-                Err(ActionError::BudgetExhausted) => return Ok(ScriptFlow::Continue),
-                Err(err) => return Err(action_to_failure(err)),
+                Err(err) => return self.handle_step_err(step, err, tick),
             }
         }
         let summary = step.summary();
@@ -487,8 +535,7 @@ impl QuesterV2 {
             .poll(tick, ctx)
         {
             Ok(poll) => poll,
-            Err(ActionError::BudgetExhausted) => return Ok(ScriptFlow::Continue),
-            Err(err) => return Err(action_to_failure(err)),
+            Err(err) => return self.handle_step_err(step, err, tick),
         };
         match poll {
             StepPoll::Working { in_combat, neural } => {
@@ -721,6 +768,30 @@ fn missing_stage_error(display: &str, stage: i32) -> ScriptFailure {
         code: "missing-stage".into(),
         message: Arc::from(format!("{display}: no sequence for stage {stage}")),
     }
+}
+
+fn step_walk_opts(mut base: WalkOptions, step: &QuestStep, quest_id: &str) -> WalkOptions {
+    base.bypass_quest = super::registry::static_quest_id(quest_id);
+    if let Some(allow) = step.allow_wilderness() {
+        base.allow_wilderness = if allow {
+            WalkBit::Allow
+        } else {
+            WalkBit::Forbid
+        };
+    }
+    if let Some(allow) = step.allow_teleports() {
+        base.allow_teleports = if allow {
+            WalkBit::Allow
+        } else {
+            WalkBit::Forbid
+        };
+    }
+    base
+}
+
+fn is_transient_action_err(err: &ActionError) -> bool {
+    matches!(err, ActionError::BudgetExhausted | ActionError::Held)
+        || err.to_string().contains("moved the player")
 }
 
 fn action_to_failure(err: ActionError) -> ScriptFailure {

@@ -1,6 +1,6 @@
 //! Split from the monolithic router; see [`super`] for the module docs.
 use super::compact::Route;
-use super::edge_relax::edge_allowed;
+use super::edge_relax::inventory_can_grow_scan;
 use super::edge_relax::ProofGates;
 use super::edge_relax::Relax;
 use super::edge_relax::ReverseClosure;
@@ -335,17 +335,6 @@ pub(crate) async fn zone_goal_proof_cooperative(
             return Ok(ReverseReport::default());
         }
     }
-    let mut inventory_can_grow = false;
-    for edge in graph
-        .edges()
-        .chain(graph.teleports().filter(|_| opts.allow_teleports))
-    {
-        work_unit().await;
-        if !edge.item_returns().is_empty() && edge_allowed(state, edge, relax) {
-            inventory_can_grow = true;
-            break;
-        }
-    }
     let gates = ProofGates {
         collision,
         graph,
@@ -355,12 +344,12 @@ pub(crate) async fn zone_goal_proof_cooperative(
         use_teleports: opts.allow_teleports,
         allow_wilderness: opts.allow_wilderness,
         relax,
-        inventory_can_grow,
+        inventory_can_grow: inventory_can_grow_scan(graph, state, relax, opts.allow_teleports)
+            .await,
+        zones: Some(zones),
         cooperative_storage,
     };
-    let mut closure = ReverseClosure::new(gates).await?;
-    closure.zones = Some(zones);
-    closure.targets = targets;
+    let mut closure = ReverseClosure::new(gates, targets).await?;
     for &goal in targets {
         work_unit().await;
         let proof = {

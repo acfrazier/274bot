@@ -8,7 +8,7 @@
   "min_qp": 0,
   "prereqs": [],
   "skills": [],
-  "extra_coins": 2,
+  "extra_coins": 3000,
   "must_keep": [
     "death_entrancecert",
     "death_secretwaymap",
@@ -36,7 +36,7 @@
     },
     {
       "item": "coins",
-      "qty": 300
+      "qty": 500
     }
   ],
   "gear": {
@@ -144,6 +144,29 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 3725,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2824,
+            3555,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2818,
+              3551,
+              2823,
+              3560,
+              0
+            ]
+          },
+          "comment": "Open Tenzing's east fence gate before knocking on his front door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Door",
           "action": "Open",
           "tile": [
@@ -151,7 +174,7 @@
             3555,
             0
           ],
-          "radius": 3,
+          "radius": 1,
           "skip_if": {
             "in_area": [
               2818,
@@ -161,7 +184,8 @@
               0
             ]
           },
-          "comment": "Knock on Tenzing's front door"
+          "comment": "Knock on Tenzing's front door",
+          "id": 3745
         },
         {
           "kind": "talk",
@@ -267,7 +291,7 @@
             3555,
             0
           ],
-          "radius": 3,
+          "radius": 1,
           "skip_if": {
             "any": [
               {
@@ -284,7 +308,8 @@
               }
             ]
           },
-          "comment": "Re-enter Tenzing's hut with the supplies"
+          "comment": "Re-enter Tenzing's hut with the supplies",
+          "id": 3745
         },
         {
           "kind": "talk",
@@ -308,10 +333,10 @@
           "action": "Open",
           "tile": [
             2820,
-            3557,
+            3556,
             0
           ],
-          "radius": 3,
+          "radius": 1,
           "skip_if": {
             "any": [
               {
@@ -334,7 +359,8 @@
               }
             ]
           },
-          "comment": "Use Tenzing's back door to reach the fenced garden"
+          "comment": "Use Tenzing's back door to reach the fenced garden",
+          "id": 3746
         },
         {
           "kind": "interact",
@@ -532,29 +558,6 @@
       "comment": "Optional Blurberry Special to make Harold very drunk, then gamble his purse away for an IOU",
       "steps": [
         {
-          "kind": "acquire",
-          "item": "premade_blurberry_special",
-          "qty": 1,
-          "method": "shop",
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "premade_blurberry_special"
-              },
-              {
-                "has_item": "blurberry_special"
-              },
-              {
-                "has_item": "death_iou"
-              },
-              {
-                "has_item": "death_combination"
-              }
-            ]
-          },
-          "comment": "Optional: buy a Blurberry Special at Blurberry Bar so Harold always loses the dice game"
-        },
-        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Door",
@@ -577,18 +580,17 @@
           "comment": "Knock on Harold's bedroom door"
         },
         {
-          "kind": "talk",
-          "npc": "Harold",
-          "npc_id": 1078,
-          "tile": [
-            2905,
-            3539,
-            1
-          ],
-          "radius": 3,
-          "choices": [
-            "Can I buy you a drink?"
-          ],
+          "kind": "custom",
+          "handler": "death_harold_dice",
+          "args": {
+            "npc_id": 1078,
+            "tile": [
+              2905,
+              3539,
+              1
+            ],
+            "bet": 101
+          },
           "skip_if": {
             "any": [
               {
@@ -599,100 +601,7 @@
               }
             ]
           },
-          "comment": "Give Harold the cocktail to make him very drunk"
-        },
-        {
-          "kind": "talk",
-          "npc": "Harold",
-          "npc_id": 1078,
-          "tile": [
-            2905,
-            3539,
-            1
-          ],
-          "radius": 3,
-          "choices": [
-            "Would you like to gamble?"
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "death_iou"
-              },
-              {
-                "has_item": "death_combination"
-              }
-            ]
-          },
-          "comment": "Open the dice game with Harold"
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "death_iou"
-              },
-              {
-                "has_item": "death_combination"
-              }
-            ]
-          },
-          "comment": "Answer Harold's bet pages and continue to the dice interface"
-        },
-        {
-          "kind": "widget",
-          "component_id": 8421,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "death_iou"
-              },
-              {
-                "has_item": "death_combination"
-              }
-            ]
-          },
-          "comment": "Press 'Roll Dice!' on the dice interface"
-        },
-        {
-          "kind": "widget",
-          "component_id": 8423,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "death_iou"
-              },
-              {
-                "has_item": "death_combination"
-              }
-            ]
-          },
-          "comment": "Press Continue on the dice interface"
-        },
-        {
-          "kind": "talk",
-          "npc": "Harold",
-          "npc_id": 1078,
-          "tile": [
-            2905,
-            3539,
-            1
-          ],
-          "radius": 3,
-          "continue_only": true,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "death_iou"
-              },
-              {
-                "has_item": "death_combination"
-              }
-            ]
-          },
-          "comment": "Harold cannot pay his stake and writes an IOU"
+          "comment": "Play Harold's dice game betting 101 coins until winning the IOU"
         }
       ]
     },

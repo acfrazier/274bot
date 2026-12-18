@@ -24,6 +24,15 @@
   ],
   "extra_coins": 12,
   "must_keep": [
+    "coins",
+    "bones",
+    "spade",
+    "rope",
+    "chisel",
+    "hammer",
+    "unlit_candle",
+    "lit_candle",
+    "tinderbox",
     "mosol_wampum_belt",
     "zqberviriusscroll",
     "zqrashiliyiascroll",
@@ -35,7 +44,11 @@
     "zqdeadbeads",
     "zqcorpse",
     "zqplaque",
-    "zqcrystal"
+    "zqcrystal",
+    "4doseprayerrestore",
+    "3doseprayerrestore",
+    "2doseprayerrestore",
+    "1doseprayerrestore"
   ],
   "items": [
     {
@@ -65,6 +78,10 @@
     {
       "item": "bronze_bar",
       "qty": 1
+    },
+    {
+      "item": "4doseprayerrestore",
+      "qty": 2
     }
   ],
   "gear": {
@@ -81,6 +98,13 @@
         "Ah Za Rhoon"
       ],
       "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "comment": "Equip armour and food before crossing Karamja jungle to Mosol Rei"
+        },
         {
           "kind": "talk",
           "npc": "Mosol Rei",
@@ -103,8 +127,10 @@
           "comment": "Mosol Rei gives the Wampum belt to take to Trufitus"
         },
         {
-          "kind": "talk",
-          "npc": "Trufitus",
+          "kind": "use",
+          "item": "mosol_wampum_belt",
+          "target_kind": "npc",
+          "target": "Trufitus",
           "tile": [
             2809,
             3086,
@@ -112,13 +138,12 @@
           ],
           "radius": 8,
           "choices": [
-            "Mosol gave me something to show you.",
             "Mosol Rei said something about a legend?",
             "Why was it called Ah Za Rhoon?",
             "I am going to search for Ah Za Rhoon!",
             "Yes, I will seriously look for Ah Za Rhoon"
           ],
-          "comment": "Start Shilo Village with Trufitus the Shaman"
+          "comment": "Show the Wampum belt to Trufitus to start Shilo Village"
         }
       ]
     },
@@ -129,6 +154,73 @@
         "hit granite and discovered a dark fissure"
       ],
       "steps": [
+        {
+          "kind": "acquire",
+          "item": "spade",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "spade"
+          },
+          "comment": "Withdraw spade from bank"
+        },
+        {
+          "kind": "acquire",
+          "item": "rope",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "rope"
+          },
+          "comment": "Withdraw rope from bank"
+        },
+        {
+          "kind": "acquire",
+          "item": "chisel",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "chisel"
+          },
+          "comment": "Withdraw chisel from bank"
+        },
+        {
+          "kind": "acquire",
+          "item": "hammer",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "hammer"
+          },
+          "comment": "Withdraw hammer from bank"
+        },
+        {
+          "kind": "acquire",
+          "item": "unlit_candle",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unlit_candle"
+              },
+              {
+                "has_item": "lit_candle"
+              }
+            ]
+          },
+          "comment": "Withdraw unlit candle from bank"
+        },
+        {
+          "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "tinderbox"
+          },
+          "comment": "Withdraw tinderbox from bank"
+        },
         {
           "kind": "acquire",
           "item": "bronze_bar",
@@ -152,7 +244,7 @@
           "food_hp": 60,
           "skip_if": {
             "has_qty": 3,
-            "lacks_item": "bones"
+            "has_item": "bones"
           },
           "comment": "Gear up for snake killing"
         },
@@ -171,9 +263,35 @@
           "budget_ticks": 500,
           "skip_if": {
             "has_qty": 3,
-            "lacks_item": "bones"
+            "has_item": "bones"
           },
           "comment": "Kill snakes near Tai Bwo Wannai for three bones"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3188,
+            3426,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "bronzecraftwire"
+          },
+          "comment": "Walk to Varrock West Anvil so smithing bronze wire has an open reachable anvil"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3187,
+            3426,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "bronzecraftwire"
+          },
+          "comment": "Step inside the Varrock West Anvil room next to the anvil"
         },
         {
           "kind": "acquire",
@@ -208,16 +326,53 @@
       ],
       "steps": [
         {
+          "kind": "wait",
+          "ticks": 6,
+          "comment": "Wait for zombiequeen_mound_dig p_delay(1)+p_delay(1) and mesbox to finish"
+        },
+        {
+          "kind": "talk",
+          "continue_only": true,
+          "comment": "Dismiss the mound-digging mesbox before inspecting the mound"
+        },
+        {
           "kind": "use",
-          "item": "lit_candle",
+          "item": "tinderbox",
+          "target_kind": "item",
+          "target": "unlit_candle",
+          "repeat": 1,
+          "skip_if": {
+            "has_item": "lit_candle"
+          },
+          "comment": "Light the candle before opening the 50-tick fissure"
+        },
+        {
+          "kind": "interact",
           "target_kind": "loc",
-          "target": "Fissure",
+          "id": 2217,
+          "name": "Mound of earth",
+          "action": "Look-at",
           "tile": [
             2921,
             2999,
             0
           ],
           "radius": 4,
+          "comment": "Inspect the mound to spawn the 50-tick fissure"
+        },
+        {
+          "kind": "use",
+          "item": "lit_candle",
+          "target_kind": "loc",
+          "target": "Fissure",
+          "target_id": 2218,
+          "tile": [
+            2921,
+            2999,
+            0
+          ],
+          "radius": 4,
+          "rewind_to": 3,
           "comment": "Drop a lit candle into the fissure to reveal the drop"
         }
       ]
@@ -230,17 +385,32 @@
       ],
       "steps": [
         {
-          "kind": "use",
-          "item": "rope",
+          "kind": "interact",
           "target_kind": "loc",
-          "target": "Fissure",
+          "id": 2217,
+          "name": "Mound of earth",
+          "action": "Look-at",
           "tile": [
             2921,
             2999,
             0
           ],
           "radius": 4,
-          "comment": "Secure the rope in the fissure"
+          "comment": "Inspect the mound to re-spawn the 50-tick fissure"
+        },
+        {
+          "kind": "use",
+          "item": "rope",
+          "target_kind": "loc",
+          "target": "Fissure",
+          "target_id": 2218,
+          "tile": [
+            2921,
+            2999,
+            0
+          ],
+          "radius": 4,
+          "comment": "Tie a rope to the fissure anchor"
         }
       ]
     },
@@ -252,6 +422,19 @@
         "identify"
       ],
       "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Mound of earth",
+          "action": "Look-at",
+          "tile": [
+            2921,
+            2999,
+            0
+          ],
+          "radius": 4,
+          "comment": "Reveal Ah Za Rhoon fissure before using/entering (reverts after 50 ticks)"
+        },
         {
           "kind": "interact",
           "target_kind": "loc",
@@ -293,6 +476,13 @@
           "choices": [
             "Yes, I'll wriggle through."
           ],
+          "until_in_area": [
+            2880,
+            9280,
+            2943,
+            9343,
+            0
+          ],
           "skip_if": {
             "in_area": [
               2880,
@@ -302,7 +492,7 @@
               0
             ]
           },
-          "comment": "Squeeze through the rubble into the lower cavern"
+          "comment": "Squeeze south through Cave in into lower Ah Za Rhoon"
         },
         {
           "kind": "interact",
@@ -321,7 +511,9 @@
           "skip_if": {
             "has_item": "zqberviriusscroll"
           },
-          "comment": "Search the loose rocks for the tattered scroll"
+          "comment": "Search the loose rocks for the tattered scroll",
+          "until_item": "zqberviriusscroll",
+          "until_qty": 1
         },
         {
           "kind": "interact",
@@ -331,9 +523,6 @@
           "choices": [
             "Yes please."
           ],
-          "skip_if": {
-            "varp_bit_set": 5
-          },
           "comment": "Read the tattered scroll"
         },
         {
@@ -350,7 +539,9 @@
           "skip_if": {
             "has_item": "zqrashiliyiascroll"
           },
-          "comment": "Search the old sacks for the crumpled scroll"
+          "comment": "Search the old sacks for the crumpled scroll",
+          "until_item": "zqrashiliyiascroll",
+          "until_qty": 1
         },
         {
           "kind": "interact",
@@ -360,9 +551,6 @@
           "choices": [
             "Yes please."
           ],
-          "skip_if": {
-            "varp_bit_set": 6
-          },
           "comment": "Read the crumpled scroll"
         },
         {
@@ -382,7 +570,9 @@
           "skip_if": {
             "has_item": "zqzadimusbones"
           },
-          "comment": "Search the gallows for Zadimus' remains"
+          "comment": "Search the gallows for Zadimus' remains",
+          "until_item": "zqzadimusbones",
+          "until_qty": 1
         },
         {
           "kind": "interact",
@@ -390,13 +580,20 @@
           "name": "Cave in",
           "action": "Search",
           "tile": [
-            2886,
+            2888,
             9283,
             0
           ],
           "radius": 4,
           "choices": [
             "Yes, I'll wriggle through."
+          ],
+          "until_in_area": [
+            2880,
+            9345,
+            2943,
+            9407,
+            0
           ],
           "skip_if": {
             "not_in_area": [
@@ -407,7 +604,7 @@
               0
             ]
           },
-          "comment": "Return to the upper cavern"
+          "comment": "Squeeze back north through Cave in to reach the waterfall exit"
         },
         {
           "kind": "interact",
@@ -426,13 +623,20 @@
           "skip_if": {
             "not_in_area": [
               2880,
-              9344,
+              9280,
               2943,
               9407,
               0
             ]
           },
-          "comment": "Climb out of Ah Za Rhoon via the waterfall rocks"
+          "comment": "Climb out of Ah Za Rhoon via the waterfall rocks",
+          "until_not_in_area": [
+            2880,
+            9260,
+            2950,
+            9400,
+            0
+          ]
         },
         {
           "kind": "walk",
@@ -455,7 +659,28 @@
           "skip_if": {
             "has_item": "zqboneshard"
           },
-          "comment": "Bury Zadimus' remains to receive the bone shard"
+          "comment": "Bury Zadimus' remains to receive the bone shard",
+          "until_item": "zqboneshard",
+          "until_qty": 1
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2795,
+            2979,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "in_area": [
+              2754,
+              2977,
+              2789,
+              2991,
+              0
+            ]
+          },
+          "comment": "Stand adjacent to the Cairn Isle climbing rocks"
         },
         {
           "kind": "interact",
@@ -463,21 +688,29 @@
           "name": "Rocks",
           "action": "Climb",
           "tile": [
-            2792,
+            2794,
             2979,
             0
           ],
-          "radius": 3,
+          "radius": 2,
           "skip_if": {
             "in_area": [
-              2752,
-              2960,
+              2754,
+              2977,
               2791,
-              3007,
+              2991,
               0
             ]
           },
-          "comment": "Climb the cairn island rocks"
+          "comment": "Climb the cairn island rocks",
+          "id": 2231,
+          "until_in_area": [
+            2754,
+            2977,
+            2791,
+            2991,
+            0
+          ]
         },
         {
           "kind": "interact",
@@ -493,6 +726,13 @@
           "choices": [
             "Yes Please, I can think of nothing nicer!"
           ],
+          "until_in_area": [
+            2752,
+            9344,
+            2815,
+            9407,
+            0
+          ],
           "skip_if": {
             "in_area": [
               2752,
@@ -502,7 +742,8 @@
               0
             ]
           },
-          "comment": "Crawl into the tomb of Bervirius"
+          "comment": "Crawl into the tomb of Bervirius",
+          "rewind_to": 10
         },
         {
           "kind": "interact",
@@ -575,6 +816,13 @@
             0
           ],
           "radius": 4,
+          "until_not_in_area": [
+            2752,
+            9344,
+            2815,
+            9407,
+            0
+          ],
           "skip_if": {
             "not_in_area": [
               2752,
@@ -589,6 +837,66 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2236,
+          "name": "Climbing rocks",
+          "action": "Climb",
+          "tile": [
+            2765,
+            9376,
+            0
+          ],
+          "radius": 4,
+          "until_not_in_area": [
+            2752,
+            9344,
+            2815,
+            9407,
+            0
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2752,
+              9344,
+              2815,
+              9407,
+              0
+            ]
+          },
+          "comment": "Climb out of Bervirius's tomb back to Cairn Isle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2231,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2792,
+            2979,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2752,
+              2960,
+              2792,
+              2995,
+              0
+            ]
+          },
+          "comment": "Climb east off Cairn Isle back to Karamja",
+          "until_not_in_area": [
+            2752,
+            2960,
+            2792,
+            2995,
+            0
+          ]
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Palm tree",
           "action": "Search",
           "tile": [
@@ -596,7 +904,7 @@
             3092,
             0
           ],
-          "radius": 4,
+          "radius": 1,
           "skip_if": {
             "in_area": [
               2880,
@@ -607,6 +915,20 @@
             ]
           },
           "comment": "Search the palm trees to reveal the carved doors"
+        },
+        {
+          "kind": "wait",
+          "ticks": 5,
+          "skip_if": {
+            "in_area": [
+              2880,
+              9472,
+              2943,
+              9535,
+              0
+            ]
+          },
+          "comment": "Wait for the palm trees to part and reveal the carved doors"
         },
         {
           "kind": "interact",
@@ -651,7 +973,7 @@
             3092,
             0
           ],
-          "radius": 4,
+          "radius": 1,
           "skip_if": {
             "in_area": [
               2880,
@@ -662,6 +984,20 @@
             ]
           },
           "comment": "Reveal the hillside doors again"
+        },
+        {
+          "kind": "wait",
+          "ticks": 5,
+          "skip_if": {
+            "in_area": [
+              2880,
+              9472,
+              2943,
+              9535,
+              0
+            ]
+          },
+          "comment": "Wait for the palm trees to part and reveal the carved doors"
         },
         {
           "kind": "use",
@@ -675,7 +1011,8 @@
           ],
           "radius": 2,
           "repeat": 0,
-          "comment": "Unlock the hillside doors with the bone key"
+          "rewind_to": 1,
+          "comment": "Unlock the hillside doors with the bone key (rewind to Search Palm tree if doors closed)"
         }
       ]
     },
@@ -687,6 +1024,83 @@
       ],
       "steps": [
         {
+          "kind": "use",
+          "item": "chisel",
+          "target_kind": "item",
+          "target": "zqbevsword",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "zqbonebeads"
+              },
+              {
+                "has_item": "zqdeadbeads"
+              },
+              {
+                "worn_item": "zqdeadbeads"
+              }
+            ]
+          },
+          "comment": "Chisel the sword pommel into bone beads"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "id": 608,
+          "name": "Crumpled scroll",
+          "action": "Read",
+          "choices": [
+            "Yes please."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "zqrashiliyiascroll"
+              },
+              {
+                "has_item": "zqdeadbeads"
+              },
+              {
+                "worn_item": "zqdeadbeads"
+              }
+            ]
+          },
+          "comment": "Ensure crumpled scroll is read before stringing bone beads"
+        },
+        {
+          "kind": "wait",
+          "ticks": 2,
+          "close_modal": true,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "zqdeadbeads"
+              },
+              {
+                "worn_item": "zqdeadbeads"
+              }
+            ]
+          },
+          "comment": "Close the scroll modal before crafting Beads of the Dead"
+        },
+        {
+          "kind": "use",
+          "item": "bronzecraftwire",
+          "target_kind": "item",
+          "target": "zqbonebeads",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "zqdeadbeads"
+              },
+              {
+                "worn_item": "zqdeadbeads"
+              }
+            ]
+          },
+          "comment": "String the bone beads into Beads of the Dead"
+        },
+        {
           "kind": "equip",
           "locked_slots": {
             "neck": "zqdeadbeads"
@@ -695,6 +1109,73 @@
             "worn_item": "zqdeadbeads"
           },
           "comment": "Wear the Beads of the Dead to pass the ancient gate"
+        },
+        {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 2,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2880,
+                  9472,
+                  2943,
+                  9535,
+                  0
+                ]
+              },
+              {
+                "has_item": "4doseprayerrestore",
+                "has_qty": 2
+              }
+            ]
+          },
+          "comment": "Withdraw prayer potions for Protect from Melee against all 3 Nazastarool forms"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": {
+            "neck": "zqdeadbeads"
+          },
+          "food_hp": 260,
+          "reserved_slots": 4,
+          "skip_if": {
+            "in_area": [
+              2880,
+              9472,
+              2943,
+              9535,
+              0
+            ]
+          },
+          "comment": "Restock sharks and melee gear before entering Rashiliyia's tomb for Nazastarool"
+        },
+        {
+          "kind": "acquire",
+          "item": "coins",
+          "qty": 100,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "coins",
+                "has_qty": 60
+              },
+              {
+                "in_area": [
+                  2880,
+                  9472,
+                  2943,
+                  9535,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Ensure boat fare coins are carried before sailing to Brimhaven"
         },
         {
           "kind": "interact",
@@ -706,7 +1187,7 @@
             3092,
             0
           ],
-          "radius": 4,
+          "radius": 1,
           "skip_if": {
             "in_area": [
               2880,
@@ -719,6 +1200,20 @@
           "comment": "Reveal the hillside doors for entry"
         },
         {
+          "kind": "wait",
+          "ticks": 5,
+          "skip_if": {
+            "in_area": [
+              2880,
+              9472,
+              2943,
+              9535,
+              0
+            ]
+          },
+          "comment": "Wait for the palm trees to part and reveal the carved doors"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Carved doors",
@@ -729,6 +1224,7 @@
             0
           ],
           "radius": 2,
+          "rewind_to": 8,
           "skip_if": {
             "in_area": [
               2880,
@@ -738,7 +1234,7 @@
               0
             ]
           },
-          "comment": "Open the hillside tomb doors"
+          "comment": "Open the hillside tomb doors (rewind to Search Palm tree if Shark eat interrupted)"
         },
         {
           "kind": "interact",
@@ -787,14 +1283,15 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2257,
           "name": "Rocks",
           "action": "Climb",
           "tile": [
             2928,
-            9513,
+            9515,
             0
           ],
-          "radius": 4,
+          "radius": 1,
           "skip_if": {
             "in_area": [
               2880,
@@ -836,6 +1333,28 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "name": "Tomb doors",
+          "action": "Open",
+          "tile": [
+            2892,
+            9480,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2885,
+              9481,
+              2905,
+              9495,
+              0
+            ]
+          },
+          "comment": "Open Rashiliyia's tomb doors before approaching the dolmen"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Tomb dolmen",
           "action": "Search",
           "tile": [
@@ -861,7 +1380,7 @@
             0
           ],
           "radius": 15,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 500,
           "comment": "Defeat Nazastarool's zombie form"
@@ -881,7 +1400,7 @@
             0
           ],
           "radius": 15,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 500,
           "comment": "Defeat Nazastarool's skeleton form"
@@ -901,7 +1420,7 @@
             0
           ],
           "radius": 15,
-          "neural": true,
+          "neural": false,
           "kill_count": 1,
           "budget_ticks": 500,
           "comment": "Defeat Nazastarool's ghost form"
@@ -937,6 +1456,35 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "name": "Tomb doors",
+          "action": "Open",
+          "tile": [
+            2892,
+            9480,
+            0
+          ],
+          "radius": 4,
+          "until_not_in_area": [
+            2885,
+            9481,
+            2905,
+            9495,
+            0
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2885,
+              9481,
+              2905,
+              9495,
+              0
+            ]
+          },
+          "comment": "Open the tomb doors south out of Nazastarool's chamber before climbing the tomb rocks"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Rocks",
           "action": "Climb",
           "tile": [
@@ -959,6 +1507,29 @@
         {
           "kind": "interact",
           "target_kind": "loc",
+          "id": 2257,
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2928,
+            9512,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2880,
+              9472,
+              2943,
+              9514,
+              0
+            ]
+          },
+          "comment": "Climb north back up the tomb rocks from the south edge (2928, 9512) before opening the ancient metal gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
           "name": "Ancient metal gate",
           "action": "Open",
           "tile": [
@@ -967,6 +1538,13 @@
             0
           ],
           "radius": 2,
+          "until_not_in_area": [
+            2880,
+            9472,
+            2943,
+            9515,
+            0
+          ],
           "skip_if": {
             "not_in_area": [
               2880,
@@ -976,7 +1554,7 @@
               0
             ]
           },
-          "comment": "Return through the ancient metal gate"
+          "comment": "Return north through the ancient metal gate"
         },
         {
           "kind": "use",
@@ -1002,26 +1580,53 @@
           "comment": "Unlock the tomb exit with the bone key"
         },
         {
+          "kind": "walk",
+          "tile": [
+            2795,
+            2979,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "in_area": [
+              2754,
+              2977,
+              2789,
+              2991,
+              0
+            ]
+          },
+          "comment": "Stand adjacent to the Cairn Isle climbing rocks"
+        },
+        {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Rocks",
           "action": "Climb",
           "tile": [
-            2792,
+            2794,
             2979,
             0
           ],
-          "radius": 3,
+          "radius": 2,
           "skip_if": {
             "in_area": [
-              2752,
-              2960,
+              2754,
+              2977,
               2791,
-              3007,
+              2991,
               0
             ]
           },
-          "comment": "Climb the cairn island rocks back to the surface"
+          "comment": "Climb the cairn island rocks back to the surface",
+          "id": 2231,
+          "until_in_area": [
+            2754,
+            2977,
+            2791,
+            2991,
+            0
+          ]
         },
         {
           "kind": "interact",
@@ -1037,6 +1642,13 @@
           "choices": [
             "Yes Please, I can think of nothing nicer!"
           ],
+          "until_in_area": [
+            2752,
+            9344,
+            2815,
+            9407,
+            0
+          ],
           "skip_if": {
             "in_area": [
               2752,
@@ -1046,7 +1658,8 @@
               0
             ]
           },
-          "comment": "Re-enter the tomb of Bervirius"
+          "comment": "Re-enter the tomb of Bervirius",
+          "rewind_to": 3
         },
         {
           "kind": "use",

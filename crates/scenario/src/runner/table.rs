@@ -354,14 +354,16 @@ impl ScenarioRunner {
         }
         match observation.execution {
             Some(active) => {
+                if active == execution {
+                    Self::check_active_failure(current.lifecycle.as_ref(), execution)?;
+                }
                 Self::check_active_frontier(
                     lineage,
                     observation,
                     current.lifecycle.as_ref(),
                     active,
                     execution,
-                )?;
-                Self::check_active_failure(current.lifecycle.as_ref(), execution)
+                )
             }
             None => Self::check_idle_frontier(lineage, observation, &current, &self.scenario.steps),
         }
@@ -433,11 +435,18 @@ impl ScenarioRunner {
         lifecycle: Option<&script::ScriptLifecycleReceipt>,
         execution: script::SlotExecutionRef,
     ) -> Result<(), String> {
-        if lifecycle.is_some_and(|receipt| {
+        if let Some(receipt) = lifecycle.filter(|receipt| {
             receipt.state == script::ScriptTerminalState::Failed
                 && receipt.runtime_generation == execution.runtime_generation
         }) {
-            return Err("table execution failed before its planned end".into());
+            return Err(if receipt.reason.trim().is_empty() {
+                "table execution failed before its planned end".into()
+            } else {
+                format!(
+                    "table execution failed before its planned end: {}",
+                    receipt.reason
+                )
+            });
         }
         Ok(())
     }
