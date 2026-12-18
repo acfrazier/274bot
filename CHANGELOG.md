@@ -1,9 +1,9 @@
 # Changelog
 
-All notable public changes to 274bot. Host workspace crate versions are `0.3.1` and
+All notable public changes to 274bot. Host workspace crate versions are `0.3.2` and
 `publish = false` (not on crates.io). Git tags are `0.1.0`, `0.1.1`, …
 
-## [Unreleased]
+## [0.3.2] — 2026-12-18 — Beta 4
 
 ### Neural combat
 
@@ -188,9 +188,12 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
 
 ### Scripts
 
-- Imported rs2b0t catalogs now support the standalone **TickWoodcutter**
-  3-tick woodcutting script, including footprint reachability checks,
-  single-write packet flushing, and raw woodcutting batches.
+- Imported rs2b0t catalogs support newer catalog layouts (factory-registered
+  builtins, cross-folder sibling imports, and updated site/item shims),
+  including the unified **JiveDragons** card (dungeon, Wilderness, and King
+  Black Dragon) and the standalone **TickWoodcutter** 3-tick woodcutting
+  script with footprint reachability checks, single-write packet flushing, and
+  raw woodcutting batches.
 - **Pause script on manual movement** (on by default) pauses any running script
   when you move the bot yourself — file scripts, catalog scripts and built-in
   scripts alike, whether walking, acting in place or between actions — and
@@ -200,14 +203,13 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
 
 ### Quester, Gatherer and navigation
 
-- Fixes to all 42 revision-289 quest guides in the first test tier (settle,
-  dialogue, loot, supply, route and combat stops). On a local engine in our lab
-  runs, all 42 of the 42 guides in the first test tier now play start to finish
-  with zero deaths (including *Monkey Madness*, *Legends' Quest*, *Regicide*,
-  *Lost City*, *Horror from the Deep*, *Throne of Miscellania*, *Sheep Herder*,
-  *Tourist Trap*, *Murder Mystery*, *Temple of Ikov*, *Witch's House* and
-  *Troll Romance*). They stay drafts until they pass live qualification; run
-  them with **Allow unqualified guides**.
+- Rewrote the built-in **Quester** as a thin declarative quest runner with
+  upfront preflight checks, full-pack bank juggling, and active-quest-scoped
+  navigation gate bypass. All **69 of 69** revision-289 quests (including
+  *Monkey Madness*, *Legends' Quest*, *Regicide*, *Underground Pass*, *Hero's
+  Quest*, *Haunted Mine*, *Horror from the Deep*, *Throne of Miscellania*,
+  *Shades of Mort'ton*, and *The Fremennik Trials*) now play start to finish
+  with zero deaths on a local engine without a separate draft switch.
 - The Quester fetches food and cures it needs from the bank, a shop or by
   gathering and cooking, and stops with a named reason when it cannot get them
   (#47, #30).
@@ -296,6 +298,19 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
 - Catalog card validation runs on one shared V8 isolate. Gameplay keeps one
   isolate thread per bot.
 - The release upgrade gate has an automated `auto` mode.
+
+### Not in this release
+
+- Experimental `tui-play --tern` SVG cockpit requires building from source with
+  `--features tern` on Rust 1.99 or newer (the pinned 1.98.1 release builds ship
+  without `tern`; passing `--tern` prints a notice and launches the standard
+  terminal app).
+
+### Known issues
+
+- Open user-visible limitations and defects are tracked on GitHub under the
+  [`known-issue`](https://github.com/acfrazier/274bot/issues?q=is%3Aopen+label%3Aknown-issue)
+  label.
 
 ## [0.3.1] — 2026-12-08 — Beta 3
 

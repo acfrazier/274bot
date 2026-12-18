@@ -128,9 +128,8 @@ full generation sequence and revision details.
   rs2b2t server has no automated tests.
 - Scripts written for rs2b0t run, but not every call is supported yet. A call
   that is not supported stops the script with a `not impl` message.
-- The Quester has guides for 67 of the 68 quests. 14 are qualified; the rest
-  are drafts that run only when you tick **Allow unqualified guides**. Haunted
-  Mine has no guide because the server has no such quest.
+- The Quester ships guides for all 69 revision-289 quests, verified start to
+  finish on a local engine with upfront requirement and supply checks.
 
 Open known issues are tracked in
 [GitHub issues](https://github.com/acfrazier/274bot/issues?q=label%3Aknown-issue)

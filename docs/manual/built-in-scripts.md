@@ -37,42 +37,27 @@ The Quester follows one guide for each quest. A guide tells it where to walk, wh
 to talk to, what to fight and which items to take from the bank. The Quester
 reads your quest list in the game to see how far each quest has gone.
 
-274bot ships a guide for 67 of the 68 quests. 14 of them are qualified: they
-passed live qualification, and the Quester runs them by default. The other
-guides are drafts. See the
-[known issues](https://github.com/acfrazier/274bot/issues?q=label%3Aknown-issue)
-for the unsupported draft quests.
-
-A saved draft choice shows why it cannot start and names the guide. To run draft
-guides anyway, tick **Allow unqualified guides** in **Script prefs** with the
-Quester picked. The setting is off by default. When it is on, the Quester panel
-shows one warning that names the draft guides before you click **Start**.
-The list also holds Haunted Mine. You cannot tick it because this server's
-game content has no Haunted Mine quest.
+274bot ships guides for all 69 revision-289 quests. Every bundled guide is
+verified start to finish on a local engine and can be picked directly in
+**Script prefs** without a separate draft switch.
 
 ## Quester: choose the quests
 
-Open **Script prefs** with the Quester picked. The setting **Quests** shows a
-checkbox for each quest.
+Open **Script prefs** with the Quester picked. The setting **Quest Queue**
+shows a checkbox for each quest.
 
-- With no quest ticked, the Quester runs every qualified quest, in list order.
-- With quests ticked, it runs only those qualified quests.
-- **Order override** names quests to run first. **Skip** names quests to leave out.
-
-To run one quest, tick it while the script is stopped, then click **Start**.
-The Quester reads its settings at each start.
+- Tick one or more quests to run them in order.
+- To run a single quest, tick it while the script is stopped, then click
+  **Start**. The Quester reads its settings at each start.
 
 ## Quester: settings
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Quests** | none ticked | The quests to run. None ticked means all qualified quests. |
-| **Allow unqualified guides** | off | Lets the Quester run draft guides: the quests you tick, the Order override, and every draft guide when no quest is ticked. Start shows one warning that names them. |
-| **Order override** | none | Qualified quests that run first. A draft priority is refused unless **Allow unqualified guides** is on. |
-| **Skip** | none | Qualified quests that do not run. |
-| **Maximum deaths** | 2 | The Quester stops with a reason when the bot dies more often than this. The count covers all quests of one run. |
-| **Partner account**, **Gang**, **Family Crest gauntlets** | empty, empty, `chaos` | Choices for two-account quests and for one enchantment. No qualified guide uses them. |
-| **Allow teleports**, **Allow wilderness**, **Allow danger zones** | off | Walk permissions for this script. See [Run scripts on your bots](running-scripts.md#change-a-scripts-settings). |
+| **Quest Queue** | none ticked | The quests to run in order. Each quest runs an upfront preflight check before starting. |
+| **Allow Wilderness** | off | Permits walks that enter the Wilderness. |
+| **Allow Teleports** | on | Permits teleport spells and jewellery during quest travel. |
+| **Allow Bank Fetch** | on | Permits fetching required quest items and supplies from your bank. |
 
 ## Quester: what it checks before a quest
 
