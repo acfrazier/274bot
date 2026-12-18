@@ -249,14 +249,31 @@ def verify_catalog_source(catalog_root, expected_identity):
         raise ReleaseError("catalog source changed during preparation")
 
 
+_REGISTRATION_MARKER = re.compile(r"(?:ScriptRegistry\.register|builtins\.push)\s*\(")
+
+
+def _read_catalog_registry_text(scripts):
+    """Read the script registration module (`index.ts`, or `builtins.ts` when delegated)."""
+    try:
+        index_text = (scripts / "index.ts").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    if _REGISTRATION_MARKER.search(index_text) is not None:
+        return index_text
+    builtins_path = scripts / "builtins.ts"
+    try:
+        return builtins_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return index_text
+
+
 def catalog_entry_sha256(catalog_root, picker_name):
     """Hash the source imported by the registration for this picker name."""
     if not isinstance(picker_name, str) or not picker_name:
         return None
     scripts = Path(catalog_root) / "src" / "bot" / "scripts"
-    try:
-        index_text = (scripts / "index.ts").read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+    index_text = _read_catalog_registry_text(scripts)
+    if index_text is None:
         return None
     import_paths = _catalog_import_paths(index_text)
     entry_paths = _catalog_entry_paths(index_text, picker_name, import_paths)
@@ -266,11 +283,11 @@ def catalog_entry_sha256(catalog_root, picker_name):
 
 
 def _catalog_import_paths(index_text):
-    """Map every imported binding name in index.ts to its relative source."""
+    """Map every imported binding name in index.ts/builtins.ts to its relative source."""
     import_paths = {}
     import_matches = list(re.finditer(r"(?m)^[ \t]*import\b", index_text))
     registry_positions = [
-        match.start() for match in re.finditer(r"ScriptRegistry\.register\s*\(", index_text)
+        match.start() for match in _REGISTRATION_MARKER.finditer(index_text)
     ]
     for index, match in enumerate(import_matches):
         end = (import_matches[index + 1].start()
@@ -388,19 +405,23 @@ def _registered_object(index_text, start):
 
 
 def _registered_constructor(block):
-    """The constructor class named by the first `create... => new X` in the
-    registration block, or None."""
+    """The constructor class or factory named by the first `create` entry
+    (`create: () => new X(...)`, `create: () => fn(...)`, or `create: fn`)
+    in the registration block, or None."""
     rest = block
     while True:
         found = rest.find("create")
         if found < 0:
             return None
         after = rest[found + len("create"):]
+        bare = re.match(r"\s*:\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:[,}\n]|$)", after)
+        if bare is not None:
+            return bare.group(1)
         arrow = after.find("=>")
         if arrow < 0:
             return None
         created = re.match(
-            r"\s*new\s+([A-Za-z_$][A-Za-z0-9_$]*)",
+            r"\s*(?:new\s+)?([A-Za-z_$][A-Za-z0-9_$]*)\s*\(",
             after[arrow + 2:],
         )
         if created is not None:
@@ -411,8 +432,7 @@ def _registered_constructor(block):
 def _catalog_entry_paths(index_text, picker_name, import_paths):
     """The relative sources imported by every registration named `picker_name`."""
     entry_paths = []
-    marker = re.compile(r"ScriptRegistry\.register\s*\(")
-    for registration in marker.finditer(index_text):
+    for registration in _REGISTRATION_MARKER.finditer(index_text):
         block = _registered_object(index_text, registration.end())
         if block is None:
             continue

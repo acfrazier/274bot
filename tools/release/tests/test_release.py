@@ -2618,6 +2618,38 @@ class VerifiedCatalogTests(unittest.TestCase):
                 with self.assertRaises(release.ReleaseError):
                     release.validate_verified_catalog(row.encode())
 
+    def test_catalog_entry_sha256_reads_delegated_builtins_and_factories(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            catalog = Path(temporary) / "rs2b0t"
+            scripts = catalog / "src" / "bot" / "scripts"
+            (scripts / "Alcher").mkdir(parents=True)
+            (scripts / "JiveDragons").mkdir(parents=True)
+            alcher_bytes = b"export default class Alcher {}\n"
+            dragons_bytes = b"export function createJiveDragons() {}\n"
+            (scripts / "Alcher" / "Alcher.ts").write_bytes(alcher_bytes)
+            (scripts / "JiveDragons" / "JiveDragons.ts").write_bytes(dragons_bytes)
+            (scripts / "index.ts").write_text(
+                "import { ScriptRegistry } from '../runtime/ScriptRegistry.js';\n"
+                "import { builtins } from './builtins.js';\n"
+                "ScriptRegistry.installBuiltins(builtins);\n"
+            )
+            (scripts / "builtins.ts").write_text(
+                "import Alcher from './Alcher/Alcher.js';\n"
+                "import { createJiveDragons } from './JiveDragons/JiveDragons.js';\n"
+                "export const builtins = [];\n"
+                "builtins.push({ name: 'Alcher', create: () => new Alcher() });\n"
+                "builtins.push({ name: 'JiveDragons', create: createJiveDragons });\n"
+            )
+            self.assertEqual(
+                release.catalog_entry_sha256(catalog, "Alcher"),
+                hashlib.sha256(alcher_bytes).hexdigest(),
+            )
+            self.assertEqual(
+                release.catalog_entry_sha256(catalog, "JiveDragons"),
+                hashlib.sha256(dragons_bytes).hexdigest(),
+            )
+            self.assertIsNone(release.catalog_entry_sha256(catalog, "Missing"))
+
 
 class Revision377BundlingTests(unittest.TestCase):
     def test_inputs_archive_bundles_377_alongside_274_and_289(self):
