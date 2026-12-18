@@ -2,9 +2,8 @@
 //! retreat and hold decisions, and spot geometry.
 
 use super::rules::{arg, arg_text, chase, field, flag, nearest, num, spot, spots};
+use crate::hunt::fight::SAFESPOT_BLIND_MS;
 use serde_json::{json, Value};
-
-const SAFESPOT_BLIND_MS: f64 = 20_000.0;
 
 /// The combat and safespot calls.
 pub(super) fn call(name: &str, args: &[Value]) -> Result<Value, String> {
@@ -37,7 +36,7 @@ fn next_safespot(args: &[Value]) -> Value {
     let (index, spots) = (num(field(s, "index")), num(field(s, "spots")));
     if spots <= 1.0 {
         json!(0)
-    } else if !flag(field(s, "hurt")) && num(field(s, "blindMs")) < SAFESPOT_BLIND_MS {
+    } else if !flag(field(s, "hurt")) && num(field(s, "blindMs")) < SAFESPOT_BLIND_MS as f64 {
         json!(index)
     } else {
         json!((index + 1.0) % spots)

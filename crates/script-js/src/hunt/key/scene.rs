@@ -3,7 +3,7 @@
 
 use crate::hunt::fight::{Area, Tile};
 use crate::hunt::scene::{self, ItemRef, LocRef, NpcRef, Scene};
-use crate::hunt::wire::{parse_boxes, push_loc_ids, string_field};
+use crate::hunt::wire::{parse_boxes, present, push_loc_ids, string_field};
 use serde_json::Value;
 use std::ops::ControlFlow;
 
@@ -149,10 +149,6 @@ pub struct KeyProj {
     pub(super) loc_ids: Vec<i32>,
 }
 
-fn present(v: Option<&Value>) -> bool {
-    v.is_some_and(|v| !v.is_null())
-}
-
 pub(super) fn parse_proj(input: &Value) -> KeyProj {
     let mut loc_ids = Vec::new();
     for key in ["route", "outLever", "upLadder"] {
@@ -172,30 +168,6 @@ pub(super) fn parse_proj(input: &Value) -> KeyProj {
             || present(input.get("upLadder")),
         loc_ids,
     }
-}
-
-pub(super) fn token_of(input: &Value) -> u64 {
-    input.get("token").and_then(token_field).unwrap_or(0)
-}
-
-/// The token field as a u64: a negative i64 has no u64 form.
-fn token_field(t: &Value) -> Option<u64> {
-    t.as_u64().or_else(|| negative_u64(t.as_i64()))
-}
-
-pub(super) fn reply_u64(reply: Option<&Value>, key: &str) -> Option<u64> {
-    let v = reply?.get(key)?;
-    u64_field(v)
-}
-
-/// A posted number as a u64: a negative i64 has no u64 form.
-fn u64_field(v: &Value) -> Option<u64> {
-    v.as_u64().or_else(|| negative_u64(v.as_i64()))
-}
-
-/// A signed count as a u64 when it fits.
-fn negative_u64(v: Option<i64>) -> Option<u64> {
-    v.and_then(|i| u64::try_from(i).ok())
 }
 
 pub(super) fn reply_left(reply: Option<&Value>) -> bool {

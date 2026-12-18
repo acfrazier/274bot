@@ -2,12 +2,10 @@
 //! the `call` entry point that chains the four domain dispatchers.
 
 use super::{combat, loot, supply};
-use crate::hunt::scene;
+use crate::hunt::fight::in_area_body;
+use crate::hunt::{scene, CELL};
 use serde_json::{json, Value};
 use std::ops::ControlFlow;
-
-/// The jail cell (frozen `CELL`), level 0.
-const CELL: (i32, i32, i32, i32) = (2928, 2934, 9683, 9689);
 
 /// The i-th posted argument.
 pub(super) fn arg(args: &[Value], i: usize) -> Option<&Value> {
@@ -110,13 +108,9 @@ pub(super) fn in_cell() -> bool {
 
 /// The login tile sits inside the frozen cell box, level 0.
 fn in_cell_box(s: &dyn scene::Scene) -> bool {
-    s.since_login().here().is_some_and(|here| {
-        here.level == 0
-            && here.x >= CELL.0
-            && here.x <= CELL.1
-            && here.z >= CELL.2
-            && here.z <= CELL.3
-    })
+    s.since_login()
+        .here()
+        .is_some_and(|here| in_area_body(here, 1, &[CELL]))
 }
 
 /// Frozen `keyStatus(Inventory.countById(id), Bank.countById(id))` off the

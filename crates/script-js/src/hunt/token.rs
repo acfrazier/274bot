@@ -1,6 +1,6 @@
-//! Runtime tokens for the hunt steppers. One counter feeds every family's
-//! runtime map, so a token stays unique within an isolate thread; the
-//! surfaces treat tokens as opaque keys and never read their values.
+//! Runtime tokens for hunt steppers. One counter feeds the non-bank
+//! families' runtime maps, so their tokens stay unique within an isolate
+//! thread; surfaces treat tokens as opaque keys and never read their values.
 
 use std::cell::RefCell;
 

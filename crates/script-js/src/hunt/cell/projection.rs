@@ -1,7 +1,7 @@
 //! The Cell projection: the site row's kept fields and the reply flag the
 //! machine reads.
 
-use super::super::wire::{parse_boxes, push_loc_ids, string_field};
+use super::super::wire::{parse_boxes, present, push_loc_ids, string_field};
 use super::CellProj;
 use crate::hunt::fight::Area;
 use serde_json::Value;
@@ -34,10 +34,6 @@ pub(super) fn parse_proj(input: &Value) -> CellProj {
             .filter(|n| *n >= 1)
             .unwrap_or(MAX_ATTEMPTS),
     }
-}
-
-fn present(v: Option<&Value>) -> bool {
-    v.is_some_and(|v| !v.is_null())
 }
 
 pub(super) fn reply_flag(reply: Option<&Value>, key: &str) -> bool {

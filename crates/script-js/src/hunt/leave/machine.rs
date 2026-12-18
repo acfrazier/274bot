@@ -1,10 +1,11 @@
 use super::projection::{
-    arrived, escape_of, in_area, is_kbd, loc_by_id, observation, reply_u64, shortfall, signal,
-    unexpected, ExitLoc, Gate, LeaveProj,
+    arrived, escape_of, in_area, is_kbd, loc_by_id, observation, shortfall, signal, unexpected,
+    ExitLoc, Gate, LeaveProj,
 };
 use super::{DOOR_MS, WALK_LEG_MS};
+use crate::hunt::effect::walk_wait_settled;
 use crate::hunt::fight::Tile;
-use crate::hunt::scene;
+use crate::hunt::wire::reply_u64;
 use crate::hunt::InstantTaskClock;
 use api::game_data::SelectedGameData;
 use serde_json::{json, Value};
@@ -121,12 +122,6 @@ impl LeaveRuntime {
 fn with_note(mut effect: Value, kind: &str, message: &str) -> Value {
     effect["notes"] = json!([{ "kind": kind, "message": message }]);
     effect
-}
-
-fn walk_wait_settled(token: u64) -> bool {
-    scene::walk_wait(&json!({ "op": "settled", "token": token }))
-        .as_bool()
-        .unwrap_or(false)
 }
 
 /// Arrival facts for one walk ack, computed once per tick.

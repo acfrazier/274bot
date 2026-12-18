@@ -1,13 +1,12 @@
 use crate::hunt::fight::{Area, SiteBox, Tile};
 use crate::hunt::geometry::distance_to;
 use crate::hunt::scene::{self, Scene};
-use crate::hunt::wire::{i32_of, push_loc_ids};
+use crate::hunt::wire::{i32_of, present, push_loc_ids};
+use crate::hunt::KBD_LOCS;
 use api::game_data::SelectedGameData;
 use script::escape_runes::EscapeRunesFact;
 use serde_json::Value;
 use std::ops::ControlFlow;
-
-const KBD_LOCS: [i32; 4] = [1765, 1766, 1816, 1817];
 
 #[derive(Clone, Debug)]
 pub struct LeaveLoc {
@@ -155,10 +154,6 @@ fn parse_boxes(input: &Value) -> Vec<SiteBox> {
         .unwrap_or_default()
 }
 
-fn present(v: Option<&Value>) -> bool {
-    v.is_some_and(|v| !v.is_null())
-}
-
 fn parse_exit(v: Option<&Value>) -> Option<ExitLoc> {
     let v = v.filter(|v| v.is_object())?;
     Some(ExitLoc {
@@ -219,23 +214,6 @@ pub(super) fn is_kbd(proj: &LeaveProj) -> bool {
     proj.key == "kbd-lair"
         || proj.route_present
         || proj.loc_ids.iter().any(|id| KBD_LOCS.contains(id))
-}
-
-fn u64_of_i64(i: i64) -> Option<u64> {
-    u64::try_from(i).ok()
-}
-
-fn token_u64(t: &Value) -> Option<u64> {
-    t.as_u64().or_else(|| t.as_i64().and_then(u64_of_i64))
-}
-
-pub(super) fn token_of(input: &Value) -> u64 {
-    input.get("token").and_then(token_u64).unwrap_or(0)
-}
-
-pub(super) fn reply_u64(reply: Option<&Value>, key: &str) -> Option<u64> {
-    let v = reply?.get(key)?;
-    v.as_u64().or_else(|| v.as_i64().and_then(u64_of_i64))
 }
 
 pub(super) fn unexpected(reply: Option<&Value>) -> bool {

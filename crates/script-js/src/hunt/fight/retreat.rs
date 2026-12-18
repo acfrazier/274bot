@@ -3,13 +3,13 @@ use super::mode::Freeze;
 use super::observation::{observation, FightObservation};
 use super::projection::{parse_projection, refresh_projection, Area, Projection};
 use super::{
-    alloc_token, remaining_from, token_of, unknown_token, Tile, RETREAT_HOPS, RETREAT_HOP_MS,
-    RETREAT_RETRY_MS, RETREAT_RUNTIMES,
+    alloc_token, token_of, unknown_token, Tile, RETREAT_HOPS, RETREAT_HOP_MS, RETREAT_RETRY_MS,
+    RETREAT_RUNTIMES,
 };
+use crate::hunt::clock::clock_remaining;
 use crate::hunt::{Ended, Host, InstantTaskClock, Kind as HuntKind};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RetreatMode {
@@ -50,10 +50,6 @@ impl RetreatRuntime {
             after_sustain: false,
             rotated: None,
         }
-    }
-
-    fn now(&self) -> Instant {
-        self.clock.now()
     }
 
     pub(super) fn apply_freeze(&mut self, freeze: Freeze) {
@@ -345,7 +341,7 @@ pub fn retreat_dispatch(input: &Value) -> Value {
 }
 
 pub fn retreat_deadline_remaining_ms(token: u64) -> Option<i64> {
-    with_retreat(token, |rt| remaining_from(rt.clock.deadline, rt.now())).flatten()
+    with_retreat(token, |rt| clock_remaining(&rt.clock)).flatten()
 }
 
 pub fn retreat_token_alive(token: u64) -> bool {

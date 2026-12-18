@@ -5,6 +5,7 @@
 //! and token counter. Call `hunt_fight::in_area_body` only.
 
 use super::{hook, number, strict_true, Ended, Host, Kind as HuntKind};
+use crate::hunt::clock::clock_remaining;
 use crate::hunt::fight::{Area, Tile};
 use crate::hunt::token::alloc_token;
 use crate::hunt::wire::token_of;
@@ -25,9 +26,9 @@ pub use projection::EnterProj;
 
 pub const STAND_MS: u64 = 300_000;
 pub const PAY_MS: u64 = 20_000;
-pub const DOOR_MS: u64 = 8_000;
+pub use super::DOOR_MS;
+use super::KBD_LOCS;
 pub const APPROACH_LEG_MS: u64 = 120_000;
-const KBD_LOCS: [i32; 4] = [1765, 1816, 1817, 1766];
 const TALK_ATTEMPTS: u32 = 3;
 
 thread_local! {
@@ -157,18 +158,7 @@ pub fn enter_token_alive(token: u64) -> bool {
 }
 
 pub fn enter_deadline_remaining_ms(token: u64) -> Option<i64> {
-    with_enter(token, deadline_remaining).flatten()
-}
-
-/// The deadline still to run, `0` once it has passed.
-fn deadline_remaining(rt: &mut EnterRuntime) -> Option<i64> {
-    rt.clock.deadline.map(|d| {
-        if d > rt.clock.now() {
-            d.saturating_duration_since(rt.clock.now()).as_millis() as i64
-        } else {
-            0
-        }
-    })
+    with_enter(token, |rt| clock_remaining(&rt.clock)).flatten()
 }
 
 pub fn enter_force_bound_reached(token: u64) -> bool {
