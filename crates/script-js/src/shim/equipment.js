@@ -11,8 +11,6 @@ export const Equipment = proxy('Equipment', {
     contains(name) {
         return globalThis.__rs2b0t_inventory(12, name);
     },
-    // The host `wear` op owns the menu choice (its own Wear, else Wield,
-    // else refuse); this module never picks an action label by regex.
     async equip(name) {
         const request = globalThis.__rs2b0t_inventory(13, name, Equipment, Inventory);
         if (typeof request === 'boolean') return request;

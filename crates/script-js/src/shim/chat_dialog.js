@@ -1,8 +1,6 @@
 import { reader } from '../../../adapter/ClientAdapter.js';
 import { snap, proxy, optionalText, notImpl, runMachine } from '../../../shim/_kernel.js';
 
-// One `chat-dialog` machine await: Rust picks the product/option/row,
-// presses it and owns the waits.
 async function run(kind, args) {
     const out = await runMachine('chat-dialog', { kind, ...args });
     if (out.kind === 'refused') throw notImpl('ChatDialog.' + kind, out.reason);

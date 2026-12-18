@@ -1,10 +1,3 @@
-// Our EventSignal module: `pending()` is true while the posted snapshot's
-// `hold` or `ours` is set (the guardian's freeze, or a detected event owned
-// by this player) — the cooperative-interrupt signal rs2b0t scripts poll.
-// The host reads LoopingBot.ignoredRandoms() through its knock path so it
-// skips act on those names; EventSignal only exposes cooperative interrupt
-// state.
-// Every other member throws `not impl` — never a fake value.
 import { notImpl } from '../../shim/_kernel.js';
 const host = () => globalThis.__rs2b0t_host || {};
 

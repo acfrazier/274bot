@@ -822,15 +822,11 @@ export type HardKitSnapshot = {
     readonly items: readonly KitItem[];
     readonly ranged?: GuardianRangedLoadout;
 };
-export function superantiDoses(items: readonly KitItem[]): number;
-export function rangedWeaponId(name: string): number | undefined;
-export function hardClueKit(kit: HardKitSnapshot, minimumSharks?: number, needsAntipoison?: boolean): HardKitStatus;
 
 }
 
 declare module '*api/ai/clues/hardCluePreparation.js' {
-import { GuardianRangedLoadout, HardKitSnapshot } from "*api/ai/clues/hardClueKit.js";
-export function hardKitSnapshot(includeBank?: boolean, ranged?: GuardianRangedLoadout): HardKitSnapshot;
+
 
 }
 
@@ -842,14 +838,6 @@ export const MACHETE: "Machete";
 export const RADIMUS_NOTES: "Radimus notes";
 /** Every axe name, best first, so the bank stop knows what not to deposit. */
 export const AXE_NAMES: readonly string[];
-/** The best axe to take into the jungle, or null when neither pack nor bank has one. */
-export function jungleAxe(): string | null;
-/** The axe already in the pack, which is what the server will swing. */
-export function heldAxe(): string | null;
-/** True when `start_chop_jungle` will accept the map check. */
-export function hasJungleMap(): boolean;
-/** What `start_chop_jungle` checks before the first swing, and what the pack is short of. */
-export function jungleKitMissing(): string[];
 /** The names a Kharazi trail must not let the bank stop deposit. */
 export function jungleKeepNames(): string[];
 
@@ -865,27 +853,6 @@ export const COORD_TOOL_SLOTS = 3;
 export const TELEPORT_CASTS = 20;
 /** Runes to hold for a teleport that burns `perCast` of them. */
 export function teleportRuneTarget(perCast: number): number;
-interface TrailFoodBudget {
-    /** What the host would take for its own grind. */
-    hostWant: number;
-    heldFood: number;
-    freeSlots: number;
-    /** Slots that must survive the food withdrawal (coord tools fetched later). */
-    reserveSlots: number;
-}
-/**
- * How much food a trail should carry: the host's number capped to trail size,
- * and never more than the pack can spare once reserved slots are set aside.
- */
-export function trailFoodTarget(b: TrailFoodBudget): number;
-export function hardTrailFoodTarget(b: Omit<TrailFoodBudget, 'hostWant'>, minimumSharks?: number): number | null;
-/**
- * A weapon already worn is a weapon we have. Checking the backpack alone
- * withdraws a duplicate every prep, which on a full pack drops to the floor.
- */
-export function weaponNeeded(weaponName: string, inBackpack: boolean, equipped: boolean): boolean;
-/** Worst-case slots a casket needs on opening. */
-export function casketRewardSlots(casketObj: string): number;
 
 }
 
@@ -2215,7 +2182,6 @@ export const HUNT_FOOD_SETTING: {
     "allowCustomOption": SettingDef["allowCustomOption"];
     "label": SettingDef["label"];
     "group": SettingDef["group"];
-    "help": SettingDef["help"];
 };
 export function huntFood(settings: SettingsBag, fallback: string, target: number): string;
 export function pickBankFood(host: {
@@ -3746,8 +3712,6 @@ export function liveCatalog(): Catalog;
 }
 
 declare module '*api/market/categories.js' {
-import { ObjRecord } from "*adapter/ClientAdapter.js";
-import { Catalog } from "*api/market/catalog.js";
 /** Order-book shelves in display order. */
 export const CATEGORIES: readonly [
     "Popular",
@@ -3777,14 +3741,6 @@ export interface Known {
     slot?: string;
     consumable?: string;
 }
-/** Choose an item's shelf using its name and optional loadout metadata. */
-export function categoryOf(rec: Pick<ObjRecord, 'name' | 'equippable'>, known?: Known): Category;
-/** Whether an item is on the Popular shelf, which overlaps the others: a nature rune is on Runes and Popular. */
-export function isPopular(rec: Pick<ObjRecord, 'name' | 'equippable'>, known?: Known): boolean;
-/** Every unnoted item the catalog knows, on its shelf, each shelf name-sorted. */
-export function shelves(cat: Catalog): Map<Category, ObjRecord[]>;
-/** The shelf one item sits on, using the loadout data where it knows the item. */
-export function shelfOf(rec: ObjRecord): Category;
 
 }
 
@@ -6293,7 +6249,6 @@ export const dragonArmourTrip: {
     failureReason: () => string | undefined;
     clearFailure: () => void | undefined;
 };
-export function waitForWorldSwitch(prepare: () => boolean, signal: AbortSignal, timeoutMs?: number): Promise<boolean>;
 
 }
 

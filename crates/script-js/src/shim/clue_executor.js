@@ -1,5 +1,3 @@
-// Frozen `ClueExecutor.setTeleports`: the card's trail teleport choice is
-// held by the Rust clue module, where the bank return walk reads it.
 import { notImpl } from '../../../shim/_kernel.js';
 import { reader } from '../../../adapter/ClientAdapter.js';
 export class ClueExecutor {

@@ -1,5 +1,3 @@
-// Host-posted selected herb pairs. Access fails closed when selected facts
-// are active but the bounded herb table is missing.
 const host = () => globalThis.__rs2b0t_host || {};
 
 function herbRows() {

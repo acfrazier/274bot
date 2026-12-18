@@ -766,7 +766,7 @@ the edit kept, and a rename is one edit that keeps the loadout's place in
 the list (a rename onto another loadout's name is refused). Text and
 buttons wrap or equal-width-squish — **no horizontal scroll**.
 `chrome.rs` keeps the section inventory (`wired: bool`). Title (MultiBox
-is a live toggle), dim **build line** (`beta 3 ·` git short SHA,
+is a live toggle), dim **build line** (`beta 4 ·` git short SHA,
 `-dirty` when the tree was dirty; hover is crate version then full
 commit + built time), banner, profile, **debug** (loopback), and status
 key/value rows (including **mem**: highmem/lowmem) fill out the strip.

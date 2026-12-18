@@ -1,4 +1,3 @@
-// Loot guard: a name map onto the Rust gap rule (`script::hunt::catalog`).
 export const LOOT_GUARD = 4;
 
 export function guarded(drop, bodies, radius = LOOT_GUARD) {

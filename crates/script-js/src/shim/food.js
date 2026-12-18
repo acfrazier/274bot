@@ -4,7 +4,6 @@ export const FOOD_OPTIONS = globalThis.__rs2b0t_selected_facts('fixed-food-heals
 
 export const MIN_EAT_HP = 5;
 
-/** Frozen resolution over the selected facts; throws only when game data is unavailable. */
 export function foodHealAmount(foodName) {
     return globalThis.__rs2b0t_food_heal_amount(String(foodName || '').trim());
 }
@@ -35,7 +34,6 @@ export function eatAtHpThreshold(maxHp, heal, minHp) {
     return globalThis.__rs2b0t_eat_at_hp_threshold(maxHp, heal, minHp);
 }
 
-/** Eat when a full heal fits, or HP is at/below the safety floor. */
 export function shouldEatToUseFood(opts) {
     return globalThis.__rs2b0t_should_eat_to_use_food(opts);
 }

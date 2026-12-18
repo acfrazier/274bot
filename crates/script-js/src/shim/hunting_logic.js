@@ -1,5 +1,3 @@
-// Hunting rules: a name map, one Rust helper call each
-// (`script::hunt::catalog`), plus the declared constants.
 import Tile from '../../../geometry/Tile.js';
 
 const logic = (name, ...args) => globalThis.__rs2b0t_hunt_logic(name, ...args);
@@ -40,12 +38,10 @@ export const nextApproachIndex = (stops, here) => logic('nextApproachIndex', sto
 export const isClueObj = (id) => logic('isClueObj', id);
 export const keyStatus = (held, banked) => logic('keyStatus', held, banked);
 
-// The loot filter crosses as plain data (its Set as a list).
 export function wantsDrop(item, f) {
     return logic('wantsDrop', item, { ...f, loot: [...(f.loot ?? [])] });
 }
 
-// Caller-argument plumbing over the script's own settings objects.
 export function siteTileOf(schema, bag, key, site) {
     const def = key === undefined ? undefined : schema[key]?.default;
     if (key === undefined || !(def instanceof Tile)) return site;

@@ -1,13 +1,9 @@
-// Host-posted bounded shop records. Access fails closed when selected facts
-// are active but the supported shop table is missing. Unpublished keepers
-// remain absent.
 const host = () => globalThis.__rs2b0t_host || {};
 
 let cached = null;
 
 function shopRows() {
     const content = host().content;
-    // One validation per posted content object: identity is the cache key.
     if (cached !== null && cached.content === content) {
         return cached.rows;
     }

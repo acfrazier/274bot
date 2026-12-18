@@ -1,4 +1,3 @@
-// Dragon Slayer constants imported by DragonShield and JiveDragons.
 import Tile from '../../../../../geometry/Tile.js';
 
 export const DS_NPC = {

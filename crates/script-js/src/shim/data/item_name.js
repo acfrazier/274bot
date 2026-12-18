@@ -1,4 +1,3 @@
-// Host-owned item display name lookup backed by SelectedGameData (`item-name`).
 const selectedFacts = globalThis.__rs2b0t_selected_facts;
 const placeholder = /^(?:null|unnamed|unknown(?: item)?|(?:obj|item)[ _#-]*\d+|#?\d+)$/i;
 

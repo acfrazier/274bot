@@ -1,4 +1,3 @@
-// Hook runner. No gathering eat planner.
 export const Sustain = {
     hook: null,
     running: false,

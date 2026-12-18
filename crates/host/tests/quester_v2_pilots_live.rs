@@ -1284,11 +1284,6 @@ fn build_hero_black_arm_partner_cell(
         let Some(grip) = grip else {
             return;
         };
-        // summon_grip walks Grip to (2777, 3198) for p_delay(6) after the last dialogue page.
-        // Both (2777, 3198) and (2777, 3197) have unobstructed LOS from (2780, 3198) past
-        // barrel 362 at (2779, 3197). Skip summoning while another NPC (e.g. a Pirate Guard)
-        // stands in the doorway at (2777, 3197..=3198), because cupboard dialogue freezes the
-        // guard in place and body-blocks Grip at (2777, 3196).
         let doorway_blocked = snapshot.npcs().iter().any(|npc| {
             npc.r#type != Some(792)
                 && npc.tile.level == 0

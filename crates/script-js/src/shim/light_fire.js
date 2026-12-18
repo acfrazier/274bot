@@ -1,5 +1,3 @@
-// Name-map: one `light-fire` machine await. Rust sends the tinderbox use-on
-// and owns the start/light tick waits and the XP / cannot-light verdict.
 import { notImpl, runMachine } from '../../shim/_kernel.js';
 
 export async function lightFire(logName) {

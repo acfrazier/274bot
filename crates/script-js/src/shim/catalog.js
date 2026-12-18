@@ -1,6 +1,3 @@
-// Frozen `api/market/catalog.ts` names over the selected-revision item facts
-// Rust derives from `SelectedGameData::items` (`load/selected_facts_v8.rs`,
-// `market_catalog.rs`). A `cat` argument is the one catalog Rust answers for.
 import { notImpl } from '../../shim/_kernel.js';
 
 const facts = (...args) => globalThis.__rs2b0t_selected_facts(...args);
@@ -15,8 +12,6 @@ let cachedCatalog = null;
 export function liveCatalog() {
     if (cachedCatalog) return cachedCatalog;
     const maps = facts('cert-maps');
-    // byId / items / aliases are one Rust build on first read, so a card that
-    // only reads the cert maps never materializes the record rows.
     let objs = null;
     const objCatalog = () => (objs ??= facts('obj-catalog'));
     cachedCatalog = {
@@ -68,7 +63,6 @@ export function searchCatalog() {
 }
 
 export function resolveByName(cat, query, opts = {}) {
-    // Preserve upstream's TypeError for non-string queries (`src/bot/api/market/catalog.ts:203`).
     query.trim();
     return facts('obj-resolve-by-name', cat, query, Boolean(opts.exactOnly));
 }

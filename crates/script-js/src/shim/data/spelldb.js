@@ -1,6 +1,3 @@
-// SETTINGS keys stay a static object so origin parse can inline Object.keys.
-// Posted selected-revision rows fill ssb/level/runes; empty objects remain
-// when the isolate has no content blob.
 const posted = (globalThis.__rs2b0t_host && globalThis.__rs2b0t_host.content) || {};
 const rows = posted.spell_db || {};
 

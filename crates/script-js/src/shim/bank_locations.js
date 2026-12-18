@@ -1,7 +1,6 @@
 import Tile from '../../geometry/Tile.js';
 import { runMachine } from '../../shim/_kernel.js';
 
-
 export const USE_MAGE_BANK = 'useMageBank';
 export const USE_ZANARIS_BANK = 'useZanarisBank';
 export const BANK_LOCATIONS = globalThis.__rs2b0t_bank_locations(Tile);
@@ -18,7 +17,6 @@ export function bankTile(bankName) {
     return loc.tile;
 }
 
-/** Eligibility is evaluated against the native observed account facts. */
 export function bankUnlocked(bank) {
     if (!bank || typeof bank !== 'object') {
         return false;
@@ -49,7 +47,6 @@ export function lockedBankAt(tile) {
     return globalThis.__rs2b0t_locked_bank_at(tile, Tile);
 }
 
-/** Air ranking is synchronous; only the reachable selector asks the worker. */
 export function nearestBank(here) {
     return globalThis.__rs2b0t_nearest_bank(here, Tile);
 }

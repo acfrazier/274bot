@@ -1,5 +1,3 @@
-// Frozen `src/bot/api/combat/rangedSettings.ts:3-14`: static names and one
-// typed local Rust calculation; no settings policy lives in the shim.
 export const CUSTOM_RANGED_SETTINGS = {
     customBow: { type: 'string', default: '', label: 'Custom ranged weapon', group: 'Combat', showIf: { key: 'bow', anyOf: ['Other'] }, help: 'exact item name; for thrown weapons use the same name for ammo' },
     customAmmo: { type: 'string', default: '', label: 'Custom ammunition', group: 'Combat', showIf: { key: 'ammo', anyOf: ['Other'] }, help: 'exact item name, such as Bolts or Rune knife' },

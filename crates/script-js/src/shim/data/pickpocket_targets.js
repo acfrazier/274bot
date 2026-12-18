@@ -1,4 +1,3 @@
-// SETTINGS target names only. Levels/camp tiles are the inject bag, not this table.
 export const PICKPOCKET_TARGETS = [
     { name: 'Man' },
     { name: 'Woman' },

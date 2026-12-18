@@ -1,5 +1,3 @@
-// Name-map `PartnerTrade`; its predicates, settings parsers and first-screen
-// decisions are Rust-owned. Trade HUD actions stay on `Trade` / `drivePartnerTrade`.
 const pt = (name, ...args) => globalThis.__rs2b0t_partner_trade(name, ...args);
 
 export const DEFAULT_TRADE_RANGE = pt('DEFAULT_TRADE_RANGE');

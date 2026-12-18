@@ -57,7 +57,6 @@ export function createReturnToAnchorTask(bot, opts = {}) {
     const slack = opts.slack ?? 6;
     const status = opts.status ?? 'returning to anchor';
     return {
-        // Frozen Anchor.ts:95-100: the bot's leash plus slack.
         validate() {
             if (opts.suppress?.()) {
                 return false;
@@ -68,7 +67,6 @@ export function createReturnToAnchorTask(bot, opts = {}) {
                 return false;
             }
         },
-        // Frozen Anchor.ts:101-127: Rust owns the legs (`return-to-anchor`).
         async execute() {
             bot.setStatus?.(status);
             const tile = campTile(bot);

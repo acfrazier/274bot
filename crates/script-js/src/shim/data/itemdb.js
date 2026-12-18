@@ -1,5 +1,3 @@
-// Materialized only when a catalog consumer reads ITEM_DB; the whole table is
-// no longer posted or allocated in every isolate.
 const selectedFacts = globalThis.__rs2b0t_selected_facts;
 const rows = [];
 let loaded = false;

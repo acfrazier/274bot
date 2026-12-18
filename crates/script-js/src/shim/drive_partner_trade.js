@@ -1,7 +1,3 @@
-// Name-map driveActivePartnerTrade onto one `partner-trade` machine await:
-// one frozen iteration per call. Rust calls the caller's callbacks in the
-// frozen drivePartnerTrade.ts order and reads the trade screens from the
-// scene.
 import { notImpl, runMachine } from '../../shim/_kernel.js';
 
 const CALLBACKS = [
@@ -18,9 +14,6 @@ const CALLBACKS = [
     'baseline',
 ];
 
-// Call-time wrappers with receiver `opts`. Metric values cross as
-// `String(Number(v))`, the coercion frozen arithmetic applies, so NaN
-// survives; onComplete gets its delta back as a number.
 function hooks(opts) {
     const h = {};
     for (const name of CALLBACKS) {

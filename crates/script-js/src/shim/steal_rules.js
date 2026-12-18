@@ -7,8 +7,6 @@ export function nextWithdrawChunk(need) {
     return globalThis.__rs2b0t_next_withdraw_chunk(need);
 }
 
-// Rust runs the frozen loop; `count` is called through the callback path
-// (absent: Inventory.count(name) from the posted backpack).
 export async function withdrawTo(name, target, count) {
     const out = await runMachine(
         'bank_withdraw_to',

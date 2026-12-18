@@ -1,7 +1,3 @@
-// Our Modals module. close / closeIfOpen are one Rust step machine each:
-// the shim coerces the kind, awaits the settlement and reports bool vs void.
-// Rust queues the one close-modal, watches the captured root and owns the
-// window.
 import { notImpl, proxy, snap, runMachine } from '../../../shim/_kernel.js';
 
 function settle(kind, out) {

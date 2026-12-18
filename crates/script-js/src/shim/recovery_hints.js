@@ -1,7 +1,5 @@
 import Tile from '../geometry/Tile.js';
 
-// Frozen RecoveryHints (`RecoveryHints.ts:3-18`). The slot owns the state so
-// it outlives a watchdog isolate restart; each member is one native call.
 function hints(op, value) {
     return globalThis.__rs2b0t_recovery_hints(op, value);
 }

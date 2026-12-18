@@ -1,6 +1,3 @@
-// The native nearest-world bank machine selects the bank access kind, walks,
-// opens it and waits for the fresh bank page. This adapter only preserves the
-// catalog callback signature; it starts the private typed request directly.
 import { runMachine } from '../../../shim/_kernel.js';
 
 export async function openClueBank(_log) {

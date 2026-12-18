@@ -2,11 +2,8 @@ import { notImpl, runMachine } from '../../../../shim/_kernel.js';
 import { talkOp } from '../../../npcs/Npcs.js';
 import { Sustain } from '../../../sustain/Sustain.js';
 
-
 export { talkOp };
 
-// One `dialog` machine await; Rust drives the pages and writes the frozen
-// log lines through the caller's `log`.
 async function run(input, log) {
     const out = await runMachine('dialog', input, {
         log: typeof log === 'function' ? log : undefined,
@@ -45,8 +42,6 @@ export function needsHop(here, anchor) {
 
 const tile = (t) => ({ x: t.x, z: t.z, level: t.level ?? 0 });
 
-// One `walk-hops` await: Rust crosses the ladder hop (frozen crossHops /
-// hopLadder), then walks the last leg within `radius`.
 export async function walkWithHops(dest, radius, hops, log) {
     const out = await runMachine(
         'walk-hops',

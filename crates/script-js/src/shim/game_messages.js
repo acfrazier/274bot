@@ -1,9 +1,6 @@
 export const CANT_REACH = /^i can't reach that/i;
 export const WRONG_SIDE = /can(?:'t|not) do that from here/i;
 
-// Native owns per-context history policy; this shim retains the
-// public class, singleton, constants and argument marshaling only.
-
 class GameMessagesImpl {
     record(text) {
         globalThis.__rs2b0t_game_messages(0, text);

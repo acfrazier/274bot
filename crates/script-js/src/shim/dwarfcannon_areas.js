@@ -1,4 +1,3 @@
-// Dwarf Cannon Nulodion stop constant imported by JiveDragons/redCannon.
 import Tile from '../../../../../geometry/Tile.js';
 
 export const NULODION = {

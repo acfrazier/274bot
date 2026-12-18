@@ -1,6 +1,3 @@
-// Combat-style constants ChickenKiller SETTINGS needs at eval time; the style
-// tables are Rust's (`load/combat_style_v8.rs`).
-
 export const COMBAT_STYLE_OPTIONS = ['attack', 'strength', 'controlled', 'defence'];
 export const RANGE_STYLE_OPTIONS = ['accurate', 'rapid', 'longrange'];
 
@@ -12,7 +9,6 @@ export function tryParseCombatStyle(name) {
     return globalThis.__rs2b0t_try_parse_combat_style(String(name));
 }
 
-/** SETTINGS split: a leftover melee token in combatStyle is kind melee. */
 export function resolveSplitCombatSettings(rawCombatStyle, rawMeleeStyle) {
     const legacy = tryParseCombatStyle(rawCombatStyle);
     if (legacy !== null) {

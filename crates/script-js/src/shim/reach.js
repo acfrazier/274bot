@@ -9,8 +9,6 @@ function optionalOpenMs(openMs) {
 }
 
 export async function findSceneTarget(read, maxTicks = 2) {
-    // Preserve the caller's object and its methods. The machine only needs
-    // the presence bit to decide when to re-query.
     let target;
     await runMachine('find-scene-target', { max_ticks: maxTicks }, {
         read: () => (target = read()) != null,
@@ -19,8 +17,6 @@ export async function findSceneTarget(read, maxTicks = 2) {
 }
 
 export const Reach = proxy('Reach', {
-    // One `reach-entity-op` await. `interact` is the frozen attempt's
-    // `find()` then `interact(op)`; `target` is `find()?.tile()`.
     async entityOp(opts) {
         const out = await runMachine(
             'reach-entity-op',
@@ -63,13 +59,8 @@ export const Reach = proxy('Reach', {
         if (out.kind === 'refused') throw notImpl('Reach.npcDialog', out.reason);
         return out.kind === 'done' ? out.value : 'retry';
     },
-    // One `reach-loc-op` await: Rust owns the find, the close-in and
-    // stand walks, the click and the door rounds. `refused(mark)` wraps
-    // the caller's own pattern, so the RegExp never leaves JS.
     async locOp(opts) {
         const near = opts && opts.near ? opts.near : {};
-        // Frozen `delayUntil` arms a bound only for `expectMs > 0`; Rust
-        // reads 0 as no bound, so a non-finite window becomes 0.
         const expectMs = Number(opts && opts.expectMs != null ? opts.expectMs : 12_000);
         const out = await runMachine(
             'reach-loc-op',

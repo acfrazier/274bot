@@ -143,9 +143,6 @@ pub(super) fn build_interact_req(
     }
 }
 
-/// When an interact step asks to `Search` a loc (cupboard, chest, drawer, etc.)
-/// and no open variant offering `Search` is visible yet, look for a closed
-/// variant offering `Open` so the executor can open it first.
 fn resolve_loc_display_name<'a>(
     selected: &'a SelectedGameData,
     want: Option<&'a str>,

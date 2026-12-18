@@ -1,4 +1,3 @@
-// Arrival geometry helpers for webwalk consumers.
 function chebyshev(a, b) {
     return Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 }

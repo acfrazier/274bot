@@ -1,6 +1,5 @@
 import { runMachine } from '../../../../../shim/_kernel.js';
 
-/** Mirrors quest_dragon.constant; the engine skips 4-6. */
 export const DRAGON_STAGE = {
     NOT_STARTED: 0,
     SPOKEN_GUILDMASTER: 1,
@@ -12,7 +11,6 @@ export const DRAGON_STAGE = {
     COMPLETE: 10,
 };
 
-/** One native journal read; Rust resolves the stage from the journal text. */
 export async function readDragonProgress() {
     const out = await runMachine('quest-progress', {
         quest: 'Dragon Slayer',

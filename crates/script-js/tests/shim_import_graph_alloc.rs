@@ -206,8 +206,6 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
     let mut max_name = String::new();
     let mut thiever_modules = None;
     let mut jive_dragons_measured = false;
-    // Linear in card + sibling JS source (~16 B/byte in deno_ast); GatheringBot
-    // (Woodcutter/Miner/Fisher) grew to ~418 KiB in 82100324 (~6.31 MiB peak).
     const PER_START_LIMIT: u64 = 7_340_032;
     for name in bright_names {
         if let Err(error) = library.ensure_js(ScriptSource::Catalog, &name) {

@@ -75,23 +75,11 @@ use serde_json::{json, Map, Value};
 use vault::{Profile, ProfileSettings};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
-/// Bound on the wait for the terminal capture file. The serial capture writer
-/// synced the first capture of one run in 25.8 s and the end capture of
-/// another in 14 s (QUESTER-DIALOGUE-OPEN r1 `qvca`), and wrote the path-smoke
-/// and Jailer end captures 32 s and 11 s after their receipts under aubaine
-/// I/O load (r2). The wait ends as soon as the file is durable. The run's
-/// product result never depends on it: `run_result` in the receipt is fixed
-/// before the wait starts.
 const END_CAPTURE_BOUND: Duration = Duration::from_secs(300);
-/// Time a Restart cell lets the step at the Stop stage run before stopping it,
-/// so the Stop lands mid-step rather than on a selection boundary.
 const MID_STEP: Duration = Duration::from_secs(4);
-/// Grace after the scenario deadline for terminal bookkeeping.
 const DEADLINE_GRACE: Duration = Duration::from_secs(15);
 const PAIR_CANCELLED_REASON: &str = "pair cancelled; Stop and freshly Start both accounts";
-/// The live teardown remains bounded even when a script or the server does not progress.
 const CLEAN_LOGOUT_DEADLINE: Duration = Duration::from_secs(30);
-/// Shared fixture escape waits the same content-authored combat lockout.
 const COMBAT_LOGOUT_RETRY_TICKS: u32 = scenario::teardown::COMBAT_LOGOUT_TICKS;
 
 #[derive(Debug)]
@@ -190,22 +178,13 @@ fn actor_frame_enabled(teardown_started: bool) -> bool {
     !teardown_started
 }
 
-/// What the cell proves after the fixture's Start.
 #[derive(Debug, Clone)]
 pub enum Mode {
-    /// Pass when the published stage key is one of `expect` (a key equal to
-    /// the Path's `colour.complete` also passes on the green quest tab).
     Stage { expect: Vec<String> },
-    /// The family observer must prove completion or this exact named stop.
     ExpectedNamedStop { reason: String },
-    /// Pass when the Path script completes without quest completion.
     PathTerminal,
-    /// Pass on quest complete with one Start, zero deaths and no park.
     Clean,
-    /// Stop mid-step once at each stage key (in order), Start again, complete.
     Restart { at: [String; 2] },
-    /// Send one `~death` only while the named stage/step and owned combat are
-    /// simultaneously observed; preserve that status and combat evidence.
     Death { at: String, step: String },
 }
 
@@ -221,50 +200,44 @@ impl Mode {
         }
     }
 }
-/// One role/stage target in a paired qualification mode. Role 0 is Phoenix
-/// and role 1 is Black Arm.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct PairStage {
     pub role: usize,
     pub stage: String,
 }
 
-/// What a paired cell proves after both fixtures' initial Starts.
 #[derive(Debug, Clone)]
 pub enum PairMode {
-    /// Each role settles into one of its own expected stage keys; a fresh
-    /// terminal completion proof is also accepted.
-    Stage { expect: [Vec<String>; 2] },
-    /// Both accounts complete with real completion evidence, one Start and
-    /// zero deaths apiece.
+    Stage {
+        expect: [Vec<String>; 2],
+    },
     Clean,
-    /// Stop both accounts at each role/stage target, then Start both again.
-    Restart { at: [PairStage; 2] },
-    /// Stop both accounts while the named role is actively waiting in `step`,
-    /// then Start both again. This is for short, owned pair barriers.
-    RestartStep { at: PairStage, step: String },
-    /// Stop at a named step and verify role-ordered item ownership across restart.
+    Restart {
+        at: [PairStage; 2],
+    },
+    RestartStep {
+        at: PairStage,
+        step: String,
+    },
     RestartStepWithInventoryProof {
         at: PairStage,
         step: String,
         inventory_proof: PairInventoryProof,
     },
-    /// Inject one death during named owned combat. Only the exact resulting
-    /// pair-cancelled failure may trigger explicit Stop/Start recovery.
-    Death { at: PairStage, step: String },
-    /// Ordinary-role combat outside a reserved pair phase recovers in the same
-    /// run. Both accounts finish without implicit peer Stop/Start or cancellation.
-    DeathIndependent { at: PairStage, step: String },
+    Death {
+        at: PairStage,
+        step: String,
+    },
+    DeathIndependent {
+        at: PairStage,
+        step: String,
+    },
 }
 #[derive(Debug, Clone)]
 pub struct PairInventoryProof {
-    /// The real item transferred by the named pair phase.
     pub item_id: i32,
-    /// Expected role-ordered counts at the observed Stop boundary.
     pub boundary_counts: [i32; 2],
-    /// Per-role maximum counts after explicit Start; prevents refarming or a second transfer.
     pub maximum_after_restart: [i32; 2],
-    /// Item IDs that must be absent from both initial fixture inventories.
     pub initially_absent: Vec<i32>,
 }
 
@@ -281,18 +254,13 @@ impl PairMode {
     }
 }
 
-/// Two reciprocal real-account fixture scenarios, ordered Phoenix then
-/// Black Arm. The mode belongs to the pair; each role's `Cell.mode` is unused.
 pub struct PairCell {
     pub roles: [Cell; 2],
     pub mode: PairMode,
 }
 
-/// Proof hook run on the last pre-Start frame: returns the observed fixture
-/// receipt (exact stats and kit) or refuses the Start.
 pub type ObserveStart = Box<dyn FnMut(&GameSnapshot) -> Result<Value, String> + Send>;
 
-/// A fixture-specific native Start through the same shared host pump.
 pub type StartFamily = Box<
     dyn FnMut(
             &ScriptStartHandle,
@@ -302,7 +270,6 @@ pub type StartFamily = Box<
         + Send,
 >;
 
-/// Return a receipt only after the family action produces fresh evidence.
 pub type ObserveFamily = Box<
     dyn FnMut(
             &GameSnapshot,
@@ -311,7 +278,6 @@ pub type ObserveFamily = Box<
         ) -> Result<Option<Value>, String>
         + Send,
 >;
-/// Change and observe the profile's Cure poison setting during a live cell.
 pub type ObserveProfileControl = Box<
     dyn FnMut(
             &GameSnapshot,
@@ -321,7 +287,6 @@ pub type ObserveProfileControl = Box<
         + Send,
 >;
 
-/// Initial Cure poison policy and live profile control for one cell.
 pub struct LiveProfileControl {
     initial_cure_poison: vault::CurePoison,
     require_members_world: bool,
@@ -352,27 +317,16 @@ impl LiveProfileControl {
     }
 }
 
-/// A pair oracle: both accounts' snapshots in role order (Phoenix, Black Arm).
-/// `Ok(Some(receipt))` ends the run as passed.
 pub type ObservePair = Box<dyn FnMut([&GameSnapshot; 2]) -> Result<Option<Value>, String> + Send>;
-/// A receipt emitted by a cell-specific observer during live polling.
 pub type ObserveTick = Box<dyn FnMut(&GameSnapshot, Option<&ScriptStatus>) -> Option<Value> + Send>;
-/// A worker callback after publishing its snapshot and before scenario dispatch.
 pub type ObserveClientPoll = Box<dyn FnMut(&GameSnapshot) + Send>;
-/// Per-frame callback for a pure-scenario partner account (Role 1) after start.
 pub type PartnerTick = Box<dyn FnMut(&mut dyn api::interact::Driver, &GameSnapshot) + Send>;
 
-/// One live cell.
 pub struct Cell {
-    /// Content quest id (`squire`), also the evidence sub-directory.
     pub quest: &'static str,
-    /// Quest-tab display name, for the green-tab proof.
     pub display: &'static str,
-    /// Cell label (`stage-squire-3`, `clean`, …).
     pub label: String,
-    /// Fixture: pre-Start seeds and the Start step; nothing after Start may cheat.
     pub scenario: Scenario,
-    /// The Quester settings bag the fixture Starts with.
     pub start_settings: Map<String, Value>,
     pub mode: Mode,
     pub observe_start: Option<ObserveStart>,
@@ -406,9 +360,6 @@ fn required(name: &str) -> Result<String, String> {
     std::env::var(name).map_err(|_| format!("{name} is required for Quester live cells"))
 }
 
-/// The fixed account a persistence cell logs in as, when the caller set
-/// both `QUESTER_LIVE_ACCOUNT` and `QUESTER_LIVE_PASSWORD`; one without the
-/// other is a harness mistake.
 fn fixed_live_account() -> Result<Option<(String, String)>, String> {
     let account = std::env::var("QUESTER_LIVE_ACCOUNT").ok();
     let password = std::env::var("QUESTER_LIVE_PASSWORD").ok();
@@ -597,7 +548,6 @@ fn integer(status: &ScriptStatus, key: &str) -> Option<i64> {
     }
 }
 
-/// The published stage key for `quest`, if the runner resolved one.
 pub fn status_stage(status: &ScriptStatus, quest: &str) -> Option<String> {
     if text(status, "quest_id") != Some(quest) {
         return None;
@@ -612,7 +562,6 @@ fn parked(status: &ScriptStatus) -> Option<String> {
     (status.phase == NativePhase::Blocked).then(|| format!("phase Blocked: {:?}", status.failure))
 }
 
-/// Match only the explicitly expected native park, not another blocked state.
 pub fn has_named_stop(status: Option<&ScriptStatus>, reason: &str) -> bool {
     status.is_some_and(|status| {
         status.phase == NativePhase::Blocked
@@ -644,9 +593,6 @@ fn card_complete(status: &ScriptStatus, quest: &str) -> bool {
             && progress.complete == api::selected::Truth::True)
 }
 
-/// A capture handed to the background writer, awaiting its outcome. The PNG
-/// path is fixed at submit so completion order (the writer is FIFO) keeps
-/// the historic `captures` sequence.
 struct PendingCapture {
     sequence: usize,
     label: String,
@@ -654,10 +600,6 @@ struct PendingCapture {
     job: EvidenceJob,
 }
 
-/// The slot-thread half of a quester capture: render (needs the client) into
-/// native pixmap words and hand them plus the JSON receipt to the shared
-/// background evidence writer. The hook polls the job and records the path
-/// only once the files are durable.
 fn submit_capture(
     client: &mut client_adapter::Client,
     writer: &EvidenceWriter,
@@ -728,7 +670,6 @@ struct OwnedCombat {
     npc_total_health: i32,
 }
 
-/// In-game tick intervals seen by the Path driver's snapshot polls.
 #[derive(Default)]
 pub(super) struct TickMean {
     last: Option<(u32, Instant)>,
@@ -819,14 +760,11 @@ struct ActorShared {
     partner_tick: Option<PartnerTick>,
     tick_observations: Vec<Value>,
     tick_mean: TickMean,
-    /// `{stage, tick}` at each observed stage change, in observed game ticks.
     stage_ticks: Vec<Value>,
     observed_tick_rate: api::tick_health::TickHealth,
     starts: u32,
     stops: u32,
     restart_due: bool,
-    /// QUESTER-READ-KEEPS-STEP-R2: summon one random event while a step runs
-    /// (`QUESTER_MACRO_EVENT=<1-8>`, `QUESTER_MACRO_EVENT_STEP=<step id>`).
     macro_event: Option<MacroEventPlan>,
     death_due: bool,
     death_sent: bool,
@@ -851,12 +789,8 @@ struct ActorShared {
     step_observations: Vec<Value>,
     pending_captures: Vec<(String, Value)>,
     captures: Vec<PathBuf>,
-    /// Monotonic capture sequence assigned at submit; the FIFO writer
-    /// completes in order, so stems match the old synchronous numbering.
     capture_seq: usize,
-    /// Captures handed to the background writer, awaiting their outcomes.
     pending_jobs: Vec<PendingCapture>,
-    /// One shared background evidence writer per run (all roles).
     evidence: Arc<EvidenceWriter>,
     last_tile: Option<WorldTile>,
     error: Option<String>,
@@ -864,8 +798,6 @@ struct ActorShared {
     end_captured: bool,
 }
 
-/// The callback owns each actor's client/snapshot, while this lock serializes
-/// their runner state with the shared poll loop.
 struct Shared {
     actors: Vec<ActorShared>,
     start_handles_ready: bool,
@@ -1239,7 +1171,6 @@ pub fn run(cell: Cell) -> Result<Value, String> {
     )
 }
 
-/// Run the generic Path live cell with shared world-wide tick-speed controls.
 pub fn run_quester_path(cell: Cell) -> Result<Value, String> {
     run_inner(
         cell,
@@ -1252,7 +1183,6 @@ pub fn run_quester_path(cell: Cell) -> Result<Value, String> {
     )
 }
 
-/// Run an inline native family fixture without a second launcher or capture driver.
 pub fn run_family(cell: Cell, start: StartFamily, observe: ObserveFamily) -> Result<Value, String> {
     run_inner(
         cell,
@@ -1265,8 +1195,6 @@ pub fn run_family(cell: Cell, start: StartFamily, observe: ObserveFamily) -> Res
     )
 }
 
-/// Let an explicit negative-family oracle inspect native Blocked with a failure.
-/// The oracle must prove its exact expected refusal and reject changed state.
 pub fn run_family_expected_blocked(
     cell: Cell,
     start: StartFamily,
@@ -1283,7 +1211,6 @@ pub fn run_family_expected_blocked(
     )
 }
 
-/// Run a family cell with an explicit initial cure policy and live profile control.
 pub fn run_family_with_profile_control(
     cell: Cell,
     start: StartFamily,
@@ -1301,7 +1228,6 @@ pub fn run_family_with_profile_control(
     )
 }
 
-/// Run the Path with a cell-specific success oracle and polling observations.
 pub fn run_observed(
     cell: Cell,
     observe: ObserveFamily,
@@ -1362,9 +1288,6 @@ fn run_inner(
     )
 }
 
-/// Run Phoenix role 0 and Black Arm role 1 as two real Quester accounts in
-/// one local Play/template/world. Both scenarios finish their pre-Start
-/// fixtures before either account can issue its first native Start.
 pub fn run_pair(pair: PairCell) -> Result<Value, String> {
     let PairCell { roles, mode } = pair;
     let cells: Vec<LiveCell> = roles
@@ -1400,8 +1323,6 @@ pub fn run_pair(pair: PairCell) -> Result<Value, String> {
     )
 }
 
-/// Run a primary native family cell alongside a pure-scenario partner account
-/// in the same local world (e.g. Hero's Quest Black Arm Grip-summon helper).
 pub fn run_family_with_partner(
     primary: Cell,
     partner: Cell,
@@ -1447,10 +1368,6 @@ pub fn run_family_with_partner(
     )
 }
 
-/// Run the pair with a cell-specific success oracle that sees both accounts'
-/// snapshots once both have Started. The oracle ends the run; an account that
-/// parks or blocks still fails it. [`PairMode`] only names the run for receipts
-/// and validation: the oracle, not the mode, decides success.
 pub fn run_pair_observed(pair: PairCell, observe: ObservePair) -> Result<Value, String> {
     let PairCell { roles, mode } = pair;
     let cells: Vec<LiveCell> = roles
@@ -3835,19 +3752,11 @@ fn run_cells(
     result.map(|()| receipt)
 }
 
-/// One Path-backed fixture cell (`scenario::quester::quester_stage`): the
-/// quest's `FIXTURE_PROFILES` row, its varp-hinted stage, the chosen kit and
-/// extras, and an explicitly selected stand tile that may differ from the
-/// Path's authored not-started anchor. Start uses the fixture's own settings;
-/// the fixture seed's `observe_start` proves the exact stats/kit/tile at Start.
-/// One random event summoned while the named step is in flight.
 struct MacroEventPlan {
     event: u8,
     step: String,
     sent: bool,
-    /// NPC indexes in view when the cheat was sent.
     before: HashSet<usize>,
-    /// Chat sequence when the cheat was sent.
     chat_baseline: i32,
     npc_seen: bool,
     last_hold: bool,

@@ -16,7 +16,6 @@ use std::sync::Arc;
 
 const TRIGGER_AREA: [i32; 5] = [2592, 3360, 2594, 3363, 0];
 const CARDINAL: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
-/// quest_sheepherder.npc:87–161: reconsider temporary obstructions on the wandering timer.
 const WANDER: u64 = 25;
 /// exec_interact.rs:22,346–359: use the same refusal budget and settled NPC observation window.
 const SETTLE: u64 = 5;
@@ -198,7 +197,6 @@ fn unwind(nodes: &[Node], mut head: usize, last: Push) -> VecDeque<Push> {
     path
 }
 
-/// A turn may need to go around a wall. Never flood through the sheep itself.
 struct Footwork {
     marks: Vec<usize>,
     stamp: usize,

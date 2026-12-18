@@ -1,13 +1,9 @@
-// Host-posted selected-revision drop names (`__rs2b0t_host.content.drop_db`).
-// Import resolves without touching the catalog; reading DROP_DB throws when
-// the host omitted the required selected tables (fail-closed at use).
 const host = () => globalThis.__rs2b0t_host || {};
 
 let cached = null;
 
 function postedDropDb() {
     const content = host().content;
-    // One validation per posted content object: identity is the cache key.
     if (cached !== null && cached.content === content) {
         return cached.db;
     }

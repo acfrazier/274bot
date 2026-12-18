@@ -1,8 +1,3 @@
-// Frozen cluePaint.ts: the live clue's own rows, or the caller's idle line
-// when nothing is being solved. The clue machine publishes exactly what it
-// knows (`__rs2b0t_clue_paint`, one crossing): its phase line and its last
-// walk dest. No invented clue name, leg, attempt, target or distance, and
-// never a silent no-op.
 function cluePaintRows() {
     const fn = globalThis.__rs2b0t_clue_paint;
     return typeof fn === 'function' ? fn() : [];

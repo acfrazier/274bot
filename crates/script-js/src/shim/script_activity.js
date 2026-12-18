@@ -1,4 +1,3 @@
-// ScriptActivity is a thin run-fenced handle; the slot context owns its child and outcome.
 import { LoopingBot, TaskBot } from '../api/bot/Bot.js';
 import { EventSignal } from '../api/execution/EventSignal.js';
 import { ScriptAborted } from '../api/execution/Execution.js';

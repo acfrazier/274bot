@@ -1,8 +1,5 @@
 import { proxy, notImpl, machineNow, runMachine } from '../../shim/_kernel.js';
 
-// Frozen DirectNavigator (`DirectNavigator.ts`): the same-scene click, not
-// the Traveller route (`Traversal.walkTo`). Rust owns the ±48 clamp, the
-// scene-window check, the click and the walkTo reissue loop.
 export const DirectNavigator = proxy('DirectNavigator', {
     walk(dest) {
         if (!dest || typeof dest.x !== 'number' || typeof dest.z !== 'number') return false;

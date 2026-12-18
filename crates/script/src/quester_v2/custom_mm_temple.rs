@@ -15,8 +15,6 @@ use api::snapshot::SnapshotView;
 use api::WorldTile;
 use std::collections::VecDeque;
 
-/// Only `mm_religious_trapdoor_guard` (`id = 1460`, `quest_mm.npc:1148`) has
-/// `blockwalk=all`; `mm_religious_guard` (`id = 1459`) does not block player movement.
 const TRAPDOOR_GUARD_ID: usize = 1460;
 const TRAPDOOR_CLOSED_ID: i32 = 4879;
 const TRAPDOOR_OPEN_ID: i32 = 4880;
@@ -32,8 +30,6 @@ const LURE_TILES: [WorldTile; 4] = [
     tile(2802, 2780),
     tile(2802, 2790),
 ];
-/// `(2800, 2782)` sits south of the central temple water pool (`x=2798..2799, z=2784..2788`)
-/// and west of all three `1460` trapdoor guards, so `Walk to (2783, 2787, 0)` never clips the pool.
 const EXIT_TILES: [WorldTile; 1] = [tile(2800, 2782)];
 const EXIT_LURE_TILES: [WorldTile; 5] = [
     tile(2806, 2782),
@@ -45,9 +41,6 @@ const EXIT_LURE_TILES: [WorldTile; 5] = [
 
 const GRID_MIN_X: i32 = 2800;
 const GRID_MAX_X: i32 = 2807;
-/// `m43_43.jm2`: `x=2800..=2803` is open floor across `z=2779..=2791` (13 tiles tall,
-/// wider than all three 2x2 guards combined), while `x=2804..=2807` narrows to
-/// `z=2782..=2788` between the two 4x4 firepits `4767` at `(2804,2778)` and `(2804,2789)`.
 const GRID_MIN_Z: i32 = 2779;
 const GRID_MAX_Z: i32 = 2791;
 const GRID_W: usize = (GRID_MAX_X - GRID_MIN_X + 1) as usize;
@@ -258,9 +251,6 @@ fn is_blocked(t: WorldTile, guards: &[WorldTile], avoid_pockets: bool) -> bool {
     })
 }
 
-/// Shortest cardinal BFS step on the temple grid around live 2x2 guards,
-/// extending to a 2-tile straight segment when collinear so running covers
-/// 2 tiles/tick without cutting corners into an adjacent guard.
 fn next_live_step(
     start: WorldTile,
     goal: WorldTile,

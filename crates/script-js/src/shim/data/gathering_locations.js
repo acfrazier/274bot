@@ -1,5 +1,3 @@
-// Thin native binding. The option values, radius defaults and radius resolvers are `script::gather_locations`;
-// the shared location helpers are the ones the gather location shim already exports.
 export {
     DEFAULT_BOOTH_NAME,
     DEFAULT_BOOTH_OP,

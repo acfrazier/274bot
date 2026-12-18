@@ -1,7 +1,3 @@
-// Catalog Tools URL. Each callback-taking export is one native call
-// (`__rs2b0t_tools`): Rust walks the frozen loop and calls the caller's own
-// callbacks in the frozen order. Candidate tables and gates are Rust-owned.
-
 export const TINDERBOX = 'Tinderbox';
 export const HAMMER = 'Hammer';
 export const KNIFE = 'Knife';

@@ -50,8 +50,6 @@ pub enum StepExec {
     Walk {
         target: WorldTile,
         radius: i32,
-        /// The step authored `rewind_to`: a relocation ends the walk as `Blocked` so the
-        /// runner rewinds instead of treating the new position as progress.
         rewind_on_relocate: bool,
         approach: ApproachState,
     },

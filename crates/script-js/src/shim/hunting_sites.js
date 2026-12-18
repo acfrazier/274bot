@@ -1,6 +1,3 @@
-// Dragon sites: a name map over the host's site table (`script::hunt::catalog`),
-// shaped into the frozen `DragonSite` rows (Tile instances, RegExp lines,
-// an `inArea` over the table's boxes).
 import Tile from '../../../geometry/Tile.js';
 
 const logic = (name, ...args) => globalThis.__rs2b0t_hunt_logic(name, ...args);

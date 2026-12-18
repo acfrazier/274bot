@@ -49,8 +49,6 @@ pub(crate) struct KernelRun<'a, 'z, 'g, 'gl, 'k, B: Budget> {
     pub(crate) resources: B,
 }
 
-/// The state one budgeted kernel run carries through its search loop: the
-/// search inputs, the seeded table state and the loop's mutable flags.
 struct BudgetRun<'a, 'z, 'g, 'gl, 'k, B: Budget> {
     collision: &'a WorldCollision,
     graph: &'a TransportGraph,
@@ -68,12 +66,10 @@ struct BudgetRun<'a, 'z, 'g, 'gl, 'k, B: Budget> {
     pending_after_limit: bool,
 }
 
-/// The loop's running tallies: labels settled.
 struct LoopCounters {
     expanded: usize,
 }
 
-/// One popped label's settled position: its record id, tile, key and cost.
 struct PoppedLabel<B: Budget> {
     node_id: u32,
     cur: WorldTile,
@@ -81,15 +77,11 @@ struct PoppedLabel<B: Budget> {
     current_cost: f64,
 }
 
-/// What settling one popped label decided: the label continues the search,
-/// or the search ends at a settled count and stop reason.
 enum PopOutcome<B: Budget> {
     Continue(PoppedLabel<B>),
     Stop(usize, SearchStop),
 }
 
-/// What settling one popped label decided: keep searching, or the label
-/// settled a goal.
 enum SettleOutcome {
     Continue,
     Settled(usize, SearchStop),
@@ -233,8 +225,6 @@ pub(crate) async fn search_kernel_budget<B: Budget>(
     )
 }
 
-/// A teleport can connect a sealed local walk to the whole world. Prove the
-/// goal pocket closed in parallel with Dijkstra, never instead of a safe route.
 async fn single_zone_proof<'a, B: Budget>(
     run: &BudgetRun<'a, '_, '_, '_, '_, B>,
     from: WorldTile,
@@ -264,8 +254,6 @@ async fn single_zone_proof<'a, B: Budget>(
     Ok(closure.admit(*goal).await?.is_none().then_some(closure))
 }
 
-/// Destructure the search inputs, seed the kernel run and assemble the
-/// state the loop carries. `Err` is the stop reason when seeding failed.
 async fn seed_kernel_run<'a, 'z, 'g, 'gl, 'k, B: Budget>(
     env: SearchEnv<'a, 'a>,
     policy: KernelPolicy<'a>,
@@ -319,9 +307,6 @@ async fn seed_kernel_run<'a, 'z, 'g, 'gl, 'k, B: Budget>(
     })
 }
 
-/// Settle one popped label: check the deadline, pop and seat the label,
-/// record its reached balance and ask the goals whether the search is done.
-/// `PopOutcome::Continue` carries the label into the expansion phases.
 #[inline]
 async fn settle_popped<B: Budget>(
     run: &mut BudgetRun<'_, '_, '_, '_, '_, B>,
@@ -371,8 +356,6 @@ async fn settle_popped<B: Budget>(
     })
 }
 
-/// Run the three expansion phases for one settled label. `true` means a
-/// phase spent the budget and the search loop must stop.
 #[inline]
 async fn expand_label<B: Budget>(
     expansion: &mut Expansion<'_, '_, '_, '_, '_, B>,
@@ -391,15 +374,11 @@ async fn expand_label<B: Budget>(
     !allowed_teleports.is_empty() && expand_teleports::<B>(expansion, allowed_teleports).await
 }
 
-/// Whether the logical budget is already exceeded for a non-first goal
-/// shape: the loop must stop before settling another label.
 #[inline]
 fn budget_stop_pending(goals: &Goals<'_>, expanded: usize, budget: usize) -> bool {
     expanded > budget && !matches!(goals, Goals::First(_))
 }
 
-/// Settle one popped label and decide what the loop does next. The label's
-/// cost is charged at the settle ordinal the goals observe.
 #[inline]
 async fn settle_label(
     goals: &mut Goals<'_>,
@@ -423,7 +402,6 @@ async fn settle_label(
     }
 }
 
-/// Whether the run's wall-clock deadline has passed.
 #[inline]
 fn deadline_expired(deadline: Option<Instant>) -> bool {
     match deadline {
@@ -432,8 +410,6 @@ fn deadline_expired(deadline: Option<Instant>) -> bool {
     }
 }
 
-/// Assemble the stop facts every kernel exit records beside its settled
-/// count and stop reason.
 fn stop_facts(
     goals: &mut Goals<'_>,
     zones: Option<&ZoneFilter<'_>>,
@@ -450,9 +426,6 @@ fn stop_facts(
     }
 }
 
-/// Resolve the stop reason once the heap drains or a phase stops early.
-/// `budget_spent` is true when the budget ran out or labels remain past the
-/// limit.
 async fn resolve_stop(
     goals: &mut Goals<'_>,
     deadline: Option<Instant>,

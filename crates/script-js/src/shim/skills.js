@@ -1,4 +1,3 @@
-// Skills preserves the compat surface while Rust reads the already-posted stats.
 import { notImpl } from '../../shim/_kernel.js';
 
 export const Skills = new Proxy(
@@ -9,11 +8,9 @@ export const Skills = new Proxy(
         xp(name) {
             return globalThis.__rs2b0t_skills(1, name);
         },
-        // Unboosted / max HP — posted `base`.
         level(name) {
             return globalThis.__rs2b0t_skills(2, name);
         },
-        // Current / boosted — posted `effective`.
         effective(name) {
             return globalThis.__rs2b0t_skills(3, name);
         },

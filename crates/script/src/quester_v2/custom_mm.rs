@@ -216,18 +216,14 @@ fn solved_line_seen(snapshot: &SnapshotView<'_>, since_seq: i32) -> bool {
     found
 }
 
-/// `mm_trefaji` and `mm_aberab` (`quest_mm.npc`, size 2, `timer=2`).
 const JAIL_GUARDS: [usize; 2] = [1431, 1432];
 const JAIL_DOOR_ID: i32 = 4799;
 const JAIL_DOOR: WorldTile = jail_tile(2771, 2795);
 const DOOR_FRONT: WorldTile = jail_tile(2771, 2796);
-/// West of the door: Chebyshev >= 2 from every `mm_jail_patrol_route` stop.
 const HIDE: WorldTile = jail_tile(2769, 2796);
-/// Patrol stops 1 and 11; west of it the guard room door opens onto `z = 2799`.
 const DASH_FROM: WorldTile = jail_tile(2770, 2798);
 const DASH_ROW_END: WorldTile = jail_tile(2765, 2798);
 const EXIT: WorldTile = jail_tile(2765, 2797);
-/// Door front -> north up the patrol corridor -> west into the strip below the guard room.
 const ROUTE: [WorldTile; 9] = [
     jail_tile(2772, 2797),
     jail_tile(2772, 2798),
@@ -239,12 +235,8 @@ const ROUTE: [WorldTile; 9] = [
     jail_tile(2770, 2799),
     DASH_FROM,
 ];
-/// Guard-room swap (`mm_jail_patrol` index 13) happens once the leaving guard's
-/// south-west tile is inside `0_43_43_12_48..0_43_43_17_52`.
 const GUARD_ROOM_MIN_Z: i32 = 2800;
-/// Stops 11 and 12 pause 6 ticks each (`mm_jail_patrol_pause`); later starts meet the relief guard.
 const GO_WINDOW_TICKS: u64 = 12;
-/// `oploc1,mm_jail_door`: `p_delay(2)` then the door walk-through.
 const PICK_SETTLE_TICKS: u64 = 5;
 const WALK_RESEND_TICKS: u64 = 3;
 const ESCAPE_TIMEOUT_TICKS: u64 = 3000;
@@ -392,7 +384,6 @@ impl MmJailEscapeExec {
         })
     }
 
-    /// `blockrange=no` on the door and posts: the door row is in sight of the patrol's south stops.
     fn leave_door_row(&mut self, here: WorldTile, now: u64) -> Option<InteractReq> {
         if here.z != JAIL_DOOR.z {
             return None;
@@ -423,7 +414,6 @@ impl MmJailEscapeExec {
         Some(walk_to(target))
     }
 
-    /// Stops short when the next hop turned unsafe while a longer walk is in flight.
     fn hold(&mut self, here: WorldTile, now: u64) -> Option<InteractReq> {
         let moving = self.sent.is_some_and(|(t, _)| t != here);
         if !moving {
@@ -473,8 +463,6 @@ fn in_strip(sw: WorldTile) -> bool {
     sw.x <= DASH_FROM.x && (DASH_FROM.z..=GUARD_ROOM_MIN_Z).contains(&sw.z)
 }
 
-/// A guard can reach the door front before a pick and the door walk finish,
-/// unless it is still heading north with its pause at the far end ahead.
 fn threatens_door(guard: &JailGuard) -> bool {
     let heading_away = guard.last_dz > 0 && guard.sw.z < GUARD_ROOM_MIN_Z;
     jail_chebyshev(guard.sw, DOOR_FRONT) <= 1 || (in_corridor(guard.sw) && !heading_away)
@@ -499,7 +487,6 @@ fn next_hop_index(here: WorldTile) -> usize {
     }
 }
 
-/// Furthest hop from `next` whose tiles up to it all stay outside every guard's hunt range.
 fn furthest_safe_hop(next: usize, guards: &[JailGuard]) -> Option<WorldTile> {
     ROUTE
         .get(next..)?

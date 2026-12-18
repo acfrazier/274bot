@@ -23,37 +23,26 @@ const HUB: WorldTile = WorldTile {
     z: 4455,
     level: 0,
 };
-/// hauntedmine.npc: `hauntedmine_boss_ghost` carries op2=Attack; `hauntedmine_boss_ghost_faded` has no ops.
 const SOLID: usize = 1540;
 const FADED: usize = 1541;
 const HITPOINTS: i32 = 3;
 const PRAYER: i32 = 5;
 const SHARK: i32 = 385;
 const SHARK_HEAL: i32 = 20;
-/// obj.pack: 4doseprayerrestore … 1doseprayerrestore.
 const PRAYER_POTIONS: [i32; 4] = [2434, 139, 141, 143];
-/// interface.pack `prayer:prayer_protectfrommissiles`; varp 96 `prayer13` is overlay slot 13.
 const PROTECT_MISSILES_COM: i32 = 5622;
 const PROTECT_MISSILES_SLOT: usize = 13;
-/// prayers.dbrow `prayer_protect_from_missiles`.
 const PROTECT_MISSILES_LEVEL: i32 = 40;
 /// A pickaxe 15 (hauntedmine_boss_ghost.rs2:228–231) and a minecart 10 (:171) can both land
 /// before the next observation; 40 still leaves room for a shark's full 20.
 const EAT_AT: i32 = 40;
 const SIP_AT: i32 = 10;
-/// npc_combat.rs2 `player_in_combat_check`: the ghost's timer can stamp its faded uid just before
-/// it turns solid, refusing the first swing.
 const UNDER_ATTACK: &str = "I'm already under attack!";
-/// Ticks for a sent op to show up in the observation.
 const SETTLE: u64 = 3;
-/// A second click on a toggle before its varp lands would switch it back off.
 const TOGGLE_SETTLE: u64 = 5;
-/// Re-issue Attack this long after the last one; a cleared interaction leaves face_entity stale.
 const STALE: u64 = 10;
 const WALK_GAP: u64 = 5;
 
-/// Four live-proven walkable tiles in `m43_69.jm2` outside all minecart tracks and cranes.
-/// Every Treus Dayth spawn section (0..=5) lies within bow range (<= 7 tiles) of at least one.
 const RANGED_SPOTS: [WorldTile; 4] = [
     WorldTile {
         x: 2792,
@@ -100,8 +89,6 @@ pub struct HauntedMineBossExec {
     via_hub: bool,
     slot: Option<usize>,
     deadline: Option<u64>,
-    /// Attack sent since the ghost last turned solid; changetype clears the
-    /// player's interaction (Player.validateTarget), so every reappearance needs one.
     clicked: bool,
     attack_seq: i32,
     last_attack: Option<u64>,
@@ -397,7 +384,6 @@ impl HauntedMineBossExec {
             tick.actions.cancel(handle);
             self.walk_stall = None;
             if stalled && target != HUB {
-                // Step directly toward HUB if a diagonal walk clipped a room crate.
                 let req = InteractReq::WalkTo {
                     x: HUB.x,
                     z: HUB.z,
@@ -422,7 +408,6 @@ impl HauntedMineBossExec {
         }
     }
 
-    /// Protect from Missiles keeps draining after the kill; switch it off once the dialogue closes.
     fn lower(&mut self, tick: &mut NativeTick<'_>, now: u64) -> StepPoll {
         if !self.raised || !protecting(&tick.cx.snapshot()) {
             return StepPoll::Done;
@@ -468,13 +453,10 @@ impl HauntedMineBossExec {
         }
         match self.ghost(snap)? {
             Some(npc) if npc.r#type != Some(FADED) => Ok(self.attack(snap, here, npc, now)),
-            // Ghost is visible but faded mid-teleport: hold firing tile when ranging.
             Some(_) if wielding_bow(snap) => {
                 self.clicked = false;
                 Ok(None)
             }
-            // Ghost is out of 15-tile client NPC view (e.g., south alcove 2787,4443):
-            // walk back toward center HUB so it re-enters view.
             _ => {
                 self.clicked = false;
                 Ok(self.regroup(here, now))
@@ -482,7 +464,6 @@ impl HauntedMineBossExec {
         }
     }
 
-    /// Approach with A* nav when crates separate us from the ghost, then send Attack once close.
     fn attack(
         &mut self,
         snap: &SnapshotView<'_>,
@@ -526,7 +507,6 @@ impl HauntedMineBossExec {
         Some(BossAction::Emit(Move::Attack(latest_chat_seq(snap)), req))
     }
 
-    /// Faded or out of view: wait on the move hub, the nearest safe square to wherever it reappears.
     fn regroup(&self, here: WorldTile, now: u64) -> Option<BossAction> {
         if chebyshev(here, HUB) <= 1 || !due(self.last_walk, now, WALK_GAP) {
             return None;

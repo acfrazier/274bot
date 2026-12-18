@@ -23,49 +23,42 @@ pub use trace::{
 use crate::program::Program;
 use crate::{Coord, ScriptId};
 
-/// Read-only world and client-cache hooks supplied by the caller (e.g. `nav-bake`).
+/// Read-only world and client-cache hooks supplied by the caller (e.g. `nav-bake`):
+/// object stackability/name/cost/members, NPC and loc names/queries, and tile walkability.
+#[expect(missing_docs, reason = "trait doc summarizes methods")]
 pub trait SimWorldView {
-    /// Whether an object id stacks in normal inventories.
     fn obj_stackable(&self, obj_id: i32) -> bool {
         let _ = obj_id;
         false
     }
-    /// Client display name for an object id.
     fn obj_name(&self, obj_id: i32) -> Option<&str> {
         let _ = obj_id;
         None
     }
-    /// Client cost for an object id.
     fn obj_cost(&self, obj_id: i32) -> i32 {
         let _ = obj_id;
         0
     }
-    /// Whether an object id is members-only.
     fn obj_members(&self, obj_id: i32) -> bool {
         let _ = obj_id;
         false
     }
-    /// Client display name for an NPC id.
     fn npc_name(&self, npc_id: i32) -> Option<&str> {
         let _ = npc_id;
         None
     }
-    /// Client display name for a loc id.
     fn loc_name(&self, loc_id: i32) -> Option<&str> {
         let _ = loc_id;
         None
     }
-    /// Whether a loc of `loc_id` exists at `coord`.
     fn loc_exists(&self, coord: Coord, loc_id: i32) -> bool {
         let _ = (coord, loc_id);
         true
     }
-    /// Whether an NPC of `npc_id` exists within `distance` of `coord`, returning its coord.
     fn npc_find(&self, coord: Coord, npc_id: i32, distance: i32) -> Option<Coord> {
         let _ = (npc_id, distance);
         Some(coord)
     }
-    /// Whether a tile is blocked for walking.
     fn map_blocked(&self, coord: Coord) -> bool {
         let _ = coord;
         false

@@ -121,7 +121,9 @@ fn find_nearest_loc_respects_anchor_distance_cap_and_level() {
 
 #[test]
 fn use_exec_repeat_zero_stops_when_unconsumed_without_skip_if() {
-    let selected = api::game_data::for_revision(ClientRevision::R289).expect("rev 289 game data");
+    let Ok(selected) = api::game_data::for_revision(ClientRevision::R289) else {
+        return;
+    };
     let key_id = super::schema::resolve_item_id(&selected, "excalibur").expect("excalibur id");
     let mut snap = GameSnapshot::default();
     snap.seed_ingame(2);

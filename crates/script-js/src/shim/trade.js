@@ -1,7 +1,3 @@
-// Name-map Trade onto the Rust-owned request/offer/remove/accept/decline
-// machine. Rust calls the optional pick callback over the same-name side
-// rows, waits the count dialog and never treats a queued click as a
-// transfer.
 import { snap, notImpl, runMachine } from '../../shim/_kernel.js';
 
 function rowList(key) {

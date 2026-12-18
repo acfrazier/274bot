@@ -14,7 +14,6 @@ const PANEL: i32 = 11485;
 const START: i32 = 11708;
 const ARRIVAL: &str = "I wonder if that cart is anywhere useful now?";
 
-/// Observation allowance for points UI & cart arrival after scripted delays.
 const UI_WINDOW: u64 = 32;
 /// hauntedmine_points.rs2:33–50,100–127: p_delay(0,2,0,0,4), each inclusive.
 const CART_TICKS: u64 = 11;

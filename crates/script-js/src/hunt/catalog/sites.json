@@ -1,0 +1,312 @@
+[
+  {
+    "key": "taverley-blue",
+    "label": "Taverley Dungeon blue dragons",
+    "target": "Blue dragon",
+    "bones": "Dragon bones",
+    "keyItem": { "name": "Dusty key", "id": 1590 },
+    "gate": {
+      "locId": 2623,
+      "op": "Open",
+      "outside": { "x": 2924, "z": 9803, "level": 0 },
+      "inside": { "x": 2923, "z": 9803, "level": 0 }
+    },
+    "approach": [{ "x": 2911, "z": 9809, "level": 0 }],
+    "safespots": [
+      { "x": 2901, "z": 9809, "level": 0 },
+      { "x": 2904, "z": 9808, "level": 0 },
+      { "x": 2901, "z": 9810, "level": 0 }
+    ],
+    "meleeAnchor": { "x": 2900, "z": 9808, "level": 0 },
+    "bank": { "x": 2946, "z": 3369, "level": 0 },
+    "escapeTeleportId": "falador",
+    "walkOut": { "x": 2884, "z": 3398, "level": 0 },
+    "boxes": [{ "minX": 2888, "maxX": 2923, "minZ": 9769, "maxZ": 9816, "level": 0 }]
+  },
+  {
+    "key": "taverley-black",
+    "label": "Taverley Dungeon black dragons",
+    "target": "Black dragon",
+    "bones": "Dragon bones",
+    "keyItem": { "name": "Dusty key", "id": 1590 },
+    "gate": {
+      "locId": 2623,
+      "op": "Open",
+      "outside": { "x": 2924, "z": 9803, "level": 0 },
+      "inside": { "x": 2923, "z": 9803, "level": 0 }
+    },
+    "lootSetting": "lootBlack",
+    "food": "Shark",
+    "antipoison": true,
+    "approach": [
+      { "x": 2893, "z": 9790, "level": 0 },
+      { "x": 2882, "z": 9768, "level": 0 },
+      { "x": 2860, "z": 9803, "level": 0 },
+      { "x": 2845, "z": 9815, "level": 0 }
+    ],
+    "safespots": [
+      { "x": 2836, "z": 9817, "level": 0 },
+      { "x": 2835, "z": 9817, "level": 0 },
+      { "x": 2834, "z": 9817, "level": 0 }
+    ],
+    "meleeAnchor": { "x": 2835, "z": 9818, "level": 0 },
+    "bank": { "x": 2946, "z": 3369, "level": 0 },
+    "escapeTeleportId": "falador",
+    "walkOut": { "x": 2884, "z": 3398, "level": 0 },
+    "boxes": [
+      { "minX": 2888, "maxX": 2923, "minZ": 9769, "maxZ": 9816, "level": 0 },
+      { "minX": 2818, "maxX": 2850, "minZ": 9815, "maxZ": 9832, "level": 0 },
+      { "minX": 2835, "maxX": 2896, "minZ": 9762, "maxZ": 9820, "level": 0 }
+    ]
+  },
+  {
+    "key": "heroes-blue",
+    "label": "Heroes' Guild blue dragon",
+    "target": "Blue dragon",
+    "bones": "Dragon bones",
+    "keyItem": null,
+    "gate": null,
+    "approach": [{ "x": 2892, "z": 9908, "level": 0 }],
+    "safespots": [
+      { "x": 2905, "z": 9909, "level": 0 },
+      { "x": 2906, "z": 9911, "level": 0 },
+      { "x": 2907, "z": 9911, "level": 0 }
+    ],
+    "meleeAnchor": { "x": 2909, "z": 9910, "level": 0 },
+    "bank": { "x": 2946, "z": 3369, "level": 0 },
+    "escapeTeleportId": "falador",
+    "walkOut": { "x": 2904, "z": 3510, "level": 0 },
+    "boxes": [{ "minX": 2886, "maxX": 2942, "minZ": 9883, "maxZ": 9917, "level": 0 }]
+  },
+  {
+    "key": "gutanoth-blue",
+    "label": "Gu'Tanoth Enclave blue dragons",
+    "target": "Blue dragon",
+    "bones": "Dragon bones",
+    "keyItem": null,
+    "gate": null,
+    "talkGate": {
+      "npc": "Enclave guard",
+      "op": "Talk-to",
+      "choose": "I want to go in there",
+      "stand": { "x": 2508, "z": 3038, "level": 0 }
+    },
+    "approach": [{ "x": 2588, "z": 9432, "level": 0 }],
+    "safespots": [
+      { "x": 2585, "z": 9468, "level": 0 },
+      { "x": 2586, "z": 9468, "level": 0 },
+      { "x": 2584, "z": 9468, "level": 0 }
+    ],
+    "meleeAnchor": { "x": 2588, "z": 9468, "level": 0 },
+    "stands": [
+      {
+        "label": "the north dragon at 2590,9461",
+        "tiles": [
+          { "x": 2585, "z": 9468, "level": 0 },
+          { "x": 2586, "z": 9468, "level": 0 },
+          { "x": 2584, "z": 9468, "level": 0 }
+        ],
+        "anchor": { "x": 2588, "z": 9468, "level": 0 }
+      },
+      {
+        "label": "the west dragon at 2568,9437",
+        "tiles": [
+          { "x": 2573, "z": 9429, "level": 0 },
+          { "x": 2572, "z": 9429, "level": 0 },
+          { "x": 2574, "z": 9429, "level": 0 }
+        ],
+        "anchor": { "x": 2574, "z": 9430, "level": 0 }
+      },
+      {
+        "label": "the north-west dragon at 2579,9445",
+        "tiles": [
+          { "x": 2587, "z": 9449, "level": 0 },
+          { "x": 2586, "z": 9447, "level": 0 },
+          { "x": 2587, "z": 9447, "level": 0 }
+        ],
+        "anchor": { "x": 2586, "z": 9449, "level": 0 }
+      },
+      {
+        "label": "the south dragon at 2592,9431",
+        "tiles": [
+          { "x": 2591, "z": 9423, "level": 0 },
+          { "x": 2590, "z": 9423, "level": 0 },
+          { "x": 2591, "z": 9422, "level": 0 }
+        ],
+        "anchor": { "x": 2597, "z": 9426, "level": 0 }
+      },
+      {
+        "label": "the east dragon at 2604,9443",
+        "tiles": [
+          { "x": 2611, "z": 9441, "level": 0 },
+          { "x": 2611, "z": 9442, "level": 0 },
+          { "x": 2610, "z": 9442, "level": 0 }
+        ],
+        "anchor": { "x": 2610, "z": 9441, "level": 0 }
+      },
+      {
+        "label": "the far east dragon at 2609,9459",
+        "tiles": [
+          { "x": 2604, "z": 9466, "level": 0 },
+          { "x": 2603, "z": 9464, "level": 0 },
+          { "x": 2603, "z": 9465, "level": 0 }
+        ],
+        "anchor": { "x": 2606, "z": 9466, "level": 0 }
+      }
+    ],
+    "exit": { "locId": 2813, "op": "Enter", "stand": { "x": 2597, "z": 9468, "level": 0 } },
+    "bank": { "x": 2612, "z": 3092, "level": 0 },
+    "escapeTeleportId": "watchtower",
+    "walkOut": { "x": 2540, "z": 3054, "level": 0 },
+    "food": "Shark",
+    "alsoHunt": ["Greater demon"],
+    "lootSetting": "lootEnclave",
+    "rangedThreat": true,
+    "boxes": [{ "minX": 2560, "maxX": 2623, "minZ": 9408, "maxZ": 9471, "level": 0 }]
+  },
+  {
+    "key": "brimhaven-iron",
+    "label": "Brimhaven Dungeon iron dragons",
+    "target": "Iron dragon",
+    "bones": "Dragon bones",
+    "keyItem": null,
+    "gate": null,
+    "feeGate": {
+      "npc": "Saniboch",
+      "op": "Pay",
+      "coins": 875,
+      "stand": { "x": 2747, "z": 3152, "level": 0 },
+      "entrance": { "locId": 5083, "op": "Enter" },
+      "paidLine": "you pay saniboch 875 coins",
+      "prepaidLine": "already given me lots of nice coins"
+    },
+    "approach": [
+      { "x": 2691, "z": 9564, "level": 0 },
+      { "x": 2649, "z": 9562, "level": 0 },
+      { "x": 2672, "z": 9499, "level": 0 },
+      { "x": 2682, "z": 9506, "level": 0 },
+      { "x": 2698, "z": 9500, "level": 0 },
+      { "x": 2698, "z": 9492, "level": 0 }
+    ],
+    "safespots": [
+      { "x": 2744, "z": 9457, "level": 0 },
+      { "x": 2743, "z": 9457, "level": 0 },
+      { "x": 2744, "z": 9458, "level": 0 }
+    ],
+    "meleeAnchor": { "x": 2744, "z": 9457, "level": 0 },
+    "stands": [
+      {
+        "label": "the north-east corner from 2744,9457",
+        "tiles": [
+          { "x": 2744, "z": 9457, "level": 0 },
+          { "x": 2743, "z": 9457, "level": 0 },
+          { "x": 2744, "z": 9458, "level": 0 }
+        ],
+        "anchor": { "x": 2744, "z": 9457, "level": 0 }
+      },
+      {
+        "label": "the south-west from 2704,9417",
+        "tiles": [
+          { "x": 2704, "z": 9417, "level": 0 },
+          { "x": 2703, "z": 9417, "level": 0 },
+          { "x": 2705, "z": 9417, "level": 0 }
+        ],
+        "anchor": { "x": 2704, "z": 9417, "level": 0 }
+      }
+    ],
+    "exit": { "locId": 5084, "op": "leave", "stand": { "x": 2713, "z": 9564, "level": 0 } },
+    "bank": { "x": 2655, "z": 3283, "level": 0 },
+    "escapeTeleportId": "ardougne",
+    "walkOut": { "x": 2745, "z": 3152, "level": 0 },
+    "food": "Shark",
+    "foodPerTrip": 8,
+    "lootSetting": "lootIron",
+    "alsoHunt": ["Steel dragon"],
+    "fireAtRange": true,
+    "rangedThreat": true,
+    "antifire": true,
+    "coins": 1000,
+    "axe": true,
+    "boxes": [{ "minX": 2624, "maxX": 2751, "minZ": 9408, "maxZ": 9599, "level": 0 }]
+  },
+  {
+    "key": "brimhaven-steel",
+    "label": "Brimhaven Dungeon steel dragons",
+    "target": "Steel dragon",
+    "bones": "Dragon bones",
+    "keyItem": null,
+    "gate": null,
+    "feeGate": {
+      "npc": "Saniboch",
+      "op": "Pay",
+      "coins": 875,
+      "stand": { "x": 2747, "z": 3152, "level": 0 },
+      "entrance": { "locId": 5083, "op": "Enter" },
+      "paidLine": "you pay saniboch 875 coins",
+      "prepaidLine": "already given me lots of nice coins"
+    },
+    "approach": [
+      { "x": 2691, "z": 9564, "level": 0 },
+      { "x": 2649, "z": 9562, "level": 0 },
+      { "x": 2672, "z": 9499, "level": 0 },
+      { "x": 2682, "z": 9506, "level": 0 },
+      { "x": 2698, "z": 9500, "level": 0 },
+      { "x": 2698, "z": 9492, "level": 0 }
+    ],
+    "safespots": [
+      { "x": 2698, "z": 9440, "level": 0 },
+      { "x": 2698, "z": 9439, "level": 0 },
+      { "x": 2697, "z": 9441, "level": 0 }
+    ],
+    "meleeAnchor": { "x": 2698, "z": 9440, "level": 0 },
+    "stands": [
+      {
+        "label": "the west dragon from 2698,9440",
+        "tiles": [
+          { "x": 2698, "z": 9440, "level": 0 },
+          { "x": 2698, "z": 9439, "level": 0 },
+          { "x": 2697, "z": 9441, "level": 0 }
+        ],
+        "anchor": { "x": 2698, "z": 9440, "level": 0 }
+      }
+    ],
+    "exit": { "locId": 5084, "op": "leave", "stand": { "x": 2713, "z": 9564, "level": 0 } },
+    "bank": { "x": 2655, "z": 3283, "level": 0 },
+    "escapeTeleportId": "ardougne",
+    "walkOut": { "x": 2745, "z": 3152, "level": 0 },
+    "food": "Shark",
+    "foodPerTrip": 8,
+    "lootSetting": "lootSteel",
+    "alsoHunt": ["Iron dragon"],
+    "fireAtRange": true,
+    "rangedThreat": true,
+    "antifire": true,
+    "coins": 1000,
+    "axe": true,
+    "boxes": [{ "minX": 2624, "maxX": 2751, "minZ": 9408, "maxZ": 9599, "level": 0 }]
+  },
+  {
+    "key": "kbd-lair",
+    "label": "King Black Dragon lair",
+    "target": "King black dragon",
+    "bones": "Dragon bones",
+    "keyItem": null,
+    "gate": null,
+    "approach": [],
+    "safespots": [
+      { "x": 2717, "z": 9801, "level": 0 },
+      { "x": 2716, "z": 9801, "level": 0 }
+    ],
+    "meleeAnchor": { "x": 2714, "z": 9829, "level": 0 },
+    "bank": { "x": 3094, "z": 3493, "level": 0 },
+    "escapeTeleportId": "varrock",
+    "walkOut": { "x": 3094, "z": 3493, "level": 0 },
+    "lootSetting": "lootKbd",
+    "antipoison": true,
+    "antifire": true,
+    "fireAtRange": true,
+    "multiwayBox": { "minX": 2704, "maxX": 2735, "minZ": 9800, "maxZ": 9831, "level": 0 },
+    "rangedThreat": true,
+    "boxes": [{ "minX": 2688, "maxX": 2751, "minZ": 9792, "maxZ": 9855, "level": 0 }]
+  }
+]

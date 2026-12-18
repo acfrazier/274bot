@@ -1,6 +1,3 @@
-// Prayer: one Rust step machine per set/clear. The shim coerces the
-// caller's `on` the frozen way and maps the settled envelope onto the
-// declared boolean/void results; Rust clicks, waits and sweeps.
 import { runMachine } from '../../shim/_kernel.js';
 
 function call(payload) {

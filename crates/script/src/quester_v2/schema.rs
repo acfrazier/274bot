@@ -215,18 +215,14 @@ pub enum QuestStep {
         radius: i32,
         #[serde(default)]
         choices: Vec<String>,
-        /// Optional repeat-until target: keep interacting until carried count of `until_item` >= `until_qty`.
         #[serde(default)]
         until_item: Option<String>,
         #[serde(default = "default_one")]
         until_qty: i32,
-        /// Optional repeat-until chat substring (e.g. railing repair / web slash retries).
         #[serde(default)]
         until_chat: Option<String>,
-        /// Optional repeat-until player lands inside `[min_x, min_z, max_x, max_z, level]`.
         #[serde(default)]
         until_in_area: Option<[i32; 5]>,
-        /// Optional repeat-until player leaves `[min_x, min_z, max_x, max_z, level]`.
         #[serde(default)]
         until_not_in_area: Option<[i32; 5]>,
         #[serde(default)]
@@ -255,7 +251,6 @@ pub enum QuestStep {
         radius: i32,
         #[serde(default)]
         choices: Vec<String>,
-        /// Optional repetition count: `None` or `Some(1)` = once, `Some(0)` = repeat while source item is held.
         #[serde(default)]
         repeat: Option<u32>,
         #[serde(default)]
@@ -309,7 +304,6 @@ pub enum QuestStep {
         tile: Option<[i32; 3]>,
         #[serde(default = "default_radius")]
         radius: i32,
-        /// Defaults to `false` (deterministic `Combat` state machine; set `true` to opt into neural PvE).
         #[serde(default)]
         neural: bool,
         #[serde(default)]
@@ -327,9 +321,6 @@ pub enum QuestStep {
         tile: [i32; 3],
         #[serde(default = "default_walk_radius")]
         radius: i32,
-        /// Emit a direct client `WalkTo` click instead of querying the global navpack.
-        /// Used for short intra-scene hops where the navpack would route through an
-        /// unwanted transport (e.g., chopping a jungle border tree that spills holy water).
         #[serde(default)]
         direct: bool,
         #[serde(default)]

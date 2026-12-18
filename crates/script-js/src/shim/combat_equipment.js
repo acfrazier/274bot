@@ -1,4 +1,3 @@
-// Worn/held names come from the posted snapshot; these arrays exist so SETTINGS imports resolve.
 export const BOWS = [];
 export const CROSSBOWS = [];
 export const DARTS = [];

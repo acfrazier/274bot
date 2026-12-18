@@ -1,6 +1,3 @@
-// Autocast: one Rust step machine per arm. Rust owns the four presses, the
-// varp waits, the deadlines and every reason's log line; the shim maps the
-// settled outcome onto the declared boolean (or the frozen `not impl`).
 import { notImpl, runMachine } from '../../shim/_kernel.js';
 
 function call(payload) {

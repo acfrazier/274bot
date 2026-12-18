@@ -1,4 +1,3 @@
-// String contains pack filters + posted HP/count predicates.
 import { shouldEatToUseFood } from '../combat/food.js';
 
 const native = (...args) => globalThis.__rs2b0t_pack_rules(...args);

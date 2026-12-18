@@ -1,6 +1,3 @@
-// Special bar: posted varps if present. Cost/bar/arm need selected-cache
-// facts; the arm is one Rust step machine and the bar root comes from the
-// scene the isolate already decoded.
 import { snap, notImpl, proxy, runMachine } from '../../shim/_kernel.js';
 
 function call(payload) {
@@ -34,7 +31,6 @@ export const SA_MAX_ENERGY = (() => {
             return c.max_energy;
         }
     } catch (_) {
-        /* module load without a host still exports the audited 1000 */
     }
     return 1000;
 })();

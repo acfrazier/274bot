@@ -1,6 +1,5 @@
 import Tile from './Tile.js';
 
-// Keep the native representation opaque; all Area behavior runs in Rust.
 const nativeAreas = new WeakMap();
 
 function fromNativeArea(nativeArea, center) {

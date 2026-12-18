@@ -2,41 +2,29 @@
 
 use crate::{Coord, Site, VarpId};
 
-/// Provenance tag attached to each integer on the simulator stack.
+/// Provenance tag attached to each integer on the simulator stack
+/// (constants, skill stats, inventory counts/categories/free slots, varps, varbits).
+#[expect(missing_docs, reason = "enum doc summarizes variants")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Origin {
-    /// Ordinary constant or derived integer.
     #[default]
     Plain,
-    /// Read from `stat(id)` or `stat_base(id)`.
     Stat {
-        /// Skill index `0..21`.
         id: u8,
-        /// True when read via `stat_base`.
         base: bool,
     },
-    /// Read from `inv_total(inv, obj)`.
     InvTotal {
-        /// Inventory id.
         inv: i32,
-        /// Object id.
         obj: i32,
     },
-    /// Read from `inv_totalcat(inv, category)`.
     InvCat {
-        /// Inventory id.
         inv: i32,
-        /// Server category id.
         category: i32,
     },
-    /// Read from `inv_freespace(inv)`.
     InvFree {
-        /// Inventory id.
         inv: i32,
     },
-    /// Read from `PUSH_VARP`.
     Varp(VarpId),
-    /// Read from `PUSH_VARBIT`.
     Varbit(u16),
 }
 
@@ -111,30 +99,14 @@ pub struct RngRoll {
     pub bounds: (i32, i32),
 }
 
-/// Reason execution stopped.
+/// Reason execution stopped: normal return, unmatched dialog, instruction budget, or error.
+#[expect(missing_docs, reason = "enum doc summarizes variants")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SimStop {
-    /// Script (and queued follow-ups) returned normally.
     Finished,
-    /// A multi-option dialog had no matching choice in `ctx.choices`.
-    UnmatchedDialog {
-        /// Pause site.
-        site: Site,
-        /// Options offered on screen.
-        options: Vec<String>,
-    },
-    /// Hit instruction budget (possible infinite loop or huge script).
-    InstructionLimit {
-        /// Last site.
-        site: Site,
-    },
-    /// Engine/runtime error (missing script, stack underflow, etc.).
-    Error {
-        /// Failure site.
-        site: Site,
-        /// Human-readable reason.
-        reason: String,
-    },
+    UnmatchedDialog { site: Site, options: Vec<String> },
+    InstructionLimit { site: Site },
+    Error { site: Site, reason: String },
 }
 
 /// Full execution trace of one simulated script invocation.

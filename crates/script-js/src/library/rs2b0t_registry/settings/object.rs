@@ -54,9 +54,6 @@ pub(super) fn parse_settings_object(
     Ok(out)
 }
 
-/// One `id: …` entry of the object body. `Ok(None)` stops the walk; the
-/// inner `Option<SettingDef>` is `None` for an entry the scanner skips
-/// without publishing a definition.
 fn parse_named_setting_entry<'a>(
     rest: &'a str,
     ctx: SettingsContext<'_>,
@@ -90,8 +87,6 @@ fn parse_named_setting_entry<'a>(
     Ok(Some((None, after_expr)))
 }
 
-/// The `{ … }` object value of an entry: its definition, or `None` when the
-/// braces never close (the entry is skipped, not published).
 fn parse_braced_entry<'a>(
     id: &str,
     after_colon: &'a str,
@@ -104,8 +99,6 @@ fn parse_braced_entry<'a>(
     Ok(Some((Some(def), &after_colon[end + 1..])))
 }
 
-/// Bare `...IDENT` or `...Object.fromEntries(…)`.
-/// Unknown call expressions stay unresolved; the caller still skips them.
 fn resolve_spread_settings(expr: &str, ctx: SettingsContext<'_>) -> Option<String> {
     let expr = expr.trim_start();
     if let Some((ident, after)) = take_ident(expr) {
@@ -140,7 +133,6 @@ fn resolve_object_entries_arg(arg: &str, ctx: SettingsContext<'_>) -> Option<Str
     resolve_setting_ident(ctx, ident)
 }
 
-/// `KEYS_IDENT.map(param => [param, OBJ_IDENT[param]!])` picked from `OBJ_IDENT`.
 fn resolve_key_list_map_arg(arg: &str, ctx: SettingsContext<'_>) -> Option<String> {
     let (keys_ident, obj_ident) = parse_key_list_map_idents(arg)?;
     let keys = resolve_string_array_ident(ctx.file_src, keys_ident)
@@ -194,8 +186,6 @@ pub(super) fn skip_expression(s: &str) -> Option<&str> {
     skip_expression_postfix(rest)
 }
 
-/// The primary expression itself: object, array, call, string, identifier
-/// or number literal.
 fn skip_primary_expression(rest: &str) -> Option<&str> {
     match rest.chars().next() {
         Some('{') => skip_bracketed(rest, '{', '}'),
@@ -218,13 +208,11 @@ fn skip_primary_expression(rest: &str) -> Option<&str> {
     }
 }
 
-/// The text after a balanced `{ … }`, `[…]`, or `(…)` group.
 fn skip_bracketed(rest: &str, open: char, close: char) -> Option<&str> {
     let end = find_matching_bracket(rest, open, close)?;
     Some(&rest[end + 1..])
 }
 
-/// `.ident` / `(…)` / `[…]` postfixes after the primary.
 fn skip_expression_postfix(mut rest: &str) -> Option<&str> {
     loop {
         rest = rest.trim_start();
@@ -251,7 +239,6 @@ fn skip_expression_postfix(mut rest: &str) -> Option<&str> {
     Some(rest)
 }
 
-/// The `options` / `optionsFrom` / item-option-spec trio of one definition.
 struct SettingOptions {
     options: Vec<String>,
     options_from: Option<String>,
@@ -297,19 +284,16 @@ fn parse_setting_def(id: &str, obj: &str, ctx: SettingsContext<'_>) -> Result<Se
     })
 }
 
-/// A quoted string property value, or `None`.
 fn quoted_property(obj: &str, key: &str) -> Option<String> {
     setting_property_value(obj, key).and_then(|value| quoted_after(&value))
 }
 
-/// The `optionLabels` array of a definition.
 fn option_labels_of(obj: &str, file_src: &str) -> Vec<String> {
     setting_property_value(obj, "optionLabels")
         .map(|value| scan_setting_option_labels(&value, file_src))
         .unwrap_or_default()
 }
 
-/// The `csvToggle` raw value of a definition.
 fn csv_toggle_of(obj: &str) -> Option<String> {
     setting_property_value(obj, "csvToggle").and_then(|value| setting_raw_value(&value))
 }
@@ -366,12 +350,10 @@ fn resolve_options_from(
     }
 }
 
-/// The `optionsFrom` property's identifier, when present.
 fn explicit_options_from(obj: &str) -> Option<String> {
     setting_property_value(obj, "optionsFrom").and_then(|value| parse_setting_identifier(&value))
 }
 
-/// A `min` / `max` / `step` bound: a literal or a string-const / array ref.
 fn setting_bound(obj: &str, key: &str) -> Result<Option<String>, String> {
     Ok(setting_property_value(obj, key)
         .map(|value| scan_setting_literal(&value, None))
@@ -379,10 +361,6 @@ fn setting_bound(obj: &str, key: &str) -> Result<Option<String>, String> {
         .flatten())
 }
 
-/// Expand `...IDENT` and `...OBJ.PROP[!]` spreads inside a setting definition
-/// `{ … }` in left-to-right declaration order so later keys override spread
-/// keys and later spreads override earlier keys (JS object-spread semantics).
-/// Fails closed on any unresolvable or cyclic spread.
 fn expand_setting_object(id: &str, obj: &str, ctx: SettingsContext<'_>) -> Result<String, String> {
     let mut entries = Vec::new();
     let mut visited = Vec::new();
@@ -424,8 +402,6 @@ fn collect_setting_entries(
     Ok(())
 }
 
-/// A `...IDENT` or `...OBJ.PROP[!]` spread entry: resolve it, guard against
-/// cycles, and recurse.
 fn collect_spread_setting_entry(
     id: &str,
     entry: &str,
@@ -487,7 +463,6 @@ fn resolve_spread_entry_body(
     Ok((ident.to_string(), body))
 }
 
-/// The quoted-or-identifier key of one setting entry.
 fn parse_setting_entry_key(entry: &str) -> Option<(String, &str)> {
     if let Some((quoted, n)) = scan_quoted(entry) {
         return Some((quoted, &entry[n..]));
@@ -514,8 +489,6 @@ fn split_top_level_object_entries(obj: &str) -> Option<Vec<String>> {
     scanner.finish()
 }
 
-/// Top-level object-entry scanner: tracks string literals, comments, and
-/// nesting depth while splitting an object body into entries.
 #[derive(Default)]
 struct EntryScanner {
     out: Vec<String>,
@@ -525,8 +498,6 @@ struct EntryScanner {
 }
 
 impl EntryScanner {
-    /// Feed one character; `None` when a string escape runs off the end or a
-    /// closing bracket unbalances the nesting.
     fn feed(&mut self, c: char, chars: &mut Peekable<Chars>) -> Option<()> {
         if let Some(quote) = self.in_str {
             self.current.push(c);
@@ -552,7 +523,6 @@ impl EntryScanner {
         Some(())
     }
 
-    /// One character outside a string literal or comment.
     fn feed_plain(&mut self, c: char) -> Option<()> {
         match c {
             '\'' | '"' | '`' => {
@@ -573,7 +543,6 @@ impl EntryScanner {
         Some(())
     }
 
-    /// End the current entry at a top-level comma.
     fn split_entry(&mut self) {
         let entry = self.current.trim();
         if !entry.is_empty() {
@@ -582,7 +551,6 @@ impl EntryScanner {
         self.current.clear();
     }
 
-    /// A `//` line comment through its newline, if any.
     fn skip_line_comment(&mut self, chars: &mut Peekable<Chars>) {
         for nc in chars.by_ref() {
             if nc == '\n' {
@@ -592,8 +560,6 @@ impl EntryScanner {
         }
     }
 
-    /// A `/* … */` block comment, replaced by one space. `None` when the
-    /// comment never closes.
     fn skip_block_comment(&mut self, chars: &mut Peekable<Chars>) -> Option<()> {
         while let Some(nc) = chars.next() {
             if nc == '*' && chars.peek() == Some(&'/') {
@@ -605,7 +571,6 @@ impl EntryScanner {
         None
     }
 
-    /// The entries plus the trailing entry after the last character.
     fn finish(self) -> Option<Vec<String>> {
         if self.in_str.is_some() || !self.depths.is_top_level() {
             return None;
@@ -619,7 +584,6 @@ impl EntryScanner {
     }
 }
 
-/// Brace / bracket / paren nesting of the top-level object scanner.
 #[derive(Default)]
 struct ScanDepths {
     brace: i32,
@@ -701,9 +665,6 @@ fn scan_key_show_if(obj: &str, file_src: &str) -> Option<String> {
     Some(raw)
 }
 
-/// Rewrite resolvable string-const idents inside `anyOf: […]`. Unknown or
-/// computed elements leave the object unchanged so the condition is not dropped
-/// and is not a partial successful parse.
 fn rewrite_show_if_any_of_idents(raw: &str, file_src: &str) -> String {
     let Some(any_idx) = raw.find("anyOf:") else {
         return raw.to_string();
