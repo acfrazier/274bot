@@ -255,7 +255,7 @@
       ]
     },
     "host": {
-      "count": 718,
+      "count": 716,
       "entries": [
         [
           "crates/host/src/admission.rs",
@@ -2008,14 +2008,6 @@
         [
           "crates/host/src/script_nav.rs",
           "nav_planner::zones::ZoneKey"
-        ],
-        [
-          "crates/host/src/script_nav/route_exclusions.rs",
-          "nav_planner::router::AvoidRect"
-        ],
-        [
-          "crates/host/src/script_nav/route_exclusions.rs",
-          "nav_planner::zones::AVOID_CATALOG_IDS"
         ],
         [
           "crates/host/src/script_nav/route_exclusions.rs",

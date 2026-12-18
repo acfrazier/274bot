@@ -8,9 +8,14 @@ use api::snapshot::WorldTile;
 
 use crate::zones::{ZoneExempt, ZoneKind, ZoneTable, NO_GROUP, NO_SHAPE};
 
+mod catalog_avoid;
 mod wilderness;
 
 use super::{ContractError, PackId, ZoneClass, ZoneKey, MAX_ZONE_KEYS};
+pub use crate::zones::{
+    catalog_avoid_rule, CatalogAvoidError, CatalogAvoidGeometry, CatalogAvoidRule,
+    AVOID_CATALOG_RULES,
+};
 pub use wilderness::{MultiwayView, WildernessView};
 
 /// A [`ZoneKey`] bound to the pack that minted it. Using it against another

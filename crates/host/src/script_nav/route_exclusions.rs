@@ -1,6 +1,6 @@
 use super::*;
 use crate::walk_permissions::DangerDecision;
-use nav_planner::router::AvoidRect;
+use nav_planner::contract::{AvoidRect, CatalogAvoidError};
 
 /// One `label [name]` item per zone key, in key order: the text a refusal
 /// names each blocking zone by.
@@ -110,61 +110,14 @@ fn push_catalog_avoid(
             "avoidZones: zone catalog unavailable for {id:?} (legacy grid pack)"
         ));
     };
-    if !nav_planner::zones::AVOID_CATALOG_IDS.contains(&id) {
-        return Err(format!("avoidZones: unknown zone {id:?}"));
-    }
-    let Some(group) = table.resolve(id).and_then(|key| match key {
-        ZoneKey::Group(index) => table.groups().get(usize::from(index)),
-        ZoneKey::Zone(_) => None,
-    }) else {
-        return Err(format!(
-            "avoidZones: catalog zone {id:?} has no baked group geometry"
-        ));
-    };
-    match id {
-        "white-wolf-mountain" => avoid.push(group.rect),
-        "draynor-jail-guards" => {
-            push_draynor_guards(avoid, table, &group.members, from, to, state);
-        }
-        _ => unreachable!(),
-    }
-    Ok(())
-}
-
-/// The Draynor jail guard zones avoid as one group: all members unless an
-/// endpoint lies inside one of them or the player's combat level is above 50.
-fn push_draynor_guards(
-    avoid: &mut Vec<AvoidRect>,
-    table: &nav_planner::zones::ZoneTable,
-    members: &[u16],
-    from: WorldTile,
-    to: WorldTile,
-    state: &WorldState,
-) {
-    let endpoint_inside = members.iter().any(|member| {
-        let rect = draynor_member_rect(table, *member);
-        rect.contains(from) || rect.contains(to)
-    });
-    let combat_high = state.combat_level.is_some_and(|level| level > 50);
-    if !endpoint_inside && !combat_high {
-        avoid.extend(
-            members
-                .iter()
-                .map(|member| draynor_member_rect(table, *member)),
-        );
-    }
-}
-
-/// The rectangle of one zone member of a catalog group.
-fn draynor_member_rect(table: &nav_planner::zones::ZoneTable, member: u16) -> AvoidRect {
-    let zone = &table.zones()[usize::from(member)];
-    AvoidRect {
-        min_x: zone.min_x,
-        max_x: zone.max_x,
-        min_z: zone.min_z,
-        max_z: zone.max_z,
-        level: Some(i32::from(zone.level)),
-    }
+    table
+        .push_catalog_avoid(id, from, to, state.combat_level, avoid)
+        .map_err(|err| match err {
+            CatalogAvoidError::UnknownId => format!("avoidZones: unknown zone {id:?}"),
+            CatalogAvoidError::MissingGroupGeometry => {
+                format!("avoidZones: catalog zone {id:?} has no baked group geometry")
+            }
+        })
 }
 
 /// Rejects a rectangle with inverted bounds or a level outside 0-3.
