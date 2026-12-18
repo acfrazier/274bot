@@ -74,16 +74,7 @@ const HARNESS_USAGE: &str = "usage: tui-harness [tui-play flags] \
          [--evidence PATH] [--expect engine|content|crc=VALUE] [--seed-pack PATH] [--seed-pack-grant ID]] \
          (BOT_LIVE=script_<name> and BOT_LIVE_CORE=catalog|pair are the environment forms)";
 
-pub(super) fn exit_after_work_shutdown(code: i32) -> ! {
-    let code = match frontend_core::process::shutdown_background_work() {
-        Ok(()) => code,
-        Err(error) => {
-            api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "background work shutdown: {error}");
-            1
-        }
-    };
-    api::hostlog::exit_process(code)
-}
+pub(super) use frontend_core::process::exit_after_work_shutdown;
 
 /// Usage on stderr for a bad invocation (exit 2, the CLI family's convention).
 pub(super) fn usage() -> ! {

@@ -30,23 +30,13 @@ pub(super) const KISS_TOOL_PACKAGES: &[&str] = &[
     "tools/ci",
 ];
 
-/// Cross-crate duplication graphs checked jointly after per-crate checks.
+/// Cross-crate duplication groups checked via `kiss dry` after per-crate checks.
 pub(super) const KISS_CROSS_CRATE_GROUPS: &[(&str, &[&str])] = &[
-    (
-        "cross-crate/frontend",
-        &["crates/frontend-core", "crates/panel", "crates/tui"],
-    ),
-    (
-        "cross-crate/script",
-        &["crates/script/src", "crates/script-js/src"],
-    ),
+    ("cross-crate/frontend", &["frontend-core", "panel", "tui"]),
+    ("cross-crate/script", &["script", "script-js"]),
     (
         "cross-crate/nav",
-        &[
-            "crates/nav-bake",
-            "crates/nav-planner",
-            "crates/nav-executor",
-        ],
+        &["nav-bake", "nav-planner", "nav-executor"],
     ),
 ];
 
@@ -55,6 +45,13 @@ pub(super) const KISS_CROSS_CRATE_GROUPS: &[(&str, &[&str])] = &[
 pub(super) struct KissTarget {
     pub(super) name: String,
     pub(super) paths: Vec<String>,
+}
+
+struct KissEnv<'a> {
+    step: &'a Step,
+    binary: &'a Path,
+    config: &'a Path,
+    root: &'a Path,
 }
 
 pub(super) fn kiss_step(
@@ -74,29 +71,154 @@ pub(super) fn kiss_step(
     if !layout.is_empty() {
         failed.push("test-file layout".to_owned());
     }
-    let targets = kiss_targets(root, env::var("KISS_PATHS").ok().as_deref())?;
+    let env = KissEnv {
+        step,
+        binary: &binary,
+        config: &config,
+        root,
+    };
+    let raw_paths = env::var("KISS_PATHS").ok();
+    let targets = kiss_targets(root, raw_paths.as_deref())?;
     for target in &targets {
-        writeln!(
-            log,
-            "== {}: {} --config {} check [{}] ({})",
-            step.name,
-            binary.display(),
-            config.display(),
-            target.name,
-            target.paths.join(" ")
-        )
-        .map_err(io_error)?;
-        let code = run_kiss_check(&binary, &config, root, &target.paths, log)?;
-        if code != 0 {
-            writeln!(log, "kiss failed for {} (exit {code})", target.name).map_err(io_error)?;
-            failed.push(target.name.clone());
-        }
+        run_target_check(&env, target, log, &mut failed)?;
+    }
+    if raw_paths.as_deref().unwrap_or_default().trim().is_empty() {
+        run_cross_crate_dry_groups(&env, log, &mut failed)?;
     }
     if failed.is_empty() {
         return Ok(0);
     }
     writeln!(log, "{} failed: {}", step.name, failed.join(", ")).map_err(io_error)?;
     Ok(1)
+}
+
+fn run_target_check(
+    env: &KissEnv<'_>,
+    target: &KissTarget,
+    log: &mut File,
+    failed: &mut Vec<String>,
+) -> Result<(), String> {
+    writeln!(
+        log,
+        "== {}: {} --config {} check [{}] ({})",
+        env.step.name,
+        env.binary.display(),
+        env.config.display(),
+        target.name,
+        target.paths.join(" ")
+    )
+    .map_err(io_error)?;
+    let code = run_kiss_check(env.binary, env.config, env.root, &target.paths, log)?;
+    if code != 0 {
+        writeln!(log, "kiss failed for {} (exit {code})", target.name).map_err(io_error)?;
+        failed.push(target.name.clone());
+    }
+    Ok(())
+}
+
+fn run_cross_crate_dry_groups(
+    env: &KissEnv<'_>,
+    log: &mut File,
+    failed: &mut Vec<String>,
+) -> Result<(), String> {
+    let all_crates = workspace_crate_names(env.root)?;
+    for (group, members) in KISS_CROSS_CRATE_GROUPS {
+        writeln!(
+            log,
+            "== {}: {} --config {} dry [{}] ({})",
+            env.step.name,
+            env.binary.display(),
+            env.config.display(),
+            group,
+            members.join(", ")
+        )
+        .map_err(io_error)?;
+        let code = run_cross_crate_dry(env, &all_crates, members, log)?;
+        if code != 0 {
+            writeln!(log, "kiss dry failed for {group} (exit {code})").map_err(io_error)?;
+            failed.push((*group).to_owned());
+        }
+    }
+    Ok(())
+}
+
+fn run_cross_crate_dry(
+    env: &KissEnv<'_>,
+    all_crates: &[String],
+    members: &[&str],
+    log: &mut File,
+) -> Result<i32, String> {
+    let mut process = Command::new(env.binary);
+    process
+        .arg("--config")
+        .arg(env.config)
+        .arg("dry")
+        .current_dir(env.root)
+        .stdin(Stdio::null());
+    for prefix in KISS_IGNORE_PREFIXES {
+        process.args(["--ignore", prefix]);
+    }
+    for name in all_crates {
+        if !members.contains(&name.as_str()) {
+            process.args(["--ignore", &format!("crates/{name}")]);
+        }
+    }
+    process.arg("crates");
+    let output = process
+        .output()
+        .map_err(|err| format!("failed to run {} dry: {err}", env.binary.display()))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !stderr.trim().is_empty() {
+        writeln!(log, "{stderr}").map_err(io_error)?;
+    }
+    let hits = cross_crate_dry_hits(&stdout, members);
+    for hit in &hits {
+        writeln!(log, "cross-crate duplicate: {hit}").map_err(io_error)?;
+    }
+    if !output.status.success() {
+        return Ok(output.status.code().unwrap_or(1));
+    }
+    Ok(i32::from(!hits.is_empty()))
+}
+
+pub(super) fn cross_crate_dry_hits(stdout: &str, members: &[&str]) -> Vec<String> {
+    let mut hits = Vec::new();
+    for line in stdout.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(_score), Some(left), Some(right), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        if is_ignored_dry_path(left) || is_ignored_dry_path(right) {
+            continue;
+        }
+        let (Some(left_crate), Some(right_crate)) = (crate_of_path(left), crate_of_path(right))
+        else {
+            continue;
+        };
+        if left_crate != right_crate
+            && members.contains(&left_crate)
+            && members.contains(&right_crate)
+        {
+            hits.push(line.to_owned());
+        }
+    }
+    hits
+}
+
+fn is_ignored_dry_path(path: &str) -> bool {
+    let normalized = path.replace('\\', "/");
+    KISS_IGNORE_PREFIXES
+        .iter()
+        .any(|prefix| normalized.contains(prefix))
+}
+
+fn crate_of_path(path: &str) -> Option<&str> {
+    let (_, rest) = path.split_once("crates/")?;
+    let (name, _) = rest.split_once('/')?;
+    Some(name)
 }
 
 fn clear_kiss_cache(root: &Path) -> Result<(), String> {
@@ -141,14 +263,6 @@ pub(super) fn kiss_targets(root: &Path, raw: Option<&str>) -> Result<Vec<KissTar
         }]);
     }
     let mut targets = crate_targets(root)?;
-    targets.extend(
-        KISS_CROSS_CRATE_GROUPS
-            .iter()
-            .map(|(name, paths)| KissTarget {
-                name: (*name).to_owned(),
-                paths: paths.iter().map(|path| (*path).to_owned()).collect(),
-            }),
-    );
     targets.extend(KISS_TOOL_PACKAGES.iter().map(|package| KissTarget {
         name: (*package).to_owned(),
         paths: vec![(*package).to_owned()],
@@ -156,19 +270,25 @@ pub(super) fn kiss_targets(root: &Path, raw: Option<&str>) -> Result<Vec<KissTar
     Ok(targets)
 }
 
-fn crate_targets(root: &Path) -> Result<Vec<KissTarget>, String> {
+fn workspace_crate_names(root: &Path) -> Result<Vec<String>, String> {
     let mut names = Vec::new();
     for entry in fs::read_dir(root.join("crates")).map_err(io_error)? {
         let entry = entry.map_err(io_error)?;
         if entry.file_type().map_err(io_error)?.is_dir() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name != "client" {
-                names.push(name);
-            }
+            names.push(entry.file_name().to_string_lossy().into_owned());
         }
     }
     names.sort();
-    Ok(names.iter().map(|name| crate_target(name)).collect())
+    Ok(names)
+}
+
+fn crate_targets(root: &Path) -> Result<Vec<KissTarget>, String> {
+    let names = workspace_crate_names(root)?;
+    Ok(names
+        .iter()
+        .filter(|name| name.as_str() != "client")
+        .map(|name| crate_target(name))
+        .collect())
 }
 
 /// `script-js` keeps its flatc output and upstream fixtures out of the graph by listing only its source and examples.

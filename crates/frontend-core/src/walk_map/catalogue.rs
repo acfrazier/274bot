@@ -135,13 +135,7 @@ impl WalkMapController {
         }
         let result = core
             .walk_catalogue_from_ready(profile, world, ready)
-            .and_then(|(catalogue, named)| match (named, core.game_data()) {
-                (false, Some(data)) => catalogue
-                    .with_game_data(data)
-                    .map(|catalogue| (catalogue, true))
-                    .map_err(WalkMapCacheError::map_error),
-                _ => Ok((catalogue, named)),
-            });
+            .and_then(|(catalogue, named)| attach_game_data(core, catalogue, named));
         self.finish_binding(inputs, result)
     }
 
@@ -170,6 +164,20 @@ impl WalkMapController {
                 None
             }
         }
+    }
+}
+
+fn attach_game_data<Io>(
+    core: &crate::OperatorSession<Io>,
+    catalogue: WalkCatalogue,
+    named: bool,
+) -> Result<(WalkCatalogue, bool), WalkMapCacheError> {
+    match (named, core.game_data()) {
+        (false, Some(data)) => catalogue
+            .with_game_data(data)
+            .map(|catalogue| (catalogue, true))
+            .map_err(WalkMapCacheError::map_error),
+        _ => Ok((catalogue, named)),
     }
 }
 

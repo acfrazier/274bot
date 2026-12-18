@@ -294,12 +294,7 @@ pub(super) fn slot_survival_section(ui: &Ui, session: &mut Session) {
                     .map(|reason| reason.to_string());
             }
         }
-        let _ = session.submit(
-            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(
-                frontend_core::command::ProfileDraftField::Settings,
-            ))),
-            Targets::Application,
-        );
+        submit_draft_edit(session, frontend_core::command::ProfileDraftField::Settings);
     }
     ui.text_wrapped(policy.label());
 }

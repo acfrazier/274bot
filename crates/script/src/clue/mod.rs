@@ -531,10 +531,10 @@ impl ClueRuntime {
         observed_tick: Option<u64>,
         combat: Option<&Outcome>,
     ) -> Value {
-        if let Some(refusal) = self.token_refusal(input) {
-            return refusal;
-        }
-        if let Some(refusal) = self.world_refusal(selected, pages, death) {
+        if let Some(refusal) = self
+            .token_refusal(input)
+            .or_else(|| self.world_refusal(selected, pages, death))
+        {
             return refusal;
         }
         let row = match self.identify_row(selected, pages) {

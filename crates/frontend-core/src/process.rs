@@ -45,6 +45,24 @@ pub fn shutdown_background_work() -> Result<(), ShutdownError> {
         .map_err(|error| ShutdownError(error.to_string()))
 }
 
+/// Shut down shared background workers, log any shutdown error, and exit the
+/// process cleanly through the host-log exit path.
+pub fn exit_after_work_shutdown(code: i32) -> ! {
+    let code = match shutdown_background_work() {
+        Ok(()) => code,
+        Err(error) => {
+            api::host_log!(
+                stderr;
+                api::hostlog::Category::Lifecycle,
+                api::hostlog::Level::Error,
+                "background work shutdown: {error}"
+            );
+            1
+        }
+    };
+    api::hostlog::exit_process(code)
+}
+
 /// The memory benchmark's global allocator for the front-end binaries:
 /// counts requested Rust bytes (or forwards to the system allocator under
 /// `memory-profile-no-alloc`). Install with `#[global_allocator]`.

@@ -103,49 +103,48 @@ fn dispatch_rest(app: &mut TuiApp, command: Command) -> AppAction {
     }
 }
 
+fn open_modal_none(app: &mut TuiApp, modal: Modal) -> AppAction {
+    app.open_modal(modal);
+    AppAction::Terminal(TerminalAction::None)
+}
+
 fn modal_command(app: &mut TuiApp, command: Command) -> AppAction {
     match command {
-        Command::Help => {
-            app.open_modal(Modal::Help(HelpState::default()));
-            AppAction::Terminal(TerminalAction::None)
-        }
-        Command::Palette => {
-            app.open_modal(Modal::Palette(PaletteState::default()));
-            AppAction::Terminal(TerminalAction::None)
-        }
+        Command::Help => open_modal_none(app, Modal::Help(HelpState::default())),
+        Command::Palette => open_modal_none(app, Modal::Palette(PaletteState::default())),
         Command::ShowMessage => {
             let text = app.error.clone().unwrap_or_default();
-            app.open_modal(Modal::Message {
-                scroll: 0,
-                title: "Message".into(),
-                text,
-            });
-            AppAction::Terminal(TerminalAction::None)
+            open_modal_none(
+                app,
+                Modal::Message {
+                    scroll: 0,
+                    title: "Message".into(),
+                    text,
+                },
+            )
         }
         Command::ShowReason => {
             let text = app
                 .focused_reason()
                 .map(|reason| reason.full().to_owned())
                 .unwrap_or_default();
-            app.open_modal(Modal::Message {
-                scroll: 0,
-                title: "Reason".into(),
-                text,
-            });
-            AppAction::Terminal(TerminalAction::None)
+            open_modal_none(
+                app,
+                Modal::Message {
+                    scroll: 0,
+                    title: "Reason".into(),
+                    text,
+                },
+            )
         }
-        Command::ManualWalk => {
-            app.open_modal(Modal::Manual);
-            AppAction::Terminal(TerminalAction::None)
-        }
+        Command::ManualWalk => open_modal_none(app, Modal::Manual),
         Command::NewProfile => {
             app.open_modal(Modal::NewProfile(NewProfileView::default()));
             AppAction::Profile(ProfileAction::OpenNewProfile)
         }
         #[cfg(feature = "js")]
         Command::ImportProfiles => {
-            app.open_modal(Modal::ProfileImport(ImportView::default()));
-            AppAction::Terminal(TerminalAction::None)
+            open_modal_none(app, Modal::ProfileImport(ImportView::default()))
         }
         _ => AppAction::Terminal(TerminalAction::None),
     }

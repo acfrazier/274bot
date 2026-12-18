@@ -711,6 +711,10 @@ fn auto_login_row(ui: &Ui, session: &mut Session) {
     );
 }
 
+fn set_draft_world(editor: &mut frontend_core::ProfileEditor, world: Option<u16>) {
+    *editor.draft_mut().settings_mut().world_mut() = world;
+}
+
 /// The world combo for the next slot start: auto, or a public world number.
 /// A pick writes the draft and saves it.
 fn world_combo(ui: &Ui, session: &mut Session) {
@@ -724,42 +728,30 @@ fn world_combo(ui: &Ui, session: &mut Session) {
         ui.text_disabled("world (next slot start)");
         ui.set_next_item_width(-1.0);
         if let Some(_open) = ui.begin_combo("##account-world", &preview) {
+            let current = session.profile_editor.draft().settings().world();
             if ui
                 .selectable_config("auto")
-                .selected(session.profile_editor.draft().settings().world().is_none())
+                .selected(current.is_none())
                 .build()
             {
-                *session
-                    .profile_editor
-                    .draft_mut()
-                    .settings_mut()
-                    .world_mut() = None;
+                set_draft_world(&mut session.profile_editor, None);
                 world_changed = true;
             }
             for number in worlds {
                 let label = format!("w{number}");
                 if ui
                     .selectable_config(&label)
-                    .selected(session.profile_editor.draft().settings().world() == Some(number))
+                    .selected(current == Some(number))
                     .build()
                 {
-                    *session
-                        .profile_editor
-                        .draft_mut()
-                        .settings_mut()
-                        .world_mut() = Some(number);
+                    set_draft_world(&mut session.profile_editor, Some(number));
                     world_changed = true;
                 }
             }
         }
     }
     if world_changed {
-        let _ = session.submit(
-            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(
-                frontend_core::command::ProfileDraftField::Settings,
-            ))),
-            Targets::Application,
-        );
+        submit_draft_edit(session, frontend_core::command::ProfileDraftField::Settings);
     }
 }
 

@@ -7,16 +7,19 @@ pub struct WeaponPick<'a> {
     pub unusable: &'a [String],
 }
 
+fn name_matches_any(names: &[String], requested: &str) -> bool {
+    names
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(requested))
+}
+
 fn candidates<'a>(
     family: &'a [EquipmentNameEntry],
     names: &'a [String],
 ) -> impl Iterator<Item = &'a EquipmentNameEntry> {
-    family.iter().filter(|row| {
-        row.disposition == "resolved"
-            && names
-                .iter()
-                .any(|name| name.eq_ignore_ascii_case(&row.requested_name))
-    })
+    family
+        .iter()
+        .filter(|row| row.disposition == "resolved" && name_matches_any(names, &row.requested_name))
 }
 
 pub fn known_melee_weapon(family: &[EquipmentNameEntry], names: &[String]) -> Option<String> {

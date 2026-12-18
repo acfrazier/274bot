@@ -217,16 +217,7 @@ fn boot_failure_is_fatal(boot: &Boot) -> bool {
     !matches!(boot, Boot::Unlock { .. })
 }
 
-pub(super) fn exit_after_work_shutdown(code: i32) -> ! {
-    let code = match frontend_core::process::shutdown_background_work() {
-        Ok(()) => code,
-        Err(error) => {
-            api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "background work shutdown: {error}");
-            1
-        }
-    };
-    api::hostlog::exit_process(code)
-}
+pub(super) use frontend_core::process::exit_after_work_shutdown;
 
 fn fail_startup(session: &mut Session, fatal: bool, error: String) -> Option<window::PanelError> {
     session.set_profile_preparing(false);

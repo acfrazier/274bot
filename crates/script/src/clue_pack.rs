@@ -167,18 +167,24 @@ pub struct HardKitInput<'a> {
     pub items: &'a [HardKitItem],
 }
 
+fn dose_for_item(family: &PotionFamily, item: &HardKitItem) -> Option<i64> {
+    let dose = family
+        .doses
+        .iter()
+        .flatten()
+        .find(|dose| dose.id == item.id)?;
+    Some(i64::from(item.count) * i64::from(dose.doses))
+}
+
 fn superanti_doses(family: &PotionFamily, items: &[HardKitItem]) -> i64 {
     items
         .iter()
-        .filter_map(|item| {
-            let dose = family
-                .doses
-                .iter()
-                .flatten()
-                .find(|dose| dose.id == item.id)?;
-            Some(i64::from(item.count) * i64::from(dose.doses))
-        })
+        .filter_map(|item| dose_for_item(family, item))
         .sum()
+}
+
+fn has_positive_item(items: &[HardKitItem], id: i32) -> bool {
+    items.iter().any(|item| item.id == id && item.count > 0)
 }
 
 fn shark_count(shark: i32, items: &[HardKitItem]) -> i64 {
@@ -207,12 +213,7 @@ pub fn hard_clue_kit(
     let has_dagger = ["dragon_dagger_p", "dragon_dagger"]
         .into_iter()
         .filter_map(|alias| data.item_by_alias(alias))
-        .any(|dagger| {
-            input
-                .items
-                .iter()
-                .any(|item| item.id == dagger.id && item.count > 0)
-        });
+        .any(|dagger| has_positive_item(input.items, dagger.id));
     if !has_dagger {
         return Err(DDS);
     }

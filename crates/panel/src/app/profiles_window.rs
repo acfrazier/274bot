@@ -480,6 +480,16 @@ fn profiles_editor(ui: &Ui, session: &mut Session, size: [f32; 2]) {
     }
 }
 
+pub(super) fn submit_draft_edit(
+    session: &mut Session,
+    field: frontend_core::command::ProfileDraftField,
+) {
+    let _ = session.submit(
+        OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(field))),
+        Targets::Application,
+    );
+}
+
 /// The edit form's fields, in the editor pane.
 fn profile_form_body(ui: &Ui, session: &mut Session) {
     {
@@ -499,12 +509,7 @@ fn profile_form_body(ui: &Ui, session: &mut Session) {
         .hint("username")
         .build();
     if username_changed {
-        let _ = session.submit(
-            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(
-                frontend_core::command::ProfileDraftField::Username,
-            ))),
-            Targets::Application,
-        );
+        submit_draft_edit(session, frontend_core::command::ProfileDraftField::Username);
     }
     ui.text_disabled("pass");
     if ui
@@ -513,12 +518,7 @@ fn profile_form_body(ui: &Ui, session: &mut Session) {
         .hint("password")
         .build()
     {
-        let _ = session.submit(
-            OperatorCommand::Profile(ProfileCommand::Form(FormCommand::EditProfileDraft(
-                frontend_core::command::ProfileDraftField::Password,
-            ))),
-            Targets::Application,
-        );
+        submit_draft_edit(session, frontend_core::command::ProfileDraftField::Password);
     }
     slot_capture_section(ui, session);
     slot_random_section(ui, session);

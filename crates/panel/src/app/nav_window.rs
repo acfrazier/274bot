@@ -323,6 +323,10 @@ fn commit_nav_feedback(
     }
 }
 
+fn nav_command(command: NavigationCommand) -> OperatorCommand {
+    OperatorCommand::Preferences(PreferencesCommand::Navigation(command))
+}
+
 /// Commit an edited Nav config: every operator preference that changed
 /// is its own command (`SetNavPreference`, `SetDangerLevel`); panel-owned
 /// presentation values submit only their changed members.
@@ -389,9 +393,7 @@ fn commit_nav_settings(
             session.remember_nav_preference(key, now);
             submit(
                 session,
-                OperatorCommand::Preferences(PreferencesCommand::Navigation(
-                    NavigationCommand::SetNavPreference(preference, now),
-                )),
+                nav_command(NavigationCommand::SetNavPreference(preference, now)),
             );
         }
     }
@@ -399,9 +401,7 @@ fn commit_nav_settings(
         session.remember_nav_preference("allow_danger_zones", after.allow_danger_zones);
         submit(
             session,
-            OperatorCommand::Preferences(PreferencesCommand::Navigation(
-                NavigationCommand::SetDangerLevel(after.danger_level()),
-            )),
+            nav_command(NavigationCommand::SetDangerLevel(after.danger_level())),
         );
     }
 

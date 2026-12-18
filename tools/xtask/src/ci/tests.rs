@@ -6,7 +6,9 @@ use std::process::Command;
 use super::cli::copy_log_tail;
 use super::env::{clear_cargo_run_package_environment, first_python_311_or_later};
 use super::flatc::flatc_version_from_manifest;
-use super::kiss::{KISS_CROSS_CRATE_GROUPS, KISS_TOOL_PACKAGES, kiss_targets};
+use super::kiss::{
+    KISS_CROSS_CRATE_GROUPS, KISS_TOOL_PACKAGES, cross_crate_dry_hits, kiss_targets,
+};
 use super::test_files::{inline_test_violations, layout_violations};
 use super::workflow::{check_missing_steps, inspect_workflow, is_setup_only, parse_run_steps};
 use super::{CLIPPY_COMMANDS, Step, StepKind, TEST_LANES, steps};
@@ -163,8 +165,13 @@ fn kiss_targets_check_each_crate_and_tool_package_on_its_own() {
     for package in KISS_TOOL_PACKAGES {
         assert!(names.contains(package), "missing tool package {package}");
     }
-    for (group, _) in KISS_CROSS_CRATE_GROUPS {
-        assert!(names.contains(group), "missing cross-crate group {group}");
+    for (group, members) in KISS_CROSS_CRATE_GROUPS {
+        for member in *members {
+            assert!(
+                root.join("crates").join(member).is_dir(),
+                "{group} targets missing crate crates/{member}"
+            );
+        }
     }
     for entry in std::fs::read_dir(root.join("crates")).expect("crates dir") {
         let name = entry
@@ -214,6 +221,20 @@ fn kiss_paths_override_replaces_package_discovery() {
 fn blank_kiss_paths_still_discover_each_package() {
     let targets = kiss_targets(&repository_root(), Some("   ")).expect("kiss targets");
     assert!(targets.len() > KISS_TOOL_PACKAGES.len());
+}
+
+#[test]
+fn cross_crate_dry_hits_only_flags_distinct_member_crates() {
+    let stdout = "\
+1.000  /repo/crates/panel/src/app/startup.rs:1-10  /repo/crates/tui/src/bin/args.rs:1-10\n\
+0.900  /repo/crates/panel/src/a.rs:1-10  /repo/crates/panel/src/b.rs:1-10\n\
+1.000  /repo/crates/script/src/a.rs:1-10  /repo/crates/script-js/schema/generated/x.rs:1-10\n\
+kiss: 1.00s\n";
+    let hits = cross_crate_dry_hits(stdout, &["frontend-core", "panel", "tui"]);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert!(hits[0].contains("crates/panel/src/app/startup.rs"));
+    let script_hits = cross_crate_dry_hits(stdout, &["script", "script-js"]);
+    assert!(script_hits.is_empty(), "{script_hits:?}");
 }
 
 #[test]
