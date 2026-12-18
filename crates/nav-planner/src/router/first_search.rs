@@ -603,6 +603,7 @@ fn core_kernel_outcome(
         allow_wilderness: opts.allow_wilderness,
         relax,
         inventory_can_grow: inventory_can_grow(env.graph, env.state, relax, opts.allow_teleports),
+        zones,
         cooperative_storage: false,
     };
     let first = drive_to_completion(FirstGoals::new_cooperative(

@@ -1,6 +1,6 @@
 //! Split from the monolithic router; see [`super`] for the module docs.
 use super::compact::CompactRoute;
-use super::edge_relax::edge_allowed;
+use super::edge_relax::inventory_can_grow_scan;
 use super::edge_relax::ProofGates;
 use super::edge_relax::Relax;
 use super::first_route::zone_goal_proof_cooperative;
@@ -278,26 +278,6 @@ async fn zone_goal_proof_capacity(
     )))
 }
 
-/// Whether any admissible edge returns items, which lets the inventory grow
-/// mid-search and widens the reachability proof.
-async fn inventory_can_grow_scan(
-    graph: &TransportGraph,
-    state: &WorldState,
-    relax: Relax,
-    allow_teleports: bool,
-) -> bool {
-    for edge in graph
-        .edges()
-        .chain(graph.teleports().filter(|_| allow_teleports))
-    {
-        work_unit().await;
-        if !edge.item_returns().is_empty() && edge_allowed(state, edge, relax) {
-            return true;
-        }
-    }
-    false
-}
-
 /// The preferred and fallback answers one completed first-goal search leaves.
 async fn first_pass_answers(
     materialization: FirstRouteMaterialization,
@@ -472,6 +452,7 @@ pub(crate) async fn first_search_core_compact(
                 options.allow_teleports,
             )
             .await,
+            zones,
             cooperative_storage: true,
         },
         targets,

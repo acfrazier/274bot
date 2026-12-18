@@ -7,6 +7,9 @@ use api_read::snapshot::WorldTile;
 
 use crate::collision::WorldCollision;
 use crate::essence::EssenceSession;
+use crate::router::edge_relax::inventory_can_grow_scan;
+use crate::router::edge_relax::ProofGates;
+use crate::router::edge_relax::ReverseClosure;
 use crate::router::entry_points::tile_in_any_avoid;
 use crate::router::goals::Goals;
 use crate::router::goals::KernelOutcome;
@@ -20,6 +23,7 @@ use crate::router::kernel_budget::seed::init_kernel_seed;
 use crate::router::kernel_budget::seed::KernelSeed;
 use crate::router::kernel_budget::seed::SeedInput;
 use crate::router::kernel_budget::teleports::expand_teleports;
+use crate::router::outcome::SearchCursorError;
 use crate::router::resources::Budget;
 use crate::router::resources::PackedSearchSlotExt;
 use crate::router::resources::SearchKey;
@@ -29,6 +33,7 @@ use crate::router::search_options::KernelPolicy;
 use crate::router::search_options::SearchEnv;
 use crate::router::sync::work_unit;
 use crate::router::sync::SYNCHRONOUS_WORK;
+use crate::router::target_costs::ReverseProof;
 use crate::router::target_costs::TargetCost;
 use crate::transport::TransportGraph;
 use crate::world_state::WorldState;
@@ -95,6 +100,7 @@ pub(crate) async fn search_kernel_budget<B: Budget>(
     policy: KernelPolicy<'_>,
     run: KernelRun<'_, '_, '_, '_, '_, B>,
 ) -> KernelOutcome {
+    let from = run.from;
     let mut run = match seed_kernel_run::<B>(env, policy, run).await {
         Ok(run) => run,
         Err(stop) => {
@@ -103,6 +109,16 @@ pub(crate) async fn search_kernel_budget<B: Budget>(
                 ..KernelOutcome::empty()
             }
         }
+    };
+    let single = match run.goals {
+        Goals::Single { to, .. } => Some(*to),
+        _ => None,
+    };
+    let Ok(mut proof) = single_zone_proof(&run, from, single.as_slice()).await else {
+        return KernelOutcome {
+            stop: SearchStop::Allocation,
+            ..KernelOutcome::empty()
+        };
     };
     let sync_mode = SYNCHRONOUS_WORK.get();
     let mut counters = LoopCounters { expanded: 0 };
@@ -121,6 +137,17 @@ pub(crate) async fn search_kernel_budget<B: Budget>(
                 );
             }
             PopOutcome::Continue(label) => {
+                if let Some(closure) = proof.as_mut() {
+                    match closure.step().await {
+                        Ok(Some(ReverseProof::Unreachable)) => break 'search,
+                        Ok(None) => {}
+                        Ok(Some(_)) => proof = None,
+                        Err(_) => {
+                            run.budget_stop = SearchStop::Allocation;
+                            break 'search;
+                        }
+                    }
+                }
                 if run.zones.is_some_and(|filter| {
                     run.goals.is_target(label.cur)
                         && filter.destination_only_at(&run.graph.wilderness, label.cur)
@@ -191,6 +218,37 @@ pub(crate) async fn search_kernel_budget<B: Budget>(
             stop,
         ),
     )
+}
+
+/// A teleport can connect a sealed local walk to the whole world. Prove the
+/// goal pocket closed in parallel with Dijkstra, never instead of a safe route.
+async fn single_zone_proof<'a, B: Budget>(
+    run: &BudgetRun<'a, '_, '_, '_, '_, B>,
+    from: WorldTile,
+    targets: &'a [WorldTile],
+) -> Result<Option<ReverseClosure<'a>>, SearchCursorError> {
+    let ([goal], Some(zones)) = (targets, run.zones) else {
+        return Ok(None);
+    };
+    if run.seed.allowed_teleports.is_empty() {
+        return Ok(None);
+    }
+    let gates = ProofGates {
+        collision: run.collision,
+        graph: run.graph,
+        state: run.state,
+        essence: run.policy.essence,
+        from,
+        use_teleports: true,
+        allow_wilderness: run.policy.allow_wilderness,
+        relax: run.policy.relax,
+        inventory_can_grow: inventory_can_grow_scan(run.graph, run.state, run.policy.relax, true)
+            .await,
+        zones: Some(zones),
+        cooperative_storage: run.klimits.cooperative_table_init,
+    };
+    let mut closure = ReverseClosure::new(gates, targets).await?;
+    Ok(closure.admit(*goal).await?.is_none().then_some(closure))
 }
 
 /// Destructure the search inputs, seed the kernel run and assemble the
