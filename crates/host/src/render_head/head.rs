@@ -169,7 +169,12 @@ impl Head {
         let identity = lease.identity();
         let budget = head_budget();
         let _budget_scope = RenderBudget::scope(&budget);
-        let renderer = crate::capacity::off_cpu_wait(|| Renderer::new_prefer(lowmem, !prefer_cpu));
+        let prefer = if prefer_cpu {
+            BackendKind::Cpu
+        } else {
+            BackendKind::Gpu
+        };
+        let renderer = crate::capacity::off_cpu_wait(|| Renderer::new_prefer(lowmem, prefer));
         render.output.attach_head(identity);
         #[cfg(feature = "render-diagnostics")]
         emit_budget_samples(&budget, identity, "initial");

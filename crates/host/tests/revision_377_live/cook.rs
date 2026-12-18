@@ -148,8 +148,10 @@ fn cook_377_route_a() -> Result<(), String> {
             };
             if let Some(result) = outcome {
                 if raster {
-                    let mut renderer =
-                        client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
+                    let mut renderer = client_adapter::render::Renderer::new_prefer(
+                        client.config.lowmem,
+                        client_adapter::render::backend::BackendKind::Cpu,
+                    );
                     let client_adapter::render::backend::FrameOutput::PixMap(pixels) =
                         client.redraw_with(&mut renderer)
                     else {

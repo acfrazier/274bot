@@ -38,7 +38,10 @@ impl Peer {
             client,
             snapshot: GameSnapshot::new(),
             pump: Pump::new(),
-            renderer: Renderer::new_prefer(false, false),
+            renderer: Renderer::new_prefer(
+                false,
+                client_adapter::render::backend::BackendKind::Cpu,
+            ),
         })
     }
 
@@ -132,9 +135,9 @@ impl Peer {
         let (fine_x, fine_z) = (player.x, player.z);
         for height in [100, 50, 150, 0] {
             self.render();
-            self.renderer
-                .get_overlay_pos(self.client.as_raw_mut(), fine_x, fine_z, height);
-            let center = (self.renderer.project_x + 4, self.renderer.project_y + 4);
+            let renderer = self.renderer.as_raw_mut();
+            renderer.get_overlay_pos(self.client.as_raw_mut(), fine_x, fine_z, height);
+            let center = (renderer.project_x + 4, renderer.project_y + 4);
             for (dx, dy) in [(0, 0), (-6, 0), (6, 0), (0, -8), (0, 8)] {
                 let (x, y) = (center.0 + dx, center.1 + dy);
                 if !(5..516).contains(&x) || !(5..338).contains(&y) {
@@ -222,13 +225,14 @@ impl Peer {
         }
         for height in [50, 0, 100] {
             self.render();
-            self.renderer.get_overlay_pos(
+            let renderer = self.renderer.as_raw_mut();
+            renderer.get_overlay_pos(
                 self.client.as_raw_mut(),
                 local_x * 128 + 64,
                 local_z * 128 + 64,
                 height,
             );
-            let center = (self.renderer.project_x + 4, self.renderer.project_y + 4);
+            let center = (renderer.project_x + 4, renderer.project_y + 4);
             for dx in [-12, -6, 0, 6, 12] {
                 for dy in [-12, -6, 0, 6, 12] {
                     let (x, y) = (center.0 + dx, center.1 + dy);

@@ -200,7 +200,10 @@ fn save_frame(
     detail: Value,
 ) -> Result<(), String> {
     client.as_raw_mut().draw = true;
-    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
+    let mut renderer = client_adapter::render::Renderer::new_prefer(
+        client.config.lowmem,
+        client_adapter::render::backend::BackendKind::Cpu,
+    );
     let output = client.redraw_with(&mut renderer);
     let client_adapter::render::backend::FrameOutput::PixMap(pixels) = output else {
         client.as_raw_mut().draw = false;

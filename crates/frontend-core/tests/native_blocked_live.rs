@@ -118,7 +118,10 @@ fn capture(
     directory: &std::path::Path,
     mut receipt: serde_json::Value,
 ) -> Result<PathBuf, String> {
-    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
+    let mut renderer = client_adapter::render::Renderer::new_prefer(
+        client.config.lowmem,
+        client_adapter::render::backend::BackendKind::Cpu,
+    );
     let was_draw = client.draw;
     client.set_draw(true);
     let frame = client.redraw_with(&mut renderer);

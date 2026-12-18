@@ -92,7 +92,10 @@ fn coins(snapshot: &GameSnapshot, coin_id: i32) -> i32 {
 
 fn save_frame(client: &mut Client, snapshot: &GameSnapshot, dir: &Path, name: &str, detail: Value) {
     client.as_raw_mut().draw = true;
-    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
+    let mut renderer = client_adapter::render::Renderer::new_prefer(
+        client.config.lowmem,
+        client_adapter::render::backend::BackendKind::Cpu,
+    );
     let client_adapter::render::backend::FrameOutput::PixMap(pixels) =
         client.redraw_with(&mut renderer)
     else {

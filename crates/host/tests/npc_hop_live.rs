@@ -67,7 +67,10 @@ fn save_arrival_frame(label: &str, client: &mut client_adapter::Client) {
     let Some(dir) = std::env::var_os("LIVE_EVIDENCE_DIR") else {
         return;
     };
-    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
+    let mut renderer = client_adapter::render::Renderer::new_prefer(
+        client.config.lowmem,
+        client_adapter::render::backend::BackendKind::Cpu,
+    );
     let client_adapter::render::backend::FrameOutput::PixMap(pixels) =
         client.redraw_with(&mut renderer)
     else {

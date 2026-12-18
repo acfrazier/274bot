@@ -33,7 +33,10 @@ fn save_arrival_frame(client: &mut Client) -> PathBuf {
     let evidence_dir =
         PathBuf::from(std::env::var_os("NAV_GANGPLANK_EVIDENCE_DIR").expect("evidence directory"));
     std::fs::create_dir_all(&evidence_dir).expect("create gangplank evidence directory");
-    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
+    let mut renderer = client_adapter::render::Renderer::new_prefer(
+        client.config.lowmem,
+        client_adapter::render::backend::BackendKind::Cpu,
+    );
     let client_adapter::render::backend::FrameOutput::PixMap(pixels) =
         client.redraw_with(&mut renderer)
     else {

@@ -1,11 +1,10 @@
 //! Render-world residency, paint flags, and redraw operations on the adapted `Client`.
 
+use super::Client;
+use crate::render::Renderer;
 use client::render::backend::FrameOutput;
 use client::render::budget::{BudgetCharge, RenderLimit};
 use client::render::nav_debug::NavDebugPaint;
-use client::render::Renderer;
-
-use super::Client;
 
 impl Client {
     /// Paint this client's current frame through `renderer`.

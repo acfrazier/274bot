@@ -218,8 +218,12 @@ fn render_ready_frame(client: &mut Client, prep: &mut SeedPrep) -> Result<(), St
     }
     let is_cpu_frame = CLIENT_ADAPTER_RENDERER.with(|cell| {
         let mut renderer = cell.borrow_mut();
-        let renderer =
-            renderer.get_or_insert_with(|| Renderer::new_prefer(client.config.lowmem, false));
+        let renderer = renderer.get_or_insert_with(|| {
+            Renderer::new_prefer(
+                client.config.lowmem,
+                client_adapter::render::backend::BackendKind::Cpu,
+            )
+        });
         let was_draw = client.draw;
         client.set_draw(true);
         let frame = client.redraw_with(renderer);

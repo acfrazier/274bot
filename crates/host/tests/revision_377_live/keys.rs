@@ -71,7 +71,10 @@ fn native_key_duration_377() -> Result<(), String> {
         runner.set_scene_settle(Duration::ZERO);
         runner.set_key_input(input.authority());
         let writer = EvidenceWriter::new(2);
-        let mut renderer = client_adapter::render::Renderer::new_prefer(false, false);
+        let mut renderer = client_adapter::render::Renderer::new_prefer(
+            false,
+            client_adapter::render::backend::BackendKind::Cpu,
+        );
         let mut jobs = Vec::new();
         let ch = GestureKey::ArrowLeft.shell_char();
         let deadline = Instant::now() + Duration::from_secs(30);

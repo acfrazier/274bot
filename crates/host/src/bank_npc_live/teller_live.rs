@@ -157,7 +157,10 @@ pub(crate) struct TellerFrame {
 
 pub(crate) fn render_teller_frame(client: &mut Client) -> Result<TellerFrame, String> {
     let render_start = Instant::now();
-    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
+    let mut renderer = client_adapter::render::Renderer::new_prefer(
+        client.config.lowmem,
+        client_adapter::render::backend::BackendKind::Cpu,
+    );
     let was_draw = client.draw;
     client.set_draw(true);
     let frame = client.redraw_with(&mut renderer);
