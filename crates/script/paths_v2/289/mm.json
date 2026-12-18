@@ -4,27 +4,12 @@
   "varp": "mm_main",
   "complete": 9,
   "members": true,
-  "prereqs": [
-    "grandtree",
-    "tree"
-  ],
+  "prereqs": ["grandtree", "tree"],
   "skills": [
-    {
-      "skill": "ranged",
-      "level": 40
-    },
-    {
-      "skill": "prayer",
-      "level": 90
-    },
-    {
-      "skill": "defence",
-      "level": 90
-    },
-    {
-      "skill": "hitpoints",
-      "level": 90
-    }
+    { "skill": "ranged", "level": 40 },
+    { "skill": "prayer", "level": 90 },
+    { "skill": "defence", "level": 90 },
+    { "skill": "hitpoints", "level": 90 }
   ],
   "must_keep": [
     "mm_gnome_royal_seal",
@@ -61,263 +46,379 @@
     "ring_of_dueling_1"
   ],
   "items": [
-    {
-      "item": "gold_bar",
-      "qty": 1
-    },
-    {
-      "item": "yew_shortbow",
-      "qty": 1
-    },
-    {
-      "item": "rune_arrow",
-      "qty": 300
-    },
-    {
-      "item": "3doseantipoison",
-      "qty": 3
-    },
-    {
-      "item": "4doseprayerrestore",
-      "qty": 4
-    },
-    {
-      "item": "ring_of_dueling_8",
-      "qty": 2
-    },
-    {
-      "item": "ball_of_wool",
-      "qty": 1
-    }
+    { "item": "gold_bar", "qty": 1 },
+    { "item": "yew_shortbow", "qty": 1 },
+    { "item": "rune_arrow", "qty": 300 },
+    { "item": "3doseantipoison", "qty": 3 },
+    { "item": "4doseprayerrestore", "qty": 4 },
+    { "item": "ring_of_dueling_8", "qty": 2 },
+    { "item": "ball_of_wool", "qty": 1 }
   ],
   "gear": {
     "style": "ranged",
-    "locked_slots": {
-      "weapon": "yew_shortbow",
-      "ammo": "rune_arrow"
-    }
+    "locked_slots": { "weapon": "yew_shortbow", "ammo": "rune_arrow" }
   },
   "food_hp": 120,
   "reserved_slots": 15,
+  "macros": {
+    "rub_ring_of_dueling": [
+      {
+        "kind": "interact",
+        "target_kind": "item",
+        "name": "ring_of_dueling_8",
+        "action": "Rub",
+        "choices": ["Al Kharid Duel Arena."],
+        "skip_if": {
+          "any": [
+            { "lacks_item": "ring_of_dueling_8" },
+            { "in_area": [3300, 3220, 3330, 3250, 0] }
+          ]
+        },
+        "comment": "Rub Ring of dueling(8) to Castle Wars if held and not already at Castle Wars"
+      },
+      {
+        "kind": "interact",
+        "target_kind": "item",
+        "name": "ring_of_dueling_7",
+        "action": "Rub",
+        "choices": ["Al Kharid Duel Arena."],
+        "skip_if": {
+          "any": [
+            { "lacks_item": "ring_of_dueling_7" },
+            { "in_area": [3300, 3220, 3330, 3250, 0] }
+          ]
+        },
+        "comment": "Rub Ring of dueling(7) to Castle Wars if held and not already at Castle Wars"
+      },
+      {
+        "kind": "interact",
+        "target_kind": "item",
+        "name": "ring_of_dueling_6",
+        "action": "Rub",
+        "choices": ["Al Kharid Duel Arena."],
+        "skip_if": {
+          "any": [
+            { "lacks_item": "ring_of_dueling_6" },
+            { "in_area": [3300, 3220, 3330, 3250, 0] }
+          ]
+        },
+        "comment": "Rub Ring of dueling(6) to Castle Wars if held and not already at Castle Wars"
+      },
+      {
+        "kind": "interact",
+        "target_kind": "item",
+        "name": "ring_of_dueling_5",
+        "action": "Rub",
+        "choices": ["Al Kharid Duel Arena."],
+        "skip_if": {
+          "any": [
+            { "lacks_item": "ring_of_dueling_5" },
+            { "in_area": [3300, 3220, 3330, 3250, 0] }
+          ]
+        },
+        "comment": "Rub Ring of dueling(5) to Castle Wars if held and not already at Castle Wars"
+      },
+      {
+        "kind": "interact",
+        "target_kind": "item",
+        "name": "ring_of_dueling_4",
+        "action": "Rub",
+        "choices": ["Al Kharid Duel Arena."],
+        "skip_if": {
+          "any": [
+            { "lacks_item": "ring_of_dueling_4" },
+            { "in_area": [3300, 3220, 3330, 3250, 0] }
+          ]
+        },
+        "comment": "Rub Ring of dueling(4) to Castle Wars if held and not already at Castle Wars"
+      },
+      {
+        "kind": "interact",
+        "target_kind": "item",
+        "name": "ring_of_dueling_3",
+        "action": "Rub",
+        "choices": ["Al Kharid Duel Arena."],
+        "skip_if": {
+          "any": [
+            { "lacks_item": "ring_of_dueling_3" },
+            { "in_area": [3300, 3220, 3330, 3250, 0] }
+          ]
+        },
+        "comment": "Rub Ring of dueling(3) to Castle Wars if held and not already at Castle Wars"
+      },
+      {
+        "kind": "interact",
+        "target_kind": "item",
+        "name": "ring_of_dueling_2",
+        "action": "Rub",
+        "choices": ["Al Kharid Duel Arena."],
+        "skip_if": {
+          "any": [
+            { "lacks_item": "ring_of_dueling_2" },
+            { "in_area": [3300, 3220, 3330, 3250, 0] }
+          ]
+        },
+        "comment": "Rub Ring of dueling(2) to Castle Wars if held and not already at Castle Wars"
+      },
+      {
+        "kind": "interact",
+        "target_kind": "item",
+        "name": "ring_of_dueling_1",
+        "action": "Rub",
+        "choices": ["Al Kharid Duel Arena."],
+        "skip_if": {
+          "any": [
+            { "lacks_item": "ring_of_dueling_1" },
+            { "in_area": [3300, 3220, 3330, 3250, 0] }
+          ]
+        },
+        "comment": "Rub Ring of dueling(1) to Castle Wars if held and not already at Castle Wars"
+      }
+    ],
+    "fly_to_ape_atoll": [
+      { "kind": "talk", "npc_id": 1407, "tile": [2484, 3486, 1], "choices": ["Yes"] },
+      { "kind": "talk", "npc_id": 1408, "tile": [2648, 4519, 0], "choices": ["Yes"] },
+      { "kind": "talk", "npc_id": 1419, "tile": [2891, 2724, 0] }
+    ],
+    "ape_tunnel_walk": [
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 4780,
+        "action": "Climb-down",
+        "tile": [2763, 2703, 0]
+      },
+      { "kind": "walk", "tile": [2785, 9106, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2764, 9115, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2788, 9119, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2801, 9102, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2809, 9116, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2792, 9129, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2764, 9131, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2739, 9136, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2718, 9135, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2738, 9129, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2718, 9119, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2721, 9110, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2740, 9099, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2716, 9097, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2694, 9097, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2696, 9123, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2704, 9145, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2731, 9146, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2759, 9144, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2787, 9142, 0], "radius": 0 }
+    ],
+    "drink_prayer_3": [
+      {
+        "kind": "interact",
+        "target_kind": "item",
+        "id": 2434,
+        "action": "Drink",
+        "skip_if": { "lacks_item": "4doseprayerrestore" },
+        "comment": "Drink 4doseprayerrestore (1/3) before Ape Atoll Temple"
+      },
+      {
+        "kind": "wait",
+        "ticks": 3,
+        "skip_if": { "lacks_item": "3doseprayerrestore" }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "item",
+        "id": 139,
+        "action": "Drink",
+        "skip_if": { "lacks_item": "3doseprayerrestore" },
+        "comment": "Drink 3doseprayerrestore (2/3) before Ape Atoll Temple"
+      },
+      {
+        "kind": "wait",
+        "ticks": 3,
+        "skip_if": { "lacks_item": "2doseprayerrestore" }
+      },
+      {
+        "kind": "interact",
+        "target_kind": "item",
+        "id": 141,
+        "action": "Drink",
+        "skip_if": { "lacks_item": "2doseprayerrestore" },
+        "comment": "Drink 2doseprayerrestore (3/3 -> full 90 prayer) before Ape Atoll Temple"
+      },
+      { "kind": "wait", "ticks": 2 }
+    ],
+    "marim_beach_to_throne": [
+      { "kind": "walk", "tile": [2777, 2713, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2751, 2717, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2725, 2721, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2725, 2730, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2720, 2750, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2720, 2765, 0], "radius": 0 },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 4787,
+        "action": "Open",
+        "tile": [2719, 2766, 0]
+      },
+      { "kind": "walk", "tile": [2736, 2773, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2747, 2759, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2770, 2761, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2793, 2761, 0], "radius": 0 }
+    ],
+    "marim_throne_to_crash": [
+      { "kind": "walk", "tile": [2793, 2761, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2770, 2761, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2747, 2759, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2736, 2773, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2720, 2767, 0], "radius": 0 },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 4787,
+        "action": "Open",
+        "tile": [2719, 2766, 0]
+      },
+      { "kind": "walk", "tile": [2720, 2750, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2725, 2730, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2725, 2721, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2751, 2717, 0], "radius": 0 },
+      { "kind": "walk", "tile": [2777, 2713, 0], "radius": 0 },
+      {
+        "kind": "interact",
+        "target_kind": "item",
+        "name": "yew_shortbow",
+        "action": "Wield",
+        "skip_if": { "worn_item": "yew_shortbow" }
+      },
+      { "kind": "talk", "npc_id": 1419, "tile": [2803, 2707, 0] },
+      {
+        "kind": "talk",
+        "npc_id": 1408,
+        "tile": [2897, 2727, 0],
+        "choices": ["I need to return to your kingdom."]
+      }
+    ]
+  },
   "sequences": [
     {
       "stage": 0,
-      "journal_markers": [
-        "I exposed the treachery"
-      ],
+      "journal_markers": ["I exposed the treachery"],
       "steps": [
         {
           "kind": "acquire",
           "item": "gold_bar",
           "qty": 1,
-          "skip_if": {
-            "has_item": "gold_bar",
-            "has_qty": 1
-          }
+          "skip_if": { "has_item": "gold_bar", "has_qty": 1 }
         },
         {
           "kind": "acquire",
           "item": "yew_shortbow",
           "qty": 1,
-          "skip_if": {
-            "has_item": "yew_shortbow",
-            "has_qty": 1
-          }
+          "skip_if": { "has_item": "yew_shortbow", "has_qty": 1 }
         },
         {
           "kind": "acquire",
           "item": "rune_arrow",
           "qty": 300,
-          "skip_if": {
-            "has_item": "rune_arrow",
-            "has_qty": 300
-          }
+          "skip_if": { "has_item": "rune_arrow", "has_qty": 300 }
         },
         {
           "kind": "acquire",
           "item": "3doseantipoison",
           "qty": 3,
-          "skip_if": {
-            "has_item": "3doseantipoison",
-            "has_qty": 3
-          }
+          "skip_if": { "has_item": "3doseantipoison", "has_qty": 3 }
         },
         {
           "kind": "acquire",
           "item": "4doseprayerrestore",
           "qty": 4,
-          "skip_if": {
-            "has_item": "4doseprayerrestore",
-            "has_qty": 4
-          }
+          "skip_if": { "has_item": "4doseprayerrestore", "has_qty": 4 }
         },
         {
           "kind": "acquire",
           "item": "ring_of_dueling_8",
           "qty": 1,
-          "skip_if": {
-            "has_item": "ring_of_dueling_8",
-            "has_qty": 1
-          }
+          "skip_if": { "has_item": "ring_of_dueling_8", "has_qty": 1 }
         },
         {
           "kind": "acquire",
           "item": "ball_of_wool",
           "qty": 1,
-          "skip_if": {
-            "has_item": "ball_of_wool",
-            "has_qty": 1
-          }
+          "skip_if": { "has_item": "ball_of_wool", "has_qty": 1 }
         },
         {
           "kind": "equip",
           "style": "ranged",
-          "locked_slots": {
-            "weapon": "yew_shortbow",
-            "ammo": "rune_arrow"
-          },
+          "locked_slots": { "weapon": "yew_shortbow", "ammo": "rune_arrow" },
           "food_hp": 120,
           "reserved_slots": 15
         },
         {
           "kind": "talk",
           "npc_id": 670,
-          "tile": [
-            2466,
-            3497,
-            0
-          ],
-          "choices": [
-            "You seem worried, what's up?",
-            "I'd be happy to help!",
-            "Yes"
-          ]
+          "tile": [2466, 3497, 0],
+          "choices": ["You seem worried, what's up?", "I'd be happy to help!", "Yes"]
         },
         {
           "kind": "equip",
           "style": "ranged",
-          "locked_slots": {
-            "weapon": "yew_shortbow",
-            "ammo": "rune_arrow"
-          },
+          "locked_slots": { "weapon": "yew_shortbow", "ammo": "rune_arrow" },
           "food_hp": 120,
           "reserved_slots": 16,
           "comment": "Top up sharks to survive Ape Atoll archers after acquiring quest supplies"
         },
-        {
-          "kind": "wait",
-          "ticks": 1,
-          "close_modal": true
-        }
+        { "kind": "wait", "ticks": 1, "close_modal": true }
       ]
     },
     {
       "stage": 1,
-      "journal_markers": [
-        "I have agreed to investigate",
-        "Narnode has given me a copy"
-      ],
+      "journal_markers": ["I have agreed to investigate", "Narnode has given me a copy"],
       "steps": [
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 1747,
           "action": "Climb-up",
-          "tile": [
-            2466,
-            3495,
-            0
-          ],
-          "skip_if": {
-            "not_in_area": [
-              2432,
-              3456,
-              2495,
-              3519,
-              0
-            ]
-          }
+          "tile": [2466, 3495, 0],
+          "skip_if": { "not_in_area": [2432, 3456, 2495, 3519, 0] }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 1748,
           "action": "Climb-up",
-          "tile": [
-            2466,
-            3495,
-            1
-          ],
-          "skip_if": {
-            "not_in_area": [
-              2432,
-              3456,
-              2495,
-              3519,
-              1
-            ]
-          }
+          "tile": [2466, 3495, 1],
+          "skip_if": { "not_in_area": [2432, 3456, 2495, 3519, 1] }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 2884,
           "action": "Climb-up",
-          "tile": [
-            2466,
-            3495,
-            2
-          ],
-          "skip_if": {
-            "not_in_area": [
-              2432,
-              3456,
-              2495,
-              3519,
-              2
-            ]
-          }
+          "tile": [2466, 3495, 2],
+          "skip_if": { "not_in_area": [2432, 3456, 2495, 3519, 2] }
         },
         {
           "kind": "talk",
           "npc_id": 170,
-          "tile": [
-            2464,
-            3501,
-            3
-          ],
-          "choices": [
-            "Can you take me on the glider?"
-          ]
+          "tile": [2464, 3501, 3],
+          "choices": ["Can you take me on the glider?"]
         },
-        {
-          "kind": "widget",
-          "component_id": 824
-        },
+        { "kind": "widget", "component_id": 824 },
         {
           "kind": "combat",
           "npc_id": 132,
-          "tile": [
-            2923,
-            3027,
-            0
-          ],
+          "tile": [2923, 3027, 0],
           "neural": false,
           "loot": "mm_normal_monkey_bones",
-          "skip_if": {
-            "has_item": "mm_normal_monkey_bones"
-          }
+          "skip_if": { "has_item": "mm_normal_monkey_bones" }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 2438,
           "action": "Open",
-          "tile": [
-            2945,
-            3041,
-            0
-          ],
+          "tile": [2945, 3041, 0],
           "radius": 1
         }
       ]
@@ -337,143 +438,64 @@
         "I found Lumdo"
       ],
       "steps": [
-        {
-          "kind": "talk",
-          "npc_id": 1427,
-          "tile": [
-            2956,
-            3025,
-            0
-          ]
-        },
+        { "kind": "talk", "npc_id": 1427, "tile": [2956, 3025, 0] },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 2438,
           "action": "Open",
-          "tile": [
-            2945,
-            3041,
-            0
-          ],
+          "tile": [2945, 3041, 0],
           "radius": 1
         },
         {
           "kind": "talk",
           "npc_id": 170,
-          "tile": [
-            2970,
-            2973,
-            0
-          ],
-          "choices": [
-            "Can you take me on the glider?"
-          ]
+          "tile": [2970, 2973, 0],
+          "choices": ["Can you take me on the glider?"]
         },
-        {
-          "kind": "widget",
-          "component_id": 825
-        },
+        { "kind": "widget", "component_id": 825 },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 1746,
           "action": "Climb-down",
-          "tile": [
-            2466,
-            3495,
-            3
-          ],
-          "skip_if": {
-            "not_in_area": [
-              2432,
-              3456,
-              2495,
-              3519,
-              3
-            ]
-          }
+          "tile": [2466, 3495, 3],
+          "skip_if": { "not_in_area": [2432, 3456, 2495, 3519, 3] }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 2884,
           "action": "Climb-down",
-          "tile": [
-            2466,
-            3495,
-            2
-          ],
-          "skip_if": {
-            "not_in_area": [
-              2432,
-              3456,
-              2495,
-              3519,
-              2
-            ]
-          }
+          "tile": [2466, 3495, 2],
+          "skip_if": { "not_in_area": [2432, 3456, 2495, 3519, 2] }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 1748,
           "action": "Climb-down",
-          "tile": [
-            2466,
-            3495,
-            1
-          ],
-          "skip_if": {
-            "not_in_area": [
-              2432,
-              3456,
-              2495,
-              3519,
-              1
-            ]
-          }
+          "tile": [2466, 3495, 1],
+          "skip_if": { "not_in_area": [2432, 3456, 2495, 3519, 1] }
         },
         {
           "kind": "talk",
           "npc_id": 670,
-          "tile": [
-            2466,
-            3497,
-            0
-          ],
-          "skip_if": {
-            "has_item": "mm_narnode_orders"
-          }
+          "tile": [2466, 3497, 0],
+          "skip_if": { "has_item": "mm_narnode_orders" }
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 1747,
           "action": "Climb-up",
-          "tile": [
-            2466,
-            3495,
-            0
-          ],
-          "skip_if": {
-            "not_in_area": [
-              2432,
-              3456,
-              2495,
-              3519,
-              0
-            ]
-          }
+          "tile": [2466, 3495, 0],
+          "skip_if": { "not_in_area": [2432, 3456, 2495, 3519, 0] }
         },
         {
           "kind": "talk",
           "npc_id": 1407,
-          "tile": [
-            2484,
-            3486,
-            1
-          ],
+          "tile": [2484, 3486, 1],
           "choices": [
             "Talk about the journey...",
             "Return to previous menu",
@@ -489,14 +511,8 @@
         {
           "kind": "talk",
           "npc_id": 1407,
-          "tile": [
-            2392,
-            9890,
-            0
-          ],
-          "choices": [
-            "What is reinitialisation?"
-          ],
+          "tile": [2392, 9890, 0],
+          "choices": ["What is reinitialisation?"],
           "until_dialog": "reinitialisation"
         },
         {
@@ -504,1645 +520,414 @@
           "target_kind": "loc",
           "id": 4871,
           "action": "Operate",
-          "tile": [
-            2394,
-            9883,
-            0
-          ],
+          "tile": [2394, 9883, 0],
           "radius": 2
         },
         {
           "kind": "custom",
           "handler": "mm_puzzle",
-          "args": {
-            "pieces": "reinitialisation",
-            "arrival": [
-              2649,
-              4507,
-              0
-            ]
-          }
+          "args": { "pieces": "reinitialisation", "arrival": [2649, 4507, 0] }
         },
         {
           "kind": "talk",
           "npc_id": 1407,
-          "tile": [
-            2648,
-            4514,
-            0
-          ],
+          "tile": [2648, 4514, 0],
           "until_dialog": "when you are ready to leave"
         },
         {
           "kind": "talk",
           "npc_id": 1408,
-          "tile": [
-            2648,
-            4519,
-            0
-          ],
-          "choices": [
-            "Yes"
-          ],
+          "tile": [2648, 4519, 0],
+          "choices": ["Yes"],
           "until_dialog": "As you wish.",
           "rewind_to": 13
         },
         {
           "kind": "talk",
           "npc_id": 1408,
-          "tile": [
-            2897,
-            2727,
-            0
-          ],
+          "tile": [2897, 2727, 0],
           "comment": "First crash-site introduction; not the return flight."
         },
-        {
-          "kind": "talk",
-          "npc_id": 1419,
-          "tile": [
-            2891,
-            2724,
-            0
-          ]
-        },
+        { "kind": "talk", "npc_id": 1419, "tile": [2891, 2724, 0] },
         {
           "kind": "talk",
           "npc_id": 1408,
-          "tile": [
-            2897,
-            2727,
-            0
-          ],
-          "choices": [
-            "I cannot convince Lumdo to take us to the island..."
-          ],
+          "tile": [2897, 2727, 0],
+          "choices": ["I cannot convince Lumdo to take us to the island..."],
           "until_dialog": "Return here when you are done"
         },
         {
           "kind": "talk",
           "npc_id": 1419,
-          "tile": [
-            2891,
-            2724,
-            0
-          ],
-          "choices": [
-            "Yes"
-          ],
-          "skip_if": {
-            "not_in_area": [
-              2880,
-              2700,
-              2940,
-              2750,
-              0
-            ]
-          },
+          "tile": [2891, 2724, 0],
+          "choices": ["Yes"],
+          "skip_if": { "not_in_area": [2880, 2700, 2940, 2750, 0] },
           "comment": "Return to Lumdo with Waydar's authorization to row to Ape Atoll"
         },
-        {
-          "kind": "wait",
-          "ticks": 1,
-          "close_modal": true
-        }
+        { "kind": "wait", "ticks": 1, "close_modal": true }
       ]
     },
     {
       "stage": 3,
-      "journal_markers": [
-        "Chapter 2:",
-        "I must see the squad mage",
-        "I am collecting items for"
-      ],
+      "journal_markers": ["Chapter 2:", "I must see the squad mage", "I am collecting items for"],
       "steps": [
         {
           "kind": "interact",
           "target_kind": "item",
           "name": "3doseantipoison",
           "action": "Drink",
-          "skip_if": {
-            "lacks_item": "3doseantipoison"
-          }
+          "skip_if": { "lacks_item": "3doseantipoison" }
         },
         {
           "kind": "walk",
-          "tile": [
-            2805,
-            2710,
-            0
-          ],
+          "tile": [2805, 2710, 0],
           "radius": 3,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
           "comment": "Step southwest off the Ape Atoll landing beach"
         },
         {
           "kind": "walk",
-          "tile": [
-            2792,
-            2709,
-            0
-          ],
+          "tile": [2792, 2709, 0],
           "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
           "comment": "Step west along the Ape Atoll south shore"
         },
         {
           "kind": "walk",
-          "tile": [
-            2788,
-            2712,
-            0
-          ],
+          "tile": [2788, 2712, 0],
           "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
           "comment": "Step north-west clear of the (2791,2713) bamboo pocket"
         },
         {
           "kind": "walk",
-          "tile": [
-            2783,
-            2715,
-            0
-          ],
+          "tile": [2783, 2715, 0],
           "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
           "comment": "Step onto the open z=2715 Ape Atoll corridor"
         },
         {
           "kind": "walk",
-          "tile": [
-            2777,
-            2715,
-            0
-          ],
+          "tile": [2777, 2715, 0],
           "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
           "comment": "Walk west along the open z=2715 Ape Atoll corridor"
         },
         {
           "kind": "walk",
-          "tile": [
-            2778,
-            2715,
-            0
-          ],
+          "tile": [2778, 2715, 0],
           "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
           "comment": "Stay on open Ape Atoll corridor tile (2778, 2715) instead of isolated (2777, 2713)"
         },
         {
           "kind": "walk",
-          "tile": [
-            2769,
-            2716,
-            0
-          ],
+          "tile": [2769, 2716, 0],
           "radius": 3,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
           "comment": "Hop west along open z=2716 Ape Atoll trail"
         },
         {
           "kind": "walk",
-          "tile": [
-            2760,
-            2716,
-            0
-          ],
+          "tile": [2760, 2716, 0],
           "radius": 3,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
           "comment": "Continue west through open grass toward (2751, 2717)"
         },
         {
           "kind": "walk",
-          "tile": [
-            2756,
-            2715,
-            0
-          ],
+          "tile": [2756, 2715, 0],
           "radius": 2,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
           "comment": "Step around the tree at (2754, 2717) along the open z=2715 grass corridor"
         },
         {
           "kind": "walk",
-          "tile": [
-            2750,
-            2715,
-            0
-          ],
+          "tile": [2750, 2715, 0],
           "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
           "comment": "Step south toward the open z=2711 corridor to bypass the bamboo cluster at (2745..2749, 2716..2718)"
         },
         {
           "kind": "walk",
-          "tile": [
-            2750,
-            2711,
-            0
-          ],
+          "tile": [2750, 2711, 0],
           "radius": 0,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
           "comment": "Drop directly onto unobstructed z=2711 east-west corridor south of (2749, 2712) bamboo"
         },
         {
           "kind": "walk",
-          "tile": [
-            2738,
-            2711,
-            0
-          ],
+          "tile": [2738, 2711, 0],
           "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
           "comment": "Walk west along completely clear z=2711 lane past (2749, 2712) bamboo"
         },
         {
           "kind": "walk",
-          "tile": [
-            2734,
-            2712,
-            0
-          ],
+          "tile": [2734, 2712, 0],
           "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
           "comment": "Step onto open x=2734 north-south lane"
         },
         {
           "kind": "walk",
-          "tile": [
-            2734,
-            2720,
-            0
-          ],
+          "tile": [2734, 2720, 0],
           "radius": 1,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
           "comment": "Walk north along completely clear x=2734 lane to z=2720"
         },
         {
           "kind": "walk",
-          "tile": [
-            2738,
-            2720,
-            0
-          ],
+          "tile": [2738, 2720, 0],
           "radius": 2,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
           "comment": "Step east along open z=2720 lane toward Ape Atoll southwest corner"
         },
         {
           "kind": "walk",
-          "tile": [
-            2725,
-            2721,
-            0
-          ],
+          "tile": [2725, 2721, 0],
           "radius": 2,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          }
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] }
         },
         {
           "kind": "walk",
-          "tile": [
-            2725,
-            2730,
-            0
-          ],
+          "tile": [2725, 2730, 0],
           "radius": 0,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          }
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] }
         },
         {
           "kind": "walk",
-          "tile": [
-            2720,
-            2746,
-            0
-          ],
+          "tile": [2720, 2746, 0],
           "radius": 0,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          }
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] }
         },
         {
           "kind": "walk",
-          "tile": [
-            2720,
-            2754,
-            0
-          ],
+          "tile": [2720, 2754, 0],
           "radius": 0,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          }
+          "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] }
         },
         {
-          "kind": "wait",
-          "ticks": 10,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
-          "comment": "Stay exposed until the knockout actually moves us into the cell."
-        },
-        {
-          "kind": "wait",
-          "ticks": 10
-        },
-        {
-          "kind": "custom",
-          "handler": "mm_jail_escape",
-          "comment": "Pick the cell lock and sneak past the mm_jail_patrol gorillas to the jail's south-west exit."
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2783,
-            2787,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 20,
-          "comment": "A monkey guard knockout relocates us into the cell; rewind to the knockout wait and escape again."
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2791,
-            2772,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 20,
-          "comment": "A monkey guard knockout relocates us into the cell; rewind to the knockout wait and escape again."
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1411,
-          "tile": [
-            2805,
-            2762,
-            0
-          ],
-          "rewind_to": 20
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2804,
-            2770,
-            0
-          ],
-          "radius": 2,
-          "rewind_to": 20,
-          "comment": "Leave Garkor's eastern garden via the clear north-east lane instead of stalling on the western fence"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2791,
-            2772,
-            0
-          ],
-          "radius": 2,
-          "rewind_to": 20,
-          "comment": "Loop north around the palisade wall before heading south-west to the trapdoor"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2785,
-            2759,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 20
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2764,
-            2763,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 20
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 4710,
-          "action": "Open",
-          "tile": [
-            2764,
-            2764,
-            0
-          ],
-          "rewind_to": 20
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2767,
-            2766,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 20
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2768,
-            2769,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 20
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 4715,
-          "action": "Search",
-          "tile": [
-            2767,
-            2769,
-            0
-          ],
-          "choices": [
-            "Yes"
-          ],
-          "until_item": "mm_monkey_dentures",
-          "skip_if": {
-            "has_item": "mm_monkey_dentures"
-          },
-          "comment": "Approach from the east, outside the sleeping guard rectangle.",
-          "rewind_to": 20
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2768,
-            2766,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 20
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 4714,
-          "action": "Search",
-          "tile": [
-            2769,
-            2765,
-            0
-          ],
-          "choices": [
-            "Yes, I'm sure."
-          ],
-          "rewind_to": 20,
-          "until_in_area": [
-            2750,
-            9100,
-            2820,
-            9220,
-            0
+          "kind": "repeat",
+          "comment": "Escape Ape Atoll jail, visit Garkor, and search bamboo hut crate for monkey dentures",
+          "steps": [
+            {
+              "kind": "wait",
+              "ticks": 10,
+              "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
+              "comment": "Stay exposed until the knockout actually moves us into the cell."
+            },
+            { "kind": "wait", "ticks": 10 },
+            {
+              "kind": "custom",
+              "handler": "mm_jail_escape",
+              "comment": "Pick the cell lock and sneak past the mm_jail_patrol gorillas to the jail's south-west exit."
+            },
+            {
+              "kind": "walk",
+              "tile": [2783, 2787, 0],
+              "radius": 0,
+              "rewind_to": 0,
+              "comment": "A monkey guard knockout relocates us into the cell; rewind to the knockout wait and escape again."
+            },
+            {
+              "kind": "walk",
+              "tile": [2791, 2772, 0],
+              "radius": 0,
+              "rewind_to": 0,
+              "comment": "A monkey guard knockout relocates us into the cell; rewind to the knockout wait and escape again."
+            },
+            { "kind": "talk", "npc_id": 1411, "tile": [2805, 2762, 0], "rewind_to": 0 },
+            {
+              "kind": "walk",
+              "tile": [2804, 2770, 0],
+              "radius": 2,
+              "rewind_to": 0,
+              "comment": "Leave Garkor's eastern garden via the clear north-east lane instead of stalling on the western fence"
+            },
+            {
+              "kind": "walk",
+              "tile": [2791, 2772, 0],
+              "radius": 2,
+              "rewind_to": 0,
+              "comment": "Loop north around the palisade wall before heading south-west to the trapdoor"
+            },
+            { "kind": "walk", "tile": [2785, 2759, 0], "radius": 0, "rewind_to": 0 },
+            { "kind": "walk", "tile": [2764, 2763, 0], "radius": 0, "rewind_to": 0 },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 4710,
+              "action": "Open",
+              "tile": [2764, 2764, 0],
+              "rewind_to": 0
+            },
+            { "kind": "walk", "tile": [2767, 2766, 0], "radius": 0, "rewind_to": 0 },
+            { "kind": "walk", "tile": [2768, 2769, 0], "radius": 0, "rewind_to": 0 },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 4715,
+              "action": "Search",
+              "tile": [2767, 2769, 0],
+              "choices": ["Yes"],
+              "until_item": "mm_monkey_dentures",
+              "skip_if": { "has_item": "mm_monkey_dentures" },
+              "comment": "Approach from the east, outside the sleeping guard rectangle.",
+              "rewind_to": 0
+            },
+            { "kind": "walk", "tile": [2768, 2766, 0], "radius": 0, "rewind_to": 0 },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 4714,
+              "action": "Search",
+              "tile": [2769, 2765, 0],
+              "choices": ["Yes, I'm sure."],
+              "rewind_to": 0,
+              "until_in_area": [2750, 9100, 2820, 9220, 0]
+            }
           ]
         },
-        {
-          "kind": "walk",
-          "tile": [
-            2782,
-            9173,
-            0
-          ],
-          "radius": 0
-        },
+        { "kind": "walk", "tile": [2782, 9173, 0], "radius": 0 },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 4724,
           "action": "Search",
-          "tile": [
-            2782,
-            9172,
-            0
-          ],
-          "choices": [
-            "Yes"
-          ],
+          "tile": [2782, 9172, 0],
+          "choices": ["Yes"],
           "until_item": "mm_monkey_amulet_mould",
-          "skip_if": {
-            "has_item": "mm_monkey_amulet_mould"
-          }
+          "skip_if": { "has_item": "mm_monkey_amulet_mould" }
         },
-        {
-          "kind": "walk",
-          "tile": [
-            2786,
-            9169,
-            0
-          ],
-          "radius": 0
-        },
+        { "kind": "walk", "tile": [2786, 9169, 0], "radius": 0 },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 4722,
           "action": "Search",
-          "tile": [
-            2786,
-            9170,
-            0
-          ],
-          "choices": [
-            "Yes"
-          ],
+          "tile": [2786, 9170, 0],
+          "choices": ["Yes"],
           "until_item": "banana",
           "until_qty": 5,
-          "skip_if": {
-            "has_item": "banana",
-            "has_qty": 5
-          }
+          "skip_if": { "has_item": "banana", "has_qty": 5 }
         },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_8",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_8"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(8) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_7",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_7"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(7) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_6",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_6"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(6) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_5",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_5"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(5) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_4",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_4"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(4) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_3",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_3"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(3) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_2",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_2"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(2) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_1",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_1"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(1) to Castle Wars if held and not already at Castle Wars"
-        },
+        { "kind": "call", "name": "rub_ring_of_dueling" },
         {
           "kind": "equip",
           "style": "ranged",
-          "locked_slots": {
-            "weapon": "yew_shortbow",
-            "ammo": "rune_arrow"
-          },
+          "locked_slots": { "weapon": "yew_shortbow", "ammo": "rune_arrow" },
           "food_hp": 160,
           "reserved_slots": 0,
           "comment": "Restock fresh sharks at Castle Wars bank before entering the Ape Atoll zombie/skeleton tunnel"
         },
-        {
-          "kind": "talk",
-          "npc_id": 1407,
-          "tile": [
-            2484,
-            3486,
-            1
-          ],
-          "choices": [
-            "Yes"
-          ]
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1408,
-          "tile": [
-            2648,
-            4519,
-            0
-          ],
-          "choices": [
-            "Yes"
-          ]
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1419,
-          "tile": [
-            2891,
-            2724,
-            0
-          ]
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2780,
-            2704,
-            0
-          ],
-          "radius": 0
-        },
+        { "kind": "call", "name": "fly_to_ape_atoll" },
+        { "kind": "walk", "tile": [2780, 2704, 0], "radius": 0 },
         {
           "kind": "interact",
           "target_kind": "item",
           "name": "3doseantipoison",
           "action": "Drink",
-          "skip_if": {
-            "lacks_item": "3doseantipoison"
-          }
+          "skip_if": { "lacks_item": "3doseantipoison" }
         },
         {
           "kind": "widget",
           "component_id": 5623,
           "comment": "Enable Protect from Melee before entering the Ape Atoll zombie/skeleton tunnel"
         },
+        { "kind": "call", "name": "ape_tunnel_walk" },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 4780,
-          "action": "Climb-down",
-          "tile": [
-            2763,
-            2703,
-            0
+          "kind": "repeat",
+          "comment": "Hand gold bar, dentures, and mould to Zooknock (retries if falling rock interrupts)",
+          "until": { "has_item": "mm_enchanted_gold_bar" },
+          "max_iters": 4,
+          "steps": [
+            {
+              "kind": "talk",
+              "npc_id": 1425,
+              "tile": [2804, 9145, 0],
+              "choices": ["What do we need for the monkey amulet?", "I'll be back later."],
+              "skip_if": { "has_item": "mm_enchanted_gold_bar" },
+              "comment": "Finish Zooknock intro (checkpointed; re-entered via rewind_to if falling rocks interrupt)",
+              "until_dialog": "What do we need for the monkey amulet?"
+            },
+            {
+              "kind": "use",
+              "item": "gold_bar",
+              "target_kind": "npc",
+              "target_id": 1425,
+              "tile": [2804, 9145, 0],
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "gold_bar" },
+                  { "has_item": "mm_enchanted_gold_bar" }
+                ]
+              }
+            },
+            {
+              "kind": "talk",
+              "continue_only": true,
+              "skip_if": { "has_item": "mm_enchanted_gold_bar" }
+            },
+            {
+              "kind": "use",
+              "item": "mm_monkey_dentures",
+              "target_kind": "npc",
+              "target_id": 1425,
+              "tile": [2804, 9145, 0],
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "mm_monkey_dentures" },
+                  { "has_item": "mm_enchanted_gold_bar" }
+                ]
+              }
+            },
+            {
+              "kind": "talk",
+              "continue_only": true,
+              "skip_if": { "has_item": "mm_enchanted_gold_bar" }
+            },
+            {
+              "kind": "use",
+              "item": "mm_monkey_amulet_mould",
+              "target_kind": "npc",
+              "target_id": 1425,
+              "tile": [2804, 9145, 0],
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "mm_monkey_amulet_mould" },
+                  { "has_item": "mm_enchanted_gold_bar" }
+                ]
+              }
+            },
+            {
+              "kind": "talk",
+              "continue_only": true,
+              "skip_if": { "has_item": "mm_enchanted_gold_bar" }
+            },
+            {
+              "kind": "wait",
+              "ticks": 5,
+              "skip_if": { "has_item": "mm_enchanted_gold_bar" },
+              "comment": "Wait for p_delay(4) in ~mm_zooknock_amulet_check before enchanted bar is added"
+            },
+            {
+              "kind": "talk",
+              "continue_only": true,
+              "comment": "Dismiss Zooknock enchanted gold bar doubleobjbox"
+            }
           ]
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2785,
-            9106,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2764,
-            9115,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2788,
-            9119,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2801,
-            9102,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2809,
-            9116,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2792,
-            9129,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2764,
-            9131,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2739,
-            9136,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2718,
-            9135,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2738,
-            9129,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2718,
-            9119,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2721,
-            9110,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2740,
-            9099,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2716,
-            9097,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2694,
-            9097,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2696,
-            9123,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2704,
-            9145,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2731,
-            9146,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2759,
-            9144,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2787,
-            9142,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1425,
-          "tile": [
-            2804,
-            9145,
-            0
-          ],
-          "choices": [
-            "What do we need for the monkey amulet?",
-            "I'll be back later."
-          ],
-          "skip_if": {
-            "has_item": "mm_enchanted_gold_bar"
-          },
-          "comment": "Finish Zooknock intro (checkpointed; re-entered via rewind_to if falling rocks interrupt)",
-          "until_dialog": "What do we need for the monkey amulet?"
-        },
-        {
-          "kind": "use",
-          "item": "gold_bar",
-          "target_kind": "npc",
-          "target_id": 1425,
-          "tile": [
-            2804,
-            9145,
-            0
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "gold_bar"
-              },
-              {
-                "has_item": "mm_enchanted_gold_bar"
-              }
-            ]
-          }
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "has_item": "mm_enchanted_gold_bar"
-          }
-        },
-        {
-          "kind": "use",
-          "item": "mm_monkey_dentures",
-          "target_kind": "npc",
-          "target_id": 1425,
-          "tile": [
-            2804,
-            9145,
-            0
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "mm_monkey_dentures"
-              },
-              {
-                "has_item": "mm_enchanted_gold_bar"
-              }
-            ]
-          }
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "has_item": "mm_enchanted_gold_bar"
-          }
-        },
-        {
-          "kind": "use",
-          "item": "mm_monkey_amulet_mould",
-          "target_kind": "npc",
-          "target_id": 1425,
-          "tile": [
-            2804,
-            9145,
-            0
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "mm_monkey_amulet_mould"
-              },
-              {
-                "has_item": "mm_enchanted_gold_bar"
-              }
-            ]
-          }
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "has_item": "mm_enchanted_gold_bar"
-          }
-        },
-        {
-          "kind": "wait",
-          "ticks": 5,
-          "skip_if": {
-            "has_item": "mm_enchanted_gold_bar"
-          },
-          "comment": "Wait for p_delay(4) in ~mm_zooknock_amulet_check before enchanted bar is added"
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "comment": "Dismiss Zooknock enchanted gold bar doubleobjbox"
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1425,
-          "tile": [
-            2804,
-            9145,
-            0
-          ],
-          "choices": [
-            "What do we need for the monkey amulet?",
-            "I'll be back later."
-          ],
-          "until_dialog": "What do we need for the monkey amulet?",
-          "skip_if": {
-            "has_item": "mm_enchanted_gold_bar"
-          },
-          "comment": "Retry Zooknock intro if falling rock interrupted pass 1"
-        },
-        {
-          "kind": "use",
-          "item": "gold_bar",
-          "target_kind": "npc",
-          "target_id": 1425,
-          "tile": [
-            2804,
-            9145,
-            0
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "gold_bar"
-              },
-              {
-                "has_item": "mm_enchanted_gold_bar"
-              }
-            ]
-          }
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "has_item": "mm_enchanted_gold_bar"
-          }
-        },
-        {
-          "kind": "use",
-          "item": "mm_monkey_dentures",
-          "target_kind": "npc",
-          "target_id": 1425,
-          "tile": [
-            2804,
-            9145,
-            0
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "mm_monkey_dentures"
-              },
-              {
-                "has_item": "mm_enchanted_gold_bar"
-              }
-            ]
-          }
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "has_item": "mm_enchanted_gold_bar"
-          }
-        },
-        {
-          "kind": "use",
-          "item": "mm_monkey_amulet_mould",
-          "target_kind": "npc",
-          "target_id": 1425,
-          "tile": [
-            2804,
-            9145,
-            0
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "mm_monkey_amulet_mould"
-              },
-              {
-                "has_item": "mm_enchanted_gold_bar"
-              }
-            ]
-          }
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "has_item": "mm_enchanted_gold_bar"
-          }
-        },
-        {
-          "kind": "wait",
-          "ticks": 5,
-          "skip_if": {
-            "has_item": "mm_enchanted_gold_bar"
-          }
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "lacks_item": "mm_enchanted_gold_bar"
-          },
-          "comment": "Dismiss enchanted gold bar doubleobjbox on retry pass"
         },
         {
           "kind": "use",
           "item": "mm_normal_monkey_bones",
           "target_kind": "npc",
           "target_id": 1425,
-          "tile": [
-            2804,
-            9145,
-            0
-          ],
-          "choices": [
-            "Yes"
-          ],
-          "skip_if": {
-            "lacks_item": "mm_normal_monkey_bones"
-          },
-          "rewind_to": 76
+          "tile": [2804, 9145, 0],
+          "choices": ["Yes"],
+          "skip_if": { "lacks_item": "mm_normal_monkey_bones" }
         },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_8",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_8"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(8) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_7",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_7"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(7) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_6",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_6"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(6) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_5",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_5"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(5) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_4",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_4"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(4) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_3",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_3"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(3) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_2",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_2"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(2) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_1",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_1"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(1) to Castle Wars if held and not already at Castle Wars"
-        },
+        { "kind": "call", "name": "rub_ring_of_dueling" },
         {
           "kind": "wait",
           "ticks": 5,
@@ -2154,244 +939,80 @@
           "comment": "Disable Protect from Melee after teleporting out of the Ape Atoll tunnel"
         },
         {
-          "kind": "equip",
-          "style": "ranged",
-          "food_hp": 240,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "mm_amulet_of_monkey_speak"
+          "kind": "repeat",
+          "comment": "Restock, return to Ape Atoll, escape jail #2, and reach temple approach",
+          "steps": [
+            {
+              "kind": "equip",
+              "style": "ranged",
+              "food_hp": 240,
+              "skip_if": {
+                "any": [
+                  { "has_item": "mm_amulet_of_monkey_speak" },
+                  { "has_item": "mm_monkey_talisman" }
+                ]
               },
-              {
-                "has_item": "mm_monkey_talisman"
-              }
-            ]
-          },
-          "comment": "Restock food at Al Kharid Bank after 1st Ape Atoll tunnel before returning for Monkey Amulet casting"
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1407,
-          "tile": [
-            2484,
-            3486,
-            1
-          ],
-          "choices": [
-            "Yes"
+              "comment": "Restock food at Al Kharid Bank after 1st Ape Atoll tunnel before returning for Monkey Amulet casting"
+            },
+            { "kind": "call", "name": "fly_to_ape_atoll" },
+            {
+              "kind": "walk",
+              "tile": [2777, 2713, 0],
+              "radius": 2,
+              "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2751, 2717, 0],
+              "radius": 0,
+              "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2725, 2721, 0],
+              "radius": 0,
+              "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2725, 2730, 0],
+              "radius": 0,
+              "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2720, 2746, 0],
+              "radius": 0,
+              "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2720, 2754, 0],
+              "radius": 0,
+              "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] }
+            },
+            {
+              "kind": "wait",
+              "ticks": 10,
+              "skip_if": { "in_area": [2770, 2793, 2776, 2795, 0] },
+              "comment": "Stay exposed until the knockout actually moves us into the cell."
+            },
+            { "kind": "wait", "ticks": 10 },
+            {
+              "kind": "custom",
+              "handler": "mm_jail_escape",
+              "comment": "Pick the cell lock and sneak past the mm_jail_patrol gorillas to the jail's south-west exit."
+            },
+            {
+              "kind": "walk",
+              "tile": [2783, 2787, 0],
+              "radius": 0,
+              "rewind_to": 0,
+              "comment": "A monkey guard knockout relocates us into the cell; rewind to the knockout wait and escape again."
+            }
           ]
         },
-        {
-          "kind": "talk",
-          "npc_id": 1408,
-          "tile": [
-            2648,
-            4519,
-            0
-          ],
-          "choices": [
-            "Yes"
-          ]
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1419,
-          "tile": [
-            2891,
-            2724,
-            0
-          ]
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2777,
-            2713,
-            0
-          ],
-          "radius": 2,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2751,
-            2717,
-            0
-          ],
-          "radius": 0,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2725,
-            2721,
-            0
-          ],
-          "radius": 0,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2725,
-            2730,
-            0
-          ],
-          "radius": 0,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2720,
-            2746,
-            0
-          ],
-          "radius": 0,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2720,
-            2754,
-            0
-          ],
-          "radius": 0,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "wait",
-          "ticks": 10,
-          "skip_if": {
-            "in_area": [
-              2770,
-              2793,
-              2776,
-              2795,
-              0
-            ]
-          },
-          "comment": "Stay exposed until the knockout actually moves us into the cell."
-        },
-        {
-          "kind": "wait",
-          "ticks": 10
-        },
-        {
-          "kind": "custom",
-          "handler": "mm_jail_escape",
-          "comment": "Pick the cell lock and sneak past the mm_jail_patrol gorillas to the jail's south-west exit."
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2783,
-            2787,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 105,
-          "comment": "A monkey guard knockout relocates us into the cell; rewind to the knockout wait and escape again."
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "id": 2434,
-          "action": "Drink",
-          "skip_if": {
-            "lacks_item": "4doseprayerrestore"
-          },
-          "comment": "Drink 4doseprayerrestore (1/3) before Ape Atoll Temple"
-        },
-        {
-          "kind": "wait",
-          "ticks": 3,
-          "skip_if": {
-            "lacks_item": "3doseprayerrestore"
-          }
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "id": 139,
-          "action": "Drink",
-          "skip_if": {
-            "lacks_item": "3doseprayerrestore"
-          },
-          "comment": "Drink 3doseprayerrestore (2/3) before Ape Atoll Temple"
-        },
-        {
-          "kind": "wait",
-          "ticks": 3,
-          "skip_if": {
-            "lacks_item": "2doseprayerrestore"
-          }
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "id": 141,
-          "action": "Drink",
-          "skip_if": {
-            "lacks_item": "2doseprayerrestore"
-          },
-          "comment": "Drink 2doseprayerrestore (3/3 -> full 90 prayer) before Ape Atoll Temple"
-        },
-        {
-          "kind": "wait",
-          "ticks": 2
-        },
+        { "kind": "call", "name": "drink_prayer_3" },
         {
           "kind": "widget",
           "component_id": 5623,
@@ -2399,11 +1020,7 @@
         },
         {
           "kind": "walk",
-          "tile": [
-            2802,
-            2783,
-            0
-          ],
+          "tile": [2802, 2783, 0],
           "radius": 1,
           "comment": "Enter Ape Atoll Temple west of the 3 blockwalk=all Gorilla Guards"
         },
@@ -2412,25 +1029,13 @@
           "handler": "mm_temple_trapdoor",
           "comment": "Path around the live 2x2 Gorilla Guards onto [2806, 2785, 0], open trapdoor 4879, and climb down 4880"
         },
-        {
-          "kind": "walk",
-          "tile": [
-            2809,
-            9192,
-            0
-          ],
-          "radius": 0
-        },
+        { "kind": "walk", "tile": [2809, 9192, 0], "radius": 0 },
         {
           "kind": "use",
           "item": "mm_enchanted_gold_bar",
           "target_kind": "loc",
           "target_id": 4765,
-          "tile": [
-            2809,
-            9191,
-            0
-          ]
+          "tile": [2809, 9191, 0]
         },
         {
           "kind": "use",
@@ -2443,18 +1048,14 @@
           "target_kind": "item",
           "name": "mm_amulet_of_monkey_speak",
           "action": "Wear",
-          "skip_if": {
-            "worn_item": "mm_amulet_of_monkey_speak"
-          }
+          "skip_if": { "worn_item": "mm_amulet_of_monkey_speak" }
         },
         {
           "kind": "interact",
           "target_kind": "item",
           "id": 143,
           "action": "Drink",
-          "skip_if": {
-            "lacks_item": "1doseprayerrestore"
-          },
+          "skip_if": { "lacks_item": "1doseprayerrestore" },
           "comment": "Drink 1doseprayerrestore (+29 prayer) before climbing out of Temple basement past Gorilla Guards"
         },
         {
@@ -2462,961 +1063,373 @@
           "target_kind": "loc",
           "id": 4881,
           "action": "Climb",
-          "tile": [
-            2808,
-            9201,
-            0
-          ]
+          "tile": [2808, 9201, 0]
         },
         {
           "kind": "custom",
           "handler": "mm_temple_exit",
           "comment": "Path west around the live 2x2 Gorilla Guards to x <= 2800 after Climb 4881"
         },
-        {
-          "kind": "walk",
-          "tile": [
-            2783,
-            2787,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2783,
-            2804,
-            0
-          ],
-          "radius": 0
-        },
+        { "kind": "walk", "tile": [2783, 2787, 0], "radius": 0 },
+        { "kind": "walk", "tile": [2783, 2804, 0], "radius": 0 },
         {
           "kind": "widget",
           "component_id": 5623,
           "comment": "Disable Protect from Melee once north of Ape Atoll temple/gorilla guards before Monkey Child wait"
         },
         {
-          "kind": "wait",
-          "ticks": 10,
-          "skip_if": {
-            "not_in_area": [
-              2766,
-              2793,
-              2776,
-              2797,
-              0
-            ]
-          },
-          "comment": "Conditional jail knockout fade-in wait if Aunty or a Monkey Guard knocked us out around Monkey Child"
-        },
-        {
-          "kind": "custom",
-          "handler": "mm_jail_escape",
-          "skip_if": {
-            "not_in_area": [
-              2766,
-              2793,
-              2776,
-              2797,
-              0
-            ]
-          },
-          "comment": "Conditional jail escape if knocked out during Monkey Child or return walk"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2754,
-            2805,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 138,
-          "skip_if": {
-            "has_item": "mm_monkey_talisman"
-          }
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2746,
-            2802,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 138,
-          "skip_if": {
-            "has_item": "mm_monkey_talisman"
-          }
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2746,
-            2799,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 138,
-          "skip_if": {
-            "has_item": "mm_monkey_talisman"
-          }
-        },
-        {
-          "kind": "custom",
-          "handler": "mm_wait_aunt",
-          "skip_if": {
-            "has_item": "mm_monkey_talisman"
-          },
-          "comment": "Wait safely at [2746,2799] until Monkey's Aunt (1454) leaves the garden before picking bananas / talking"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Banana Tree",
-          "action": "Search",
-          "tile": [
-            2744,
-            2796,
-            0
-          ],
-          "radius": 2,
-          "until_item": "banana",
-          "until_qty": 5,
-          "rewind_to": 138,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "banana",
-                "has_qty": 5
+          "kind": "repeat",
+          "comment": "Trade bananas with Monkey Child while avoiding Aunt, then exit south over ravine",
+          "steps": [
+            {
+              "kind": "wait",
+              "ticks": 10,
+              "skip_if": { "not_in_area": [2766, 2793, 2776, 2797, 0] },
+              "comment": "Conditional jail knockout fade-in wait if Aunty or a Monkey Guard knocked us out around Monkey Child"
+            },
+            {
+              "kind": "custom",
+              "handler": "mm_jail_escape",
+              "skip_if": { "not_in_area": [2766, 2793, 2776, 2797, 0] },
+              "comment": "Conditional jail escape if knocked out during Monkey Child or return walk"
+            },
+            {
+              "kind": "walk",
+              "tile": [2754, 2805, 0],
+              "radius": 0,
+              "rewind_to": 0,
+              "skip_if": { "has_item": "mm_monkey_talisman" }
+            },
+            {
+              "kind": "walk",
+              "tile": [2746, 2802, 0],
+              "radius": 0,
+              "rewind_to": 0,
+              "skip_if": { "has_item": "mm_monkey_talisman" }
+            },
+            {
+              "kind": "walk",
+              "tile": [2746, 2799, 0],
+              "radius": 0,
+              "rewind_to": 0,
+              "skip_if": { "has_item": "mm_monkey_talisman" }
+            },
+            {
+              "kind": "custom",
+              "handler": "mm_wait_aunt",
+              "skip_if": { "has_item": "mm_monkey_talisman" },
+              "comment": "Wait safely at [2746,2799] until Monkey's Aunt (1454) leaves the garden before picking bananas / talking"
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "name": "Banana Tree",
+              "action": "Search",
+              "tile": [2744, 2796, 0],
+              "radius": 2,
+              "until_item": "banana",
+              "until_qty": 5,
+              "rewind_to": 0,
+              "skip_if": {
+                "any": [
+                  { "has_item": "banana", "has_qty": 5 },
+                  { "has_item": "mm_monkey_talisman" }
+                ]
               },
-              {
-                "has_item": "mm_monkey_talisman"
+              "comment": "Pick 5 fresh bananas from Monkey Child's banana tree if walk-guard ate our Karamja bananas in Tunnel #1"
+            },
+            {
+              "kind": "walk",
+              "tile": [2746, 2799, 0],
+              "radius": 0,
+              "rewind_to": 0,
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "banana" },
+                  { "has_item": "mm_monkey_talisman" }
+                ]
               }
-            ]
-          },
-          "comment": "Pick 5 fresh bananas from Monkey Child's banana tree if walk-guard ate our Karamja bananas in Tunnel #1"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2746,
-            2799,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 138,
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "banana"
+            },
+            {
+              "kind": "custom",
+              "handler": "mm_wait_aunt",
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "banana" },
+                  { "has_item": "mm_monkey_talisman" }
+                ]
               },
-              {
-                "has_item": "mm_monkey_talisman"
+              "comment": "Ensure Monkey's Aunt (1454) is clear of the garden before talk #1"
+            },
+            {
+              "kind": "talk",
+              "npc_id": 1452,
+              "tile": [2743, 2795, 0],
+              "choices": ["Well I'll be a monkey's uncle!", "How many bananas did Aunty want?"],
+              "rewind_to": 0,
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "banana" },
+                  { "has_item": "mm_monkey_talisman" }
+                ]
               }
-            ]
-          }
-        },
-        {
-          "kind": "custom",
-          "handler": "mm_wait_aunt",
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "banana"
+            },
+            {
+              "kind": "walk",
+              "tile": [2746, 2799, 0],
+              "radius": 0,
+              "rewind_to": 0,
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "banana" },
+                  { "has_item": "mm_monkey_talisman" }
+                ]
+              }
+            },
+            {
+              "kind": "custom",
+              "handler": "mm_wait_aunt",
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "banana" },
+                  { "has_item": "mm_monkey_talisman" }
+                ]
               },
-              {
-                "has_item": "mm_monkey_talisman"
+              "comment": "Ensure Monkey's Aunt (1454) is clear of the garden before talk #2"
+            },
+            {
+              "kind": "talk",
+              "npc_id": 1452,
+              "tile": [2743, 2795, 0],
+              "choices": ["Well I'll be a monkey's uncle!", "How many bananas did Aunty want?"],
+              "rewind_to": 0,
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "banana" },
+                  { "has_item": "mm_monkey_talisman" }
+                ]
               }
-            ]
-          },
-          "comment": "Ensure Monkey's Aunt (1454) is clear of the garden before talk #1"
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1452,
-          "tile": [
-            2743,
-            2795,
-            0
-          ],
-          "choices": [
-            "Well I'll be a monkey's uncle!",
-            "How many bananas did Aunty want?"
-          ],
-          "rewind_to": 138,
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "banana"
+            },
+            {
+              "kind": "walk",
+              "tile": [2746, 2799, 0],
+              "radius": 0,
+              "rewind_to": 0,
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "banana" },
+                  { "has_item": "mm_monkey_talisman" }
+                ]
+              }
+            },
+            {
+              "kind": "custom",
+              "handler": "mm_wait_aunt",
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "banana" },
+                  { "has_item": "mm_monkey_talisman" }
+                ]
               },
-              {
-                "has_item": "mm_monkey_talisman"
+              "comment": "Ensure Monkey's Aunt (1454) is clear of the garden before talk #3"
+            },
+            {
+              "kind": "talk",
+              "npc_id": 1452,
+              "tile": [2743, 2795, 0],
+              "choices": ["Well I'll be a monkey's uncle!", "How many bananas did Aunty want?"],
+              "rewind_to": 0,
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "banana" },
+                  { "has_item": "mm_monkey_talisman" }
+                ]
               }
-            ]
-          }
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2746,
-            2799,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 138,
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "banana"
+            },
+            {
+              "kind": "walk",
+              "tile": [2746, 2799, 0],
+              "radius": 0,
+              "rewind_to": 0,
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "banana" },
+                  { "has_item": "mm_monkey_talisman" }
+                ]
+              }
+            },
+            {
+              "kind": "custom",
+              "handler": "mm_wait_aunt",
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "banana" },
+                  { "has_item": "mm_monkey_talisman" }
+                ]
               },
-              {
-                "has_item": "mm_monkey_talisman"
+              "comment": "Ensure Monkey's Aunt (1454) is clear of the garden before handing over bananas"
+            },
+            {
+              "kind": "use",
+              "item": "banana",
+              "target_kind": "npc",
+              "target_id": 1452,
+              "tile": [2743, 2795, 0],
+              "rewind_to": 0,
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "banana" },
+                  { "has_item": "mm_monkey_talisman" }
+                ]
               }
-            ]
-          }
-        },
-        {
-          "kind": "custom",
-          "handler": "mm_wait_aunt",
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "banana"
-              },
-              {
-                "has_item": "mm_monkey_talisman"
-              }
-            ]
-          },
-          "comment": "Ensure Monkey's Aunt (1454) is clear of the garden before talk #2"
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1452,
-          "tile": [
-            2743,
-            2795,
-            0
-          ],
-          "choices": [
-            "Well I'll be a monkey's uncle!",
-            "How many bananas did Aunty want?"
-          ],
-          "rewind_to": 138,
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "banana"
-              },
-              {
-                "has_item": "mm_monkey_talisman"
-              }
-            ]
-          }
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2746,
-            2799,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 138,
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "banana"
-              },
-              {
-                "has_item": "mm_monkey_talisman"
-              }
-            ]
-          }
-        },
-        {
-          "kind": "custom",
-          "handler": "mm_wait_aunt",
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "banana"
-              },
-              {
-                "has_item": "mm_monkey_talisman"
-              }
-            ]
-          },
-          "comment": "Ensure Monkey's Aunt (1454) is clear of the garden before talk #3"
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1452,
-          "tile": [
-            2743,
-            2795,
-            0
-          ],
-          "choices": [
-            "Well I'll be a monkey's uncle!",
-            "How many bananas did Aunty want?"
-          ],
-          "rewind_to": 138,
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "banana"
-              },
-              {
-                "has_item": "mm_monkey_talisman"
-              }
-            ]
-          }
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2746,
-            2799,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 138,
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "banana"
-              },
-              {
-                "has_item": "mm_monkey_talisman"
-              }
-            ]
-          }
-        },
-        {
-          "kind": "custom",
-          "handler": "mm_wait_aunt",
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "banana"
-              },
-              {
-                "has_item": "mm_monkey_talisman"
-              }
-            ]
-          },
-          "comment": "Ensure Monkey's Aunt (1454) is clear of the garden before handing over bananas"
-        },
-        {
-          "kind": "use",
-          "item": "banana",
-          "target_kind": "npc",
-          "target_id": 1452,
-          "tile": [
-            2743,
-            2795,
-            0
-          ],
-          "rewind_to": 138,
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "banana"
-              },
-              {
-                "has_item": "mm_monkey_talisman"
-              }
-            ]
-          }
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2746,
-            2799,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 138,
-          "skip_if": {
-            "has_item": "mm_monkey_talisman"
-          }
-        },
-        {
-          "kind": "wait",
-          "ticks": 115,
-          "skip_if": {
-            "has_item": "mm_monkey_talisman"
-          }
-        },
-        {
-          "kind": "custom",
-          "handler": "mm_wait_aunt",
-          "skip_if": {
-            "has_item": "mm_monkey_talisman"
-          },
-          "comment": "Wait safely at [2746,2799] until Monkey's Aunt (1454) leaves the garden before collecting talisman"
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1452,
-          "tile": [
-            2743,
-            2795,
-            0
-          ],
-          "choices": [
-            "Well I'll be a monkey's uncle!",
-            "How many bananas did Aunty want?"
-          ],
-          "until_item": "mm_monkey_talisman",
-          "rewind_to": 138,
-          "skip_if": {
-            "has_item": "mm_monkey_talisman"
-          }
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2746,
-            2799,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 138,
-          "skip_if": {
-            "in_area": [
-              2760,
-              2750,
-              2815,
-              2810,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2746,
-            2802,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 138,
-          "skip_if": {
-            "in_area": [
-              2760,
-              2750,
-              2815,
-              2810,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2754,
-            2805,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 138,
-          "skip_if": {
-            "in_area": [
-              2760,
-              2750,
-              2815,
-              2810,
-              0
-            ]
-          }
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2783,
-            2804,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 138
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2783,
-            2787,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 138
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2785,
-            2776,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 138
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2790,
-            2750,
-            0
-          ],
-          "radius": 2,
-          "rewind_to": 138,
-          "comment": "Bypass mm_elder_guard_1 (2798,2760) and mm_elder_guard_2 (2801,2757) via open south road before Climb-up 4743"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 4743,
-          "action": "Climb-up",
-          "tile": [
-            2803,
-            2734,
-            0
-          ],
-          "rewind_to": 138
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 4745,
-          "action": "Jump off",
-          "tile": [
-            2803,
-            2727,
-            2
-          ],
-          "rewind_to": 138
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2787,
-            2715,
-            0
-          ],
-          "radius": 0,
-          "rewind_to": 138
+            },
+            {
+              "kind": "walk",
+              "tile": [2746, 2799, 0],
+              "radius": 0,
+              "rewind_to": 0,
+              "skip_if": { "has_item": "mm_monkey_talisman" }
+            },
+            {
+              "kind": "wait",
+              "ticks": 115,
+              "skip_if": { "has_item": "mm_monkey_talisman" }
+            },
+            {
+              "kind": "custom",
+              "handler": "mm_wait_aunt",
+              "skip_if": { "has_item": "mm_monkey_talisman" },
+              "comment": "Wait safely at [2746,2799] until Monkey's Aunt (1454) leaves the garden before collecting talisman"
+            },
+            {
+              "kind": "talk",
+              "npc_id": 1452,
+              "tile": [2743, 2795, 0],
+              "choices": ["Well I'll be a monkey's uncle!", "How many bananas did Aunty want?"],
+              "until_item": "mm_monkey_talisman",
+              "rewind_to": 0,
+              "skip_if": { "has_item": "mm_monkey_talisman" }
+            },
+            {
+              "kind": "walk",
+              "tile": [2746, 2799, 0],
+              "radius": 0,
+              "rewind_to": 0,
+              "skip_if": { "in_area": [2760, 2750, 2815, 2810, 0] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2746, 2802, 0],
+              "radius": 0,
+              "rewind_to": 0,
+              "skip_if": { "in_area": [2760, 2750, 2815, 2810, 0] }
+            },
+            {
+              "kind": "walk",
+              "tile": [2754, 2805, 0],
+              "radius": 0,
+              "rewind_to": 0,
+              "skip_if": { "in_area": [2760, 2750, 2815, 2810, 0] }
+            },
+            { "kind": "walk", "tile": [2783, 2804, 0], "radius": 0, "rewind_to": 0 },
+            { "kind": "walk", "tile": [2783, 2787, 0], "radius": 0, "rewind_to": 0 },
+            { "kind": "walk", "tile": [2785, 2776, 0], "radius": 0, "rewind_to": 0 },
+            {
+              "kind": "walk",
+              "tile": [2790, 2750, 0],
+              "radius": 2,
+              "rewind_to": 0,
+              "comment": "Bypass mm_elder_guard_1 (2798,2760) and mm_elder_guard_2 (2801,2757) via open south road before Climb-up 4743"
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 4743,
+              "action": "Climb-up",
+              "tile": [2803, 2734, 0],
+              "rewind_to": 0
+            },
+            {
+              "kind": "interact",
+              "target_kind": "loc",
+              "id": 4745,
+              "action": "Jump off",
+              "tile": [2803, 2727, 2],
+              "rewind_to": 0
+            },
+            { "kind": "walk", "tile": [2787, 2715, 0], "radius": 0, "rewind_to": 0 }
+          ]
         },
         {
           "kind": "interact",
           "target_kind": "item",
           "name": "3doseantipoison",
           "action": "Drink",
-          "skip_if": {
-            "lacks_item": "3doseantipoison"
-          }
+          "skip_if": { "lacks_item": "3doseantipoison" }
         },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "id": 2434,
-          "action": "Drink",
-          "skip_if": {
-            "lacks_item": "4doseprayerrestore"
-          },
-          "comment": "Drink 4doseprayerrestore (1/3) before Ape Atoll Tunnel #2"
-        },
-        {
-          "kind": "wait",
-          "ticks": 3,
-          "skip_if": {
-            "lacks_item": "3doseprayerrestore"
-          }
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "id": 139,
-          "action": "Drink",
-          "skip_if": {
-            "lacks_item": "3doseprayerrestore"
-          },
-          "comment": "Drink 3doseprayerrestore (2/3) before Ape Atoll Tunnel #2"
-        },
-        {
-          "kind": "wait",
-          "ticks": 3,
-          "skip_if": {
-            "lacks_item": "2doseprayerrestore"
-          }
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "id": 141,
-          "action": "Drink",
-          "skip_if": {
-            "lacks_item": "2doseprayerrestore"
-          },
-          "comment": "Drink 2doseprayerrestore (3/3 -> full 90 prayer) before Ape Atoll Tunnel #2"
-        },
-        {
-          "kind": "wait",
-          "ticks": 2
-        },
+        { "kind": "call", "name": "drink_prayer_3" },
         {
           "kind": "widget",
           "component_id": 5623,
           "comment": "Enable Protect from Melee before entering the Ape Atoll zombie/skeleton tunnel"
         },
+        { "kind": "call", "name": "ape_tunnel_walk" },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 4780,
-          "action": "Climb-down",
-          "tile": [
-            2763,
-            2703,
-            0
+          "kind": "repeat",
+          "comment": "Hand monkey bones and talisman to Zooknock for greegree (retries if falling rock interrupts)",
+          "until": { "has_item": "mm_monkey_greegree_for_normal_monkey" },
+          "max_iters": 4,
+          "steps": [
+            {
+              "kind": "use",
+              "item": "mm_normal_monkey_bones",
+              "target_kind": "npc",
+              "target_id": 1425,
+              "tile": [2804, 9145, 0],
+              "choices": ["Yes"],
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "mm_normal_monkey_bones" },
+                  { "has_item": "mm_monkey_greegree_for_normal_monkey" }
+                ]
+              },
+              "comment": "Retry handing monkey bones to Zooknock if a falling rock interrupted Tunnel #1"
+            },
+            {
+              "kind": "use",
+              "item": "mm_monkey_talisman",
+              "target_kind": "npc",
+              "target_id": 1425,
+              "tile": [2804, 9145, 0],
+              "skip_if": {
+                "any": [
+                  { "lacks_item": "mm_monkey_talisman" },
+                  { "has_item": "mm_monkey_greegree_for_normal_monkey" }
+                ]
+              }
+            },
+            {
+              "kind": "talk",
+              "continue_only": true,
+              "skip_if": { "has_item": "mm_monkey_greegree_for_normal_monkey" }
+            },
+            {
+              "kind": "wait",
+              "ticks": 6,
+              "skip_if": { "has_item": "mm_monkey_greegree_for_normal_monkey" }
+            },
+            {
+              "kind": "talk",
+              "npc_id": 1425,
+              "tile": [2804, 9145, 0],
+              "choices": ["What do we need for the monkey talisman?"],
+              "until_item": "mm_monkey_greegree_for_normal_monkey",
+              "skip_if": { "has_item": "mm_monkey_greegree_for_normal_monkey" },
+              "comment": "Recover greegree from Zooknock via talisman_check if a falling rock interrupted after talisman consumption"
+            }
           ]
         },
-        {
-          "kind": "walk",
-          "tile": [
-            2785,
-            9106,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2764,
-            9115,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2788,
-            9119,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2801,
-            9102,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2809,
-            9116,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2792,
-            9129,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2764,
-            9131,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2739,
-            9136,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2718,
-            9135,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2738,
-            9129,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2718,
-            9119,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2721,
-            9110,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2740,
-            9099,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2716,
-            9097,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2694,
-            9097,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2696,
-            9123,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2704,
-            9145,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2731,
-            9146,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2759,
-            9144,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2787,
-            9142,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "use",
-          "item": "mm_normal_monkey_bones",
-          "target_kind": "npc",
-          "target_id": 1425,
-          "tile": [
-            2804,
-            9145,
-            0
-          ],
-          "choices": [
-            "Yes"
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "mm_normal_monkey_bones"
-              },
-              {
-                "has_item": "mm_monkey_greegree_for_normal_monkey"
-              }
-            ]
-          },
-          "comment": "Retry handing monkey bones to Zooknock if a falling rock interrupted Tunnel #1"
-        },
-        {
-          "kind": "use",
-          "item": "mm_monkey_talisman",
-          "target_kind": "npc",
-          "target_id": 1425,
-          "tile": [
-            2804,
-            9145,
-            0
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "mm_monkey_talisman"
-              },
-              {
-                "has_item": "mm_monkey_greegree_for_normal_monkey"
-              }
-            ]
-          }
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "has_item": "mm_monkey_greegree_for_normal_monkey"
-          }
-        },
-        {
-          "kind": "wait",
-          "ticks": 6,
-          "skip_if": {
-            "has_item": "mm_monkey_greegree_for_normal_monkey"
-          }
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1425,
-          "tile": [
-            2804,
-            9145,
-            0
-          ],
-          "choices": [
-            "What do we need for the monkey talisman?"
-          ],
-          "until_item": "mm_monkey_greegree_for_normal_monkey",
-          "skip_if": {
-            "has_item": "mm_monkey_greegree_for_normal_monkey"
-          },
-          "comment": "Recover greegree from Zooknock via talisman_check if a falling rock interrupted after talisman consumption"
-        },
-        {
-          "kind": "use",
-          "item": "mm_monkey_talisman",
-          "target_kind": "npc",
-          "target_id": 1425,
-          "tile": [
-            2804,
-            9145,
-            0
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "mm_monkey_talisman"
-              },
-              {
-                "has_item": "mm_monkey_greegree_for_normal_monkey"
-              }
-            ]
-          },
-          "comment": "Retry handing talisman to Zooknock (2/3) if falling rock interrupted"
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "has_item": "mm_monkey_greegree_for_normal_monkey"
-          }
-        },
-        {
-          "kind": "wait",
-          "ticks": 6,
-          "skip_if": {
-            "has_item": "mm_monkey_greegree_for_normal_monkey"
-          }
-        },
-        {
-          "kind": "use",
-          "item": "mm_monkey_talisman",
-          "target_kind": "npc",
-          "target_id": 1425,
-          "tile": [
-            2804,
-            9145,
-            0
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "mm_monkey_talisman"
-              },
-              {
-                "has_item": "mm_monkey_greegree_for_normal_monkey"
-              }
-            ]
-          },
-          "comment": "Retry handing talisman to Zooknock (3/3) if falling rock interrupted"
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "has_item": "mm_monkey_greegree_for_normal_monkey"
-          }
-        },
-        {
-          "kind": "wait",
-          "ticks": 6,
-          "skip_if": {
-            "has_item": "mm_monkey_greegree_for_normal_monkey"
-          }
-        },
-        {
-          "kind": "wait",
-          "ticks": 1,
-          "close_modal": true
-        }
+        { "kind": "wait", "ticks": 1, "close_modal": true }
       ]
     },
     {
@@ -3429,214 +1442,7 @@
         "have shown the evidence"
       ],
       "steps": [
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_8",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_8"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(8) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_7",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_7"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(7) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_6",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_6"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(6) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_5",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_5"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(5) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_4",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_4"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(4) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_3",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_3"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(3) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_2",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_2"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(2) to Castle Wars if held and not already at Castle Wars"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "ring_of_dueling_1",
-          "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "lacks_item": "ring_of_dueling_1"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Rub Ring of dueling(1) to Castle Wars if held and not already at Castle Wars"
-        },
+        { "kind": "call", "name": "rub_ring_of_dueling" },
         {
           "kind": "wait",
           "ticks": 5,
@@ -3647,60 +1453,21 @@
           "component_id": 5623,
           "comment": "Disable Protect from Melee after teleporting out of the Ape Atoll tunnel"
         },
-        {
-          "kind": "talk",
-          "npc_id": 1407,
-          "tile": [
-            2484,
-            3486,
-            1
-          ],
-          "choices": [
-            "Yes"
-          ]
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1408,
-          "tile": [
-            2648,
-            4519,
-            0
-          ],
-          "choices": [
-            "Yes"
-          ]
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1419,
-          "tile": [
-            2891,
-            2724,
-            0
-          ]
-        },
+        { "kind": "call", "name": "fly_to_ape_atoll" },
         {
           "kind": "interact",
           "target_kind": "item",
           "name": "mm_amulet_of_monkey_speak",
           "action": "Wear",
-          "skip_if": {
-            "worn_item": "mm_amulet_of_monkey_speak"
-          }
+          "skip_if": { "worn_item": "mm_amulet_of_monkey_speak" }
         },
-        {
-          "kind": "wait",
-          "ticks": 10
-        },
+        { "kind": "wait", "ticks": 10 },
         {
           "kind": "interact",
           "target_kind": "item",
           "name": "mm_amulet_of_monkey_speak",
           "action": "Wear",
-          "skip_if": {
-            "worn_item": "mm_amulet_of_monkey_speak"
-          },
+          "skip_if": { "worn_item": "mm_amulet_of_monkey_speak" },
           "comment": "Ensure M'speak amulet is worn before entering Marim to speak with Elder Guard / Awowogei"
         },
         {
@@ -3708,487 +1475,100 @@
           "target_kind": "item",
           "name": "mm_monkey_greegree_for_normal_monkey",
           "action": "Hold",
-          "skip_if": {
-            "worn_item": "mm_monkey_greegree_for_normal_monkey"
-          }
+          "skip_if": { "worn_item": "mm_monkey_greegree_for_normal_monkey" }
         },
+        { "kind": "call", "name": "marim_beach_to_throne" },
         {
           "kind": "walk",
-          "tile": [
-            2777,
-            2713,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2751,
-            2717,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2725,
-            2721,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2725,
-            2730,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2720,
-            2750,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2720,
-            2765,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 4787,
-          "action": "Open",
-          "tile": [
-            2719,
-            2766,
-            0
-          ]
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2736,
-            2773,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2747,
-            2759,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2770,
-            2761,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2793,
-            2761,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2798,
-            2755,
-            0
-          ],
+          "tile": [2798, 2755, 0],
           "radius": 0,
           "comment": "Walk strictly south of Elder Guards 1461 (2798,2760) and 1462 (2801,2757)"
         },
         {
           "kind": "walk",
-          "tile": [
-            2805,
-            2755,
-            0
-          ],
+          "tile": [2805, 2755, 0],
           "radius": 0,
           "direct": true,
           "comment": "Walk east along z=2755 clear of Elder Guard 1462"
         },
         {
           "kind": "walk",
-          "tile": [
-            2805,
-            2761,
-            0
-          ],
+          "tile": [2805, 2761, 0],
           "radius": 0,
           "direct": true,
           "comment": "Walk north beside Garkor on east side of throne room wall"
         },
-        {
-          "kind": "talk",
-          "npc_id": 1411,
-          "tile": [
-            2805,
-            2762,
-            0
-          ],
-          "radius": 1
-        },
+        { "kind": "talk", "npc_id": 1411, "tile": [2805, 2762, 0], "radius": 1 },
         {
           "kind": "walk",
-          "tile": [
-            2805,
-            2755,
-            0
-          ],
+          "tile": [2805, 2755, 0],
           "radius": 0,
           "direct": true,
           "comment": "Step south out of Garkor alcove along z=2755"
         },
         {
           "kind": "walk",
-          "tile": [
-            2801,
-            2755,
-            0
-          ],
+          "tile": [2801, 2755, 0],
           "radius": 0,
           "direct": true,
           "comment": "Approach Elder Guard 1462 from south along z=2755"
         },
-        {
-          "kind": "talk",
-          "npc_id": 1462,
-          "tile": [
-            2801,
-            2757,
-            0
-          ],
-          "radius": 2
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2793,
-            2761,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2770,
-            2761,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2747,
-            2759,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2736,
-            2773,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2720,
-            2768,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2698,
-            2774,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2696,
-            2748,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2714,
-            2750,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2713,
-            2767,
-            0
-          ],
-          "radius": 0
-        },
+        { "kind": "talk", "npc_id": 1462, "tile": [2801, 2757, 0], "radius": 2 },
+        { "kind": "walk", "tile": [2793, 2761, 0], "radius": 0 },
+        { "kind": "walk", "tile": [2770, 2761, 0], "radius": 0 },
+        { "kind": "walk", "tile": [2747, 2759, 0], "radius": 0 },
+        { "kind": "walk", "tile": [2736, 2773, 0], "radius": 0 },
+        { "kind": "walk", "tile": [2720, 2768, 0], "radius": 0 },
+        { "kind": "walk", "tile": [2698, 2774, 0], "radius": 0 },
+        { "kind": "walk", "tile": [2696, 2748, 0], "radius": 0 },
+        { "kind": "walk", "tile": [2714, 2750, 0], "radius": 0 },
+        { "kind": "walk", "tile": [2713, 2767, 0], "radius": 0 },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 4775,
           "action": "Climb-up",
-          "tile": [
-            2713,
-            2766,
-            0
-          ]
+          "tile": [2713, 2766, 0]
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 4776,
           "action": "Climb-down",
-          "tile": [
-            2729,
-            2766,
-            2
-          ]
+          "tile": [2729, 2766, 2]
         },
-        {
-          "kind": "talk",
-          "npc_id": 1441,
-          "tile": [
-            2726,
-            2765,
-            0
-          ]
-        },
+        { "kind": "talk", "npc_id": 1441, "tile": [2726, 2765, 0] },
         {
           "kind": "interact",
           "target_kind": "loc",
           "id": 4771,
           "action": "Talk-to",
-          "tile": [
-            2802,
-            2765,
-            0
-          ]
+          "tile": [2802, 2765, 0]
         },
         {
           "kind": "talk",
           "npc_id": 1462,
-          "tile": [
-            2801,
-            2759,
-            0
-          ],
+          "tile": [2801, 2759, 0],
           "radius": 2,
           "comment": "Talk to Elder Guard (1462) from inside the throne room to exit cleanly without wall stall"
         },
-        {
-          "kind": "walk",
-          "tile": [
-            2793,
-            2761,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2770,
-            2761,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2747,
-            2759,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2736,
-            2773,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2720,
-            2767,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 4787,
-          "action": "Open",
-          "tile": [
-            2719,
-            2766,
-            0
-          ]
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2720,
-            2750,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2725,
-            2730,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2725,
-            2721,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2751,
-            2717,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2777,
-            2713,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "yew_shortbow",
-          "action": "Wield",
-          "skip_if": {
-            "worn_item": "yew_shortbow"
-          }
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1419,
-          "tile": [
-            2803,
-            2707,
-            0
-          ]
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1408,
-          "tile": [
-            2897,
-            2727,
-            0
-          ],
-          "choices": [
-            "I need to return to your kingdom."
-          ]
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2595,
-            3277,
-            0
-          ],
-          "radius": 1
-        },
+        { "kind": "call", "name": "marim_throne_to_crash" },
+        { "kind": "walk", "tile": [2595, 3277, 0], "radius": 1 },
         {
           "kind": "interact",
           "target_kind": "item",
           "name": "mm_amulet_of_monkey_speak",
           "action": "Wear",
-          "skip_if": {
-            "worn_item": "mm_amulet_of_monkey_speak"
-          }
+          "skip_if": { "worn_item": "mm_amulet_of_monkey_speak" }
         },
         {
           "kind": "interact",
           "target_kind": "item",
           "name": "mm_monkey_greegree_for_normal_monkey",
           "action": "Hold",
-          "skip_if": {
-            "worn_item": "mm_monkey_greegree_for_normal_monkey"
-          }
+          "skip_if": { "worn_item": "mm_monkey_greegree_for_normal_monkey" }
         },
-        {
-          "kind": "talk",
-          "npc_id": 1469,
-          "tile": [
-            2595,
-            3277,
-            0
-          ],
-          "radius": 5
-        },
+        { "kind": "talk", "npc_id": 1469, "tile": [2595, 3277, 0], "radius": 5 },
         {
           "kind": "wait",
           "ticks": 10,
@@ -4197,30 +1577,15 @@
         {
           "kind": "talk",
           "npc_id": 1463,
-          "tile": [
-            2604,
-            3281,
-            0
-          ],
-          "skip_if": {
-            "has_item": "mm_monkey_in_backpack"
-          },
+          "tile": [2604, 3281, 0],
+          "skip_if": { "has_item": "mm_monkey_in_backpack" },
           "radius": 6,
           "comment": "Talk to captive Monkey (1463) right beside the (2604,3281) cage landing tile so nav never teleports out"
         },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "yew_shortbow",
-          "action": "Wield"
-        },
+        { "kind": "interact", "target_kind": "item", "name": "yew_shortbow", "action": "Wield" },
         {
           "kind": "walk",
-          "tile": [
-            2606,
-            3279,
-            0
-          ],
+          "tile": [2606, 3279, 0],
           "radius": 0,
           "direct": true,
           "comment": "Step to open east edge of monkey cage (2 tiles west of east Monkey Minder 2608,3279)"
@@ -4230,20 +1595,10 @@
           "target_kind": "npc",
           "id": 1469,
           "action": "Talk-to",
-          "tile": [
-            2606,
-            3279,
-            0
-          ],
+          "tile": [2606, 3279, 0],
           "radius": 2,
           "allow_teleports": false,
-          "until_not_in_area": [
-            2598,
-            3274,
-            2606,
-            3282,
-            0
-          ],
+          "until_not_in_area": [2598, 3274, 2606, 3282, 0],
           "comment": "Talk to Monkey Minder (1469) across the east fence from (2606,3279) without ever triggering nav/teleport"
         },
         {
@@ -4258,66 +1613,42 @@
         },
         {
           "kind": "walk",
-          "tile": [
-            2606,
-            3295,
-            0
-          ],
+          "tile": [2606, 3295, 0],
           "radius": 3,
           "allow_teleports": false,
           "comment": "Walk north out of Ardougne Zoo on foot (teleports/spirit trees delete mm_monkey_in_backpack)"
         },
         {
           "kind": "walk",
-          "tile": [
-            2550,
-            3345,
-            0
-          ],
+          "tile": [2550, 3345, 0],
           "radius": 3,
           "allow_teleports": false,
           "comment": "Overland north-west past Ardougne toward Tree Gnome Stronghold on foot"
         },
         {
           "kind": "walk",
-          "tile": [
-            2520,
-            3355,
-            0
-          ],
+          "tile": [2520, 3355, 0],
           "radius": 3,
           "allow_teleports": false,
           "comment": "Overland past Combat Training Camp on foot"
         },
         {
           "kind": "walk",
-          "tile": [
-            2461,
-            3378,
-            0
-          ],
+          "tile": [2461, 3378, 0],
           "radius": 2,
           "allow_teleports": false,
           "comment": "Arrive south of Gnome Stronghold gate on foot"
         },
         {
           "kind": "walk",
-          "tile": [
-            2461,
-            3415,
-            0
-          ],
+          "tile": [2461, 3415, 0],
           "radius": 3,
           "allow_teleports": false,
           "comment": "Enter Gnome Stronghold on foot"
         },
         {
           "kind": "walk",
-          "tile": [
-            2465,
-            3460,
-            0
-          ],
+          "tile": [2465, 3460, 0],
           "radius": 3,
           "allow_teleports": false,
           "comment": "Walk to Grand Tree entrance on foot with captive monkey safe in backpack"
@@ -4327,32 +1658,12 @@
           "target_kind": "npc",
           "id": 1407,
           "action": "Talk-to",
-          "tile": [
-            2484,
-            3486,
-            1
-          ],
+          "tile": [2484, 3486, 1],
           "radius": 3,
           "allow_teleports": false,
-          "choices": [
-            "Yes"
-          ],
-          "until_in_area": [
-            2630,
-            4500,
-            2670,
-            4535,
-            0
-          ],
-          "skip_if": {
-            "in_area": [
-              2630,
-              4500,
-              2670,
-              4535,
-              0
-            ]
-          },
+          "choices": ["Yes"],
+          "until_in_area": [2630, 4500, 2670, 4535, 0],
+          "skip_if": { "in_area": [2630, 4500, 2670, 4535, 0] },
           "comment": "Talk to Daero to enter hangar (retries if monkey_backpack_timer interrupts dialogue)"
         },
         {
@@ -4360,31 +1671,11 @@
           "target_kind": "npc",
           "id": 1408,
           "action": "Talk-to",
-          "tile": [
-            2648,
-            4519,
-            0
-          ],
+          "tile": [2648, 4519, 0],
           "radius": 3,
-          "choices": [
-            "Yes"
-          ],
-          "until_in_area": [
-            2880,
-            2710,
-            2920,
-            2745,
-            0
-          ],
-          "skip_if": {
-            "in_area": [
-              2880,
-              2710,
-              2920,
-              2745,
-              0
-            ]
-          },
+          "choices": ["Yes"],
+          "until_in_area": [2880, 2710, 2920, 2745, 0],
+          "skip_if": { "in_area": [2880, 2710, 2920, 2745, 0] },
           "comment": "Talk to Waydar to fly to Crash Island (retries if monkey_backpack_timer interrupts dialogue)"
         },
         {
@@ -4392,28 +1683,10 @@
           "target_kind": "npc",
           "id": 1419,
           "action": "Talk-to",
-          "tile": [
-            2891,
-            2724,
-            0
-          ],
+          "tile": [2891, 2724, 0],
           "radius": 3,
-          "until_in_area": [
-            2785,
-            2695,
-            2820,
-            2725,
-            0
-          ],
-          "skip_if": {
-            "in_area": [
-              2785,
-              2695,
-              2820,
-              2725,
-              0
-            ]
-          },
+          "until_in_area": [2785, 2695, 2820, 2725, 0],
+          "skip_if": { "in_area": [2785, 2695, 2820, 2725, 0] },
           "comment": "Talk to Lumdo to sail to Ape Atoll (retries if monkey_backpack_timer interrupts dialogue)"
         },
         {
@@ -4421,138 +1694,26 @@
           "target_kind": "item",
           "name": "mm_amulet_of_monkey_speak",
           "action": "Wear",
-          "skip_if": {
-            "worn_item": "mm_amulet_of_monkey_speak"
-          }
+          "skip_if": { "worn_item": "mm_amulet_of_monkey_speak" }
         },
         {
           "kind": "interact",
           "target_kind": "item",
           "name": "mm_monkey_greegree_for_normal_monkey",
           "action": "Hold",
-          "skip_if": {
-            "worn_item": "mm_monkey_greegree_for_normal_monkey"
-          }
+          "skip_if": { "worn_item": "mm_monkey_greegree_for_normal_monkey" }
         },
+        { "kind": "call", "name": "marim_beach_to_throne" },
         {
           "kind": "walk",
-          "tile": [
-            2777,
-            2713,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2751,
-            2717,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2725,
-            2721,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2725,
-            2730,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2720,
-            2750,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2720,
-            2765,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 4787,
-          "action": "Open",
-          "tile": [
-            2719,
-            2766,
-            0
-          ]
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2736,
-            2773,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2747,
-            2759,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2770,
-            2761,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2793,
-            2761,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2798,
-            2755,
-            0
-          ],
+          "tile": [2798, 2755, 0],
           "radius": 0,
           "direct": true,
           "comment": "Approach Elder Guard 1462 from south along z=2755 clear of throne room west wall"
         },
         {
           "kind": "walk",
-          "tile": [
-            2801,
-            2755,
-            0
-          ],
+          "tile": [2801, 2755, 0],
           "radius": 0,
           "direct": true,
           "comment": "Stand south of Elder Guard 1462 (2801..2802, 2757..2758)"
@@ -4562,28 +1723,10 @@
           "target_kind": "npc",
           "id": 1462,
           "action": "Talk-to",
-          "tile": [
-            2801,
-            2756,
-            0
-          ],
+          "tile": [2801, 2756, 0],
           "radius": 2,
-          "until_in_area": [
-            2800,
-            2759,
-            2804,
-            2766,
-            0
-          ],
-          "skip_if": {
-            "in_area": [
-              2800,
-              2759,
-              2804,
-              2766,
-              0
-            ]
-          },
+          "until_in_area": [2800, 2759, 2804, 2766, 0],
+          "skip_if": { "in_area": [2800, 2759, 2804, 2766, 0] },
           "comment": "Talk to Elder Guard to enter Awowogei throne room (retries if monkey_backpack_timer interrupts)"
         },
         {
@@ -4591,11 +1734,7 @@
           "target_kind": "loc",
           "id": 4771,
           "action": "Talk-to",
-          "tile": [
-            2802,
-            2765,
-            0
-          ],
+          "tile": [2802, 2765, 0],
           "radius": 2
         },
         {
@@ -4603,265 +1742,78 @@
           "target_kind": "loc",
           "id": 4771,
           "action": "Talk-to",
-          "tile": [
-            2802,
-            2765,
-            0
-          ],
+          "tile": [2802, 2765, 0],
           "radius": 2,
-          "skip_if": {
-            "lacks_item": "mm_monkey_in_backpack"
-          },
+          "skip_if": { "lacks_item": "mm_monkey_in_backpack" },
           "comment": "Retry delivering captive monkey to Awowogei if monkey_backpack_timer interrupted attempt 1"
         },
         {
           "kind": "talk",
           "npc_id": 1462,
-          "tile": [
-            2801,
-            2759,
-            0
-          ],
+          "tile": [2801, 2759, 0],
           "radius": 2,
           "comment": "Talk to Elder Guard (1462) from inside the throne room to exit cleanly without wall stall"
         },
         {
           "kind": "walk",
-          "tile": [
-            2801,
-            2755,
-            0
-          ],
+          "tile": [2801, 2755, 0],
           "radius": 0,
           "direct": true,
           "comment": "Step strictly south of Elder Guard 1462 (2801..2802, 2757..2758)"
         },
         {
           "kind": "walk",
-          "tile": [
-            2805,
-            2755,
-            0
-          ],
+          "tile": [2805, 2755, 0],
           "radius": 0,
           "direct": true,
           "comment": "Walk east along z=2755 clear of Elder Guard 1462"
         },
         {
           "kind": "walk",
-          "tile": [
-            2805,
-            2761,
-            0
-          ],
+          "tile": [2805, 2761, 0],
           "radius": 0,
           "direct": true,
           "comment": "Walk north beside Garkor on east side of throne room wall"
         },
-        {
-          "kind": "talk",
-          "npc_id": 1411,
-          "tile": [
-            2805,
-            2762,
-            0
-          ],
-          "radius": 1
-        },
-        {
-          "kind": "wait",
-          "ticks": 1,
-          "close_modal": true
-        }
+        { "kind": "talk", "npc_id": 1411, "tile": [2805, 2762, 0], "radius": 1 },
+        { "kind": "wait", "ticks": 1, "close_modal": true }
       ]
     },
     {
       "stage": 5,
-      "journal_markers": [
-        "I have been warned not to wear",
-        "Garkor has given me a sigil"
-      ],
+      "journal_markers": ["I have been warned not to wear", "Garkor has given me a sigil"],
       "steps": [
         {
           "kind": "talk",
           "npc_id": 1411,
-          "tile": [
-            2805,
-            2762,
-            0
-          ],
+          "tile": [2805, 2762, 0],
           "skip_if": {
             "any": [
-              {
-                "has_item": "mm_sigil"
-              },
-              {
-                "worn_item": "mm_sigil"
-              }
+              { "has_item": "mm_sigil" },
+              { "worn_item": "mm_sigil" }
             ]
           },
           "radius": 1
         },
         {
           "kind": "walk",
-          "tile": [
-            2805,
-            2755,
-            0
-          ],
+          "tile": [2805, 2755, 0],
           "radius": 0,
           "direct": true,
           "comment": "Step south out of Garkor alcove along z=2755"
         },
         {
           "kind": "walk",
-          "tile": [
-            2798,
-            2755,
-            0
-          ],
+          "tile": [2798, 2755, 0],
           "radius": 0,
           "direct": true,
           "comment": "Walk west along z=2755 clear of Elder Guard 1462"
         },
-        {
-          "kind": "walk",
-          "tile": [
-            2793,
-            2761,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2770,
-            2761,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2747,
-            2759,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2736,
-            2773,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2720,
-            2767,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 4787,
-          "action": "Open",
-          "tile": [
-            2719,
-            2766,
-            0
-          ]
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2720,
-            2750,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2725,
-            2730,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2725,
-            2721,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2751,
-            2717,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            2777,
-            2713,
-            0
-          ],
-          "radius": 0
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "yew_shortbow",
-          "action": "Wield",
-          "skip_if": {
-            "worn_item": "yew_shortbow"
-          }
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1419,
-          "tile": [
-            2803,
-            2707,
-            0
-          ]
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1408,
-          "tile": [
-            2897,
-            2727,
-            0
-          ],
-          "choices": [
-            "I need to return to your kingdom."
-          ]
-        },
+        { "kind": "call", "name": "marim_throne_to_crash" },
         {
           "kind": "equip",
           "style": "ranged",
-          "locked_slots": {
-            "weapon": "yew_shortbow",
-            "ammo": "rune_arrow"
-          },
+          "locked_slots": { "weapon": "yew_shortbow", "ammo": "rune_arrow" },
           "food_hp": 150,
           "reserved_slots": 15
         },
@@ -4872,30 +1824,14 @@
           "method": "bank",
           "skip_if": {
             "any": [
-              {
-                "has_item": "ring_of_dueling_8"
-              },
-              {
-                "has_item": "ring_of_dueling_7"
-              },
-              {
-                "has_item": "ring_of_dueling_6"
-              },
-              {
-                "has_item": "ring_of_dueling_5"
-              },
-              {
-                "has_item": "ring_of_dueling_4"
-              },
-              {
-                "has_item": "ring_of_dueling_3"
-              },
-              {
-                "has_item": "ring_of_dueling_2"
-              },
-              {
-                "has_item": "ring_of_dueling_1"
-              }
+              { "has_item": "ring_of_dueling_8" },
+              { "has_item": "ring_of_dueling_7" },
+              { "has_item": "ring_of_dueling_6" },
+              { "has_item": "ring_of_dueling_5" },
+              { "has_item": "ring_of_dueling_4" },
+              { "has_item": "ring_of_dueling_3" },
+              { "has_item": "ring_of_dueling_2" },
+              { "has_item": "ring_of_dueling_1" }
             ]
           },
           "comment": "Withdraw spare Ring of Dueling before Jungle Demon so stage 6 can teleport off Ape Atoll to King Narnode"
@@ -4905,81 +1841,43 @@
           "target_kind": "item",
           "id": 2434,
           "action": "Drink",
-          "skip_if": {
-            "lacks_item": "4doseprayerrestore"
-          },
+          "skip_if": { "lacks_item": "4doseprayerrestore" },
           "comment": "Restore prayer before Jungle Demon Protect from Magic"
         },
         {
           "kind": "wait",
           "ticks": 3,
-          "skip_if": {
-            "lacks_item": "3doseprayerrestore"
-          }
+          "skip_if": { "lacks_item": "3doseprayerrestore" }
         },
         {
           "kind": "interact",
           "target_kind": "item",
           "id": 139,
           "action": "Drink",
-          "skip_if": {
-            "lacks_item": "3doseprayerrestore"
-          },
+          "skip_if": { "lacks_item": "3doseprayerrestore" },
           "comment": "Restore prayer before Jungle Demon Protect from Magic"
         },
-        {
-          "kind": "widget",
-          "component_id": 5621
-        },
-        {
-          "kind": "interact",
-          "target_kind": "item",
-          "name": "mm_sigil",
-          "action": "Wear"
-        },
+        { "kind": "widget", "component_id": 5621 },
+        { "kind": "interact", "target_kind": "item", "name": "mm_sigil", "action": "Wear" },
         {
           "kind": "wait",
           "ticks": 10,
-          "skip_if": {
-            "in_area": [
-              2688,
-              9152,
-              2751,
-              9215,
-              1
-            ]
-          }
+          "skip_if": { "in_area": [2688, 9152, 2751, 9215, 1] }
         },
         {
           "kind": "wait",
           "ticks": 30,
-          "comment": "Allow the 15-tick camera sequence and drain Garkor\u2019s opening line before combat."
+          "comment": "Allow the 15-tick camera sequence and drain Garkor’s opening line before combat."
         },
-        {
-          "kind": "combat",
-          "npc_id": 1472,
-          "neural": false,
-          "budget_ticks": 2000,
-          "radius": 10
-        }
+        { "kind": "combat", "npc_id": 1472, "neural": false, "budget_ticks": 2000, "radius": 10 }
       ]
     },
     {
       "stage": 6,
-      "journal_markers": [
-        "I must now report to"
-      ],
+      "journal_markers": ["I must now report to"],
       "steps": [
-        {
-          "kind": "talk",
-          "npc_id": 1412,
-          "radius": 15
-        },
-        {
-          "kind": "talk",
-          "npc_id": 1426,
-          "radius": 15
-        },
+        { "kind": "talk", "npc_id": 1412, "radius": 15 },
+        { "kind": "talk", "npc_id": 1426, "radius": 15 },
         {
           "kind": "wait",
           "ticks": 8,
@@ -4990,23 +1888,11 @@
           "target_kind": "item",
           "name": "ring_of_dueling_8",
           "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
+          "choices": ["Al Kharid Duel Arena."],
           "skip_if": {
             "any": [
-              {
-                "lacks_item": "ring_of_dueling_8"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
+              { "lacks_item": "ring_of_dueling_8" },
+              { "in_area": [3300, 3220, 3330, 3250, 0] }
             ]
           },
           "comment": "Rub Ring of dueling(8) to Castle Wars if held and not already at Castle Wars"
@@ -5016,23 +1902,11 @@
           "target_kind": "item",
           "name": "ring_of_dueling_7",
           "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
+          "choices": ["Al Kharid Duel Arena."],
           "skip_if": {
             "any": [
-              {
-                "lacks_item": "ring_of_dueling_7"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
+              { "lacks_item": "ring_of_dueling_7" },
+              { "in_area": [3300, 3220, 3330, 3250, 0] }
             ]
           },
           "comment": "Rub Ring of dueling(7) to Castle Wars if held and not already at Castle Wars"
@@ -5042,23 +1916,11 @@
           "target_kind": "item",
           "name": "ring_of_dueling_6",
           "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
+          "choices": ["Al Kharid Duel Arena."],
           "skip_if": {
             "any": [
-              {
-                "lacks_item": "ring_of_dueling_6"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
+              { "lacks_item": "ring_of_dueling_6" },
+              { "in_area": [3300, 3220, 3330, 3250, 0] }
             ]
           },
           "comment": "Rub Ring of dueling(6) to Castle Wars if held and not already at Castle Wars"
@@ -5068,23 +1930,11 @@
           "target_kind": "item",
           "name": "ring_of_dueling_5",
           "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
+          "choices": ["Al Kharid Duel Arena."],
           "skip_if": {
             "any": [
-              {
-                "lacks_item": "ring_of_dueling_5"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
+              { "lacks_item": "ring_of_dueling_5" },
+              { "in_area": [3300, 3220, 3330, 3250, 0] }
             ]
           },
           "comment": "Rub Ring of dueling(5) to Castle Wars if held and not already at Castle Wars"
@@ -5094,23 +1944,11 @@
           "target_kind": "item",
           "name": "ring_of_dueling_4",
           "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
+          "choices": ["Al Kharid Duel Arena."],
           "skip_if": {
             "any": [
-              {
-                "lacks_item": "ring_of_dueling_4"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
+              { "lacks_item": "ring_of_dueling_4" },
+              { "in_area": [3300, 3220, 3330, 3250, 0] }
             ]
           },
           "comment": "Rub Ring of dueling(4) to Castle Wars if held and not already at Castle Wars"
@@ -5120,23 +1958,11 @@
           "target_kind": "item",
           "name": "ring_of_dueling_3",
           "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
+          "choices": ["Al Kharid Duel Arena."],
           "skip_if": {
             "any": [
-              {
-                "lacks_item": "ring_of_dueling_3"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
+              { "lacks_item": "ring_of_dueling_3" },
+              { "in_area": [3300, 3220, 3330, 3250, 0] }
             ]
           },
           "comment": "Rub Ring of dueling(3) to Castle Wars if held and not already at Castle Wars"
@@ -5146,23 +1972,11 @@
           "target_kind": "item",
           "name": "ring_of_dueling_2",
           "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
+          "choices": ["Al Kharid Duel Arena."],
           "skip_if": {
             "any": [
-              {
-                "lacks_item": "ring_of_dueling_2"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
+              { "lacks_item": "ring_of_dueling_2" },
+              { "in_area": [3300, 3220, 3330, 3250, 0] }
             ]
           },
           "comment": "Rub Ring of dueling(2) to Castle Wars if held and not already at Castle Wars"
@@ -5172,92 +1986,46 @@
           "target_kind": "item",
           "name": "ring_of_dueling_1",
           "action": "Rub",
-          "choices": [
-            "Al Kharid Duel Arena."
-          ],
+          "choices": ["Al Kharid Duel Arena."],
           "skip_if": {
             "any": [
-              {
-                "lacks_item": "ring_of_dueling_1"
-              },
-              {
-                "in_area": [
-                  3300,
-                  3220,
-                  3330,
-                  3250,
-                  0
-                ]
-              }
+              { "lacks_item": "ring_of_dueling_1" },
+              { "in_area": [3300, 3220, 3330, 3250, 0] }
             ]
           },
           "comment": "Rub Ring of dueling(1) to Castle Wars if held and not already at Castle Wars"
         },
-        {
-          "kind": "equip",
-          "min_free_slots": 4
-        },
+        { "kind": "equip", "min_free_slots": 4 },
         {
           "kind": "talk",
           "npc_id": 670,
-          "tile": [
-            2466,
-            3497,
-            0
-          ],
-          "choices": [
-            "You seem worried, what's up?",
-            "I'd be happy to help!",
-            "Yes"
-          ]
+          "tile": [2466, 3497, 0],
+          "choices": ["You seem worried, what's up?", "I'd be happy to help!", "Yes"]
         }
       ]
     },
     {
       "stage": 7,
-      "journal_markers": [
-        "I have reported to King Narnode"
-      ],
+      "journal_markers": ["I have reported to King Narnode"],
       "steps": [
-        {
-          "kind": "equip",
-          "min_free_slots": 4
-        },
+        { "kind": "equip", "min_free_slots": 4 },
         {
           "kind": "talk",
           "npc_id": 670,
-          "tile": [
-            2466,
-            3497,
-            0
-          ],
-          "choices": [
-            "You seem worried, what's up?",
-            "I'd be happy to help!",
-            "Yes"
-          ]
+          "tile": [2466, 3497, 0],
+          "choices": ["You seem worried, what's up?", "I'd be happy to help!", "Yes"]
         }
       ]
     },
     {
       "stage": 8,
-      "journal_markers": [
-        "He gave me a huge stack of gold coins"
-      ],
+      "journal_markers": ["He gave me a huge stack of gold coins"],
       "steps": [
         {
           "kind": "talk",
           "npc_id": 670,
-          "tile": [
-            2466,
-            3497,
-            0
-          ],
-          "choices": [
-            "You seem worried, what's up?",
-            "I'd be happy to help!",
-            "Yes"
-          ]
+          "tile": [2466, 3497, 0],
+          "choices": ["You seem worried, what's up?", "I'd be happy to help!", "Yes"]
         }
       ]
     }

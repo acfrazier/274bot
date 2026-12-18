@@ -7,30 +7,12 @@
   "min_qp": 0,
   "prereqs": [],
   "skills": [
-    {
-      "skill": "fletching",
-      "level": 10
-    },
-    {
-      "skill": "smithing",
-      "level": 20
-    },
-    {
-      "skill": "attack",
-      "level": 85
-    },
-    {
-      "skill": "strength",
-      "level": 85
-    },
-    {
-      "skill": "defence",
-      "level": 85
-    },
-    {
-      "skill": "hitpoints",
-      "level": 85
-    }
+    { "skill": "fletching", "level": 10 },
+    { "skill": "smithing", "level": 20 },
+    { "skill": "attack", "level": 85 },
+    { "skill": "strength", "level": 85 },
+    { "skill": "defence", "level": 85 },
+    { "skill": "hitpoints", "level": 85 }
   ],
   "extra_coins": 100,
   "must_keep": [
@@ -60,78 +42,232 @@
     "hammer"
   ],
   "items": [
-    {
-      "item": "shantay_pass",
-      "qty": 4
-    },
-    {
-      "item": "water_skin4",
-      "qty": 4
-    },
-    {
-      "item": "desert_shirt",
-      "qty": 1
-    },
-    {
-      "item": "desert_robe",
-      "qty": 1
-    },
-    {
-      "item": "desert_boots",
-      "qty": 1
-    },
-    {
-      "item": "bronze_bar",
-      "qty": 4
-    },
-    {
-      "item": "feather",
-      "qty": 50
-    },
-    {
-      "item": "hammer",
-      "qty": 1
-    },
-    {
-      "item": "rune_scimitar",
-      "qty": 1
-    },
-    {
-      "item": "coins",
-      "qty": 1000
-    }
+    { "item": "shantay_pass", "qty": 4 },
+    { "item": "water_skin4", "qty": 4 },
+    { "item": "desert_shirt", "qty": 1 },
+    { "item": "desert_robe", "qty": 1 },
+    { "item": "desert_boots", "qty": 1 },
+    { "item": "bronze_bar", "qty": 4 },
+    { "item": "feather", "qty": 50 },
+    { "item": "hammer", "qty": 1 },
+    { "item": "rune_scimitar", "qty": 1 },
+    { "item": "coins", "qty": 1000 }
   ],
   "gear": {
     "style": "melee",
-    "locked_slots": {
-      "righthand": "rune_scimitar"
-    },
-    "forbid_slots": [
-      "lefthand",
-      "torso",
-      "legs",
-      "feet"
-    ]
+    "locked_slots": { "righthand": "rune_scimitar" },
+    "forbid_slots": ["lefthand", "torso", "legs", "feet"]
   },
   "food_hp": 80,
   "reserved_slots": 12,
+  "macros": {
+    "escape_cell": [
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "name": "Window",
+        "action": "Search",
+        "tile": [3284, 3032, 0],
+        "radius": 2,
+        "choices": ["Yes, I'll bend the bar.", "Yes, I'll bend the bar again."],
+        "skip_if": { "not_in_area": [3284, 3032, 3290, 3038, 0] },
+        "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
+        "id": 2683
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 2694,
+        "name": "Rock",
+        "action": "Climb-to",
+        "tile": [3280, 3038, 0],
+        "radius": 4,
+        "choices": ["Yes, I'll give it a try."],
+        "skip_if": { "not_in_area": [3280, 3031, 3283, 3042, 0] },
+        "comment": "Climb from the cell window ledge onto rock 1"
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 2695,
+        "name": "Rock",
+        "action": "Climb-to",
+        "tile": [3278, 3039, 0],
+        "radius": 4,
+        "skip_if": { "not_in_area": [3278, 3031, 3283, 3042, 0] },
+        "comment": "Climb to rock 2 along the prison escarpment"
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 2696,
+        "name": "Rock",
+        "action": "Climb-to",
+        "tile": [3276, 3040, 0],
+        "radius": 4,
+        "skip_if": { "not_in_area": [3276, 3031, 3283, 3042, 0] },
+        "comment": "Climb to rock 3 along the prison escarpment"
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 2697,
+        "name": "Rock",
+        "action": "Climb down",
+        "tile": [3274, 3039, 0],
+        "radius": 4,
+        "skip_if": { "not_in_area": [3273, 3031, 3283, 3042, 0] },
+        "comment": "Climb down rock 4 back into the desert outside the mining camp"
+      }
+    ],
+    "escape_and_reenter_desert": [
+      { "kind": "call", "name": "escape_cell" },
+      {
+        "kind": "equip",
+        "style": "melee",
+        "locked_slots": {
+          "righthand": "rune_scimitar",
+          "torso": "desert_shirt",
+          "legs": "desert_robe",
+          "feet": "desert_boots"
+        },
+        "skip_if": {
+          "any": [
+            { "has_item": "metal_key" },
+            { "in_area": [3274, 3011, 3306, 3043, 0] }
+          ]
+        },
+        "comment": "Re-wear the carried melee gear before re-killing the Mercenary Captain"
+      },
+      {
+        "kind": "talk",
+        "npc": "Mercenary Captain",
+        "tile": [3270, 3029, 0],
+        "radius": 6,
+        "choices": [
+          "Wow! A real captain!",
+          "I'd love to work for a tough guy like you!",
+          "Can't I do something for a strong Captain like you?",
+          "Sorry Sir, I don't think I can do that.",
+          "It's a funny captain who can't fight his own battles!"
+        ],
+        "skip_if": {
+          "any": [
+            { "has_item": "metal_key" },
+            { "in_area": [3274, 3011, 3306, 3043, 0] }
+          ]
+        },
+        "comment": "Re-taunt Mercenary Captain if a guard confiscated our metal key"
+      },
+      {
+        "kind": "combat",
+        "npc": "Mercenary Captain",
+        "tile": [3270, 3029, 0],
+        "radius": 8,
+        "neural": false,
+        "kill_count": 1,
+        "budget_ticks": 500,
+        "skip_if": {
+          "any": [
+            { "has_item": "metal_key" },
+            { "in_area": [3274, 3011, 3306, 3043, 0] }
+          ]
+        },
+        "comment": "Re-kill Mercenary Captain to recover a confiscated metal key"
+      },
+      {
+        "kind": "equip",
+        "forbid_slots": ["hat", "cape", "neck", "righthand", "lefthand", "hands", "ring", "quiver"],
+        "locked_slots": { "torso": "desert_shirt", "legs": "desert_robe", "feet": "desert_boots" },
+        "unequip_only": true,
+        "skip_if": { "in_area": [3274, 3011, 3306, 3043, 0] },
+        "comment": "Unwear the melee gear before re-entering the camp gate"
+      },
+      {
+        "kind": "use",
+        "item": "metal_key",
+        "target_kind": "loc",
+        "target": "miningcampgateclosedl",
+        "tile": [3273, 3029, 0],
+        "radius": 3,
+        "repeat": 0,
+        "skip_if": { "in_area": [3274, 3011, 3306, 3043, 0] },
+        "comment": "Re-enter the mining camp gate with the metal key after escaping the cell escarpment"
+      }
+    ],
+    "escape_cell_until": [
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 2683,
+        "name": "Window",
+        "action": "Search",
+        "tile": [3284, 3032, 0],
+        "radius": 2,
+        "choices": ["Yes, I'll bend the bar."],
+        "until_not_in_area": [3284, 3032, 3290, 3038, 0],
+        "skip_if": { "not_in_area": [3284, 3032, 3290, 3038, 0] },
+        "comment": "If jailed by a camp guard, bend the cell window bar to escape before walking to Bedabin Camp"
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 2694,
+        "name": "Rock",
+        "action": "Climb-to",
+        "tile": [3280, 3038, 0],
+        "radius": 4,
+        "choices": ["Yes, I'll give it a try."],
+        "skip_if": { "not_in_area": [3280, 3031, 3283, 3042, 0] },
+        "comment": "Climb from the cell window ledge onto rock 1"
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 2695,
+        "name": "Rock",
+        "action": "Climb-to",
+        "tile": [3278, 3039, 0],
+        "radius": 4,
+        "skip_if": { "not_in_area": [3278, 3031, 3283, 3042, 0] },
+        "comment": "Climb to rock 2 along the prison escarpment"
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 2696,
+        "name": "Rock",
+        "action": "Climb-to",
+        "tile": [3276, 3040, 0],
+        "radius": 4,
+        "skip_if": { "not_in_area": [3276, 3031, 3283, 3042, 0] },
+        "comment": "Climb to rock 3 along the prison escarpment"
+      },
+      {
+        "kind": "interact",
+        "target_kind": "loc",
+        "id": 2697,
+        "name": "Rock",
+        "action": "Climb down",
+        "tile": [3274, 3039, 0],
+        "radius": 4,
+        "skip_if": { "not_in_area": [3273, 3031, 3283, 3042, 0] },
+        "comment": "Climb down rock 4 back into the desert outside the mining camp"
+      }
+    ]
+  },
   "sequences": [
     {
       "stage": 0,
       "comment": "Buy desert supplies from Shantay, then accept the quest from Irena south of the pass",
-      "journal_markers": [
-        "I can start this quest by speaking to Irena"
-      ],
+      "journal_markers": ["I can start this quest by speaking to Irena"],
       "steps": [
         {
           "kind": "acquire",
           "item": "shantay_pass",
           "qty": 2,
           "method": "shop",
-          "skip_if": {
-            "has_item": "shantay_pass",
-            "has_qty": 2
-          },
+          "skip_if": { "has_item": "shantay_pass", "has_qty": 2 },
           "comment": "Buy 4 Shantay passes from Shantay for desert crossings"
         },
         {
@@ -139,10 +275,7 @@
           "item": "water_skin4",
           "qty": 2,
           "method": "shop",
-          "skip_if": {
-            "has_item": "water_skin4",
-            "has_qty": 2
-          },
+          "skip_if": { "has_item": "water_skin4", "has_qty": 2 },
           "comment": "Buy 4 waterskins for desert travel"
         },
         {
@@ -152,12 +285,8 @@
           "method": "shop",
           "skip_if": {
             "any": [
-              {
-                "has_item": "desert_shirt"
-              },
-              {
-                "worn_item": "desert_shirt"
-              }
+              { "has_item": "desert_shirt" },
+              { "worn_item": "desert_shirt" }
             ]
           },
           "comment": "Buy desert shirt from Shantay"
@@ -169,12 +298,8 @@
           "method": "shop",
           "skip_if": {
             "any": [
-              {
-                "has_item": "desert_robe"
-              },
-              {
-                "worn_item": "desert_robe"
-              }
+              { "has_item": "desert_robe" },
+              { "worn_item": "desert_robe" }
             ]
           },
           "comment": "Buy desert robe from Shantay"
@@ -186,12 +311,8 @@
           "method": "shop",
           "skip_if": {
             "any": [
-              {
-                "has_item": "desert_boots"
-              },
-              {
-                "worn_item": "desert_boots"
-              }
+              { "has_item": "desert_boots" },
+              { "worn_item": "desert_boots" }
             ]
           },
           "comment": "Buy desert boots from Shantay"
@@ -212,11 +333,7 @@
         {
           "kind": "talk",
           "npc": "Irena",
-          "tile": [
-            3303,
-            3113,
-            0
-          ],
+          "tile": [3303, 3113, 0],
           "radius": 6,
           "choices": [
             "What's the matter?",
@@ -230,31 +347,19 @@
     {
       "stage": 1,
       "comment": "Cross the desert, taunt the Mercenary Captain into attacking and kill him for the metal key",
-      "journal_markers": [
-        "I need to head into the desert and search for Ana"
-      ],
+      "journal_markers": ["I need to head into the desert and search for Ana"],
       "steps": [
         {
           "kind": "walk",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
+          "tile": [3270, 3029, 0],
           "radius": 6,
-          "skip_if": {
-            "has_item": "metal_key"
-          },
+          "skip_if": { "has_item": "metal_key" },
           "comment": "Walk across the desert to the Mercenary Captain"
         },
         {
           "kind": "talk",
           "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
+          "tile": [3270, 3029, 0],
           "radius": 6,
           "choices": [
             "Wow! A real captain!",
@@ -263,27 +368,19 @@
             "Sorry Sir, I don't think I can do that.",
             "It's a funny captain who can't fight his own battles!"
           ],
-          "skip_if": {
-            "has_item": "metal_key"
-          },
+          "skip_if": { "has_item": "metal_key" },
           "comment": "Taunt the captain until he attacks (only chain that ends in combat)"
         },
         {
           "kind": "combat",
           "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
+          "tile": [3270, 3029, 0],
           "radius": 8,
           "neural": false,
           "loot": "metal_key",
           "kill_count": 1,
           "budget_ticks": 500,
-          "skip_if": {
-            "has_item": "metal_key"
-          },
+          "skip_if": { "has_item": "metal_key" },
           "comment": "Kill the Mercenary Captain; his death drops the metal key"
         }
       ],
@@ -292,9 +389,7 @@
     {
       "stage": 4,
       "comment": "Unlock the mining camp gate with the metal key (only desert clothes worn)",
-      "journal_markers": [
-        "I believe that ana may be inside a desert mining camp"
-      ],
+      "journal_markers": ["I believe that ana may be inside a desert mining camp"],
       "steps": [
         {
           "kind": "equip",
@@ -311,21 +406,8 @@
         },
         {
           "kind": "equip",
-          "forbid_slots": [
-            "hat",
-            "cape",
-            "neck",
-            "righthand",
-            "lefthand",
-            "hands",
-            "ring",
-            "quiver"
-          ],
-          "locked_slots": {
-            "torso": "desert_shirt",
-            "legs": "desert_robe",
-            "feet": "desert_boots"
-          },
+          "forbid_slots": ["hat", "cape", "neck", "righthand", "lefthand", "hands", "ring", "quiver"],
+          "locked_slots": { "torso": "desert_shirt", "legs": "desert_robe", "feet": "desert_boots" },
           "unequip_only": true,
           "comment": "Carry the melee gear unworn into the camp: mercenary_search_equip (quest_desertrescue.rs2) only checks worn slots, and a confiscated key needs it for the re-kill"
         },
@@ -334,22 +416,10 @@
           "item": "metal_key",
           "target_kind": "loc",
           "target": "miningcampgateclosedl",
-          "tile": [
-            3273,
-            3029,
-            0
-          ],
+          "tile": [3273, 3029, 0],
           "radius": 3,
           "repeat": 0,
-          "skip_if": {
-            "in_area": [
-              3274,
-              3010,
-              3315,
-              3045,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [3274, 3010, 3315, 3045, 0] },
           "comment": "Unlock the camp gate from the desert side"
         }
       ]
@@ -357,2421 +427,88 @@
     {
       "stage": 5,
       "comment": "Inside the camp: trade desert clothes for slave clothes, then head into the mine",
-      "journal_markers": [
-        "I should look around this desert mining camp"
-      ],
+      "journal_markers": ["I should look around this desert mining camp"],
       "steps": [
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Window",
-          "action": "Search",
-          "tile": [
-            3284,
-            3032,
-            0
-          ],
-          "radius": 2,
-          "choices": [
-            "Yes, I'll bend the bar.",
-            "Yes, I'll bend the bar again."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3284,
-              3032,
-              3290,
-              3038,
-              0
-            ]
-          },
-          "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
-          "id": 2683
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2694,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3280,
-            3038,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "Yes, I'll give it a try."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3280,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb from the cell window ledge onto rock 1"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2695,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3278,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3278,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 2 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2696,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3276,
-            3040,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3276,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 3 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2697,
-          "name": "Rock",
-          "action": "Climb down",
-          "tile": [
-            3274,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3273,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb down rock 4 back into the desert outside the mining camp"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "locked_slots": {
-            "righthand": "rune_scimitar",
-            "torso": "desert_shirt",
-            "legs": "desert_robe",
-            "feet": "desert_boots"
-          },
-          "skip_if": {
+          "kind": "repeat",
+          "comment": "Escape jail if caught, hug south wall to Male slave, and trade desert robes for slave clothes",
+          "until": {
             "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
+              { "has_item": "slave_shirt" },
+              { "worn_item": "slave_shirt" }
             ]
           },
-          "comment": "Re-wear the carried melee gear before re-killing the Mercenary Captain"
-        },
-        {
-          "kind": "talk",
-          "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
-          "radius": 6,
-          "choices": [
-            "Wow! A real captain!",
-            "I'd love to work for a tough guy like you!",
-            "Can't I do something for a strong Captain like you?",
-            "Sorry Sir, I don't think I can do that.",
-            "It's a funny captain who can't fight his own battles!"
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-taunt Mercenary Captain if a guard confiscated our metal key"
-        },
-        {
-          "kind": "combat",
-          "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
-          "radius": 8,
-          "neural": false,
-          "kill_count": 1,
-          "budget_ticks": 500,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-kill Mercenary Captain to recover a confiscated metal key"
-        },
-        {
-          "kind": "equip",
-          "forbid_slots": [
-            "hat",
-            "cape",
-            "neck",
-            "righthand",
-            "lefthand",
-            "hands",
-            "ring",
-            "quiver"
-          ],
-          "locked_slots": {
-            "torso": "desert_shirt",
-            "legs": "desert_robe",
-            "feet": "desert_boots"
-          },
-          "unequip_only": true,
-          "skip_if": {
-            "in_area": [
-              3274,
-              3011,
-              3306,
-              3043,
-              0
-            ]
-          },
-          "comment": "Unwear the melee gear before re-entering the camp gate"
-        },
-        {
-          "kind": "use",
-          "item": "metal_key",
-          "target_kind": "loc",
-          "target": "miningcampgateclosedl",
-          "tile": [
-            3273,
-            3029,
-            0
-          ],
-          "radius": 3,
-          "repeat": 0,
-          "skip_if": {
-            "in_area": [
-              3274,
-              3011,
-              3306,
-              3043,
-              0
-            ]
-          },
-          "comment": "Re-enter the mining camp gate with the metal key after escaping the cell escarpment"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            3274,
-            3016,
-            0
-          ],
-          "radius": 2,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "slave_shirt"
-              },
-              {
-                "worn_item": "slave_shirt"
-              },
-              {
-                "in_area": [
-                  3284,
-                  3032,
-                  3290,
-                  3038,
-                  0
+          "max_iters": 35,
+          "steps": [
+            { "kind": "call", "name": "escape_and_reenter_desert" },
+            {
+              "kind": "walk",
+              "tile": [3274, 3016, 0],
+              "radius": 2,
+              "skip_if": {
+                "any": [
+                  { "has_item": "slave_shirt" },
+                  { "worn_item": "slave_shirt" },
+                  { "in_area": [3284, 3032, 3290, 3038, 0] },
+                  { "in_area": [3295, 3012, 3310, 3022, 0] }
                 ]
               },
-              {
-                "in_area": [
-                  3295,
-                  3012,
-                  3310,
-                  3022,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Walk along the far south-west wall to avoid the Rowdy Guard"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2683,
-          "name": "Window",
-          "action": "Search",
-          "tile": [
-            3284,
-            3032,
-            0
-          ],
-          "radius": 2,
-          "choices": [
-            "Yes, I'll bend the bar.",
-            "Yes, I'll bend the bar again."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3284,
-              3032,
-              3290,
-              3038,
-              0
-            ]
-          },
-          "comment": "If jailed by a camp guard, bend the cell window bar to escape"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2694,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3280,
-            3038,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "Yes, I'll give it a try."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3280,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb from the cell window ledge onto rock 1"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2695,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3278,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3278,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 2 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2696,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3276,
-            3040,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3276,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 3 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2697,
-          "name": "Rock",
-          "action": "Climb down",
-          "tile": [
-            3274,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3273,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb down rock 4 back into the desert outside the mining camp"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "locked_slots": {
-            "righthand": "rune_scimitar",
-            "torso": "desert_shirt",
-            "legs": "desert_robe",
-            "feet": "desert_boots"
-          },
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-wear the carried melee gear before re-killing the Mercenary Captain"
-        },
-        {
-          "kind": "talk",
-          "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
-          "radius": 6,
-          "choices": [
-            "Wow! A real captain!",
-            "I'd love to work for a tough guy like you!",
-            "Can't I do something for a strong Captain like you?",
-            "Sorry Sir, I don't think I can do that.",
-            "It's a funny captain who can't fight his own battles!"
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-taunt Mercenary Captain if a guard confiscated our metal key"
-        },
-        {
-          "kind": "combat",
-          "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
-          "radius": 8,
-          "neural": false,
-          "kill_count": 1,
-          "budget_ticks": 500,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-kill Mercenary Captain to recover a confiscated metal key"
-        },
-        {
-          "kind": "equip",
-          "forbid_slots": [
-            "hat",
-            "cape",
-            "neck",
-            "righthand",
-            "lefthand",
-            "hands",
-            "ring",
-            "quiver"
-          ],
-          "locked_slots": {
-            "torso": "desert_shirt",
-            "legs": "desert_robe",
-            "feet": "desert_boots"
-          },
-          "unequip_only": true,
-          "skip_if": {
-            "in_area": [
-              3274,
-              3011,
-              3306,
-              3043,
-              0
-            ]
-          },
-          "comment": "Unwear the melee gear before re-entering the camp gate"
-        },
-        {
-          "kind": "use",
-          "item": "metal_key",
-          "target_kind": "loc",
-          "target": "miningcampgateclosedl",
-          "tile": [
-            3273,
-            3029,
-            0
-          ],
-          "radius": 3,
-          "repeat": 0,
-          "skip_if": {
-            "in_area": [
-              3274,
-              3011,
-              3306,
-              3043,
-              0
-            ]
-          },
-          "comment": "Re-enter the mining camp gate with the metal key after escaping the cell escarpment"
-        },
-        {
-          "kind": "walk",
-          "tile": [
-            3287,
-            3016,
-            0
-          ],
-          "radius": 2,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "slave_shirt"
-              },
-              {
-                "worn_item": "slave_shirt"
-              },
-              {
-                "in_area": [
-                  3284,
-                  3032,
-                  3290,
-                  3038,
-                  0
+              "comment": "Walk along the far south-west wall to avoid the Rowdy Guard"
+            },
+            { "kind": "call", "name": "escape_and_reenter_desert" },
+            {
+              "kind": "walk",
+              "tile": [3287, 3016, 0],
+              "radius": 2,
+              "skip_if": {
+                "any": [
+                  { "has_item": "slave_shirt" },
+                  { "worn_item": "slave_shirt" },
+                  { "in_area": [3284, 3032, 3290, 3038, 0] },
+                  { "in_area": [3295, 3012, 3310, 3022, 0] }
                 ]
               },
-              {
-                "in_area": [
-                  3295,
-                  3012,
-                  3310,
-                  3022,
-                  0
+              "comment": "Walk along the south wall to the calm south-east Male slave"
+            },
+            {
+              "kind": "talk",
+              "npc": "Male slave",
+              "npc_id": 825,
+              "tile": [3287, 3016, 0],
+              "radius": 6,
+              "skip_if": {
+                "any": [
+                  { "has_item": "slave_shirt" },
+                  { "worn_item": "slave_shirt" },
+                  { "in_area": [3284, 3032, 3290, 3038, 0] }
                 ]
-              }
-            ]
-          },
-          "comment": "Walk along the south wall to the calm south-east Male slave"
-        },
-        {
-          "kind": "talk",
-          "npc": "Male slave",
-          "npc_id": 825,
-          "tile": [
-            3287,
-            3016,
-            0
-          ],
-          "radius": 6,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "slave_shirt"
               },
-              {
-                "worn_item": "slave_shirt"
-              },
-              {
-                "in_area": [
-                  3284,
-                  3032,
-                  3290,
-                  3038,
-                  0
-                ]
-              }
-            ]
-          },
-          "until_dialog": "Good luck!",
-          "comment": "Trade the desert robes for the slaves' used clothes",
-          "choices": [
-            "I've just arrived.",
-            "Oh yes, that sounds interesting.",
-            "What's that then?",
-            "I can try to undo them for you.",
-            "It's funny you should say that...",
-            "Yeah, okay, let's give it a go.",
-            "Yeah I'll give it another go.",
-            "Yes, I'll trade."
-          ],
-          "rewind_to": 0
-        },
-        {
-          "kind": "talk",
-          "npc": "Male slave",
-          "npc_id": 825,
-          "tile": [
-            3287,
-            3016,
-            0
-          ],
-          "radius": 6,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "slave_shirt"
-              },
-              {
-                "worn_item": "slave_shirt"
-              },
-              {
-                "in_area": [
-                  3284,
-                  3032,
-                  3290,
-                  3038,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Retry trading desert robes with Male slave if interrupted by a patrolling guard",
-          "choices": [
-            "I've just arrived.",
-            "Oh yes, that sounds interesting.",
-            "What's that then?",
-            "I can try to undo them for you.",
-            "It's funny you should say that...",
-            "Yeah, okay, let's give it a go.",
-            "Yeah I'll give it another go.",
-            "Yes, I'll trade."
+              "until_dialog": "Good luck!",
+              "comment": "Trade the desert robes for the slaves' used clothes",
+              "choices": [
+                "I've just arrived.",
+                "Oh yes, that sounds interesting.",
+                "What's that then?",
+                "I can try to undo them for you.",
+                "It's funny you should say that...",
+                "Yeah, okay, let's give it a go.",
+                "Yeah I'll give it another go.",
+                "Yes, I'll trade."
+              ]
+            }
           ]
         },
         {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Window",
-          "action": "Search",
-          "tile": [
-            3284,
-            3032,
-            0
-          ],
-          "radius": 2,
-          "choices": [
-            "Yes, I'll bend the bar.",
-            "Yes, I'll bend the bar again."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3284,
-              3032,
-              3290,
-              3038,
-              0
-            ]
-          },
-          "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
-          "id": 2683
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2694,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3280,
-            3038,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "Yes, I'll give it a try."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3280,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb from the cell window ledge onto rock 1"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2695,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3278,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3278,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 2 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2696,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3276,
-            3040,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3276,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 3 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2697,
-          "name": "Rock",
-          "action": "Climb down",
-          "tile": [
-            3274,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3273,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb down rock 4 back into the desert outside the mining camp"
-        },
-        {
           "kind": "equip",
-          "style": "melee",
-          "locked_slots": {
-            "righthand": "rune_scimitar",
-            "torso": "desert_shirt",
-            "legs": "desert_robe",
-            "feet": "desert_boots"
-          },
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-wear the carried melee gear before re-killing the Mercenary Captain"
-        },
-        {
-          "kind": "talk",
-          "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
-          "radius": 6,
-          "choices": [
-            "Wow! A real captain!",
-            "I'd love to work for a tough guy like you!",
-            "Can't I do something for a strong Captain like you?",
-            "Sorry Sir, I don't think I can do that.",
-            "It's a funny captain who can't fight his own battles!"
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-taunt Mercenary Captain if a guard confiscated our metal key"
-        },
-        {
-          "kind": "combat",
-          "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
-          "radius": 8,
-          "neural": false,
-          "kill_count": 1,
-          "budget_ticks": 500,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-kill Mercenary Captain to recover a confiscated metal key"
-        },
-        {
-          "kind": "equip",
-          "forbid_slots": [
-            "hat",
-            "cape",
-            "neck",
-            "righthand",
-            "lefthand",
-            "hands",
-            "ring",
-            "quiver"
-          ],
-          "locked_slots": {
-            "torso": "desert_shirt",
-            "legs": "desert_robe",
-            "feet": "desert_boots"
-          },
-          "unequip_only": true,
-          "skip_if": {
-            "in_area": [
-              3274,
-              3011,
-              3306,
-              3043,
-              0
-            ]
-          },
-          "comment": "Unwear the melee gear before re-entering the camp gate"
-        },
-        {
-          "kind": "use",
-          "item": "metal_key",
-          "target_kind": "loc",
-          "target": "miningcampgateclosedl",
-          "tile": [
-            3273,
-            3029,
-            0
-          ],
-          "radius": 3,
-          "repeat": 0,
-          "skip_if": {
-            "in_area": [
-              3274,
-              3011,
-              3306,
-              3043,
-              0
-            ]
-          },
-          "comment": "Re-enter the mining camp gate with the metal key after escaping the cell escarpment"
-        },
-        {
-          "kind": "talk",
-          "npc": "Male slave",
-          "npc_id": 825,
-          "tile": [
-            3287,
-            3016,
-            0
-          ],
-          "radius": 6,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "slave_shirt"
-              },
-              {
-                "worn_item": "slave_shirt"
-              },
-              {
-                "in_area": [
-                  3284,
-                  3032,
-                  3290,
-                  3038,
-                  0
-                ]
-              }
-            ]
-          },
-          "until_dialog": "Good luck!",
-          "comment": "Trade the desert robes for the slaves' used clothes",
-          "choices": [
-            "I've just arrived.",
-            "Oh yes, that sounds interesting.",
-            "What's that then?",
-            "I can try to undo them for you.",
-            "It's funny you should say that...",
-            "Yeah, okay, let's give it a go.",
-            "Yeah I'll give it another go.",
-            "Yes, I'll trade."
-          ]
-        },
-        {
-          "kind": "talk",
-          "npc": "Male slave",
-          "npc_id": 825,
-          "tile": [
-            3287,
-            3016,
-            0
-          ],
-          "radius": 6,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "slave_shirt"
-              },
-              {
-                "worn_item": "slave_shirt"
-              },
-              {
-                "in_area": [
-                  3284,
-                  3032,
-                  3290,
-                  3038,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Retry trading desert robes with Male slave if interrupted by a patrolling guard",
-          "choices": [
-            "I've just arrived.",
-            "Oh yes, that sounds interesting.",
-            "What's that then?",
-            "I can try to undo them for you.",
-            "It's funny you should say that...",
-            "Yeah, okay, let's give it a go.",
-            "Yeah I'll give it another go.",
-            "Yes, I'll trade."
-          ]
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Window",
-          "action": "Search",
-          "tile": [
-            3284,
-            3032,
-            0
-          ],
-          "radius": 2,
-          "choices": [
-            "Yes, I'll bend the bar.",
-            "Yes, I'll bend the bar again."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3284,
-              3032,
-              3290,
-              3038,
-              0
-            ]
-          },
-          "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
-          "id": 2683
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2694,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3280,
-            3038,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "Yes, I'll give it a try."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3280,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb from the cell window ledge onto rock 1"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2695,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3278,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3278,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 2 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2696,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3276,
-            3040,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3276,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 3 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2697,
-          "name": "Rock",
-          "action": "Climb down",
-          "tile": [
-            3274,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3273,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb down rock 4 back into the desert outside the mining camp"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "locked_slots": {
-            "righthand": "rune_scimitar",
-            "torso": "desert_shirt",
-            "legs": "desert_robe",
-            "feet": "desert_boots"
-          },
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-wear the carried melee gear before re-killing the Mercenary Captain"
-        },
-        {
-          "kind": "talk",
-          "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
-          "radius": 6,
-          "choices": [
-            "Wow! A real captain!",
-            "I'd love to work for a tough guy like you!",
-            "Can't I do something for a strong Captain like you?",
-            "Sorry Sir, I don't think I can do that.",
-            "It's a funny captain who can't fight his own battles!"
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-taunt Mercenary Captain if a guard confiscated our metal key"
-        },
-        {
-          "kind": "combat",
-          "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
-          "radius": 8,
-          "neural": false,
-          "kill_count": 1,
-          "budget_ticks": 500,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-kill Mercenary Captain to recover a confiscated metal key"
-        },
-        {
-          "kind": "equip",
-          "forbid_slots": [
-            "hat",
-            "cape",
-            "neck",
-            "righthand",
-            "lefthand",
-            "hands",
-            "ring",
-            "quiver"
-          ],
-          "locked_slots": {
-            "torso": "desert_shirt",
-            "legs": "desert_robe",
-            "feet": "desert_boots"
-          },
-          "unequip_only": true,
-          "skip_if": {
-            "in_area": [
-              3274,
-              3011,
-              3306,
-              3043,
-              0
-            ]
-          },
-          "comment": "Unwear the melee gear before re-entering the camp gate"
-        },
-        {
-          "kind": "use",
-          "item": "metal_key",
-          "target_kind": "loc",
-          "target": "miningcampgateclosedl",
-          "tile": [
-            3273,
-            3029,
-            0
-          ],
-          "radius": 3,
-          "repeat": 0,
-          "skip_if": {
-            "in_area": [
-              3274,
-              3011,
-              3306,
-              3043,
-              0
-            ]
-          },
-          "comment": "Re-enter the mining camp gate with the metal key after escaping the cell escarpment"
-        },
-        {
-          "kind": "talk",
-          "npc": "Male slave",
-          "npc_id": 825,
-          "tile": [
-            3287,
-            3016,
-            0
-          ],
-          "radius": 6,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "slave_shirt"
-              },
-              {
-                "worn_item": "slave_shirt"
-              },
-              {
-                "in_area": [
-                  3284,
-                  3032,
-                  3290,
-                  3038,
-                  0
-                ]
-              }
-            ]
-          },
-          "until_dialog": "Good luck!",
-          "comment": "Trade the desert robes for the slaves' used clothes",
-          "choices": [
-            "I've just arrived.",
-            "Oh yes, that sounds interesting.",
-            "What's that then?",
-            "I can try to undo them for you.",
-            "It's funny you should say that...",
-            "Yeah, okay, let's give it a go.",
-            "Yeah I'll give it another go.",
-            "Yes, I'll trade."
-          ]
-        },
-        {
-          "kind": "talk",
-          "npc": "Male slave",
-          "npc_id": 825,
-          "tile": [
-            3287,
-            3016,
-            0
-          ],
-          "radius": 6,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "slave_shirt"
-              },
-              {
-                "worn_item": "slave_shirt"
-              },
-              {
-                "in_area": [
-                  3284,
-                  3032,
-                  3290,
-                  3038,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Retry trading desert robes with Male slave if interrupted by a patrolling guard",
-          "choices": [
-            "I've just arrived.",
-            "Oh yes, that sounds interesting.",
-            "What's that then?",
-            "I can try to undo them for you.",
-            "It's funny you should say that...",
-            "Yeah, okay, let's give it a go.",
-            "Yeah I'll give it another go.",
-            "Yes, I'll trade."
-          ]
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Window",
-          "action": "Search",
-          "tile": [
-            3284,
-            3032,
-            0
-          ],
-          "radius": 2,
-          "choices": [
-            "Yes, I'll bend the bar.",
-            "Yes, I'll bend the bar again."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3284,
-              3032,
-              3290,
-              3038,
-              0
-            ]
-          },
-          "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
-          "id": 2683
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2694,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3280,
-            3038,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "Yes, I'll give it a try."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3280,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb from the cell window ledge onto rock 1"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2695,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3278,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3278,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 2 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2696,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3276,
-            3040,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3276,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 3 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2697,
-          "name": "Rock",
-          "action": "Climb down",
-          "tile": [
-            3274,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3273,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb down rock 4 back into the desert outside the mining camp"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "locked_slots": {
-            "righthand": "rune_scimitar",
-            "torso": "desert_shirt",
-            "legs": "desert_robe",
-            "feet": "desert_boots"
-          },
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-wear the carried melee gear before re-killing the Mercenary Captain"
-        },
-        {
-          "kind": "talk",
-          "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
-          "radius": 6,
-          "choices": [
-            "Wow! A real captain!",
-            "I'd love to work for a tough guy like you!",
-            "Can't I do something for a strong Captain like you?",
-            "Sorry Sir, I don't think I can do that.",
-            "It's a funny captain who can't fight his own battles!"
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-taunt Mercenary Captain if a guard confiscated our metal key"
-        },
-        {
-          "kind": "combat",
-          "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
-          "radius": 8,
-          "neural": false,
-          "kill_count": 1,
-          "budget_ticks": 500,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-kill Mercenary Captain to recover a confiscated metal key"
-        },
-        {
-          "kind": "equip",
-          "forbid_slots": [
-            "hat",
-            "cape",
-            "neck",
-            "righthand",
-            "lefthand",
-            "hands",
-            "ring",
-            "quiver"
-          ],
-          "locked_slots": {
-            "torso": "desert_shirt",
-            "legs": "desert_robe",
-            "feet": "desert_boots"
-          },
-          "unequip_only": true,
-          "skip_if": {
-            "in_area": [
-              3274,
-              3011,
-              3306,
-              3043,
-              0
-            ]
-          },
-          "comment": "Unwear the melee gear before re-entering the camp gate"
-        },
-        {
-          "kind": "use",
-          "item": "metal_key",
-          "target_kind": "loc",
-          "target": "miningcampgateclosedl",
-          "tile": [
-            3273,
-            3029,
-            0
-          ],
-          "radius": 3,
-          "repeat": 0,
-          "skip_if": {
-            "in_area": [
-              3274,
-              3011,
-              3306,
-              3043,
-              0
-            ]
-          },
-          "comment": "Re-enter the mining camp gate with the metal key after escaping the cell escarpment"
-        },
-        {
-          "kind": "talk",
-          "npc": "Male slave",
-          "npc_id": 825,
-          "tile": [
-            3287,
-            3016,
-            0
-          ],
-          "radius": 6,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "slave_shirt"
-              },
-              {
-                "worn_item": "slave_shirt"
-              },
-              {
-                "in_area": [
-                  3284,
-                  3032,
-                  3290,
-                  3038,
-                  0
-                ]
-              }
-            ]
-          },
-          "until_dialog": "Good luck!",
-          "comment": "Trade the desert robes for the slaves' used clothes",
-          "choices": [
-            "I've just arrived.",
-            "Oh yes, that sounds interesting.",
-            "What's that then?",
-            "I can try to undo them for you.",
-            "It's funny you should say that...",
-            "Yeah, okay, let's give it a go.",
-            "Yeah I'll give it another go.",
-            "Yes, I'll trade."
-          ]
-        },
-        {
-          "kind": "talk",
-          "npc": "Male slave",
-          "npc_id": 825,
-          "tile": [
-            3287,
-            3016,
-            0
-          ],
-          "radius": 6,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "slave_shirt"
-              },
-              {
-                "worn_item": "slave_shirt"
-              },
-              {
-                "in_area": [
-                  3284,
-                  3032,
-                  3290,
-                  3038,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Retry trading desert robes with Male slave if interrupted by a patrolling guard",
-          "choices": [
-            "I've just arrived.",
-            "Oh yes, that sounds interesting.",
-            "What's that then?",
-            "I can try to undo them for you.",
-            "It's funny you should say that...",
-            "Yeah, okay, let's give it a go.",
-            "Yeah I'll give it another go.",
-            "Yes, I'll trade."
-          ]
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Window",
-          "action": "Search",
-          "tile": [
-            3284,
-            3032,
-            0
-          ],
-          "radius": 2,
-          "choices": [
-            "Yes, I'll bend the bar.",
-            "Yes, I'll bend the bar again."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3284,
-              3032,
-              3290,
-              3038,
-              0
-            ]
-          },
-          "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
-          "id": 2683
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2694,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3280,
-            3038,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "Yes, I'll give it a try."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3280,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb from the cell window ledge onto rock 1"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2695,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3278,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3278,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 2 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2696,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3276,
-            3040,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3276,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 3 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2697,
-          "name": "Rock",
-          "action": "Climb down",
-          "tile": [
-            3274,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3273,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb down rock 4 back into the desert outside the mining camp"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "locked_slots": {
-            "righthand": "rune_scimitar",
-            "torso": "desert_shirt",
-            "legs": "desert_robe",
-            "feet": "desert_boots"
-          },
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-wear the carried melee gear before re-killing the Mercenary Captain"
-        },
-        {
-          "kind": "talk",
-          "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
-          "radius": 6,
-          "choices": [
-            "Wow! A real captain!",
-            "I'd love to work for a tough guy like you!",
-            "Can't I do something for a strong Captain like you?",
-            "Sorry Sir, I don't think I can do that.",
-            "It's a funny captain who can't fight his own battles!"
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-taunt Mercenary Captain if a guard confiscated our metal key"
-        },
-        {
-          "kind": "combat",
-          "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
-          "radius": 8,
-          "neural": false,
-          "kill_count": 1,
-          "budget_ticks": 500,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-kill Mercenary Captain to recover a confiscated metal key"
-        },
-        {
-          "kind": "equip",
-          "forbid_slots": [
-            "hat",
-            "cape",
-            "neck",
-            "righthand",
-            "lefthand",
-            "hands",
-            "ring",
-            "quiver"
-          ],
-          "locked_slots": {
-            "torso": "desert_shirt",
-            "legs": "desert_robe",
-            "feet": "desert_boots"
-          },
-          "unequip_only": true,
-          "skip_if": {
-            "in_area": [
-              3274,
-              3011,
-              3306,
-              3043,
-              0
-            ]
-          },
-          "comment": "Unwear the melee gear before re-entering the camp gate"
-        },
-        {
-          "kind": "use",
-          "item": "metal_key",
-          "target_kind": "loc",
-          "target": "miningcampgateclosedl",
-          "tile": [
-            3273,
-            3029,
-            0
-          ],
-          "radius": 3,
-          "repeat": 0,
-          "skip_if": {
-            "in_area": [
-              3274,
-              3011,
-              3306,
-              3043,
-              0
-            ]
-          },
-          "comment": "Re-enter the mining camp gate with the metal key after escaping the cell escarpment"
-        },
-        {
-          "kind": "talk",
-          "npc": "Male slave",
-          "npc_id": 825,
-          "tile": [
-            3287,
-            3016,
-            0
-          ],
-          "radius": 6,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "slave_shirt"
-              },
-              {
-                "worn_item": "slave_shirt"
-              },
-              {
-                "in_area": [
-                  3284,
-                  3032,
-                  3290,
-                  3038,
-                  0
-                ]
-              }
-            ]
-          },
-          "until_dialog": "Good luck!",
-          "comment": "Trade the desert robes for the slaves' used clothes",
-          "choices": [
-            "I've just arrived.",
-            "Oh yes, that sounds interesting.",
-            "What's that then?",
-            "I can try to undo them for you.",
-            "It's funny you should say that...",
-            "Yeah, okay, let's give it a go.",
-            "Yeah I'll give it another go.",
-            "Yes, I'll trade."
-          ]
-        },
-        {
-          "kind": "talk",
-          "npc": "Male slave",
-          "npc_id": 825,
-          "tile": [
-            3287,
-            3016,
-            0
-          ],
-          "radius": 6,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "slave_shirt"
-              },
-              {
-                "worn_item": "slave_shirt"
-              },
-              {
-                "in_area": [
-                  3284,
-                  3032,
-                  3290,
-                  3038,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Retry trading desert robes with Male slave if interrupted by a patrolling guard",
-          "choices": [
-            "I've just arrived.",
-            "Oh yes, that sounds interesting.",
-            "What's that then?",
-            "I can try to undo them for you.",
-            "It's funny you should say that...",
-            "Yeah, okay, let's give it a go.",
-            "Yeah I'll give it another go.",
-            "Yes, I'll trade."
-          ]
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "name": "Window",
-          "action": "Search",
-          "tile": [
-            3284,
-            3032,
-            0
-          ],
-          "radius": 2,
-          "choices": [
-            "Yes, I'll bend the bar.",
-            "Yes, I'll bend the bar again."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3284,
-              3032,
-              3290,
-              3038,
-              0
-            ]
-          },
-          "comment": "If caught picklocking the slave's chains, bend the cell window bar to escape",
-          "id": 2683
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2694,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3280,
-            3038,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "Yes, I'll give it a try."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3280,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb from the cell window ledge onto rock 1"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2695,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3278,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3278,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 2 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2696,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3276,
-            3040,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3276,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 3 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2697,
-          "name": "Rock",
-          "action": "Climb down",
-          "tile": [
-            3274,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3273,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb down rock 4 back into the desert outside the mining camp"
-        },
-        {
-          "kind": "equip",
-          "style": "melee",
-          "locked_slots": {
-            "righthand": "rune_scimitar",
-            "torso": "desert_shirt",
-            "legs": "desert_robe",
-            "feet": "desert_boots"
-          },
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-wear the carried melee gear before re-killing the Mercenary Captain"
-        },
-        {
-          "kind": "talk",
-          "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
-          "radius": 6,
-          "choices": [
-            "Wow! A real captain!",
-            "I'd love to work for a tough guy like you!",
-            "Can't I do something for a strong Captain like you?",
-            "Sorry Sir, I don't think I can do that.",
-            "It's a funny captain who can't fight his own battles!"
-          ],
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-taunt Mercenary Captain if a guard confiscated our metal key"
-        },
-        {
-          "kind": "combat",
-          "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
-          "radius": 8,
-          "neural": false,
-          "kill_count": 1,
-          "budget_ticks": 500,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              }
-            ]
-          },
-          "comment": "Re-kill Mercenary Captain to recover a confiscated metal key"
-        },
-        {
-          "kind": "equip",
-          "forbid_slots": [
-            "hat",
-            "cape",
-            "neck",
-            "righthand",
-            "lefthand",
-            "hands",
-            "ring",
-            "quiver"
-          ],
-          "locked_slots": {
-            "torso": "desert_shirt",
-            "legs": "desert_robe",
-            "feet": "desert_boots"
-          },
-          "unequip_only": true,
-          "skip_if": {
-            "in_area": [
-              3274,
-              3011,
-              3306,
-              3043,
-              0
-            ]
-          },
-          "comment": "Unwear the melee gear before re-entering the camp gate"
-        },
-        {
-          "kind": "use",
-          "item": "metal_key",
-          "target_kind": "loc",
-          "target": "miningcampgateclosedl",
-          "tile": [
-            3273,
-            3029,
-            0
-          ],
-          "radius": 3,
-          "repeat": 0,
-          "skip_if": {
-            "in_area": [
-              3274,
-              3011,
-              3306,
-              3043,
-              0
-            ]
-          },
-          "comment": "Re-enter the mining camp gate with the metal key after escaping the cell escarpment"
-        },
-        {
-          "kind": "talk",
-          "npc": "Male slave",
-          "npc_id": 825,
-          "tile": [
-            3287,
-            3016,
-            0
-          ],
-          "radius": 6,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "slave_shirt"
-              },
-              {
-                "worn_item": "slave_shirt"
-              }
-            ]
-          },
-          "until_dialog": "Good luck!",
-          "comment": "Trade the desert robes for the slaves' used clothes",
-          "choices": [
-            "I've just arrived.",
-            "Oh yes, that sounds interesting.",
-            "What's that then?",
-            "I can try to undo them for you.",
-            "It's funny you should say that...",
-            "Yeah, okay, let's give it a go.",
-            "Yeah I'll give it another go.",
-            "Yes, I'll trade."
-          ],
-          "rewind_to": 0
-        },
-        {
-          "kind": "equip",
-          "locked_slots": {
-            "torso": "slave_shirt",
-            "legs": "slave_robe",
-            "feet": "slave_boots"
-          },
-          "forbid_slots": [
-            "hat",
-            "cape",
-            "neck",
-            "righthand",
-            "lefthand",
-            "hands",
-            "ring",
-            "quiver"
-          ],
+          "locked_slots": { "torso": "slave_shirt", "legs": "slave_robe", "feet": "slave_boots" },
+          "forbid_slots": ["hat", "cape", "neck", "righthand", "lefthand", "hands", "ring", "quiver"],
           "comment": "Wear the slave shirt, robe and boots so the guards accept you; no bank is reachable inside the camp, so carried gear stays unworn",
           "unequip_only": true,
-          "skip_if": {
-            "worn_item": "slave_shirt"
-          }
+          "skip_if": { "worn_item": "slave_shirt" }
         },
         {
           "kind": "walk",
-          "tile": [
-            3301,
-            3036,
-            0
-          ],
+          "tile": [3301, 3036, 0],
           "radius": 3,
           "comment": "Walk to the mine doors at the east side of the camp"
         },
@@ -2780,11 +517,7 @@
           "target_kind": "loc",
           "name": "thttmineentrancel",
           "action": "Open",
-          "tile": [
-            3301,
-            3036,
-            0
-          ],
+          "tile": [3301, 3036, 0],
           "radius": 3,
           "comment": "Enter the mine and descend underground"
         }
@@ -2795,41 +528,23 @@
       "stage": 8,
       "stage_max": 9,
       "comment": "Enter the outer mine and ask the mine guard about mining in a different area (triggers Tenti pineapple subquest)",
-      "journal_markers": [
-        "I think i should head into the mine and look for ana"
-      ],
+      "journal_markers": ["I think i should head into the mine and look for ana"],
       "steps": [
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "thttmineentrancel",
           "action": "Open",
-          "tile": [
-            3301,
-            3036,
-            0
-          ],
+          "tile": [3301, 3036, 0],
           "radius": 3,
-          "skip_if": {
-            "in_area": [
-              3264,
-              9408,
-              3330,
-              9475,
-              0
-            ]
-          },
+          "skip_if": { "in_area": [3264, 9408, 3330, 9475, 0] },
           "comment": "Enter the mine if still above ground"
         },
         {
           "kind": "talk",
           "npc": "Mercenary",
           "npc_id": 829,
-          "tile": [
-            3279,
-            9415,
-            0
-          ],
+          "tile": [3279, 9415, 0],
           "radius": 6,
           "choices": [
             "I'd like to mine in a different area.",
@@ -2844,9 +559,7 @@
     {
       "stage": 10,
       "comment": "Side quest: get a Tenti pineapple for the mine guard",
-      "journal_markers": [
-        "I need to get the mine guard a 'tenti' pineapple somehow"
-      ],
+      "journal_markers": ["I need to get the mine guard a 'tenti' pineapple somehow"],
       "steps": [
         {
           "kind": "interact",
@@ -2854,21 +567,9 @@
           "id": 1746,
           "name": "Ladder",
           "action": "Climb-down",
-          "tile": [
-            3290,
-            3036,
-            1
-          ],
+          "tile": [3290, 3036, 1],
           "radius": 2,
-          "skip_if": {
-            "not_in_area": [
-              3280,
-              3026,
-              3300,
-              3042,
-              1
-            ]
-          },
+          "skip_if": { "not_in_area": [3280, 3026, 3300, 3042, 1] },
           "comment": "If rewound from Captain Siad's office, climb down the ladder first so the camp exit steps below run before walking to Al Shabim"
         },
         {
@@ -2876,204 +577,35 @@
           "target_kind": "loc",
           "name": "thttmineexitl",
           "action": "Open",
-          "tile": [
-            3278,
-            9426,
-            0
-          ],
+          "tile": [3278, 9426, 0],
           "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3264,
-              9408,
-              3330,
-              9475,
-              0
-            ]
-          },
+          "skip_if": { "not_in_area": [3264, 9408, 3330, 9475, 0] },
           "comment": "Exit the mine before heading to Bedabin Camp"
         },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2683,
-          "name": "Window",
-          "action": "Search",
-          "tile": [
-            3284,
-            3032,
-            0
-          ],
-          "radius": 2,
-          "choices": [
-            "Yes, I'll bend the bar."
-          ],
-          "until_not_in_area": [
-            3284,
-            3032,
-            3290,
-            3038,
-            0
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3284,
-              3032,
-              3290,
-              3038,
-              0
-            ]
-          },
-          "comment": "If jailed by a camp guard, bend the cell window bar to escape before walking to Bedabin Camp"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2694,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3280,
-            3038,
-            0
-          ],
-          "radius": 4,
-          "choices": [
-            "Yes, I'll give it a try."
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3280,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb from the cell window ledge onto rock 1"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2695,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3278,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3278,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 2 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2696,
-          "name": "Rock",
-          "action": "Climb-to",
-          "tile": [
-            3276,
-            3040,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3276,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb to rock 3 along the prison escarpment"
-        },
-        {
-          "kind": "interact",
-          "target_kind": "loc",
-          "id": 2697,
-          "name": "Rock",
-          "action": "Climb down",
-          "tile": [
-            3274,
-            3039,
-            0
-          ],
-          "radius": 4,
-          "skip_if": {
-            "not_in_area": [
-              3273,
-              3031,
-              3283,
-              3042,
-              0
-            ]
-          },
-          "comment": "Climb down rock 4 back into the desert outside the mining camp"
-        },
+        { "kind": "call", "name": "escape_cell_until" },
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "miningcampgateclosedl",
           "action": "Open",
-          "tile": [
-            3273,
-            3029,
-            0
-          ],
+          "tile": [3273, 3029, 0],
           "radius": 3,
-          "until_not_in_area": [
-            3274,
-            3010,
-            3315,
-            3045,
-            0
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3274,
-              3010,
-              3315,
-              3045,
-              0
-            ]
-          },
+          "until_not_in_area": [3274, 3010, 3315, 3045, 0],
+          "skip_if": { "not_in_area": [3274, 3010, 3315, 3045, 0] },
           "rewind_to": 2,
           "comment": "Exit the mining camp through the west gate before walking to Bedabin Camp"
         },
         {
           "kind": "talk",
           "npc": "Al Shabim",
-          "tile": [
-            3171,
-            3025,
-            0
-          ],
+          "tile": [3171, 3025, 0],
           "radius": 6,
-          "choices": [
-            "I am looking for a pineapple.",
-            "Yes, I'm interested.",
-            "I've lost the key!"
-          ],
+          "choices": ["I am looking for a pineapple.", "Yes, I'm interested.", "I've lost the key!"],
           "until_item": "thbedobinkey",
           "skip_if": {
             "any": [
-              {
-                "has_item": "thbedobinkey"
-              },
-              {
-                "has_item": "tentipineapple"
-              }
+              { "has_item": "thbedobinkey" },
+              { "has_item": "tentipineapple" }
             ]
           },
           "comment": "Agree to steal Siad's plans for Al Shabim and wait until he hands over the Bedobin key"
@@ -3083,43 +615,23 @@
           "item": "metal_key",
           "target_kind": "loc",
           "target": "miningcampgateclosedl",
-          "tile": [
-            3273,
-            3029,
-            0
-          ],
+          "tile": [3273, 3029, 0],
           "radius": 3,
           "repeat": 0,
           "skip_if": {
             "any": [
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              },
-              {
-                "has_item": "thcaptplans"
-              }
+              { "in_area": [3274, 3011, 3306, 3043, 0] },
+              { "has_item": "thcaptplans" }
             ]
           },
           "comment": "Unlock and re-enter the mining camp west gate with the metal key before climbing to Siad's office"
         },
         {
           "kind": "walk",
-          "tile": [
-            3290,
-            3036,
-            0
-          ],
+          "tile": [3290, 3036, 0],
           "radius": 3,
           "comment": "Return to the mining camp and climb to Captain Siad's office",
-          "skip_if": {
-            "has_item": "thcaptplans"
-          }
+          "skip_if": { "has_item": "thcaptplans" }
         },
         {
           "kind": "interact",
@@ -3127,33 +639,21 @@
           "id": 2678,
           "name": "Bookcase",
           "action": "Search",
-          "tile": [
-            3284,
-            3032,
-            1
-          ],
+          "tile": [3284, 3032, 1],
           "radius": 2,
           "comment": "Search Captain Siad's bookcase (op2) to unlock the sailing conversation",
-          "skip_if": {
-            "has_item": "thcaptplans"
-          }
+          "skip_if": { "has_item": "thcaptplans" }
         },
         {
           "kind": "talk",
           "continue_only": true,
           "comment": "Dismiss the sailing-books mesbox before speaking to Captain Siad",
-          "skip_if": {
-            "has_item": "thcaptplans"
-          }
+          "skip_if": { "has_item": "thcaptplans" }
         },
         {
           "kind": "talk",
           "npc": "Captain Siad",
-          "tile": [
-            3291,
-            3032,
-            1
-          ],
+          "tile": [3291, 3032, 1],
           "radius": 6,
           "until_dialog": "salty sea dog",
           "choices": [
@@ -3163,21 +663,13 @@
             "I could tell by the cut of your jib."
           ],
           "comment": "Distract Captain Siad with the sailing compliment",
-          "skip_if": {
-            "has_item": "thcaptplans"
-          }
+          "skip_if": { "has_item": "thcaptplans" }
         },
         {
           "kind": "walk",
-          "tile": [
-            3292,
-            3034,
-            1
-          ],
+          "tile": [3292, 3034, 1],
           "radius": 0,
-          "skip_if": {
-            "has_item": "thcaptplans"
-          },
+          "skip_if": { "has_item": "thcaptplans" },
           "comment": "Stand north of Captain Siad's chest (forceapproach=north)"
         },
         {
@@ -3186,18 +678,10 @@
           "target_kind": "loc",
           "target_id": 2677,
           "target": "Chest",
-          "tile": [
-            3292,
-            3033,
-            1
-          ],
+          "tile": [3292, 3033, 1],
           "radius": 2,
-          "choices": [
-            "Ok"
-          ],
-          "skip_if": {
-            "has_item": "thcaptplans"
-          },
+          "choices": ["Ok"],
+          "skip_if": { "has_item": "thcaptplans" },
           "rewind_to": 0,
           "comment": "Unlock Captain Siad's chest with the Bedobin key to take the technical plans (rewind to the office climb-down + camp exit if the key is missing)"
         },
@@ -3212,21 +696,9 @@
           "id": 1746,
           "name": "Ladder",
           "action": "Climb-down",
-          "tile": [
-            3290,
-            3036,
-            1
-          ],
+          "tile": [3290, 3036, 1],
           "radius": 2,
-          "skip_if": {
-            "not_in_area": [
-              3280,
-              3026,
-              3300,
-              3042,
-              1
-            ]
-          },
+          "skip_if": { "not_in_area": [3280, 3026, 3300, 3042, 1] },
           "comment": "Climb down from Captain Siad's office before leaving the mining camp"
         },
         {
@@ -3245,15 +717,7 @@
             "feet"
           ],
           "unequip_only": true,
-          "skip_if": {
-            "not_in_area": [
-              3274,
-              3010,
-              3315,
-              3045,
-              0
-            ]
-          },
+          "skip_if": { "not_in_area": [3274, 3010, 3315, 3045, 0] },
           "comment": "Unequip slave clothes before exiting miningcampgateclosedl so patrolling guards do not trigger quest_desertrescue.rs2:110 arrest and confiscate metal_key"
         },
         {
@@ -3261,46 +725,20 @@
           "target_kind": "loc",
           "name": "miningcampgateclosedl",
           "action": "Open",
-          "tile": [
-            3273,
-            3029,
-            0
-          ],
+          "tile": [3273, 3029, 0],
           "radius": 3,
-          "until_not_in_area": [
-            3274,
-            3010,
-            3315,
-            3045,
-            0
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3274,
-              3010,
-              3315,
-              3045,
-              0
-            ]
-          },
+          "until_not_in_area": [3274, 3010, 3315, 3045, 0],
+          "skip_if": { "not_in_area": [3274, 3010, 3315, 3045, 0] },
           "rewind_to": 2,
           "comment": "Exit the mining camp through the west gate before returning the plans to Al Shabim"
         },
         {
           "kind": "talk",
           "npc": "Al Shabim",
-          "tile": [
-            3171,
-            3025,
-            0
-          ],
+          "tile": [3171, 3025, 0],
           "radius": 6,
-          "choices": [
-            "Yes, I'm very interested."
-          ],
-          "skip_if": {
-            "has_item": "tentipineapple"
-          },
+          "choices": ["Yes, I'm very interested."],
+          "skip_if": { "has_item": "tentipineapple" },
           "comment": "Hand the plans to Al Shabim and receive the Tenti pineapple"
         }
       ],
@@ -3309,37 +747,17 @@
     {
       "stage": 13,
       "comment": "Side quest: make the prototype dart at the Bedabin experimental anvil",
-      "journal_markers": [
-        "If i make him a prototype of the new secret throwing weapon"
-      ],
+      "journal_markers": ["If i make him a prototype of the new secret throwing weapon"],
       "steps": [
         {
           "kind": "equip",
-          "forbid_slots": [
-            "hat",
-            "cape",
-            "neck",
-            "righthand",
-            "lefthand",
-            "hands",
-            "ring",
-            "quiver"
-          ],
-          "locked_slots": {
-            "torso": "slave_shirt",
-            "legs": "slave_robe",
-            "feet": "slave_boots"
-          },
+          "forbid_slots": ["hat", "cape", "neck", "righthand", "lefthand", "hands", "ring", "quiver"],
+          "locked_slots": { "torso": "slave_shirt", "legs": "slave_robe", "feet": "slave_boots" },
           "min_free_slots": 6,
           "skip_if": {
             "any": [
-              {
-                "has_item": "bronze_bar",
-                "has_qty": 4
-              },
-              {
-                "has_item": "tentipineapple"
-              }
+              { "has_item": "bronze_bar", "has_qty": 4 },
+              { "has_item": "tentipineapple" }
             ]
           },
           "comment": "Bank surplus sharks at Al Kharid bank while keeping slave clothes worn (no weapon/armour!) before withdrawing 4 bronze bars"
@@ -3351,13 +769,8 @@
           "method": "bank",
           "skip_if": {
             "any": [
-              {
-                "has_item": "bronze_bar",
-                "has_qty": 4
-              },
-              {
-                "has_item": "tentipineapple"
-              }
+              { "has_item": "bronze_bar", "has_qty": 4 },
+              { "has_item": "tentipineapple" }
             ]
           },
           "comment": "Buy 4 bronze bars for the experimental anvil (failed rolls waste bars)"
@@ -3369,13 +782,8 @@
           "method": "bank",
           "skip_if": {
             "any": [
-              {
-                "has_item": "feather",
-                "has_qty": 50
-              },
-              {
-                "has_item": "tentipineapple"
-              }
+              { "has_item": "feather", "has_qty": 50 },
+              { "has_item": "tentipineapple" }
             ]
           },
           "comment": "Buy 50 feathers for dart tips (failed rolls waste 10 each)"
@@ -3387,12 +795,8 @@
           "method": "bank",
           "skip_if": {
             "any": [
-              {
-                "has_item": "hammer"
-              },
-              {
-                "has_item": "tentipineapple"
-              }
+              { "has_item": "hammer" },
+              { "has_item": "tentipineapple" }
             ]
           },
           "comment": "Buy a hammer; the experimental anvil refuses without one"
@@ -3400,68 +804,29 @@
         {
           "kind": "talk",
           "npc": "Al Shabim",
-          "tile": [
-            3171,
-            3025,
-            0
-          ],
+          "tile": [3171, 3025, 0],
           "radius": 6,
-          "choices": [
-            "Yes, I'm very interested.",
-            "Yes, I'm kind of curious."
-          ],
+          "choices": ["Yes, I'm very interested.", "Yes, I'm kind of curious."],
           "skip_if": {
             "any": [
-              {
-                "in_area": [
-                  3167,
-                  3046,
-                  3173,
-                  3049,
-                  0
-                ]
-              },
-              {
-                "has_item": "thprotodarttip"
-              },
-              {
-                "has_item": "thprotodart"
-              },
-              {
-                "has_item": "tentipineapple"
-              }
+              { "in_area": [3167, 3046, 3173, 3049, 0] },
+              { "has_item": "thprotodarttip" },
+              { "has_item": "thprotodart" },
+              { "has_item": "tentipineapple" }
             ]
           },
           "comment": "Return to Al Shabim with bronze bars, feathers, and hammer so %desertrescue advances 12 -> 13 (^desertrescue_shown_plans_shabim)"
         },
         {
           "kind": "walk",
-          "tile": [
-            3169,
-            3045,
-            0
-          ],
+          "tile": [3169, 3045, 0],
           "radius": 0,
           "skip_if": {
             "any": [
-              {
-                "in_area": [
-                  3167,
-                  3046,
-                  3173,
-                  3049,
-                  0
-                ]
-              },
-              {
-                "has_item": "thprotodarttip"
-              },
-              {
-                "has_item": "thprotodart"
-              },
-              {
-                "has_item": "tentipineapple"
-              }
+              { "in_area": [3167, 3046, 3173, 3049, 0] },
+              { "has_item": "thprotodarttip" },
+              { "has_item": "thprotodart" },
+              { "has_item": "tentipineapple" }
             ]
           },
           "comment": "Stand south of the Bedabin tent door before walking through"
@@ -3472,302 +837,81 @@
           "id": 2700,
           "name": "Tent door",
           "action": "Walk-through",
-          "tile": [
-            3169,
-            3046,
-            0
-          ],
+          "tile": [3169, 3046, 0],
           "radius": 2,
-          "until_in_area": [
-            3167,
-            3046,
-            3173,
-            3049,
-            0
-          ],
+          "until_in_area": [3167, 3046, 3173, 3049, 0],
           "skip_if": {
             "any": [
-              {
-                "in_area": [
-                  3167,
-                  3046,
-                  3173,
-                  3049,
-                  0
-                ]
-              },
-              {
-                "has_item": "thprotodarttip"
-              },
-              {
-                "has_item": "thprotodart"
-              },
-              {
-                "has_item": "tentipineapple"
-              }
+              { "in_area": [3167, 3046, 3173, 3049, 0] },
+              { "has_item": "thprotodarttip" },
+              { "has_item": "thprotodart" },
+              { "has_item": "tentipineapple" }
             ]
           },
           "comment": "Walk through bedabin_tentdoor (2700) showing the plans to the Bedabin guard to enter the experimental anvil tent"
         },
         {
-          "kind": "use",
-          "item": "bronze_bar",
-          "target_kind": "loc",
-          "target_id": 2672,
-          "target": "An experimental anvil",
-          "tile": [
-            3171,
-            3048,
-            0
-          ],
-          "radius": 3,
-          "choices": [
-            "Yes, I'd like to try."
-          ],
-          "repeat": 1,
-          "skip_if": {
+          "kind": "repeat",
+          "comment": "Forge prototype dart tip on the experimental anvil until successful",
+          "until": {
             "any": [
-              {
-                "has_item": "thprotodarttip"
-              },
-              {
-                "has_item": "thprotodart"
-              },
-              {
-                "has_item": "tentipineapple"
-              }
+              { "has_item": "thprotodarttip" },
+              { "has_item": "thprotodart" },
+              { "has_item": "tentipineapple" }
             ]
           },
-          "comment": "Use bronze_bar on the experimental anvil (id 2672) to forge prototype dart tip"
+          "max_iters": 6,
+          "steps": [
+            {
+              "kind": "use",
+              "item": "bronze_bar",
+              "target_kind": "loc",
+              "target_id": 2672,
+              "target": "An experimental anvil",
+              "tile": [3171, 3048, 0],
+              "radius": 3,
+              "choices": ["Yes, I'd like to try."],
+              "repeat": 1,
+              "comment": "Use bronze_bar on the experimental anvil (id 2672) to forge prototype dart tip"
+            }
+          ]
         },
         {
-          "kind": "use",
-          "item": "bronze_bar",
-          "target_kind": "loc",
-          "target_id": 2672,
-          "target": "An experimental anvil",
-          "tile": [
-            3171,
-            3048,
-            0
-          ],
-          "radius": 3,
-          "choices": [
-            "Yes, I'd like to try."
-          ],
-          "repeat": 1,
-          "skip_if": {
+          "kind": "repeat",
+          "comment": "Fletch feathers onto prototype dart tip until prototype dart is created",
+          "until": {
             "any": [
-              {
-                "has_item": "thprotodarttip"
-              },
-              {
-                "has_item": "thprotodart"
-              },
-              {
-                "has_item": "tentipineapple"
-              }
+              { "has_item": "thprotodart" },
+              { "has_item": "tentipineapple" }
             ]
           },
-          "comment": "Use bronze_bar on the experimental anvil (id 2672) to forge prototype dart tip"
-        },
-        {
-          "kind": "use",
-          "item": "bronze_bar",
-          "target_kind": "loc",
-          "target_id": 2672,
-          "target": "An experimental anvil",
-          "tile": [
-            3171,
-            3048,
-            0
-          ],
-          "radius": 3,
-          "choices": [
-            "Yes, I'd like to try."
-          ],
-          "repeat": 1,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "thprotodarttip"
+          "max_iters": 6,
+          "steps": [
+            {
+              "kind": "use",
+              "item": "feather",
+              "target_kind": "item",
+              "target": "thprotodarttip",
+              "repeat": 1,
+              "skip_if": {
+                "any": [
+                  { "has_item": "thprotodart" },
+                  { "lacks_item": "thprotodarttip" }
+                ]
               },
-              {
-                "has_item": "thprotodart"
-              },
-              {
-                "has_item": "tentipineapple"
-              }
-            ]
-          },
-          "comment": "Use bronze_bar on the experimental anvil (id 2672) to forge prototype dart tip"
-        },
-        {
-          "kind": "use",
-          "item": "bronze_bar",
-          "target_kind": "loc",
-          "target_id": 2672,
-          "target": "An experimental anvil",
-          "tile": [
-            3171,
-            3048,
-            0
-          ],
-          "radius": 3,
-          "choices": [
-            "Yes, I'd like to try."
-          ],
-          "repeat": 1,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "thprotodarttip"
-              },
-              {
-                "has_item": "thprotodart"
-              },
-              {
-                "has_item": "tentipineapple"
-              }
-            ]
-          },
-          "comment": "Use bronze_bar on the experimental anvil (id 2672) to forge prototype dart tip"
-        },
-        {
-          "kind": "use",
-          "item": "feather",
-          "target_kind": "item",
-          "target": "thprotodarttip",
-          "repeat": 1,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "thprotodart"
-              },
-              {
-                "lacks_item": "thprotodarttip"
-              }
-            ]
-          },
-          "comment": "Use feathers on prototype dart tip to fletch the prototype dart"
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "has_item": "thprotodart"
-          },
-          "comment": "Advance make_prototype_dart objbox/mesbox sequence so inv_add(thprotodart) executes"
-        },
-        {
-          "kind": "wait",
-          "ticks": 3,
-          "skip_if": {
-            "has_item": "thprotodart"
-          },
-          "comment": "Wait for p_delay(2) in [label,make_prototype_dart] before inv_add(thprotodart)"
-        },
-        {
-          "kind": "use",
-          "item": "feather",
-          "target_kind": "item",
-          "target": "thprotodarttip",
-          "repeat": 1,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "thprotodart"
-              },
-              {
-                "lacks_item": "thprotodarttip"
-              }
-            ]
-          },
-          "comment": "Use feathers on prototype dart tip to fletch the prototype dart"
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "has_item": "thprotodart"
-          },
-          "comment": "Advance make_prototype_dart objbox/mesbox sequence so inv_add(thprotodart) executes"
-        },
-        {
-          "kind": "wait",
-          "ticks": 3,
-          "skip_if": {
-            "has_item": "thprotodart"
-          },
-          "comment": "Wait for p_delay(2) in [label,make_prototype_dart] before inv_add(thprotodart)"
-        },
-        {
-          "kind": "use",
-          "item": "feather",
-          "target_kind": "item",
-          "target": "thprotodarttip",
-          "repeat": 1,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "thprotodart"
-              },
-              {
-                "lacks_item": "thprotodarttip"
-              }
-            ]
-          },
-          "comment": "Use feathers on prototype dart tip to fletch the prototype dart"
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "has_item": "thprotodart"
-          },
-          "comment": "Advance make_prototype_dart objbox/mesbox sequence so inv_add(thprotodart) executes"
-        },
-        {
-          "kind": "wait",
-          "ticks": 3,
-          "skip_if": {
-            "has_item": "thprotodart"
-          },
-          "comment": "Wait for p_delay(2) in [label,make_prototype_dart] before inv_add(thprotodart)"
-        },
-        {
-          "kind": "use",
-          "item": "feather",
-          "target_kind": "item",
-          "target": "thprotodarttip",
-          "repeat": 1,
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "thprotodart"
-              },
-              {
-                "lacks_item": "thprotodarttip"
-              }
-            ]
-          },
-          "comment": "Use feathers on prototype dart tip to fletch the prototype dart"
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "skip_if": {
-            "has_item": "thprotodart"
-          },
-          "comment": "Advance make_prototype_dart objbox/mesbox sequence so inv_add(thprotodart) executes"
-        },
-        {
-          "kind": "wait",
-          "ticks": 3,
-          "skip_if": {
-            "has_item": "thprotodart"
-          },
-          "comment": "Wait for p_delay(2) in [label,make_prototype_dart] before inv_add(thprotodart)"
+              "comment": "Use feathers on prototype dart tip to fletch the prototype dart"
+            },
+            {
+              "kind": "talk",
+              "continue_only": true,
+              "comment": "Advance make_prototype_dart objbox/mesbox sequence so inv_add(thprotodart) executes"
+            },
+            {
+              "kind": "wait",
+              "ticks": 3,
+              "comment": "Wait for p_delay(2) in [label,make_prototype_dart] before inv_add(thprotodart)"
+            }
+          ]
         },
         {
           "kind": "interact",
@@ -3775,28 +919,10 @@
           "id": 2700,
           "name": "Tent door",
           "action": "Walk-through",
-          "tile": [
-            3169,
-            3046,
-            0
-          ],
+          "tile": [3169, 3046, 0],
           "radius": 3,
-          "until_not_in_area": [
-            3167,
-            3046,
-            3173,
-            3049,
-            0
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3167,
-              3046,
-              3173,
-              3049,
-              0
-            ]
-          },
+          "until_not_in_area": [3167, 3046, 3173, 3049, 0],
+          "skip_if": { "not_in_area": [3167, 3046, 3173, 3049, 0] },
           "comment": "Walk out of the Bedabin experimental anvil tent before returning to Al Shabim"
         },
         {
@@ -3804,31 +930,21 @@
           "item": "thprotodart",
           "target_kind": "npc",
           "target": "Al Shabim",
-          "tile": [
-            3171,
-            3025,
-            0
-          ],
+          "tile": [3171, 3025, 0],
           "radius": 6,
-          "skip_if": {
-            "has_item": "tentipineapple"
-          },
+          "skip_if": { "has_item": "tentipineapple" },
           "comment": "Use prototype dart directly on Al Shabim ([opnpcu,al_shabim] -> @shabim_showdart, sets stage 16 + tentipineapple)"
         },
         {
           "kind": "talk",
           "continue_only": true,
-          "skip_if": {
-            "has_item": "tentipineapple"
-          },
+          "skip_if": { "has_item": "tentipineapple" },
           "comment": "Advance @shabim_showdart dialogue up to p_delay(2) plans handover"
         },
         {
           "kind": "wait",
           "ticks": 3,
-          "skip_if": {
-            "has_item": "tentipineapple"
-          },
+          "skip_if": { "has_item": "tentipineapple" },
           "comment": "Wait across p_delay(2) in @shabim_showdart before dart/pineapple objboxes"
         },
         {
@@ -3841,27 +957,9 @@
           "style": "melee",
           "skip_if": {
             "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              },
-              {
-                "in_area": [
-                  3264,
-                  9408,
-                  3330,
-                  9475,
-                  0
-                ]
-              }
+              { "has_item": "metal_key" },
+              { "in_area": [3274, 3011, 3306, 3043, 0] },
+              { "in_area": [3264, 9408, 3330, 9475, 0] }
             ]
           },
           "comment": "If metal_key was ever confiscated, gear up to reclaim it from Mercenary Captain"
@@ -3869,11 +967,7 @@
         {
           "kind": "talk",
           "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
+          "tile": [3270, 3029, 0],
           "radius": 6,
           "choices": [
             "Wow! A real captain!",
@@ -3884,27 +978,9 @@
           ],
           "skip_if": {
             "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              },
-              {
-                "in_area": [
-                  3264,
-                  9408,
-                  3330,
-                  9475,
-                  0
-                ]
-              }
+              { "has_item": "metal_key" },
+              { "in_area": [3274, 3011, 3306, 3043, 0] },
+              { "in_area": [3264, 9408, 3330, 9475, 0] }
             ]
           },
           "comment": "Re-taunt Mercenary Captain if metal_key was lost"
@@ -3912,11 +988,7 @@
         {
           "kind": "combat",
           "npc": "Mercenary Captain",
-          "tile": [
-            3270,
-            3029,
-            0
-          ],
+          "tile": [3270, 3029, 0],
           "radius": 8,
           "neural": false,
           "loot": "metal_key",
@@ -3924,68 +996,21 @@
           "budget_ticks": 500,
           "skip_if": {
             "any": [
-              {
-                "has_item": "metal_key"
-              },
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              },
-              {
-                "in_area": [
-                  3264,
-                  9408,
-                  3330,
-                  9475,
-                  0
-                ]
-              }
+              { "has_item": "metal_key" },
+              { "in_area": [3274, 3011, 3306, 3043, 0] },
+              { "in_area": [3264, 9408, 3330, 9475, 0] }
             ]
           },
           "comment": "Re-kill Mercenary Captain to recover a lost metal_key"
         },
         {
           "kind": "equip",
-          "forbid_slots": [
-            "hat",
-            "cape",
-            "neck",
-            "righthand",
-            "lefthand",
-            "hands",
-            "ring",
-            "quiver"
-          ],
-          "locked_slots": {
-            "torso": "slave_shirt",
-            "legs": "slave_robe",
-            "feet": "slave_boots"
-          },
+          "forbid_slots": ["hat", "cape", "neck", "righthand", "lefthand", "hands", "ring", "quiver"],
+          "locked_slots": { "torso": "slave_shirt", "legs": "slave_robe", "feet": "slave_boots" },
           "skip_if": {
             "any": [
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              },
-              {
-                "in_area": [
-                  3264,
-                  9408,
-                  3330,
-                  9475,
-                  0
-                ]
-              }
+              { "in_area": [3274, 3011, 3306, 3043, 0] },
+              { "in_area": [3264, 9408, 3330, 9475, 0] }
             ]
           },
           "comment": "Ensure slave clothes are worn and no weapons/armour are equipped so mining camp guards do not arrest us"
@@ -3995,32 +1020,12 @@
           "item": "metal_key",
           "target_kind": "loc",
           "target": "miningcampgateclosedl",
-          "tile": [
-            3273,
-            3029,
-            0
-          ],
+          "tile": [3273, 3029, 0],
           "radius": 3,
           "skip_if": {
             "any": [
-              {
-                "in_area": [
-                  3274,
-                  3011,
-                  3306,
-                  3043,
-                  0
-                ]
-              },
-              {
-                "in_area": [
-                  3264,
-                  9408,
-                  3330,
-                  9475,
-                  0
-                ]
-              }
+              { "in_area": [3274, 3011, 3306, 3043, 0] },
+              { "in_area": [3264, 9408, 3330, 9475, 0] }
             ]
           },
           "comment": "Unlock and re-enter the mining camp west gate with the metal key before heading to the mine entrance"
@@ -4030,28 +1035,10 @@
           "target_kind": "loc",
           "name": "thttmineentrancel",
           "action": "Open",
-          "tile": [
-            3301,
-            3036,
-            0
-          ],
+          "tile": [3301, 3036, 0],
           "radius": 3,
-          "until_in_area": [
-            3264,
-            9408,
-            3330,
-            9475,
-            0
-          ],
-          "skip_if": {
-            "in_area": [
-              3264,
-              9408,
-              3330,
-              9475,
-              0
-            ]
-          },
+          "until_in_area": [3264, 9408, 3330, 9475, 0],
+          "skip_if": { "in_area": [3264, 9408, 3330, 9475, 0] },
           "comment": "Re-enter the mine to deliver the Tenti pineapple to the guard"
         },
         {
@@ -4060,15 +1047,9 @@
           "target_kind": "npc",
           "target": "Mercenary",
           "target_id": 829,
-          "tile": [
-            3279,
-            9415,
-            0
-          ],
+          "tile": [3279, 9415, 0],
           "radius": 6,
-          "skip_if": {
-            "lacks_item": "tentipineapple"
-          },
+          "skip_if": { "lacks_item": "tentipineapple" },
           "comment": "Give the Tenti pineapple to the mine cave guard (stage -> 17)"
         },
         {
@@ -4087,37 +1068,17 @@
     {
       "stage": 17,
       "comment": "Grab an empty mining barrel (2681) and ride the underground mine cart (2684) to Ana's section",
-      "journal_markers": [
-        "I am sure ana is down here somewhere"
-      ],
+      "journal_markers": ["I am sure ana is down here somewhere"],
       "steps": [
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "thttmineentrancel",
           "action": "Open",
-          "tile": [
-            3301,
-            3036,
-            0
-          ],
+          "tile": [3301, 3036, 0],
           "radius": 3,
-          "until_in_area": [
-            3264,
-            9408,
-            3330,
-            9475,
-            0
-          ],
-          "skip_if": {
-            "in_area": [
-              3264,
-              9408,
-              3330,
-              9475,
-              0
-            ]
-          },
+          "until_in_area": [3264, 9408, 3330, 9475, 0],
+          "skip_if": { "in_area": [3264, 9408, 3330, 9475, 0] },
           "comment": "Enter the mining cave if on the surface"
         },
         {
@@ -4126,28 +1087,10 @@
           "id": 2699,
           "name": "Mine cave",
           "action": "Walk through",
-          "tile": [
-            3281,
-            9415,
-            0
-          ],
+          "tile": [3281, 9415, 0],
           "radius": 4,
-          "until_in_area": [
-            3283,
-            9408,
-            3330,
-            9475,
-            0
-          ],
-          "skip_if": {
-            "in_area": [
-              3283,
-              9408,
-              3330,
-              9475,
-              0
-            ]
-          },
+          "until_in_area": [3283, 9408, 3330, 9475, 0],
+          "skip_if": { "in_area": [3283, 9408, 3330, 9475, 0] },
           "comment": "Enter the deeper mine cave past the bribed guard"
         },
         {
@@ -4156,25 +1099,15 @@
           "id": 2681,
           "name": "Barrel",
           "action": "Search",
-          "tile": [
-            3290,
-            9422,
-            0
-          ],
+          "tile": [3290, 9422, 0],
           "radius": 4,
-          "choices": [
-            "Yeah, cool!"
-          ],
+          "choices": ["Yeah, cool!"],
           "until_item": "thminebarrel_empty",
           "until_qty": 1,
           "skip_if": {
             "any": [
-              {
-                "has_item": "thminebarrel_empty"
-              },
-              {
-                "has_item": "thanainabarrel"
-              }
+              { "has_item": "thminebarrel_empty" },
+              { "has_item": "thanainabarrel" }
             ]
           },
           "comment": "Take an empty mining barrel (thminebarrel_empty, 2681) in the lower mine room"
@@ -4185,31 +1118,11 @@
           "id": 2684,
           "name": "Mine Cart",
           "action": "Search",
-          "tile": [
-            3303,
-            9417,
-            0
-          ],
+          "tile": [3303, 9417, 0],
           "radius": 4,
-          "choices": [
-            "Yes, of course."
-          ],
-          "until_in_area": [
-            3290,
-            9426,
-            3330,
-            9475,
-            0
-          ],
-          "skip_if": {
-            "in_area": [
-              3290,
-              9426,
-              3330,
-              9475,
-              0
-            ]
-          },
+          "choices": ["Yes, of course."],
+          "until_in_area": [3290, 9426, 3330, 9475, 0],
+          "skip_if": { "in_area": [3290, 9426, 3330, 9475, 0] },
           "comment": "Squeeze into the lower underground Mine Cart (2684) to reach Ana's room (stage -> 18)"
         }
       ]
@@ -4224,34 +1137,16 @@
           "id": 2681,
           "name": "Barrel",
           "action": "Search",
-          "tile": [
-            3290,
-            9422,
-            0
-          ],
+          "tile": [3290, 9422, 0],
           "radius": 4,
-          "choices": [
-            "Yeah, cool!"
-          ],
+          "choices": ["Yeah, cool!"],
           "until_item": "thminebarrel_empty",
           "until_qty": 1,
           "skip_if": {
             "any": [
-              {
-                "has_item": "thminebarrel_empty"
-              },
-              {
-                "has_item": "thanainabarrel"
-              },
-              {
-                "in_area": [
-                  3290,
-                  9426,
-                  3330,
-                  9475,
-                  0
-                ]
-              }
+              { "has_item": "thminebarrel_empty" },
+              { "has_item": "thanainabarrel" },
+              { "in_area": [3290, 9426, 3330, 9475, 0] }
             ]
           },
           "comment": "Ensure empty mining barrel if restarting stage 18 in the lower room"
@@ -4262,31 +1157,11 @@
           "id": 2684,
           "name": "Mine Cart",
           "action": "Search",
-          "tile": [
-            3303,
-            9417,
-            0
-          ],
+          "tile": [3303, 9417, 0],
           "radius": 4,
-          "choices": [
-            "Yes, of course."
-          ],
-          "until_in_area": [
-            3290,
-            9426,
-            3330,
-            9475,
-            0
-          ],
-          "skip_if": {
-            "in_area": [
-              3290,
-              9426,
-              3330,
-              9475,
-              0
-            ]
-          },
+          "choices": ["Yes, of course."],
+          "until_in_area": [3290, 9426, 3330, 9475, 0],
+          "skip_if": { "in_area": [3290, 9426, 3330, 9475, 0] },
           "comment": "Ride underground mine cart to Ana's room if not already there"
         },
         {
@@ -4295,22 +1170,12 @@
           "target_kind": "npc",
           "target": "Ana",
           "target_id": 822,
-          "tile": [
-            3302,
-            9466,
-            0
-          ],
+          "tile": [3302, 9466, 0],
           "radius": 12,
-          "skip_if": {
-            "has_item": "thanainabarrel"
-          },
+          "skip_if": { "has_item": "thanainabarrel" },
           "comment": "Use empty barrel directly on Ana (ana.rs2:56 sets stage -> 19 and adds thanainabarrel)"
         },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "comment": "Finish Ana-in-a-barrel dialogue"
-        }
+        { "kind": "talk", "continue_only": true, "comment": "Finish Ana-in-a-barrel dialogue" }
       ]
     },
     {
@@ -4323,15 +1188,9 @@
           "target_kind": "loc",
           "target_id": 2684,
           "target": "Mine Cart",
-          "tile": [
-            3318,
-            9430,
-            0
-          ],
+          "tile": [3318, 9430, 0],
           "radius": 4,
-          "skip_if": {
-            "lacks_item": "thanainabarrel"
-          },
+          "skip_if": { "lacks_item": "thanainabarrel" },
           "comment": "Place Ana's barrel in the upper underground Mine Cart (stage -> 20)"
         },
         {
@@ -4351,31 +1210,11 @@
           "id": 2684,
           "name": "Mine Cart",
           "action": "Search",
-          "tile": [
-            3318,
-            9430,
-            0
-          ],
+          "tile": [3318, 9430, 0],
           "radius": 4,
-          "choices": [
-            "Yes, of course."
-          ],
-          "until_in_area": [
-            3283,
-            9408,
-            3312,
-            9425,
-            0
-          ],
-          "skip_if": {
-            "in_area": [
-              3283,
-              9408,
-              3312,
-              9425,
-              0
-            ]
-          },
+          "choices": ["Yes, of course."],
+          "until_in_area": [3283, 9408, 3312, 9425, 0],
+          "skip_if": { "in_area": [3283, 9408, 3312, 9425, 0] },
           "comment": "Ride upper underground Mine Cart back to the lower barrel room"
         },
         {
@@ -4384,17 +1223,11 @@
           "id": 2681,
           "name": "Barrel",
           "action": "Search",
-          "tile": [
-            3303,
-            9418,
-            0
-          ],
+          "tile": [3303, 9418, 0],
           "radius": 3,
           "until_item": "thanainabarrel",
           "until_qty": 1,
-          "skip_if": {
-            "has_item": "thanainabarrel"
-          },
+          "skip_if": { "has_item": "thanainabarrel" },
           "comment": "Search empty barrel at (3303,9418) within 3 tiles of lower minecart (3303,9417) to recover Ana (stage -> 21)"
         },
         {
@@ -4414,27 +1247,16 @@
           "target_kind": "loc",
           "target_id": 2668,
           "target": "Winch bucket",
-          "tile": [
-            3292,
-            9423,
-            0
-          ],
+          "tile": [3292, 9423, 0],
           "radius": 4,
-          "skip_if": {
-            "lacks_item": "thanainabarrel"
-          },
+          "skip_if": { "lacks_item": "thanainabarrel" },
           "comment": "Use Ana's barrel on Winch bucket (ropepullthingy2) to trigger @camp_merc_barrel_help"
         },
         {
           "kind": "talk",
           "continue_only": true,
-          "choices": [
-            "Yes please.",
-            "I said you were very gregarious!"
-          ],
-          "skip_if": {
-            "lacks_item": "thanainabarrel"
-          },
+          "choices": ["Yes please.", "I said you were very gregarious!"],
+          "skip_if": { "lacks_item": "thanainabarrel" },
           "comment": "Flatter the guard so he places Ana's barrel onto the lift platform (stage -> 22)"
         }
       ]
@@ -4449,28 +1271,10 @@
           "id": 2699,
           "name": "Mine cave",
           "action": "Walk through",
-          "tile": [
-            3283,
-            9414,
-            0
-          ],
+          "tile": [3283, 9414, 0],
           "radius": 4,
-          "until_in_area": [
-            3264,
-            9408,
-            3281,
-            9475,
-            0
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3283,
-              9408,
-              3330,
-              9475,
-              0
-            ]
-          },
+          "until_in_area": [3264, 9408, 3281, 9475, 0],
+          "skip_if": { "not_in_area": [3283, 9408, 3330, 9475, 0] },
           "comment": "Walk back west through Mine cave to the outer mine chamber"
         },
         {
@@ -4479,28 +1283,10 @@
           "id": 2690,
           "name": "thttmineexitl",
           "action": "Open",
-          "tile": [
-            3278,
-            9426,
-            0
-          ],
+          "tile": [3278, 9426, 0],
           "radius": 3,
-          "until_in_area": [
-            3274,
-            3011,
-            3306,
-            3043,
-            0
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3264,
-              9408,
-              3330,
-              9475,
-              0
-            ]
-          },
+          "until_in_area": [3274, 3011, 3306, 3043, 0],
+          "skip_if": { "not_in_area": [3264, 9408, 3330, 9475, 0] },
           "comment": "Exit the mine back into the surface mining camp"
         },
         {
@@ -4509,24 +1295,12 @@
           "id": 2667,
           "name": "Winch",
           "action": "Use",
-          "tile": [
-            3279,
-            3017,
-            0
-          ],
+          "tile": [3279, 3017, 0],
           "radius": 3,
           "comment": "Operate the surface Winch (ropepullthingy, 2667) to hoist Ana's barrel up (stage -> 23)"
         },
-        {
-          "kind": "wait",
-          "ticks": 4,
-          "comment": "Wait for p_delay(3) winch haul"
-        },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "comment": "Dismiss Ana's winch dialogue"
-        }
+        { "kind": "wait", "ticks": 4, "comment": "Wait for p_delay(3) winch haul" },
+        { "kind": "talk", "continue_only": true, "comment": "Dismiss Ana's winch dialogue" }
       ]
     },
     {
@@ -4539,24 +1313,14 @@
           "id": 2680,
           "name": "Barrel",
           "action": "Search",
-          "tile": [
-            3278,
-            3017,
-            0
-          ],
+          "tile": [3278, 3017, 0],
           "radius": 2,
           "until_item": "thanainabarrel",
           "until_qty": 1,
-          "skip_if": {
-            "has_item": "thanainabarrel"
-          },
+          "skip_if": { "has_item": "thanainabarrel" },
           "comment": "Search thminebarrel_full (2680) at exact ^desertrescue_upper_barrel_coord (3278,3017) (stage -> 24)"
         },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "comment": "Dismiss Ana's dialogue"
-        }
+        { "kind": "talk", "continue_only": true, "comment": "Dismiss Ana's dialogue" }
       ]
     },
     {
@@ -4565,11 +1329,7 @@
       "steps": [
         {
           "kind": "walk",
-          "tile": [
-            3287,
-            3021,
-            0
-          ],
+          "tile": [3287, 3021, 0],
           "radius": 1,
           "comment": "Approach the surface Mine Cart from the safe south strip"
         },
@@ -4579,22 +1339,12 @@
           "target_kind": "loc",
           "target_id": 2682,
           "target": "Mine Cart",
-          "tile": [
-            3287,
-            3023,
-            0
-          ],
+          "tile": [3287, 3023, 0],
           "radius": 4,
-          "skip_if": {
-            "lacks_item": "thanainabarrel"
-          },
+          "skip_if": { "lacks_item": "thanainabarrel" },
           "comment": "Use Ana's barrel on surface Mine Cart (loc_2682) (stage -> 25)"
         },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "comment": "Dismiss cart placement mesbox"
-        }
+        { "kind": "talk", "continue_only": true, "comment": "Dismiss cart placement mesbox" }
       ]
     },
     {
@@ -4604,11 +1354,7 @@
         {
           "kind": "talk",
           "npc": "Mine cart driver",
-          "tile": [
-            3287,
-            3022,
-            0
-          ],
+          "tile": [3287, 3022, 0],
           "radius": 6,
           "choices": [
             "Nice cart.",
@@ -4628,69 +1374,34 @@
           "id": 2682,
           "name": "Mine Cart",
           "action": "Search",
-          "tile": [
-            3287,
-            3023,
-            0
-          ],
+          "tile": [3287, 3023, 0],
           "radius": 4,
-          "choices": [
-            "Yes, I'll get on."
-          ],
-          "until_in_area": [
-            3245,
-            3015,
-            3272,
-            3045,
-            0
-          ],
-          "skip_if": {
-            "not_in_area": [
-              3274,
-              3011,
-              3306,
-              3043,
-              0
-            ]
-          },
+          "choices": ["Yes, I'll get on."],
+          "until_in_area": [3245, 3015, 3272, 3045, 0],
+          "skip_if": { "not_in_area": [3274, 3011, 3306, 3043, 0] },
           "comment": "Climb onto the surface Mine Cart (2682) to escape west of camp with Ana (stage -> 26)"
         },
-        {
-          "kind": "talk",
-          "continue_only": true,
-          "comment": "Dismiss escape mesbox"
-        }
+        { "kind": "talk", "continue_only": true, "comment": "Dismiss escape mesbox" }
       ]
     },
     {
       "stage": 26,
       "stage_max": 29,
       "comment": "Return Ana to Irena at Shantay Pass and claim both XP rewards (stages 26 -> 30)",
-      "journal_markers": [
-        "I should talk to irena at the shantay pass for my reward"
-      ],
+      "journal_markers": ["I should talk to irena at the shantay pass for my reward"],
       "steps": [
         {
           "kind": "talk",
           "npc": "Irena",
-          "tile": [
-            3303,
-            3113,
-            0
-          ],
+          "tile": [3303, 3113, 0],
           "radius": 6,
-          "choices": [
-            "Agility.",
-            "Agility."
-          ],
+          "choices": ["Agility.", "Agility."],
           "comment": "Show Ana's barrel to Irena; chains Ana spawn + wrought iron key + two XP reward picks (stage 26 -> 30)"
         },
         {
           "kind": "talk",
           "continue_only": true,
-          "choices": [
-            "Agility."
-          ],
+          "choices": ["Agility."],
           "comment": "Finish any chained Ana/Irena XP reward dialogue"
         }
       ]
