@@ -101,7 +101,12 @@ impl BankingOpen {
 
     pub(super) fn new(request: &BankSeatArgs, preferences: BankPreferences) -> Self {
         let (booth_name, booth_op) = request.object_access.as_ref().map_or_else(
-            || ("Bank booth".to_owned(), "Use-quickly".to_owned()),
+            || {
+                (
+                    api::domain::BANK_BOOTH_NAME.to_owned(),
+                    api::domain::BANK_QUICK_ACTION.to_owned(),
+                )
+            },
             |access| (access.name.clone(), access.op.clone()),
         );
         Self {

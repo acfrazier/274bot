@@ -255,11 +255,9 @@ impl<'a> Interactions<'a> {
         let mut nearest = None;
         let mut nearest_distance = i32::MAX;
         let mut ready = None;
-        for loc in snapshot
-            .locs()
-            .iter()
-            .filter(|loc| loc.tile.level == level && loc_has_action(loc, "Use-quickly"))
-        {
+        for loc in snapshot.locs().iter().filter(|loc| {
+            loc.tile.level == level && loc_has_action(loc, crate::domain::BANK_QUICK_ACTION)
+        }) {
             let distance = (loc.tile.x - px).abs().max((loc.tile.z - pz).abs());
             if distance < nearest_distance {
                 nearest_distance = distance;
@@ -291,7 +289,7 @@ impl<'a> Interactions<'a> {
     /// the script snapshot. If it vanished or changed actions, refuse rather
     /// than retargeting to whichever booth is nearest at dispatch time.
     pub fn open_booth_at(&mut self, target: WorldTile, expected_id: i32) -> SendResult<'a> {
-        self.open_booth_at_matching(target, expected_id, None, "Use-quickly")
+        self.open_booth_at_matching(target, expected_id, None, crate::domain::BANK_QUICK_ACTION)
     }
 
     /// Open one exact snapshot-selected loc only when its definition name and

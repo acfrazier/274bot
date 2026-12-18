@@ -26,7 +26,11 @@ pub(crate) fn open_bank_at_here<D: Driver>(
     }
     let mut ix = api::interact::Interactions::new(snapshot, driver);
     for loc in snapshot.locs() {
-        if let Some(op) = ops::op_slot(loc, "Use-quickly", ops::LabelMatch::Normalized) {
+        if let Some(op) = ops::op_slot(
+            loc,
+            api::domain::BANK_QUICK_ACTION,
+            ops::LabelMatch::Normalized,
+        ) {
             return matches!(
                 ix.interact(OpTarget::Loc(loc), ActionSpec::Operation(op)),
                 SendResult::Sent { .. }
@@ -101,7 +105,11 @@ fn open_booth_stand<D: Driver>(
     let Some(loc) = ops::booth_at(snapshot.locs(), stand.tile, None) else {
         return false;
     };
-    let Some(slot) = ops::op_slot(loc, "Use-quickly", ops::LabelMatch::Normalized) else {
+    let Some(slot) = ops::op_slot(
+        loc,
+        api::domain::BANK_QUICK_ACTION,
+        ops::LabelMatch::Normalized,
+    ) else {
         return false;
     };
     matches!(

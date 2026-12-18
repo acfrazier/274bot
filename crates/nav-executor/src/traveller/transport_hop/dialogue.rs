@@ -4,9 +4,6 @@ use super::*;
 /// with a content-derived `stat_random` failure arm.
 const MAX_CHANCE_DIALOGUE_TRIES: u32 = 16;
 
-/// Hitpoints skill slot index (`Skill::Hitpoints`).
-const HITPOINTS_STAT_INDEX: i32 = 3;
-
 fn safe_for_chance_damage(snapshot: &GameSnapshot, damage: u8) -> bool {
     if damage == 0 {
         return true;
@@ -14,7 +11,7 @@ fn safe_for_chance_damage(snapshot: &GameSnapshot, damage: u8) -> bool {
     let Some(hp) = snapshot
         .stats()
         .iter()
-        .find(|stat| stat.index == HITPOINTS_STAT_INDEX && stat.base > 0)
+        .find(|stat| stat.index == api::Skill::Hitpoints.stat_id() && stat.base > 0)
     else {
         return true;
     };

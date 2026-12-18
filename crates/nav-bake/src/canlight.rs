@@ -43,23 +43,15 @@ pub enum CanlightError {
     /// The bank-zone source contains no coordinate pairs.
     #[error("bank_zones.dbrow has no coord_pair rows")]
     BankZonesNoPairs,
-    /// A packed coordinate does not have the five required components.
-    #[error("packed coord {token:?} is not level_mapX_mapZ_localX_localZ")]
+    /// A packed coordinate is not five integers with level `0..=3` and locals
+    /// `0..64`.
+    #[error(
+        "packed coord {token:?} is not level_mapX_mapZ_localX_localZ \
+         (level 0..=3, locals 0..64)"
+    )]
     PackedCoordinateMalformed { token: String },
-    /// One packed coordinate component is not an integer.
-    #[error("packed coord {token:?} has a non-integer {component}")]
-    PackedCoordinateComponentInvalid {
-        token: String,
-        component: &'static str,
-    },
-    /// A packed coordinate has an unsupported plane.
-    #[error("packed coord {token:?} has level {level} outside 0..=3")]
-    PackedCoordinateLevelInvalid { token: String, level: i32 },
-    /// A packed coordinate has an out-of-range local coordinate.
-    #[error("packed coord {token:?} has a local coordinate outside 0..64")]
-    PackedCoordinateLocalInvalid { token: String },
     /// A packed coordinate expands outside the v18 tile key range.
-    #[error("packed coord {token:?} expands outside 0..16384 or overflows")]
+    #[error("packed coord {token:?} expands outside 0..16384")]
     PackedCoordinateOutOfRange { token: String },
     /// Raw flags do not match the collision geometry.
     #[error("canlight flags length {actual} does not match collision geometry {width}x{height}x4")]
@@ -174,66 +166,18 @@ fn parse_bank_zones_inner(text: &str) -> Result<Vec<BankZone>, CanlightError> {
     Ok(zones)
 }
 
-/// Packed coord `level_mapX_mapZ_localX_localZ` → world tile
-/// (`map*64 + local`).
-pub fn unpack_packed_coord(token: &str) -> Result<WorldTile, GenerationError> {
-    unpack_packed_coord_inner(token).map_err(GenerationError::Canlight)
-}
-
-fn unpack_packed_coord_inner(token: &str) -> Result<WorldTile, CanlightError> {
-    let mut parts = token.split('_');
-    let level = next_component(&mut parts, token, "level")?;
-    let map_x = next_component(&mut parts, token, "mapX")?;
-    let map_z = next_component(&mut parts, token, "mapZ")?;
-    let local_x = next_component(&mut parts, token, "localX")?;
-    let local_z = next_component(&mut parts, token, "localZ")?;
-    if parts.next().is_some() {
-        return Err(CanlightError::PackedCoordinateMalformed {
+fn bank_zone_corner(token: &str) -> Result<WorldTile, CanlightError> {
+    let tile = api::domain::unpack_packed_coord(token).ok_or_else(|| {
+        CanlightError::PackedCoordinateMalformed {
+            token: token.to_owned(),
+        }
+    })?;
+    if !(0..KEY_COORD_MAX).contains(&tile.x) || !(0..KEY_COORD_MAX).contains(&tile.z) {
+        return Err(CanlightError::PackedCoordinateOutOfRange {
             token: token.to_owned(),
         });
     }
-    if !(0..LEVELS).contains(&level) {
-        return Err(CanlightError::PackedCoordinateLevelInvalid {
-            token: token.to_owned(),
-            level,
-        });
-    }
-    if !(0..SQUARE).contains(&local_x) || !(0..SQUARE).contains(&local_z) {
-        return Err(CanlightError::PackedCoordinateLocalInvalid {
-            token: token.to_owned(),
-        });
-    }
-    Ok(WorldTile {
-        x: expand_coord(map_x, local_x, token)?,
-        z: expand_coord(map_z, local_z, token)?,
-        level,
-    })
-}
-
-fn next_component(
-    parts: &mut std::str::Split<'_, char>,
-    token: &str,
-    component: &'static str,
-) -> Result<i32, CanlightError> {
-    let part = parts
-        .next()
-        .ok_or_else(|| CanlightError::PackedCoordinateMalformed {
-            token: token.to_owned(),
-        })?;
-    part.parse::<i32>()
-        .map_err(|_| CanlightError::PackedCoordinateComponentInvalid {
-            token: token.to_owned(),
-            component,
-        })
-}
-
-fn expand_coord(map: i32, local: i32, token: &str) -> Result<i32, CanlightError> {
-    map.checked_mul(SQUARE)
-        .and_then(|base| base.checked_add(local))
-        .filter(|&tile| (0..KEY_COORD_MAX).contains(&tile))
-        .ok_or_else(|| CanlightError::PackedCoordinateOutOfRange {
-            token: token.to_owned(),
-        })
+    Ok(tile)
 }
 
 fn parse_coord_pair_row(
@@ -255,8 +199,8 @@ fn parse_coord_pair_row(
         return Err(CanlightError::BankZonesPairMissingCoordinate { line: line_number });
     };
     Ok(BankZone {
-        from: unpack_packed_coord_inner(from.trim())?,
-        to: unpack_packed_coord_inner(to.trim())?,
+        from: bank_zone_corner(from.trim())?,
+        to: bank_zone_corner(to.trim())?,
     })
 }
 /// Bake the static canlight bitset for `collision`'s geometry. `flags` is

@@ -308,12 +308,14 @@ pub fn classify_definition(
         }
         if definition.entity == EntityKind::Loc
             && definition.active
-            && definition.name.trim().eq_ignore_ascii_case("Bank booth")
             && definition
-                .operations
-                .iter()
-                .flatten()
-                .any(|op| op.trim().eq_ignore_ascii_case("Use-quickly"))
+                .name
+                .trim()
+                .eq_ignore_ascii_case(api::domain::BANK_BOOTH_NAME)
+            && definition.operations.iter().flatten().any(|op| {
+                op.trim()
+                    .eq_ignore_ascii_case(api::domain::BANK_QUICK_ACTION)
+            })
         {
             emit(PoiKind::Bank, CapabilityEvidence::ActiveQuickBooth);
         }

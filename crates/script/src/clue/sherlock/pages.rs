@@ -96,7 +96,7 @@ impl Pages for SherlockPages<'_> {
                 .actions
                 .iter()
                 .flatten()
-                .find(|action| action.eq_ignore_ascii_case("Use-quickly"))
+                .find(|action| action.eq_ignore_ascii_case(api::domain::BANK_QUICK_ACTION))
                 .map(String::as_str),
             approach_present: true,
             approach: None,

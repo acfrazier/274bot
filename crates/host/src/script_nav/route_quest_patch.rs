@@ -22,7 +22,7 @@ pub(crate) fn patch_route_coin_reserve(
     mut state: Arc<WorldState>,
     reserve: i32,
 ) -> Result<Arc<WorldState>, RouteJobError> {
-    const COINS: i32 = 995;
+    const COINS: i32 = api::domain::COINS_ITEM_ID;
     if reserve <= 0 {
         return Ok(state);
     }

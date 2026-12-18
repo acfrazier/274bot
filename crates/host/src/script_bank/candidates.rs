@@ -15,6 +15,8 @@ use script::native_bank::{
 
 use super::request::{BankCandidate, BankCandidates, ServiceRows};
 
+const FISHING_STAT_ID: i32 = api::Skill::Fishing.stat_id();
+
 pub(crate) fn bank_air_distance(from: WorldTile, to: WorldTile) -> i64 {
     let dx = i64::from(from.x) - i64::from(to.x);
     let dz = i64::from(from.z) - i64::from(to.z);
@@ -211,7 +213,13 @@ pub(crate) fn bank_candidates(
     } else {
         for index in 0..facts.banks().len() {
             if !facts.banks()[index].eligible(
-                |id| if id == 10 { fishing_base } else { None },
+                |id| {
+                    if id == FISHING_STAT_ID {
+                        fishing_base
+                    } else {
+                        None
+                    }
+                },
                 |quest| quest_admitted(quest, state, selected),
                 preferences,
             ) {

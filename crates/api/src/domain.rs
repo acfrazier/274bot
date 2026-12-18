@@ -141,8 +141,88 @@ impl CollisionFlag {
     pub const _BOUNDS: i32 = 0xFFFFFF;
 }
 
-/// Skill table matching the client's 25 skill slots.
-pub struct Skill;
+/// Skill table matching the client's 25 skill slots; each variant's
+/// discriminant is its stat slot index in the 2004 skill order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Skill {
+    Attack = 0,
+    Defence = 1,
+    Strength = 2,
+    Hitpoints = 3,
+    Ranged = 4,
+    Prayer = 5,
+    Magic = 6,
+    Cooking = 7,
+    Woodcutting = 8,
+    Fletching = 9,
+    Fishing = 10,
+    Firemaking = 11,
+    Crafting = 12,
+    Smithing = 13,
+    Mining = 14,
+    Herblore = 15,
+    Agility = 16,
+    Thieving = 17,
+    Slayer = 18,
+    Runecraft = 20,
+}
+
+impl Skill {
+    const ALL: [Skill; 20] = [
+        Skill::Attack,
+        Skill::Defence,
+        Skill::Strength,
+        Skill::Hitpoints,
+        Skill::Ranged,
+        Skill::Prayer,
+        Skill::Magic,
+        Skill::Cooking,
+        Skill::Woodcutting,
+        Skill::Fletching,
+        Skill::Fishing,
+        Skill::Firemaking,
+        Skill::Crafting,
+        Skill::Smithing,
+        Skill::Mining,
+        Skill::Herblore,
+        Skill::Agility,
+        Skill::Thieving,
+        Skill::Slayer,
+        Skill::Runecraft,
+    ];
+
+    /// The skill's slot in the client's stat table.
+    #[inline]
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The skill's slot as the `i32` stat id snapshot stat rows carry.
+    #[inline]
+    pub const fn stat_id(self) -> i32 {
+        self as i32
+    }
+
+    /// The named skill at stat slot `index`; `None` for unused or
+    /// out-of-table slots.
+    pub fn from_index(index: usize) -> Option<Self> {
+        Self::ALL.into_iter().find(|skill| skill.index() == index)
+    }
+
+    /// The client's lowercase name for this skill.
+    pub const fn name(self) -> &'static str {
+        Self::names[self.index()]
+    }
+
+    /// Every named skill slot's client name in table order, skipping the
+    /// `-unused-` placeholders.
+    pub fn playable_names() -> impl Iterator<Item = &'static str> {
+        Self::names
+            .iter()
+            .copied()
+            .filter(|name| !name.starts_with('-'))
+    }
+}
 
 #[expect(
     non_upper_case_globals,
@@ -181,6 +261,84 @@ impl Skill {
         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
         true, true, true, false, false, true, false, false, false, false,
     ];
+}
+
+/// The coins item id.
+pub const COINS_ITEM_ID: i32 = 995;
+
+/// Display name of the standard bank booth loc.
+pub const BANK_BOOTH_NAME: &str = "Bank booth";
+
+/// The bank booth op that opens the bank directly.
+pub const BANK_QUICK_ACTION: &str = "Use-quickly";
+
+/// Item categories the Monk of Entrana refuses, from
+/// `area_port_sarim/scripts/monk_of_entrana.rs2:26-50`. Every entry applies to
+/// the pack; all but [`ENTRANA_PACK_ONLY_CATEGORY`] also apply to worn gear.
+pub const ENTRANA_BANNED_CATEGORIES: &[&str] = &[
+    "armour_hands",
+    "weapon_staff",
+    "armour_helmet",
+    "armour_body",
+    "armour_legs",
+    "armour_shield",
+    "armour_cape",
+    "armour_godcape",
+    "weapon_slash",
+    "weapon_blunt",
+    "weapon_stab",
+    "weapon_crossbow",
+    "weapon_axe",
+    "weapon_pickaxe",
+    "weapon_javelin",
+    "weapon_2h_sword",
+    "weapon_spear",
+    "weapon_spiked",
+    "weapon_thrown",
+    "weapon_scythe",
+    "weapon_bow",
+    "weapon_claws",
+    "weapon_polearm",
+    ENTRANA_PACK_ONLY_CATEGORY,
+];
+
+/// The one Entrana-banned category checked in the pack only, never worn.
+pub const ENTRANA_PACK_ONLY_CATEGORY: &str = "cannon_parts";
+
+/// Whether the Monk of Entrana refuses an item of `category`, held in the
+/// pack (`pack`) or worn.
+pub fn entrana_banned(category: &str, pack: bool) -> bool {
+    ENTRANA_BANNED_CATEGORIES.contains(&category)
+        && (pack || category != ENTRANA_PACK_ONLY_CATEGORY)
+}
+
+const MAP_SQUARE: i32 = 64;
+const LEVELS: i32 = 4;
+
+/// Decode a packed `level_mapX_mapZ_localX_localZ` coord into its world tile
+/// (`x = mapX * 64 + localX`, `z` likewise). `None` for a missing or extra
+/// part, a non-integer, a level outside `0..=3`, a local outside `0..64`, or
+/// a map that overflows the widening.
+pub fn unpack_packed_coord(raw: &str) -> Option<crate::snapshot::WorldTile> {
+    let mut parts = raw.split('_');
+    let mut next = || parts.next()?.parse::<i32>().ok();
+    let level = next()?;
+    let map_x = next()?;
+    let map_z = next()?;
+    let local_x = next()?;
+    let local_z = next()?;
+    if parts.next().is_some()
+        || !(0..LEVELS).contains(&level)
+        || !(0..MAP_SQUARE).contains(&local_x)
+        || !(0..MAP_SQUARE).contains(&local_z)
+    {
+        return None;
+    }
+    Some(crate::snapshot::WorldTile {
+        x: map_x.checked_mul(MAP_SQUARE)?.checked_add(local_x)?,
+        z: map_z.checked_mul(MAP_SQUARE)?.checked_add(local_z)?,
+        level,
+    })
 }
 
 /// Menu action identifiers dispatched through `Driver::set_menu` and `do_action`.
@@ -411,3 +569,7 @@ pub struct ClientGens {
     pub session: u64,
     pub invalidations: u64,
 }
+
+#[cfg(test)]
+#[path = "domain_tests.rs"]
+mod tests;

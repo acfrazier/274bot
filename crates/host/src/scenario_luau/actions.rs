@@ -294,7 +294,7 @@ fn booth_action(
     id: i32,
     action: Option<&str>,
 ) -> Result<FileAction, String> {
-    let label = action.unwrap_or("Use-quickly");
+    let label = action.unwrap_or(api::domain::BANK_QUICK_ACTION);
     let loc = snapshot
         .locs()
         .iter()

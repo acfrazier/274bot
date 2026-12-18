@@ -66,11 +66,7 @@ pub(crate) fn finish_combat_prayers(
     if bot.combat_prayer_off.is_none() {
         return;
     }
-    if snapshot
-        .stats()
-        .iter()
-        .any(|stat| stat.index == 3 && stat.effective == 0)
-    {
+    if player_dead(snapshot) {
         bot.combat_prayer_off = None;
         return;
     }
@@ -269,7 +265,7 @@ pub(super) fn player_dead(snapshot: &GameSnapshot) -> bool {
     snapshot
         .stats()
         .iter()
-        .any(|stat| stat.index == 3 && stat.effective == 0)
+        .any(|stat| stat.index == api::Skill::Hitpoints.stat_id() && stat.effective == 0)
 }
 
 /// The age and observed value of a protect switch that still needs its

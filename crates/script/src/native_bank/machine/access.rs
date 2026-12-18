@@ -210,7 +210,7 @@ fn click_stand(cx: &mut ActionContext<'_>, access: &BankStandAccess) -> Result<(
     let stand_op = if access.stand_op > 0 {
         Some(access.stand_op)
     } else {
-        ops::op_slot(loc, "Use-quickly", ops::LabelMatch::Folded)
+        ops::op_slot(loc, api::domain::BANK_QUICK_ACTION, ops::LabelMatch::Folded)
     };
     let Some(stand_op) = stand_op else {
         return Err(PhaseStep::Pending);
@@ -377,7 +377,7 @@ impl BankMachine {
         let Some(booth) = ops::booth_nearest_action(
             locs.value,
             bank.tile.level,
-            wanted.map_or("Use-quickly", |wanted| wanted.op),
+            wanted.map_or(api::domain::BANK_QUICK_ACTION, |wanted| wanted.op),
         ) else {
             return PhaseStep::Pending;
         };

@@ -5,12 +5,13 @@ use super::admission::{
     best_tool, best_tool_where, can_wield, method_tool_candidates, static_use_gate_met,
     wield_gate_met,
 };
-use super::{PreparedSupply, ReserveSpell, TickKit, ToolChoice, COINS_ID, MAX_RESERVE_RUNES};
+use super::{PreparedSupply, ReserveSpell, TickKit, ToolChoice, MAX_RESERVE_RUNES};
 use crate::acquire::{FetchOptions, Need, NeedKind, Presence, SourceSet};
 use crate::gatherer::card::Prepared;
 use crate::gatherer::settings::{GathererSettings, Skill};
 use crate::gatherer::technique;
 use crate::native::ActionError;
+use api::domain::COINS_ITEM_ID;
 use api::game_data::{GameItem, SelectedGameData};
 use api::gather_tools::GatherTool;
 use api::selected::Truth;
@@ -121,7 +122,7 @@ fn consumable_needs(needs: &mut Vec<Need>, prepared: &Prepared) {
     if prepared.settings.coin_target > 0 {
         if let Some(name) = prepared.supply.coin_name.as_ref() {
             needs.push(Need {
-                item: COINS_ID,
+                item: COINS_ITEM_ID,
                 name: Arc::clone(name),
                 target: prepared.settings.coin_target,
                 minimum: 0,

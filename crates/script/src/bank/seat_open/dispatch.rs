@@ -62,7 +62,7 @@ pub(super) fn access_core(args: &OpeningArgs) -> Result<Core, ActionError> {
             request.npc_access.as_ref().map(npc_access),
             request.object_access.as_ref().map(object_access),
             request.fallback_access.as_ref().map(object_access),
-            default_access("Bank booth", "Use-quickly"),
+            default_access(api::domain::BANK_BOOTH_NAME, api::domain::BANK_QUICK_ACTION),
         )),
         _ => return Err(unavailable_operation()),
     })

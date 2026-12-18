@@ -120,7 +120,7 @@ impl Gatherer {
                 .food
                 .as_ref()
                 .map_or(0, |food| item_count(inventory, food.id)),
-            coins: item_count(inventory, 995),
+            coins: item_count(inventory, api::domain::COINS_ITEM_ID),
             yielded: self.yielded,
             dropped: self.dropped,
             deposited: self.retained.deposited,

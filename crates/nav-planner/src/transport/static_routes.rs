@@ -1,3 +1,4 @@
+use api::domain::COINS_ITEM_ID;
 use api::snapshot::WorldTile;
 
 use super::{EdgeFacts, TransportKind};
@@ -51,7 +52,7 @@ pub const SHILO_CART_ROUTES: &[CartFareRoute] = &[
             z: 2951,
             level: 0,
         },
-        fare: (995, 10),
+        fare: (COINS_ITEM_ID, 10),
     },
     CartFareRoute {
         npc: 511,
@@ -65,7 +66,7 @@ pub const SHILO_CART_ROUTES: &[CartFareRoute] = &[
             z: 3214,
             level: 0,
         },
-        fare: (995, 10),
+        fare: (COINS_ITEM_ID, 10),
     },
 ];
 

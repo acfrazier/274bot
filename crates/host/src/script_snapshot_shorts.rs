@@ -649,7 +649,7 @@ fn nearest_booth_input(s: &GameSnapshot) -> Option<NearestBoothInput<'_>> {
         z: loc.tile.z,
         level: loc.tile.level,
         id: loc.id,
-        name: loc.name.as_deref().unwrap_or("Bank booth"),
-        op: "Use-quickly",
+        name: loc.name.as_deref().unwrap_or(api::domain::BANK_BOOTH_NAME),
+        op: api::domain::BANK_QUICK_ACTION,
     })
 }

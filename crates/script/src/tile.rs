@@ -27,6 +27,12 @@ impl Tile {
     }
 }
 
+impl From<api::snapshot::WorldTile> for Tile {
+    fn from(tile: api::snapshot::WorldTile) -> Self {
+        Self::new(tile.x, tile.z, tile.level)
+    }
+}
+
 /// Decode an actor's posted south-west path head when `size > 0`.
 pub fn network_tile(nx: i32, nz: i32, level: i32, size: i32) -> Option<Tile> {
     (size > 0).then_some(Tile {

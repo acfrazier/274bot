@@ -148,8 +148,7 @@ pub(super) fn find_component(snapshot: &GameSnapshot, com_id: i32) -> Option<&Wi
         .find(|w| w.component_id == com_id)
 }
 
-/// The Magic skill's stat index (the 2004 skill order).
-const MAGIC_SKILL: i32 = 6;
+const MAGIC_SKILL: i32 = api::Skill::Magic.stat_id();
 
 /// The navigation snapshot as the shared spell-requirement core's
 /// observation ([`api::spell_requirements`]). It carries no world-type fact;

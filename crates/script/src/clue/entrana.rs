@@ -11,23 +11,10 @@ pub(super) use verbs::*;
 /// Categories at lines 27–49 apply to both the pack and worn equipment;
 /// the `cannon_parts` category at line 50 applies to the pack alone.
 pub fn restricted_item(selected: Option<&SelectedGameData>, id: i32, pack: bool) -> bool {
-    let Some(category) = selected
+    selected
         .and_then(|data| data.item_by_id(id))
         .and_then(|item| item.category.as_deref())
-    else {
-        return false;
-    };
-    match category {
-        "armour_hands" | "weapon_staff" | "armour_helmet" | "armour_body" | "armour_legs"
-        | "armour_shield" | "armour_cape" | "armour_godcape" | "weapon_slash" | "weapon_blunt"
-        | "weapon_stab" | "weapon_crossbow" | "weapon_axe" | "weapon_pickaxe"
-        | "weapon_javelin" | "weapon_2h_sword" | "weapon_spear" | "weapon_spiked"
-        | "weapon_thrown" | "weapon_scythe" | "weapon_bow" | "weapon_claws" | "weapon_polearm" => {
-            true
-        }
-        "cannon_parts" => pack,
-        _ => false,
-    }
+        .is_some_and(|category| api::domain::entrana_banned(category, pack))
 }
 
 /// The cap's Entrana box: membership is the identified row's own selected
@@ -80,7 +67,7 @@ pub(super) fn entrana_coord(row: &TrailMembershipRow) -> bool {
         .iter()
         .find(|param| param.key == "trail_coord")
         .map(|param| param.value.as_str());
-    let Some(tile) = coord.and_then(decode_trail_coord) else {
+    let Some(tile) = coord.and_then(api::domain::unpack_packed_coord) else {
         return false;
     };
     tile.level == ENTRANA_LEVEL

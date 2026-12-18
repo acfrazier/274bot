@@ -96,7 +96,7 @@ pub(super) fn dispatch_walk_nearest_bank(
             .snapshot
             .stats()
             .iter()
-            .find(|stat| stat.index == 10)
+            .find(|stat| stat.index == api::Skill::Fishing.stat_id())
             .map(|stat| stat.base),
     )
 }
@@ -495,7 +495,7 @@ fn open_stand_booth(
     let op = stand_op.or_else(|| {
         script::bank::ops::op_slot(
             loc,
-            "Use-quickly",
+            api::domain::BANK_QUICK_ACTION,
             script::bank::ops::LabelMatch::Normalized,
         )
     });

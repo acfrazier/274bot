@@ -32,14 +32,6 @@ use std::ops::ControlFlow;
 mod pick;
 pub(super) use pick::*;
 
-/// One packed-coord square: `SQUARE` tiles per map square on both axes.
-/// Same packed contract as the landed `nav_planner::canlight::unpack_packed_coord`,
-/// kept local so this hot path stays a const and needs no nav lookup.
-pub(super) const SQUARE: i32 = 64;
-
-/// Planes `0..=3`.
-pub(super) const LEVELS: i32 = 4;
-
 pub use crate::tile::{network_tile, Tile};
 
 /// Chebyshev distance, widened: `max(|dx|, |dz|)` over the whole `i32` range
@@ -51,48 +43,11 @@ pub(super) fn chebyshev(a: Tile, b: Tile) -> i64 {
     dx.max(dz)
 }
 
-/// A selected `trail_coord` token → the tile it packs.
-///
-/// The landed `nav_planner::canlight::unpack_packed_coord` contract, copied: five
-/// `_`-separated integers `level_mapX_mapZ_localX_localZ`, level in `0..=3`,
-/// both locals in `0..64`, and `x = mapX * 64 + localX` (`z` likewise). A
-/// missing or extra part, a non-integer, an out-of-range level or local, and
-/// a map that overflows the packed widening are all **not** a tile: the row
-/// idles rather than walking to an invented coordinate.
-pub(super) fn decode_trail_coord(token: &str) -> Option<Tile> {
-    let mut parts = token.split('_');
-    let mut next = || parts.next()?.parse::<i32>().ok();
-    let level = next()?;
-    let map_x = next()?;
-    let map_z = next()?;
-    let local_x = next()?;
-    let local_z = next()?;
-    if parts.next().is_some() {
-        return None;
-    }
-    if !(0..LEVELS).contains(&level)
-        || !(0..SQUARE).contains(&local_x)
-        || !(0..SQUARE).contains(&local_z)
-    {
-        return None;
-    }
-    Some(Tile {
-        x: map_x.checked_mul(SQUARE)?.checked_add(local_x)?,
-        z: map_z.checked_mul(SQUARE)?.checked_add(local_z)?,
-        level,
-    })
-}
-
 /// The row's own first `trail_coord` as a world tile: the clue engine's
 /// destination fact for every row kind (search, dig and guarded dig alike).
 pub fn trail_coord_tile(row: &TrailMembershipRow) -> Option<api::WorldTile> {
     let param = row.params.iter().find(|param| param.key == "trail_coord")?;
-    let tile = decode_trail_coord(&param.value)?;
-    Some(api::WorldTile {
-        x: tile.x,
-        z: tile.z,
-        level: tile.level,
-    })
+    api::domain::unpack_packed_coord(&param.value)
 }
 
 /// The identified row's selected search membership: a selected
@@ -118,7 +73,7 @@ pub(super) fn search_tile(row: &TrailMembershipRow) -> Option<Tile> {
     if !located {
         return None;
     }
-    decode_trail_coord(coord?)
+    api::domain::unpack_packed_coord(coord?).map(Tile::from)
 }
 
 /// The one selected `access` value that is not playable here: the packed 3554
@@ -161,7 +116,7 @@ pub(super) fn dig_tile(row: &TrailMembershipRow) -> Option<Tile> {
     if located || guarded {
         return None;
     }
-    decode_trail_coord(coord?)
+    api::domain::unpack_packed_coord(coord?).map(Tile::from)
 }
 
 /// The identified row's guarded-dig membership: a decodable selected
@@ -195,7 +150,7 @@ pub(super) fn guarded_tile(row: &TrailMembershipRow) -> Option<Tile> {
     if located || !sextant || !guarded {
         return None;
     }
-    decode_trail_coord(coord?)
+    api::domain::unpack_packed_coord(coord?).map(Tile::from)
 }
 
 /// The cap-documented wizard names the row's own `trail_guardian` family alias

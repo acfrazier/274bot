@@ -3,6 +3,7 @@
 use super::loc::{named_ci, offers_ci, offers_usable};
 use super::timing::current_tile;
 use crate::native::ActionContext;
+use api::domain::BANK_QUICK_ACTION;
 use api::snapshot::{LocView, WorldTile};
 
 #[derive(Clone, Copy)]
@@ -17,7 +18,7 @@ pub(super) fn nearest_use_quickly(
     level: i32,
 ) -> Option<&LocView> {
     rows.iter()
-        .filter(|row| row.tile.level == level && offers_ci(row, "Use-quickly"))
+        .filter(|row| row.tile.level == level && offers_ci(row, BANK_QUICK_ACTION))
         .min_by_key(|row| row.tile.x.abs_diff(here.x).max(row.tile.z.abs_diff(here.z)))
 }
 

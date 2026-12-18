@@ -555,7 +555,7 @@ impl CooperativeBankPickJob {
 
     pub(super) fn settle_service_route(&mut self, route: nav_planner::router::CompactRoute) {
         let access_tile = route.destination();
-        const COINS: i32 = 995;
+        const COINS: i32 = api::domain::COINS_ITEM_ID;
         let inv = &self.job.request.state.inv;
         let held = inv.get(&COINS).copied().unwrap_or(0);
         let fare = route.item_consumed(COINS, held);

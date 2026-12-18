@@ -31,7 +31,7 @@ pub const RECEIPT_PREFIX: &str = "EXTERNAL_LOADER";
 pub const SCRIPT_NAME: &str = "BoneBurier";
 pub const SCRIPT_VERSION: &str = "0.1.0";
 pub const BONES_ID: i32 = 526;
-pub const PRAYER_STAT_ID: i32 = 5;
+pub const PRAYER_STAT_ID: i32 = api::Skill::Prayer.stat_id();
 pub const BONES_COUNT: i32 = 25;
 pub const MIN_DISTINCT_BURIALS: usize = 10;
 

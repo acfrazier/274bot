@@ -198,7 +198,7 @@ pub(super) fn coins_runes_ammo_teleports_potions(
     id: i32,
     name: &LowercaseName<'_>,
 ) -> Option<BankCategory> {
-    if id == 995 {
+    if id == api::domain::COINS_ITEM_ID {
         return Some(BankCategory::Coins);
     }
     if RUNE_IDS.contains(&id) {

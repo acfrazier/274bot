@@ -1,8 +1,9 @@
 //! The per-boundary keep set and the deposit ids a bank trip may give up.
 
-use super::{COINS_ID, MAX_PROTECTED_IDS};
+use super::MAX_PROTECTED_IDS;
 use crate::acquire::unbankable_index;
 use crate::gatherer::card::Prepared;
+use api::domain::COINS_ITEM_ID;
 use api::game_data::SelectedGameData;
 use api::gather_methods::{known_rows, GatherMethod};
 use api::snapshot::ItemView;
@@ -60,7 +61,7 @@ pub fn protected_ids(prepared: &Prepared, tool_id: i32) -> ProtectedIds {
     if let Some(food) = &prepared.supply.food {
         ids.push(food.id);
     }
-    ids.push(COINS_ID);
+    ids.push(COINS_ITEM_ID);
     if prepared.settings.reserve_casts > 0 {
         if let Some(reserve) = &prepared.supply.reserve {
             for rune in reserve.runes() {

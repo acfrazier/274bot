@@ -17,6 +17,7 @@ use resolve::{resolve_bait, resolve_food, resolve_reserve, resolve_tick_kit};
 use super::settings::GathererSettings;
 use crate::acquire::UNBANKABLE_ALIASES;
 use crate::native::ConfigError;
+use api::domain::COINS_ITEM_ID;
 use api::game_data::SelectedGameData;
 use api::gather_methods::GatherCatalog;
 use std::sync::Arc;
@@ -26,7 +27,6 @@ pub(crate) use admission::{meets_gate, method_ready};
 pub use plan::SupplyPlan;
 pub use protect::{bank_deposit_ids, protected_ids};
 
-const COINS_ID: i32 = 995;
 const MAX_RESERVE_RUNES: usize = 3;
 const MAX_PROTECTED_IDS: usize = 10 + UNBANKABLE_ALIASES.len();
 
@@ -90,7 +90,7 @@ impl PreparedSupply {
         let food = resolve_food(settings, selected)?;
         let bait = resolve_bait(settings, selected, catalog, methods)?;
         let coin_name = selected
-            .item_by_id(COINS_ID)
+            .item_by_id(COINS_ITEM_ID)
             .and_then(|item| item.name.as_deref())
             .filter(|name| !name.trim().is_empty())
             .map(Arc::from);

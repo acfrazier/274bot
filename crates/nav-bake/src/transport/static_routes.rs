@@ -1,4 +1,5 @@
 use super::*;
+use api::domain::{entrana_banned, COINS_ITEM_ID};
 
 /// Destination-ship disembark: `oploc1` `Cross` on the `_gangplank_disembark`
 /// loc (`gangplank.rs2`), landing on the dock. Live Port Sarim → Musa
@@ -144,7 +145,7 @@ pub(super) const BOAT_ROUTES: &[BoatRoute] = &[
             },
         }),
         ticks: 7,
-        fare: Some((995, 30)),
+        fare: Some((COINS_ITEM_ID, 30)),
         varp_req: None,
     },
     BoatRoute {
@@ -173,7 +174,7 @@ pub(super) const BOAT_ROUTES: &[BoatRoute] = &[
             },
         }),
         ticks: 7,
-        fare: Some((995, 30)),
+        fare: Some((COINS_ITEM_ID, 30)),
         varp_req: None,
     },
     BoatRoute {
@@ -202,7 +203,7 @@ pub(super) const BOAT_ROUTES: &[BoatRoute] = &[
             },
         }),
         ticks: 7,
-        fare: Some((995, 30)),
+        fare: Some((COINS_ITEM_ID, 30)),
         varp_req: None,
     },
     BoatRoute {
@@ -231,7 +232,7 @@ pub(super) const BOAT_ROUTES: &[BoatRoute] = &[
             },
         }),
         ticks: 7,
-        fare: Some((995, 30)),
+        fare: Some((COINS_ITEM_ID, 30)),
         varp_req: None,
     },
     BoatRoute {
@@ -328,35 +329,6 @@ pub(super) const BOAT_ROUTES: &[BoatRoute] = &[
     },
 ];
 
-// Content: `monk_of_entrana.rs2:26-50` rejects every listed category from
-// inventory and worn gear, except `cannon_parts`, which it checks in inventory.
-const ENTRANA_RESTRICTED_CATEGORIES: &[&str] = &[
-    "armour_hands",
-    "weapon_staff",
-    "armour_helmet",
-    "armour_body",
-    "armour_legs",
-    "armour_shield",
-    "armour_cape",
-    "armour_godcape",
-    "weapon_slash",
-    "weapon_blunt",
-    "weapon_stab",
-    "weapon_crossbow",
-    "weapon_axe",
-    "weapon_pickaxe",
-    "weapon_javelin",
-    "weapon_2h_sword",
-    "weapon_spear",
-    "weapon_spiked",
-    "weapon_thrown",
-    "weapon_scythe",
-    "weapon_bow",
-    "weapon_claws",
-    "weapon_polearm",
-    "cannon_parts",
-];
-
 fn entrana_restrictions(data: &api::game_data::SelectedGameData) -> (Vec<i32>, Vec<i32>) {
     let mut forbidden_held = Vec::new();
     let mut forbidden_worn = Vec::new();
@@ -364,11 +336,11 @@ fn entrana_restrictions(data: &api::game_data::SelectedGameData) -> (Vec<i32>, V
         let Some(category) = item.category.as_deref() else {
             continue;
         };
-        if ENTRANA_RESTRICTED_CATEGORIES.contains(&category) {
+        if entrana_banned(category, true) {
             forbidden_held.push(item.id);
-            if category != "cannon_parts" {
-                forbidden_worn.push(item.id);
-            }
+        }
+        if entrana_banned(category, false) {
+            forbidden_worn.push(item.id);
         }
     }
     forbidden_held.sort_unstable();

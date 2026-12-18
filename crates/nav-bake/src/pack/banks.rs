@@ -175,7 +175,7 @@ fn read_npc_bank_accesses(
 /// name), `"Bank booth"` when the config is missing.
 pub(super) fn bank_booth_name(content_root: &Path) -> String {
     let Ok(text) = fs::read_to_string(content_root.join(BANK_BOOTH_CONFIG)) else {
-        return "Bank booth".to_string();
+        return api::domain::BANK_BOOTH_NAME.to_string();
     };
     let mut in_block = false;
     for raw in text.lines() {
@@ -193,5 +193,5 @@ pub(super) fn bank_booth_name(content_root: &Path) -> String {
             }
         }
     }
-    "Bank booth".to_string()
+    api::domain::BANK_BOOTH_NAME.to_string()
 }

@@ -100,7 +100,7 @@ impl GameSnapshot {
 fn action_is_use_quickly(action: &Option<String>) -> bool {
     action
         .as_deref()
-        .is_some_and(|s| s.eq_ignore_ascii_case("Use-quickly"))
+        .is_some_and(|s| s.eq_ignore_ascii_case(crate::domain::BANK_QUICK_ACTION))
 }
 
 fn loc_has_use_quickly(loc: &LocView, level: i32) -> bool {

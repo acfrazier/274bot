@@ -561,8 +561,12 @@ pub(super) fn build_booths(s: &GameSnapshot) -> Vec<TileInput> {
     s.locs()
         .iter()
         .filter(|l| {
-            script::bank::ops::op_slot(*l, "Use-quickly", script::bank::ops::LabelMatch::Folded)
-                .is_some()
+            script::bank::ops::op_slot(
+                *l,
+                api::domain::BANK_QUICK_ACTION,
+                script::bank::ops::LabelMatch::Folded,
+            )
+            .is_some()
         })
         .map(|l| TileInput {
             x: l.tile.x,

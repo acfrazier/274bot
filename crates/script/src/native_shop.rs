@@ -401,7 +401,10 @@ impl BuyMachine {
             held: snapshot.stock().held(item_id).unwrap_or(0),
             side,
             stock,
-            coins: snapshot.stock().held(995).unwrap_or(0),
+            coins: snapshot
+                .stock()
+                .held(api::domain::COINS_ITEM_ID)
+                .unwrap_or(0),
         })
     }
 }
