@@ -189,6 +189,12 @@ pub enum QuestStep {
         #[serde(default)]
         continue_only: bool,
         #[serde(default)]
+        until_dialog: Option<String>,
+        #[serde(default)]
+        until_item: Option<String>,
+        #[serde(default)]
+        rewind_to: Option<usize>,
+        #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
         comment: Option<String>,
@@ -214,8 +220,20 @@ pub enum QuestStep {
         /// Optional repeat-until chat substring (e.g. railing repair / web slash retries).
         #[serde(default)]
         until_chat: Option<String>,
+        /// Optional repeat-until player lands inside `[min_x, min_z, max_x, max_z, level]`.
+        #[serde(default)]
+        until_in_area: Option<[i32; 5]>,
+        /// Optional repeat-until player leaves `[min_x, min_z, max_x, max_z, level]`.
+        #[serde(default)]
+        until_not_in_area: Option<[i32; 5]>,
+        #[serde(default)]
+        drop_items: Vec<String>,
         #[serde(default)]
         allow_wilderness: Option<bool>,
+        #[serde(default)]
+        allow_teleports: Option<bool>,
+        #[serde(default)]
+        rewind_to: Option<usize>,
         #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
@@ -237,6 +255,10 @@ pub enum QuestStep {
         /// Optional repetition count: `None` or `Some(1)` = once, `Some(0)` = repeat while source item is held.
         #[serde(default)]
         repeat: Option<u32>,
+        #[serde(default)]
+        skip_if_missing: bool,
+        #[serde(default)]
+        rewind_to: Option<usize>,
         #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
@@ -269,6 +291,8 @@ pub enum QuestStep {
         #[serde(default)]
         min_free_slots: Option<usize>,
         #[serde(default)]
+        unequip_only: bool,
+        #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
         comment: Option<String>,
@@ -300,8 +324,17 @@ pub enum QuestStep {
         tile: [i32; 3],
         #[serde(default = "default_walk_radius")]
         radius: i32,
+        /// Emit a direct client `WalkTo` click instead of querying the global navpack.
+        /// Used for short intra-scene hops where the navpack would route through an
+        /// unwanted transport (e.g., chopping a jungle border tree that spills holy water).
+        #[serde(default)]
+        direct: bool,
         #[serde(default)]
         allow_wilderness: Option<bool>,
+        #[serde(default)]
+        allow_teleports: Option<bool>,
+        #[serde(default)]
+        rewind_to: Option<usize>,
         #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
@@ -328,6 +361,8 @@ pub enum QuestStep {
         #[serde(default)]
         repeat: Option<u32>,
         #[serde(default)]
+        until_chat: Option<String>,
+        #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
         comment: Option<String>,
@@ -339,6 +374,8 @@ pub enum QuestStep {
         until_chat: Option<String>,
         #[serde(default)]
         close_modal: bool,
+        #[serde(default)]
+        no_eat: bool,
         #[serde(default)]
         skip_if: Option<SkipCondition>,
         #[serde(default)]
@@ -390,6 +427,18 @@ impl QuestStep {
             | Self::Interact {
                 allow_wilderness, ..
             } => *allow_wilderness,
+            _ => None,
+        }
+    }
+
+    pub fn allow_teleports(&self) -> Option<bool> {
+        match self {
+            Self::Walk {
+                allow_teleports, ..
+            }
+            | Self::Interact {
+                allow_teleports, ..
+            } => *allow_teleports,
             _ => None,
         }
     }
@@ -447,6 +496,16 @@ impl QuestStep {
             },
             Self::Custom { handler, .. } => format!("Puzzle: {handler}"),
             _ => String::new(),
+        }
+    }
+
+    pub fn rewind_to(&self) -> Option<usize> {
+        match self {
+            Self::Walk { rewind_to, .. }
+            | Self::Interact { rewind_to, .. }
+            | Self::Talk { rewind_to, .. }
+            | Self::Use { rewind_to, .. } => *rewind_to,
+            _ => None,
         }
     }
 

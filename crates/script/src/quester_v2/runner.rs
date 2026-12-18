@@ -70,6 +70,7 @@ pub struct QuesterV2 {
     step_chat_seq: i32,
     seq_end_tick: Option<u64>,
     seq_retries: u8,
+    step_rewinds: u8,
     active_step: Option<StepExec>,
     shortages: Vec<String>,
     passive_eat: PassiveEat,
@@ -98,6 +99,7 @@ impl QuesterV2 {
             step_chat_seq: 0,
             seq_end_tick: None,
             seq_retries: 0,
+            step_rewinds: 0,
             active_step: None,
             shortages: Vec::new(),
             passive_eat: PassiveEat::new(),
@@ -397,6 +399,7 @@ impl QuesterV2 {
                 self.step_chat_seq = latest_chat_seq(snapshot);
                 self.seq_end_tick = None;
                 self.seq_retries = 0;
+                self.step_rewinds = 0;
                 self.active_step = None;
             }
         }
@@ -467,17 +470,47 @@ impl QuesterV2 {
         Ok(())
     }
 
+    fn handle_step_err(
+        &mut self,
+        step: &QuestStep,
+        err: ActionError,
+        tick: &mut NativeTick<'_>,
+    ) -> Result<ScriptFlow, ScriptFailure> {
+        if is_transient_action_err(&err) {
+            return Ok(ScriptFlow::Continue);
+        }
+        if let (ActionError::Blocked(_), Some(target)) = (&err, step.rewind_to()) {
+            if target < self.step_index && self.step_rewinds < 8 {
+                self.step_rewinds = self.step_rewinds.saturating_add(1);
+                self.active_step = None;
+                self.step_index = target;
+                self.seq_end_tick = None;
+                tick.note_progress();
+                return Ok(ScriptFlow::Continue);
+            }
+        }
+        Err(action_to_failure(err))
+    }
+
     fn drive_step(
         &mut self,
         doc: &QuestDoc,
         step: &QuestStep,
         tick: &mut NativeTick<'_>,
     ) -> Result<ScriptFlow, ScriptFailure> {
-        let in_combat = matches!(
+        let suppress_eat = matches!(step, QuestStep::Wait { no_eat: true, .. })
+            || matches!(
+                self.active_step.as_ref(),
+                Some(StepExec::Combat(c)) if c.is_actively_fighting()
+            );
+        let in_dialogue = matches!(
             self.active_step.as_ref(),
-            Some(StepExec::Combat(c)) if c.is_actively_fighting()
+            Some(StepExec::Talk(t)) if t.clicked_tick.is_some() || t.dialogue.is_some()
         );
-        if self.passive_eat.poll(&self.selected, doc, in_combat, tick) {
+        if self
+            .passive_eat
+            .poll(&self.selected, doc, suppress_eat, in_dialogue, tick)
+        {
             return Ok(ScriptFlow::Continue);
         }
         let ctx = StepCtx {
@@ -490,8 +523,7 @@ impl QuesterV2 {
         if self.active_step.is_none() {
             match start_step(step, tick, ctx) {
                 Ok(exec) => self.active_step = Some(exec),
-                Err(err) if is_transient_action_err(&err) => return Ok(ScriptFlow::Continue),
-                Err(err) => return Err(action_to_failure(err)),
+                Err(err) => return self.handle_step_err(step, err, tick),
             }
         }
         let summary = step.summary();
@@ -502,8 +534,7 @@ impl QuesterV2 {
             .poll(tick, ctx)
         {
             Ok(poll) => poll,
-            Err(err) if is_transient_action_err(&err) => return Ok(ScriptFlow::Continue),
-            Err(err) => return Err(action_to_failure(err)),
+            Err(err) => return self.handle_step_err(step, err, tick),
         };
         match poll {
             StepPoll::Working { in_combat, neural } => {
@@ -741,6 +772,13 @@ fn missing_stage_error(display: &str, stage: i32) -> ScriptFailure {
 fn step_walk_opts(mut base: WalkOptions, step: &QuestStep) -> WalkOptions {
     if let Some(allow) = step.allow_wilderness() {
         base.allow_wilderness = if allow {
+            WalkBit::Allow
+        } else {
+            WalkBit::Forbid
+        };
+    }
+    if let Some(allow) = step.allow_teleports() {
+        base.allow_teleports = if allow {
             WalkBit::Allow
         } else {
             WalkBit::Forbid

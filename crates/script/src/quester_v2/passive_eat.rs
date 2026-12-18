@@ -32,6 +32,7 @@ impl PassiveEat {
         selected: &SelectedGameData,
         doc: &QuestDoc,
         in_combat_step: bool,
+        in_dialogue_step: bool,
         tick: &mut NativeTick<'_>,
     ) -> bool {
         if self.emit.busy() {
@@ -50,7 +51,7 @@ impl PassiveEat {
             let modal_open =
                 chat_is_open(&snap) || snap.main_modal().is_some_and(|m| m.value.root >= 0);
             (!modal_open)
-                .then(|| find_passive_food_req(selected, doc, &snap))
+                .then(|| find_passive_food_req(selected, doc, &snap, in_dialogue_step))
                 .flatten()
         };
         let sent = req.is_some_and(|r| self.emit.send(tick.actions, &mut tick.cx, r));
@@ -65,9 +66,15 @@ fn find_passive_food_req(
     selected: &SelectedGameData,
     doc: &QuestDoc,
     snap: &SnapshotView<'_>,
+    emergency_only: bool,
 ) -> Option<InteractReq> {
     let hp = snap.stats()?.value.iter().find(|s| s.index == 3)?;
-    if hp.effective <= 0 || hp.base <= 0 || (hp.effective * 3 > hp.base * 2 && hp.effective > 6) {
+    let healthy = if emergency_only {
+        hp.effective * 4 > hp.base && hp.effective > 6
+    } else {
+        hp.effective * 3 > hp.base * 2 && hp.effective > 6
+    };
+    if hp.effective <= 0 || hp.base <= 0 || healthy {
         return None;
     }
     let inv = snap.inventory()?.value;

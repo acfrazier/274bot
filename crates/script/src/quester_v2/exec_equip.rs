@@ -34,6 +34,7 @@ pub struct EquipExec {
     pending_wear: Vec<i32>,
     pending_unequip: Vec<WornSlot>,
     locked_ids: Vec<i32>,
+    must_deposit_forbidden: bool,
     deposit_capacity: Option<(Arc<[i32]>, u8)>,
     withdraw_queue: Vec<(i32, i32)>,
     active_acquire: Option<Box<AcquireRun>>,
@@ -56,6 +57,7 @@ pub(super) fn start_equip(
         food_hp,
         reserved_slots,
         min_free_slots,
+        unequip_only,
         ..
     } = step
     else {
@@ -67,20 +69,29 @@ pub(super) fn start_equip(
     let req = build_gear_request(*style, locked_slots, forbid_slots, ctx.selected);
     let locked_ids: Vec<i32> = req.locked_slots.values().copied().collect();
     let gear = plan_gear_for_snapshot(&req, &snapshot, &stock, members, ctx.selected);
-    let withdraw_queue = build_withdraw_queue(
-        *food_hp,
-        *reserved_slots,
-        &gear.withdraw,
-        &stock,
-        ctx.selected,
-        members,
-    );
-    let needed_slots = needed_free_slots(*min_free_slots, &withdraw_queue, ctx.selected);
-    let deposit_capacity = plan_equip_juggle(needed_slots, &req, &gear, &ctx, &snapshot, &stock)?;
+    let (withdraw_queue, must_deposit_forbidden, deposit_capacity) = if *unequip_only {
+        (Vec::new(), false, None)
+    } else {
+        let withdraw_queue = build_withdraw_queue(
+            *food_hp,
+            *reserved_slots,
+            &gear.withdraw,
+            &stock,
+            ctx.selected,
+            members,
+        );
+        let needed_slots = needed_free_slots(*min_free_slots, &withdraw_queue, ctx.selected);
+        let must_deposit_forbidden =
+            has_forbidden_carried(&snapshot, ctx.selected, &req, gear.unequip.len());
+        let deposit_capacity =
+            plan_equip_juggle(needed_slots, &req, &gear, &ctx, &snapshot, &stock)?;
+        (withdraw_queue, must_deposit_forbidden, deposit_capacity)
+    };
     Ok(StepExec::Equip(EquipExec {
         pending_wear: gear.wear,
         pending_unequip: gear.unequip,
         locked_ids,
+        must_deposit_forbidden,
         deposit_capacity,
         withdraw_queue,
         active_acquire: None,
@@ -374,7 +385,10 @@ impl EquipExec {
         snapshot: &SnapshotView<'_>,
     ) -> Result<(), ActionError> {
         let msg = err.to_string();
-        if msg.contains("no eligible bank") && self.all_locked_available(snapshot) {
+        if msg.contains("no eligible bank")
+            && !self.must_deposit_forbidden
+            && self.all_locked_available(snapshot)
+        {
             self.deposit_capacity = None;
             self.withdraw_queue.clear();
             return Ok(());

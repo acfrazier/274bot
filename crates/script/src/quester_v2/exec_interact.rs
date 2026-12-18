@@ -34,6 +34,9 @@ pub struct TalkExec {
     pub dialogue: Option<DialogueDrive>,
     pub choices: Vec<String>,
     pub continue_only: bool,
+    pub until_dialog: Option<String>,
+    pub until_item: Option<String>,
+    pub item_attempts: u8,
     pub clicked_tick: Option<u64>,
     pub arrived_tick: Option<u64>,
     pub retries: u8,
@@ -53,8 +56,12 @@ pub struct InteractExec {
     pub until_item: Option<String>,
     pub until_qty: i32,
     pub until_chat: Option<String>,
+    pub until_in_area: Option<[i32; 5]>,
+    pub until_not_in_area: Option<[i32; 5]>,
+    pub drop_items: Vec<String>,
     pub start_chat_seq: Option<i32>,
     pub chat_attempts: u8,
+    pub area_attempts: u8,
     pub accepted_tick: Option<u64>,
     pub accepted_chat_seq: i32,
     pub last_tile: Option<WorldTile>,
@@ -88,7 +95,10 @@ impl TalkExec {
             return Ok(idle_working());
         }
         if self.continue_only {
-            self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
+            self.dialogue = Some(
+                DialogueDrive::new(self.choices.clone())
+                    .with_until_dialog(self.until_dialog.clone()),
+            );
             return Ok(idle_working());
         }
         self.try_talk_npc(actions, cx, selected)?;
@@ -107,7 +117,10 @@ impl TalkExec {
         match self.emit.poll(actions, cx) {
             None => Ok(true),
             Some(true) => {
-                self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
+                self.dialogue = Some(
+                    DialogueDrive::new(self.choices.clone())
+                        .with_until_dialog(self.until_dialog.clone()),
+                );
                 Ok(true)
             }
             Some(false) => {
@@ -130,10 +143,29 @@ impl TalkExec {
         };
         match drive.poll(actions, cx) {
             DialoguePoll::Working => Ok(idle_working()),
-            DialoguePoll::Done => Ok(StepPoll::Done),
+            DialoguePoll::Done => {
+                if let Some(item) = self.until_item.as_deref() {
+                    let have = resolve_item_id(selected, item)
+                        .and_then(|id| cx.snapshot().stock().carried(id))
+                        .unwrap_or(0);
+                    if have < 1 {
+                        self.dialogue = None;
+                        self.clicked_tick = None;
+                        self.item_attempts = self.item_attempts.saturating_add(1);
+                        if self.item_attempts < 16 {
+                            return Ok(idle_working());
+                        }
+                    }
+                }
+                Ok(StepPoll::Done)
+            }
             DialoguePoll::TimedOut => {
+                let never_opened = !drive.saw_open();
                 self.dialogue = None;
                 self.clicked_tick = None;
+                if self.continue_only && never_opened {
+                    return Ok(StepPoll::Done);
+                }
                 self.record_retry_and_tighten(&cx.snapshot(), selected, "talk dialogue timed out")?;
                 Ok(idle_working())
             }
@@ -258,10 +290,23 @@ impl InteractExec {
             Some(self.action.as_str()),
             self.tile,
         );
-        let needs_open =
-            op_matches(&self.action, "Search") || op_matches(&self.action, "Climb-down");
+        let needs_open = op_matches(&self.action, "Search")
+            || op_matches(&self.action, "Climb-down")
+            || op_matches(&self.action, "Enter");
         if primary.is_some() || !needs_open {
             return primary;
+        }
+        if self.id.is_some() && self.name.is_some() {
+            if let Some(open_variant) = find_nearest_loc(
+                snapshot,
+                Some(selected),
+                None,
+                self.name.as_deref(),
+                Some(self.action.as_str()),
+                self.tile,
+            ) {
+                return Some(open_variant);
+            }
         }
         find_nearest_loc(
             snapshot,
@@ -287,7 +332,7 @@ impl InteractExec {
                 let snap = cx.snapshot();
                 self.accepted_tick = Some(cx.evidence().tick);
                 self.last_tile = snap.here().map(|h| h.value);
-                if !self.choices.is_empty() {
+                if !self.choices.is_empty() && self.until_chat.is_none() {
                     self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
                 }
                 Ok(true)
@@ -354,6 +399,7 @@ impl InteractExec {
         } else {
             match self.kind {
                 TargetKind::Loc | TargetKind::Npc => 5,
+                TargetKind::Item if self.until_chat.is_some() => 12,
                 TargetKind::Ground | TargetKind::Item => 3,
             }
         };
@@ -423,6 +469,10 @@ impl InteractExec {
         if self.start_chat_seq.is_none() {
             self.start_chat_seq = Some(latest_chat_seq(&snapshot));
         }
+        if let Some(drop_req) = drop_junk_req(&self.drop_items, selected, &snapshot) {
+            self.emit.send(actions, cx, drop_req);
+            return Ok(idle_working());
+        }
         let (req, opening) = match build_interact_req(self, selected, &snapshot) {
             Some(req) => (req, false),
             None => match build_closed_container_open_req(self, selected, &snapshot) {
@@ -461,10 +511,17 @@ impl InteractExec {
         selected: &SelectedGameData,
         snapshot: &SnapshotView<'_>,
     ) -> StepPoll {
+        if self.area_needs_retry(snapshot) {
+            self.area_attempts = self.area_attempts.saturating_add(1);
+            self.accepted_tick = None;
+            self.arrived_tick = None;
+            self.approach.reset();
+            return idle_working();
+        }
         if let Some(needle) = self.until_chat.as_deref() {
             let since = self.start_chat_seq.unwrap_or(self.accepted_chat_seq);
             let matched = chat_matches_since(snapshot, needle, since);
-            if !matched && self.chat_attempts < 24 {
+            if !matched && self.chat_attempts < 80 {
                 self.chat_attempts = self.chat_attempts.saturating_add(1);
                 self.accepted_tick = None;
                 self.arrived_tick = None;
@@ -485,6 +542,34 @@ impl InteractExec {
             idle_working()
         }
     }
+
+    fn area_needs_retry(&self, snapshot: &SnapshotView<'_>) -> bool {
+        if self.area_attempts >= 40 {
+            return false;
+        }
+        let Some(here) = snapshot.here().map(|h| h.value) else {
+            return false;
+        };
+        if let Some(area) = self.until_in_area {
+            if !tile_in_area(here, area) {
+                return true;
+            }
+        }
+        if let Some(area) = self.until_not_in_area {
+            if tile_in_area(here, area) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+const fn tile_in_area(here: WorldTile, area: [i32; 5]) -> bool {
+    here.level == area[4]
+        && here.x >= area[0]
+        && here.x <= area[2]
+        && here.z >= area[1]
+        && here.z <= area[3]
 }
 
 const fn idle_working() -> StepPoll {
@@ -497,6 +582,31 @@ fn is_door_or_gate_name(name: Option<&str>) -> bool {
     };
     let lower = raw.to_ascii_lowercase();
     lower.contains("door") || lower.contains("gate") || lower.contains("barrier")
+}
+
+fn drop_junk_req(
+    drop_items: &[String],
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> Option<crate::interact::InteractReq> {
+    if drop_items.is_empty() {
+        return None;
+    }
+    let inv = snapshot.inventory()?.value;
+    if inv.len() < 26 {
+        return None;
+    }
+    let ids: Vec<i32> = drop_items
+        .iter()
+        .filter_map(|name| resolve_item_id(selected, name))
+        .collect();
+    let item = inv.iter().find(|it| ids.contains(&it.def.id))?;
+    Some(crate::interact::InteractReq::Held {
+        name: item.def.name.clone().unwrap_or_default(),
+        action: "Drop".to_owned(),
+        slot: Some(item.slot),
+        target_item_id: Some(item.def.id),
+    })
 }
 
 fn chat_matches_since(snapshot: &SnapshotView<'_>, needle: &str, since_seq: i32) -> bool {

@@ -7,6 +7,7 @@
 //! fails or `neural: false`, and handles optional loot pickup after the kill.
 
 use super::emit::PendingEmit;
+use super::exec::latest_chat_seq;
 use super::exec_approach::{poll_approach, ApproachGoal, ApproachState};
 use super::exec_lookup::find_nearest_ground;
 use super::schema::{resolve_item_id, tile_from_array};
@@ -41,11 +42,11 @@ pub struct CombatStepArgs {
     pub budget_ticks: u16,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CombatStepPoll {
     Working { in_combat: bool, neural: bool },
     Done,
-    Failed(&'static str),
+    Failed(Arc<str>),
 }
 
 enum CombatPhase {
@@ -59,6 +60,9 @@ enum CombatPhase {
         token: u64,
     },
     Legacy(Box<ActionHandle<Combat>>),
+    CleanupPrayers {
+        attempts: u8,
+    },
     Loot {
         item_id: i32,
         pre_held: i32,
@@ -82,9 +86,10 @@ pub struct CombatStepRunner {
     #[cfg(feature = "neural-combat")]
     neural_declined: bool,
     pre_kill_held: i32,
+    start_chat_seq: Option<i32>,
     timeout_retries: u8,
     loot_rekills: u8,
-    pending_failure: Option<&'static str>,
+    pending_failure: Option<Arc<str>>,
     approach: ApproachState,
     phase: Option<CombatPhase>,
     emit: PendingEmit,
@@ -106,6 +111,7 @@ impl CombatStepRunner {
             #[cfg(feature = "neural-combat")]
             neural_declined: false,
             pre_kill_held: 0,
+            start_chat_seq: None,
             timeout_retries: 0,
             loot_rekills: 0,
             pending_failure: None,
@@ -196,14 +202,15 @@ impl CombatStepRunner {
             }
             NeuralOutcome::PlayerDead => {
                 self.phase = None;
-                self.pending_failure = Some("player died during quest combat");
+                self.pending_failure = Some(Arc::from("player died during quest combat"));
             }
             NeuralOutcome::Flee(_) => {
                 self.phase = None;
                 if !self.neural_declined {
                     self.neural_declined = true;
                 } else {
-                    self.pending_failure = Some("neural combat triggered emergency flee");
+                    self.pending_failure =
+                        Some(Arc::from("neural combat triggered emergency flee"));
                 }
             }
             NeuralOutcome::MaxTicks => {
@@ -266,8 +273,21 @@ impl CombatStepRunner {
         selected: &Arc<SelectedGameData>,
         walk_opts: WalkOptions,
     ) -> Result<CombatStepPoll, ActionError> {
-        if current_hitpoints(&cx.snapshot()) <= 0 {
+        let snap = cx.snapshot();
+        if current_hitpoints(&snap) <= 0 {
             return Ok(POLL_IDLE);
+        }
+        if self.target_already_done_early(&snap, selected)
+            || self
+                .start_chat_seq
+                .is_some_and(|s| saw_fight_finished_chat(&snap, s))
+        {
+            self.kills_left = self.kills_left.saturating_sub(1);
+            return Ok(if self.kills_left == 0 {
+                CombatStepPoll::Done
+            } else {
+                POLL_IDLE
+            });
         }
         let goal = ApproachGoal {
             tile: self.tile,
@@ -293,6 +313,7 @@ impl CombatStepRunner {
         selected: &Arc<SelectedGameData>,
     ) -> Result<CombatStepPoll, ActionError> {
         self.pre_kill_held = self.current_loot_held(selected, &cx.snapshot());
+        self.start_chat_seq = Some(latest_chat_seq(&cx.snapshot()));
         #[cfg(feature = "neural-combat")]
         if self.use_neural && !self.neural_declined {
             let token = NEURAL_TOKENS.fetch_add(1, Ordering::Relaxed);
@@ -320,12 +341,35 @@ impl CombatStepRunner {
                 Ok(POLL_NEURAL)
             }
             Some(CombatPhase::Legacy(handle)) => self.poll_legacy(handle, actions, cx, selected),
+            Some(CombatPhase::CleanupPrayers { attempts }) => {
+                Ok(self.poll_cleanup_prayers(attempts, actions, cx, selected))
+            }
             Some(CombatPhase::Loot {
                 item_id,
                 pre_held,
                 start_tick,
             }) => self.poll_loot(actions, cx, selected, item_id, pre_held, start_tick),
             None => Ok(CombatStepPoll::Done),
+        }
+    }
+
+    fn finish_early_done(
+        &mut self,
+        snap: &SnapshotView<'_>,
+        selected: &SelectedGameData,
+        cleanup_prayers: bool,
+    ) -> CombatStepPoll {
+        self.timeout_retries = 0;
+        self.loot_rekills = 0;
+        self.kills_left = self.kills_left.saturating_sub(1);
+        if cleanup_prayers && next_active_prayer_button(snap, selected).is_some() {
+            self.phase = Some(CombatPhase::CleanupPrayers { attempts: 0 });
+            return POLL_IDLE;
+        }
+        if self.kills_left == 0 {
+            CombatStepPoll::Done
+        } else {
+            POLL_IDLE
         }
     }
 
@@ -336,18 +380,10 @@ impl CombatStepRunner {
         cx: &mut ActionContext<'_>,
         selected: &Arc<SelectedGameData>,
     ) -> Result<CombatStepPoll, ActionError> {
-        if self.loot_item.is_some()
-            && self.current_loot_held(selected, &cx.snapshot()) > self.pre_kill_held
-        {
+        let snap = cx.snapshot();
+        if self.target_already_done_early(&snap, selected) {
             actions.cancel(*handle);
-            self.timeout_retries = 0;
-            self.loot_rekills = 0;
-            self.kills_left = self.kills_left.saturating_sub(1);
-            return Ok(if self.kills_left == 0 {
-                CombatStepPoll::Done
-            } else {
-                POLL_IDLE
-            });
+            return Ok(self.finish_early_done(&snap, selected, true));
         }
         match actions.poll(&handle, cx) {
             Poll::Pending => {
@@ -363,16 +399,62 @@ impl CombatStepRunner {
                     POLL_IDLE
                 })
             }
-            Poll::Ready(Ok(_)) => {
+            Poll::Ready(Ok(report)) => {
+                let post = cx.snapshot();
+                if self.target_already_done_early(&post, selected) {
+                    return Ok(self.finish_early_done(&post, selected, false));
+                }
                 self.timeout_retries = self.timeout_retries.saturating_add(1);
                 self.approach.reset();
                 if self.timeout_retries > MAX_COMBAT_RETRIES {
-                    Ok(CombatStepPoll::Failed("combat did not defeat target"))
+                    Ok(CombatStepPoll::Failed(Arc::from(format!(
+                        "combat did not defeat target ({:?})",
+                        report.end
+                    ))))
                 } else {
                     Ok(POLL_IDLE)
                 }
             }
             Poll::Ready(Err(err)) => Err(err),
+        }
+    }
+
+    fn poll_cleanup_prayers(
+        &mut self,
+        attempts: u8,
+        actions: &mut NativeActions,
+        cx: &mut ActionContext<'_>,
+        selected: &SelectedGameData,
+    ) -> CombatStepPoll {
+        const MAX_CLEANUP_CLICKS: u8 = 8;
+        let snap = cx.snapshot();
+        if attempts >= MAX_CLEANUP_CLICKS {
+            return if self.kills_left == 0 {
+                CombatStepPoll::Done
+            } else {
+                POLL_IDLE
+            };
+        }
+        if let Some(button_com) = next_active_prayer_button(&snap, selected) {
+            if self.emit.send(
+                actions,
+                cx,
+                InteractReq::IfButton {
+                    component_id: button_com,
+                },
+            ) {
+                self.phase = Some(CombatPhase::CleanupPrayers {
+                    attempts: attempts.saturating_add(1),
+                });
+            } else {
+                self.phase = Some(CombatPhase::CleanupPrayers { attempts });
+            }
+            return POLL_IDLE;
+        }
+        if self.kills_left == 0 {
+            CombatStepPoll::Done
+        } else {
+            POLL_IDLE
         }
     }
 
@@ -405,14 +487,15 @@ impl CombatStepRunner {
             )
         };
         if held > pre_held {
+            self.pre_kill_held = held;
             return Ok(self.loot_finished());
         }
         if tick.saturating_sub(started) >= LOOT_WAIT_GAME_TICKS {
             self.loot_rekills = self.loot_rekills.saturating_add(1);
             if self.loot_rekills > MAX_LOOT_REKILLS {
-                return Ok(CombatStepPoll::Failed(
+                return Ok(CombatStepPoll::Failed(Arc::from(
                     "required quest loot drop was not obtained",
-                ));
+                )));
             }
             self.kills_left = self.kills_left.saturating_add(1);
             return Ok(POLL_IDLE);
@@ -428,6 +511,30 @@ impl CombatStepRunner {
             start_tick: Some(started),
         });
         Ok(POLL_IDLE)
+    }
+
+    fn target_already_done_early(
+        &self,
+        snapshot: &SnapshotView<'_>,
+        selected: &SelectedGameData,
+    ) -> bool {
+        if self.start_chat_seq.is_some()
+            && self.loot_item.is_some()
+            && self.current_loot_held(selected, snapshot) > self.pre_kill_held
+        {
+            return true;
+        }
+        if let Some(since) = self.start_chat_seq {
+            if saw_fight_finished_chat(snapshot, since) {
+                return true;
+            }
+        }
+        if let Some(id @ 1290..=1292) = self.npc_id {
+            if ((id + 1)..=1293).any(|next| has_npc_type(snapshot, next)) {
+                return true;
+            }
+        }
+        false
     }
 
     fn current_loot_held(&self, selected: &SelectedGameData, snapshot: &SnapshotView<'_>) -> i32 {
@@ -462,8 +569,8 @@ impl CombatStepRunner {
                 continue;
             }
             if let Some(want_id) = self.npc_id {
-                if npc_type == want_id {
-                    return Some(npc_type);
+                if npc_type_matches(want_id, npc_type) {
+                    return Some(want_id);
                 }
                 continue;
             }
@@ -482,9 +589,10 @@ impl CombatStepRunner {
 
     fn build_legacy_request(&self, npc_id: i32, snapshot: &SnapshotView<'_>) -> CombatRequest {
         let style = infer_combat_style(snapshot);
+        let types: Arc<[i32]> = npc_morph_types(npc_id);
         CombatRequest {
             target: Target::Npc {
-                types: Arc::from([npc_id]),
+                types,
                 pick: Pick::Nearest,
                 not_targeting_others: false,
             },
@@ -502,6 +610,8 @@ impl CombatStepRunner {
                 player: IntruderRule::FightBack,
                 npc: IntruderRule::FightBack,
             },
+            engage_radius: self.radius.clamp(12, 32) as u8,
+            lost_radius: self.radius.clamp(20, 40) as u8,
             ..CombatRequest::default()
         }
     }
@@ -542,6 +652,27 @@ fn has_combat_runes(snapshot: &SnapshotView<'_>) -> bool {
     inv.value
         .iter()
         .any(|r| r.count > 0 && CAST_RUNES.contains(&r.def.id))
+}
+
+fn saw_fight_finished_chat(snapshot: &SnapshotView<'_>, since_seq: i32) -> bool {
+    let Some(lines) = snapshot.chat_lines(since_seq) else {
+        return false;
+    };
+    let matched = lines.value.iter().any(|r| {
+        let lower = r.text.to_ascii_lowercase();
+        lower.contains("don't need to fight him again") || lower.contains("already defeated")
+    });
+    matched
+}
+
+fn has_npc_type(snapshot: &SnapshotView<'_>, want: i32) -> bool {
+    let Some(npcs) = snapshot.npcs() else {
+        return false;
+    };
+    let Ok(want_usize) = usize::try_from(want) else {
+        return false;
+    };
+    npcs.value.iter().any(|n| n.r#type == Some(want_usize))
 }
 
 const POLL_IDLE: CombatStepPoll = CombatStepPoll::Working {
@@ -612,6 +743,33 @@ fn find_eat_for_slot_req(
         target_item_id: Some(food.def.id),
         slot: Some(food.slot),
     })
+}
+
+fn npc_type_matches(want_id: i32, live: i32) -> bool {
+    npc_morph_types(want_id).contains(&live)
+}
+
+fn npc_morph_types(npc_id: i32) -> Arc<[i32]> {
+    match npc_id {
+        1240 | 1241 => Arc::from([1240, 1241]),
+        1126 | 1128 => Arc::from([1126, 1128]),
+        1127 | 1129 => Arc::from([1127, 1129]),
+        1351..=1356 => Arc::from([1351, 1352, 1353, 1354, 1355, 1356]),
+        _ => Arc::from([npc_id]),
+    }
+}
+
+fn next_active_prayer_button(
+    snapshot: &SnapshotView<'_>,
+    selected: &SelectedGameData,
+) -> Option<i32> {
+    let varps = snapshot.varps()?.value;
+    for row in selected.prayers() {
+        if varps.iter().any(|v| v.index == row.varp && v.value != 0) {
+            return Some(row.button_com);
+        }
+    }
+    None
 }
 
 fn find_ground_take_req(snapshot: &SnapshotView<'_>, item_id: i32) -> Option<InteractReq> {

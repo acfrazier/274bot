@@ -194,7 +194,9 @@ pub(super) fn build_closed_container_open_req(
     selected: &SelectedGameData,
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
-    let needs_open = op_matches(&exec.action, "Search") || op_matches(&exec.action, "Climb-down");
+    let needs_open = op_matches(&exec.action, "Search")
+        || op_matches(&exec.action, "Climb-down")
+        || op_matches(&exec.action, "Enter");
     if exec.kind != TargetKind::Loc || !needs_open {
         return None;
     }
@@ -237,14 +239,28 @@ fn build_interact_loc(
     selected: &SelectedGameData,
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
-    let loc = find_nearest_loc(
+    let needs_open = op_matches(&exec.action, "Search")
+        || op_matches(&exec.action, "Climb-down")
+        || op_matches(&exec.action, "Enter");
+    let mut found = find_nearest_loc(
         snapshot,
         Some(selected),
         exec.id,
         exec.name.as_deref(),
         Some(exec.action.as_str()),
         exec.tile,
-    )?;
+    );
+    if found.is_none() && needs_open && exec.id.is_some() && exec.name.is_some() {
+        found = find_nearest_loc(
+            snapshot,
+            Some(selected),
+            None,
+            exec.name.as_deref(),
+            Some(exec.action.as_str()),
+            exec.tile,
+        );
+    }
+    let loc = found?;
     let resolved_action = loc
         .actions
         .iter()

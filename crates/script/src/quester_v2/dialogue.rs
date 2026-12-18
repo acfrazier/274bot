@@ -32,6 +32,8 @@ pub enum DialoguePoll {
 pub struct DialogueDrive {
     choices: Vec<String>,
     used: Vec<bool>,
+    until_dialog: Option<String>,
+    saw_until_dialog: bool,
     saw_open: bool,
     start_tick: Option<u64>,
     last_send_tick: Option<u64>,
@@ -55,6 +57,8 @@ impl DialogueDrive {
         Self {
             choices,
             used: vec![false; len],
+            until_dialog: None,
+            saw_until_dialog: false,
             saw_open: false,
             start_tick: None,
             last_send_tick: None,
@@ -64,6 +68,15 @@ impl DialogueDrive {
             turns: 0,
             emit: PendingEmit::new(),
         }
+    }
+
+    pub fn saw_open(&self) -> bool {
+        self.saw_open
+    }
+
+    pub fn with_until_dialog(mut self, needle: Option<String>) -> Self {
+        self.until_dialog = needle.map(|s| s.to_ascii_lowercase());
+        self
     }
 
     pub fn poll(
@@ -81,6 +94,7 @@ impl DialogueDrive {
         let tick = cx.evidence().tick;
         let start = *self.start_tick.get_or_insert(tick);
         let chat_seq = super::exec::latest_chat_seq(&cx.snapshot());
+        self.observe_dialog_text(cx);
         let action = self.inspect_chat(cx);
         match action {
             ChatAction::Answer(pick, used_idx, opts) => {
@@ -176,6 +190,27 @@ impl DialogueDrive {
         }
     }
 
+    fn observe_dialog_text(&mut self, cx: &ActionContext<'_>) {
+        let Some(needle) = self.until_dialog.as_deref() else {
+            return;
+        };
+        if self.saw_until_dialog {
+            return;
+        }
+        let snap = cx.snapshot();
+        let Some(modal) = snap.chat_modal() else {
+            return;
+        };
+        if modal
+            .value
+            .texts
+            .iter()
+            .any(|line| line.to_ascii_lowercase().contains(needle))
+        {
+            self.saw_until_dialog = true;
+        }
+    }
+
     fn poll_closed(&mut self, tick: u64, start: u64, chat_seq: i32) -> DialoguePoll {
         if self.saw_open {
             if chat_seq > self.last_chat_seq {
@@ -185,6 +220,9 @@ impl DialogueDrive {
             }
             let since = *self.closed_since_tick.get_or_insert(tick);
             if tick.saturating_sub(since) >= CLOSE_QUIET_TICKS {
+                if self.until_dialog.is_some() && !self.saw_until_dialog {
+                    return DialoguePoll::TimedOut;
+                }
                 return DialoguePoll::Done;
             }
             return DialoguePoll::Working;

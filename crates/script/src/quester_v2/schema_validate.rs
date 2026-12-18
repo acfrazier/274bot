@@ -39,6 +39,10 @@ const VALID_CUSTOM_HANDLERS: &[&str] = &[
     "upass_grid",
     "combination_lock",
     "mm_puzzle",
+    "mm_jail_escape",
+    "mm_temple_trapdoor",
+    "mm_temple_exit",
+    "mm_wait_aunt",
     "mortton_temple_repair",
     "death_harold_dice",
     "digsite_pan",
@@ -48,6 +52,11 @@ const VALID_CUSTOM_HANDLERS: &[&str] = &[
     "ball_garden_stealth",
     "sheep_herd",
     "viking_draugen",
+    "hauntedmine_points",
+    "hauntedmine_cart_wait",
+    "hauntedmine_boss",
+    "horror_mother",
+    "regicide_still",
 ];
 
 impl QuestDoc {

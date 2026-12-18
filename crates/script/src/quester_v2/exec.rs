@@ -5,6 +5,7 @@ use super::combat::{CombatStepArgs, CombatStepPoll, CombatStepRunner};
 use super::custom::CustomExec;
 use super::dialogue::DialogueDrive;
 use super::emit::PendingEmit;
+use super::exec_approach::{poll_direct_walk, DirectWalkState};
 use super::exec_equip::{start_equip, EquipExec};
 use super::exec_interact::{
     poll_approach, ApproachGoal, ApproachState, InteractExec, TalkExec, UseExec,
@@ -46,7 +47,15 @@ pub enum StepExec {
     Walk {
         target: WorldTile,
         radius: i32,
+        /// The step authored `rewind_to`: a relocation ends the walk as `Blocked` so the
+        /// runner rewinds instead of treating the new position as progress.
+        rewind_on_relocate: bool,
         approach: ApproachState,
+    },
+    DirectWalk {
+        target: WorldTile,
+        radius: i32,
+        state: DirectWalkState,
     },
     Acquire(Box<AcquireRun>),
     Talk(TalkExec),
@@ -71,6 +80,7 @@ impl StepExec {
             Self::Widget(exec) => !exec.emit.busy() && exec.dialogue.is_none(),
             Self::Done
             | Self::Walk { .. }
+            | Self::DirectWalk { .. }
             | Self::Acquire(_)
             | Self::Equip(_)
             | Self::Combat(_)
@@ -280,7 +290,13 @@ pub fn start_step(
     ctx: StepCtx<'_>,
 ) -> Result<StepExec, ActionError> {
     match step {
-        QuestStep::Walk { tile, radius, .. } => start_walk(*tile, *radius, tick, ctx.walk_opts),
+        QuestStep::Walk {
+            tile,
+            radius,
+            direct,
+            rewind_to,
+            ..
+        } => Ok(start_walk(*tile, *radius, *direct, rewind_to.is_some())),
         QuestStep::Acquire { .. } => start_acquire(step, tick, ctx),
         QuestStep::Talk { .. } => Ok(start_talk(step)),
         QuestStep::Interact { .. } => Ok(start_interact(step)),
@@ -303,17 +319,20 @@ fn start_custom(
     )?)))
 }
 
-fn start_walk(
-    tile: [i32; 3],
-    radius: i32,
-    _tick: &mut NativeTick<'_>,
-    _walk_opts: WalkOptions,
-) -> Result<StepExec, ActionError> {
-    Ok(StepExec::Walk {
+fn start_walk(tile: [i32; 3], radius: i32, direct: bool, rewind_on_relocate: bool) -> StepExec {
+    if direct {
+        return StepExec::DirectWalk {
+            target: tile_from_array(tile),
+            radius: radius.max(0),
+            state: DirectWalkState::default(),
+        };
+    }
+    StepExec::Walk {
         target: tile_from_array(tile),
         radius: radius.max(0),
+        rewind_on_relocate,
         approach: ApproachState::default(),
-    })
+    }
 }
 
 fn start_talk(step: &QuestStep) -> StepExec {
@@ -325,6 +344,8 @@ fn start_talk(step: &QuestStep) -> StepExec {
         radius,
         choices,
         continue_only,
+        until_dialog,
+        until_item,
         ..
     } = step
     else {
@@ -339,9 +360,13 @@ fn start_talk(step: &QuestStep) -> StepExec {
         tile: authored,
         radius: *radius,
         approach: ApproachState::default(),
-        dialogue: continue_only.then(|| DialogueDrive::new(choices.clone())),
+        dialogue: continue_only
+            .then(|| DialogueDrive::new(choices.clone()).with_until_dialog(until_dialog.clone())),
         choices: choices.clone(),
         continue_only: *continue_only,
+        until_dialog: until_dialog.clone(),
+        until_item: until_item.clone(),
+        item_attempts: 0,
         clicked_tick: None,
         arrived_tick: None,
         retries: 0,
@@ -361,6 +386,9 @@ fn start_interact(step: &QuestStep) -> StepExec {
         until_item,
         until_qty,
         until_chat,
+        until_in_area,
+        until_not_in_area,
+        drop_items,
         ..
     } = step
     else {
@@ -379,8 +407,12 @@ fn start_interact(step: &QuestStep) -> StepExec {
         until_item: until_item.clone(),
         until_qty: (*until_qty).max(1),
         until_chat: until_chat.clone(),
+        until_in_area: *until_in_area,
+        until_not_in_area: *until_not_in_area,
+        drop_items: drop_items.clone(),
         start_chat_seq: None,
         chat_attempts: 0,
+        area_attempts: 0,
         accepted_tick: None,
         accepted_chat_seq: 0,
         last_tile: None,
@@ -401,6 +433,7 @@ fn start_use(step: &QuestStep) -> StepExec {
         radius,
         choices,
         repeat,
+        skip_if_missing,
         skip_if,
         ..
     } = step
@@ -423,6 +456,7 @@ fn start_use(step: &QuestStep) -> StepExec {
         arrived_tick: None,
         retries: 0,
         repeat: *repeat,
+        skip_if_missing: *skip_if_missing,
         has_skip_if: skip_if.is_some(),
         pre_use_count: None,
         pre_target_count: None,
@@ -443,6 +477,7 @@ fn start_widget(step: &QuestStep) -> StepExec {
         radius,
         choices,
         repeat,
+        until_chat,
         ..
     } = step
     else {
@@ -461,6 +496,8 @@ fn start_widget(step: &QuestStep) -> StepExec {
         dialogue: None,
         choices: choices.clone(),
         repeat: *repeat,
+        until_chat: until_chat.clone(),
+        start_chat_seq: None,
         done_count: 0,
         accepted_tick: None,
         arrived_tick: None,
@@ -622,8 +659,27 @@ impl StepExec {
             Self::Walk {
                 target,
                 radius,
+                rewind_on_relocate,
                 approach,
-            } => poll_walk(*target, *radius, approach, tick, ctx.walk_opts),
+            } => poll_walk(
+                *target,
+                *radius,
+                *rewind_on_relocate,
+                approach,
+                tick,
+                ctx.walk_opts,
+            ),
+            Self::DirectWalk {
+                target,
+                radius,
+                state,
+            } => {
+                if poll_direct_walk(state, *target, *radius, tick.actions, &mut tick.cx)? {
+                    Ok(StepPoll::Done)
+                } else {
+                    Ok(idle())
+                }
+            }
             Self::Acquire(run) => poll_acquire(run, tick),
             Self::Talk(exec) => exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts),
             Self::Interact(exec) => {
@@ -655,6 +711,7 @@ impl StepExec {
 fn poll_walk(
     target: WorldTile,
     radius: i32,
+    rewind_on_relocate: bool,
     approach: &mut ApproachState,
     tick: &mut NativeTick<'_>,
     walk_opts: WalkOptions,
@@ -665,7 +722,14 @@ fn poll_walk(
         require_reach: false,
         loc_id: None,
     };
-    if poll_approach(approach, goal, tick.actions, &mut tick.cx, walk_opts)? {
+    let done = poll_approach(approach, goal, tick.actions, &mut tick.cx, walk_opts)?;
+    if rewind_on_relocate && approach.relocated {
+        return Err(ActionError::Blocked(Arc::from(format!(
+            "walk to [{},{},{}] relocated by the server; rewinding",
+            target.x, target.z, target.level
+        ))));
+    }
+    if done {
         Ok(StepPoll::Done)
     } else {
         Ok(idle())
@@ -683,7 +747,7 @@ fn poll_combat(
             Ok(StepPoll::Working { in_combat, neural })
         }
         CombatStepPoll::Done => Ok(StepPoll::Done),
-        CombatStepPoll::Failed(reason) => Err(ActionError::Blocked(Arc::from(reason))),
+        CombatStepPoll::Failed(reason) => Err(ActionError::Blocked(reason)),
     }
 }
 

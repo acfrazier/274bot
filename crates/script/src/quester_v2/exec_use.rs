@@ -34,6 +34,7 @@ pub struct UseExec {
     pub arrived_tick: Option<u64>,
     pub retries: u8,
     pub repeat: Option<u32>,
+    pub skip_if_missing: bool,
     pub has_skip_if: bool,
     pub pre_use_count: Option<i32>,
     pub pre_target_count: Option<i32>,
@@ -71,8 +72,7 @@ impl UseExec {
         if !poll_approach(&mut self.approach, goal, actions, cx, walk_opts)? {
             return Ok(idle());
         }
-        self.dispatch_use(actions, cx, selected)?;
-        Ok(idle())
+        self.dispatch_use(actions, cx, selected)
     }
 
     fn preview_loc<'a>(
@@ -229,14 +229,17 @@ impl UseExec {
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
         selected: &SelectedGameData,
-    ) -> Result<(), ActionError> {
+    ) -> Result<StepPoll, ActionError> {
         if close_open_modal(&mut self.emit, actions, cx) {
-            return Ok(());
+            return Ok(idle());
         }
         let now = cx.evidence().tick;
         let arrived = *self.arrived_tick.get_or_insert(now);
         let snapshot = cx.snapshot();
         let Some(req) = build_use_on_req(self, selected, &snapshot) else {
+            if self.skip_if_missing && now.saturating_sub(arrived) >= 4 {
+                return Ok(StepPoll::Done);
+            }
             if now.saturating_sub(arrived) >= MISSING_TARGET_TICKS {
                 let target = self.target.as_deref().unwrap_or("target");
                 let held = source_item_count(selected, &self.item, &snapshot);
@@ -250,7 +253,7 @@ impl UseExec {
                 };
                 return Err(ActionError::Blocked(Arc::from(detail)));
             }
-            return Ok(());
+            return Ok(idle());
         };
         self.pre_use_count = Some(source_item_count(selected, &self.item, &snapshot));
         self.pre_target_count = if self.target_kind == TargetKind::Item {
@@ -262,7 +265,7 @@ impl UseExec {
         };
         self.accepted_chat_seq = latest_chat_seq(&snapshot);
         self.emit.send(actions, cx, req);
-        Ok(())
+        Ok(idle())
     }
 
     #[cfg(test)]

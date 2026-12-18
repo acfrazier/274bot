@@ -15,6 +15,7 @@ use api::WorldTile;
 use std::sync::Arc;
 
 const MAX_WIDGET_RETRIES: u8 = 6;
+const MAX_WIDGET_CHAT_TRIES: u32 = 12;
 const MISSING_TARGET_TICKS: u64 = 45;
 
 pub struct WidgetExec {
@@ -30,6 +31,8 @@ pub struct WidgetExec {
     pub dialogue: Option<DialogueDrive>,
     pub choices: Vec<String>,
     pub repeat: Option<u32>,
+    pub until_chat: Option<String>,
+    pub start_chat_seq: Option<i32>,
     pub done_count: u32,
     pub accepted_tick: Option<u64>,
     pub arrived_tick: Option<u64>,
@@ -124,6 +127,18 @@ impl WidgetExec {
         let Some(accepted) = self.accepted_tick else {
             return Ok(None);
         };
+        if let Some(needle) = self.until_chat.as_deref() {
+            let since = *self
+                .start_chat_seq
+                .get_or_insert_with(|| latest_chat_seq(&snapshot));
+            if chat_seen_since(&snapshot, needle, since) {
+                return Ok(Some(StepPoll::Done));
+            }
+            if cx.evidence().tick.saturating_sub(accepted) >= 6 {
+                return Ok(Some(self.after_chat_retry()));
+            }
+            return Ok(Some(idle()));
+        }
         if cx.evidence().tick.saturating_sub(accepted) >= 3 {
             return Ok(Some(self.after_cycle()));
         }
@@ -172,7 +187,11 @@ impl WidgetExec {
     ) -> Result<StepPoll, ActionError> {
         let now = cx.evidence().tick;
         let arrived = *self.arrived_tick.get_or_insert(now);
-        let Some(req) = build_widget_req(self, selected, &cx.snapshot()) else {
+        let snap = cx.snapshot();
+        if self.until_chat.is_some() && self.start_chat_seq.is_none() {
+            self.start_chat_seq = Some(latest_chat_seq(&snap));
+        }
+        let Some(req) = build_widget_req(self, selected, &snap) else {
             if now.saturating_sub(arrived) >= MISSING_TARGET_TICKS {
                 return Err(ActionError::Blocked(Arc::from(format!(
                     "widget #{} target not found",
@@ -192,6 +211,15 @@ impl WidgetExec {
             idle()
         } else {
             StepPoll::Done
+        }
+    }
+
+    fn after_chat_retry(&mut self) -> StepPoll {
+        if self.done_count >= MAX_WIDGET_CHAT_TRIES {
+            StepPoll::Done
+        } else {
+            self.accepted_tick = None;
+            idle()
         }
     }
 }
@@ -317,9 +345,9 @@ fn build_widget_npc(
         component_id: exec.component_id,
         kind: "npc".to_owned(),
         target_name: npc.name.clone(),
-        x: npc.tile.x,
-        z: npc.tile.z,
-        level: npc.tile.level,
+        x: npc.network.x,
+        z: npc.network.z,
+        level: npc.network.level,
         index: Some(npc.index as i32),
         target_id: npc.r#type.and_then(|t| i32::try_from(t).ok()),
         target_item_id: None,

@@ -167,6 +167,7 @@ fn use_exec_repeat_zero_stops_when_unconsumed_without_skip_if() {
         arrived_tick: Some(10),
         retries: 0,
         repeat: Some(0),
+        skip_if_missing: false,
         has_skip_if: false,
         pre_use_count: Some(1),
         pre_target_count: None,

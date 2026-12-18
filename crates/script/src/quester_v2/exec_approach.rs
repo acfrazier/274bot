@@ -15,6 +15,8 @@ pub struct ApproachState {
     pub approached: bool,
     pub reach_failed: bool,
     pub consecutive_fails: u8,
+    /// A walk in this approach ended `WalkEnd::Relocated`.
+    pub(super) relocated: bool,
 }
 
 impl ApproachState {
@@ -23,6 +25,7 @@ impl ApproachState {
         self.approached = false;
         self.reach_failed = false;
         self.consecutive_fails = 0;
+        self.relocated = false;
     }
 }
 
@@ -96,6 +99,8 @@ fn poll_active_walk(
         Poll::Pending => Ok(false),
         Poll::Ready(Ok(receipt)) => {
             state.walk = None;
+            let relocated = matches!(receipt.end, crate::native::WalkEnd::Relocated(_));
+            state.relocated |= relocated;
             if receipt.end == crate::native::WalkEnd::Arrived {
                 state.approached = true;
                 state.consecutive_fails = 0;
@@ -115,11 +120,7 @@ fn poll_active_walk(
                 return Ok(true);
             }
             state.consecutive_fails = state.consecutive_fails.saturating_add(1);
-            let max_tries = if matches!(receipt.end, crate::native::WalkEnd::Relocated(_)) {
-                12
-            } else {
-                4
-            };
+            let max_tries = if relocated { 12 } else { 4 };
             if state.consecutive_fails >= max_tries {
                 let dest = goal.tile.unwrap_or(WorldTile {
                     x: 0,
@@ -153,6 +154,56 @@ fn within_radius(snapshot: &SnapshotView<'_>, dest: WorldTile, radius: i32) -> b
         h.value.level == dest.level
             && (h.value.x - dest.x).abs().max((h.value.z - dest.z).abs()) <= radius
     })
+}
+
+#[derive(Default)]
+pub struct DirectWalkState {
+    emit: PendingEmit,
+    last_send: Option<u64>,
+    started: Option<u64>,
+}
+
+/// Drive a short intra-scene `WalkTo` click without invoking the global navpack.
+pub(super) fn poll_direct_walk(
+    state: &mut DirectWalkState,
+    dest: WorldTile,
+    radius: i32,
+    actions: &mut NativeActions,
+    cx: &mut ActionContext<'_>,
+) -> Result<bool, ActionError> {
+    if state.emit.busy() {
+        state.emit.poll(actions, cx);
+        return Ok(false);
+    }
+    let now = cx.evidence().tick;
+    let started = *state.started.get_or_insert(now);
+    let snap = cx.snapshot();
+    if within_radius(&snap, dest, radius) {
+        return Ok(true);
+    }
+    if now.saturating_sub(started) > 120 {
+        return Err(ActionError::Blocked(std::sync::Arc::from(format!(
+            "direct walk to [{},{},{}] timed out",
+            dest.x, dest.z, dest.level
+        ))));
+    }
+    if close_open_modal(&mut state.emit, actions, cx) {
+        return Ok(false);
+    }
+    if state.last_send.is_none_or(|t| now.saturating_sub(t) >= 4)
+        && state.emit.send(
+            actions,
+            cx,
+            InteractReq::WalkTo {
+                x: dest.x,
+                z: dest.z,
+                level: dest.level,
+            },
+        )
+    {
+        state.last_send = Some(now);
+    }
+    Ok(false)
 }
 
 fn scene_can_reach(snapshot: &SnapshotView<'_>, dest: WorldTile) -> bool {

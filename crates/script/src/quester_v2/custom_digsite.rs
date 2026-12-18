@@ -8,10 +8,13 @@ use super::emit::PendingEmit;
 use super::exec::{idle, StepPoll};
 use super::exec_approach::{poll_approach, ApproachGoal, ApproachState};
 use super::exec_lookup::{chat_is_open, find_nearest_loc};
+use super::schema::tile_from_array;
 use crate::interact::InteractReq;
 use crate::native::{ActionError, NativeTick, WalkOptions};
+use api::game_data::SelectedGameData;
 use api::snapshot::SnapshotView;
 use api::WorldTile;
+use serde::Deserialize;
 use std::sync::Arc;
 
 const PANNING_POINT_ID: i32 = 2363;
@@ -32,8 +35,8 @@ const LEVEL3_SOIL_TILE: WorldTile = WorldTile {
     level: 0,
 };
 const DIG_JUNK_IDS: &[i32] = &[
-    684, 686, 687, 688, 689, 690, 694, 697, 698, 2313, 1237, 526, 1733, 1625, 1984, 1203, 882,
-    1931, 1923,
+    684, 686, 687, 688, 689, 690, 694, 695, 697, 698, 2313, 1237, 526, 1733, 1625, 1984, 1203, 882,
+    1931, 1923, 434, 1151, 863, 674,
 ];
 
 #[derive(Default)]
@@ -47,6 +50,7 @@ impl DigsitePanExec {
     pub fn poll(
         &mut self,
         tick: &mut NativeTick<'_>,
+        selected: &SelectedGameData,
         walk_opts: WalkOptions,
     ) -> Result<StepPoll, ActionError> {
         if self.emit.busy() {
@@ -81,7 +85,7 @@ impl DigsitePanExec {
             self.search_mud(slot, now, tick);
             return Ok(idle());
         }
-        self.pan_point(has_empty, now, tick, walk_opts)
+        self.pan_point(has_empty, now, tick, selected, walk_opts)
     }
 
     fn search_mud(&mut self, slot: i32, now: u64, tick: &mut NativeTick<'_>) {
@@ -101,6 +105,7 @@ impl DigsitePanExec {
         has_empty: bool,
         now: u64,
         tick: &mut NativeTick<'_>,
+        selected: &SelectedGameData,
         walk_opts: WalkOptions,
     ) -> Result<StepPoll, ActionError> {
         if !has_empty {
@@ -110,7 +115,7 @@ impl DigsitePanExec {
         }
         let loc_tile = find_nearest_loc(
             &tick.cx.snapshot(),
-            None,
+            Some(selected),
             Some(PANNING_POINT_ID),
             Some("Panning point"),
             Some("Look"),
@@ -161,17 +166,46 @@ fn has_item_id(snapshot: &SnapshotView<'_>, item_id: i32) -> bool {
     find_item_slot(snapshot, item_id).is_some()
 }
 
-#[derive(Default)]
+#[derive(Deserialize, Default)]
+struct DigsiteDigArgs {
+    #[serde(default)]
+    loc_id: Option<i32>,
+    #[serde(default)]
+    tile: Option<[i32; 3]>,
+    #[serde(default)]
+    target_item_id: Option<i32>,
+    #[serde(default)]
+    search_action: Option<String>,
+}
+
 pub struct DigsiteDigExec {
+    loc_id: i32,
+    loc_tile: WorldTile,
+    target_item_id: i32,
+    search_action: Option<String>,
     approach: ApproachState,
     emit: PendingEmit,
     cooldown_until: u64,
 }
 
 impl DigsiteDigExec {
+    pub fn from_args(args: &serde_json::Value) -> Result<Self, ActionError> {
+        let parsed: DigsiteDigArgs = serde_json::from_value(args.clone()).unwrap_or_default();
+        Ok(Self {
+            loc_id: parsed.loc_id.unwrap_or(LEVEL3_SOIL_ID),
+            loc_tile: parsed.tile.map_or(LEVEL3_SOIL_TILE, tile_from_array),
+            target_item_id: parsed.target_item_id.unwrap_or(DIG_TALISMAN_ID),
+            search_action: parsed.search_action,
+            approach: ApproachState::default(),
+            emit: PendingEmit::new(),
+            cooldown_until: 0,
+        })
+    }
+
     pub fn poll(
         &mut self,
         tick: &mut NativeTick<'_>,
+        selected: &SelectedGameData,
         walk_opts: WalkOptions,
     ) -> Result<StepPoll, ActionError> {
         if self.emit.busy() {
@@ -182,7 +216,7 @@ impl DigsiteDigExec {
         let (done, chat_open, junk, trowel_slot) = {
             let snap = tick.cx.snapshot();
             (
-                has_item_id(&snap, DIG_TALISMAN_ID),
+                has_item_id(&snap, self.target_item_id),
                 chat_is_open(&snap),
                 find_dig_junk(&snap),
                 find_item_slot(&snap, TROWEL_ID),
@@ -214,7 +248,7 @@ impl DigsiteDigExec {
             }
             return Ok(idle());
         }
-        self.dig_soil(trowel_slot, now, tick, walk_opts)
+        self.dig_soil(trowel_slot, now, tick, selected, walk_opts)
     }
 
     fn dig_soil(
@@ -222,27 +256,23 @@ impl DigsiteDigExec {
         trowel_slot: Option<i32>,
         now: u64,
         tick: &mut NativeTick<'_>,
+        selected: &SelectedGameData,
         walk_opts: WalkOptions,
     ) -> Result<StepPoll, ActionError> {
-        let Some(slot) = trowel_slot else {
-            return Err(ActionError::Blocked(Arc::from(
-                "digsite_dig requires a Trowel in inventory",
-            )));
-        };
         let loc_tile = find_nearest_loc(
             &tick.cx.snapshot(),
+            Some(selected),
+            Some(self.loc_id),
             None,
-            Some(LEVEL3_SOIL_ID),
-            Some("Soil"),
-            None,
-            Some(LEVEL3_SOIL_TILE),
+            self.search_action.as_deref(),
+            Some(self.loc_tile),
         )
         .map(|l| l.tile);
         let goal = ApproachGoal {
-            tile: loc_tile.or(Some(LEVEL3_SOIL_TILE)),
+            tile: loc_tile.or(Some(self.loc_tile)),
             radius: 3,
             require_reach: true,
-            loc_id: Some(LEVEL3_SOIL_ID),
+            loc_id: Some(self.loc_id),
         };
         if !poll_approach(
             &mut self.approach,
@@ -254,24 +284,46 @@ impl DigsiteDigExec {
             return Ok(idle());
         }
         if let Some(tile) = loc_tile {
-            let req = InteractReq::UseOn {
-                name: "Trowel".to_owned(),
-                kind: "loc".to_owned(),
-                target_name: Some("Soil".to_owned()),
-                x: tile.x,
-                z: tile.z,
-                level: tile.level,
-                index: None,
-                source_item_id: Some(TROWEL_ID),
-                source_item_slot: Some(slot),
-                target_item_id: Some(LEVEL3_SOIL_ID),
-                target_item_slot: None,
-            };
+            let req = self.build_dig_req(tile, trowel_slot)?;
             if self.emit.send(tick.actions, &mut tick.cx, req) {
                 self.cooldown_until = now.saturating_add(5);
             }
         }
         Ok(idle())
+    }
+
+    fn build_dig_req(
+        &self,
+        tile: WorldTile,
+        trowel_slot: Option<i32>,
+    ) -> Result<InteractReq, ActionError> {
+        if let Some(action) = self.search_action.as_ref() {
+            return Ok(InteractReq::Loc {
+                id: Some(self.loc_id),
+                x: tile.x,
+                z: tile.z,
+                level: tile.level,
+                action: action.clone(),
+            });
+        }
+        let Some(slot) = trowel_slot else {
+            return Err(ActionError::Blocked(Arc::from(
+                "digsite_dig requires a Trowel in inventory",
+            )));
+        };
+        Ok(InteractReq::UseOn {
+            name: "Trowel".to_owned(),
+            kind: "loc".to_owned(),
+            target_name: Some("Soil".to_owned()),
+            x: tile.x,
+            z: tile.z,
+            level: tile.level,
+            index: None,
+            source_item_id: Some(TROWEL_ID),
+            source_item_slot: Some(slot),
+            target_item_id: Some(self.loc_id),
+            target_item_slot: None,
+        })
     }
 }
 

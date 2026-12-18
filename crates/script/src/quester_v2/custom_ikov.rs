@@ -14,7 +14,7 @@ use api::snapshot::SnapshotView;
 use api::WorldTile;
 
 const ICE_ARROW_ID: i32 = 78;
-const WANT_ARROWS: i32 = 20;
+const WANT_ARROWS: i32 = 90;
 const CHEST_CLOSED_ID: i32 = 103;
 const CHEST_OPEN_ID: i32 = 104;
 
@@ -130,7 +130,7 @@ impl IkovArrowsExec {
         match next_req {
             Some((req, is_search)) => {
                 if self.emit.send(tick.actions, &mut tick.cx, req) {
-                    self.cooldown_until = now.saturating_add(4);
+                    self.cooldown_until = now.saturating_add(2);
                     if is_search {
                         self.advance_chest();
                     }
