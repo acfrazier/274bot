@@ -32,8 +32,8 @@ pub(super) fn apply_route_output(
     if let Some(search_result) = output.search_result {
         log_walk_arm_bot(|| {
             format!(
-                "route_search search_result={search_result} generation={} request_id={}",
-                output.generation, output.request_id
+                "route_search search_result={search_result} generation={} request_id={} missing={:?} detail={:?}",
+                output.generation, output.request_id, output.missing, output.detail
             )
         });
     }

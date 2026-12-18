@@ -71,7 +71,7 @@ pub fn resolve_destination(name: &str) -> Option<&'static WalkDestination> {
 /// (`nav-executor/src/traveller.rs:550`), for planning that is cooperative
 /// host work with no tick bound (`nav_planner::router::NODE_BUDGET` counts
 /// places). The measured set is small, so the margin is a policy.
-pub const WALK_PLAN_WAIT_TICKS: u32 = 1 + 60;
+pub const WALK_PLAN_WAIT_TICKS: u32 = 1 + 180;
 
 /// No progress has been read yet. The ledger numbers its posts from 0 and
 /// wraps before it reaches this value.
