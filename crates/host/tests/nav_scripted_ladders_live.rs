@@ -34,7 +34,7 @@ fn save_arrival_frame(client: &mut Client) -> PathBuf {
         PathBuf::from(std::env::var_os("NAV_GANGPLANK_EVIDENCE_DIR").expect("evidence directory"));
     std::fs::create_dir_all(&evidence_dir).expect("create gangplank evidence directory");
     let mut renderer = client_adapter::render::Renderer::new_prefer(
-        client.config.lowmem,
+        client.config().lowmem,
         client_adapter::render::backend::BackendKind::Cpu,
     );
     let client_adapter::render::backend::FrameOutput::PixMap(pixels) =
@@ -115,7 +115,7 @@ fn live_mage_arena_webs_cellar_and_gundai_arrive() {
         .unwrap();
     client.as_raw_mut().draw = false;
     client.maininit();
-    assert!(!client.error_loading);
+    assert!(!client.error_loading());
     assert!(interact::login(&mut client, &name, &name, false));
     let mut snapshot = GameSnapshot::new();
     let mut pump = Pump::new();
@@ -129,7 +129,7 @@ fn live_mage_arena_webs_cellar_and_gundai_arrive() {
             .iter()
             .any(|line| line.text.contains("get tutorial: 1000"))
     });
-    let ifaces = Arc::clone(&client.ifaces);
+    let ifaces = Arc::clone(client.ifaces());
     assert!(client_adapter::logout(&mut client, &ifaces));
     wait_for(&mut client, &mut snapshot, &mut pump, |s| !s.ingame());
     assert!(interact::login(&mut client, &name, &name, false));
@@ -369,7 +369,7 @@ fn live_viking_seer_ladder_uses_player_relative_landing() {
         .unwrap();
     client.as_raw_mut().draw = false;
     client.maininit();
-    assert!(!client.error_loading);
+    assert!(!client.error_loading());
     assert!(interact::login(&mut client, &name, &name, false));
     let mut snapshot = GameSnapshot::new();
     let mut pump = Pump::new();
@@ -582,7 +582,7 @@ fn live_karamja_gangplank_2084_uses_player_relative_landing() {
         .unwrap();
     client.as_raw_mut().draw = false;
     client.maininit();
-    assert!(!client.error_loading);
+    assert!(!client.error_loading());
     assert!(interact::login(&mut client, &name, &name, false));
     let mut snapshot = GameSnapshot::new();
     let mut pump = Pump::new();

@@ -403,7 +403,11 @@ fn relog_release_fixed_eight_account_cohort() {
         profiles,
         |_| (None, None),
         move |client, username, _| {
-            let current = (client.ingame, client.scene_state, client.gens.session);
+            let current = (
+                client.ingame(),
+                client.scene_state(),
+                client.api_gens().session,
+            );
             let mut previous = callback_observations.lock().unwrap();
             if previous.get(username).copied() == Some(current) {
                 return;
@@ -764,7 +768,11 @@ fn relog_release_concurrent_bot_is_not_stalled() {
         profiles,
         |_| (None, None),
         move |client, username, _| {
-            let current = (client.ingame, client.scene_state, client.gens.session);
+            let current = (
+                client.ingame(),
+                client.scene_state(),
+                client.api_gens().session,
+            );
             let mut previous = callback_observations.lock().unwrap();
             if previous.get(username).copied() == Some(current) {
                 return;

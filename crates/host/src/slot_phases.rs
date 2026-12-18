@@ -27,7 +27,7 @@ use crate::slot_loop::SlotLoop;
 /// Drain optional input into the shell and latch the click.
 pub(crate) fn frame_input(client: &mut Client, input: Option<&SlotInput>) {
     if let Some(inp) = input {
-        if !client.ingame {
+        if !client.ingame() {
             inp.cancel_native_keys(client.input_shell_mut());
         }
         let owner = inp.consume_native_frame(client.input_shell_mut());
@@ -46,7 +46,7 @@ pub(crate) fn run_mainloop(
 ) {
     slot.recover_entity_cycles(client, slot.pacing_now(t_loop));
     client.mainloop();
-    if !client.ingame {
+    if !client.ingame() {
         if let Some(input) = input {
             input.cancel_native_keys(client.input_shell_mut());
         }
@@ -248,7 +248,7 @@ fn attach_head(
         render,
         HeadBuild {
             prefer_cpu: want_cpu,
-            lowmem: client.config.lowmem,
+            lowmem: client.config().lowmem,
         },
     ) {
         Ok(head) => {
@@ -355,11 +355,11 @@ pub(crate) fn detach_head_phase(
     render: Option<&SlotRender>,
     backend_flip: bool,
 ) {
-    if client.draw && !backend_flip {
+    if client.draw_enabled() && !backend_flip {
         return;
     }
     render_head::detach(slot.head.take(), render.map(|render| &**render.output()));
-    if !client.draw {
+    if !client.draw_enabled() {
         slot.attach_error = None;
         if let Some(render) = render {
             render.output().set_refusal(None);
@@ -369,7 +369,7 @@ pub(crate) fn detach_head_phase(
         slot.raster_last = None;
         slot.raster_was_on = false;
     }
-    let edge = if !client.draw && slot.draw_was_on {
+    let edge = if !client.draw_enabled() && slot.draw_was_on {
         Some(slot_cadence::HeadDropEdge::DrawOff)
     } else if backend_flip {
         Some(slot_cadence::HeadDropEdge::BackendFlip)
@@ -395,9 +395,9 @@ pub(crate) fn cadence_paint(
     paced_at: Instant,
     flags: CadenceFlags,
 ) -> bool {
-    if client.ingame {
+    if client.ingame() {
         return slot_cadence::raster_this_tick(
-            client.draw,
+            client.draw_enabled(),
             paced_at,
             &mut slot.raster_last,
             &mut slot.raster_was_on,
@@ -415,7 +415,7 @@ pub(crate) fn cadence_paint(
             slot_cadence::RasterEdge::InGame
         };
         return slot_cadence::title_raster_this_tick(
-            client.draw,
+            client.draw_enabled(),
             paced_at,
             &mut slot.raster_last,
             &mut slot.raster_was_on,
@@ -423,7 +423,7 @@ pub(crate) fn cadence_paint(
         );
     }
     slot_cadence::raster_this_tick(
-        client.draw,
+        client.draw_enabled(),
         paced_at,
         &mut slot.raster_last,
         &mut slot.raster_was_on,

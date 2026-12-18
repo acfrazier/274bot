@@ -107,14 +107,14 @@ fn seed_frame(client: &mut Client, held: bool, seed: &GatherSeed, shared: &Mutex
     }
     let mut snapshot = GameSnapshot::new();
     snapshot.rebuild(client);
-    if prep.phase == Some(PrepPhase::WaitLogout) && !client.ingame {
+    if prep.phase == Some(PrepPhase::WaitLogout) && !client.ingame() {
         prep.phase = Some(PrepPhase::WaitRelog);
         return;
     }
     if !held {
         let result = (|| -> Result<(), String> {
             match prep.phase.unwrap_or(PrepPhase::InitialReady) {
-                PrepPhase::InitialReady if client.ingame && client.scene_state == 2 => {
+                PrepPhase::InitialReady if client.ingame() && client.scene_state() == 2 => {
                     interact::mainland_hop(client);
                     prep.phase = Some(PrepPhase::InitialTutorial);
                 }
@@ -125,15 +125,15 @@ fn seed_frame(client: &mut Client, held: bool, seed: &GatherSeed, shared: &Mutex
                 PrepPhase::WaitInitialTutorial
                     if scenario::tutorial::tutorial_confirmed(&snapshot, 0) =>
                 {
-                    let ifaces = Arc::clone(&client.ifaces);
+                    let ifaces = Arc::clone(client.ifaces());
                     if !client_adapter::logout(client, &ifaces) {
                         return Err("logout interface unavailable during seed preparation".into());
                     }
                     prep.phase = Some(PrepPhase::WaitLogout);
                 }
                 PrepPhase::WaitRelog
-                    if client.ingame
-                        && client.scene_state == 2
+                    if client.ingame()
+                        && client.scene_state() == 2
                         && snapshot
                             .side_tabs()
                             .iter()
@@ -186,8 +186,8 @@ fn seed_frame(client: &mut Client, held: bool, seed: &GatherSeed, shared: &Mutex
                         .map(|item| item.count.max(0) as u64)
                         .sum();
                     let tile = snapshot.tile();
-                    if client.ingame
-                        && client.scene_state == 2
+                    if client.ingame()
+                        && client.scene_state() == 2
                         && tile == Some((seed.tile.x, seed.tile.z, seed.tile.level))
                         && skill_level == Some(i32::from(seed.level))
                         && tool_count >= 1
@@ -199,8 +199,8 @@ fn seed_frame(client: &mut Client, held: bool, seed: &GatherSeed, shared: &Mutex
                             "tool_id": seed.tool_id,
                             "observed_tool_count": tool_count,
                             "observed_tile": tile,
-                            "ingame": client.ingame,
-                            "scene_state": client.scene_state,
+                            "ingame": client.ingame(),
+                            "scene_state": client.scene_state(),
                         }));
                         prep.phase = Some(PrepPhase::Ready);
                     }
@@ -329,7 +329,7 @@ fn local_family_reads_real_content() {
                     seed_frame(client, input.hold, seed, &frame_prep);
                 }
                 frame_ingame.store(
-                    !input.hold && client.ingame && client.scene_state == 2,
+                    !input.hold && client.ingame() && client.scene_state() == 2,
                     Ordering::Release,
                 );
             }

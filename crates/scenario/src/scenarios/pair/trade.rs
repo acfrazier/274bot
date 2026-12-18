@@ -114,15 +114,19 @@ pub(crate) fn script_trade_scenario() -> Scenario {
 }
 
 fn trade_acceptor_frame(c: &mut Client, s: &mut TradeAcceptSlot) {
-    let Some(lp) = &c.local_player else {
+    let Some(lp) = c.local_player() else {
         if debug_enabled() {
-            eprintln!("[trade-companion] no local_player scene={}", c.scene_state);
+            eprintln!(
+                "[trade-companion] no local_player scene={}",
+                c.scene_state()
+            );
         }
         return;
     };
+    let (base_x, base_z) = c.map_build_base();
     let here = WorldTile {
-        x: c.map_build_base_x + lp.route_x[0],
-        z: c.map_build_base_z + lp.route_z[0],
+        x: base_x + lp.route_x[0],
+        z: base_z + lp.route_z[0],
         level: 0,
     };
     if stage_trade_companion_tele(c, here, s) {
@@ -138,18 +142,18 @@ fn stage_trade_companion_tele(c: &mut Client, here: WorldTile, s: &mut TradeAcce
     if at_trade_courtyard(here) || s.tele_sent {
         return false;
     }
-    if c.scene_state != 2 {
+    if c.scene_state() != 2 {
         return false;
     }
     if !s.scene2_seen {
         s.scene2_seen = true;
         return false;
     }
-    if c.map_build_base_x < 3000 {
+    if c.map_build_base().0 < 3000 {
         if debug_enabled() {
             eprintln!(
                 "[trade-companion] waiting mainland base, here={here:?} base_x={}",
-                c.map_build_base_x
+                c.map_build_base().0
             );
         }
         return false;

@@ -558,7 +558,7 @@ fn check_escape_terminal(
     alice: &LiveDuelSlot,
     stats: &mut RoundTelemetry,
 ) -> Option<&'static str> {
-    let logged_out = !alice.client.ingame || alice.client.stream.is_none();
+    let logged_out = !alice.client.ingame() || alice.client.as_raw().stream.is_none();
     let hp_now = if logged_out {
         stats.prev_alice_hp
     } else {
@@ -662,7 +662,7 @@ fn check_deathmatch_terminal(
 }
 
 fn latch_slot_death(slot: &LiveDuelSlot, prev_hp: i32, latch: &mut bool) -> i32 {
-    let logged_out = !slot.client.ingame || slot.client.stream.is_none();
+    let logged_out = !slot.client.ingame() || slot.client.as_raw().stream.is_none();
     let hp_now = if logged_out {
         prev_hp
     } else {
@@ -739,10 +739,10 @@ fn print_session_summary(scenario: DuelScenario, summaries: &[DuelSummary]) {
 }
 
 fn clean_disconnect(alice: &mut LiveDuelSlot, bob: &mut LiveDuelSlot) {
-    if alice.client.ingame || alice.client.stream.is_some() {
+    if alice.client.ingame() || alice.client.as_raw().stream.is_some() {
         alice.client.logout();
     }
-    if bob.client.ingame || bob.client.stream.is_some() {
+    if bob.client.ingame() || bob.client.as_raw().stream.is_some() {
         bob.client.logout();
     }
 }

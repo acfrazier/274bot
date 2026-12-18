@@ -69,7 +69,7 @@ pub(crate) fn build_speed_scenario(ms: u32) -> Result<Scenario, String> {
         name: "log out after the speed change",
         kind: StepKind::Repeat {
             send: Box::new(|client, _| {
-                let ifaces = std::sync::Arc::clone(&client.ifaces);
+                let ifaces = std::sync::Arc::clone(client.ifaces());
                 logout(client, ifaces.as_slice())
             }),
         },

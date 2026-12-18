@@ -215,7 +215,7 @@ impl Bot {
         client.set_draw(false);
         client.maininit();
         assert!(
-            !client.error_loading,
+            !client.error_loading(),
             "R289 client asset initialization failed"
         );
         assert!(
@@ -1312,7 +1312,7 @@ fn live_clock_tower_rat_gate() {
     });
     write_receipt("clock-tower-rat-gate", &receipt);
     for bot in [&mut walker, &mut helper] {
-        if bot.client.ingame {
+        if bot.client.ingame() {
             bot.client.logout();
         }
     }

@@ -97,7 +97,7 @@ impl FrameState {
         if held {
             return;
         }
-        if !client.ingame || client.scene_state != 2 {
+        if !client.ingame() || client.scene_state() != 2 {
             return;
         }
         self.tick = self.snapshot.tick();
@@ -108,7 +108,7 @@ impl FrameState {
         }
         if self.next_logout {
             self.next_logout = false;
-            let ifaces = Arc::clone(&client.ifaces);
+            let ifaces = Arc::clone(client.ifaces());
             if !client_adapter::logout(client, &ifaces) {
                 self.error = Some("Engine L refused the generated account logout".into());
             }

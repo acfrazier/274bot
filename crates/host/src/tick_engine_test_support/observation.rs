@@ -190,7 +190,8 @@ impl TickEngineTestHook {
                 .tile()
                 .map(|(x, z, level)| WorldTile { x, z, level });
             let log_count = snapshot.inv_count(state.log_id);
-            let modal_packets = client.main_modal_packet_state();
+            let raw = client.as_raw();
+            let modal_packets = raw.main_modal_packet_state();
             let chat_modal_root = snapshot.modals().chat;
             let actual_chat_modal_root = if flags.suppressed_openchat {
                 8880
@@ -202,7 +203,7 @@ impl TickEngineTestHook {
                 game_tick,
                 client_tick,
                 tick_edge: flags.tick_edge,
-                animation: client.local_animation_update(),
+                animation: raw.local_animation_update(),
                 chat,
                 inventory_counts,
                 log_count,
@@ -211,7 +212,7 @@ impl TickEngineTestHook {
                 chat_modal_root,
                 actual_chat_modal_root,
                 server_if_close_packets: modal_packets.close_packets,
-                iface_generation: client.gens.iface,
+                iface_generation: raw.gens.iface,
                 main_modal_opened_observation: modal_packets.opened_observation,
                 main_modal_closed_observation: modal_packets.closed_observation,
                 suppressed_openchat: flags.suppressed_openchat,

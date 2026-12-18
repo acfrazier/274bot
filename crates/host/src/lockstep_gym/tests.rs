@@ -546,6 +546,7 @@ fn action_validation_mask_and_noop_keepalive_enforce_rev289_budget() {
     assert!(!drink_report.terminal_op_sent);
     assert!(observer.take_pending_bytes() >= 1);
     assert!(client
+        .as_raw()
         .last_response
         .is_some_and(|t| t.elapsed() < Duration::from_secs(1)));
 }

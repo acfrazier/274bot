@@ -152,7 +152,7 @@ impl Role {
             return Ok(());
         }
         if let Some((started, intent, session)) = state.logout_started {
-            if !client.ingame && client.stream.is_none() {
+            if !client.ingame() && !client.stream_connected() {
                 if !inputs.arm.confirms_file_logout(intent, session) {
                     self.finish_receipt(state, false, "unattributed_disconnect");
                     return Err("terminal disconnect does not match the owned logout send and server response".into());

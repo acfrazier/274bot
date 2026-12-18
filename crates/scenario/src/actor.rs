@@ -136,8 +136,8 @@ impl ActorObserver {
             if !owner.unavailable {
                 owner.push(ActorRecord::Unavailable {
                     actor,
-                    session: client.gens.session,
-                    source_cycle: client.loop_cycle,
+                    session: client.api_gens().session,
+                    source_cycle: client.loop_cycle(),
                 })?;
                 owner.unavailable = true;
             }

@@ -353,7 +353,7 @@ impl FrameState {
         if self.error.is_some() || self.phase == PrepPhase::Ready {
             return;
         }
-        if self.phase == PrepPhase::WaitLogout && !client.ingame {
+        if self.phase == PrepPhase::WaitLogout && !client.ingame() {
             self.phase = PrepPhase::WaitRelog;
             return;
         }
@@ -410,7 +410,7 @@ impl FrameState {
 
     fn advance(&mut self, client: &mut Client) -> Result<(), String> {
         match self.phase {
-            PrepPhase::InitialReady if client.ingame && client.scene_state == 2 => {
+            PrepPhase::InitialReady if client.ingame() && client.scene_state() == 2 => {
                 interact::mainland_hop(client);
                 self.phase = PrepPhase::InitialTutorial;
             }
@@ -421,15 +421,15 @@ impl FrameState {
             PrepPhase::WaitInitialTutorial
                 if scenario::tutorial::tutorial_confirmed(&self.snapshot, 0) =>
             {
-                let ifaces = Arc::clone(&client.ifaces);
+                let ifaces = Arc::clone(client.ifaces());
                 if !client_adapter::logout(client, &ifaces) {
                     return Err("logout interface unavailable during seed preparation".into());
                 }
                 self.phase = PrepPhase::WaitLogout;
             }
             PrepPhase::WaitRelog
-                if client.ingame
-                    && client.scene_state == 2
+                if client.ingame()
+                    && client.scene_state() == 2
                     && self
                         .snapshot
                         .side_tabs()

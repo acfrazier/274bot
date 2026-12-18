@@ -775,7 +775,7 @@ fn run_guard_cure_live(
             state.frame_count = state.frame_count.saturating_add(1);
             let frame_number = state.frame_count;
             let tick = state.snapshot.tick();
-            let ingame = client.ingame;
+            let ingame = client.ingame();
             let food_count = item_count(&state.snapshot, LOBSTER_ID);
             let dose_count = item_count(&state.snapshot, ANTIPOISON_ID);
             let current_tile = state

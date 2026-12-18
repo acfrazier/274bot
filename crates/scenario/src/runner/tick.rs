@@ -86,7 +86,7 @@ impl ScenarioRunner {
     /// a guard already finished the run.
     fn observation_prelude(&mut self, client: &mut Client) -> Option<bool> {
         self.delta_baselines
-            .retain(|baseline| baseline.session == client.gens.session);
+            .retain(|baseline| baseline.session == client.api_gens().session);
         let dirty = self.snapshot.rebuild(client);
         let actor = self.armed_actor();
         let actor_result =
@@ -94,10 +94,10 @@ impl ScenarioRunner {
         CombatObserver::observe(
             self.combat_observer.as_deref_mut(),
             &self.snapshot,
-            client.gens.session,
+            client.api_gens().session,
         );
         if let Some(run) = &mut self.key_run {
-            if let Err(reason) = run.observe(&self.snapshot, client.gens.session) {
+            if let Err(reason) = run.observe(&self.snapshot, client.api_gens().session) {
                 self.finish_fail(reason);
                 return None;
             }
@@ -136,12 +136,12 @@ impl ScenarioRunner {
         self.retry_chat_baseline();
         if matches!(self.phase, Phase::Running) && !self.step_sent {
             let wait_arm = self.current_step().wait.arm;
-            self.capture_delta_baselines(wait_arm, client.gens.session);
+            self.capture_delta_baselines(wait_arm, client.api_gens().session);
             if matches!(
                 self.current_step().kind,
                 StepKind::MakeProduct { .. } | StepKind::EnterAmount { .. }
             ) {
-                self.capture_delta_baselines(self.scenario.proof, client.gens.session);
+                self.capture_delta_baselines(self.scenario.proof, client.api_gens().session);
             }
         }
         if self.snapshot.scene_state() == 2 {
@@ -162,7 +162,7 @@ impl ScenarioRunner {
         }
         if matches!(self.phase, Phase::Seeding) && self.seed_done() {
             self.phase = Phase::Running;
-            self.begin_step(client.gens.session);
+            self.begin_step(client.api_gens().session);
         }
     }
 
@@ -236,7 +236,7 @@ impl ScenarioRunner {
             budget,
             watches.waited_game_ticks,
             holds,
-            client.gens.session,
+            client.api_gens().session,
         )
     }
 
@@ -395,7 +395,7 @@ impl ScenarioRunner {
             self.relog_left_session |= !self.snapshot.ingame()
                 || self
                     .relog_session
-                    .is_some_and(|session| client.gens.session != session);
+                    .is_some_and(|session| client.api_gens().session != session);
         }
         if let StepKind::ObserveVarbit { id } = self.current_step().kind {
             if !matches!(arm, Proof::VarbitEquals { id: proof_id, .. } if proof_id == id) {

@@ -130,7 +130,7 @@ fn placed_loc_approach(
 ) -> Option<LocApproach> {
     let loc = usize::try_from(id)
         .ok()
-        .and_then(|loc_id| c.cache.locs.get(loc_id))?;
+        .and_then(|loc_id| c.cache().locs.get(loc_id))?;
     let approach = LocApproach::from_loc_def(loc.width, loc.length, 0, loc.forceapproach)?;
     (u16::from(approach.width) == spot.width && u16::from(approach.length) == spot.length)
         .then_some(approach)

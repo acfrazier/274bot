@@ -180,7 +180,7 @@ fn login_fresh(
     client.set_draw(false);
     client.maininit();
     assert!(
-        !client.error_loading,
+        !client.error_loading(),
         "R289 client asset initialization failed"
     );
     let mut snapshot = GameSnapshot::new();
@@ -381,7 +381,7 @@ fn toll_gate_live_walk_both_ways() {
         );
     }
     println!("PASS: toll_gate_live WalkArm both ways x3 plus Lumbridge→Al Kharid for {name}");
-    if client.ingame {
+    if client.ingame() {
         client.logout();
     }
 }
@@ -498,7 +498,7 @@ fn toll_gate_live_refuses_without_coins() {
     });
     save_receipt("no-coins", &receipt);
     println!("PASS: toll_gate_live no-coins refusal {receipt}");
-    if client.ingame {
+    if client.ingame() {
         client.logout();
     }
 }

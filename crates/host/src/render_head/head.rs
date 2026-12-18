@@ -298,9 +298,7 @@ impl Head {
                 client
                     .nav_debug_paint()
                     .map_or(0, |paint| paint.retained_bytes()),
-                client
-                    .world()
-                    .map_or(0, |world| world.render_storage_bytes()),
+                client.render_world_storage_bytes(),
             ),
         );
     }

@@ -221,7 +221,7 @@ fn live_frame(
         state.disconnected = true;
         return;
     }
-    if state.disconnected && client.ingame && client.scene_state == 2 {
+    if state.disconnected && client.ingame() && client.scene_state() == 2 {
         state.reconnected = true;
     }
     if state.phase == SeedPhase::Ready || state.error.is_some() {
@@ -254,7 +254,7 @@ fn live_frame(
                 Ok(())
             }
             SeedPhase::Logout => {
-                let ifaces = Arc::clone(&client.ifaces);
+                let ifaces = Arc::clone(client.ifaces());
                 if client_adapter::logout(client, &ifaces) {
                     state.phase = SeedPhase::WaitRelog;
                     arm.arm_explicit_login();

@@ -67,18 +67,19 @@ impl<'a> SlotFrameRunner<'a> {
         c: &mut Client,
         session_boundary: bool,
     ) -> (bool, login_readiness::WelcomeStep) {
-        let ready = c.ingame && c.scene_state == 2 && self.nav_snapshot.local_player().is_some();
+        let ready =
+            c.ingame() && c.scene_state() == 2 && self.nav_snapshot.local_player().is_some();
         let (welcome_interface_id, visible_welcome_layer) =
             login_readiness::observed_welcome_interfaces(c);
         let welcome_obs = login_readiness::WelcomeObservation {
             session_epoch: self.ctx.session_epoch,
             tick: *self.ctx.script_tick,
             now: std::time::Instant::now(),
-            ingame: c.ingame,
-            scene_state: c.scene_state,
+            ingame: c.ingame(),
+            scene_state: c.scene_state(),
             welcome_interface_id,
             main_modal_id: visible_welcome_layer,
-            allow_close: c.ingame && c.scene_state == 2 && !session_boundary,
+            allow_close: c.ingame() && c.scene_state() == 2 && !session_boundary,
         };
         let welcome_step = self.welcome.step(&welcome_obs, || {
             login_readiness::try_close_client_welcome(&self.nav_snapshot, c)
@@ -196,7 +197,7 @@ impl<'a> SlotFrameRunner<'a> {
         let script_state = frame.state;
         let running = script_state == Some(script::RunState::Running);
         crate::set_service_class(capacity_service_class(
-            !c.ingame || self.ctx.args.arm.login_latched(),
+            !c.ingame() || self.ctx.args.arm.login_latched(),
             frame,
         ));
         let nav_facts = script_state_builds_nav_facts(script_state);

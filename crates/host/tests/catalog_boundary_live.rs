@@ -9498,7 +9498,7 @@ export default class NativeStop extends LoopingBot {{
                 };
                 npc.entity.x = (tile.0 - BASE.0) * 128 + npc.entity.size * 64;
                 npc.entity.z = (tile.1 - BASE.1) * 128 + npc.entity.size * 64;
-                npc.entity.combat_cycle = client.loop_cycle + 10;
+                npc.entity.combat_cycle = client.loop_cycle() + 10;
                 npc.entity.health = 30;
                 npc.entity.total_health = 30;
                 npc.entity.face_entity = *face;

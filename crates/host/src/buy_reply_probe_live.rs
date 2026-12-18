@@ -2285,14 +2285,14 @@ impl LiveState {
         host_tick: u64,
         client: &Client,
     ) {
-        if *login_client_session != Some(client.gens.session) {
+        if *login_client_session != Some(client.api_gens().session) {
             if let Some(previous_session) = *login_client_session {
                 if started {
                     let mut trace = trace.lock();
                     record_session_change(
                         &mut trace,
                         previous_session,
-                        client.gens.session,
+                        client.api_gens().session,
                         host_tick,
                         utc_timestamp(),
                         None,
@@ -2300,14 +2300,14 @@ impl LiveState {
                     trace.fail(format!(
                         "client session changed during batch: expected {:?}, observed {}",
                         Some(previous_session),
-                        client.gens.session
+                        client.api_gens().session
                     ));
                 }
             }
-            *login_client_session = Some(client.gens.session);
+            *login_client_session = Some(client.api_gens().session);
             *login_start_tick = None;
         }
-        if client.ingame && client.scene_state == 2 {
+        if client.ingame() && client.scene_state() == 2 {
             let start = *login_start_tick.get_or_insert(host_tick);
             let login_ticks = host_tick.saturating_sub(start).saturating_add(1);
             let mut trace = trace.lock();
@@ -2328,9 +2328,9 @@ impl LiveState {
             &trace,
             TerminalObservation {
                 snapshot: &self.snapshot,
-                client_session_generation: client.gens.session,
-                player_info_generation: client.gens.player_info,
-                npc_info_generation: client.gens.npc_info,
+                client_session_generation: client.api_gens().session,
+                player_info_generation: client.api_gens().player_info,
+                npc_info_generation: client.api_gens().npc_info,
                 native_status,
             },
         );
@@ -2385,7 +2385,7 @@ impl LiveState {
         if self.started {
             self.packet_counts.observe(client, self.snapshot.tick());
         }
-        if client.ingame && client.scene_state == 2 {
+        if client.ingame() && client.scene_state() == 2 {
             self.trace.lock().player_info_clock = self.snapshot.tick_health();
         }
 
@@ -4456,11 +4456,11 @@ mod network_coords_tests {
         }
 
         fn apply_same_scene_rebuild(&mut self) {
-            let zone_x = u16::try_from(self.client.map_build_centre_zone_x)
+            let zone_x = u16::try_from(self.client.as_raw().map_build_centre_zone_x)
                 .expect("test scene center fits the R289 packet");
-            let zone_z = u16::try_from(self.client.map_build_centre_zone_z)
+            let zone_z = u16::try_from(self.client.as_raw().map_build_centre_zone_z)
                 .expect("test scene center fits the R289 packet");
-            let invalidations = self.client.gens.invalidations;
+            let invalidations = self.client.api_gens().invalidations;
             let mut payload = Vec::with_capacity(4);
             payload.extend_from_slice(&zone_x.to_be_bytes());
             payload.extend_from_slice(&zone_z.to_be_bytes());
@@ -4469,18 +4469,18 @@ mod network_coords_tests {
                 client_adapter::io::ServerProt289::REBUILD_NORMAL,
                 payload,
             );
-            assert_eq!(self.client.gens.invalidations, invalidations + 1);
-            assert_eq!(self.client.scene_state, 2);
-            assert_eq!(self.client.map_build_base_x, PROBE_TEST_BASE_X);
-            assert_eq!(self.client.map_build_base_z, PROBE_TEST_BASE_Z);
+            assert_eq!(self.client.api_gens().invalidations, invalidations + 1);
+            assert_eq!(self.client.scene_state(), 2);
+            assert_eq!(self.client.as_raw().map_build_base_x, PROBE_TEST_BASE_X);
+            assert_eq!(self.client.as_raw().map_build_base_z, PROBE_TEST_BASE_Z);
         }
 
         fn apply_new_map_build(&mut self, tick: u64, tile: WorldTile) {
-            let zone_x = u16::try_from(self.client.map_build_centre_zone_x + 1)
+            let zone_x = u16::try_from(self.client.as_raw().map_build_centre_zone_x + 1)
                 .expect("new test scene center fits the R289 packet");
-            let zone_z = u16::try_from(self.client.map_build_centre_zone_z)
+            let zone_z = u16::try_from(self.client.as_raw().map_build_centre_zone_z)
                 .expect("test scene center fits the R289 packet");
-            let invalidations = self.client.gens.invalidations;
+            let invalidations = self.client.api_gens().invalidations;
             let mut payload = Vec::with_capacity(4);
             payload.extend_from_slice(&zone_x.to_be_bytes());
             payload.extend_from_slice(&zone_z.to_be_bytes());
@@ -4489,15 +4489,15 @@ mod network_coords_tests {
                 client_adapter::io::ServerProt289::REBUILD_NORMAL,
                 payload,
             );
-            assert_eq!(self.client.gens.invalidations, invalidations + 1);
-            assert_eq!(self.client.scene_state, 1);
-            assert_eq!(self.client.map_build_base_x, PROBE_TEST_BASE_X + 8);
-            assert_eq!(self.client.map_build_base_z, PROBE_TEST_BASE_Z);
+            assert_eq!(self.client.api_gens().invalidations, invalidations + 1);
+            assert_eq!(self.client.scene_state(), 1);
+            assert_eq!(self.client.as_raw().map_build_base_x, PROBE_TEST_BASE_X + 8);
+            assert_eq!(self.client.as_raw().map_build_base_z, PROBE_TEST_BASE_Z);
 
             self.client.as_raw_mut().scene_state = 2;
             self.client.as_raw_mut().local_player = Some(client_adapter::dash3d::ClientPlayer::at(
-                tile.x - self.client.map_build_base_x,
-                tile.z - self.client.map_build_base_z,
+                tile.x - self.client.as_raw().map_build_base_x,
+                tile.z - self.client.as_raw().map_build_base_z,
             ));
             assert!(self
                 .snapshot
@@ -4513,6 +4513,7 @@ mod network_coords_tests {
         fn apply_local_teleport(&mut self, tick: u64, tile: WorldTile) {
             self.client.as_raw_mut().local_player_teleport_watermark = self
                 .client
+                .as_raw()
                 .local_player_teleport_watermark
                 .saturating_add(1);
             self.tick(tick, tile);
@@ -4584,9 +4585,9 @@ mod network_coords_tests {
                 &trace,
                 TerminalObservation {
                     snapshot: &self.snapshot,
-                    client_session_generation: self.client.gens.session,
-                    player_info_generation: self.client.gens.player_info,
-                    npc_info_generation: self.client.gens.npc_info,
+                    client_session_generation: self.client.api_gens().session,
+                    player_info_generation: self.client.api_gens().player_info,
+                    npc_info_generation: self.client.api_gens().npc_info,
                     native_status: None,
                 },
             )
@@ -4821,7 +4822,10 @@ mod network_coords_tests {
                 PROBE_TEST_BASE_X
             };
             assert_eq!(
-                (rig.client.map_build_base_x, rig.client.map_build_base_z),
+                (
+                    rig.client.as_raw().map_build_base_x,
+                    rig.client.as_raw().map_build_base_z
+                ),
                 (expected_map_base_x, PROBE_TEST_BASE_Z),
                 "{witness} produced an unexpected map build",
             );

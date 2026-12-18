@@ -137,13 +137,14 @@ impl Driver for Client {
     }
 
     fn local_route(&self) -> Option<(i32, i32)> {
-        self.local_player
+        self.raw()
+            .local_player
             .as_ref()
             .map(|p| (p.route_x[0], p.route_z[0]))
     }
 
     fn build_base(&self) -> (i32, i32) {
-        (self.map_build_base_x, self.map_build_base_z)
+        (self.raw().map_build_base_x, self.raw().map_build_base_z)
     }
 
     fn loc_typecode(&self, scene_x: i32, scene_z: i32) -> Option<i32> {
@@ -151,13 +152,14 @@ impl Driver for Client {
             return None;
         }
         use client::dash3d::LocLayer as L;
-        let level = self.minusedlevel;
+        let raw = self.raw();
+        let level = raw.minusedlevel;
         [L::WALL, L::WALL_DECOR, L::GROUND]
             .into_iter()
-            .find_map(|layer| self.loc_word(level, scene_x, scene_z, layer))
+            .find_map(|layer| raw.loc_word(level, scene_x, scene_z, layer))
             .map(|word| word.typecode)
             .or_else(|| {
-                let gd = self.gd_type(level, scene_x, scene_z);
+                let gd = raw.gd_type(level, scene_x, scene_z);
                 (gd != 0).then_some(gd)
             })
     }
@@ -205,7 +207,7 @@ impl Driver for Client {
     }
 
     fn packet_commit_count(&self) -> Option<u64> {
-        self.out.committed_packet_count()
+        self.raw().out.committed_packet_count()
     }
 
     fn packet_checkpoint(&self) -> Option<Box<PacketCheckpoint>> {
@@ -216,7 +218,8 @@ impl Driver for Client {
         let Ok(mut state) = checkpoint.downcast::<ClientCheckpointState>() else {
             return false;
         };
-        let Some(bytes) = self.out.data().get(state.start..self.out.pos) else {
+        let out = &self.raw().out;
+        let Some(bytes) = out.data().get(state.start..out.pos) else {
             return false;
         };
         let revision = self.revision();
@@ -276,16 +279,17 @@ impl Driver for Client {
     }
 
     fn count_dialog_open(&self) -> bool {
-        self.dialog_input_open
+        self.raw().dialog_input_open
     }
 
     fn social_prompt_open(&self) -> bool {
-        self.social_input_open
+        self.raw().social_input_open
     }
 
     fn can_enqueue_key(&self) -> bool {
-        let next = (self.shell.key_queue_write + 1) & 0x7f;
-        next != self.shell.key_queue_read
+        let shell = &self.raw().shell;
+        let next = (shell.key_queue_write + 1) & 0x7f;
+        next != shell.key_queue_read
     }
 
     fn apply_key(&mut self, down: bool, java_code: i32, ch: i32) {
@@ -302,7 +306,8 @@ impl Driver for Client {
     }
 
     fn unread_keys_pending(&self) -> bool {
-        self.shell.key_queue_write != self.shell.key_queue_read
+        let shell = &self.raw().shell;
+        shell.key_queue_write != shell.key_queue_read
     }
 
     fn consume_chat_key(&mut self, key: i32) {

@@ -646,7 +646,7 @@ fn push_mode_tail_step(steps: &mut Vec<Step>, mode: SeedScenarioMode) {
             name: "log out with the seed saved",
             kind: StepKind::Repeat {
                 send: Box::new(|client, _| {
-                    let ifaces = std::sync::Arc::clone(&client.ifaces);
+                    let ifaces = std::sync::Arc::clone(client.ifaces());
                     logout(client, ifaces.as_slice())
                 }),
             },

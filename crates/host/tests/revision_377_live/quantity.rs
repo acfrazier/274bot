@@ -71,10 +71,10 @@ fn fletching_make_x_377() -> Result<(), String> {
     client.as_raw_mut().draw = false;
     client.maininit();
     assert_377_client(&client, false)?;
-    if client.error_loading {
+    if client.error_loading() {
         return Err(format!(
             "377 asset initialization failed: {}",
-            client.last_progress_message
+            client.last_progress_message()
         ));
     }
     let mut snapshot = GameSnapshot::new();
@@ -88,7 +88,8 @@ fn fletching_make_x_377() -> Result<(), String> {
         ) {
             return Err(format!(
                 "377 login refused: {} {}",
-                client.login_mes1, client.login_mes2
+                client.as_raw().login_mes1,
+                client.as_raw().login_mes2
             ));
         }
         wait_for(
@@ -123,7 +124,7 @@ fn fletching_make_x_377() -> Result<(), String> {
                 state.ingame() && state.scene_state() == 2 && state.tile() == Some((3220, 3220, 0))
             },
         )?;
-        let ifaces = std::sync::Arc::clone(&client.ifaces);
+        let ifaces = std::sync::Arc::clone(client.ifaces());
         if !client_adapter::logout(&mut client, ifaces.as_slice()) {
             return Err("Fletching mainland fixture: clean logout interface unavailable".into());
         }
@@ -310,7 +311,7 @@ fn fletching_make_x_377() -> Result<(), String> {
             }
         }
     })();
-    if client.ingame {
+    if client.ingame() {
         client.logout();
     }
     result

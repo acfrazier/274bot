@@ -345,7 +345,7 @@ impl SetupState {
         snapshot.rebuild(client);
         match self.phase {
             SetupPhase::WaitIngame => {
-                if client.ingame && client.scene_state == 2 {
+                if client.ingame() && client.scene_state() == 2 {
                     self.phase = SetupPhase::TutorialSetvar;
                 }
             }
@@ -369,20 +369,20 @@ impl SetupState {
                 }
             }
             SetupPhase::LogoutTutorial => {
-                let ifaces = Arc::clone(&client.ifaces);
+                let ifaces = Arc::clone(client.ifaces());
                 if client_adapter::logout(client, &ifaces) {
-                    self.logout_session = Some(client.gens.session);
+                    self.logout_session = Some(client.api_gens().session);
                     self.phase = SetupPhase::WaitRelogin;
                 } else {
                     self.error = Some("tutorial completion logout was refused".into());
                 }
             }
             SetupPhase::WaitRelogin => {
-                if client.ingame
-                    && client.scene_state == 2
+                if client.ingame()
+                    && client.scene_state() == 2
                     && self
                         .logout_session
-                        .is_some_and(|session| session != client.gens.session)
+                        .is_some_and(|session| session != client.api_gens().session)
                 {
                     self.phase = SetupPhase::ReseedTutorial;
                 }
@@ -808,7 +808,7 @@ impl LiveRun {
         let mut bootstrap = template.prepare_client(0, true)?;
         bootstrap.set_draw(false);
         bootstrap.maininit();
-        if bootstrap.error_loading {
+        if bootstrap.error_loading() {
             return Err("Engine L client asset initialization failed before live setup".into());
         }
         drop(bootstrap);

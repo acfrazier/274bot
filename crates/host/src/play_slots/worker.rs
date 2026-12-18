@@ -233,10 +233,7 @@ fn run_slot_worker(
                 HandshakeOutcome::Continue => continue,
                 HandshakeOutcome::Stop => return,
             };
-        if left_pump_to_log_in && !client.ingame {
-            reset_title_after_login_attempt(args, &mut client);
-        }
-        let pump_had_session = client.ingame;
+        let pump_had_session = settle_login_attempt(args, &mut client, left_pump_to_log_in);
         let knock = start_random_claims(args, username);
         let mut runner =
             SlotFrameRunner::new(args, username, &mut script_tick, &mut login.last_relog_park);
@@ -309,6 +306,17 @@ fn finish_pumped_session(args: &SlotThreadArgs, username: &str) {
     args.slot_bank.session_ended();
 }
 
+fn settle_login_attempt(
+    args: &SlotThreadArgs,
+    client: &mut Client,
+    left_pump_to_log_in: bool,
+) -> bool {
+    if left_pump_to_log_in && !client.ingame() {
+        reset_title_after_login_attempt(args, client);
+    }
+    client.ingame()
+}
+
 fn prepare_slot_client(args: &SlotThreadArgs, username: &str) -> Option<Client> {
     let mut client = match &args.connection {
         PlayConnection::Direct(options) => prepare_client(
@@ -340,20 +348,20 @@ fn prepare_slot_client(args: &SlotThreadArgs, username: &str) -> Option<Client> 
     client.set_external_reconnect_owner(true);
     host_log!(Category::Lifecycle, Level::Info, "thread up");
     run_startup_prefetch(args, username, &mut client);
-    if client.error_loading && args.connection.profile().is_some() {
+    if client.error_loading() && args.connection.profile().is_some() {
         mark_startup_error(
             &args.slot_statuses,
             username,
             format!(
                 "profile asset initialization failed: {}",
-                client.last_progress_message
+                client.last_progress_message()
             ),
         );
         return None;
     }
     clear_startup_progress(&args.slot_statuses, username);
     set_startup_phase(&args.slot_statuses, username, StartupPhase::Queueing);
-    if client.error_loading {
+    if client.error_loading() {
         host_log!(Category::Lifecycle, Level::Error, "maininit failed");
     }
     Some(client)

@@ -267,7 +267,7 @@ impl TradeSlot {
 
     fn frame(&mut self, client: &mut Client, held: bool) {
         self.snapshot.rebuild(client);
-        if self.prep == Prep::WaitLogout && !client.ingame {
+        if self.prep == Prep::WaitLogout && !client.ingame() {
             self.prep = Prep::WaitRelog;
             return;
         }
@@ -281,7 +281,7 @@ impl TradeSlot {
 
     fn prepare(&mut self, client: &mut Client) -> Result<(), String> {
         match self.prep {
-            Prep::Initial if client.ingame && client.scene_state == 2 => {
+            Prep::Initial if client.ingame() && client.scene_state() == 2 => {
                 interact::mainland_hop(client);
                 self.prep = Prep::SendInitialTutorial;
             }
@@ -292,15 +292,15 @@ impl TradeSlot {
             Prep::WaitInitialTutorial
                 if scenario::tutorial::tutorial_confirmed(&self.snapshot, 0) =>
             {
-                let ifaces = Arc::clone(&client.ifaces);
+                let ifaces = Arc::clone(client.ifaces());
                 if !client_adapter::logout(client, &ifaces) {
                     return Err("tutorial preparation logout was refused".into());
                 }
                 self.prep = Prep::WaitLogout;
             }
             Prep::WaitRelog
-                if client.ingame
-                    && client.scene_state == 2
+                if client.ingame()
+                    && client.scene_state() == 2
                     && self
                         .snapshot
                         .side_tabs()
@@ -350,7 +350,7 @@ impl TradeSlot {
     }
 
     fn seed_ready(&self, client: &Client) -> bool {
-        if !client.ingame || client.scene_state != 2 {
+        if !client.ingame() || client.scene_state() != 2 {
             return false;
         }
         let Some((x, z, level)) = self.snapshot.tile() else {

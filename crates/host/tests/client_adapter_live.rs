@@ -213,18 +213,18 @@ struct SeedPrep {
 /// adapter harness is headless by default, so render at each camera yaw that
 /// the probe inspects.
 fn render_ready_frame(client: &mut Client, prep: &mut SeedPrep) -> Result<(), String> {
-    if prep.rendered_yaw == Some(client.orbit_camera_yaw) {
+    if prep.rendered_yaw == Some(client.orbit_camera_yaw()) {
         return Ok(());
     }
     let is_cpu_frame = CLIENT_ADAPTER_RENDERER.with(|cell| {
         let mut renderer = cell.borrow_mut();
         let renderer = renderer.get_or_insert_with(|| {
             Renderer::new_prefer(
-                client.config.lowmem,
+                client.config().lowmem,
                 client_adapter::render::backend::BackendKind::Cpu,
             )
         });
-        let was_draw = client.draw;
+        let was_draw = client.draw_enabled();
         client.set_draw(true);
         let frame = client.redraw_with(renderer);
         client.set_draw(was_draw);
@@ -236,7 +236,7 @@ fn render_ready_frame(client: &mut Client, prep: &mut SeedPrep) -> Result<(), St
     if !is_cpu_frame {
         return Err("ClientAdapter live scene render did not produce a CPU PixMap".into());
     }
-    prep.rendered_yaw = Some(client.orbit_camera_yaw);
+    prep.rendered_yaw = Some(client.orbit_camera_yaw());
     Ok(())
 }
 
@@ -300,7 +300,7 @@ fn seed_frame(client: &mut Client, held: bool, shared: &Mutex<SeedPrep>) {
     }
     let mut snapshot = GameSnapshot::new();
     snapshot.rebuild(client);
-    if prep.phase == Some(PrepPhase::WaitLogout) && !client.ingame {
+    if prep.phase == Some(PrepPhase::WaitLogout) && !client.ingame() {
         prep.phase = Some(PrepPhase::WaitRelog);
         return;
     }
@@ -309,7 +309,7 @@ fn seed_frame(client: &mut Client, held: bool, shared: &Mutex<SeedPrep>) {
     }
     let result = (|| -> Result<(), String> {
         match prep.phase.unwrap_or(PrepPhase::InitialReady) {
-            PrepPhase::InitialReady if client.ingame && client.scene_state == 2 => {
+            PrepPhase::InitialReady if client.ingame() && client.scene_state() == 2 => {
                 interact::mainland_hop(client);
                 prep.phase = Some(PrepPhase::InitialTutorial);
             }
@@ -320,7 +320,7 @@ fn seed_frame(client: &mut Client, held: bool, shared: &Mutex<SeedPrep>) {
             PrepPhase::WaitInitialTutorial
                 if scenario::tutorial::tutorial_confirmed(&snapshot, 0) =>
             {
-                let ifaces = Arc::clone(&client.ifaces);
+                let ifaces = Arc::clone(client.ifaces());
                 if !client_adapter::logout(client, &ifaces) {
                     return Err(
                         "logout interface unavailable during ClientAdapter seed preparation".into(),
@@ -329,8 +329,8 @@ fn seed_frame(client: &mut Client, held: bool, shared: &Mutex<SeedPrep>) {
                 prep.phase = Some(PrepPhase::WaitLogout);
             }
             PrepPhase::WaitRelog
-                if client.ingame
-                    && client.scene_state == 2
+                if client.ingame()
+                    && client.scene_state() == 2
                     && snapshot
                         .side_tabs()
                         .iter()
@@ -373,8 +373,8 @@ fn seed_frame(client: &mut Client, held: bool, shared: &Mutex<SeedPrep>) {
                     .find(|stat| stat.name.eq_ignore_ascii_case("attack"))
                     .map(|stat| stat.base);
                 let tile = snapshot.tile();
-                if client.ingame
-                    && client.scene_state == 2
+                if client.ingame()
+                    && client.scene_state() == 2
                     && tile == Some(BANK_TILE)
                     && attack == Some(20)
                 {
@@ -385,8 +385,8 @@ fn seed_frame(client: &mut Client, held: bool, shared: &Mutex<SeedPrep>) {
                         "tutorial_relogin_confirmed": true,
                         "observed_attack": attack,
                         "observed_tile": tile,
-                        "ingame": client.ingame,
-                        "scene_state": client.scene_state,
+                        "ingame": client.ingame(),
+                        "scene_state": client.scene_state(),
                         "bank_loc": bank_loc,
                     }));
                     render_ready_frame(client, &mut prep)?;

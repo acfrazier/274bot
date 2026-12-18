@@ -1,6 +1,8 @@
 //! Outbound packet buffer, stream write, and keepalive watchdog operations.
 
 use std::io;
+#[cfg(unix)]
+use std::os::fd::RawFd;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -41,5 +43,39 @@ impl Client {
     /// Bytes ready on the stream, `None` when disconnected.
     pub fn stream_available(&mut self) -> Option<io::Result<i32>> {
         self.0.stream.as_mut().map(|stream| stream.available())
+    }
+
+    /// Stream payload bytes `(read, written)`, `None` when disconnected.
+    pub fn stream_traffic(&self) -> Option<(u64, u64)> {
+        self.0
+            .stream
+            .as_ref()
+            .map(|stream| (stream.bytes_in(), stream.bytes_out()))
+    }
+
+    /// The stream's reader fd for readability polls, `None` when disconnected.
+    #[cfg(unix)]
+    pub fn stream_fd(&self) -> Option<RawFd> {
+        self.0.stream.as_ref().map(|stream| stream.fd())
+    }
+
+    /// Whether a game stream is connected.
+    pub fn stream_connected(&self) -> bool {
+        self.0.stream.is_some()
+    }
+
+    /// Bytes buffered in the outbound packet, not yet written.
+    pub fn outbound_len(&self) -> usize {
+        self.0.out.pos
+    }
+
+    /// Tag the outbound packet observer's next records with `tick` of `session`.
+    pub fn observe_outbound_tick(&self, tick: u64, session: u64) {
+        self.0.out.observe_tick(tick, session);
+    }
+
+    /// Whether a connected stream has outbound bytes not yet written.
+    pub fn has_unflushed_outbound(&self) -> bool {
+        self.0.stream.is_some() && self.0.out.pos > 0
     }
 }

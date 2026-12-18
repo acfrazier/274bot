@@ -2532,7 +2532,7 @@ impl GatherSlot {
             .and_then(|bank| bank.rsplit_once("; "))
             .map(|(_, step)| step.to_owned());
         if !self.witness.relog_fired {
-            if !client.ingame || step.as_deref() != Some(self.relog.step) {
+            if !client.ingame() || step.as_deref() != Some(self.relog.step) {
                 return;
             }
             let at_boundary = match self.relog.step {
@@ -2553,7 +2553,7 @@ impl GatherSlot {
             }
             self.witness.relog_fired = true;
             self.witness.relog_step = step;
-            self.witness.relog_session_before = Some(client.gens.session);
+            self.witness.relog_session_before = Some(client.api_gens().session);
             if self.relog.dead_server {
                 self.relog_pause_requested = true;
             } else {
@@ -2567,7 +2567,7 @@ impl GatherSlot {
                 json!({
                     "step": self.witness.relog_step,
                     "dead_server": self.relog.dead_server,
-                    "session": client.gens.session,
+                    "session": client.api_gens().session,
                     "bank_loaded": self.snapshot.bank_loaded(),
                     "tile": self.latest.as_ref().and_then(|row| row.tile),
                 })
@@ -2575,10 +2575,10 @@ impl GatherSlot {
             return;
         }
         let before = self.witness.relog_session_before.unwrap_or(0);
-        if !client.ingame {
+        if !client.ingame() {
             self.witness.relog_offline_observed = true;
         }
-        if client.ingame && client.gens.session > before {
+        if client.ingame() && client.api_gens().session > before {
             self.witness.relog_session_advanced = true;
         }
         if self.witness.relog_session_advanced {
@@ -3036,12 +3036,12 @@ impl GatherSlot {
     fn record_soak_facts(&mut self, client: &client_adapter::Client, observation: &Observation) {
         let bank_com = self.snapshot.bank_component_id();
         let inv_state = (bank_com >= 0)
-            .then(|| client.inventory_packet_state(bank_com))
+            .then(|| client.as_raw().inventory_packet_state(bank_com))
             .flatten();
-        let modal = client.main_modal_packet_state();
+        let modal = client.as_raw().main_modal_packet_state();
         let row = json!({
-            "main": client.main_modal_id,
-            "side": client.side_modal_id,
+            "main": client.main_modal_id(),
+            "side": client.side_modal_id(),
             "bank_com": bank_com,
             "loaded": self.snapshot.bank_loaded(),
             "session": self.snapshot.bank_session_generation(),
@@ -3055,7 +3055,7 @@ impl GatherSlot {
             "modal_opened_obs": modal.opened_observation,
             "modal_closed_obs": modal.closed_observation,
             "pack": observation.inventory.len(),
-            "energy": client.runenergy,
+            "energy": client.runenergy(),
             "run_orb": run_orb_echo(client),
             "run_sends": self.witness.soak.run_sends,
             "products": observation.product_count,
@@ -4301,7 +4301,7 @@ impl GatherSlot {
                 }
             }
             Prep::Relog => {
-                let ifaces = Arc::clone(&client.ifaces);
+                let ifaces = Arc::clone(client.ifaces());
                 if !client_adapter::logout(client, &ifaces) {
                     return Err("logout interface unavailable during fixture preparation".into());
                 }
@@ -6284,10 +6284,10 @@ fn submit_live_capture(
     let stem = format!("{epoch}Z_01-final");
     let render_start = Instant::now();
     let mut renderer = client_adapter::render::Renderer::new_prefer(
-        client.config.lowmem,
+        client.config().lowmem,
         client_adapter::render::backend::BackendKind::Cpu,
     );
-    let was_draw = client.draw;
+    let was_draw = client.draw_enabled();
     client.set_draw(true);
     let frame = client.redraw_with(&mut renderer);
     client.set_draw(was_draw);
@@ -6302,8 +6302,8 @@ fn submit_live_capture(
     );
     let mut receipt = receipt.clone();
     receipt["frame"] = json!({
-        "ingame": client.ingame,
-        "scene_state": client.scene_state,
+        "ingame": client.ingame(),
+        "scene_state": client.scene_state(),
         "renderer": "real Client CpuPix3D framebuffer",
     });
     let job = writer.submit(EvidenceRequest {

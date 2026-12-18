@@ -109,13 +109,13 @@ fn wait_for(
     panic!(
         "[WEB-CUT-LIVE-FAIL] {label}: timed out at {:?}; client=(ingame={}, scene={}, tab3={}, login_screen={}, reconnect={:?}, logout_timer={}, response_seen={}, exit={exit:?}); snapshot=(ingame={}, attached={}, scene={}, tab3_available={}, inventory={}, chat={chat:?})",
         snapshot.tile(),
-        client.ingame,
-        client.scene_state,
-        client.side_icon[3],
-        client.loginscreen,
-        client.last_login_reconnect,
-        client.logout_timer,
-        client.last_response.is_some(),
+        client.ingame(),
+        client.scene_state(),
+        client.as_raw().side_icon[3],
+        client.as_raw().loginscreen,
+        client.last_login_reconnect(),
+        client.as_raw().logout_timer,
+        client.as_raw().last_response.is_some(),
         snapshot.ingame(),
         snapshot.attached(),
         snapshot.scene_state(),
@@ -142,7 +142,7 @@ fn login_fresh(
     client.set_draw(std::env::var_os("LIVE_EVIDENCE_DIR").is_some());
     client.maininit();
     assert!(
-        !client.error_loading,
+        !client.error_loading(),
         "R289 client asset initialization failed"
     );
     let mut snapshot = GameSnapshot::new();
@@ -178,7 +178,7 @@ fn login_fresh(
                 })
         },
     );
-    let ifaces = Arc::clone(&client.ifaces);
+    let ifaces = Arc::clone(client.ifaces());
     assert!(
         client_adapter::logout(&mut client, &ifaces),
         "logout after tutorial skip"
@@ -693,7 +693,7 @@ fn save_capture(
     let stem = format!("{millis}_01-cross-both-webs");
     let render_start = Instant::now();
     let mut renderer = client_adapter::render::Renderer::new_prefer(
-        client.config.lowmem,
+        client.config().lowmem,
         client_adapter::render::backend::BackendKind::Cpu,
     );
     let client_adapter::render::backend::FrameOutput::PixMap(pixels) =
@@ -737,7 +737,7 @@ fn save_capture(
 }
 
 fn logout(client: &mut client_adapter::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
-    let ifaces = Arc::clone(&client.ifaces);
+    let ifaces = Arc::clone(client.ifaces());
     assert!(
         client_adapter::logout(client, &ifaces),
         "logout disposable account"

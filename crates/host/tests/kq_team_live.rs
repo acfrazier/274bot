@@ -236,7 +236,7 @@ fn seed_step_ingame(client: &mut Client, seed: &mut SlotSeed, here: WorldTile, t
 
 fn seed_frame(client: &mut Client, hold: bool, state: &Mutex<SlotSeed>) {
     let mut seed = state.lock().expect("slot seed lock");
-    if !client.ingame {
+    if !client.ingame() {
         if seed.phase == SeedPhase::Relog {
             if let Some(arm) = seed.arm.as_ref() {
                 arm.arm_explicit_login();
@@ -245,7 +245,7 @@ fn seed_frame(client: &mut Client, hold: bool, state: &Mutex<SlotSeed>) {
         }
         return;
     }
-    if client.scene_state != 2 {
+    if client.scene_state() != 2 {
         return;
     }
     seed.snapshot.rebuild(client);

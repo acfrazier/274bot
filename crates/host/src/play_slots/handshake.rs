@@ -52,9 +52,9 @@ impl SlotLoginState {
         username: &str,
         client: &mut Client,
     ) -> HandshakeOutcome {
-        if !client.ingame {
+        if !client.ingame() {
             sync_offline_title_state(args, username);
-            if !should_handshake(&args.arm, client.ingame) {
+            if !should_handshake(&args.arm, client.ingame()) {
                 let reason = args.arm.relog_park_reason();
                 if self.last_relog_park != Some(reason) {
                     host_log!(
@@ -73,7 +73,7 @@ impl SlotLoginState {
                 publish_login_latched_from_arm(&args.slot_statuses, username, &args.arm);
             }
         }
-        if !client.ingame && should_handshake(&args.arm, client.ingame) {
+        if !client.ingame() && should_handshake(&args.arm, client.ingame()) {
             return self.run_handshake(args, username, client);
         }
         HandshakeOutcome::Proceed {
@@ -104,7 +104,7 @@ impl SlotLoginState {
             return HandshakeOutcome::Continue;
         }
         let Some((login_command, login_world_generation)) =
-            capture_login_authorization(&args.arm, client.ingame)
+            capture_login_authorization(&args.arm, client.ingame())
         else {
             return HandshakeOutcome::Continue;
         };
@@ -181,8 +181,8 @@ impl SlotLoginState {
         #[cfg(test)]
         args.arm.panic_after_queue_for_test();
         if let Some(until) = args.arm.clean_release_admission_at(
-            &client.config.host,
-            client.config.port,
+            &client.config().host,
+            client.config().port,
             Instant::now(),
         ) {
             args.slot_queue
@@ -261,7 +261,7 @@ impl SlotLoginState {
                 }
             }
         }
-        let handshake_lowmem = client.config.lowmem;
+        let handshake_lowmem = client.config().lowmem;
         let hold = Cell::new(None);
         let Some(login) = permit.attempt(
             |cancel| {
@@ -364,7 +364,7 @@ impl SlotLoginState {
         if let Some(slot) = script_slot(&args.slot_scripts, username) {
             slot.lock()
                 .expect("slot mutex poisoned")
-                .pair_world_changed(&client.config.host, client.config.port);
+                .pair_world_changed(&client.config().host, client.config().port);
         }
         if args.arm.stop.load(Ordering::Relaxed) {
             return false;
@@ -493,8 +493,8 @@ impl SlotLoginState {
         if let Some(delay) = args.arm.defer_clean_release_at(
             error,
             login_command,
-            &client.config.host,
-            client.config.port,
+            &client.config().host,
+            client.config().port,
             Instant::now(),
         ) {
             host_log!(
@@ -511,7 +511,7 @@ impl SlotLoginState {
             self.world_round
                 .as_mut()
                 .map(|round| (round, &**worlds.expect("bound public worlds"))),
-            (&client.config.host, client.config.port),
+            (&client.config().host, client.config().port),
             &mut self.backoff,
             rand_core::RngCore::next_u32(&mut rand_core::OsRng),
         );

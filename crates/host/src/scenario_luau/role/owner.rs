@@ -62,7 +62,7 @@ impl Role {
     ) -> Result<(), String> {
         if !snapshot.ingame()
             || snapshot.scene_state() != 2
-            || client.stream.is_none()
+            || !client.stream_connected()
             || inputs.held
         {
             return Ok(());
@@ -89,7 +89,7 @@ impl Role {
         if snapshot.gens().session != relog.snapshot_session
             && snapshot.ingame()
             && snapshot.scene_state() == 2
-            && client.stream.is_some()
+            && client.stream_connected()
             && !inputs.held
         {
             if !inputs.arm.confirms_file_relog(relog.intent, relog.before) {
@@ -121,7 +121,7 @@ impl Role {
         client: &Client,
         snapshot: &GameSnapshot,
     ) -> Result<(), String> {
-        if !snapshot.ingame() || client.stream.is_none() {
+        if !snapshot.ingame() || !client.stream_connected() {
             return Err("bound File session disconnected outside owned terminal logout".into());
         }
         if state.session != Some(snapshot.gens().session) {

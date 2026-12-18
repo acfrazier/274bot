@@ -61,17 +61,21 @@ pub enum ManualMoveIntent {
 
 impl ManualMoveIntent {
     pub(super) fn classify(client: &client_adapter::Client, owner: MouseOwner) -> Option<Self> {
-        if owner != MouseOwner::User || !client.ingame || client.shell.mouse_click_button != 1 {
+        if owner != MouseOwner::User
+            || !client.ingame()
+            || client.input_shell().mouse_click_button != 1
+        {
             return None;
         }
-        let (x, y) = (client.shell.mouse_click_x, client.shell.mouse_click_y);
-        if client.minimap_state == 0 && client_adapter::Client::minimap_hit(x, y).is_some() {
+        let shell = client.input_shell();
+        let (x, y) = (shell.mouse_click_x, shell.mouse_click_y);
+        if client.minimap_state() == 0 && client_adapter::Client::minimap_hit(x, y).is_some() {
             return Some(Self::Minimap);
         }
-        if client.main_modal_id != -1 {
+        if client.main_modal_id() != -1 {
             return None;
         }
-        if client.is_menu_open {
+        if client.is_menu_open() {
             return Self::classify_menu(client, x, y);
         }
         client_adapter::Client::world_viewport_hit(x, y).then_some(Self::Viewport)
@@ -79,11 +83,11 @@ impl ManualMoveIntent {
 
     fn classify_menu(client: &client_adapter::Client, x: i32, y: i32) -> Option<Self> {
         use client_adapter::client_types::MiniMenuAction;
-        if client.menu_area != 0 {
+        if client.menu_area() != 0 {
             return None;
         }
         let row = client.menu_option_at(x, y)?;
-        let mut action = *client.menu_action.get(row as usize)?;
+        let mut action = client.menu_action(row as usize)?;
         if action >= MiniMenuAction::_PRIORITY {
             action -= MiniMenuAction::_PRIORITY;
         }

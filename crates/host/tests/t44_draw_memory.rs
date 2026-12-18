@@ -2682,12 +2682,15 @@ fn append_region_client_event(
 ) {
     let tick = run.snapshot.tick();
     let tile = run.snapshot.tile();
-    let base = (client.map_build_base_x, client.map_build_base_z);
-    let flag = (client.minimap_flag_x, client.minimap_flag_z);
+    let base = client.map_build_base();
+    let flag = (
+        client.as_raw().minimap_flag_x,
+        client.as_raw().minimap_flag_z,
+    );
     let signature = RegionClientSignature {
         tick,
         tile,
-        scene_state: client.scene_state,
+        scene_state: client.scene_state(),
         base,
         flag,
         phase: run.phase,
@@ -2700,7 +2703,7 @@ fn append_region_client_event(
     if run.phase == RegionPhase::AtOrigin && tile == Some((REGION_ORIGIN.x, REGION_ORIGIN.z, 0)) {
         reasons.push("origin_scene_ready");
     }
-    if run.phase == RegionPhase::Walking && client.scene_state == 1 {
+    if run.phase == RegionPhase::Walking && client.scene_state() == 1 {
         reasons.push("natural_scene_state_1");
         run.natural_loading_tick.get_or_insert(tick);
     }
@@ -2722,7 +2725,7 @@ fn append_region_client_event(
             run.overlay_clear_tick.get_or_insert(tick);
         }
     }
-    if client.scene_state == 2
+    if client.scene_state() == 2
         && run.natural_loading_tick.is_some_and(|loading_tick| {
             tick.wrapping_sub(loading_tick) > 0
                 && run
@@ -2741,15 +2744,15 @@ fn append_region_client_event(
     let event = RegionClientEvent {
         tick,
         tile,
-        scene_state: client.scene_state,
+        scene_state: client.scene_state(),
         base,
         centre_zone: (
-            client.map_build_centre_zone_x,
-            client.map_build_centre_zone_z,
+            client.as_raw().map_build_centre_zone_x,
+            client.as_raw().map_build_centre_zone_z,
         ),
         minimap_flag: flag,
-        main_overlay_id: client.main_overlay_id,
-        main_modal_id: client.main_modal_id,
+        main_overlay_id: client.as_raw().main_overlay_id,
+        main_modal_id: client.main_modal_id(),
         phase: run.phase.label(),
         reasons,
         expected_generation: mailbox.generation().saturating_add(1),
@@ -2802,7 +2805,8 @@ fn drive_region_client(
     host::publish_snapshot(&mut run.snapshot, client, drain);
     let tick = run.snapshot.tick();
 
-    if !run.seeded && run.snapshot.ingame() && run.snapshot.attached() && client.scene_state == 2 {
+    if !run.seeded && run.snapshot.ingame() && run.snapshot.attached() && client.scene_state() == 2
+    {
         interact::seed_at(
             client,
             REGION_ORIGIN.level,
@@ -2826,19 +2830,22 @@ fn drive_region_client(
                     "seeded origin not observed within {SEED_SCENE_TICK_BUDGET} server ticks: {observed_tile:?}"
                 ),
             );
-        } else if client.scene_state == 2
+        } else if client.scene_state() == 2
             && run.snapshot.tile() == Some((REGION_ORIGIN.x, REGION_ORIGIN.z, REGION_ORIGIN.level))
         {
             run.phase = RegionPhase::AtOrigin;
             run.origin_tick = Some(tick);
-            run.starting_base = Some((client.map_build_base_x, client.map_build_base_z));
-            run.origin_overlay_flag = Some((client.minimap_flag_x, client.minimap_flag_z));
+            run.starting_base = Some(client.map_build_base());
+            run.origin_overlay_flag = Some((
+                client.as_raw().minimap_flag_x,
+                client.as_raw().minimap_flag_z,
+            ));
         }
     }
 
     if run.phase == RegionPhase::AtOrigin
         && route_requested.load(Ordering::Acquire)
-        && client.scene_state == 2
+        && client.scene_state() == 2
         && run.snapshot.tile() == Some((REGION_ORIGIN.x, REGION_ORIGIN.z, REGION_ORIGIN.level))
     {
         let context = MapContext {
@@ -2955,7 +2962,7 @@ fn drive_region_client(
     }
 
     if run.phase == RegionPhase::Walking && run.last_walk_tick != Some(tick) {
-        if client.scene_state == 1 {
+        if client.scene_state() == 1 {
             run.scene_loading_ticks = run.scene_loading_ticks.saturating_add(1);
             if run.scene_loading_ticks > SCENE_LOADING_TICK_BUDGET {
                 record_route_failure(
@@ -2965,7 +2972,7 @@ fn drive_region_client(
                     ),
                 );
             }
-        } else if client.scene_state == 2 {
+        } else if client.scene_state() == 2 {
             run.movement_ticks = run.movement_ticks.saturating_add(1);
             let tick_budget = run.route_tick_budget.unwrap_or(0);
             if run.movement_ticks > tick_budget {
@@ -3035,9 +3042,9 @@ fn drive_region_client(
         );
     }
     if run.phase == RegionPhase::Arrived
-        && run.starting_base.is_some_and(|starting_base| {
-            starting_base == (client.map_build_base_x, client.map_build_base_z)
-        })
+        && run
+            .starting_base
+            .is_some_and(|starting_base| starting_base == client.map_build_base())
     {
         record_route_failure(
             &mut run,

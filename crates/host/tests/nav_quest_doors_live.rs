@@ -201,7 +201,7 @@ fn save_frame(
 ) -> Result<(), String> {
     client.as_raw_mut().draw = true;
     let mut renderer = client_adapter::render::Renderer::new_prefer(
-        client.config.lowmem,
+        client.config().lowmem,
         client_adapter::render::backend::BackendKind::Cpu,
     );
     let output = client.redraw_with(&mut renderer);
@@ -280,7 +280,7 @@ fn logout_and_wait(client: &mut Client, snapshot: &mut GameSnapshot, pump: &mut 
     if !snapshot.ingame() {
         return true;
     }
-    let ifaces = Arc::clone(&client.ifaces);
+    let ifaces = Arc::clone(client.ifaces());
     client_adapter::logout(client, &ifaces)
         && wait_for(client, snapshot, pump, Duration::from_secs(30), |s| {
             !s.ingame()
@@ -404,7 +404,7 @@ fn live_fortress_disguise_and_secret_wall_use_content_navigation() {
         .expect("prepare CPU client");
     client.as_raw_mut().draw = false;
     client.maininit();
-    assert!(!client.error_loading, "client failed to load");
+    assert!(!client.error_loading(), "client failed to load");
     assert!(
         interact::login(&mut client, &account, &password, false),
         "local login refused"
@@ -920,7 +920,7 @@ fn run_brimhaven_black_arm_kitchen_refusal() {
         .expect("prepare_client failed");
     client.as_raw_mut().draw = false;
     client.maininit();
-    assert!(!client.error_loading);
+    assert!(!client.error_loading());
     assert!(interact::login(&mut client, &account, &password, false));
     let mut snapshot = GameSnapshot::new();
     let mut pump = Pump::new();
@@ -1558,7 +1558,7 @@ fn observe_kitchen_frame(
         }
         KitchenFrameCommand::Logout => {
             if snapshot.ingame() && !control.logout_sent {
-                let ifaces = Arc::clone(&client.ifaces);
+                let ifaces = Arc::clone(client.ifaces());
                 if !client_adapter::logout(client, &ifaces) {
                     client.logout();
                 }
@@ -1706,7 +1706,7 @@ fn seed_phoenix_kitchen_account(
     let mut snapshot = GameSnapshot::new();
     let mut pump = Pump::new();
     let seed_result = (|| -> Result<Value, String> {
-        if client.error_loading {
+        if client.error_loading() {
             return Err("seed client failed to load".into());
         }
         if !interact::login(&mut client, account, password, false) {

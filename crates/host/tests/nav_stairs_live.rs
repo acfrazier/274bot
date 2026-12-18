@@ -127,7 +127,7 @@ fn live_lumbridge_stairs_walk_arm_reaches_operable_stand() {
         .expect("prepare client");
     client.as_raw_mut().draw = false;
     client.maininit();
-    assert!(!client.error_loading, "client failed to load");
+    assert!(!client.error_loading(), "client failed to load");
     assert!(
         interact::login(&mut client, &name, &name, false),
         "local login refused"

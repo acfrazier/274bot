@@ -545,7 +545,7 @@ impl SlotRunner {
                 }
             }
             PrepPhase::Relog => {
-                let ifaces = Arc::clone(&client.ifaces);
+                let ifaces = Arc::clone(client.ifaces());
                 if !client_adapter::logout(client, &ifaces) {
                     return Err("logout interface unavailable in prep".into());
                 }
@@ -590,7 +590,7 @@ impl SlotRunner {
                 self.phase = PrepPhase::WaitSeed;
             }
             PrepPhase::WaitSeed => {
-                if self.capture_baseline_if_ready(client.gens.session) {
+                if self.capture_baseline_if_ready(client.api_gens().session) {
                     self.phase = PrepPhase::Ready;
                 }
             }
@@ -660,14 +660,14 @@ impl SlotRunner {
     }
 
     fn on_running(&mut self, client: &mut Client, hold: bool) {
-        if client.ingame && client.gens.session > self.ledger.last_session {
+        if client.ingame() && client.api_gens().session > self.ledger.last_session {
             self.ledger.relogs = self.ledger.relogs.saturating_add(1);
-            self.ledger.last_session = client.gens.session;
+            self.ledger.last_session = client.api_gens().session;
             self.ledger.last_session_tick = None;
             self.ledger.last_chat_seq = 0;
         }
-        self.ledger.ingame_ready = client.ingame && self.snapshot.scene_state() == 2;
-        if !client.ingame {
+        self.ledger.ingame_ready = client.ingame() && self.snapshot.scene_state() == 2;
+        if !client.ingame() {
             return;
         }
         let tick = self.snapshot.tick();

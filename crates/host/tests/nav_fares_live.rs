@@ -93,7 +93,7 @@ fn coins(snapshot: &GameSnapshot, coin_id: i32) -> i32 {
 fn save_frame(client: &mut Client, snapshot: &GameSnapshot, dir: &Path, name: &str, detail: Value) {
     client.as_raw_mut().draw = true;
     let mut renderer = client_adapter::render::Renderer::new_prefer(
-        client.config.lowmem,
+        client.config().lowmem,
         client_adapter::render::backend::BackendKind::Cpu,
     );
     let client_adapter::render::backend::FrameOutput::PixMap(pixels) =
@@ -148,7 +148,7 @@ fn live_manual_walk_two_fares_sixty_to_zero_and_thirty_refused() {
         let mut client = template.prepare_client(slot as i32 + 1, true).unwrap();
         client.as_raw_mut().draw = false;
         client.maininit();
-        assert!(!client.error_loading);
+        assert!(!client.error_loading());
         assert!(interact::login(&mut client, account, account, false));
         let mut snapshot = GameSnapshot::new();
         let mut pump = Pump::new();
@@ -162,7 +162,7 @@ fn live_manual_walk_two_fares_sixty_to_zero_and_thirty_refused() {
                 .iter()
                 .any(|line| line.text.contains("get tutorial: 1000"))
         });
-        let ifaces = Arc::clone(&client.ifaces);
+        let ifaces = Arc::clone(client.ifaces());
         assert!(client_adapter::logout(&mut client, &ifaces));
         wait_for(&mut client, &mut snapshot, &mut pump, |s| !s.ingame());
         assert!(interact::login(&mut client, account, account, false));
@@ -428,7 +428,7 @@ fn live_shilo_cart_ten_coins_to_zero() {
     let mut client = template.prepare_client(1, true).unwrap();
     client.as_raw_mut().draw = false;
     client.maininit();
-    assert!(!client.error_loading);
+    assert!(!client.error_loading());
     assert!(interact::login(&mut client, &account, &account, false));
     let mut snapshot = GameSnapshot::new();
     let mut pump = Pump::new();
@@ -442,7 +442,7 @@ fn live_shilo_cart_ten_coins_to_zero() {
             .iter()
             .any(|line| line.text.contains("get tutorial: 1000"))
     });
-    let ifaces = Arc::clone(&client.ifaces);
+    let ifaces = Arc::clone(client.ifaces());
     assert!(client_adapter::logout(&mut client, &ifaces));
     wait_for(&mut client, &mut snapshot, &mut pump, |s| !s.ingame());
     assert!(interact::login(&mut client, &account, &account, false));

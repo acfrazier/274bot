@@ -37,7 +37,7 @@ fn capture(peer: &mut Peer, directory: &Path, label: &str) -> Result<Value, Stri
         .map_err(|e| e.to_string())?
         .write_image_data(&pixels)
         .map_err(|e| e.to_string())?;
-    Ok(json!({"path":path,"width":map.width,"height":map.height,"cycle":peer.client.loop_cycle}))
+    Ok(json!({"path":path,"width":map.width,"height":map.height,"cycle":peer.client.loop_cycle()}))
 }
 
 fn event(log: &mut fs::File, phase: &str, value: Value) -> Result<(), String> {
@@ -103,13 +103,13 @@ fn public_chat_style_and_lifetime_377() -> Result<(), String> {
             })
         })?;
         for peer in &mut peers {
-            let ifaces = Arc::clone(&peer.client.ifaces);
+            let ifaces = Arc::clone(peer.client.ifaces());
             if !client_adapter::logout(&mut peer.client, ifaces.as_slice()) {
                 return Err("fixture logout unavailable".into());
             }
         }
         wait_pair(&mut peers, "fixture logout", |peers| {
-            peers.iter().all(|peer| !peer.client.ingame)
+            peers.iter().all(|peer| !peer.client.ingame())
         })?;
         for peer in &mut peers {
             peer.login()?;
@@ -123,11 +123,11 @@ fn public_chat_style_and_lifetime_377() -> Result<(), String> {
                 && peers[1].player_slot(&names[0]).is_some()
         })?;
         for peer in &peers {
-            if peer.client.main_modal_id != -1
-                || peer.client.chat_modal_id != -1
-                || peer.client.dialog_input_open
-                || peer.client.social_input_open
-                || peer.client.chat_public_mode != 0
+            if peer.client.main_modal_id() != -1
+                || peer.client.chat_modal_id() != -1
+                || peer.client.as_raw().dialog_input_open
+                || peer.client.as_raw().social_input_open
+                || peer.client.as_raw().chat_public_mode != 0
             {
                 return Err("public chat needs idle interfaces and public-chat-on".into());
             }
@@ -194,10 +194,10 @@ fn public_chat_style_and_lifetime_377() -> Result<(), String> {
                 .apply_key(true, 0, i32::from(character));
         }
         wait_pair(&mut peers, "normal chat typing", |peers| {
-            peers[0].client.chat_input == INPUT
+            peers[0].client.as_raw().chat_input == INPUT
         })?;
         frames.push(capture(&mut peers[0], &directory, "typed-chat")?);
-        let before_generation = peers[1].client.gens.player_info;
+        let before_generation = peers[1].client.api_gens().player_info;
         peers[0].client.input_shell_mut().apply_key(true, 0, 13);
         let mut seen = false;
         let mut observer_sent = false;
@@ -205,18 +205,18 @@ fn public_chat_style_and_lifetime_377() -> Result<(), String> {
             &mut peers,
             "remote style appearance and natural expiry",
             |peers| {
-                let before = peers[1].client.out.pos;
+                let before = peers[1].client.as_raw().out.pos;
                 for runner in &mut runners {
                     runner.tick(&mut peers[1].client);
                 }
-                observer_sent |= before != peers[1].client.out.pos;
+                observer_sent |= before != peers[1].client.as_raw().out.pos;
                 if let Some(view) = actor_observation(&peers[1].client, Some(actor)) {
                     if !seen
                         && view.overhead_text == Some(TEXT)
                         && view.remaining_cycles > 0
-                        && peers[1].client.gens.player_info > before_generation
+                        && peers[1].client.api_gens().player_info > before_generation
                     {
-                        observations.push(json!({"view":view,"player_info_generation":peers[1].client.gens.player_info}));
+                        observations.push(json!({"view":view,"player_info_generation":peers[1].client.api_gens().player_info}));
                         seen = true;
                     }
                 }
@@ -258,22 +258,23 @@ fn public_chat_style_and_lifetime_377() -> Result<(), String> {
         if ended.overhead_text.is_some() || ended.remaining_cycles != 0 {
             return Err("native bubble did not expire".into());
         }
-        observations
-            .push(json!({"view":ended,"player_info_generation":peers[1].client.gens.player_info}));
+        observations.push(
+            json!({"view":ended,"player_info_generation":peers[1].client.api_gens().player_info}),
+        );
         frames.push(capture(&mut peers[1], &directory, "expired-bubble")?);
         event(&mut log, "runner", runner_receipt.clone())?;
         Ok(())
     })();
     for peer in &mut peers {
-        if peer.client.ingame {
-            let ifaces = Arc::clone(&peer.client.ifaces);
+        if peer.client.ingame() {
+            let ifaces = Arc::clone(peer.client.ifaces());
             if !client_adapter::logout(&mut peer.client, ifaces.as_slice()) && result.is_ok() {
                 result = Err("clean logout unavailable".into());
             }
         }
     }
     if let Err(error) = wait_pair(&mut peers, "clean actor logouts", |peers| {
-        peers.iter().all(|peer| !peer.client.ingame)
+        peers.iter().all(|peer| !peer.client.ingame())
     }) {
         if result.is_ok() {
             result = Err(error);

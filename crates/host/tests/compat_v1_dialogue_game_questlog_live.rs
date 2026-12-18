@@ -224,7 +224,7 @@ impl Fixture {
             }
             return;
         }
-        if self.prep == PrepPhase::WaitLogout && !client.ingame {
+        if self.prep == PrepPhase::WaitLogout && !client.ingame() {
             self.prep = PrepPhase::WaitRelog;
             return;
         }
@@ -304,10 +304,10 @@ impl Fixture {
             self.wrong_page_ready = true;
             self.controls.open_other_quest = false;
         }
-        if self.controls.logout && !client.ingame {
+        if self.controls.logout && !client.ingame() {
             self.saw_logout = true;
         }
-        if self.saw_logout && client.ingame && client.scene_state == 2 {
+        if self.saw_logout && client.ingame() && client.scene_state() == 2 {
             self.relogged = true;
             self.controls.logout = false;
         }
@@ -315,7 +315,7 @@ impl Fixture {
 
     fn prepare(&mut self, client: &mut Client) -> Result<(), String> {
         match self.prep {
-            PrepPhase::Initial if client.ingame && client.scene_state == 2 => {
+            PrepPhase::Initial if client.ingame() && client.scene_state() == 2 => {
                 interact::mainland_hop(client);
                 self.prep = PrepPhase::SendInitialTutorial;
             }
@@ -326,15 +326,15 @@ impl Fixture {
             PrepPhase::WaitInitialTutorial
                 if scenario::tutorial::tutorial_confirmed(&self.snapshot, 0) =>
             {
-                let ifaces = Arc::clone(&client.ifaces);
+                let ifaces = Arc::clone(client.ifaces());
                 if !client_adapter::logout(client, &ifaces) {
                     return Err("tutorial preparation logout was refused".into());
                 }
                 self.prep = PrepPhase::WaitLogout;
             }
             PrepPhase::WaitRelog
-                if client.ingame
-                    && client.scene_state == 2
+                if client.ingame()
+                    && client.scene_state() == 2
                     && self
                         .snapshot
                         .side_tabs()
@@ -384,7 +384,7 @@ impl Fixture {
     }
 
     fn seed_ready(&self, client: &Client) -> bool {
-        if !client.ingame || client.scene_state != 2 {
+        if !client.ingame() || client.scene_state() != 2 {
             return false;
         }
         let stat = |name: &str| {
@@ -475,7 +475,7 @@ impl Fixture {
             self.open_other_quest(client);
         }
         if self.controls.logout && !self.logout_sent {
-            let ifaces = Arc::clone(&client.ifaces);
+            let ifaces = Arc::clone(client.ifaces());
             if !client_adapter::logout(client, &ifaces) {
                 self.error = Some("live stop/relog logout was refused".into());
                 return;

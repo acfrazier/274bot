@@ -1709,7 +1709,7 @@ impl Runtime {
         if !self.actors[index]
             .latest
             .as_ref()
-            .is_some_and(|raw| raw.player_info_sequence == client.gens.player_info)
+            .is_some_and(|raw| raw.player_info_sequence == client.api_gens().player_info)
         {
             return;
         }
@@ -1953,7 +1953,8 @@ impl Runtime {
                     return Ok(());
                 }
                 if next >= actor.seed.len() {
-                    let snapshot = item_snapshot(&actor.snapshot, false, client.gens.inv > 0)?;
+                    let snapshot =
+                        item_snapshot(&actor.snapshot, false, client.api_gens().inv > 0)?;
                     if !snapshot_matches_seed(&snapshot, &actor.seed) {
                         return Err(format!("observed seeded inventory differs from requested fresh-account setup for {}: {:?}", actor.account, snapshot.quantities));
                     }
@@ -2240,7 +2241,8 @@ impl Runtime {
             actor.pending_drop = None;
             actor.helper_drop_index += 1;
             if actor.helper_drop_index == actor.helper_drops.len() {
-                let final_inventory = item_snapshot(&actor.snapshot, false, client.gens.inv > 0)?;
+                let final_inventory =
+                    item_snapshot(&actor.snapshot, false, client.api_gens().inv > 0)?;
                 if final_inventory.occupied_slots != Some(0) {
                     return Err(
                         "helper real Drop sequence did not empty the seeded inventory".into(),
@@ -2396,7 +2398,7 @@ impl Runtime {
             quantity: u32::try_from(ground.count)
                 .map_err(|_| "competitor visible pumpkin has an invalid quantity")?,
         };
-        let scene_generation = client.gens.scene;
+        let scene_generation = client.api_gens().scene;
         let checkpoint = client.packet_checkpoint();
         let result = Interactions::new(&actor.snapshot, client)
             .interact(OpTarget::GroundItem(ground), ActionSpec::Label(label));
@@ -2491,6 +2493,7 @@ fn record_bank_callback(
     .map_err(|_| "bank callback host log ordinal overflowed")?;
     let actor = &runtime.actors[runtime.main_index];
     let mut inventory_packets = client
+        .as_raw()
         .inventory_packet_states()
         .iter()
         .map(|(&component, state)| BankInventoryPacketObservation {
@@ -2509,7 +2512,7 @@ fn record_bank_callback(
     };
     let bank_changed = actor.snapshot.bank_loaded()
         && runtime.bank_callbacks.last().is_none_or(|previous| {
-            previous.session_generation != client.gens.session
+            previous.session_generation != client.api_gens().session
                 || previous.bank_generation != actor.snapshot.bank_session_generation()
                 || !previous.bank_loaded
                 || full_observation(&previous.inventory_packets)
@@ -2524,13 +2527,13 @@ fn record_bank_callback(
         tick: actor
             .latest
             .as_ref()
-            .filter(|frame| frame.client_session_generation == client.gens.session)
+            .filter(|frame| frame.client_session_generation == client.api_gens().session)
             .map(|frame| frame.tick),
         player_info_changed,
-        session_generation: client.gens.session,
+        session_generation: client.api_gens().session,
         bank_generation: actor.snapshot.bank_session_generation(),
         bank_component: actor.snapshot.bank_component_id(),
-        modal_stamp: client.main_modal_packet_state().opened_observation,
+        modal_stamp: client.as_raw().main_modal_packet_state().opened_observation,
         bank_loaded: actor.snapshot.bank_loaded(),
         bank_snapshot: bank,
         inventory_packets,
@@ -2579,7 +2582,7 @@ fn capture_raw_frame(
     let inventory = item_snapshot(
         snapshot,
         false,
-        snapshot.inventory_size() == i32::from(INVENTORY_CAPACITY) && client.gens.inv > 0,
+        snapshot.inventory_size() == i32::from(INVENTORY_CAPACITY) && client.api_gens().inv > 0,
     )?;
     let bank_open = snapshot.bank_component_id() >= 0;
     let bank_loaded = bank_open && snapshot.bank_loaded();
@@ -2588,9 +2591,10 @@ fn capture_raw_frame(
     } else {
         None
     };
-    let worn = worn_snapshot(snapshot, client.gens.inv > 0);
+    let worn = worn_snapshot(snapshot, client.api_gens().inv > 0);
     let ground_state =
-        if snapshot.scene_state() == 2 && snapshot.scene().available && client.gens.world > 0 {
+        if snapshot.scene_state() == 2 && snapshot.scene().available && client.api_gens().world > 0
+        {
             GroundPageState::Complete
         } else if snapshot.scene_state() == 2 {
             GroundPageState::Partial
@@ -2626,8 +2630,8 @@ fn capture_raw_frame(
         actor: actor_ref,
         tick: u64::from(snapshot.tick()),
         observation_sequence,
-        player_info_sequence: client.gens.player_info,
-        client_session_generation: client.gens.session,
+        player_info_sequence: client.api_gens().player_info,
+        client_session_generation: client.api_gens().session,
         position,
         inventory,
         bank,
@@ -2639,9 +2643,9 @@ fn capture_raw_frame(
         server_cycle: None,
         output_phase: None,
         visible_players,
-        inventory_generation: client.gens.inv,
-        ground_generation: client.gens.world,
-        scene_generation: client.gens.scene,
+        inventory_generation: client.api_gens().inv,
+        ground_generation: client.api_gens().world,
+        scene_generation: client.api_gens().scene,
     })
 }
 
@@ -9447,10 +9451,10 @@ mod tests {
             client_adapter::io::ServerProt289::PLAYER_INFO,
             &mut player_info,
         );
-        assert!(client.ingame);
-        assert_eq!(client.gens.player_info, 1);
+        assert!(client.ingame());
+        assert_eq!(client.api_gens().player_info, 1);
         runtime.on_frame(&mut client, "receiver", true, &data);
-        let player_info_sequence = client.gens.player_info;
+        let player_info_sequence = client.api_gens().player_info;
         assert_eq!(runtime.actors[0].raw_frames.len(), 1);
         assert!(runtime.actors[0].raw_frames[0].ground.rows.is_empty());
         let item_bytes = u16::try_from(PUMPKIN_ID).unwrap().to_be_bytes();
@@ -9462,10 +9466,10 @@ mod tests {
             client_adapter::io::ServerProt289::ZONE_OBJ_ADD,
             &mut object_add,
         );
-        assert!(client.ingame);
+        assert!(client.ingame());
         runtime.on_frame(&mut client, "receiver", false, &data);
         assert_eq!(runtime.error, None);
-        assert_eq!(client.gens.player_info, player_info_sequence);
+        assert_eq!(client.api_gens().player_info, player_info_sequence);
         assert_eq!(runtime.actors[0].raw_frames.len(), 1);
         assert_eq!(runtime.actors[0].competitor_takes.len(), 1);
         let take = &runtime.actors[0].competitor_takes[0];
@@ -9551,7 +9555,7 @@ mod tests {
             let frame = &runtime.actors[0].raw_frames[0];
             assert_eq!(frame.actor.account_id, "receiver");
             assert_eq!(frame.actor.player_name, "Receiver");
-            assert_eq!(frame.player_info_sequence, client.gens.player_info);
+            assert_eq!(frame.player_info_sequence, client.api_gens().player_info);
             assert_eq!(frame.observation_sequence, 1);
             assert_eq!(runtime.observation_sequence, 1);
             assert!(matches!(runtime.actors[0].prep, PrepStage::Relog));
@@ -9562,7 +9566,7 @@ mod tests {
             assert_eq!(runtime.actors[0].raw_frames.len(), 2);
             assert_eq!(
                 runtime.actors[0].raw_frames[1].player_info_sequence,
-                client.gens.player_info
+                client.api_gens().player_info
             );
             assert_eq!(runtime.observation_sequence, 2);
         }

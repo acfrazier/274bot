@@ -92,7 +92,7 @@ fn wait_for(
             snapshot.tile(),
             snapshot.chat_continue_component_id(),
             option_texts(snapshot),
-            client.out.pos,
+            client.as_raw().out.pos,
             snapshot
                 .chat_lines()
                 .iter()
@@ -172,7 +172,7 @@ fn live_engine_a_native_menu_talk_continue_choice() {
         .expect("prepare disposable live client");
     client.as_raw_mut().draw = false;
     client.maininit();
-    assert!(!client.error_loading, "client failed to load");
+    assert!(!client.error_loading(), "client failed to load");
     assert!(interact::login(&mut client, &account, &account, false));
 
     let mut snapshot = GameSnapshot::new();
@@ -257,8 +257,7 @@ fn live_engine_a_native_menu_talk_continue_choice() {
         );
         let checkpoint = client_adapter::capture_packet_checkpoint(&client);
         let local_route = client
-            .local_player
-            .as_ref()
+            .local_player()
             .map(|player| (player.route_x[0], player.route_z[0]));
         let talk_result = Interactions::new(&snapshot, &mut client)
             .interact(OpTarget::Npc(banker), ActionSpec::Label(TALK_TO.into()));
@@ -290,11 +289,11 @@ fn live_engine_a_native_menu_talk_continue_choice() {
             snapshot.tile(),
             banker.index,
             banker.tile,
-            client.try_move_path,
-            client.minimap_flag_x,
-            client.minimap_flag_z,
-            client.map_build_base_x,
-            client.map_build_base_z,
+            client.as_raw().try_move_path,
+            client.as_raw().minimap_flag_x,
+            client.as_raw().minimap_flag_z,
+            client.as_raw().map_build_base_x,
+            client.as_raw().map_build_base_z,
         );
         (banker.index, banker.tile, format!("{talk_result:?}"))
     };
@@ -303,7 +302,9 @@ fn live_engine_a_native_menu_talk_continue_choice() {
         &mut snapshot,
         &mut pump,
         "banker Continue prompt",
-        |current, state| state.chat_continue_component_id() >= 0 && !current.resumed_pause_button,
+        |current, state| {
+            state.chat_continue_component_id() >= 0 && !current.as_raw().resumed_pause_button
+        },
     );
 
     let continue_id = snapshot.chat_continue_component_id();
@@ -374,7 +375,7 @@ fn live_engine_a_native_menu_talk_continue_choice() {
             &mut pump,
             phase,
             |current, state| {
-                state.chat_continue_component_id() >= 0 && !current.resumed_pause_button
+                state.chat_continue_component_id() >= 0 && !current.as_raw().resumed_pause_button
             },
         );
         let component_id = snapshot.chat_continue_component_id();

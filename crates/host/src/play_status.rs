@@ -287,17 +287,13 @@ pub fn player_world_tile(
 }
 
 /// The local player's world tile `(x, z, level)` from the scene origin,
-/// route head, and [`Client::minusedlevel`] — the same level
+/// route head, and [`Client::minused_level`] — the same level
 /// [`GameSnapshot::tile`] and [`nav_executor::Traveller::follow`] use.
 pub fn player_here_tile(c: &Client) -> Option<(i32, i32, i32)> {
-    c.local_player.as_ref().map(|lp| {
-        let (tx, tz) = player_world_tile(
-            c.map_build_base_x,
-            c.map_build_base_z,
-            lp.route_x[0],
-            lp.route_z[0],
-        );
-        (tx, tz, c.minusedlevel)
+    c.local_player().map(|lp| {
+        let (base_x, base_z) = c.map_build_base();
+        let (tx, tz) = player_world_tile(base_x, base_z, lp.route_x[0], lp.route_z[0]);
+        (tx, tz, c.minused_level())
     })
 }
 
@@ -362,11 +358,7 @@ impl Default for SlotStatus {
 /// `SlotLoop`. The status row keeps only what `Client.stream` still
 /// exposes.
 pub fn copy_stream_bytes(c: &Client, s: &mut SlotStatus) {
-    let (bi, bo) = c
-        .stream
-        .as_ref()
-        .map(|st| (st.bytes_in(), st.bytes_out()))
-        .unwrap_or((0, 0));
+    let (bi, bo) = c.stream_traffic().unwrap_or((0, 0));
     s.bytes_in = bi;
     s.bytes_out = bo;
 }

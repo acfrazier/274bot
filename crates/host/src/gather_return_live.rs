@@ -161,7 +161,7 @@ fn live_draynor_small_net_waits_out_exclusion_then_catches() {
                 return;
             }
             frame(client, &frame_cell, &frame_account);
-            if client.ingame && client.scene_state == 2 {
+            if client.ingame() && client.scene_state() == 2 {
                 let mut snapshot = snapshot.lock();
                 let mut last_tick = last_tick.lock();
                 snapshot.rebuild(client);

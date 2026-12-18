@@ -605,7 +605,7 @@ pub(super) fn frame(client: &mut Client, shared: &Mutex<Cell>, account: &str) {
     let now = Instant::now();
     let capture = {
         let mut cell = shared.lock();
-        if client.ingame && client.scene_state == 2 {
+        if client.ingame() && client.scene_state() == 2 {
             cell.trace.live_held = Some(count(snapshot.inventory(), COINS));
             cell.trace.live_bank_open = Some(snapshot.bank_component_id() >= 0);
             cell.facts = read_facts(&snapshot, cell.watch, &cell.facts);
@@ -690,7 +690,10 @@ pub(super) fn frame(client: &mut Client, shared: &Mutex<Cell>, account: &str) {
                     let _ = interact::cheat(client, cheat);
                     cell.seeded += 1;
                     cell.last_action = now;
-                } else if client.ingame && client.scene_state == 2 && (cell.seed_ready)(&snapshot) {
+                } else if client.ingame()
+                    && client.scene_state() == 2
+                    && (cell.seed_ready)(&snapshot)
+                {
                     cell.phase = Prep::Ready;
                     cell.started = Some(now);
                     cell.trace.preparation_ms =

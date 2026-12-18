@@ -47,7 +47,7 @@ pub(crate) fn native_bank_seed(
         kind: StepKind::Perform {
             send: Box::new(move |c, _| {
                 for seed in &seeds {
-                    if !native_seed_definition_valid(&c.cache.objs, *seed) {
+                    if !native_seed_definition_valid(&c.cache().objs, *seed) {
                         return false;
                     }
                 }

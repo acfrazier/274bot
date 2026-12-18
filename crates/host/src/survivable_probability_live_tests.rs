@@ -71,7 +71,7 @@ impl Rig {
             if ingame && !self.was_ingame {
                 bot.guard.condition.session_started(
                     self.snapshot.tick(),
-                    self.client.chat_seq as i32,
+                    self.client.chat_seq() as i32,
                     condition_tables(&self.world),
                 );
             }
@@ -101,7 +101,7 @@ impl Rig {
             let navs = self.navs.lock().unwrap();
             let bot = &navs[&self.name];
             let fact = bot.guard.condition.published();
-            let hits = self.client.local_player.as_ref().map(|player| {
+            let hits = self.client.local_player().map(|player| {
                 json!({
                     "values": player.entity.damage_values,
                     "types": player.entity.damage_types,
@@ -154,7 +154,7 @@ impl Rig {
 
     fn logout_clean(&mut self) {
         self.send(|_, client| {
-            let ifaces = Arc::clone(&client.ifaces);
+            let ifaces = Arc::clone(client.ifaces());
             assert!(
                 client_adapter::logout(client, &ifaces),
                 "logout button unavailable"
@@ -289,7 +289,7 @@ fn prepare(
         .unwrap();
     client.as_raw_mut().draw = false;
     client.maininit();
-    assert!(!client.error_loading);
+    assert!(!client.error_loading());
     assert!(interact::login(&mut client, name, name, false));
     let mut rig = Rig {
         client,

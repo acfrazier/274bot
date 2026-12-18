@@ -342,10 +342,10 @@ pub(super) fn accountleveler_bank_state(c: &client_adapter::Client) -> (usize, b
         None
     }
 
-    if c.main_modal_id < 0 {
+    if c.main_modal_id() < 0 {
         return (0, false);
     }
-    let Some(bank_id) = find_withdraw_grid(c, c.main_modal_id) else {
+    let Some(bank_id) = find_withdraw_grid(c, c.main_modal_id()) else {
         return (0, false);
     };
     let Some(component) = c.if_(bank_id as usize) else {

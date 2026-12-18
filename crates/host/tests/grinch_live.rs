@@ -216,8 +216,8 @@ mod return_boundary {
             let scene = self.snapshot.scene_state();
             if self.last_tick != Some(tick) || self.last_scene != Some(scene) {
                 self.frames.push(json!({
-                    "tick": tick, "player_info": client.gens.player_info,
-                    "scene": scene, "base": [client.map_build_base_x, client.map_build_base_z],
+                    "tick": tick, "player_info": client.api_gens().player_info,
+                    "scene": scene, "base": [client.as_raw().map_build_base_x, client.as_raw().map_build_base_z],
                     "server": self.snapshot.tile(),
                     "render": self.snapshot.local_player().map(|p| p.player.actor.tile),
                     "energy": self.snapshot.runenergy(), "held": held(&self.snapshot),
@@ -235,7 +235,7 @@ mod return_boundary {
                 }
                 return;
             }
-            if hold || !client.ingame || scene != 2 || self.last_tick == Some(tick) {
+            if hold || !client.ingame() || scene != 2 || self.last_tick == Some(tick) {
                 return;
             }
             self.last_tick = Some(tick);

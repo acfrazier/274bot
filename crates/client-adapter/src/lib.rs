@@ -79,23 +79,19 @@ pub use snapshot::SnapshotExt;
 
 #[cfg(feature = "live")]
 pub use client::{
-    active_pair, core, debug_enabled, login_rsa, profiling, render_debug_enabled, session, sound,
-    tls, transport, unpack, util, ClientAdoptionError, ClientSessionConfig, ClientSessionProfile,
-    JAVA_LOGIN_RSAE, JAVA_LOGIN_RSAN, PROD_LOGIN_RSAE, PROD_LOGIN_RSAN,
+    login_rsa, profiling, session, sound, tls, transport, unpack, util, ClientAdoptionError,
+    ClientSessionProfile, JAVA_LOGIN_RSAE, JAVA_LOGIN_RSAN, PROD_LOGIN_RSAE, PROD_LOGIN_RSAN,
 };
 
 #[cfg(feature = "live")]
 pub mod client_types {
     //! Live client support types re-exported from `crates/client`.
-    pub use client::client::client::{
-        AssetFetchError, LocalAnimationUpdate, MainModalPacketState, SessionExitReason,
-    };
+    pub use client::client::client::{AssetFetchError, LocalAnimationUpdate, SessionExitReason};
     #[cfg(feature = "scenario-observe")]
     pub use client::client::DecodedDomainWatermark;
     pub use client::client::{
-        present, skill, Client as RawClient, ClientConfig, ClientGens, ClientNpc, ClientPlayer,
-        GameShell, LoginError, LoginStage, LoginTransportError, MiniMenuAction, Skill, APPLET_H,
-        APPLET_W,
+        present, ClientConfig, ClientNpc, ClientPlayer, GameShell, LoginError, MiniMenuAction,
+        APPLET_H, APPLET_W,
     };
 }
 

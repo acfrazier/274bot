@@ -119,10 +119,10 @@ fn capture(
     mut receipt: serde_json::Value,
 ) -> Result<PathBuf, String> {
     let mut renderer = client_adapter::render::Renderer::new_prefer(
-        client.config.lowmem,
+        client.config().lowmem,
         client_adapter::render::backend::BackendKind::Cpu,
     );
-    let was_draw = client.draw;
+    let was_draw = client.draw_enabled();
     client.set_draw(true);
     let frame = client.redraw_with(&mut renderer);
     client.set_draw(was_draw);
@@ -141,7 +141,7 @@ fn capture(
             ]
         })
         .collect();
-    receipt["frame"] = json!({"ingame": client.ingame, "scene_state": client.scene_state});
+    receipt["frame"] = json!({"ingame": client.ingame(), "scene_state": client.scene_state()});
     scenario::shot::write_shot(
         directory,
         "01-running-blocked",

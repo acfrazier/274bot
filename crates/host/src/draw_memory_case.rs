@@ -215,10 +215,10 @@ pub(crate) fn paint(
     let Some(control) = control else {
         return redraw(client).0;
     };
-    let simulation_scene_state = client.scene_state;
-    let loading = client.ingame && control.loading.load(Ordering::Acquire);
+    let simulation_scene_state = client.scene_state();
+    let loading = client.ingame() && control.loading.load(Ordering::Acquire);
     let (paint_scene_state, (output, census)) =
-        client.paint_loading_scene(loading, |client| (client.scene_state, redraw(client)));
+        client.paint_loading_scene(loading, |client| (client.scene_state(), redraw(client)));
     control.record(
         identity,
         simulation_scene_state,

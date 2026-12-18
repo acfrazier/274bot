@@ -46,7 +46,8 @@ pub(in crate::session) fn camera_path_yaw(
 /// corridor does not twitch; ease velocity is ours, not the keycam field
 /// (`follow_camera` would double-integrate it).
 pub(in crate::session) fn apply_path_camera(client: &mut Client, sampled: Option<i32>) {
-    if client.shell.key_held[1] == 1 || client.shell.key_held[2] == 1 {
+    let keys = &client.input_shell().key_held;
+    if keys[1] == 1 || keys[2] == 1 {
         return;
     }
     let Some(sampled) = sampled else {
@@ -57,7 +58,7 @@ pub(in crate::session) fn apply_path_camera(client: &mut Client, sampled: Option
     let Some(target) = hold.desired else {
         return;
     };
-    let (yaw, v) = nav_planner::camera::ease_yaw(client.orbit_camera_yaw, target, hold.vel);
+    let (yaw, v) = nav_planner::camera::ease_yaw(client.orbit_camera_yaw(), target, hold.vel);
     hold.vel = v;
     api::interact::Driver::set_orbit_camera_yaw(client, yaw);
 }

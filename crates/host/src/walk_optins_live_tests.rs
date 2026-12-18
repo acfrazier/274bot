@@ -89,13 +89,13 @@ impl LiveState {
     fn frame(&mut self, client: &mut client_adapter::Client, cell: Cell) {
         client.set_draw(true);
         self.snapshot.rebuild(client);
-        self.ingame = client.ingame;
-        self.scene_state = client.scene_state;
-        if !client.ingame {
+        self.ingame = client.ingame();
+        self.scene_state = client.scene_state();
+        if !client.ingame() {
             self.saw_offline |= self.logout_sent;
             return;
         }
-        if client.scene_state != 2 {
+        if client.scene_state() != 2 {
             return;
         }
         if self.primed.is_none() {
@@ -138,7 +138,7 @@ impl LiveState {
             return;
         }
         if !self.logout_sent && self.primed.unwrap().elapsed() >= Duration::from_secs(2) {
-            let ifaces = Arc::clone(&client.ifaces);
+            let ifaces = Arc::clone(client.ifaces());
             self.logout_sent = client_adapter::logout(client, &ifaces);
             return;
         }

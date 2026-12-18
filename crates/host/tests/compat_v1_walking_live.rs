@@ -139,7 +139,7 @@ impl FrameState {
         let snapshot = self.snapshot.get_or_insert_with(GameSnapshot::new);
         let drain = pump.drain_client(client);
         host::publish_snapshot(snapshot, client, drain);
-        self.ready = client.ingame && client.scene_state == 2 && snapshot.tile().is_some();
+        self.ready = client.ingame() && client.scene_state() == 2 && snapshot.tile().is_some();
     }
 }
 

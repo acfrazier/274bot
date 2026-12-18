@@ -206,7 +206,9 @@ impl SlotLoop {
     /// Advance only entity and presentation state, including cutscene camera
     /// updates. Never replay I/O or input timers.
     pub(crate) fn recover_entity_cycles(&mut self, client: &mut Client, now: Instant) {
-        if !client.ingame || client.error_loading || client.gens.session != self.pump.last().session
+        if !client.ingame()
+            || client.error_loading()
+            || client.api_gens().session != self.pump.last().session
         {
             self.entity_cycle_at = None;
             return;
@@ -258,7 +260,7 @@ impl SlotLoop {
 
     pub(crate) fn after_drain(&mut self, client: &mut Client) -> DrainResult {
         let result = self.pump.drain_client(client);
-        if result.session_changed || (!client.ingame && self.snapshot.ingame()) {
+        if result.session_changed || (!client.ingame() && self.snapshot.ingame()) {
             self.guardian_session = self.guardian_session.wrapping_add(1);
             self.guardian = Guardian::in_session(self.guardian_session);
             self.guardian_status = RandomStatus::default();
@@ -272,7 +274,7 @@ impl SlotLoop {
     }
 
     pub(crate) fn apply_auto_run(&mut self, client: &mut Client) {
-        let energy = client.runenergy;
+        let energy = client.runenergy();
         if let Some(echo) = run_echo(client) {
             self.run_on = echo;
         }
@@ -281,13 +283,13 @@ impl SlotLoop {
         }
         let policy = self.run_policy.resolved();
         let modal_free = crate::auto_run::modal_free(
-            client.main_modal_id,
-            client.chat_modal_id,
-            client.side_modal_id,
+            client.main_modal_id(),
+            client.chat_modal_id(),
+            client.side_modal_id(),
         );
         let defer_auto_run = self.run_policy.should_defer_auto_run();
         if self.snapshot.local_player().is_some()
-            && auto_run_ready(client.ingame, client.scene_state)
+            && auto_run_ready(client.ingame(), client.scene_state())
             && modal_free
             && auto_run_tick(energy, self.run_on, policy)
             && !defer_auto_run
@@ -302,9 +304,9 @@ impl SlotLoop {
                 Category::InteractTrace,
                 Level::Debug,
                 "auto-run press energy={energy} main={} chat={} side={} run_sends={}",
-                client.main_modal_id,
-                client.chat_modal_id,
-                client.side_modal_id,
+                client.main_modal_id(),
+                client.chat_modal_id(),
+                client.side_modal_id(),
                 self.run_sends
             );
         }

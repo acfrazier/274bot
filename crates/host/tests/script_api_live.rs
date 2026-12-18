@@ -368,7 +368,7 @@ fn pre_relog_tutorial_step(
 /// one-shot command, needed where that relog consumed the login. An unlatched
 /// slot with auto-login would also reconnect by itself.
 fn logout_then_login(client: &mut Client, arm: &SlotArm) -> Result<(), String> {
-    let ifaces = Arc::clone(&client.ifaces);
+    let ifaces = Arc::clone(client.ifaces());
     if client_adapter::logout(client, &ifaces) {
         arm.arm_explicit_login();
         Ok(())
@@ -475,7 +475,8 @@ fn fixture_frame(
             .inventory
             .iter()
             .filter_map(|(&slot, &id)| {
-                (id == LOGS && !inventory.contains_key(&slot)).then_some((client.gens.player, slot))
+                (id == LOGS && !inventory.contains_key(&slot))
+                    .then_some((client.api_gens().player, slot))
             })
             .collect::<Vec<_>>();
         state.emptied.extend(emptied);
@@ -508,11 +509,13 @@ fn fixture_frame(
                 state.bank_axe_after = Some(bank_axe_count);
             }
         }
-        if client.main_modal_id == JOURNAL_ROOT && client.journal_paint_hidden() {
+        if client.main_modal_id() == JOURNAL_ROOT && client.journal_paint_hidden() {
             state.hidden_journals += 1;
             state.normal_closed = false;
         }
-        if state.hidden_journals > 0 && client.main_modal_id == -1 && !client.journal_paint_hidden()
+        if state.hidden_journals > 0
+            && client.main_modal_id() == -1
+            && !client.journal_paint_hidden()
         {
             state.normal_closed = true;
         }
@@ -537,7 +540,7 @@ fn fixture_frame(
         }
         return;
     }
-    if !client.ingame && (state.phase == 3 || (journal && state.phase == 7)) {
+    if !client.ingame() && (state.phase == 3 || (journal && state.phase == 7)) {
         state.phase += 1;
         return;
     }
@@ -546,7 +549,7 @@ fn fixture_frame(
     }
     let result = (|| -> Result<(), String> {
         match state.phase {
-            0 if client.ingame && client.scene_state == 2 => {
+            0 if client.ingame() && client.scene_state() == 2 => {
                 interact::mainland_hop(client);
                 state.phase = 1;
             }
@@ -600,8 +603,8 @@ fn fixture_frame(
                     );
                 }
             },
-            4 if client.ingame
-                && client.scene_state == 2
+            4 if client.ingame()
+                && client.scene_state() == 2
                 && snapshot
                     .side_tabs()
                     .iter()
@@ -635,8 +638,8 @@ fn fixture_frame(
                 state.phase = 7;
             }
             8 if journal
-                && client.ingame
-                && client.scene_state == 2
+                && client.ingame()
+                && client.scene_state() == 2
                 && snapshot.quest_statuses().iter().any(|row| {
                     row.name == "Romeo & Juliet" && row.status() == QuestListStatus::InProgress
                 }) =>
@@ -705,8 +708,8 @@ fn fixture_frame(
                 let cook_red = snapshot.quest_statuses().iter().any(|row| {
                     row.name == "Cook's Assistant" && row.status() == QuestListStatus::NotStarted
                 });
-                if client.ingame
-                    && client.scene_state == 2
+                if client.ingame()
+                    && client.scene_state() == 2
                     && wielded
                     && empty
                     && level_one

@@ -487,7 +487,7 @@ fn partner_step(
     use api::interact::Interactions;
     let mut snapshot = api::snapshot::GameSnapshot::new();
     snapshot.rebuild(client);
-    if !(client.ingame && client.scene_state == 2) {
+    if !(client.ingame() && client.scene_state() == 2) {
         return;
     }
     let tick = u64::from(snapshot.tick());
@@ -764,8 +764,8 @@ fn live_pvp_switch_t2_t3_t4_in_a_pen() {
                     &partners[*index],
                 );
                 if !*is_holder
-                    && client.ingame
-                    && client.scene_state == 2
+                    && client.ingame()
+                    && client.scene_state() == 2
                     && !hook_walk_set.swap(true, std::sync::atomic::Ordering::Relaxed)
                 {
                     let mut snapshot = api::snapshot::GameSnapshot::new();

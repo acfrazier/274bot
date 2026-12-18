@@ -303,35 +303,39 @@ fn assert_377_client(client: &Client, lowmem: bool) -> Result<(), String> {
             client.revision().as_i32()
         ));
     }
-    if client.config.lowmem != lowmem {
+    if client.config().lowmem != lowmem {
         return Err(format!(
             "prepared client lowmem={} does not match requested mode {lowmem}",
-            client.config.lowmem
+            client.config().lowmem
         ));
     }
-    if !client.cache_from_shared {
+    if !client.as_raw().cache_from_shared {
         return Err("prepared client did not retain the production shared cache".into());
     }
-    let Some(sidecar) = client.cache.revision_377.as_deref() else {
+    let Some(sidecar) = client.cache().revision_377.as_deref() else {
         return Err("prepared 377 client fell back to a legacy cache without 377 sidecars".into());
     };
     let config = &sidecar.config;
-    if client.cache.locs.is_empty()
-        || client.cache.loc_morphs.is_empty()
-        || client.cache.loc_morphs.len() >= client.cache.locs.len()
+    if client.cache().locs.is_empty()
+        || client.cache().loc_morphs.is_empty()
+        || client.cache().loc_morphs.len() >= client.cache().locs.len()
     {
         return Err(format!(
             "377 location cache is empty or its morph records are not sparse: locations={}, morphs={}",
-            client.cache.locs.len(),
-            client.cache.loc_morphs.len()
+            client.cache().locs.len(),
+            client.cache().loc_morphs.len()
         ));
     }
     for (name, decoded, adapted) in [
-        ("objs", config.objs.len(), client.cache.objs.len()),
-        ("npcs", config.npcs.len(), client.cache.npcs.len()),
-        ("seqs", config.seqs.len(), client.cache.seqs.len()),
-        ("varps", config.varps.len(), client.cache.varps.len()),
-        ("varbits", config.varbits.len(), client.cache.varbits.len()),
+        ("objs", config.objs.len(), client.cache().objs.len()),
+        ("npcs", config.npcs.len(), client.cache().npcs.len()),
+        ("seqs", config.seqs.len(), client.cache().seqs.len()),
+        ("varps", config.varps.len(), client.cache().varps.len()),
+        (
+            "varbits",
+            config.varbits.len(),
+            client.cache().varbits.len(),
+        ),
     ] {
         if decoded == 0 || decoded != adapted {
             return Err(format!(
@@ -339,11 +343,11 @@ fn assert_377_client(client: &Client, lowmem: bool) -> Result<(), String> {
             ));
         }
     }
-    if client.ifaces.iter().all(Option::is_none)
-        || sidecar.interfaces.type1_fields.len() != client.ifaces.len()
-        || sidecar.interfaces.null_string_masks.len() != client.ifaces.len()
-        || sidecar.interfaces.initial_overlays.len() != client.ifaces_mut.len()
-        || sidecar.interfaces.initial_overlays.len() != client.ifaces.len()
+    if client.ifaces().iter().all(Option::is_none)
+        || sidecar.interfaces.type1_fields.len() != client.ifaces().len()
+        || sidecar.interfaces.null_string_masks.len() != client.ifaces().len()
+        || sidecar.interfaces.initial_overlays.len() != client.as_raw().ifaces_mut.len()
+        || sidecar.interfaces.initial_overlays.len() != client.ifaces().len()
     {
         return Err(
             "377 interface sidecars are absent or not aligned with decoded components".into(),
@@ -399,13 +403,15 @@ fn retained_377_template_shares_mode_correct_revision_bound_caches() -> Result<(
     for client in [&high_a, &high_b] {
         assert_377_client(client, false)?;
     }
-    if !Arc::ptr_eq(&low_a.cache, &low_b.cache)
-        || !Arc::ptr_eq(&high_a.cache, &high_b.cache)
-        || Arc::ptr_eq(&low_a.cache, &high_a.cache)
+    if !Arc::ptr_eq(low_a.cache(), low_b.cache())
+        || !Arc::ptr_eq(high_a.cache(), high_b.cache())
+        || Arc::ptr_eq(low_a.cache(), high_a.cache())
     {
         return Err("prepared 377 clients do not share the exact cache within, and only within, one memory mode".into());
     }
-    if !Arc::ptr_eq(&low_a.ifaces, &low_b.ifaces) || !Arc::ptr_eq(&high_a.ifaces, &high_b.ifaces) {
+    if !Arc::ptr_eq(low_a.ifaces(), low_b.ifaces())
+        || !Arc::ptr_eq(high_a.ifaces(), high_b.ifaces())
+    {
         return Err(
             "prepared 377 clients do not share immutable interface tables within their memory mode"
                 .into(),
@@ -417,13 +423,13 @@ fn retained_377_template_shares_mode_correct_revision_bound_caches() -> Result<(
             "test": "revision_377_live",
             "phase": "retained-constructor",
             "revision": REVISION,
-            "lowmem_requested": low_a.config.lowmem,
-            "highmem_requested": high_a.config.lowmem,
-            "lowmem_cache_shared": Arc::ptr_eq(&low_a.cache, &low_b.cache),
-            "highmem_cache_shared": Arc::ptr_eq(&high_a.cache, &high_b.cache),
-            "cross_mode_cache_shared": Arc::ptr_eq(&low_a.cache, &high_a.cache),
-            "lowmem_377_sidecar": low_a.cache.revision_377.is_some(),
-            "highmem_377_sidecar": high_a.cache.revision_377.is_some(),
+            "lowmem_requested": low_a.config().lowmem,
+            "highmem_requested": high_a.config().lowmem,
+            "lowmem_cache_shared": Arc::ptr_eq(low_a.cache(), low_b.cache()),
+            "highmem_cache_shared": Arc::ptr_eq(high_a.cache(), high_b.cache()),
+            "cross_mode_cache_shared": Arc::ptr_eq(low_a.cache(), high_a.cache()),
+            "lowmem_377_sidecar": low_a.cache().revision_377.is_some(),
+            "highmem_377_sidecar": high_a.cache().revision_377.is_some(),
         })
     );
     Ok(())
@@ -483,7 +489,7 @@ fn wait_for(
         if ready(snapshot) {
             return Ok(());
         }
-        if client.error_loading || Instant::now() >= deadline {
+        if client.error_loading() || Instant::now() >= deadline {
             record(
                 phase,
                 snapshot,
@@ -709,7 +715,7 @@ fn talk_to_patrolling_hans(
             snapshot,
             first_tick,
             budget_ticks,
-            client.error_loading || wall_expired,
+            client.error_loading() || wall_expired,
             requested_tick,
         ) {
             HansApproachAction::Dialogue => {
@@ -727,7 +733,7 @@ fn talk_to_patrolling_hans(
                     .filter(|npc| npc.r#type == Some(LUMBRIDGE_HANS_TYPE_ID))
                     .map(|npc| json!({"index":npc.index,"tile":npc.network}))
                     .collect::<Vec<_>>();
-                let termination = if client.error_loading {
+                let termination = if client.error_loading() {
                     "client-error"
                 } else if !snapshot.ingame() {
                     "left-game"
@@ -826,10 +832,10 @@ fn run_live_interaction() -> Result<(), String> {
     }
     client.as_raw_mut().draw = false;
     client.maininit();
-    if client.error_loading {
+    if client.error_loading() {
         return Err(format!(
             "377 asset initialization failed: {}",
-            client.last_progress_message
+            client.last_progress_message()
         ));
     }
     assert_377_client(&client, false)?;
@@ -850,7 +856,8 @@ fn run_live_interaction() -> Result<(), String> {
         if !interact::login(&mut client, &username, &password, false) {
             return Err(format!(
                 "377 login was refused: {} {}",
-                client.login_mes1, client.login_mes2
+                client.as_raw().login_mes1,
+                client.as_raw().login_mes2
             ));
         }
         wait_for(
@@ -999,7 +1006,7 @@ fn run_live_interaction() -> Result<(), String> {
         talk_to_patrolling_hans(&mut client, &mut snapshot, &mut pump, budget)?;
         Ok(())
     })();
-    if client.ingame {
+    if client.ingame() {
         client.logout();
     }
     result

@@ -27,10 +27,10 @@ impl Peer {
         client.set_draw(false);
         client.maininit();
         assert_377_client(&client, false)?;
-        if client.error_loading {
+        if client.error_loading() {
             return Err(format!(
                 "377 asset initialization: {}",
-                client.last_progress_message
+                client.last_progress_message()
             ));
         }
         Ok(Self {
@@ -56,7 +56,9 @@ impl Peer {
         } else {
             Err(format!(
                 "{} login refused: {} {}",
-                self.name, self.client.login_mes1, self.client.login_mes2
+                self.name,
+                self.client.as_raw().login_mes1,
+                self.client.as_raw().login_mes2
             ))
         }
     }
@@ -84,22 +86,22 @@ impl Peer {
             "ingame":self.snapshot.ingame(),
             "attached":self.snapshot.attached(),
             "scene_state":self.snapshot.scene_state(),
-            "main_modal":self.client.main_modal_id,
-            "chat_modal":self.client.chat_modal_id,
+            "main_modal":self.client.main_modal_id(),
+            "chat_modal":self.client.chat_modal_id(),
             "inventory":self.snapshot.inventory(),
             "stats":self.snapshot.stats(),
-            "players":self.client.players.iter().enumerate().filter_map(|(slot, player)| {
+            "players":self.client.as_raw().players.iter().enumerate().filter_map(|(slot, player)| {
                 player.as_ref().map(|player| json!({"slot":slot,"name":player.name,"x":player.x,"z":player.z}))
             }).collect::<Vec<_>>(),
-            "chat":self.client.chat_text.iter().enumerate().filter(|(_,text)| !text.is_empty()).map(|(i,text)| {
-                json!({"type":self.client.chat_type[i],"text":text})
+            "chat":self.client.as_raw().chat_text.iter().enumerate().filter(|(_,text)| !text.is_empty()).map(|(i,text)| {
+                json!({"type":self.client.as_raw().chat_type[i],"text":text})
             }).collect::<Vec<_>>(),
         })
     }
 
     pub(super) fn player_slot(&self, name: &str) -> Option<usize> {
         let userhash = JString::to_userhash(name);
-        self.client.players.iter().position(|player| {
+        self.client.as_raw().players.iter().position(|player| {
             player
                 .as_ref()
                 .and_then(|player| player.name.as_deref())
@@ -118,7 +120,7 @@ impl Peer {
         self.client.input_shell_mut().latch_click();
         self.tick();
         self.render();
-        if self.client.ingame {
+        if self.client.ingame() {
             Ok(())
         } else {
             Err("mouse input ended the session".into())
@@ -129,7 +131,7 @@ impl Peer {
         let slot = self
             .player_slot(name)
             .ok_or_else(|| format!("{} does not see {name}", self.name))?;
-        let player = self.client.players[slot]
+        let player = self.client.as_raw().players[slot]
             .as_ref()
             .ok_or("observed player disappeared")?;
         let (fine_x, fine_z) = (player.x, player.z);
@@ -145,10 +147,12 @@ impl Peer {
                 }
                 self.client.input_shell_mut().apply_mouse_move(x, y);
                 self.render();
-                if let Some(index) = (0..self.client.menu_num_entries as usize).find(|&index| {
-                    self.client.menu_param_a[index] == slot as i32
-                        && self.client.menu_option[index].starts_with(label)
-                }) {
+                if let Some(index) =
+                    (0..self.client.as_raw().menu_num_entries as usize).find(|&index| {
+                        self.client.as_raw().menu_param_a[index] == slot as i32
+                            && self.client.as_raw().menu_option[index].starts_with(label)
+                    })
+                {
                     return Ok((x, y, index));
                 }
             }
@@ -162,11 +166,11 @@ impl Peer {
     fn send_player_option(&mut self, name: &str, label: &str) -> Result<Value, String> {
         let (x, y, _) = self.player_row(name, label)?;
         self.click(x, y, 2)?;
-        if !self.client.is_menu_open {
+        if !self.client.is_menu_open() {
             return Err("right click did not open the real menu".into());
         }
         let index = player_option_row(
-            self.client.menu_option[..self.client.menu_num_entries as usize]
+            self.client.as_raw().menu_option[..self.client.as_raw().menu_num_entries as usize]
                 .iter()
                 .map(String::as_str),
             name,
@@ -177,16 +181,16 @@ impl Peer {
                 .to_string()
         })?;
         let row = raw_row(&self.client, index);
-        let (origin_x, origin_y) = match self.client.menu_area {
+        let (origin_x, origin_y) = match self.client.menu_area() {
             0 => (4, 4),
             1 => (553, 205),
             2 => (17, 357),
             _ => return Err("unknown menu area".into()),
         };
-        let x = origin_x + self.client.menu_x + 9;
+        let x = origin_x + self.client.as_raw().menu_x + 9;
         let y = origin_y
-            + self.client.menu_y
-            + (self.client.menu_num_entries - 1 - index as i32) * 15
+            + self.client.as_raw().menu_y
+            + (self.client.as_raw().menu_num_entries - 1 - index as i32) * 15
             + 27;
         if self.client.menu_option_at(x, y) != Some(index as i32) {
             return Err("normal menu row coordinate did not hit the selected option".into());
@@ -202,12 +206,14 @@ impl Peer {
         for y in 358..434 {
             self.client.input_shell_mut().apply_mouse_move(100, y);
             self.client.as_raw_mut().build_minimenu();
-            if let Some(index) = (0..self.client.menu_num_entries as usize).find(|&index| {
-                self.client.menu_action[index] == action
-                    && self.client.menu_option[index]
-                        .to_ascii_lowercase()
-                        .contains(&sender)
-            }) {
+            if let Some(index) =
+                (0..self.client.as_raw().menu_num_entries as usize).find(|&index| {
+                    self.client.as_raw().menu_action[index] == action
+                        && self.client.as_raw().menu_option[index]
+                            .to_ascii_lowercase()
+                            .contains(&sender)
+                })
+            {
                 return Some(index);
             }
         }
@@ -215,9 +221,12 @@ impl Peer {
     }
 
     fn crate_row(&mut self) -> Result<usize, String> {
-        let local_x = CRATE_TILE.0 - self.client.map_build_base_x;
-        let local_z = CRATE_TILE.1 - self.client.map_build_base_z;
-        let scene_type = self.client.scene_type(CRATE_TILE.2, local_x, local_z);
+        let local_x = CRATE_TILE.0 - self.client.as_raw().map_build_base_x;
+        let local_z = CRATE_TILE.1 - self.client.as_raw().map_build_base_z;
+        let scene_type = self
+            .client
+            .as_raw()
+            .scene_type(CRATE_TILE.2, local_x, local_z);
         if (scene_type >> 14) & 0x7fff != CRATE_ID {
             return Err(format!(
                 "selected content crate is absent at {CRATE_TILE:?}: scene_type={scene_type}"
@@ -241,12 +250,14 @@ impl Peer {
                     }
                     self.client.input_shell_mut().apply_mouse_move(x, y);
                     self.render();
-                    if let Some(index) = (0..self.client.menu_num_entries as usize).find(|&index| {
-                        self.client.menu_action[index] == MiniMenuAction::OP_LOC6
-                            && self.client.menu_param_a[index] == CRATE_ID << 14
-                            && self.client.menu_param_b[index] == local_x
-                            && self.client.menu_param_c[index] == local_z
-                    }) {
+                    if let Some(index) =
+                        (0..self.client.as_raw().menu_num_entries as usize).find(|&index| {
+                            self.client.as_raw().menu_action[index] == MiniMenuAction::OP_LOC6
+                                && self.client.as_raw().menu_param_a[index] == CRATE_ID << 14
+                                && self.client.as_raw().menu_param_b[index] == local_x
+                                && self.client.as_raw().menu_param_c[index] == local_z
+                        })
+                    {
                         return Ok(index);
                     }
                 }
@@ -299,7 +310,7 @@ fn recorded_player_menu_selects_the_exact_partner_not_a_leftover() {
 }
 
 fn raw_row(client: &Client, index: usize) -> Value {
-    json!({"index":index,"action":client.menu_action[index],"params":[client.menu_param_a[index],client.menu_param_b[index],client.menu_param_c[index]],"option":client.menu_option[index]})
+    json!({"index":index,"action":client.as_raw().menu_action[index],"params":[client.as_raw().menu_param_a[index],client.as_raw().menu_param_b[index],client.as_raw().menu_param_c[index]],"option":client.as_raw().menu_option[index]})
 }
 
 pub(super) fn wait_pair(
@@ -316,7 +327,7 @@ pub(super) fn wait_pair(
         if ready(peers) {
             return Ok(());
         }
-        if peers.iter().any(|peer| peer.client.error_loading) || Instant::now() >= deadline {
+        if peers.iter().any(|peer| peer.client.error_loading()) || Instant::now() >= deadline {
             return Err(format!(
                 "{phase}: readiness deadline; states={}",
                 json!([peers[0].state(), peers[1].state()])
@@ -352,8 +363,8 @@ fn observe(
         "operation":query.operation,"expected_target":format!("{:?}",query.target),
         "raw":raw_row(&peer.client,index),"decoded":decoded,"query_matches":query_matches,
         "incorrect_player_zero_query":wrong_player_query,
-        "rows":(0..peer.client.menu_num_entries as usize).map(|i|raw_row(&peer.client,i)).collect::<Vec<_>>(),
-        "mouse":[peer.client.shell.mouse_x,peer.client.shell.mouse_y],"state":peer.state(),
+        "rows":(0..peer.client.as_raw().menu_num_entries as usize).map(|i|raw_row(&peer.client,i)).collect::<Vec<_>>(),
+        "mouse":[peer.client.input_shell().mouse_x,peer.client.input_shell().mouse_y],"state":peer.state(),
     }));
     if !query.matches(decoded) || !query_matches || wrong_player_query == Some(true) {
         return Err(format!(
@@ -469,13 +480,13 @@ fn trade_duel_loc_menu_377() -> Result<(), String> {
             })
         })?;
         for peer in &mut peers {
-            let ifaces = Arc::clone(&peer.client.ifaces);
+            let ifaces = Arc::clone(peer.client.ifaces());
             if !client_adapter::logout(&mut peer.client, ifaces.as_slice()) {
                 return Err("mainland clean logout unavailable".into());
             }
         }
         wait_pair(&mut peers, "both logged out", |peers| {
-            peers.iter().all(|peer| !peer.client.ingame)
+            peers.iter().all(|peer| !peer.client.ingame())
         })?;
         for peer in &mut peers {
             peer.login()?;
@@ -548,8 +559,8 @@ fn trade_duel_loc_menu_377() -> Result<(), String> {
         failure_class = "fixture";
         let index = peers[0].crate_row()?;
         let (local_x, local_z) = (
-            CRATE_TILE.0 - peers[0].client.map_build_base_x,
-            CRATE_TILE.1 - peers[0].client.map_build_base_z,
+            CRATE_TILE.0 - peers[0].client.as_raw().map_build_base_x,
+            CRATE_TILE.1 - peers[0].client.as_raw().map_build_base_z,
         );
         failure_class = "product";
         observe(
@@ -594,9 +605,9 @@ fn trade_duel_loc_menu_377() -> Result<(), String> {
             })?;
             let index = row.ok_or("real chat request row disappeared")?;
             let params = [
-                peers[0].client.menu_param_a[index],
-                peers[0].client.menu_param_b[index],
-                peers[0].client.menu_param_c[index],
+                peers[0].client.as_raw().menu_param_a[index],
+                peers[0].client.as_raw().menu_param_b[index],
+                peers[0].client.as_raw().menu_param_c[index],
             ];
             failure_class = "product";
             observe(
@@ -632,7 +643,7 @@ fn trade_duel_loc_menu_377() -> Result<(), String> {
     .map_err(|error| error.to_string())?;
     event(&mut log, "verdict", receipt)?;
     for peer in &mut peers {
-        if peer.client.ingame {
+        if peer.client.ingame() {
             peer.client.logout();
         }
     }

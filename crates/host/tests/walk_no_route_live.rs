@@ -384,12 +384,12 @@ fn live_scorpcatcher_no_key_walk_returns_no_path_with_detail_within_observed_tic
                 .map(|(x, z, level)| WorldTile { x, z, level });
             let mut state = frame_shared.state.lock().expect("live state");
             let changed = state.latest_tick != Some(snapshot.tick())
-                || state.ingame != client.ingame
-                || state.scene_state != client.scene_state
+                || state.ingame != client.ingame()
+                || state.scene_state != client.scene_state()
                 || state.player_tile != tile;
             state.latest_tick = Some(snapshot.tick());
-            state.ingame = client.ingame;
-            state.scene_state = client.scene_state;
+            state.ingame = client.ingame();
+            state.scene_state = client.scene_state();
             state.player_tile = tile;
             state.dusty_key_count = Some(snapshot.inv_count(DUSTY_KEY_ID));
             drop(state);

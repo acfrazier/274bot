@@ -294,20 +294,19 @@ pub fn login_drive() -> Option<LoginDrive> {
 }
 
 fn bytes_in(client: &Client) -> u64 {
-    client.stream.as_ref().map_or(0, |stream| stream.bytes_in())
+    client.stream_traffic().map_or(0, |(bytes_in, _)| bytes_in)
 }
 
 fn bytes_out(client: &Client) -> u64 {
     client
-        .stream
-        .as_ref()
-        .map_or(0, |stream| stream.bytes_out())
+        .stream_traffic()
+        .map_or(0, |(_, bytes_out)| bytes_out)
 }
 
 /// Write the pending packets now, as `game_loop` would on its next pass, so the next step's
 /// `expectedBytes` covers every action already issued. `false` when the write failed.
 fn flush_out(client: &mut Client) -> bool {
-    if client.out.pos == 0 {
+    if client.outbound_len() == 0 {
         return true;
     }
     Driver::finish_pending_packet(client);
@@ -327,8 +326,8 @@ fn flush_out(client: &mut Client) -> bool {
 
 /// The server slot this client is, once the engine reports it.
 fn server_slot(client: &Client, latest: &BTreeMap<i32, u64>) -> Option<i32> {
-    if latest.contains_key(&client.self_slot) {
-        return Some(client.self_slot);
+    if latest.contains_key(&client.self_slot()) {
+        return Some(client.self_slot());
     }
     match latest.keys().collect::<Vec<_>>()[..] {
         [only] => Some(*only),
@@ -376,7 +375,7 @@ impl Pacer {
 
     /// Whether this client is in a session the pacer should drive.
     pub fn drives(client: &Client) -> bool {
-        client.ingame && client.stream.is_some()
+        client.ingame() && client.stream_connected()
     }
 
     /// End this session's ownership: the free-runner drains the world until the player is gone.
@@ -421,7 +420,7 @@ impl Pacer {
             self.awaiting = None;
         }
         self.frames += 1;
-        let due = match (client.scene_state == 2, quiet) {
+        let due = match (client.scene_state() == 2, quiet) {
             (false, _) => 1,
             (true, true) => QUIET_FRAMES.min(self.link.frames_per_tick),
             (true, false) => self.link.frames_per_tick,

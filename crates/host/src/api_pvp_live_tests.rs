@@ -431,7 +431,7 @@ pub(super) fn duel_step(client: &mut client_adapter::Client, drive: &mut DuelDri
     use api::interact::{ActionSpec, Interactions, OpTarget, SendResult};
     let mut snapshot = api::snapshot::GameSnapshot::new();
     snapshot.rebuild(client);
-    if !(client.ingame && client.scene_state == 2) {
+    if !(client.ingame() && client.scene_state() == 2) {
         return;
     }
     let tick = snapshot.tick();

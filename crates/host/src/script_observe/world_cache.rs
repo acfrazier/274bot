@@ -188,14 +188,13 @@ pub(crate) fn observe_script_inv(
 pub(crate) fn projected_npc_boxes(
     client: &Client,
 ) -> Option<Vec<script::native::snapshot_source::NpcBoxInput>> {
-    if !client.ingame || client.scene_state != 2 {
+    if !client.ingame() || client.scene_state() != 2 {
         return None;
     }
     Some(
         client
-            .npc_ids
+            .active_npc_indices()
             .iter()
-            .take(usize::try_from(client.npc_count).unwrap_or(0))
             .filter_map(|&index| npc_box_input(client, index))
             .collect(),
     )

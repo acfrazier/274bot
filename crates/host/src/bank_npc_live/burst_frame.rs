@@ -29,7 +29,7 @@ pub(super) fn bank_pick_burst_frame(
     if guest.trace.outcome.is_some() {
         return;
     }
-    if client.ingame && client.scene_state == 2 {
+    if client.ingame() && client.scene_state() == 2 {
         guest
             .burst
             .initial_scene2_at_ms
@@ -63,7 +63,7 @@ fn advance_login_prep(
 ) -> Result<(), String> {
     match guest.phase {
         BankPickBurstPrep::WaitLogin => {
-            if client.ingame && client.scene_state == 2 && snapshot.local_player().is_some() {
+            if client.ingame() && client.scene_state() == 2 && snapshot.local_player().is_some() {
                 guest.phase = BankPickBurstPrep::SkipTutorial;
                 guest.last_action = now;
             }
@@ -80,7 +80,7 @@ fn advance_login_prep(
         BankPickBurstPrep::Logout
             if now.duration_since(guest.last_action) >= Duration::from_secs(2) =>
         {
-            let ifaces = Arc::clone(&client.ifaces);
+            let ifaces = Arc::clone(client.ifaces());
             if client_adapter::logout(client, &ifaces) {
                 guest.offline_seen = false;
                 guest.phase = BankPickBurstPrep::WaitRelog;
@@ -91,10 +91,10 @@ fn advance_login_prep(
             }
         }
         BankPickBurstPrep::WaitRelog => {
-            if !client.ingame {
+            if !client.ingame() {
                 guest.offline_seen = true;
             } else if guest.offline_seen
-                && client.scene_state == 2
+                && client.scene_state() == 2
                 && snapshot.local_player().is_some()
                 && snapshot.inventory_size() > 0
             {
@@ -145,7 +145,7 @@ fn advance_street_arrival(
             })
         }
         BankPickBurstPrep::WaitStreet => {
-            if !client.ingame || client.scene_state != 2 {
+            if !client.ingame() || client.scene_state() != 2 {
                 Ok(())
             } else if snapshot.tile()
                 == Some((
@@ -206,8 +206,8 @@ fn advance_street_seed(
                 .inventory()
                 .iter()
                 .all(|item| item.def.id == LAW_RUNE_ID);
-            if client.ingame
-                && client.scene_state == 2
+            if client.ingame()
+                && client.scene_state() == 2
                 && snapshot.tile()
                     == Some((
                         BANK_PICK_BURST_ORIGIN.x,

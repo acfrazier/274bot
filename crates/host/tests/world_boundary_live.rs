@@ -241,7 +241,7 @@ fn logout_and_relogin(
     pump: &mut CellPump,
     name: &str,
 ) {
-    let ifaces = Arc::clone(&client.ifaces);
+    let ifaces = Arc::clone(client.ifaces());
     assert!(
         client_adapter::logout(client, &ifaces),
         "selected cache has no logout control"
@@ -273,7 +273,7 @@ fn prepare_mainland(
 ) {
     client.as_raw_mut().draw = false;
     client.maininit();
-    assert!(!client.error_loading, "asset initialization failed");
+    assert!(!client.error_loading(), "asset initialization failed");
     assert!(interact::login(client, name, name, false), "login failed");
     wait_for(
         client,
@@ -420,7 +420,7 @@ fn run_nav(case: &str, template: Arc<SharedClientTemplate>, profile: Arc<host::S
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    if client.ingame {
+    if client.ingame() {
         client.logout();
     }
 }
@@ -671,7 +671,7 @@ fn run_bank_return(template: Arc<SharedClientTemplate>, profile: Arc<host::Serve
     let mut proof = json!({"inventory_before": inventory_before, "inventory_after": snapshot.inv(), "bank_before": bank_before, "bank_after": bank_after, "returned_to": snapshot.tile(), "bank_loaded_after_close": snapshot.bank_loaded()});
     proof["engine_speed"] = pump.counted_speed("bank_return");
     println!("PASS: bank_return: {proof}");
-    if client.ingame {
+    if client.ingame() {
         client.logout();
     }
 }
@@ -762,7 +762,7 @@ fn run_guardian(template: Arc<SharedClientTemplate>, profile: Arc<host::ServerPr
             let mut proof = goal.take().expect("guardian_lamp goal evidence");
             proof["engine_speed"] = pump.counted_speed("guardian_lamp");
             println!("PASS: guardian_lamp: {proof}");
-            if client.ingame {
+            if client.ingame() {
                 client.logout();
             }
             return;
@@ -869,14 +869,14 @@ fn run_guardian_lamp_pair(template: Arc<SharedClientTemplate>, profile: Arc<host
             let mut proof = goal.take().expect("guardian_lamp_pair goal evidence");
             proof["engine_speed"] = pump.counted_speed("guardian_lamp_pair");
             println!("PASS: guardian_lamp_pair: {proof}");
-            if client.ingame {
+            if client.ingame() {
                 client.logout();
             }
             return;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    if client.ingame {
+    if client.ingame() {
         client.logout();
     }
     panic!(
@@ -950,7 +950,7 @@ fn run_guardian_maze(template: Arc<SharedClientTemplate>, profile: Arc<host::Ser
             let mut proof = goal.take().expect("guardian_maze goal evidence");
             proof["engine_speed"] = pump.counted_speed("guardian_maze");
             println!("PASS: guardian_maze: {proof}");
-            if client.ingame {
+            if client.ingame() {
                 client.logout();
             }
             return;
@@ -965,7 +965,7 @@ fn run_guardian_maze(template: Arc<SharedClientTemplate>, profile: Arc<host::Ser
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    if client.ingame {
+    if client.ingame() {
         client.logout();
     }
     panic!(

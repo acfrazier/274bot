@@ -464,7 +464,7 @@ impl Adapter {
             }
         }
         let ingame = name != "E2EObserver"
-            || frame_call(&self.queue, Box::new(|client| Ok(json!(client.ingame))))?.as_bool()
+            || frame_call(&self.queue, Box::new(|client| Ok(json!(client.ingame()))))?.as_bool()
                 == Some(true);
         if ingame {
             let deadline = Instant::now() + Duration::from_secs(20);
@@ -683,9 +683,9 @@ impl Adapter {
                         &self.queue,
                         Box::new(|client| {
                             Ok(json!({
-                                "ingame":client.ingame, "scene":client.scene_state,
-                                "inventoryTab":client.side_icon[3],
-                                "session":client.gens.session,
+                                "ingame":client.ingame(), "scene":client.scene_state(),
+                                "inventoryTab":client.as_raw().side_icon[3],
+                                "session":client.api_gens().session,
                             }))
                         }),
                     )?;
@@ -719,7 +719,7 @@ impl Adapter {
             "logout" => frame_call(
                 &self.queue,
                 Box::new(|client| {
-                    let ifaces = Arc::clone(&client.ifaces);
+                    let ifaces = Arc::clone(client.ifaces());
                     Ok(json!(client_adapter::logout(client, &ifaces)))
                 }),
             ),
@@ -739,10 +739,10 @@ impl Adapter {
                     &self.queue,
                     Box::new(move |client| {
                         let mut renderer = client_adapter::render::Renderer::new_prefer(
-                            client.config.lowmem,
+                            client.config().lowmem,
                             client_adapter::render::backend::BackendKind::Cpu,
                         );
-                        let was_draw = client.draw;
+                        let was_draw = client.draw_enabled();
                         client.set_draw(true);
                         let frame = client.redraw_with(&mut renderer);
                         client.set_draw(was_draw);

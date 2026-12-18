@@ -61,4 +61,29 @@ impl Client {
     pub fn input_shell_mut(&mut self) -> &mut GameShell {
         &mut self.0.shell
     }
+
+    /// The key and mouse queues read by the client loop.
+    pub fn input_shell(&self) -> &GameShell {
+        &self.0.shell
+    }
+
+    /// Scene-local tiles of the pending walk path.
+    pub fn try_move_path(&self) -> &[(i32, i32)] {
+        &self.0.try_move_path
+    }
+
+    /// Whether the run toggle is on.
+    pub fn run_enabled(&self) -> bool {
+        self.0.run_enabled()
+    }
+
+    /// The client cycle counter.
+    pub fn loop_cycle(&self) -> i32 {
+        self.0.loop_cycle
+    }
+
+    /// Scene build state; `2` is a built, playable scene.
+    pub fn scene_state(&self) -> i32 {
+        self.0.scene_state
+    }
 }

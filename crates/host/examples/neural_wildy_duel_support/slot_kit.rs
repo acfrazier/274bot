@@ -80,10 +80,10 @@ impl LiveDuelSlot {
         client.set_draw(false);
         client.set_external_reconnect_owner(true);
         client.maininit();
-        if client.error_loading {
+        if client.error_loading() {
             return Err(format!(
                 "client maininit failed for `{username}`: {}",
-                client.last_progress_message
+                client.last_progress_message()
             ));
         }
         login_with_retry(&mut client, username, password)?;
@@ -109,11 +109,11 @@ impl LiveDuelSlot {
 
     /// Reconnect if a previous duel ended via Alice's clean `IF_BUTTON 2458` logout.
     pub fn ensure_logged_in(&mut self) -> Result<(), String> {
-        if self.client.ingame && self.client.stream.is_some() {
+        if self.client.ingame() && self.client.as_raw().stream.is_some() {
             return Ok(());
         }
         self.client.set_outbound_observer(None);
-        if self.client.ingame || self.client.stream.is_some() {
+        if self.client.ingame() || self.client.as_raw().stream.is_some() {
             self.client.logout();
         }
         login_with_retry(&mut self.client, &self.username, &self.password)?;
@@ -132,10 +132,10 @@ impl LiveDuelSlot {
         let deadline = Instant::now() + LOGIN_RETRY_TIMEOUT;
         while Instant::now() < deadline {
             poll_network(&mut self.client);
-            if self.client.ingame
-                && self.client.scene_state == 2
-                && self.client.gens.player_info > self.last_pi
-                && self.client.gens.npc_info > self.last_ni
+            if self.client.ingame()
+                && self.client.scene_state() == 2
+                && self.client.api_gens().player_info > self.last_pi
+                && self.client.api_gens().npc_info > self.last_ni
             {
                 self.settle_and_publish();
                 return Ok(());
@@ -153,8 +153,8 @@ impl LiveDuelSlot {
             thread::sleep(Duration::from_millis(1));
             poll_network(&mut self.client);
         }
-        self.last_pi = self.client.gens.player_info;
-        self.last_ni = self.client.gens.npc_info;
+        self.last_pi = self.client.api_gens().player_info;
+        self.last_ni = self.client.api_gens().npc_info;
         let raw = self.client.as_raw_mut();
         raw.sounds_do_queue();
         for _ in 0..32 {
@@ -164,9 +164,10 @@ impl LiveDuelSlot {
         raw.timeout_chat();
         let drain = self.pump.drain_client(&self.client);
         if drain.packet_delta > 0 {
-            self.client
-                .out
-                .observe_tick(self.client.gens.player_info, self.client.gens.session);
+            self.client.as_raw().out.observe_tick(
+                self.client.api_gens().player_info,
+                self.client.api_gens().session,
+            );
         }
         host::publish_snapshot(&mut self.snapshot, &self.client, drain);
     }
@@ -195,9 +196,9 @@ impl LiveDuelSlot {
         let deadline = Instant::now() + TICK_WAIT_TIMEOUT;
         while Instant::now() < deadline {
             poll_network(&mut self.client);
-            if self.client.scene_state == 2
-                && self.client.gens.player_info > self.last_pi
-                && self.client.gens.npc_info > self.last_ni
+            if self.client.scene_state() == 2
+                && self.client.api_gens().player_info > self.last_pi
+                && self.client.api_gens().npc_info > self.last_ni
             {
                 self.settle_and_publish();
                 return Ok(());
@@ -231,14 +232,17 @@ impl LiveDuelSlot {
     }
 
     fn relog_for_mainland_tabs(&mut self) -> Result<(), String> {
-        let ifaces = Arc::clone(&self.client.ifaces);
+        let ifaces = Arc::clone(self.client.ifaces());
         if !client_adapter::logout(&mut self.client, &ifaces) {
             let _ = ProtSend::if_button(2458)
                 .and_then(|pkt| Driver::send_packet(&mut self.client, &pkt));
         }
         self.flush_out()?;
         let deadline = Instant::now() + Duration::from_secs(8);
-        while Instant::now() < deadline && self.client.ingame && self.client.stream.is_some() {
+        while Instant::now() < deadline
+            && self.client.ingame()
+            && self.client.as_raw().stream.is_some()
+        {
             poll_network(&mut self.client);
             thread::sleep(Duration::from_millis(10));
         }
@@ -305,8 +309,8 @@ pub fn wait_both_next_tick(
     tables: &CombatTables,
 ) -> Result<(), String> {
     let deadline = Instant::now() + TICK_WAIT_TIMEOUT;
-    let mut a_done = !alice.client.ingame || alice.client.stream.is_none();
-    let mut b_done = !bob.client.ingame || bob.client.stream.is_none();
+    let mut a_done = !alice.client.ingame() || alice.client.as_raw().stream.is_none();
+    let mut b_done = !bob.client.ingame() || bob.client.as_raw().stream.is_none();
     while !(a_done && b_done) {
         if Instant::now() >= deadline {
             return Err("timed out waiting for synchronized 600ms rev-289 server tick".to_owned());
@@ -326,13 +330,13 @@ pub fn wait_both_next_tick(
 
 fn poll_slot_ready(slot: &mut LiveDuelSlot, tables: &CombatTables) -> bool {
     poll_network(&mut slot.client);
-    if !slot.client.ingame || slot.client.stream.is_none() {
+    if !slot.client.ingame() || slot.client.as_raw().stream.is_none() {
         slot.settle_and_publish();
         return true;
     }
-    if slot.client.scene_state == 2
-        && slot.client.gens.player_info > slot.last_pi
-        && slot.client.gens.npc_info > slot.last_ni
+    if slot.client.scene_state() == 2
+        && slot.client.api_gens().player_info > slot.last_pi
+        && slot.client.api_gens().npc_info > slot.last_ni
     {
         slot.settle_and_publish();
         slot.cooldowns.observe_post_tick(&slot.snapshot, tables);
@@ -441,7 +445,7 @@ fn dispatch_one(
     action: GymAction,
     env: TickDispatchEnv<'_>,
 ) -> Result<(), String> {
-    if !slot.client.ingame || slot.client.stream.is_none() {
+    if !slot.client.ingame() || slot.client.as_raw().stream.is_none() {
         return Ok(());
     }
     slot.client

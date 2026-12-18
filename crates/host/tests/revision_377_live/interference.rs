@@ -227,7 +227,7 @@ fn clean_logout(
     let near_nettles = snapshot.tile().is_some_and(|(x, z, level)| {
         level == START_TILE.2 && x.abs_diff(START_TILE.0) <= 32 && z.abs_diff(START_TILE.1) <= 32
     });
-    if client.ingame
+    if client.ingame()
         && near_nettles
         && snapshot.tile() != Some(ESCAPE_TILE)
         && !escape.send(client, snapshot)
@@ -236,7 +236,7 @@ fn clean_logout(
     }
     let deadline = Instant::now() + Duration::from_secs(90);
     let mut last_attempt = None;
-    while client.ingame {
+    while client.ingame() {
         let started = Instant::now();
         client.mainloop();
         host::publish_snapshot(snapshot, client, pump.drain_client(client));
@@ -248,7 +248,7 @@ fn clean_logout(
             && combat_quiet(snapshot)
             && last_attempt.is_none_or(|tick| snapshot.tick().wrapping_sub(tick) >= 16)
         {
-            let interfaces = std::sync::Arc::clone(&client.ifaces);
+            let interfaces = std::sync::Arc::clone(client.ifaces());
             if !client_adapter::logout(client, interfaces.as_slice()) {
                 return Err("clean logout interface unavailable".into());
             }
@@ -279,10 +279,10 @@ fn run_case(inside: bool, directory: &Path, mode: &str) -> Result<(), String> {
     client.set_draw(false);
     client.maininit();
     assert_377_client(&client, false)?;
-    if client.error_loading {
+    if client.error_loading() {
         return Err(format!(
             "fixture asset load: {}",
-            client.last_progress_message
+            client.last_progress_message()
         ));
     }
     let mut snapshot = GameSnapshot::new();
@@ -318,7 +318,7 @@ fn run_case(inside: bool, directory: &Path, mode: &str) -> Result<(), String> {
                 state.ingame() && state.scene_state() == 2 && state.tile() == Some((3220, 3220, 0))
             },
         )?;
-        let interfaces = std::sync::Arc::clone(&client.ifaces);
+        let interfaces = std::sync::Arc::clone(client.ifaces());
         if !client_adapter::logout(&mut client, interfaces.as_slice()) {
             return Err("fixture clean logout refused".into());
         }
@@ -470,7 +470,7 @@ fn run_case(inside: bool, directory: &Path, mode: &str) -> Result<(), String> {
     )
     .map_err(|error| error.to_string())?;
     fs::write(directory.join(format!("{mode}-cleanup.json")), json!({
-        "success":cleanup.is_ok(),"logout_observed":!client.ingame,"error":cleanup.as_ref().err(),
+        "success":cleanup.is_ok(),"logout_observed":!client.ingame(),"error":cleanup.as_ref().err(),
     }).to_string()).map_err(|error| error.to_string())?;
     match (result, cleanup) {
         (result, Ok(())) => result,

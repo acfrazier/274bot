@@ -19,10 +19,10 @@ fn native_key_duration_377() -> Result<(), String> {
     client.set_draw(false);
     client.maininit();
     assert_377_client(&client, false)?;
-    if client.error_loading {
+    if client.error_loading() {
         return Err(format!(
             "key fixture assets: {}",
-            client.last_progress_message
+            client.last_progress_message()
         ));
     }
     let mut snapshot = GameSnapshot::new();
@@ -84,7 +84,7 @@ fn native_key_duration_377() -> Result<(), String> {
                 loop {
                     let started = Instant::now();
                     input.consume_native_frame(client.input_shell_mut());
-                    held_frames += u32::from(client.shell.key_held[ch as usize] != 0);
+                    held_frames += u32::from(client.input_shell().key_held[ch as usize] != 0);
                     client.mainloop();
                     client.advance_hosted_animations(false);
                     host::publish_snapshot(&mut snapshot, &client, pump.drain_client(&client));
@@ -96,7 +96,7 @@ fn native_key_duration_377() -> Result<(), String> {
                         }
                         _ => {}
                     }
-                    if !client.ingame || Instant::now() >= deadline {
+                    if !client.ingame() || Instant::now() >= deadline {
                         return Err("key scenario disconnected or exceeded thirty seconds".into());
                     }
                     if let Some(rest) = Duration::from_millis(20).checked_sub(started.elapsed()) {
@@ -133,7 +133,9 @@ fn native_key_duration_377() -> Result<(), String> {
         }
         for _ in 0..30 {
             input.consume_native_frame(client.input_shell_mut());
-            if client.shell.key_held[ch as usize] != 0 || input.key_owner(ch) != KeyOwner::None {
+            if client.input_shell().key_held[ch as usize] != 0
+                || input.key_owner(ch) != KeyOwner::None
+            {
                 return Err("native key leaked after release".into());
             }
             client.mainloop();
@@ -152,14 +154,14 @@ fn native_key_duration_377() -> Result<(), String> {
         let evidence = runner.evidence().ok_or("key receipt missing")?;
         fs::write(directory.join("runner.json"), evidence.to_json())
             .map_err(|error| error.to_string())?;
-        fs::write(directory.join("release.json"), json!({"outcome":"PASS","account":name,"held_frames":held_frames,"post_release_frames":30,"shell_key_held":client.shell.key_held[ch as usize],"owner":"None","camera":snapshot.camera()}).to_string()).map_err(|error| error.to_string())?;
+        fs::write(directory.join("release.json"), json!({"outcome":"PASS","account":name,"held_frames":held_frames,"post_release_frames":30,"shell_key_held":client.input_shell().key_held[ch as usize],"owner":"None","camera":snapshot.camera()}).to_string()).map_err(|error| error.to_string())?;
         println!("SCENARIO_RECEIPT {}", evidence.to_json());
         Ok(())
     })();
     input.cancel_native_keys(client.input_shell_mut());
     let logout = (|| {
-        if client.ingame {
-            let interfaces = Arc::clone(&client.ifaces);
+        if client.ingame() {
+            let interfaces = Arc::clone(client.ifaces());
             if !client_adapter::logout(&mut client, interfaces.as_slice()) {
                 return Err("key clean logout unavailable".to_string());
             }
@@ -172,7 +174,7 @@ fn native_key_duration_377() -> Result<(), String> {
                 |state| !state.ingame(),
             )?;
         }
-        fs::write(directory.join("logout.json"), json!({"account":name,"ingame":client.ingame,"shell_key_held":client.shell.key_held[GestureKey::ArrowLeft.shell_char() as usize]}).to_string()).map_err(|error| error.to_string())?;
+        fs::write(directory.join("logout.json"), json!({"account":name,"ingame":client.ingame(),"shell_key_held":client.input_shell().key_held[GestureKey::ArrowLeft.shell_char() as usize]}).to_string()).map_err(|error| error.to_string())?;
         Ok(())
     })();
     match (result, logout) {
