@@ -9,22 +9,12 @@ pub(crate) fn chat_seq(snapshot: &GameSnapshot) -> i32 {
     Query::new(snapshot.chat_lines()).latest_sequence()
 }
 
-/// Whether this transport kind drives chat itself: NPC-backed, jewellery,
-/// spirit-tree and dialogue-door pages, plus authored quest-gate refusals.
-fn kind_drives_hop_dialogs(edge: &TransportEdge) -> bool {
-    npc_backed(edge)
-        || edge.kind == TransportKind::SpiritTree
-        || (edge.kind == TransportKind::Teleport && edge.loc_id > 0)
-        || (edge.kind == TransportKind::Door && is_dialogue_door_loc(edge.loc_id))
-}
-
-/// The content dialogue a loc operation plays instead of crossing. Do not
-/// reinterpret pages owned by another transport-dialogue flow.
 pub(crate) fn crossing_dialogue<'a>(
     edge: &TransportEdge,
     options: &'a TravelOptions<'_>,
 ) -> Option<&'a api::crossing_dialogue::CrossingDialogue> {
-    if kind_drives_hop_dialogs(edge) || has_refusal_texts(edge, options) {
+    if npc_backed(edge) || edge.kind == TransportKind::Teleport || has_refusal_texts(edge, options)
+    {
         return None;
     }
     options
@@ -37,34 +27,12 @@ pub(crate) fn crossing_dialogue<'a>(
 /// Whether this transport hop drives chat itself: established dialog flows,
 /// authored quest-gate refusal pages, and content-derived crossing dialogues.
 pub(crate) fn drives_hop_dialogs(edge: &TransportEdge, options: &TravelOptions<'_>) -> bool {
-    kind_drives_hop_dialogs(edge)
+    npc_backed(edge)
+        || edge.kind == TransportKind::SpiritTree
+        || (edge.kind == TransportKind::Teleport && edge.loc_id > 0)
+        || (edge.kind == TransportKind::Door && door_rule(edge.loc_id).is_some())
         || has_refusal_texts(edge, options)
         || crossing_dialogue(edge, options).is_some()
-}
-
-pub(crate) fn guidor_gate_search_page(edge: &TransportEdge, snapshot: &GameSnapshot) -> bool {
-    const SOUTH_LEAF: WorldTile = WorldTile {
-        x: 3264,
-        z: 3405,
-        level: 0,
-    };
-    edge.kind == TransportKind::Ladder
-        && edge.loc_id == 2050
-        && edge.option == 1
-        && edge.at == SOUTH_LEAF
-        && edge.to == SOUTH_LEAF
-        && edge.takeoff
-            == Some(WorldTile {
-                x: 3263,
-                ..SOUTH_LEAF
-            })
-        && snapshot.chat_continue_component_id() != -1
-        && [
-            "Halt. I need to conduct a search on you.",
-            "You may now pass.",
-        ]
-        .iter()
-        .any(|text| api::snapshot::chat_page_matches(snapshot.chat_modal_texts(), text))
 }
 
 fn has_refusal_texts(edge: &TransportEdge, options: &TravelOptions<'_>) -> bool {

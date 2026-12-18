@@ -95,7 +95,7 @@ fn door_crossing_enabled(edge: &TransportEdge, options: &TravelOptions<'_>) -> b
     options.door_crossings.is_some()
         && edge.kind == TransportKind::Door
         && edge.dir.is_some()
-        && !is_slashable_web(edge)
+        && !edge.is_slashable_web()
         && !drives_hop_dialogs(edge, options)
         && !has_authored_crossing_metadata(edge, options)
 }

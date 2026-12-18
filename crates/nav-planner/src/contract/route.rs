@@ -84,18 +84,14 @@ impl RoutePlanLease {
         self.route.route.destination()
     }
 
-    pub(crate) fn leg_count(&self) -> usize {
+    pub fn leg_count(&self) -> usize {
         self.route.route.leg_count()
     }
 
-    pub(crate) fn retained_leg(&self, index: usize) -> Option<CompactRouteLeg<'_>> {
+    /// Borrow a leg against the plan's own immutable graph.
+    pub fn leg(&self, index: usize) -> Option<LegView<'_>> {
         let route = &self.route.route;
-        route.leg_at(route.graph()?, index)
-    }
-
-    pub(crate) fn owned_leg(&self, index: usize) -> Option<Leg> {
-        let route = &self.route.route;
-        route.owned_leg(route.graph()?, index)
+        route.leg_at(route.graph()?, index).map(LegView::compact)
     }
 
     /// Borrow a view through `lease`. Refused when `lease` is another pack.
@@ -111,6 +107,18 @@ impl RoutePlanLease {
 
     pub(crate) fn compact_route(&self) -> &CompactRoute {
         &self.route.route
+    }
+}
+
+impl Leg {
+    /// Materialize just the active leg for the legacy phase callback or transport runner.
+    pub fn from_plan(plan: &RoutePlanLease, index: usize) -> Option<Self> {
+        let route = plan.compact_route();
+        route.owned_leg(route.graph()?, index)
+    }
+
+    pub fn view(&self) -> LegView<'_> {
+        LegView::legacy(self)
     }
 }
 
@@ -296,7 +304,7 @@ impl<'a> LegView<'a> {
         match leg {
             Leg::Walk { tiles } => Self::Walk(tiles),
             Leg::Transport { edge } => Self::Transport(TransportView::from_edge(edge)),
-            Leg::Operate { action } => Self::Operate(OperateView(action)),
+            Leg::Operate { action } => Self::Operate(OperateView(action, action.at)),
         }
     }
 
@@ -306,7 +314,7 @@ impl<'a> LegView<'a> {
             CompactRouteLeg::Transport(step) => {
                 Self::Transport(TransportView::from_compact_step(step))
             }
-            CompactRouteLeg::Operate(step) => Self::Operate(OperateView(step.action())),
+            CompactRouteLeg::Operate(step) => Self::Operate(OperateView(step.action(), step.at())),
         }
     }
 
@@ -329,9 +337,14 @@ impl<'a> LegView<'a> {
 
 /// Borrowed loc operation. The loc and the player's stand may differ.
 #[derive(Clone, Copy, Debug)]
-pub struct OperateView<'a>(&'a OperateAction);
+pub struct OperateView<'a>(&'a OperateAction, WorldTile);
 
 impl OperateView<'_> {
+    /// Route position reported while waiting (legacy routes only record the anchor).
+    pub const fn wait_position(self) -> WorldTile {
+        self.1
+    }
+
     pub const fn loc_id(self) -> i32 {
         self.0.loc_id
     }

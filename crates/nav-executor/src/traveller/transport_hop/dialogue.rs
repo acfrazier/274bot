@@ -21,7 +21,7 @@ fn safe_for_chance_damage(snapshot: &GameSnapshot, damage: u8) -> bool {
 /// The edge and its chosen crossing-dialogue answer, for the choice-page helper.
 struct ChoiceState<'a> {
     edge: &'a TransportEdge,
-    answer: Option<api::crossing_dialogue::Answer>,
+    answer: Option<&'a api::crossing_dialogue::Answer>,
 }
 
 fn choice_kind_label(kind: TransportKind, has_dialogue: bool) -> &'static str {
@@ -74,10 +74,6 @@ impl FollowRun {
         if let Some(outcome) = self.drive_refusal_gate(d, snapshot, hop, edge, options) {
             return Some(outcome);
         }
-        if guidor_gate_search_page(edge, snapshot) {
-            let _ = Interactions::new(snapshot, d).continue_dialog(None);
-            return None;
-        }
         self.drive_crossing_dialogue(d, snapshot, hop, edge, options)
     }
 
@@ -127,7 +123,9 @@ impl FollowRun {
             .as_deref()
             .map_or(&[][..], |prefer| &prefer[..]);
         let answer = crossing_answer(dialogue, dialogue_active, prefer);
-        if hop.refusal_watch.is_none() && drives_hop_dialogs(edge, options) {
+        if hop.refusal_watch.is_none()
+            && (drives_hop_dialogs(edge, options) || search_page(edge, snapshot))
+        {
             if answer.is_some_and(|answer| shows_last_page(answer, snapshot.chat_modal_texts())) {
                 self.dialogue.finished = true;
             }
@@ -138,12 +136,12 @@ impl FollowRun {
             {
                 hop.npc_recovery.dialog_started = true;
             }
-            let answer = answer.cloned();
-            if let Some(outcome) =
-                self.drive_crossing_chat(d, snapshot, hop, ChoiceState { edge, answer }, options)
-            {
-                return Some(outcome);
+            let outcome =
+                self.drive_crossing_chat(d, snapshot, hop, ChoiceState { edge, answer }, options);
+            if outcome.is_some() {
+                fire_leg(options, &hop.leg, LegPhase::Failed);
             }
+            return outcome;
         }
         None
     }
@@ -154,7 +152,7 @@ impl FollowRun {
         snapshot: &GameSnapshot,
         hop: &mut TransportHop,
         state: ChoiceState<'_>,
-        options: &mut TravelOptions<'_>,
+        options: &TravelOptions<'_>,
     ) -> Option<TravelOutcome> {
         let edge = state.edge;
         if snapshot.chat_continue_component_id() != -1 {
@@ -168,9 +166,7 @@ impl FollowRun {
                 );
             }
         } else if !snapshot.chat_options().is_empty() {
-            if let Some(outcome) = self.drive_choice_page(d, snapshot, hop, state, options) {
-                return Some(outcome);
-            }
+            return self.drive_choice_page(d, snapshot, hop, state, options);
         } else if snapshot.modals().main == GLIDER_MAP_ROOT {
             self.drive_glider_page(d, snapshot, hop, edge);
         }
@@ -183,7 +179,7 @@ impl FollowRun {
         snapshot: &GameSnapshot,
         hop: &mut TransportHop,
         state: ChoiceState<'_>,
-        options: &mut TravelOptions<'_>,
+        options: &TravelOptions<'_>,
     ) -> Option<TravelOutcome> {
         let here = here(snapshot);
         let dialogue = crossing_dialogue(state.edge, options);
@@ -192,7 +188,7 @@ impl FollowRun {
         if hop.dialog_page.as_deref() == Some(page.as_str()) {
             return None;
         }
-        let choice = match (dialogue, state.answer.as_ref()) {
+        let choice = match (dialogue, state.answer) {
             (Some(_), answer) => {
                 answer.and_then(|answer| answer_option(answer, snapshot.chat_options()))
             }
@@ -205,7 +201,6 @@ impl FollowRun {
         };
         let Some(choice) = choice else {
             if state.edge.kind == TransportKind::Door || dialogue.is_some() {
-                fire_leg(options, &hop.leg, LegPhase::Failed);
                 return Some(TravelOutcome::Blocked {
                     at: here,
                     leg: self.leg_index,
@@ -216,7 +211,6 @@ impl FollowRun {
             return None;
         };
         if let Some(why) = door_hop_choice_blocked(state.edge, snapshot, choice) {
-            fire_leg(options, &hop.leg, LegPhase::Failed);
             return Some(TravelOutcome::Blocked {
                 at: here,
                 leg: self.leg_index,
@@ -225,7 +219,7 @@ impl FollowRun {
         }
         if matches!(ix.answer_choice(choice), SendResult::Sent { .. }) {
             hop.dialog_page = Some(page);
-            if state.answer.is_some_and(|answer| ends_with_choice(&answer)) {
+            if state.answer.is_some_and(ends_with_choice) {
                 self.dialogue.finished = true;
             }
             api::host_log!(

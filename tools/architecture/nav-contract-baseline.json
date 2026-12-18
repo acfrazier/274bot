@@ -3124,7 +3124,7 @@
       ]
     },
     "nav-executor": {
-      "count": 45,
+      "count": 25,
       "entries": [
         [
           "crates/nav-executor/src/traveller/blocked.rs",
@@ -3133,10 +3133,6 @@
         [
           "crates/nav-executor/src/traveller/blocked.rs",
           "nav_planner::transport::UnknownWhy"
-        ],
-        [
-          "crates/nav-executor/src/traveller/hop_types.rs",
-          "nav_planner::executor_adapter::plan_owned_leg"
         ],
         [
           "crates/nav-executor/src/traveller/options.rs",
@@ -3168,47 +3164,11 @@
         ],
         [
           "crates/nav-executor/src/traveller/planner.rs",
-          "nav_planner::executor_adapter::AL_KHARID_TOLL_LEFT_LOC_ID"
-        ],
-        [
-          "crates/nav-executor/src/traveller/planner.rs",
-          "nav_planner::executor_adapter::AL_KHARID_TOLL_RIGHT_LOC_ID"
-        ],
-        [
-          "crates/nav-executor/src/traveller/planner.rs",
-          "nav_planner::executor_adapter::ARDOUGNE_WILDERNESS_LEVER_LOC_ID"
-        ],
-        [
-          "crates/nav-executor/src/traveller/planner.rs",
-          "nav_planner::executor_adapter::CELLAR_SHIFT"
-        ],
-        [
-          "crates/nav-executor/src/traveller/planner.rs",
-          "nav_planner::executor_adapter::SHANTAY_HENGE_LOC_ID"
-        ],
-        [
-          "crates/nav-executor/src/traveller/planner.rs",
-          "nav_planner::executor_adapter::is_dialogue_door_loc"
-        ],
-        [
-          "crates/nav-executor/src/traveller/planner.rs",
-          "nav_planner::executor_adapter::is_slashable_web"
-        ],
-        [
-          "crates/nav-executor/src/traveller/planner.rs",
-          "nav_planner::executor_adapter::plan_retained_leg"
-        ],
-        [
-          "crates/nav-executor/src/traveller/planner.rs",
           "nav_planner::router::Leg"
         ],
         [
           "crates/nav-executor/src/traveller/planner.rs",
           "nav_planner::router::Route"
-        ],
-        [
-          "crates/nav-executor/src/traveller/planner.rs",
-          "nav_planner::transport::DoorDir"
         ],
         [
           "crates/nav-executor/src/traveller/planner.rs",
@@ -3243,34 +3203,6 @@
           "nav_planner::transport::TransportEdge"
         ],
         [
-          "crates/nav-executor/src/traveller/planner.rs",
-          "nav_planner::transport::TransportKind"
-        ],
-        [
-          "crates/nav-executor/src/traveller/run.rs",
-          "nav_planner::executor_adapter::plan_leg_count"
-        ],
-        [
-          "crates/nav-executor/src/traveller/run.rs",
-          "nav_planner::executor_adapter::plan_owned_leg"
-        ],
-        [
-          "crates/nav-executor/src/traveller/run.rs",
-          "nav_planner::router::CompactRouteLeg"
-        ],
-        [
-          "crates/nav-executor/src/traveller/run.rs",
-          "nav_planner::router::CompactRouteLeg::Operate"
-        ],
-        [
-          "crates/nav-executor/src/traveller/run.rs",
-          "nav_planner::router::CompactRouteLeg::Transport"
-        ],
-        [
-          "crates/nav-executor/src/traveller/run.rs",
-          "nav_planner::router::CompactRouteLeg::Walk"
-        ],
-        [
           "crates/nav-executor/src/traveller/run.rs",
           "nav_planner::transport::Condition"
         ],
@@ -3288,23 +3220,11 @@
         ],
         [
           "crates/nav-executor/src/traveller/transport_hop/arrival.rs",
-          "nav_planner::executor_adapter::select_web_action"
-        ],
-        [
-          "crates/nav-executor/src/traveller/transport_hop/arrival.rs",
           "nav_planner::quest_gates::QuestEvidence"
         ],
         [
           "crates/nav-executor/src/traveller/transport_hop/arrival.rs",
           "nav_planner::world_state::WorldState::from_snapshot"
-        ],
-        [
-          "crates/nav-executor/src/traveller/walk.rs",
-          "nav_planner::router::CompactRouteLeg::Transport"
-        ],
-        [
-          "crates/nav-executor/src/traveller/walk.rs",
-          "nav_planner::transport::EdgeFactsRef"
         ]
       ]
     },

@@ -136,14 +136,22 @@ pub(super) fn find_transport_loc<'s>(
     snapshot: &'s GameSnapshot,
     edge: &TransportEdge,
 ) -> Option<&'s LocView> {
+    transport_loc(snapshot, edge.at, edge.loc_id, edge.open_loc_id)
+}
+
+pub(super) fn transport_loc(
+    snapshot: &GameSnapshot,
+    at: WorldTile,
+    loc_id: i32,
+    open_loc_id: Option<i32>,
+) -> Option<&LocView> {
     snapshot
         .locs()
         .iter()
         .filter(|loc| {
-            loc.tile.level == edge.at.level
-                && (loc.id == edge.loc_id || edge.open_loc_id == Some(loc.id))
+            loc.tile.level == at.level && (loc.id == loc_id || open_loc_id == Some(loc.id))
         })
-        .map(|loc| (loc, loc_chebyshev_to_footprint(loc, edge.at)))
+        .map(|loc| (loc, loc_chebyshev_to_footprint(loc, at)))
         .filter(|(_, gap)| *gap <= 3)
         .min_by_key(|(_, gap)| *gap)
         .map(|(loc, _)| loc)

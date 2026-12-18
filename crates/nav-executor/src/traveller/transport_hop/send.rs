@@ -144,7 +144,7 @@ impl FollowRun {
         let here = here(snapshot);
         let edge = match &hop.leg {
             Leg::Transport { edge }
-                if is_slashable_web(edge)
+                if edge.is_slashable_web()
                     && !edge_loc_open(snapshot, edge)
                     && observed_web_cut_failure(snapshot, hop.chat_seq) =>
             {
@@ -275,7 +275,7 @@ impl FollowRun {
         send: SendTarget<'_, '_>,
         options: &mut TravelOptions<'_>,
     ) -> Poll {
-        let action = if is_slashable_web(send.edge) {
+        let action = if send.edge.is_slashable_web() {
             match current_web_action(snapshot, send.edge, options.edges, options.quest_evidence) {
                 Ok(action) => std::borrow::Cow::Owned(action),
                 Err(reason) => {
@@ -292,7 +292,7 @@ impl FollowRun {
             std::borrow::Cow::Borrowed(send.edge)
         };
         let chat_seq_at_send = (npc_backed(send.edge)
-            || is_slashable_web(send.edge)
+            || send.edge.is_slashable_web()
             || send.edge.kind == TransportKind::AgilityShortcut
             || has_authored_crossing_metadata(send.edge, options))
         .then(|| chat_seq(snapshot));
@@ -351,7 +351,7 @@ impl FollowRun {
         if facts.edge.kind == TransportKind::Door {
             hop.open_sent_tick = Some(snapshot.tick());
             note_door_open_sent(facts.edge, snapshot.tick(), facts.target_name, options);
-            if !is_slashable_web(facts.edge) {
+            if !facts.edge.is_slashable_web() {
                 hop.tries = hop.tries.saturating_add(1);
                 hop.door_retry.sent(snapshot.tick());
             }

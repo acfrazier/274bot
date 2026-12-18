@@ -10,7 +10,6 @@ pub mod canlight;
 pub mod collision;
 pub mod contract;
 pub mod essence;
-pub mod executor_adapter;
 pub mod grid;
 pub mod map;
 pub mod movement;

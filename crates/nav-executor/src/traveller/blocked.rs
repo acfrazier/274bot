@@ -113,7 +113,7 @@ pub enum BlockedWhy {
     },
     /// A packed spell landing is not one of the standard spellbook teleports.
     #[error(
-        "packed spell teleport to ({}, {}, {}) is not one of the seven standard spellbook teleports",
+        "packed spell teleport to ({}, {}, {}) has no available spell in the selected revision",
         .to.x,
         .to.z,
         .to.level

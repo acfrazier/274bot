@@ -122,7 +122,7 @@ fn choice_matches(expected: &[Arc<str>], options: &[ChatOptionView]) -> bool {
 
 /// Option texts compare without case, surrounding space and a closing full
 /// stop, as chat options display them.
-fn same_option(live: &str, expected: &str) -> bool {
+pub(crate) fn same_option(live: &str, expected: &str) -> bool {
     live.trim()
         .trim_end_matches('.')
         .eq_ignore_ascii_case(expected.trim().trim_end_matches('.'))

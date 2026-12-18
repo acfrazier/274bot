@@ -399,6 +399,119 @@ fn chance_dialogue_edge() -> TransportEdge {
     }
 }
 
+fn choices(labels: &[&str]) -> Vec<api::snapshot::ChatOptionView> {
+    labels
+        .iter()
+        .enumerate()
+        .map(|(i, text)| api::snapshot::ChatOptionView {
+            component_id: i as i32 + 1,
+            text: (*text).to_owned(),
+        })
+        .collect()
+}
+
+#[test]
+fn fallback_doors_select_only_unique_safe_answers() {
+    for (loc_id, safe) in [
+        (2882, "Yes, ok."),
+        (2883, "Yes, ok."),
+        (4031, "Yeah, that poster doesn't scare me!"),
+        (1814, "Yes I'm brave."),
+    ] {
+        let leg = Leg::Transport {
+            edge: Box::new(TransportEdge {
+                kind: TransportKind::Door,
+                loc_id,
+                ..npc_edge()
+            }),
+        };
+        let choose = |labels: &[&str]| hop_dialog_choice(&leg, None, None, &choices(labels));
+        assert_eq!(
+            choose(&["No.", safe, "Yes please, don't show this message again."]),
+            Some(2)
+        );
+        assert_eq!(choose(&[safe, safe]), None);
+        assert_eq!(choose(&["Yes please."]), None);
+    }
+}
+
+#[test]
+fn shanks_needs_both_destinations_and_gliders_need_a_known_pad() {
+    let mut edge = TransportEdge {
+        kind: TransportKind::Boat,
+        loc_id: 518,
+        to: WorldTile::new(3047, 3235, 0),
+        ..npc_edge()
+    };
+    let routes = [
+        TransportEdge {
+            to: WorldTile::new(2680, 3150, 0),
+            ..edge.clone()
+        },
+        edge.clone(),
+    ];
+    let leg = Leg::Transport {
+        edge: Box::new(edge.clone()),
+    };
+    let page = choices(&[
+        "Khazard Port please.",
+        "Port Sarim please.",
+        "Nowhere just at the moment thanks.",
+    ]);
+    let choose = |routes: &[TransportEdge]| {
+        hop_dialog_choice(&leg, None, Some(GraphView::owned(routes)), &page)
+    };
+    assert_eq!(choose(&routes), Some(2));
+    assert_eq!(choose(&routes[1..]), None);
+    edge.kind = TransportKind::Glider;
+    assert_eq!(dest_map_component(&edge), None);
+    edge.to = WorldTile::new(2465, 3501, 3);
+    assert_eq!(dest_map_component(&edge), Some(825));
+}
+
+#[path = "crossing_tests.rs"]
+mod crossing_tests;
+
+#[test]
+fn generated_door_choice_precedes_toll_fallback_without_matching_npc_ids() {
+    let mut edge = TransportEdge {
+        kind: TransportKind::Door,
+        loc_id: 2882,
+        option: 1,
+        ..chance_dialogue_edge()
+    };
+    let (mut run, mut options) = npc_run(20, &edge);
+    let mut rows = chance_dialogue_rows();
+    let row = &mut Arc::make_mut(&mut rows)[0];
+    row.loc_id = edge.loc_id;
+    row.op = 1;
+    options.crossing_dialogues = Some(rows);
+    let mut driver = RecordingDriver::default();
+    let mut hop = npc_hop(&edge, 1);
+    let mut snapshot = ready_snapshot(2, edge.at);
+    snapshot.seed_main_modal(-1, vec![chat_widget(200, 201, 6), chat_widget(200, 202, 6)]);
+    snapshot.seed_chat_modal(200, Vec::new());
+    snapshot.seed_chat_options(
+        vec![
+            api::snapshot::ChatOptionView {
+                component_id: 201,
+                text: "Yes, board.".to_owned(),
+            },
+            api::snapshot::ChatOptionView {
+                component_id: 202,
+                text: "No thanks.".to_owned(),
+            },
+        ],
+        -1,
+    );
+    assert!(run
+        .drive_hop_dialogue(&mut driver, &snapshot, &mut hop, &edge, &mut options)
+        .is_none());
+    assert_eq!(driver.native_dispatches, [201]);
+    edge.kind = TransportKind::Boat;
+    assert!(crossing_dialogue(&edge, &options).is_none());
+}
+
 fn chance_dialogue_rows() -> Arc<[api::crossing_dialogue::CrossingDialogue]> {
     use api::crossing_dialogue::*;
     Arc::from([CrossingDialogue {
@@ -434,7 +547,7 @@ fn chance_dialogue_rows() -> Arc<[api::crossing_dialogue::CrossingDialogue]> {
     }])
 }
 
-fn chance_snapshot(tick: u32, tile: WorldTile, hp_effective: i32) -> GameSnapshot {
+fn ready_snapshot(tick: u32, tile: WorldTile) -> GameSnapshot {
     let mut snap = seeded_snapshot(tick);
     snap.seed_attached(true);
     snap.seed_tile(tile);
@@ -447,6 +560,11 @@ fn chance_snapshot(tick: u32, tile: WorldTile, hp_effective: i32) -> GameSnapsho
         height: 104,
         collision_flags: vec![0; 104 * 104].into(),
     });
+    snap
+}
+
+fn chance_snapshot(tick: u32, tile: WorldTile, hp_effective: i32) -> GameSnapshot {
+    let mut snap = ready_snapshot(tick, tile);
     snap.seed_locs(vec![api::snapshot::LocView {
         typecode: 1,
         info: 10,

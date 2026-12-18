@@ -1,7 +1,6 @@
 //! The follow run: the legs still to work plus the per-hop state.
 
 use super::*;
-use nav_planner::executor_adapter::{plan_leg_count, plan_owned_leg};
 use nav_planner::transport::{Condition, StateVarId};
 use std::collections::VecDeque;
 
@@ -72,16 +71,15 @@ pub(super) enum FollowLeg {
 }
 
 impl FollowLeg {
-    pub(super) fn walk_tiles(&self) -> Option<&[WorldTile]> {
+    pub(super) fn view(&self) -> Option<LegView<'_>> {
         match self {
-            Self::Legacy(Leg::Walk { tiles }) => Some(tiles),
-            Self::Legacy(Leg::Transport { .. } | Leg::Operate { .. }) => None,
-            Self::Plan { plan, index } => match plan_retained_leg(plan, *index)? {
-                nav_planner::router::CompactRouteLeg::Transport(_)
-                | nav_planner::router::CompactRouteLeg::Operate(_) => None,
-                nav_planner::router::CompactRouteLeg::Walk(tiles) => Some(tiles),
-            },
+            Self::Legacy(leg) => Some(leg.view()),
+            Self::Plan { plan, index } => plan.leg(*index),
         }
+    }
+
+    pub(super) fn walk_tiles(&self) -> Option<&[WorldTile]> {
+        self.view()?.walk_tiles()
     }
 
     pub(super) fn into_transport(self) -> Leg {
@@ -89,7 +87,7 @@ impl FollowLeg {
             Self::Legacy(leg @ (Leg::Transport { .. } | Leg::Operate { .. })) => leg,
             Self::Legacy(Leg::Walk { .. }) => unreachable!("walk leg routed as transport"),
             Self::Plan { plan, index } => {
-                let leg = plan_owned_leg(&plan, index)
+                let leg = Leg::from_plan(&plan, index)
                     .expect("retained route plan leg remains addressable");
                 if matches!(leg, Leg::Walk { .. }) {
                     unreachable!("compact route walk leg routed as transport");
@@ -166,7 +164,7 @@ impl FollowRun {
     }
 
     pub(super) fn start_plan(plan: RoutePlanLease, options: &TravelOptions<'_>) -> FollowRun {
-        let leg_count = plan_leg_count(&plan);
+        let leg_count = plan.leg_count();
         Self::with_legs(
             RouteLegSource::Plan {
                 plan,
@@ -244,47 +242,17 @@ pub(super) enum Poll {
 pub(super) fn wait_status_for_leg(
     leg: &FollowLeg,
 ) -> Option<(TravelWaitReason, Option<WorldTile>, Option<LocId>)> {
-    match leg {
-        FollowLeg::Legacy(leg) => Some(legacy_wait_status(leg)),
-        FollowLeg::Plan { plan, index } => {
-            let step = plan_retained_leg(plan, *index)?;
-            Some(plan_wait_status(&step))
-        }
-    }
-}
-
-fn legacy_wait_status(leg: &Leg) -> (TravelWaitReason, Option<WorldTile>, Option<LocId>) {
-    match leg {
-        Leg::Walk { tiles } => (TravelWaitReason::Walk, tiles.last().copied(), None),
-        Leg::Transport { edge } => (
-            TravelWaitReason::Transport(edge.kind),
-            Some(edge.at),
-            Some(LocId::new(edge.loc_id)),
-        ),
-        Leg::Operate { action } => (
-            TravelWaitReason::Operate,
-            Some(action.at),
-            Some(LocId::new(action.loc_id)),
-        ),
-    }
-}
-
-fn plan_wait_status(
-    step: &nav_planner::router::CompactRouteLeg,
-) -> (TravelWaitReason, Option<WorldTile>, Option<LocId>) {
-    match step {
-        nav_planner::router::CompactRouteLeg::Walk(tiles) => {
-            (TravelWaitReason::Walk, tiles.last().copied(), None)
-        }
-        nav_planner::router::CompactRouteLeg::Transport(step) => (
+    Some(match leg.view()? {
+        LegView::Walk(tiles) => (TravelWaitReason::Walk, tiles.last().copied(), None),
+        LegView::Transport(step) => (
             TravelWaitReason::Transport(step.kind()),
             Some(step.anchor()),
             Some(LocId::new(step.loc_id())),
         ),
-        nav_planner::router::CompactRouteLeg::Operate(step) => (
+        LegView::Operate(step) => (
             TravelWaitReason::Operate,
-            Some(step.at()),
-            Some(LocId::new(step.action().loc_id)),
+            Some(step.wait_position()),
+            Some(LocId::new(step.loc_id())),
         ),
-    }
+    })
 }

@@ -578,7 +578,7 @@ recovered CPU output advances the generation but keeps its typed fault visible.
 | `tile.rs` | tile coords and distance | x, z, level |
 | `transport.rs` | transport graph orchestration | types, ordering, shared cost and geometry |
 | `transport/` | runtime fare, web-action and Wilderness helpers | source derivation belongs to `nav-bake` |
-| `executor_adapter.rs` | raw forwarding surface for `nav-executor` only | plan-count/leg helpers, web/door predicates, shared constants; not part of `contract` |
+| `contract/route.rs` | retained route plans and borrowed leg views | the traveller materializes only the current leg for transport execution or phase callbacks |
 | `test_support.rs`, `test_support/source_scan.rs` | planner fixture builders and source scanner | test scope plus `test-support` feature gates |
 | `walk_destinations.rs` | shared walk-destination pins | town tiles for WalkTo confirm |
 | `required-content-{274,289}.tsv` | semantic navigation coverage inputs | Quester coverage and nav-coverage facts |

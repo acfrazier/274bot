@@ -1,5 +1,4 @@
 use super::*;
-use nav_planner::transport::EdgeFactsRef;
 
 /// Distinct game ticks a sent walk may sit without tile progress, while it
 /// is not live ([`walk_is_live`]), before reissuing the same aim. A map flag
@@ -165,32 +164,17 @@ fn door_edge_occupies_end(
     snapshot: &GameSnapshot,
     end: WorldTile,
     here: WorldTile,
-    edge: EdgeFactsRef<'_>,
+    leg: Option<LegView<'_>>,
 ) -> bool {
-    let owned = edge.to_owned();
+    let Some(LegView::Transport(edge)) = leg else {
+        return false;
+    };
     edge.kind() == TransportKind::Door
         && edge.takeoff().is_none()
-        && find_door_loc(snapshot, &owned)
+        && transport_loc(snapshot, edge.anchor(), edge.loc_id(), edge.open_loc_id())
             .is_some_and(|loc| loc.id != edge.loc_id() && loc.tile == end)
         && SceneQuery::new(snapshot.scene(), Some(here))
-            .can_reach(edge.to(), &api::query::SceneReachOptions::default())
-}
-
-fn plan_leg_occupies_end(
-    snapshot: &GameSnapshot,
-    end: WorldTile,
-    here: WorldTile,
-    plan: &RoutePlanLease,
-    index: usize,
-) -> bool {
-    match plan_retained_leg(plan, index) {
-        Some(nav_planner::router::CompactRouteLeg::Transport(step)) => {
-            step.source().is_some_and(|edge| {
-                door_edge_occupies_end(snapshot, end, here, EdgeFactsRef::Compact(edge))
-            })
-        }
-        _ => false,
-    }
+            .can_reach(edge.landing(), &api::query::SceneReachOptions::default())
 }
 
 fn walk_end_blocked(
@@ -562,18 +546,14 @@ impl FollowRun {
         if end.level != here.level || cheb(end, here) > 1 {
             return false;
         }
-        if let Some(leg) = &self.pending_leg {
-            return match leg {
-                FollowLeg::Legacy(Leg::Transport { edge }) => {
-                    door_edge_occupies_end(snapshot, end, here, EdgeFactsRef::Owned(edge))
-                }
-                FollowLeg::Legacy(Leg::Walk { .. } | Leg::Operate { .. }) => false,
-                FollowLeg::Plan { plan, index } => {
-                    plan_leg_occupies_end(snapshot, end, here, plan, *index)
-                }
-            };
-        }
-        self.route_legs_occupy_end(snapshot, end, here)
+        let next = match &self.pending_leg {
+            Some(leg) => leg.view(),
+            None => match &self.legs {
+                RouteLegSource::Legacy(legs) => legs.front().map(Leg::view),
+                RouteLegSource::Plan { plan, next_leg, .. } => plan.leg(*next_leg),
+            },
+        };
+        door_edge_occupies_end(snapshot, end, here, next)
     }
 
     pub(super) fn send_walk_hop<D: Driver>(
@@ -645,25 +625,6 @@ impl FollowRun {
                 SendResult::Refused { reason, .. } => {
                     break refuse_walk_terminal(options, &hop, here, reason)
                 }
-            }
-        }
-    }
-
-    fn route_legs_occupy_end(
-        &self,
-        snapshot: &GameSnapshot,
-        end: WorldTile,
-        here: WorldTile,
-    ) -> bool {
-        match &self.legs {
-            RouteLegSource::Legacy(legs) => match legs.front() {
-                Some(Leg::Transport { edge }) => {
-                    door_edge_occupies_end(snapshot, end, here, EdgeFactsRef::Owned(edge))
-                }
-                _ => false,
-            },
-            RouteLegSource::Plan { plan, next_leg, .. } => {
-                plan_leg_occupies_end(snapshot, end, here, plan, *next_leg)
             }
         }
     }
