@@ -194,7 +194,7 @@ impl TuiSession {
             return;
         }
         self.last_focused = focused.map(str::to_owned);
-        if self.map_catalogue_unavailable {
+        if self.map_desk.unavailable() {
             self.release_map_catalogue();
             if app.map_active {
                 app.map_catalogue_status = MapCatalogueStatus::ReadingCache;

@@ -4,7 +4,7 @@
 
 use crossterm::event::KeyCode;
 
-use frontend_core::scripts::{ParameterOptions, SettingView};
+use frontend_core::scripts::{array_editor_enabled, ParameterOptions, SettingView};
 
 use super::{ParamsKey, ParamsPane};
 
@@ -113,7 +113,7 @@ impl<'a> ParamsPane<'a> {
                 return ParamsKey::None;
             }
         };
-        if opts.is_empty() && !self.array_editor_enabled(def, &opts) {
+        if opts.is_empty() && !array_editor_enabled(def, self.bag, &opts) {
             self.cancel_edit();
             return ParamsKey::Cancel;
         }

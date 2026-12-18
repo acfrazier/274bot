@@ -3920,7 +3920,7 @@
       ]
     },
     "tui": {
-      "count": 38,
+      "count": 36,
       "entries": [
         [
           "crates/tui/src/app/actions.rs",
@@ -3992,14 +3992,6 @@
         ],
         [
           "crates/tui/src/bin/duel_teardown.rs",
-          "nav_planner::world::NavWorld"
-        ],
-        [
-          "crates/tui/src/bin/map_catalogue.rs",
-          "nav_planner::producer::identity"
-        ],
-        [
-          "crates/tui/src/bin/map_catalogue.rs",
           "nav_planner::world::NavWorld"
         ],
         [

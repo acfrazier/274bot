@@ -10,7 +10,6 @@ use std::env;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 use crate::nav_settings::NavSettings;
 use crate::wall::Wall;
@@ -158,19 +157,12 @@ pub struct Session {
     pub(crate) world_picker: crate::world_picker::WorldPicker,
     /// Core-owned map custody: staged actions, selected destination, cache
     /// demand, bake consent and panel input channel.
-    pub(crate) map_desk: frontend_core::MapDesk,
+    pub(crate) map_desk: frontend_core::walk_map::WalkMapController,
     /// One application-owned map view/catalogue, never a copy on each bot.
     pub map_model: frontend_core::walk_map::WalkMap,
     pub map_catalogue: Option<Arc<frontend_core::walk_map::WalkCatalogue>>,
     pub map_images: Option<Arc<frontend_core::walk_map::WalkReadyImages>>,
     pub observed_map_services: Vec<frontend_core::walk_map::WalkObservedService>,
-    pub(crate) map_catalogue_named: bool,
-    pub(crate) map_catalogue_unavailable: bool,
-    pub(crate) map_catalogue_failed_inputs:
-        Option<frontend_core::walk_map::WalkCatalogueBuildInputs>,
-    /// Last published-catalogue probe or retry after a failed bind.
-    /// The cadence prevents work on every frame.
-    pub(crate) map_catalogue_probe: Option<Instant>,
     /// WalkTo Send: focused vs group checklist. Recomputed on open/refresh.
     pub walk_send: WalkSendState,
     /// Nav config window open flag (non-modal, same as General config).
@@ -481,15 +473,11 @@ impl Session {
             launch_previews: defaults.launch_previews,
             special_areas_dropped: false,
             nav_rebased: None,
-            map_desk: boot.map_desk,
+            map_desk: frontend_core::walk_map::WalkMapController::new(boot.map_desk),
             map_model: frontend_core::walk_map::WalkMap::new(),
             map_catalogue: None,
             map_images: None,
             observed_map_services: vec![],
-            map_catalogue_named: false,
-            map_catalogue_unavailable: false,
-            map_catalogue_failed_inputs: None,
-            map_catalogue_probe: None,
             walk_send: defaults.walk_send,
             nav_settings_open: false,
             global_settings_open: false,

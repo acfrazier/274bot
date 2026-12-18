@@ -45,7 +45,7 @@ pub use frontend_core::scripts::{CardSource, CatalogActionKind, OwnedSchema};
 pub use frontend_core::scripts::{CompiledCardId, ScriptChoice};
 pub use frontend_core::selection::ProfileIdentity;
 pub use frontend_core::walk_map::{
-    peek_walk_catalogue, WalkMapDemand, WalkMapJobState, WalkMapStage, WalkReadyCatalogue,
+    walk_map_stage_label, WalkMapController, WalkMapDemand, WalkMapJobState, WalkMapStage,
 };
 pub use frontend_core::UiPreferences;
 pub use frontend_core::{
@@ -179,12 +179,7 @@ pub struct TuiSession {
     /// settings and the launch the next play session uses.
     launcher: frontend_core::launch::ProfileLauncher,
     /// Core-owned map demand, bake consent and accepted walk destination.
-    map_desk: MapDesk,
-    map_catalogue_named: bool,
-    map_catalogue_unavailable: bool,
-    map_catalogue_failed_inputs: Option<frontend_core::walk_map::WalkCatalogueBuildInputs>,
-    /// Retry a failed catalogue bind at a coarse cadence, not every frame.
-    map_catalogue_probe: Option<Instant>,
+    map_desk: WalkMapController,
     /// The username the settings popup currently edits; reload
     /// `ProfileSettings` into the app when it changes.
     last_focused: Option<String>,

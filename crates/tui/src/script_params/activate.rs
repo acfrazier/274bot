@@ -3,7 +3,9 @@
 //! field) or commits the next value. Kept apart from the key routing and
 //! the paint in [`super`].
 
-use frontend_core::scripts::{format_setting_value, ParameterOptions, SettingView};
+use frontend_core::scripts::{
+    array_editor_enabled, format_setting_value, ParamType, ParameterOptions, SettingView,
+};
 
 use super::{current_string_list, ParamsKey, ParamsPane};
 
@@ -12,7 +14,7 @@ impl<'a> ParamsPane<'a> {
         let Some(def) = rows.get(self.state.cursor).copied() else {
             return ParamsKey::None;
         };
-        if def.ty() == "boolean" {
+        if def.param_type() == ParamType::Boolean {
             return self.activate_boolean(def);
         }
         let opts = match self.resolved_options(def) {
@@ -47,24 +49,23 @@ impl<'a> ParamsPane<'a> {
         opts: &ParameterOptions,
         enter: bool,
     ) -> ParamsKey {
-        let array_editable = self.array_editor_enabled(def, opts);
-        if def.options_from().is_some() && opts.is_empty() && !array_editable {
+        let array_editable = array_editor_enabled(def, self.bag, opts);
+        if def.options_source().is_some() && opts.is_empty() && !array_editable {
             return ParamsKey::None;
         }
-        if def.ty() == "string" && !opts.is_empty() {
-            return self.activate_string_choice(def, opts, enter);
+        match def.param_type() {
+            ParamType::String if !opts.is_empty() => self.activate_string_choice(def, opts, enter),
+            ParamType::StringArray if array_editable => self.activate_array_edit(def, opts),
+            ParamType::StringArray => self.activate_text_edit(def),
+            ParamType::String | ParamType::Number | ParamType::Tile | ParamType::List => {
+                if enter {
+                    self.activate_text_edit(def)
+                } else {
+                    ParamsKey::None
+                }
+            }
+            ParamType::Boolean | ParamType::Invalid(_) => ParamsKey::None,
         }
-        if !enter && def.ty() != "string[]" {
-            return ParamsKey::None;
-        }
-        let result = if def.ty() == "string[]" && array_editable {
-            self.activate_array_edit(def, opts)
-        } else if is_text_setting(def) {
-            self.activate_text_edit(def)
-        } else {
-            ParamsKey::None
-        };
-        result
     }
 
     fn activate_string_choice(
@@ -132,8 +133,4 @@ impl<'a> ParamsPane<'a> {
         self.state.error = None;
         ParamsKey::Edit
     }
-}
-
-fn is_text_setting(def: SettingView<'_>) -> bool {
-    matches!(def.ty(), "number" | "string" | "tile" | "list" | "string[]")
 }

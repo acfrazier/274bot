@@ -37,8 +37,8 @@ pub use frontend_core::scripts::{CardSource, SchemaRef};
 pub use frontend_core::scripts::{LoadoutForm, PaintFrame, ScriptChoice, ScriptRunState};
 pub use frontend_core::surface::{FrameBuf, InputSender, SlotInput};
 pub use frontend_core::walk_map::{
-    select_walk_route_source, RouteProjectionView, WalkMapDemand, WalkMapJobState, WalkMapStage,
-    WalkRoutePath, WalkRouteSource, WalkSlotStatus, WalkSourceStatus,
+    select_walk_route_source, RouteProjectionView, WalkMapDemand, WalkRoutePath, WalkRouteSource,
+    WalkSlotStatus,
 };
 pub use frontend_core::{CurePoison, SurvivalEdit};
 pub use frontend_core::{MapBakeChoice, ViewportResidency};
@@ -80,21 +80,6 @@ fn seed_on_first_world(last_login_reconnect: Option<bool>) -> bool {
 /// Cooldown between cpal open retries after a device failure: a machine
 /// without an audio device must not re-open (and re-log) every 20 ms frame.
 const AUDIO_OPEN_RETRY: Duration = Duration::from_secs(5);
-/// Cadence for published-catalogue probes and failed-bind retries.
-const MAP_CATALOGUE_PROBE: Duration = Duration::from_secs(1);
-
-fn probe_published_catalogue<T>(
-    probe: &mut Option<Instant>,
-    now: Instant,
-    read: impl FnOnce() -> T,
-) -> Option<T> {
-    if probe.is_none_or(|at| now.duration_since(at) >= MAP_CATALOGUE_PROBE) {
-        *probe = Some(now);
-        Some(read())
-    } else {
-        None
-    }
-}
 
 /// Legacy local vault path used before a profile has been resolved.
 pub fn default_vault_path() -> PathBuf {

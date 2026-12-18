@@ -3,9 +3,6 @@
 use super::*;
 use frontend_core::command::MapCommand;
 
-/// TUI retry cadence after a failed map-catalogue bind.
-const MAP_CATALOGUE_RETRY: Duration = Duration::from_secs(1);
-
 fn member_completed(member: &frontend_core::command::MemberReport) -> bool {
     matches!(
         member.terminal(),
@@ -47,9 +44,10 @@ impl TuiSession {
         let Some(profile) = self.bound().map(|profile| profile.share()) else {
             return;
         };
-        if self.map_desk.map_demand().is_none() {
-            self.map_desk
-                .stage_open_demand(profile, WalkMapDemand::CatalogueOnly);
+        if self
+            .map_desk
+            .stage_open(&profile, WalkMapDemand::CatalogueOnly)
+        {
             if let Err(error) = self.submit(
                 OperatorCommand::Map(MapCommand::OpenMapDemand),
                 Targets::Application,
@@ -60,7 +58,7 @@ impl TuiSession {
                 return;
             }
         }
-        if !self.map_catalogue_unavailable
+        if !self.map_desk.unavailable()
             && (app.map_catalogue_status == MapCatalogueStatus::Unavailable
                 || app.map_catalogue_status == MapCatalogueStatus::Inactive)
         {
@@ -74,69 +72,49 @@ impl TuiSession {
         if !app.map_active {
             return;
         }
-        self.core.poll_map_demand(&mut self.map_desk);
-        if self.map_catalogue_unavailable {
-            self.probe_ready_catalogue(app);
-            return;
-        }
-        let Some(profile) = self.bound().map(|profile| profile.share()) else {
-            return;
-        };
-        let Some(status) = self.map_desk.map_demand().map(|handle| handle.status()) else {
-            return;
-        };
-        self.catalogue_demand_status(app, profile, status);
-    }
-
-    fn probe_ready_catalogue(&mut self, app: &mut TuiApp) {
-        let now = Instant::now();
-        if !self
-            .map_catalogue_probe
-            .is_none_or(|at| now.duration_since(at) >= MAP_CATALOGUE_RETRY)
-        {
-            return;
-        }
         let Some(profile) = self.bound().map(|profile| profile.share()) else {
             return;
         };
         let ready = self
             .map_desk
-            .map_demand()
-            .and_then(|handle| handle.ready_catalogue().ok())
-            .or_else(|| peek_walk_catalogue(&profile));
-        if let Some(ready) = ready {
-            self.bind_ready_catalogue(app, ready);
-        } else {
-            self.map_catalogue_probe = Some(now);
+            .poll(&mut self.core, &profile, app.map_catalogue.is_some());
+        if !self.map_desk.unavailable() && app.map_catalogue.is_none() {
+            self.catalogue_demand_status(app);
+        }
+        let Some(ready) = ready.filter(|_| profile.nav_pack_id().is_some()) else {
+            return;
+        };
+        let Some(world) = app.world.clone().or_else(|| self.core.nav_world()) else {
+            return;
+        };
+        if let Some(catalogue) = self.map_desk.bind_catalogue(
+            &self.core,
+            &profile,
+            world,
+            ready,
+            app.map_catalogue.as_deref(),
+        ) {
+            app.bind_walk_catalogue(catalogue);
+        } else if self.map_desk.unavailable()
+            && app.map_catalogue_status != MapCatalogueStatus::Unavailable
+        {
+            app.set_map_unavailable(
+                "coverage: map catalogue unavailable; terrain imagery unavailable",
+            );
         }
     }
 
-    fn catalogue_demand_status(
-        &mut self,
-        app: &mut TuiApp,
-        profile: frontend_core::launch::BoundProfile,
-        status: frontend_core::walk_map::WalkMapJobStatus,
-    ) {
+    fn catalogue_demand_status(&self, app: &mut TuiApp) {
+        let Some(status) = self.map_desk.map_demand().map(|handle| handle.status()) else {
+            return;
+        };
         match status.state() {
-            WalkMapJobState::Ready => {
-                if let Some(ready) = self
-                    .map_desk
-                    .map_demand()
-                    .and_then(|handle| handle.ready_catalogue().ok())
-                {
-                    self.bind_ready_catalogue(app, ready);
-                }
-            }
+            WalkMapJobState::Ready => {}
             WalkMapJobState::Queued => {
                 app.map_catalogue_status = MapCatalogueStatus::ReadingCache;
                 app.map_coverage = "coverage: queued".into();
-                if let Some(ready) = peek_walk_catalogue(&profile) {
-                    self.bind_ready_catalogue(app, ready);
-                }
             }
-            WalkMapJobState::Running => {
-                self.running_catalogue_status(app, profile, status);
-            }
+            WalkMapJobState::Running => Self::running_catalogue_status(app, status),
             WalkMapJobState::Failed => {
                 let error = status.failure().unwrap_or("unknown map cache error");
                 app.set_map_unavailable(format!(
@@ -152,182 +130,28 @@ impl TuiSession {
     }
 
     fn running_catalogue_status(
-        &mut self,
         app: &mut TuiApp,
-        profile: frontend_core::launch::BoundProfile,
         status: frontend_core::walk_map::WalkMapJobStatus,
     ) {
         let Some(progress) = status.progress() else {
             return;
         };
-        let (stage, catalogue_status) = match progress.stage() {
-            WalkMapStage::ReadingCache => ("reading cache", MapCatalogueStatus::ReadingCache),
-            WalkMapStage::DerivingPois => ("deriving POIs", MapCatalogueStatus::DerivingPois),
-            WalkMapStage::BakingPlane => ("baking plane", MapCatalogueStatus::DerivingPois),
-            WalkMapStage::BuildingZoomLevels => {
-                ("building zoom levels", MapCatalogueStatus::DerivingPois)
-            }
-            WalkMapStage::Publishing => ("publishing", MapCatalogueStatus::DerivingPois),
+        let stage = walk_map_stage_label(progress.stage());
+        app.map_catalogue_status = if progress.stage() == WalkMapStage::ReadingCache {
+            MapCatalogueStatus::ReadingCache
+        } else {
+            MapCatalogueStatus::DerivingPois
         };
-        app.map_catalogue_status = catalogue_status;
         app.map_coverage = format!(
             "coverage: {stage} ({}/{}) {}",
             progress.completed(),
             progress.total(),
             progress.message()
         );
-        if let Some(ready) = peek_walk_catalogue(&profile) {
-            self.bind_ready_catalogue(app, ready);
-        }
-    }
-
-    fn bind_ready_catalogue(&mut self, app: &mut TuiApp, ready: Arc<WalkReadyCatalogue>) {
-        let Some(world) = app.world.clone().or_else(|| self.core.nav_world()) else {
-            return;
-        };
-        let Some(bound) = self.bound().map(|bound| bound.share()) else {
-            return;
-        };
-        let data = bound.game_data().or_else(|| self.core.game_data());
-        if bound.nav_pack_id().is_none()
-            || self.catalogue_bound_current(app, &ready, &bound, data.is_none())
-        {
-            return;
-        }
-        let Some(failed_inputs) = self.catalogue_failed_inputs(&bound, &world, &ready) else {
-            return;
-        };
-        self.bind_catalogue_result(app, bound, world, ready, failed_inputs);
-    }
-
-    fn catalogue_bound_current(
-        &self,
-        app: &TuiApp,
-        ready: &frontend_core::walk_map::WalkReadyCatalogue,
-        bound: &frontend_core::launch::BoundProfile,
-        data_missing: bool,
-    ) -> bool {
-        let Some(nav) = bound.nav_pack_id() else {
-            return false;
-        };
-        let identity = ready.identity();
-        let same = app.map_catalogue.as_ref().is_some_and(|catalogue| {
-            catalogue.identity() == identity && catalogue.nav_pack_id() == nav
-        });
-        !self.map_catalogue_unavailable && same && (self.map_catalogue_named || data_missing)
-    }
-
-    fn catalogue_failed_inputs(
-        &mut self,
-        bound: &frontend_core::launch::BoundProfile,
-        world: &Arc<nav_planner::world::NavWorld>,
-        ready: &frontend_core::walk_map::WalkReadyCatalogue,
-    ) -> Option<frontend_core::walk_map::WalkCatalogueBuildInputs> {
-        if !self.map_catalogue_unavailable {
-            return Some(frontend_core::walk_map::WalkCatalogueBuildInputs::new(
-                bound, world, ready,
-            ));
-        }
-        let world_nav = nav_planner::producer::identity(world)
-            .ok()
-            .map(|identity| identity.pack());
-        if self
-            .map_catalogue_failed_inputs
-            .as_ref()
-            .is_some_and(|failed| failed.matches_binding(bound, world_nav, ready))
-        {
-            let now = Instant::now();
-            if self
-                .map_catalogue_probe
-                .is_some_and(|at| now.duration_since(at) < MAP_CATALOGUE_RETRY)
-            {
-                return None;
-            }
-            self.map_catalogue_probe = Some(now);
-            let inputs =
-                frontend_core::walk_map::WalkCatalogueBuildInputs::new(bound, world, ready);
-            if self.map_catalogue_failed_inputs.as_ref() == Some(&inputs) {
-                return None;
-            }
-            return Some(inputs);
-        }
-        self.map_catalogue_probe = Some(Instant::now());
-        Some(frontend_core::walk_map::WalkCatalogueBuildInputs::new(
-            bound, world, ready,
-        ))
-    }
-
-    fn bind_catalogue_result(
-        &mut self,
-        app: &mut TuiApp,
-        bound: frontend_core::launch::BoundProfile,
-        world: Arc<nav_planner::world::NavWorld>,
-        ready: Arc<frontend_core::walk_map::WalkReadyCatalogue>,
-        failed_inputs: frontend_core::walk_map::WalkCatalogueBuildInputs,
-    ) {
-        let data = self
-            .bound()
-            .and_then(|bound| bound.game_data())
-            .or_else(|| self.core.game_data());
-        if self.map_catalogue_unavailable {
-            self.map_catalogue_unavailable = false;
-            self.map_catalogue_failed_inputs = None;
-        }
-        let (mut catalogue, named) = match self.core.walk_catalogue_from_ready(&bound, world, ready)
-        {
-            Ok(result) => result,
-            Err(error) => {
-                self.mark_map_catalogue_unavailable(app, error, failed_inputs);
-                return;
-            }
-        };
-        self.map_catalogue_named = named;
-        if !named {
-            if let Some(data) = data {
-                match catalogue.with_game_data(data) {
-                    Ok(named_catalogue) => {
-                        self.map_catalogue_named = true;
-                        catalogue = named_catalogue;
-                    }
-                    Err(error) => {
-                        self.mark_map_catalogue_unavailable(app, error, failed_inputs);
-                        return;
-                    }
-                }
-            }
-        }
-        self.map_catalogue_probe = None;
-        self.map_catalogue_failed_inputs = None;
-        self.map_catalogue_unavailable = false;
-        app.bind_walk_catalogue(Arc::new(catalogue));
-    }
-
-    fn mark_map_catalogue_unavailable(
-        &mut self,
-        app: &mut TuiApp,
-        error: impl std::fmt::Display,
-        failed_inputs: frontend_core::walk_map::WalkCatalogueBuildInputs,
-    ) {
-        self.map_catalogue_probe = Some(Instant::now());
-        if self.map_catalogue_unavailable
-            && self.map_catalogue_failed_inputs.as_ref() == Some(&failed_inputs)
-        {
-            return;
-        }
-        api::host_log!(
-            stderr;
-            api::hostlog::Category::Lifecycle,
-            api::hostlog::Level::Error,
-            "WalkTo map catalogue: {error}"
-        );
-        self.map_catalogue_unavailable = true;
-        self.map_catalogue_failed_inputs = Some(failed_inputs);
-        self.map_catalogue_named = false;
-        app.set_map_unavailable("coverage: map catalogue unavailable; terrain imagery unavailable");
     }
 
     pub(super) fn release_map_catalogue(&mut self) {
-        if self.map_desk.needs_release() {
+        if self.map_desk.prepare_release() {
             if let Err(error) = self.submit(
                 OperatorCommand::Map(MapCommand::ReleaseMapDemand),
                 Targets::Application,
@@ -335,10 +159,6 @@ impl TuiSession {
                 self.error = Some(error);
             }
         }
-        self.map_catalogue_named = false;
-        self.map_catalogue_unavailable = false;
-        self.map_catalogue_failed_inputs = None;
-        self.map_catalogue_probe = None;
     }
 
     /// Confirm the pending map Walk through the shared operator session.

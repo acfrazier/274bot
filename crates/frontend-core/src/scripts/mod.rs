@@ -72,8 +72,9 @@ mod start_admit;
 mod start_tally;
 use parameter_edit::ParameterEdit;
 pub use parameter_edit::{
-    parse_parameter_text, resolve_parameter_options, ParameterCommit, ParameterEditKey,
-    ParameterOptions,
+    array_editor_enabled, parse_parameter_text, resolve_parameter_options, OptionsSource,
+    ParamType, ParameterCommit, ParameterEditKey, ParameterOptions, INHERITED_WALK_PERMISSION,
+    WALK_PERMISSION_GROUP, WALK_PERMISSION_HINT,
 };
 
 mod sync;

@@ -1,4 +1,4 @@
-use crate::scripts::{Loadouts, SettingView};
+use crate::scripts::{Loadouts, OptionsSource, ParamType, SettingView};
 use serde_json::Value;
 
 use super::options::ParameterOptions;
@@ -42,10 +42,24 @@ fn resolve_parameter_options_inner(
     loadouts: &script::LoadoutsStore,
     game_data: Option<&api::game_data::SelectedGameData>,
 ) -> Result<ParameterOptions, api::selected::FactError> {
-    let source = def.options_from.as_deref().unwrap_or_default();
-    if source == "released-paths" || source == "released-path-order" {
-        return Ok(resolve_bundled_v2_options(def, bag));
-    }
+    let source = SettingView::new(def).options_source();
+    let gather = match source {
+        Some(OptionsSource::ReleasedPaths | OptionsSource::ReleasedPathOrder) => {
+            return Ok(resolve_bundled_v2_options(def, bag));
+        }
+        Some(
+            OptionsSource::GatherSites
+            | OptionsSource::GatherResources(_)
+            | OptionsSource::GathererFood,
+        ) => true,
+        Some(
+            OptionsSource::Loadouts
+            | OptionsSource::NamedBanks
+            | OptionsSource::GathererTeleports
+            | OptionsSource::Catalog(_),
+        )
+        | None => false,
+    };
 
     let base = script::resolve_setting_options_with_labels(def, loadouts, game_data)?;
     let mut options = ParameterOptions {
@@ -56,8 +70,8 @@ fn resolve_parameter_options_inner(
     if options.labels.len() != options.values.len() {
         options.labels.clone_from(&options.values);
     }
-    options.case_insensitive = source == "gatherer-food" || source.starts_with("gather:");
-    if source == "gather:sites" {
+    options.case_insensitive = gather;
+    if source == Some(OptionsSource::GatherSites) {
         if let Some(data) = game_data {
             resolve_gather_site_options(def, bag, data, &mut options);
         } else {
@@ -66,12 +80,12 @@ fn resolve_parameter_options_inner(
         return Ok(options);
     }
 
-    if let (Some(skill), Some(data)) = (source.strip_prefix("gather:"), game_data) {
+    if let (Some(OptionsSource::GatherResources(skill)), Some(data)) = (source, game_data) {
         move_unselectable_to_preserved(&mut options, |value| gather_selectable(data, skill, value));
         gather_aliases(&mut options, data, skill);
     }
 
-    if source.starts_with("gather:") || source == "gatherer-food" {
+    if gather {
         preserve_unknown_values(def, bag, &mut options);
     }
     Ok(options)
@@ -216,12 +230,12 @@ fn setting_values(def: &script::SettingDef, bag: &serde_json::Map<String, Value>
     let Some(value) = value else {
         return Vec::new();
     };
-    match def.ty.as_str() {
-        "string" => value
+    match SettingView::new(def).param_type() {
+        ParamType::String => value
             .as_str()
             .map(|value| vec![value.to_owned()])
             .unwrap_or_default(),
-        "string[]" => {
+        ParamType::StringArray => {
             let value = script::coerce_setting_value("string[]", &value);
             value
                 .as_array()
@@ -231,7 +245,11 @@ fn setting_values(def: &script::SettingDef, bag: &serde_json::Map<String, Value>
                 .map(str::to_owned)
                 .collect()
         }
-        _ => Vec::new(),
+        ParamType::Boolean
+        | ParamType::Number
+        | ParamType::Tile
+        | ParamType::List
+        | ParamType::Invalid(_) => Vec::new(),
     }
 }
 
