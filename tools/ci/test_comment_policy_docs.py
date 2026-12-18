@@ -62,3 +62,31 @@ class DocTests(unittest.TestCase):
 
     def test_doc_marker_in_string_is_not_a_comment(self) -> None:
         self.assertEqual(violation_lines('let s = "/// x";\n'), [])
+
+    def test_pub_enum_and_pub_trait_members_are_public(self) -> None:
+        pub_enum = (
+            "/// outer\n"
+            "pub enum E {\n"
+            "    /// unit variant\n"
+            "    A,\n"
+            "    /// struct variant\n"
+            "    B {\n"
+            "        /// field\n"
+            "        x: u8,\n"
+            "    },\n"
+            "}\n"
+        )
+        self.assertEqual(violation_lines(pub_enum), [])
+        priv_enum = "enum E {\n    /// variant\n    A,\n}\n"
+        self.assertEqual(violation_lines(priv_enum), [2])
+        pub_trait = (
+            "/// outer\n"
+            "pub trait T {\n"
+            "    /// method\n"
+            "    fn f(&self) {\n"
+            "        /// inner private\n"
+            "        fn inner() {}\n"
+            "    }\n"
+            "}\n"
+        )
+        self.assertEqual(violation_lines(pub_trait), [5])

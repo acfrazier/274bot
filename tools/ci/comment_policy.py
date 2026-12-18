@@ -331,6 +331,9 @@ def public_follows(text: str, line: int, occupied: set[int]) -> bool:
     return False
 
 
+from comment_policy_containers import public_member_lines
+
+
 def scan_private_docs(text: str, relpath: str = "") -> list[Group]:
     """Untagged outer doc comments on private items, `#[test]` functions, or in
     files under `tests/` (where every untagged outer doc is private)."""
@@ -339,13 +342,18 @@ def scan_private_docs(text: str, relpath: str = "") -> list[Group]:
     occupied: set[int] = set()
     for comment in comments:
         occupied.update(range(comment.line, comment.end_line + 1))
+    member_lines = set() if under_tests else public_member_lines(text, occupied)
     runs = outer_doc_runs(comments)
     flagged: list[Group] = []
     for run in runs:
         group = Group(tuple(run))
         if group.mandatory_in(relpath):
             continue
-        if under_tests or not public_follows(text, run[-1].end_line, occupied):
+        end_line = run[-1].end_line
+        if under_tests or (
+            end_line not in member_lines
+            and not public_follows(text, end_line, occupied)
+        ):
             flagged.append(group)
     return flagged
 
