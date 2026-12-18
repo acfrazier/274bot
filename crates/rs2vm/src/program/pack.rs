@@ -4,7 +4,11 @@ use std::path::Path;
 use crate::{LocTypeId, VarpId};
 
 use super::bytes::{self, Cursor};
-use super::{ConfigValue, Enum, LoadError, LocConfig, ObjConfig, Packs, Param, Varbit, Varp};
+use super::pack_extra;
+use super::{
+    ConfigValue, Enum, InvMeta, LoadError, LocConfig, ObjConfig, ObjMeta, Packs, Param, Varbit,
+    Varp,
+};
 
 const INT_TYPE: u8 = b'i';
 const STRING_TYPE: u8 = b's';
@@ -19,10 +23,13 @@ pub(super) fn load(server_dir: &Path, client_varbits: &[u8]) -> Result<Packs, Lo
     let varss = decode_file(server_dir, "vars.dat", |cursor| {
         decode_var_string(cursor, "vars")
     })?;
-    let invs = decode_file(server_dir, "inv.dat", decode_inv)?;
-    let objs = decode_file(server_dir, "obj.dat", decode_obj)?;
+    let inv_rows = decode_file(server_dir, "inv.dat", decode_inv)?;
+    let (invs, inv_meta): (Vec<_>, Vec<_>) = inv_rows.into_iter().unzip();
+    let obj_rows = decode_file(server_dir, "obj.dat", decode_obj)?;
+    let (objs, obj_meta): (Vec<_>, Vec<_>) = obj_rows.into_iter().unzip();
     let enums = decode_file(server_dir, "enum.dat", decode_enum)?;
     let locs = decode_file(server_dir, "loc.dat", decode_loc)?;
+    let extra = pack_extra::load_optional(server_dir)?;
 
     Ok(Packs {
         params: index_i32(params),
@@ -31,9 +38,15 @@ pub(super) fn load(server_dir: &Path, client_varbits: &[u8]) -> Result<Packs, Lo
         varns: index_u16(varns),
         varss: index_u16(varss),
         invs: index_i32(invs),
+        inv_meta: index_i32(inv_meta),
         objs: index_i32(objs),
+        obj_meta: index_i32(obj_meta),
         enums: index_i32(enums),
         locs: index_locs(locs),
+        npcs: extra.npcs,
+        structs: extra.structs,
+        dbtables: extra.dbtables,
+        dbrows: extra.dbrows,
     })
 }
 
@@ -63,7 +76,7 @@ fn decode_records<T>(
     Ok(records)
 }
 
-fn index_i32<T>(records: Vec<T>) -> BTreeMap<i32, T> {
+pub(super) fn index_i32<T>(records: Vec<T>) -> BTreeMap<i32, T> {
     records
         .into_iter()
         .enumerate()
@@ -249,19 +262,20 @@ fn decode_varbit_client_record(cursor: &mut Cursor<'_>) -> Result<(u16, u8, u8),
 }
 
 /// Field layout mirrors src/cache/config/InvType.ts:84-118.
-fn decode_inv(cursor: &mut Cursor<'_>) -> Result<Box<str>, LoadError> {
+fn decode_inv(cursor: &mut Cursor<'_>) -> Result<(Box<str>, InvMeta), LoadError> {
     let mut name = String::new().into_boxed_str();
+    let mut meta = InvMeta::default();
     loop {
         let code_offset = cursor.offset();
         match cursor.u8()? {
-            0 => return Ok(name),
+            0 => return Ok((name, meta)),
             1 => {
                 let _scope = cursor.u8()?;
             }
-            2 => {
-                let _size = cursor.u16()?;
-            }
-            3 | 5 | 6 | 7 | 8 | 9 => {}
+            2 => meta.size = cursor.u16()?,
+            3 => meta.stackall = true,
+            5..=8 => {}
+            9 => meta.dummyinv = true,
             4 => {
                 let count = cursor.u8()?;
                 for _ in 0..count {
@@ -277,33 +291,54 @@ fn decode_inv(cursor: &mut Cursor<'_>) -> Result<Box<str>, LoadError> {
 }
 
 /// ObjType.ts:185-290; tools/pack/config/ObjConfig.ts:304-419,441-488.
-/// Retain only the server dummyitem fact and skip the other server fields.
-fn decode_obj(cursor: &mut Cursor<'_>) -> Result<ObjConfig, LoadError> {
+fn decode_obj(cursor: &mut Cursor<'_>) -> Result<(ObjConfig, ObjMeta), LoadError> {
     let mut dummy_item = false;
+    let mut meta = ObjMeta {
+        tradeable: true,
+        ..ObjMeta::default()
+    };
     loop {
         let code_offset = cursor.offset();
-        match cursor.u8()? {
-            0 => return Ok(ObjConfig { dummy_item }),
-            13 | 14 | 27 => cursor.skip(1)?,
-            15 => {}
-            75 | 94 | 97 | 201 => cursor.skip(2)?,
-            96 => dummy_item = cursor.u8()? != 0,
-            249 => skip_obj_params(cursor)?,
-            250 => cursor.skip_string(10)?,
-            code => return Err(cursor.unsupported_code("obj", code, code_offset)),
+        let code = cursor.u8()?;
+        if code == 0 {
+            return Ok((ObjConfig { dummy_item }, meta));
         }
+        decode_obj_field(cursor, &mut dummy_item, &mut meta, code, code_offset)?;
     }
 }
 
-fn skip_obj_params(cursor: &mut Cursor<'_>) -> Result<(), LoadError> {
-    let count = cursor.u8()?;
-    for _ in 0..count {
-        cursor.u24()?;
-        if cursor.u8()? == 1 {
-            cursor.skip_string(10)?;
-        } else {
-            cursor.skip(4)?;
-        }
+fn decode_obj_field(
+    cursor: &mut Cursor<'_>,
+    dummy_item: &mut bool,
+    meta: &mut ObjMeta,
+    code: u8,
+    off: usize,
+) -> Result<(), LoadError> {
+    match code {
+        13 => meta.wearpos = Some(cursor.u8()?),
+        14 => meta.wearpos2 = Some(cursor.u8()?),
+        15 => meta.tradeable = false,
+        27 => meta.wearpos3 = Some(cursor.u8()?),
+        75 => meta.weight = cursor.u16()? as i16,
+        94 => meta.category = Some(i32::from(cursor.u16()?)),
+        96 => *dummy_item = cursor.u8()? != 0,
+        97 => meta.certlink = Some(i32::from(cursor.u16()?)),
+        _ => decode_obj_tail(cursor, meta, code, off)?,
+    }
+    Ok(())
+}
+
+fn decode_obj_tail(
+    cursor: &mut Cursor<'_>,
+    meta: &mut ObjMeta,
+    code: u8,
+    off: usize,
+) -> Result<(), LoadError> {
+    match code {
+        201 => cursor.skip(2)?,
+        249 => meta.params = decode_params(cursor)?,
+        250 => meta.name = cursor.string(10)?,
+        _ => return Err(cursor.unsupported_code("obj", code, off)),
     }
     Ok(())
 }
@@ -375,7 +410,9 @@ fn decode_loc(cursor: &mut Cursor<'_>) -> Result<LocConfig, LoadError> {
 }
 
 /// Code 249 uses src/cache/config/ParamHelper.ts:26-39.
-fn decode_params(cursor: &mut Cursor<'_>) -> Result<BTreeMap<i32, ConfigValue>, LoadError> {
+pub(super) fn decode_params(
+    cursor: &mut Cursor<'_>,
+) -> Result<BTreeMap<i32, ConfigValue>, LoadError> {
     let count = cursor.u8()?;
     let mut params = BTreeMap::new();
     for _ in 0..count {

@@ -9,6 +9,7 @@ pub mod commands;
 pub mod machine;
 pub mod profile;
 pub mod program;
+pub mod sim;
 pub mod world;
 
 /// A script's index in the server script pack.
