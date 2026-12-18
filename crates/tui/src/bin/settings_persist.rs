@@ -53,26 +53,9 @@ fn walk_setting_command(
 }
 
 fn project_pending_settings(core: &OperatorSession<()>, persist_ui: bool, app: &mut TuiApp) {
-    use frontend_core::{NavPreference as N, Setting as S, SettingStatus};
-    let pending = |setting| matches!(core.setting_status(setting), SettingStatus::Pending);
     app.set_pending_settings(crate::app::PendingSettings {
         all: !persist_ui,
-        teleports: pending(S::Nav(N::Walk(NavWalk::AllowTeleports))),
-        wilderness: pending(S::Nav(N::Walk(NavWalk::AllowWilderness))),
-        bank_fetch: pending(S::Nav(N::Walk(NavWalk::AllowBankFetch))),
-        prereq_dialogue: pending(S::Nav(N::Walk(NavWalk::AllowPrereqDialogue))),
-        quest_start: pending(S::Nav(N::Walk(NavWalk::AllowQuestStart))),
-        danger: pending(S::DangerRouting),
-        pause: pending(S::Nav(N::Interface(
-            NavInterface::PauseScriptOnManualWalkAbort,
-        ))),
-        special_areas: pending(S::Nav(N::Interface(NavInterface::ShowSpecialAreas))),
-        map_bake: pending(S::MapBake),
-        viewport_residency: pending(S::ViewportResidency),
-        quester: pending(S::QuesterPaths),
-        load_order: pending(S::ProfileOrder),
-        friendly_targets: pending(S::FriendlyTargets),
-        combat_engine: pending(S::CombatEngine),
+        settings: core.pending_settings(),
     });
 }
 

@@ -13,13 +13,13 @@
 //! durable snapshot ([`crate::OperatorSession::poll_preferences`]); this
 //! book only reports whether a write for it is pending or failed.
 
-use crate::nav_prefs::{NavInterface, NavWalk};
 use std::time::Instant;
 
 use crate::command::DrawSwitch;
 use crate::error_expiry::ERROR_MESSAGE_TIMEOUT;
 use crate::nav_prefs::NavPreference;
 use crate::session::Notice;
+use crate::setting_registry::PendingSettingMap;
 
 /// A saved operator setting a front end changes through a command or a
 /// core-owned quiet write.
@@ -52,89 +52,9 @@ pub enum Setting {
 }
 
 impl Setting {
-    /// Every setting identity, for bounded failure expiry reporting.
-    pub(crate) const ALL: [Self; 23] = [
-        Self::Draw(DrawSwitch::CaptureInput),
-        Self::Draw(DrawSwitch::SidecarFullRate),
-        Self::Draw(DrawSwitch::FocusedFullRate),
-        Self::ViewportResidency,
-        Self::Nav(NavPreference::Interface(NavInterface::ShowSpecialAreas)),
-        Self::Nav(NavPreference::Interface(
-            NavInterface::PauseScriptOnManualWalkAbort,
-        )),
-        Self::Nav(NavPreference::Walk(NavWalk::AllowTeleports)),
-        Self::Nav(NavPreference::Walk(NavWalk::AllowWilderness)),
-        Self::Nav(NavPreference::Walk(NavWalk::AllowBankFetch)),
-        Self::Nav(NavPreference::Walk(NavWalk::AllowDangerZones)),
-        Self::Nav(NavPreference::Walk(NavWalk::AllowPrereqDialogue)),
-        Self::Nav(NavPreference::Walk(NavWalk::AllowQuestStart)),
-        Self::DangerRouting,
-        Self::SessionLog,
-        Self::PvpStartFights,
-        Self::FriendlyTargets,
-        Self::CombatEngine,
-        Self::MapBake,
-        Self::QuesterPaths,
-        Self::Notice(Notice::BackgroundBots),
-        Self::Notice(Notice::RenderAllWarning),
-        Self::Notice(Notice::QuesterPaths),
-        Self::ProfileOrder,
-    ];
-
     /// Stable identity for a setting-event record.
     pub(crate) const fn identity(self) -> &'static str {
-        match self {
-            Self::Draw(_) | Self::ViewportResidency => render_setting_identity(self),
-            Self::Nav(preference) => preference.setting_identity(),
-            Self::DangerRouting => "danger routing",
-            Self::SessionLog => "session file setting",
-            Self::PvpStartFights | Self::FriendlyTargets | Self::CombatEngine => {
-                combat_setting_identity(self)
-            }
-            Self::MapBake => "map bake choice",
-            Self::QuesterPaths => "Quest Paths settings",
-            Self::Notice(notice) => notice_identity(notice),
-            Self::ProfileOrder => "profile order",
-        }
-    }
-}
-
-/// Stable identity for a PvP or friend-or-foe combat setting.
-const fn combat_setting_identity(setting: Setting) -> &'static str {
-    match setting {
-        Setting::PvpStartFights => "start fights with players",
-        Setting::FriendlyTargets => "friendly target lockout",
-        Setting::CombatEngine => "combat engine",
-        _ => unreachable!(),
-    }
-}
-
-/// Stable identity for a draw or viewport-residency setting.
-const fn render_setting_identity(setting: Setting) -> &'static str {
-    match setting {
-        Setting::Draw(switch) => switch_identity(switch),
-        Setting::ViewportResidency => "viewport residency",
-        _ => unreachable!(),
-    }
-}
-
-/// The stable identity of one draw switch.
-const fn switch_identity(switch: DrawSwitch) -> &'static str {
-    match switch {
-        DrawSwitch::CaptureInput => "capture",
-        DrawSwitch::SidecarFullRate => "sidecar_50",
-        DrawSwitch::FocusedFullRate => "focused_50",
-        DrawSwitch::GameRenderer => "game renderer",
-        DrawSwitch::LiveFullRate => "live full rate",
-    }
-}
-
-/// The stable identity of one notice acknowledgement.
-const fn notice_identity(notice: Notice) -> &'static str {
-    match notice {
-        Notice::BackgroundBots => "background bots notice",
-        Notice::RenderAllWarning => "render all warning",
-        Notice::QuesterPaths => "Quest Paths notice",
+        self.spec().identity
     }
 }
 
@@ -239,6 +159,17 @@ impl SettingBook {
                 entry.failure = None;
             }
         }
+    }
+
+    /// Every setting with an accepted write still pending.
+    pub(crate) fn pending(&self) -> PendingSettingMap {
+        let mut pending = PendingSettingMap::default();
+        for entry in &self.entries {
+            if entry.pending > 0 {
+                pending.insert(entry.setting);
+            }
+        }
+        pending
     }
 
     pub(crate) fn status(&self, setting: Setting) -> SettingStatus<'_> {

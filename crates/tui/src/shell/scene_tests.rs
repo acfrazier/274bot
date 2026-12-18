@@ -206,7 +206,7 @@ fn settings_popup_cycles_viewport_residency_and_restores_3d_demand() {
     assert_eq!(app.scene_demand().as_deref(), Some("bjorn"));
 
     app.settings_state.open = true;
-    app.settings_state.row = 20;
+    app.settings_state.row = crate::settings::SettingsRow::ViewportResidency;
     let open_screen = screen_text(&draw(&mut app, 120, 40));
     assert!(
         open_screen.contains("viewport residency: Active only"),

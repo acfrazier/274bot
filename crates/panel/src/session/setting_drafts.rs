@@ -146,39 +146,7 @@ impl Session {
     /// Drop each unsettled draft whose write is no longer pending (it landed
     /// or failed: the control then shows the saved value).
     fn clear_settled_drafts(&mut self) {
-        use frontend_core::{Setting, SettingStatus};
-        let pending = |core: &OperatorSession<SlotIo>, setting| {
-            matches!(core.setting_status(setting), SettingStatus::Pending)
-        };
-        let core = &self.core;
-        let drafts = &mut self.setting_drafts;
-        if !pending(core, Setting::Draw(DrawSwitch::CaptureInput)) {
-            drafts.capture = None;
-        }
-        if !pending(core, Setting::Draw(DrawSwitch::SidecarFullRate)) {
-            drafts.sidecar_50 = None;
-        }
-        if !pending(core, Setting::Draw(DrawSwitch::FocusedFullRate)) {
-            drafts.focused_50 = None;
-        }
-        if !pending(core, Setting::QuesterPaths) {
-            drafts.quester_enabled = None;
-        }
-        if !pending(core, Setting::MapBake) {
-            drafts.map_bake = None;
-        }
-        if !pending(core, Setting::ViewportResidency) {
-            drafts.viewport_residency = None;
-        }
-        if !pending(core, Setting::SessionLog) {
-            drafts.session_log = None;
-        }
-        if !pending(core, Setting::FriendlyTargets) {
-            drafts.treat_vault_friendly = None;
-        }
-        if !pending(core, Setting::CombatEngine) {
-            drafts.combat_engine = None;
-        }
+        self.setting_drafts.settle(self.core.pending_settings());
         self.prune_pending_nav_members();
     }
 
@@ -187,11 +155,11 @@ impl Session {
     /// has typed something newer; a clean field also follows another
     /// process's save.
     fn settle_quester_folder(&mut self) {
-        use frontend_core::{Setting, SettingStatus};
-        if !matches!(
-            self.core.setting_status(Setting::QuesterPaths),
-            SettingStatus::Pending
-        ) {
+        if !self
+            .core
+            .pending_settings()
+            .contains(frontend_core::Setting::QuesterPaths)
+        {
             if let Some(submitted) = self.quester_folder_submitted.take() {
                 if self.quester_paths_folder_edit == submitted {
                     self.quester_paths_folder_dirty = false;
@@ -252,23 +220,16 @@ impl Session {
     /// A notice window closes once its acknowledgement is durable; a failed write leaves it open
     /// with the failure beside its buttons. Render-all's "Don't show again" applies only then.
     pub(super) fn settle_notice_windows(&mut self) {
-        use frontend_core::{OperatorNotice, Setting, SettingStatus};
+        use frontend_core::{OperatorNotice, Setting};
+        let pending = self.core.pending_settings();
         if self.background_ack_open
             && self.ui.background_bots_ack
-            && !matches!(
-                self.core
-                    .setting_status(Setting::Notice(OperatorNotice::BackgroundBots)),
-                SettingStatus::Pending
-            )
+            && !pending.contains(Setting::Notice(OperatorNotice::BackgroundBots))
         {
             self.background_ack_open = false;
         }
         if self.wall.render_all_confirming
-            && !matches!(
-                self.core
-                    .setting_status(Setting::Notice(OperatorNotice::RenderAllWarning)),
-                SettingStatus::Pending
-            )
+            && !pending.contains(Setting::Notice(OperatorNotice::RenderAllWarning))
         {
             self.wall.render_all_confirming = false;
             if self.ui.render_all_warning_ack {

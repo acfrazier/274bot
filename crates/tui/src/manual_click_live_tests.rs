@@ -478,7 +478,8 @@ fn run_manual_click(cols: u16, rows: u16, pause_owner: bool, recovery: bool) -> 
         app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
     }
     assert_eq!(
-        app.settings_state.row, 6,
+        app.settings_state.row,
+        crate::settings::SettingsRow::Wilderness,
         "the added pause preference row is reachable"
     );
     capture(

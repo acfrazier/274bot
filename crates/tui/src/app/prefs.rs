@@ -1,5 +1,5 @@
 use frontend_core::nav_prefs::{NavInterface, NavWalk};
-use frontend_core::{NavPreference, WalkGlobalsView};
+use frontend_core::{NavPreference, Setting, WalkGlobalsView};
 
 use super::types::{PendingSettings, SettingFeedback, TuiApp};
 
@@ -31,26 +31,21 @@ impl TuiApp {
     /// Whether the saved Load order is being written: the message line
     /// says so while it is the only thing to say.
     pub(crate) fn load_order_saving(&self) -> bool {
-        self.pending.load_order
+        self.pending.settings.contains(Setting::ProfileOrder)
     }
 
     /// Whether the draft of `preference` is held: unsubmitted, or its write
     /// is pending.
     pub(crate) fn holds(&self, preference: NavPreference) -> bool {
-        let pending = match preference {
-            NavPreference::Walk(NavWalk::AllowTeleports) => self.pending.teleports,
-            NavPreference::Walk(NavWalk::AllowWilderness) => self.pending.wilderness,
-            NavPreference::Walk(NavWalk::AllowBankFetch) => self.pending.bank_fetch,
-            NavPreference::Walk(NavWalk::AllowPrereqDialogue) => self.pending.prereq_dialogue,
-            NavPreference::Walk(NavWalk::AllowQuestStart) => self.pending.quest_start,
-            NavPreference::Walk(NavWalk::AllowDangerZones) => self.pending.danger,
-            NavPreference::Interface(NavInterface::ShowSpecialAreas) => self.pending.special_areas,
-            NavPreference::Interface(NavInterface::PauseScriptOnManualWalkAbort) => {
-                self.pending.pause || self.pause_script_on_manual_walk_abort_dirty
-            }
+        let setting = match preference {
+            NavPreference::Walk(NavWalk::AllowDangerZones) => Setting::DangerRouting,
+            _ => Setting::Nav(preference),
         };
+        let pause_dirty = preference
+            == NavPreference::Interface(NavInterface::PauseScriptOnManualWalkAbort)
+            && self.pause_script_on_manual_walk_abort_dirty;
         let dirty = self.nav_preferences_dirty.contains(&preference);
-        self.pending.all || pending || dirty
+        self.pending.holds(setting) || pause_dirty || dirty
     }
 
     /// Drafts of the saved settings that are not walk permissions follow
@@ -58,7 +53,7 @@ impl TuiApp {
     /// special-areas overlay and the Quester source (the controller holds
     /// the source the core adopted from the snapshot).
     fn follow_saved_drafts(&mut self, preferences: &frontend_core::UiPreferences) {
-        if !(self.pending.all || self.pending.quester || self.quester_paths_dirty) {
+        if !(self.pending.holds(Setting::QuesterPaths) || self.quester_paths_dirty) {
             let settings = self.quester_paths_controller.settings();
             let enabled = settings.enabled();
             let follow_folder =
@@ -79,17 +74,16 @@ impl TuiApp {
             )
             .unwrap_or(true);
         }
-        if !(self.pending.all || self.pending.map_bake || self.map_bake_dirty) {
+        if !(self.pending.holds(Setting::MapBake) || self.map_bake_dirty) {
             self.map_bake = frontend_core::load_map_bake_choice(preferences);
         }
-        if !(self.pending.all || self.pending.viewport_residency || self.viewport_residency_dirty) {
+        if !(self.pending.holds(Setting::ViewportResidency) || self.viewport_residency_dirty) {
             self.viewport_residency = frontend_core::load_viewport_residency(preferences);
         }
-        if !(self.pending.all || self.pending.friendly_targets || self.friendly_request.is_some()) {
+        if !(self.pending.holds(Setting::FriendlyTargets) || self.friendly_request.is_some()) {
             self.friendly_targets = frontend_core::load_friendly_target_config(preferences);
         }
-        if !(self.pending.all
-            || self.pending.combat_engine
+        if !(self.pending.holds(Setting::CombatEngine)
             || self.combat_engine_dirty
             || self.settings_state.combat_path_editing)
         {

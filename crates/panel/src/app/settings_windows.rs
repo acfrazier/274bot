@@ -338,13 +338,13 @@ fn cure_poison_combo(ui: &Ui, policy: &mut frontend_core::CurePoison) -> bool {
 /// names), previewing the current value even when it is not in the list.
 /// Returns true when the pick changes `skill`.
 fn lamp_skill_combo(ui: &Ui, skill: &mut String) -> bool {
-    let presets = lamp_skill_presets();
+    let presets = frontend_core::lamp_skill_names();
     let preview = skill.clone();
     ui.set_next_item_width(-1.0);
     let opts = ComboBoxOptions::new().preview_mode(ComboBoxPreviewMode::Preview);
     let mut changed = false;
     if let Some(_open) = ui.begin_combo_with_flags("##lamp-skill", &preview, opts) {
-        for preset in presets {
+        for &preset in presets {
             let selected = preset == skill;
             let _row = ui.push_style_color(StyleColor::Text, if selected { ACCENT } else { TEXT });
             if ui.selectable_config(preset).selected(selected).build() {
@@ -399,14 +399,4 @@ fn apply_random_event_policy(
     }
     *policy = option;
     true
-}
-
-/// The lamp dialogue's skill names from the client skill table, minus the
-/// unused slots.
-fn lamp_skill_presets() -> Vec<&'static str> {
-    api::Skill::names
-        .iter()
-        .copied()
-        .filter(|n| !n.starts_with('-'))
-        .collect()
 }

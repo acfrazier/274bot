@@ -22,7 +22,12 @@ use crate::app::SettingFeedback;
 
 mod activate;
 mod render;
+mod row_text;
+mod rows;
 mod text;
+
+use rows::RowGroup;
+pub use rows::SettingsRow;
 
 pub(crate) use text::{draw_wrapped, wrapped_lines, wrapped_rows};
 
@@ -47,48 +52,31 @@ const NOTICES_CUT: &str = " not every notice fits: make the terminal taller ";
 /// row's value is a saved one, and no change saves.
 pub const PREFERENCES_NOT_LOADED: &str = "Preferences not loaded; nothing here is saved:";
 
-/// Lamp skills the popup cycles, in display order.
-pub const LAMP_SKILLS: [&str; 7] = [
-    "attack",
-    "strength",
-    "defence",
-    "hitpoints",
-    "ranged",
-    "prayer",
-    "magic",
-];
-
 /// Mutable settings-pane state: whether the popup is open and which row
 /// the operator is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SettingsState {
     pub open: bool,
-    /// 0=random events, 1=lamp skill, 2=lamp auto, 3=event, 4=event policy,
-    /// 5=teleports, 6=wilderness, 7=bank fetch, 8=danger zones,
-    /// 9=prerequisite dialogue, 10=quest start, 11=manual-walk pause,
-    /// 12=map bake, 13=memory, 14=folder gate, 15=paths folder, 16=reload
-    /// paths, 17=cure poison, 18=start fights with players, 19=combat engine,
-    /// 20=viewport residency, 21=treat vault profiles as friendly,
-    /// 22=extra friendly players.
-    pub row: usize,
+    /// The selected row.
+    pub row: SettingsRow,
     /// Selected per-event policy row.
     pub random_event_index: usize,
     /// Path folder text input is active.
     pub folder_editing: bool,
     /// Text changed during this folder edit and needs persistence when closed.
     pub folder_changed: bool,
-    /// Extra friendly player text input is active on row 22.
+    /// Extra friendly player text input is active on its row.
     pub friendly_editing: bool,
-    /// The neural policy path text input is active on row 19.
+    /// The neural policy path text input is active on the combat engine row.
     pub combat_path_editing: bool,
     /// Text changed during this policy path edit and needs persistence when closed.
     pub combat_path_changed: bool,
     /// A process-owned shared-preferences save has not settled yet.
     pub preferences_pending: bool,
     /// Hit targets from the last drawn viewport, including wrapped rows.
-    pub row_areas: [Rect; 23],
+    pub row_areas: [Rect; SettingsRow::COUNT],
     /// The row whose own lines [`Self::detail_scroll`] scrolls.
-    pub detail_row: usize,
+    pub detail_row: SettingsRow,
     /// Lines of the selected setting scrolled out above the viewport when
     /// the setting (with its saved state or failure) is taller than the
     /// viewport. Up and Down scroll these lines before they move the row.
@@ -109,10 +97,13 @@ pub struct SettingsState {
 }
 
 impl SettingsState {
-    pub(crate) fn row_at(&self, col: u16, row: u16) -> Option<usize> {
-        self.row_areas.iter().position(|area| {
-            col >= area.x && col < area.right() && row >= area.y && row < area.bottom()
-        })
+    pub(crate) fn row_at(&self, col: u16, row: u16) -> Option<SettingsRow> {
+        self.row_areas
+            .iter()
+            .position(|area| {
+                col >= area.x && col < area.right() && row >= area.y && row < area.bottom()
+            })
+            .and_then(SettingsRow::at)
     }
 }
 
@@ -303,7 +294,9 @@ impl<'a> SettingsPane<'a> {
                 Some(SettingsKey::MemoryRelog)
             }
             KeyCode::Char('r') => Some(SettingsKey::Consumed),
-            KeyCode::Char('e') if self.state.row == 19 => Some(self.begin_combat_path_edit()),
+            KeyCode::Char('e') if self.state.row == SettingsRow::CombatEngine => {
+                Some(self.begin_combat_path_edit())
+            }
             _ => None,
         }
     }
@@ -369,10 +362,17 @@ impl<'a> SettingsPane<'a> {
                 Some(self.scroll_notices(key.code == KeyCode::PageUp))
             }
             KeyCode::Enter => Some(self.activate()),
-            KeyCode::Backspace | KeyCode::Delete if self.state.row == 22 => {
+            KeyCode::Backspace | KeyCode::Delete
+                if self.state.row == SettingsRow::ExtraFriendly =>
+            {
                 Some(self.remove_last_friendly())
             }
-            KeyCode::Char(' ') if self.state.row == 16 || self.state.row == 22 => {
+            KeyCode::Char(' ')
+                if matches!(
+                    self.state.row,
+                    SettingsRow::ReloadPaths | SettingsRow::ExtraFriendly
+                ) =>
+            {
                 Some(SettingsKey::Consumed)
             }
             KeyCode::Char(' ') => Some(self.activate()),
@@ -389,7 +389,7 @@ impl<'a> SettingsPane<'a> {
             if self.state.detail_row == self.state.row && self.state.detail_scroll > 0 {
                 self.state.detail_scroll -= 1;
             } else {
-                self.state.row = self.state.row.saturating_sub(1);
+                self.state.row = self.state.row.up();
                 self.reset_detail();
             }
         } else if self.state.detail_row == self.state.row
@@ -397,7 +397,7 @@ impl<'a> SettingsPane<'a> {
         {
             self.state.detail_scroll += 1;
         } else {
-            self.state.row = (self.state.row + 1).min(22);
+            self.state.row = self.state.row.down();
             self.reset_detail();
         }
         SettingsKey::Consumed
@@ -465,15 +465,14 @@ impl<'a> SettingsPane<'a> {
     }
 
     fn activate(&mut self) -> SettingsKey {
-        match self.state.row {
-            0..=2 => self.activate_profile_row(),
-            3..=4 => self.activate_event_row(),
-            5..=10 => self.activate_global_row(),
-            11..=12 => self.activate_shared_row(),
-            13 | 17 => self.activate_survival_edit(),
-            14..=16 => self.activate_quester_row(),
-            18..=22 => self.activate_optional_row(),
-            _ => SettingsKey::Consumed,
+        match self.state.row.spec().group {
+            RowGroup::Profile => self.activate_profile_row(),
+            RowGroup::Event => self.activate_event_row(),
+            RowGroup::Walk => self.activate_global_row(),
+            RowGroup::Shared => self.activate_shared_row(),
+            RowGroup::Survival => self.activate_survival_edit(),
+            RowGroup::Quester => self.activate_quester_row(),
+            RowGroup::Optional => self.activate_optional_row(),
         }
     }
 
