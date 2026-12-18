@@ -5,18 +5,19 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use super::IDS;
 use api::snapshot::GameSnapshot;
 
 /// Default SW corner of the 3x3 Strange shrine (`macro_maze_complete`, loc 3634).
-pub const MAZE_SHRINE: (i32, i32) = (2911, 4575);
-const MAZE_SHRINE_SIZE: i32 = 3;
+pub const MAZE_SHRINE: (i32, i32) = IDS.maze_shrine;
+const MAZE_SHRINE_SIZE: i32 = IDS.maze_shrine_size;
 /// West door into the shrine chamber (local 30,32).
-pub const MAZE_SHRINE_DOOR: (i32, i32) = (2910, 4576);
-const WALL_ID: i32 = 3626;
+pub const MAZE_SHRINE_DOOR: (i32, i32) = IDS.maze_shrine_door;
+const WALL_ID: i32 = IDS.maze_wall_id;
 /// Maze door loc ids (`macro_maze_walllow*`, op Open).
-pub const MAZE_DOOR_IDS: [i32; 5] = [3628, 3629, 3630, 3631, 3632];
+pub const MAZE_DOOR_IDS: [i32; 5] = IDS.maze_door_ids;
 /// Shrine loc id (`macro_maze_complete`, op Touch).
-pub const MAZE_SHRINE_LOC: i32 = 3634;
+pub const MAZE_SHRINE_LOC: i32 = IDS.maze_shrine_loc;
 /// Step-backs allowed before a pass gives up.
 pub const MAX_RESYNCS: u32 = 3;
 /// Consecutive `try_move` sends without a tile change before declaring a door walled off.
@@ -33,20 +34,13 @@ const REWARD_TICKS: u32 = 100 * 5;
 /// Maximum game ticks spent solving one Maze visit before releasing the slot.
 pub const SOLVE_TICKS: u32 = 2 * REWARD_TICKS;
 /// Candidate stand tiles adjacent to the Strange shrine.
-pub const TOUCH_STANDS: [(i32, i32); 3] = [
-    MAZE_SHRINE_DOOR,
-    (MAZE_SHRINE.0, MAZE_SHRINE.1 + 1),
-    (MAZE_SHRINE.0 - 1, MAZE_SHRINE.1 + 2),
-];
+pub const TOUCH_STANDS: [(i32, i32); 3] = IDS.maze_touch_stands;
 
 fn door_dir(id: i32) -> Option<i32> {
-    match id {
-        3628 => Some(0),
-        3629 => Some(1),
-        3630 | 3631 => Some(2),
-        3632 => Some(1),
-        _ => None,
-    }
+    MAZE_DOOR_IDS
+        .iter()
+        .position(|&door| door == id)
+        .map(|i| IDS.maze_door_directions[i])
 }
 
 const WALL_L_ANGLES: [[i32; 2]; 4] = [[1, 0], [1, 2], [3, 2], [3, 0]];

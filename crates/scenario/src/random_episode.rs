@@ -19,7 +19,7 @@
 //! The judgement is a pure function of per-game-tick [`Frame`]s, so the oracle is
 //! unit-tested in both directions without a client.
 
-use api::random::RandomKind;
+use api::random::{RandomEventIds, RandomKind};
 
 mod detect;
 mod episode;
@@ -39,9 +39,9 @@ const BUSY_REPLY: &str = "Please finish what you are doing first.";
 /// `player/scripts/death.rs2:27`.
 pub(crate) const DEATH_MESSAGE: &str = "Oh dear you are dead!";
 /// Genie lamp (`macro_genilamp`), the Guardian's `LAMP_OBJ`.
-const LAMP_ID: i32 = 2528;
+const LAMP_ID: i32 = RandomEventIds::DEFAULT.lamp_obj;
 /// Strange box (`macro_cube`), the Guardian's `STRANGE_BOX_OBJ`.
-const STRANGE_BOX_ID: i32 = 3062;
+const STRANGE_BOX_ID: i32 = RandomEventIds::DEFAULT.strange_box_obj;
 /// The vault's default lamp skill (`vault` `default_lamp_skill`).
 const STRENGTH_STAT: i32 = 2;
 const HITPOINTS_STAT: i32 = 3;

@@ -4,6 +4,12 @@
 //! detect/act machine stays in `host`; this module only carries the
 //! cross-crate contracts (guardian spec `2026-09-01-random-event-guardian-design.md`).
 
+mod ids;
+#[cfg(test)]
+mod ids_tests;
+
+pub use ids::RandomEventIds;
+
 /// The kind of random event one detection found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RandomKind {
@@ -39,9 +45,9 @@ pub enum RandomClaim {
 
 /// The Maze random's map square (`[mapzone,0_45_71]`,
 /// `[random_event_maze_zones]`), as `(x >> 6, z >> 6)` at level 0.
-pub const MAZE_SQUARE: (i32, i32) = (45, 71);
+pub const MAZE_SQUARE: (i32, i32) = RandomEventIds::DEFAULT.maze_square;
 /// The Mime random's stage square (`[mapzone,0_31_74]`), level 0.
-pub const MIME_SQUARE: (i32, i32) = (31, 74);
+pub const MIME_SQUARE: (i32, i32) = RandomEventIds::DEFAULT.mime_square;
 
 /// The random event whose content map square traps a player standing on
 /// world tile `(x, z, level)`: the Maze or the Mime stage. Only the event
@@ -94,20 +100,18 @@ impl FightEvent {
         }
     }
 
-    /// The event the macro NPC cache type belongs to (`content/pack/npc.pack`
-    /// 391-396 river troll, 413-418 golem, 419-424 zombie, 425-430 shade,
-    /// 431-436 watchman, 438-443 dryad). A world namesake such as the
-    /// unarmed zombie 73 or the Lost City tree spirit is not an event.
+    /// Only macro NPC types qualify, never world namesakes such as unarmed zombies.
     pub const fn of_npc_type(npc_type: usize) -> Option<Self> {
-        match npc_type {
-            391..=396 => Some(Self::RiverTroll),
-            413..=418 => Some(Self::RockGolem),
-            419..=424 => Some(Self::Zombie),
-            425..=430 => Some(Self::Shade),
-            431..=436 => Some(Self::Watchman),
-            438..=443 => Some(Self::TreeSpirit),
-            _ => None,
+        let ranges = &RandomEventIds::DEFAULT.fight_npcs;
+        let mut i = 0;
+        while i < ranges.len() {
+            let (first, last, event) = ranges[i];
+            if npc_type >= first && npc_type <= last {
+                return Some(event);
+            }
+            i += 1;
         }
+        None
     }
 }
 

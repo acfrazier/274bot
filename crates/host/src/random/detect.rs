@@ -3,8 +3,8 @@
 //! locks): which event the snapshot shows first, and whether it is ours.
 
 use super::act::{binned, has_lost_tool, lost_gear, GearLoss, PlantActor, HAZARD_LOCS};
-use super::{CooldownMap, LAMP_OBJ, PICK_NAME, STRANGE_BOX_OBJ};
-use api::random::{DetectedRandom, RandomKind};
+use super::{CooldownMap, IDS, LAMP_OBJ, PICK_NAME, STRANGE_BOX_OBJ};
+use api::random::{DetectedRandom, FightEvent, RandomKind};
 use api::snapshot::{ActorKind, ActorTargetView, GameSnapshot, NpcView, WorldTile};
 
 /// Dialog act-set names, lowercase (`NpcView.name`).
@@ -208,16 +208,16 @@ fn loc_event(raw: &str) -> Option<DetectedRandom> {
     None
 }
 
-/// Hostile macro-event types from `content/pack/npc.pack:392-444`:
-/// troll 391..396, angry triffid 408, swarm 411, golem/zombie/shade/watchman
-/// 413..436, dryad 438..443. World namesakes (notably zombie_unarmed 73)
-/// have no macro-event lifetime or cleanup contract.
+/// The angry plant and swarm require evasion but are not fightable.
 pub fn is_evade_type(type_id: Option<usize>) -> bool {
-    matches!(type_id, Some(391..=396 | 408 | 411 | 413..=436 | 438..=443))
+    type_id.is_some_and(|id| {
+        id == IDS.angry_plant_npc || id == IDS.swarm_npc || FightEvent::of_npc_type(id).is_some()
+    })
 }
 
 pub fn is_evade_npc(npc: &NpcView) -> bool {
-    is_evade_type(npc.r#type) && (npc.r#type != Some(408) || plant_offers_attack(npc))
+    is_evade_type(npc.r#type)
+        && (npc.r#type != Some(IDS.angry_plant_npc) || plant_offers_attack(npc))
 }
 
 /// Whether a talking random explicitly follows a different known player.
