@@ -1,6 +1,5 @@
 //! NPC-dialogue opening: drives the shared `npc` step machine against the native snapshot.
 
-use super::access::NpcAccessArgs;
 use super::log::LogCall;
 use super::timing::{bank_state, TickBound};
 use super::*;
@@ -8,13 +7,13 @@ use crate::bank::npc;
 use crate::interact::InteractReq;
 
 pub(super) struct NpcOpen {
-    pub(super) args: NpcAccessArgs,
+    pub(super) args: BankSeatNpcAccess,
     pub(super) core: npc::NpcAccess,
     pub(super) deadline: Option<TickBound>,
 }
 
 impl NpcOpen {
-    pub(super) fn new(args: NpcAccessArgs) -> Self {
+    pub(super) fn new(args: BankSeatNpcAccess) -> Self {
         Self {
             args,
             core: npc::NpcAccess::new(),
@@ -32,7 +31,7 @@ impl NpcOpen {
             let intent = npc::Intent {
                 name: &self.args.name,
                 op: npc::NpcOp::Name(&self.args.op),
-                choose: &self.args.choose,
+                choose: self.args.choose.as_deref().unwrap_or_default(),
             };
             let mut context = NativeNpcContext {
                 cx,

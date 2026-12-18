@@ -49,13 +49,6 @@ pub(super) fn named(row: &LocView, name: &str) -> bool {
         .is_some_and(|got| loc_name_matches(got, name))
 }
 
-/// A row whose name equals `name` ignoring ASCII case.
-pub(super) fn named_ci(row: &LocView, name: &str) -> bool {
-    row.name
-        .as_deref()
-        .is_some_and(|got| got.eq_ignore_ascii_case(name))
-}
-
 /// An action that a player can click: non-empty and not `hidden`.
 pub(super) fn usable_action(action: &Option<String>) -> bool {
     action
@@ -70,13 +63,6 @@ pub(super) fn action_is(action: &Option<String>, wanted: &str) -> bool {
         .is_some_and(|action| !action.is_empty() && action != "hidden" && lower_eq(action, wanted))
 }
 
-/// An action that equals `wanted` ignoring ASCII case.
-pub(super) fn action_ci(action: &Option<String>, wanted: &str) -> bool {
-    action
-        .as_deref()
-        .is_some_and(|action| action.eq_ignore_ascii_case(wanted))
-}
-
 pub(super) fn offers_usable(row: &LocView) -> bool {
     row.actions.iter().any(usable_action)
 }
@@ -86,7 +72,7 @@ pub(super) fn offers_action(row: &LocView, wanted: &str) -> bool {
 }
 
 pub(super) fn offers_ci(row: &LocView, wanted: &str) -> bool {
-    row.actions.iter().any(|action| action_ci(action, wanted))
+    ops::op_slot(row, wanted, ops::LabelMatch::Folded).is_some()
 }
 
 pub(super) fn loc_with_action(cx: &ActionContext<'_>, name: &str, op: &str) -> Option<AccessLoc> {

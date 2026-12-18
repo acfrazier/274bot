@@ -15,6 +15,7 @@
 
 use crate::interact::InteractReq;
 use api::snapshot::{ItemView, LocView, NpcView, WorldTile};
+use serde_json::Value;
 use std::sync::Arc;
 
 /// The production world tick duration. Server content advances on the 600 ms
@@ -217,8 +218,30 @@ pub fn ids_named<'a, R: BankRow>(rows: &'a [R], name: &'a str) -> impl Iterator<
 }
 
 /// Whether a row's display name matches `name`.
-fn row_named<R: BankRow>(row: &R, name: &str) -> bool {
+pub fn row_named<R: BankRow>(row: &R, name: &str) -> bool {
     row.name().is_some_and(|actual| same_name(actual, name))
+}
+
+pub fn named_counts<'a, R: BankRow>(
+    rows: &'a [R],
+    name: &'a str,
+) -> impl Iterator<Item = i32> + 'a {
+    rows.iter()
+        .filter(move |row| row_named(*row, name))
+        .map(BankRow::count)
+}
+
+/// JS truthiness for values already converted at a callback boundary.
+pub fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::Number(value) => value
+            .as_f64()
+            .is_some_and(|value| value != 0.0 && !value.is_nan()),
+        Value::String(value) => !value.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
 }
 
 /// Total count of `id` across `rows`.
@@ -411,12 +434,14 @@ pub fn item_offers<R: BankRow>(row: &R, op: &str) -> bool {
     false
 }
 
+mod amount;
 mod booth;
 mod close;
 mod deposit;
 mod fill;
 mod withdraw;
 
+pub use amount::*;
 pub use booth::*;
 pub use close::*;
 pub use deposit::*;

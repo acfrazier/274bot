@@ -140,14 +140,6 @@ pub(super) fn bank_state(cx: &ActionContext<'_>) -> (bool, bool, u64) {
     (open, snapshot.bank().is_some(), generation)
 }
 
-pub(super) fn bank_near(here: Option<WorldTile>, target: WorldTile, radius: i32) -> bool {
-    here.is_some_and(|here| {
-        here.level == target.level
-            && here.x.abs_diff(target.x).max(here.z.abs_diff(target.z))
-                <= u32::try_from(radius).unwrap_or(u32::MAX)
-    })
-}
-
 pub(super) fn walk_arrived(cx: &ActionContext<'_>, target: WorldTile, radius: i32) -> bool {
     let snapshot = cx.snapshot();
     let Some(here) = snapshot.here() else {

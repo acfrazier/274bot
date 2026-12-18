@@ -7,13 +7,12 @@
 
 use crate::bank::compat::truthy;
 use crate::task::{Host, Start, Tick, Ticked};
-use api::game_data::{SelectedGameData, StaffFact};
+use api::game_data::SelectedGameData;
+use script::bank::magic as policy;
+pub use script::bank::magic::{fire_staves, FIRE_STAFF, NATURE_RUNE};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
-
-pub const NATURE_RUNE: &str = "Nature rune";
-pub const FIRE_STAFF: &str = "Staff of fire";
 
 const NEAR_TILES: f64 = 4.0;
 const WALK_RADIUS: u32 = 3;
@@ -21,36 +20,6 @@ const WALK_ATTEMPTS: u32 = 4;
 const WALK_TIMEOUT_MS: u64 = 180_000;
 const LIST_READY_MS: u64 = 3_500;
 const WIELDABLE_MS: u64 = 3_000;
-
-/// `FIRE_STAVES` (`api/magic/fireStaves.ts:6-11`): the Staff of fire, then every
-/// other selected staff that supplies a fire rune (the engine's staff table,
-/// skill_magic/scripts/magic.rs2:53-87), in the name order `STAFF_RUNES` is
-/// keyed in. Without selected content `STAFF_RUNES` is empty too, so only the
-/// Staff of fire remains.
-pub fn fire_staves(data: Option<&SelectedGameData>) -> Vec<String> {
-    let mut staves = vec![FIRE_STAFF.to_owned()];
-    if let Some(data) = data {
-        let fire_staff = FIRE_STAFF.to_lowercase();
-        let mut others: Vec<&str> = data
-            .staves()
-            .iter()
-            .filter(|staff| is_other_fire_staff(staff, &fire_staff))
-            .map(|staff| staff.name.as_str())
-            .collect();
-        others.sort_unstable();
-        staves.extend(others.into_iter().map(str::to_owned));
-    }
-    staves
-}
-
-/// Whether `staff` is another selected staff that supplies a fire rune.
-fn is_other_fire_staff(staff: &StaffFact, fire_staff: &str) -> bool {
-    staff.name.to_lowercase() != fire_staff
-        && staff
-            .runes
-            .iter()
-            .any(|rune| rune.name.to_lowercase() == "fire rune")
-}
 
 /// The callbacks. Reads and effects the frozen methods call synchronously
 /// are asked inline ([`SYNC_HOOKS`]); every awaited operation is a call.
@@ -419,12 +388,11 @@ impl BankMagic {
 
     /// `pickFireStaff(name => count(name) > 0)`.
     fn pick<H: Host>(&self, count: usize, host: &mut H) -> Result<Option<String>, H::Halt> {
-        for name in &self.staves {
-            if positive(&host.ask(count, &[json!(name)])?) {
-                return Ok(Some(name.clone()));
-            }
-        }
-        Ok(None)
+        policy::first_matching_staff(&self.staves, |name| {
+            host.ask(count, &[json!(name)])
+                .map(|value| positive(&value))
+        })
+        .map(|staff| staff.map(str::to_owned))
     }
 
     fn equip_withdrew<X, Halt>(

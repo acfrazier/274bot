@@ -3,6 +3,42 @@
 use super::*;
 
 impl BankSeatArgs {
+    pub fn open_access(bank: api::named_banks::NamedBank) -> Self {
+        let destination = BankSeatDestination::from(bank);
+        Self {
+            npc_access: destination.npc_access,
+            object_access: destination.object_access,
+            ..Self::new(BankSeatOperation::OpenAccess)
+        }
+    }
+
+    pub fn withdraw_chunk(name: String, chunk: crate::bank::ops::Chunk) -> Self {
+        use crate::bank::ops::{fixed_chunk, Chunk};
+        match chunk {
+            Chunk::Op(label) => Self::withdraw_label(name, label.into()),
+            Chunk::X(n) => match bank_withdraw_count_number(n) {
+                Some(count) => Self::withdraw_delta(name, count),
+                None => Self::withdraw_label(name, fixed_chunk(n).into()),
+            },
+        }
+    }
+
+    pub fn withdraw_label(name: String, label: String) -> Self {
+        Self {
+            item_name: Some(name),
+            menu_op: Some(label),
+            ..Self::new(BankSeatOperation::WithdrawLabel)
+        }
+    }
+
+    pub fn withdraw_delta(name: String, count: i64) -> Self {
+        Self {
+            item_name: Some(name),
+            quantity: Some(count),
+            ..Self::new(BankSeatOperation::WithdrawDelta)
+        }
+    }
+
     /// Create one operation with its wire defaults.
     pub fn new(operation: BankSeatOperation) -> Self {
         Self {

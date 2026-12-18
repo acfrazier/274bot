@@ -3,15 +3,20 @@
 //! The Quester and other compiled cards consume the same snapshot-driven
 //! transfer core; selection is delegated to the host's bounded bank-pick worker.
 
+pub mod hunt;
+pub mod magic;
 pub(crate) mod npc;
 pub mod ops;
+pub mod periodic;
 pub mod request;
 /// Pure bank-sort categories, ranks, and bounded planning.
 pub mod sort;
+pub mod teleport;
 
 pub(crate) mod seat_open;
 pub(crate) mod seat_sort;
 pub(crate) mod seat_transfer;
+pub use seat_sort::sort_failure;
 
 /// Existing compatibility approach bound, retained during seat activation.
 pub const WALK_BOUND_MS: u64 = 60_000;

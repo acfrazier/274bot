@@ -1,9 +1,9 @@
 //! Dialogue continuation for bank object and NPC openings.
 
-use super::log::unavailable;
 use super::timing::TickBound;
 use super::*;
 use crate::bank::npc;
+use crate::bank::seat_transfer::unavailable;
 use crate::interact::InteractReq;
 
 #[derive(Clone, Copy)]

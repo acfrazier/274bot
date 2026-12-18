@@ -1,7 +1,8 @@
 //! Scene scans for the nearest `Use-quickly` booth and the named booth distance.
 
-use super::loc::{named_ci, offers_ci, offers_usable};
+use super::loc::{offers_ci, offers_usable};
 use super::timing::current_tile;
+use crate::bank::ops::named_ci;
 use crate::native::ActionContext;
 use api::domain::BANK_QUICK_ACTION;
 use api::snapshot::{LocView, WorldTile};
@@ -32,7 +33,7 @@ pub(super) fn nearest_scene_booth_distance(
     let here = current_tile(cx);
     let row_distance = rows
         .iter()
-        .filter(|row| named_ci(row, booth_name) && offers_usable(row))
+        .filter(|row| named_ci(*row, booth_name) && offers_usable(row))
         .min_by_key(|row| row.distance)
         .map(|row| SceneBooth {
             distance: row.distance,
@@ -53,7 +54,7 @@ fn nearest_booth_near(
     booth_op: &str,
 ) -> Option<SceneBooth> {
     nearest_use_quickly(rows, here, here.level)
-        .filter(|row| named_ci(row, booth_name) && offers_ci(row, booth_op))
+        .filter(|row| named_ci(*row, booth_name) && offers_ci(row, booth_op))
         .map(|row| SceneBooth {
             distance: row.tile.x.abs_diff(here.x).max(row.tile.z.abs_diff(here.z)) as i32,
             tile: row.tile,

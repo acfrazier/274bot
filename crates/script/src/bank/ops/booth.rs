@@ -2,6 +2,14 @@
 
 use super::*;
 
+pub fn bank_near(here: Option<WorldTile>, target: WorldTile, radius: i32) -> bool {
+    here.is_some_and(|here| {
+        here.level == target.level
+            && here.x.abs_diff(target.x).max(here.z.abs_diff(target.z))
+                <= u32::try_from(radius).unwrap_or(u32::MAX)
+    })
+}
+
 /// The op table of a scene row, as the row's representation stores it.
 /// `op_label` is the raw label at a 1-based slot: `None` for a hole the
 /// representation stores as absent (native views), `Some("")` for one it
@@ -75,7 +83,7 @@ fn label_eq(label: &str, wanted: &str, policy: LabelMatch) -> bool {
 
 /// Whether any label of `row` matches `wanted` under `policy`.
 fn any_label<R: OpLabels>(row: &R, wanted: &str, policy: LabelMatch) -> bool {
-    (1..=row.op_len()).any(|op| op_matches(row, op, wanted, policy))
+    op_slot(row, wanted, policy).is_some()
 }
 
 /// Whether the op at `op` carries a label matching `wanted` under `policy`.
@@ -147,7 +155,7 @@ fn on_tile_named<R: LocRow>(row: &R, tile: WorldTile, name: Option<&str>) -> boo
 }
 
 /// Whether a row's posted name equals `name` without regard to ASCII case.
-fn named_ci<R: LocRow>(row: &R, name: &str) -> bool {
+pub(crate) fn named_ci<R: LocRow>(row: &R, name: &str) -> bool {
     row.name().is_some_and(|got| got.eq_ignore_ascii_case(name))
 }
 

@@ -12,9 +12,9 @@ use deposit::{DepositLoop, DepositPhase, DepositWait};
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use support::{js_truthy, lock_hooks, unavailable};
+pub(super) use support::{lock_hooks, unavailable};
 
-const CALLBACK_ERROR: &str = "bank callback failed";
+pub(super) const CALLBACK_ERROR: &str = "bank callback failed";
 
 /// One synchronous callback call posted to the isolate mailbox.
 #[derive(Clone, Debug)]
@@ -36,6 +36,32 @@ pub enum TransferAnswer {
 pub struct TransferHooks {
     pub pending: Option<TransferCall>,
     pub answer: Option<TransferAnswer>,
+}
+
+impl TransferHooks {
+    pub(super) fn occupied(&self) -> bool {
+        self.pending.is_some() || self.answer.is_some()
+    }
+
+    pub(super) fn post(&mut self, hook: &'static str, args: Vec<Value>) -> Result<(), ActionError> {
+        if self.occupied() {
+            return Err(unavailable("bank callback mailbox is occupied"));
+        }
+        self.pending = Some(TransferCall { hook, args });
+        Ok(())
+    }
+}
+
+pub(super) fn same_bank_session(
+    cx: &crate::native::ActionContext<'_>,
+    login_session: u64,
+    generation: u64,
+) -> bool {
+    cx.run().session == login_session
+        && cx
+            .snapshot()
+            .bank_session()
+            .is_some_and(|session| session.value.open && session.value.generation == generation)
 }
 
 /// Arguments and slot-local callback and note-intent state for one transfer.
@@ -196,11 +222,7 @@ enum SendAfter {
 
 impl Transfer {
     fn same_bank_session(&self, cx: &crate::native::ActionContext<'_>, generation: u64) -> bool {
-        cx.run().session == self.login_session
-            && cx
-                .snapshot()
-                .bank_session()
-                .is_some_and(|session| session.value.open && session.value.generation == generation)
+        same_bank_session(cx, self.login_session, generation)
     }
 
     fn post_callback(
@@ -209,11 +231,7 @@ impl Transfer {
         args: Vec<Value>,
         continuation: CallbackContinuation,
     ) -> Result<(), ActionError> {
-        let mut hooks = lock_hooks(&self.args.hooks);
-        if hooks.pending.is_some() || hooks.answer.is_some() {
-            return Err(unavailable("bank callback mailbox is occupied"));
-        }
-        hooks.pending = Some(TransferCall { hook, args });
+        lock_hooks(&self.args.hooks).post(hook, args)?;
         self.callback = Some(continuation);
         Ok(())
     }
@@ -240,7 +258,7 @@ impl Transfer {
                 deposit.phase = DepositPhase::Match {
                     index,
                     asked: Some(asked),
-                    predicate_hit: Some(js_truthy(&value)),
+                    predicate_hit: Some(crate::bank::ops::truthy(&value)),
                 };
                 Ok(())
             }

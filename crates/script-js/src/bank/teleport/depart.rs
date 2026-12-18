@@ -8,56 +8,10 @@ pub struct DepartArgs {
     keep: Option<Vec<Keep>>,
 }
 
-/// One `keep` row: `{ item, count }`.
-#[derive(Deserialize)]
-struct Keep {
-    item: String,
-    count: f64,
-}
-
 /// `BankTeleport.depart(to, keep, zones, log)` (`BankTeleport.ts:28-64`) up to its route: the early
 /// returns close the bank; a spell the pack could cast refuses at the route.
 pub struct Depart {
     closing: bool,
-}
-
-/// `available[item]`: the bank's count less what `keep` still needs from the bank after the pack
-/// (`BankTeleport.ts:32-35`). `None` for an item `depart` does not track.
-fn available<S: SceneView>(scene: &S, keep: &[Keep], item: &str) -> Option<f64> {
-    if !TRACKED_RUNES.contains(&item) {
-        return None;
-    }
-    let required = keep
-        .iter()
-        .filter(|need| same_name(&need.item, item))
-        .fold(0.0_f64, |most, need| most.max(need.count));
-    Some(bank_count(scene, item) as f64 - (required - inventory_count(scene, item) as f64).max(0.0))
-}
-
-/// Whether `available` holds at least `count` of `item` for the depart route.
-fn can_supply<S: SceneView>(scene: &S, keep: &[Keep], item: &str, count: i32) -> bool {
-    available(scene, keep, item).is_some_and(|have| have >= f64::from(count))
-}
-
-/// Whether the pack and bank afford `spell` from `tile` (`BankTeleport.ts:36-41`).
-fn affordable<S: SceneView>(
-    scene: &S,
-    keep: &[Keep],
-    tile: WorldTile,
-    spell: &Spell<'_>,
-    wilderness: &dyn Fn(WorldTile) -> i32,
-) -> bool {
-    unlocked(scene, spell).unwrap_or(false)
-        && allowed_from(wilderness, tile)
-        && spell
-            .needs()
-            .all(|(item, count)| can_supply(scene, keep, item, count))
-        && tally(
-            spell
-                .needs()
-                .filter(|(item, _)| inventory_count(scene, item) == 0)
-                .count(),
-        ) <= free_slots(scene)
 }
 
 /// Whether some catalog spell is affordable from `tile`.
@@ -68,10 +22,20 @@ fn some_spell_affordable<S: SceneView>(
     tile: WorldTile,
     wilderness: &dyn Fn(WorldTile) -> i32,
 ) -> bool {
-    CATALOG
-        .iter()
-        .filter_map(|entry| Spell::of(data, entry))
-        .any(|spell| affordable(scene, keep, tile, &spell, wilderness))
+    policy::spells(data).any(|spell| {
+        policy::affordable(
+            &spell,
+            scene.magic(),
+            |quest| quest_complete(scene, quest),
+            wilderness(tile),
+            policy::Stock {
+                inventory: scene.inv(),
+                inventory_size: scene.inv_size(),
+                bank: scene.bank(),
+            },
+            keep,
+        )
+    })
 }
 
 impl Depart {

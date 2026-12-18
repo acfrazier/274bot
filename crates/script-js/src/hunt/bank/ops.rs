@@ -1,6 +1,6 @@
 use super::effects::{emit_close, emit_log, emit_open, emit_wear, gate};
 use super::inventory::{
-    can_wear, count_id, eq_name, equip_has_name, food_count, food_forms, inv_empty, is_food_name,
+    can_wear, eq_name, equip_has_name, food_count, food_forms, inv_empty, is_food_name,
     needs_shield, slotted, slotted_count_id, slotted_has_id, slotted_has_name,
 };
 use super::plan::{BankProj, Junk, KeyArm, Plan};
@@ -164,8 +164,8 @@ fn begin_eat(rt: &mut BankRuntime, obs: &BankObservation, row: &BankRow) -> Valu
         before_bank: 0,
         before_side: 0,
         before_hp: obs.hp_effective,
-        seq: 0,
-        x_seq: 0,
+        sequence: 0,
+        x_sequence: 0,
         generation: obs.bank_generation,
     });
     rt.phase = Phase::WaitHeal;
@@ -297,52 +297,26 @@ fn owed_gear(rt: &BankRuntime, obs: &BankObservation, name: &str) -> bool {
     !rt.wear_refused.iter().any(|refused| eq_name(refused, name)) && !equip_has_name(obs, name)
 }
 
-fn op_proved(rt: &BankRuntime, obs: &BankObservation) -> bool {
+fn operation_state(rt: &BankRuntime, obs: &BankObservation) -> script::bank::hunt::OperationState {
+    use script::bank::hunt::{OperationObservation, OperationState};
     let Some(pending) = &rt.pending else {
-        return false;
+        return OperationState::Pending;
     };
-    match pending.kind {
-        OpKind::CloseWear | OpKind::CloseHeal | OpKind::CloseFinal => !obs.bank_open,
-        OpKind::Wear => equip_has_name(obs, &pending.name),
-        OpKind::Deposit | OpKind::SlotFree => {
-            obs.bank_generation == pending.generation
-                && obs.bank_op_result
-                && obs.bank_op_result_seq > pending.seq
-                && count_id(&obs.bank_side, pending.id) < pending.before_side
-        }
-        OpKind::Withdraw => {
-            let landed = slotted_count_id(obs, pending.id) > pending.before_inv
-                || count_id(&obs.bank, pending.id) < pending.before_bank
-                || obs
-                    .bank_side
-                    .iter()
-                    .any(|row| row.id == pending.id && row.count > 0)
-                || slotted_has_id(obs, pending.id);
-            obs.bank_generation == pending.generation
-                && obs.bank_op_result
-                && obs.bank_op_result_seq > pending.seq
-                && landed
-        }
-        OpKind::WithdrawX => {
-            let landed = slotted_count_id(obs, pending.id) > pending.before_inv
-                || count_id(&obs.bank, pending.id) < pending.before_bank;
-            obs.bank_generation == pending.generation
-                && obs.withdraw_x_result
-                && obs.withdraw_x_result_seq > pending.x_seq
-                && landed
-        }
-    }
-}
-
-fn stale_generation(rt: &BankRuntime, obs: &BankObservation) -> bool {
-    let Some(pending) = &rt.pending else {
-        return false;
-    };
-    matches!(
-        pending.kind,
-        OpKind::Deposit | OpKind::SlotFree | OpKind::Withdraw | OpKind::WithdrawX
-    ) && obs.bank_open
-        && obs.bank_generation != pending.generation
+    script::bank::hunt::operation_state(
+        pending,
+        &OperationObservation {
+            bank_open: obs.bank_open,
+            generation: obs.bank_generation,
+            sequence: obs.bank_op_result_seq,
+            result: obs.bank_op_result,
+            x_sequence: obs.withdraw_x_result_seq,
+            x_result: obs.withdraw_x_result,
+            inventory: &obs.inv,
+            equipment: &obs.equipment,
+            bank: &obs.bank,
+            bank_side: &obs.bank_side,
+        },
+    )
 }
 
 fn finish_op(rt: &mut BankRuntime, proj: &BankProj) -> Value {
@@ -452,29 +426,24 @@ fn ack_op(rt: &mut BankRuntime, proj: &BankProj, reply: Option<&Value>) -> Value
     if !click_queued(rt, reply) {
         return rt.yield_value(false);
     }
-    let kind = rt.pending.as_ref().map(|pending| pending.kind);
-    if matches!(
-        kind,
-        Some(OpKind::CloseWear) | Some(OpKind::CloseHeal) | Some(OpKind::CloseFinal)
-    ) {
-        return ack_close(rt, proj, &obs);
-    }
+
     resolve_op(rt, proj, &obs)
 }
 
 /// Resolve a posted op while waiting: a stale generation yields, a proved
 /// op finishes, a reached bound times out, otherwise wait one more tick.
 fn resolve_op(rt: &mut BankRuntime, proj: &BankProj, obs: &BankObservation) -> Value {
-    if stale_generation(rt, obs) {
-        return rt.yield_value(false);
+    match operation_state(rt, obs) {
+        script::bank::hunt::OperationState::Stale => rt.yield_value(false),
+        script::bank::hunt::OperationState::Proved => finish_op(rt, proj),
+        script::bank::hunt::OperationState::Pending => {
+            if rt.clock.bound_reached() {
+                timeout_op(rt, proj)
+            } else {
+                rt.emit(json!({ "kind": "delay-ticks", "n": 1 }))
+            }
+        }
     }
-    if op_proved(rt, obs) {
-        return finish_op(rt, proj);
-    }
-    if rt.clock.bound_reached() {
-        return timeout_op(rt, proj);
-    }
-    rt.emit(json!({ "kind": "delay-ticks", "n": 1 }))
 }
 
 /// The posted click is queued, or the first click is acknowledged here.
@@ -487,18 +456,6 @@ fn click_queued(rt: &mut BankRuntime, reply: Option<&Value>) -> bool {
     }
     rt.click_acked = true;
     true
-}
-
-/// The close arms of an ack: done when the bank shut, yield on the bound,
-/// otherwise keep waiting.
-fn ack_close(rt: &mut BankRuntime, proj: &BankProj, obs: &BankObservation) -> Value {
-    if !obs.bank_open {
-        return finish_op(rt, proj);
-    }
-    if rt.clock.bound_reached() {
-        return rt.yield_value(false);
-    }
-    rt.emit(json!({ "kind": "delay-ticks", "n": 1 }))
 }
 
 fn heal_proved(rt: &BankRuntime, obs: &BankObservation) -> bool {

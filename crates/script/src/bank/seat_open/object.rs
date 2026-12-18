@@ -1,6 +1,5 @@
 //! Object-access opening: the phase machine for bank objects and their opener objects.
 
-use super::access::ObjectAccess;
 use super::booth::{BoothMode, BoothOpen};
 use super::dialog::{native_chat, DialogPress, NativeChat};
 use super::loc::{live_loc, loc_with_action, pick_action, usable_loc, AccessLoc};
@@ -77,8 +76,8 @@ pub(super) enum DialogPhase {
     },
 }
 
-pub(super) fn object_start_phase(args: &ObjectAccess, target_present: bool) -> ObjectPhase {
-    if args.open_first.is_some() && !target_present {
+pub(super) fn object_start_phase(args: &BankSeatObjectAccess, target_present: bool) -> ObjectPhase {
+    if args.open_first_name.is_some() && !target_present {
         ObjectPhase::Opener(OpenerPhase::Find(0))
     } else {
         ObjectPhase::Near(NearPhase::Find(0))
@@ -86,12 +85,12 @@ pub(super) fn object_start_phase(args: &ObjectAccess, target_present: bool) -> O
 }
 
 pub(super) struct ObjectOpen {
-    args: ObjectAccess,
+    args: BankSeatObjectAccess,
     phase: ObjectPhase,
 }
 
 impl ObjectOpen {
-    pub(super) fn new(args: ObjectAccess) -> Self {
+    pub(super) fn new(args: BankSeatObjectAccess) -> Self {
         Self {
             args,
             phase: ObjectPhase::Start,
@@ -99,9 +98,15 @@ impl ObjectOpen {
     }
 
     pub(super) fn default_booth(&self) -> bool {
-        self.args.open_first.is_none()
-            && self.args.name.eq_ignore_ascii_case("bank booth")
-            && self.args.op.eq_ignore_ascii_case("use-quickly")
+        self.args.open_first_name.is_none()
+            && self
+                .args
+                .name
+                .eq_ignore_ascii_case(api::domain::BANK_BOOTH_NAME)
+            && self
+                .args
+                .op
+                .eq_ignore_ascii_case(api::domain::BANK_QUICK_ACTION)
     }
 
     pub(super) fn poll(
@@ -283,7 +288,12 @@ impl ObjectOpen {
             self.phase = ObjectPhase::Opener(OpenerPhase::Gate);
             return Flow::Again;
         }
-        let (name, op) = self.args.open_first.as_ref().expect("opener phase");
+        let (name, op) = self
+            .args
+            .open_first_name
+            .as_ref()
+            .zip(self.args.open_first_op.as_ref())
+            .expect("opener phase requires a validated name and action");
         let Some(loc) = loc_with_action(cx, name, op) else {
             let until = cx.evidence().tick.saturating_add(1);
             return self.queue_flow(

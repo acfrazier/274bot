@@ -2,12 +2,12 @@
 
 use serde_json::Value;
 
-use super::bank_fields::{bank_object, bank_required_string};
 use super::bank_values::{
-    bank_id_number, bank_js_number, bank_numeric_i32, bank_safe_integer,
-    bank_withdraw_count_number, bank_withdraw_lands_as,
+    bank_id_number, bank_numeric_i32, bank_safe_integer, bank_withdraw_lands_as,
 };
 use super::family::Outcome;
+use crate::bank::compat::{bank_object, bank_required_string, js_number};
+use script::bank::request::bank_withdraw_count_number;
 
 pub(super) fn bank_op_immediate_outcome(
     family: &str,
@@ -23,7 +23,7 @@ pub(super) fn bank_op_immediate_outcome(
 fn bank_task_immediate(value: &Value) -> Result<Option<Outcome>, String> {
     let object = bank_object(value, "bank arguments")?;
     if bank_required_string(object, "kind", None)? == "coins" {
-        let need = bank_js_number(object.get("need").unwrap_or(&Value::Null));
+        let need = js_number(object.get("need").unwrap_or(&Value::Null));
         if !bank_safe_integer(need) {
             return Ok(Some(Outcome::Done(Value::Bool(false))));
         }
@@ -52,29 +52,27 @@ fn withdraw_id_immediate(object: &serde_json::Map<String, Value>) -> Result<Opti
 
 fn withdraw_x_immediate(object: &serde_json::Map<String, Value>) -> Result<Option<bool>, String> {
     bank_required_string(object, "name", None)?;
-    let count = bank_js_number(object.get("count").unwrap_or(&Value::Null));
-    Ok(if bank_safe_integer(count) && count <= 0.0 {
+    Ok(withdraw_count_outcome(object))
+}
+
+fn withdraw_count_outcome(object: &serde_json::Map<String, Value>) -> Option<bool> {
+    let count = js_number(object.get("count").unwrap_or(&Value::Null));
+    if bank_safe_integer(count) && count <= 0.0 {
         Some(true)
-    } else if bank_withdraw_count_number(count).is_none() {
-        Some(false)
     } else {
-        None
-    })
+        bank_withdraw_count_number(count).is_none().then_some(false)
+    }
 }
 
 fn withdraw_x_id_immediate(
     object: &serde_json::Map<String, Value>,
 ) -> Result<Option<bool>, String> {
     let id = object.get("id").ok_or("id is required")?;
-    let count = bank_js_number(object.get("count").unwrap_or(&Value::Null));
-    if bank_safe_integer(count) && count <= 0.0 {
-        return Ok(Some(true));
-    }
-    let lands_as = object.get("lands_as").unwrap_or(&Value::Null);
-    Ok((bank_withdraw_count_number(count).is_none()
-        || bank_id_number(id).is_none()
-        || bank_withdraw_lands_as(lands_as).is_none())
-    .then_some(false))
+    Ok(withdraw_count_outcome(object).or_else(|| {
+        let lands_as = object.get("lands_as").unwrap_or(&Value::Null);
+        (bank_id_number(id).is_none() || bank_withdraw_lands_as(lands_as).is_none())
+            .then_some(false)
+    }))
 }
 
 fn deposit_x_id_immediate(object: &serde_json::Map<String, Value>) -> Result<Option<bool>, String> {
@@ -82,7 +80,7 @@ fn deposit_x_id_immediate(object: &serde_json::Map<String, Value>) -> Result<Opt
     // touches the bank (`Bank.ts:332-333`). Anything else needs an
     // exact-id Deposit-X with a count-dialog answer, which no bank
     // seat operation performs.
-    let count = bank_js_number(object.get("count").unwrap_or(&Value::Null));
+    let count = js_number(object.get("count").unwrap_or(&Value::Null));
     if count <= 0.0 {
         Ok(Some(true))
     } else {

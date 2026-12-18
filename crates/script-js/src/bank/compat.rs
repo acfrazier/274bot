@@ -5,17 +5,46 @@ use api::snapshot::WorldTile;
 use script::bank::request::{BankSeatDestination, BankSeatNpcAccess, BankSeatObjectAccess};
 use serde_json::Value;
 
-/// JS truthiness for values already converted at a callback boundary.
-pub fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(value) => *value,
-        Value::Number(value) => value
-            .as_f64()
-            .is_some_and(|value| value != 0.0 && !value.is_nan()),
-        Value::String(value) => !value.is_empty(),
-        Value::Array(_) | Value::Object(_) => true,
+pub use script::bank::ops::{truthy, withdraw_op, WithdrawAmount};
+
+pub(crate) fn bank_object<'a>(
+    value: &'a Value,
+    description: &str,
+) -> Result<&'a serde_json::Map<String, Value>, String> {
+    value
+        .as_object()
+        .ok_or_else(|| format!("{description} must be an object"))
+}
+
+pub(crate) fn bank_field<'a>(
+    object: &'a serde_json::Map<String, Value>,
+    name: &str,
+    alias: Option<&str>,
+) -> Option<&'a Value> {
+    match object.get(name) {
+        Some(value) => Some(value),
+        None => alias.and_then(|alias| object.get(alias)),
     }
+}
+
+pub(crate) fn bank_string(
+    object: &serde_json::Map<String, Value>,
+    name: &str,
+    alias: Option<&str>,
+) -> Result<Option<String>, String> {
+    match bank_field(object, name, alias) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value.clone())),
+        Some(_) => Err(format!("{name} must be a string")),
+    }
+}
+
+pub(crate) fn bank_required_string(
+    object: &serde_json::Map<String, Value>,
+    name: &str,
+    alias: Option<&str>,
+) -> Result<String, String> {
+    bank_string(object, name, alias)?.ok_or_else(|| format!("{name} is required"))
 }
 
 /// Read a posted tile, including the supported nested `tile` form.
@@ -38,132 +67,54 @@ pub fn read_destination(value: &Value) -> Option<BankSeatDestination> {
     let mut npc_access = None;
     let mut object_access = None;
     if let Some(access) = value.get("npcAccess").filter(|value| !value.is_null()) {
-        npc_access = Some(read_npc_access(access)?);
+        if access.get("choose").is_some_and(Value::is_null) {
+            return None;
+        }
+        npc_access = Some(bank_npc_access(access, "npcAccess").ok()?);
     } else if let Some(access) = value.get("access").filter(|value| !value.is_null()) {
-        object_access = Some(read_object_access(access)?);
+        let object = access.as_object()?;
+        object_access = Some(
+            self::object_access(object, bank_field(object, "openFirst", Some("open_first")))
+                .ok()?,
+        );
     }
     Some(BankSeatDestination::new(tile, object_access, npc_access))
 }
 
-/// Read an NPC access declaration: `name`, `op` and an optional `choose`.
-fn read_npc_access(access: &Value) -> Option<BankSeatNpcAccess> {
-    let name = access.get("name")?.as_str()?.into();
-    let op = access.get("op")?.as_str()?.into();
-    let choose = match access.get("choose") {
-        Some(choose) => Some(choose.as_str()?.into()),
-        None => None,
-    };
-    Some(BankSeatNpcAccess::new(name, op, choose))
+pub(crate) fn bank_npc_access(
+    value: &Value,
+    description: &str,
+) -> Result<BankSeatNpcAccess, String> {
+    let object = bank_object(value, description)?;
+    Ok(BankSeatNpcAccess::new(
+        bank_required_string(object, "name", None)?,
+        bank_required_string(object, "op", None)?,
+        bank_string(object, "choose", None)?,
+    ))
 }
 
-/// Read an object access declaration and its optional `openFirst` opener.
-fn read_object_access(access: &Value) -> Option<BankSeatObjectAccess> {
-    let opener = access
-        .get("openFirst")
-        .or_else(|| access.get("open_first"))
-        .filter(|value| !value.is_null());
-    let mut open_first_name = None;
-    let mut open_first_op = None;
-    if let Some(opener) = opener {
-        open_first_name = Some(opener.get("name")?.as_str()?.into());
-        open_first_op = Some(opener.get("op")?.as_str()?.into());
-    }
-    let name = access.get("name")?.as_str()?.into();
-    let op = access.get("op")?.as_str()?.into();
-    Some(BankSeatObjectAccess::new(
-        name,
-        op,
+pub(crate) fn object_access(
+    object: &serde_json::Map<String, Value>,
+    open_first: Option<&Value>,
+) -> Result<BankSeatObjectAccess, String> {
+    let (open_first_name, open_first_op) = match open_first {
+        None | Some(Value::Null) => (None, None),
+        Some(value) => {
+            let opener = bank_object(value, "open_first")?;
+            (
+                Some(bank_required_string(opener, "name", None)?),
+                Some(bank_required_string(opener, "op", None)?),
+            )
+        }
+    };
+    Ok(BankSeatObjectAccess::new(
+        bank_required_string(object, "name", None)?,
+        bank_required_string(object, "op", None)?,
         open_first_name,
         open_first_op,
     ))
 }
-/// Frozen `withdrawOp` amounts (`api/bank/bankOps.ts:5`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WithdrawAmount {
-    All,
-    Ten,
-    Five,
-    X,
-    One,
-    Any,
-}
 
-impl WithdrawAmount {
-    /// The frozen `switch (amount)` cases; anything else matches none.
-    pub fn parse(amount: &str) -> Option<Self> {
-        Some(match amount {
-            "all" => Self::All,
-            "10" => Self::Ten,
-            "5" => Self::Five,
-            "x" => Self::X,
-            "1" => Self::One,
-            "any" => Self::Any,
-            _ => return None,
-        })
-    }
-}
-
-const WITHDRAW: &str = "withdraw";
-
-/// The text after `withdraw[\s-]*` at byte `at` of `op` (ASCII-folded
-/// `withdraw`), or `None` when `withdraw` does not start there.
-fn after_withdraw(op: &str, at: usize) -> Option<&str> {
-    let word = op.get(at..at + WITHDRAW.len())?;
-    word.eq_ignore_ascii_case(WITHDRAW)
-        .then(|| op[at + WITHDRAW.len()..].trim_start_matches(is_withdraw_gap))
-}
-
-/// Characters allowed between `withdraw` and the amount: `[\s-]*`.
-fn is_withdraw_gap(c: char) -> bool {
-    c.is_whitespace() || c == '-'
-}
-
-/// Whether `op` contains `withdraw` followed by an amount matching `rest_ok`.
-fn withdraw_anywhere(op: &str, rest_ok: fn(&str) -> bool) -> bool {
-    (0..op.len()).any(|at| after_withdraw(op, at).is_some_and(rest_ok))
-}
-
-fn rest_is_all(rest: &str) -> bool {
-    rest.get(..3)
-        .is_some_and(|all| all.eq_ignore_ascii_case("all"))
-}
-
-/// `5` not followed by a word character (`\b`).
-fn rest_is_five(rest: &str) -> bool {
-    rest.strip_prefix('5')
-        .is_some_and(|tail| !starts_word_char(tail))
-}
-
-fn starts_word_char(tail: &str) -> bool {
-    tail.chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-fn rest_is_x(rest: &str) -> bool {
-    rest.starts_with('x') || rest.starts_with('X')
-}
-
-fn rest_starts_ten(rest: &str) -> bool {
-    rest.starts_with("10")
-}
-
-/// Frozen `withdrawOp(ops, amount)` (`api/bank/bankOps.ts:5-21`): the index
-/// of the first op whose label matches the amount's pattern, read off the
-/// row's own ops. Unanchored patterns match `withdraw` anywhere in the label.
-pub fn withdraw_op<'a>(
-    ops: impl IntoIterator<Item = &'a str>,
-    amount: WithdrawAmount,
-) -> Option<usize> {
-    ops.into_iter().position(|op| match amount {
-        WithdrawAmount::All => withdraw_anywhere(op, rest_is_all),
-        WithdrawAmount::Ten => withdraw_anywhere(op, rest_starts_ten),
-        WithdrawAmount::Five => withdraw_anywhere(op, rest_is_five),
-        WithdrawAmount::X => withdraw_anywhere(op, rest_is_x),
-        WithdrawAmount::One => after_withdraw(op, 0) == Some("1"),
-        WithdrawAmount::Any => after_withdraw(op, 0).is_some(),
-    })
-}
 /// JS `Number(value)` for the values a caller passes (an absent argument
 /// arrives as `null` and reads as `undefined`: NaN).
 pub fn js_number(value: &Value) -> f64 {

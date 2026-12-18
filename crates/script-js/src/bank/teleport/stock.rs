@@ -33,7 +33,7 @@ impl Stock {
             Err(MagicUnposted) => Start::Refuse(MAGIC_UNPOSTED.into()),
             Ok(false) => Start::Done(()),
             Ok(true) => Start::Run(Self {
-                needs: pick.needs,
+                needs: pick.into_needs(),
                 next: 0,
                 withdrawing: false,
             }),
@@ -55,12 +55,12 @@ impl Stock {
             };
             self.next += 1;
             let missing =
-                i64::from(need.count) - host.observe(|scene| inventory_count(scene, &need.item));
+                i64::from(need.count()) - host.observe(|scene| inventory_count(scene, need.item()));
             if missing > 0 {
-                let mut args = BankSeatArgs::new(BankSeatOperation::WithdrawDelta);
-                args.set_item_name(Some(need.item.clone()));
-                args.set_quantity(Some(missing));
-                match bank.start(host, args) {
+                match bank.start(
+                    host,
+                    BankSeatArgs::withdraw_delta(need.item().to_owned(), missing),
+                ) {
                     Ok(()) => self.withdrawing = true,
                     Err(error) => return Ok(Tick::error(error)),
                 }

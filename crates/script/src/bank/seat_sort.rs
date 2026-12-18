@@ -13,13 +13,15 @@
 
 use crate::bank::ops::TRANSFER_OBSERVED_TICK_LIMIT;
 use crate::bank::request::BankCategoryOverride;
-use crate::bank::seat_transfer::{TransferAnswer, TransferCall, TransferHooks};
+use crate::bank::seat_transfer::{
+    lock_hooks, same_bank_session, unavailable, TransferAnswer, TransferHooks, CALLBACK_ERROR,
+};
 use crate::bank::sort::{BankCategory, BankMove, BankSortMode, BankSortScratch, CATEGORY_ORDER};
 use crate::interact::InteractReq;
 use crate::native::{defer_budget, ActionContext, ActionError, NativeMachine};
 use api::snapshot::{ItemView, SnapshotView};
 use serde_json::{json, Value};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
 /// `%bankinsert`: 1 inserts, 0 swaps (`bank.rs2:6-11,14-15`).
@@ -123,7 +125,7 @@ impl Sort {
 
     /// The closed-bank round of a sort whose machine is already gone.
     pub(crate) fn closed_empty() -> Value {
-        sort_result(false, 0, None, &[], "bank closed")
+        sort_failure("bank closed")
     }
 
     fn idle(&mut self, reason: &'static str) -> Value {
@@ -135,23 +137,9 @@ impl Sort {
         if !self.args.log {
             return Ok(());
         }
-        let mut hooks = lock_hooks(&self.args.hooks);
-        if hooks.pending.is_some() || hooks.answer.is_some() {
-            return Err(unavailable("bank callback mailbox is occupied"));
-        }
-        hooks.pending = Some(TransferCall {
-            hook: "log",
-            args: vec![json!(message)],
-        });
+        lock_hooks(&self.args.hooks).post("log", vec![Value::String(message)])?;
         self.awaiting_log = true;
         Ok(())
-    }
-
-    fn same_session(&self, cx: &ActionContext<'_>) -> bool {
-        cx.run().session == self.login_session
-            && cx.snapshot().bank_session().is_some_and(|session| {
-                session.value.open && session.value.generation == self.generation
-            })
     }
 
     /// Plan one round from the posted rows. `Ok(None)` ends the loop with
@@ -239,12 +227,12 @@ impl NativeMachine for Sort {
             };
             self.awaiting_log = false;
             if matches!(answer, TransferAnswer::Failed) {
-                return Poll::Ready(Err(unavailable("bank callback failed")));
+                return Poll::Ready(Err(unavailable(CALLBACK_ERROR)));
             }
         }
         loop {
             if !matches!(self.phase, Phase::Start | Phase::Restore | Phase::Done)
-                && !self.same_session(cx)
+                && !same_bank_session(cx, self.login_session, self.generation)
             {
                 return Poll::Ready(Ok(self.closed_result()));
             }
@@ -490,6 +478,10 @@ impl Sort {
     }
 }
 
+pub fn sort_failure(reason: &str) -> Value {
+    sort_result(false, 0, None, &[], reason)
+}
+
 /// The `BankSortResult` value as the seat terminal carries it. The bounded
 /// channel codec allows at most [`crate::channel::MAX_COLLECTION`] entries per
 /// array and a full 288-row bank can hold more unmatched ids, so `unmatched`
@@ -499,7 +491,7 @@ fn sort_result(
     moves: u32,
     mode: Option<BankSortMode>,
     unmatched: &[i32],
-    reason: &'static str,
+    reason: &str,
 ) -> Value {
     let chunks: Vec<Value> = unmatched
         .chunks(crate::channel::MAX_COLLECTION)
@@ -548,14 +540,6 @@ fn signature(rows: &[ItemView]) -> u64 {
         }
     }
     hash
-}
-
-fn lock_hooks(hooks: &Mutex<TransferHooks>) -> MutexGuard<'_, TransferHooks> {
-    hooks.lock().unwrap_or_else(|error| error.into_inner())
-}
-
-fn unavailable(message: &'static str) -> ActionError {
-    ActionError::Unavailable(Arc::from(message))
 }
 
 fn unavailable_owned(message: String) -> ActionError {

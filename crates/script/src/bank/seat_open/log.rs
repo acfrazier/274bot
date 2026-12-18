@@ -1,6 +1,8 @@
 //! Output log queue and the transfer-hook mailbox for opening effects.
 
-use crate::bank::seat_transfer::{TransferAnswer, TransferCall, TransferHooks};
+use crate::bank::seat_transfer::{
+    lock_hooks, TransferAnswer, TransferCall, TransferHooks, CALLBACK_ERROR,
+};
 use crate::native::ActionError;
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
@@ -36,9 +38,9 @@ impl LogCall {
         &mut self,
         hooks: &Arc<Mutex<TransferHooks>>,
     ) -> Poll<Result<(), ActionError>> {
-        let Some(line) = self.line.as_ref() else {
+        if !self.waiting && self.line.is_none() {
             return Poll::Ready(Ok(()));
-        };
+        }
         let mut mailbox = lock_hooks(hooks);
         if self.waiting {
             let Some(answer) = mailbox.answer.take() else {
@@ -46,32 +48,24 @@ impl LogCall {
             };
             mailbox.pending.take();
             self.waiting = false;
-            self.line.take();
             return match answer {
                 TransferAnswer::Value(_) => Poll::Ready(Ok(())),
                 TransferAnswer::Failed => {
-                    Poll::Ready(Err(ActionError::Failed(Arc::from("bank callback failed"))))
+                    Poll::Ready(Err(ActionError::Failed(Arc::from(CALLBACK_ERROR))))
                 }
             };
         }
-        if mailbox.pending.is_some() || mailbox.answer.is_some() {
+        if mailbox.occupied() {
             return Poll::Pending;
         }
+        let Some(line) = self.line.take() else {
+            return Poll::Ready(Ok(()));
+        };
         mailbox.pending = Some(TransferCall {
             hook: "log",
-            args: vec![Value::String(line.clone())],
+            args: vec![Value::String(line)],
         });
         self.waiting = true;
         Poll::Pending
     }
-}
-
-pub(super) fn lock_hooks(hooks: &Mutex<TransferHooks>) -> std::sync::MutexGuard<'_, TransferHooks> {
-    hooks
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-pub(super) fn unavailable(message: &'static str) -> ActionError {
-    ActionError::Unavailable(Arc::from(message))
 }

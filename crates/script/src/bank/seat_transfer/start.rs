@@ -3,8 +3,8 @@
 
 use super::deposit::{DepositFlags, DepositLoop, DepositMatcher};
 use super::support::{
-    bank_open, bank_ready, close_timeout, find_bank_row, landing_id, pack_capacity, row_has_name,
-    row_name, unavailable, wait_timeout, withdraw_amount_action,
+    bank_open, bank_ready, close_timeout, find_bank_row, landing_id, pack_capacity, row_name,
+    unavailable, wait_timeout, withdraw_amount_action,
 };
 use super::{Phase, ReadyWait, SendAfter, SnapshotWait, Transfer, TransferValue};
 use crate::bank::ops::{self, CloseBaseline, DepositRequest, LoadClick, NoteIntent, WithdrawGoal};
@@ -61,7 +61,7 @@ impl Transfer {
         };
         let click = side
             .iter()
-            .find(|row| row_has_name(row, name))
+            .find(|row| ops::row_named(*row, name))
             .and_then(|row| ops::deposit_click(row, DepositRequest::Label(operation)));
         let Some(click) = click else {
             return settled(false);
@@ -386,7 +386,7 @@ fn withdraw_label_target(request: &BankSeatArgs, rows: &[ItemView]) -> Option<(S
 fn load_selector_matches(row: &ItemView, selector: &WithdrawLoadSelector) -> bool {
     match selector {
         WithdrawLoadSelector::Id(id) => row.def.id == *id,
-        WithdrawLoadSelector::Name(name) => row_has_name(row, name),
+        WithdrawLoadSelector::Name(name) => ops::row_named(row, name),
     }
 }
 

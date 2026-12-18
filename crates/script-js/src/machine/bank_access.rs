@@ -3,32 +3,16 @@
 use script::bank::request::{BankSeatArgs as Args, BankSeatOperation as Op};
 use serde_json::Value;
 
-use super::bank_fields::{bank_field, bank_object, bank_required_string, bank_string};
 use super::bank_values::bank_tile;
+use crate::bank::compat::{bank_field, bank_npc_access, bank_object, bank_string, object_access};
+use api::domain::{BANK_BOOTH_NAME, BANK_QUICK_ACTION};
 
-pub(super) fn bank_access(
+fn bank_access(
     value: &Value,
     description: &str,
 ) -> Result<script::bank::request::BankSeatObjectAccess, String> {
-    use script::bank::request::BankSeatObjectAccess;
     let object = bank_object(value, description)?;
-    let open_first = bank_field(object, "open_first", Some("openFirst"));
-    let (open_first_name, open_first_op) = match open_first {
-        None | Some(Value::Null) => (None, None),
-        Some(value) => {
-            let opener = bank_object(value, "open_first")?;
-            (
-                Some(bank_required_string(opener, "name", None)?),
-                Some(bank_required_string(opener, "op", None)?),
-            )
-        }
-    };
-    Ok(BankSeatObjectAccess::new(
-        bank_required_string(object, "name", None)?,
-        bank_required_string(object, "op", None)?,
-        open_first_name,
-        open_first_op,
-    ))
+    object_access(object, bank_field(object, "open_first", Some("openFirst")))
 }
 
 pub(super) fn bank_optional_access(
@@ -39,19 +23,6 @@ pub(super) fn bank_optional_access(
         None | Some(Value::Null) => Ok(None),
         Some(value) => bank_access(value, description).map(Some),
     }
-}
-
-pub(super) fn bank_npc_access(
-    value: &Value,
-    description: &str,
-) -> Result<script::bank::request::BankSeatNpcAccess, String> {
-    use script::bank::request::BankSeatNpcAccess;
-    let object = bank_object(value, description)?;
-    Ok(BankSeatNpcAccess::new(
-        bank_required_string(object, "name", None)?,
-        bank_required_string(object, "op", None)?,
-        bank_string(object, "choose", None)?,
-    ))
 }
 
 pub(super) fn bank_optional_npc_access(
@@ -98,24 +69,12 @@ pub(super) fn booth_access(
     Ok(match (name, op) {
         (None, None) => None,
         (name, op) => Some(BankSeatObjectAccess::new(
-            name.unwrap_or_else(|| "Bank booth".into()),
-            op.unwrap_or_else(|| "Use-quickly".into()),
+            name.unwrap_or_else(|| BANK_BOOTH_NAME.into()),
+            op.unwrap_or_else(|| BANK_QUICK_ACTION.into()),
             None,
             None,
         )),
     })
-}
-
-/// A boolean the object may omit or null; any other type is refused by name.
-pub(super) fn optional_bool(
-    object: &serde_json::Map<String, Value>,
-    name: &str,
-) -> Result<Option<bool>, String> {
-    match object.get(name) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Bool(value)) => Ok(Some(*value)),
-        Some(_) => Err(format!("{name} must be a boolean")),
-    }
 }
 
 /// `bank_access`: the object access the seat opens.

@@ -1,4 +1,4 @@
-use crate::scene::observed::{EntityRow, ItemRow, SceneRow};
+use crate::scene::observed::{ItemRow, SceneRow};
 use api::snapshot::WorldTile;
 use script::bank::ops::{op_index, BankRow, LocRow, OpLabels};
 
@@ -62,15 +62,5 @@ impl LocRow for SceneRow {
 
     fn name(&self) -> Option<&str> {
         self.name.as_deref()
-    }
-}
-
-impl OpLabels for EntityRow {
-    fn op_len(&self) -> i32 {
-        i32::try_from(self.actions.len()).unwrap_or(i32::MAX)
-    }
-
-    fn op_label(&self, one_based: i32) -> Option<&str> {
-        self.actions.get(op_index(one_based)?).map(|label| &**label)
     }
 }

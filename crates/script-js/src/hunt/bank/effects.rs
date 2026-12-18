@@ -1,10 +1,10 @@
-use super::inventory::{count_id, name_count};
 use super::scene::{observation, BankObservation, BankRow};
 use super::state::{BankRuntime, OpKind, Pending, Phase};
 use super::{APPROACH_RADIUS, BANK_RUNTIMES, CLOSE_MS, OPEN_MS, WALK_LEG_MS, WITHDRAW_MS};
 pub(super) use crate::hunt::effect::walk_wait_settled;
 use crate::hunt::fight::Tile;
 pub(super) use crate::hunt::token::alloc_token;
+use script::bank::hunt::{count_id, next_withdraw_action, WithdrawAction};
 use serde_json::{json, Value};
 
 pub(super) fn with_bank<T>(token: u64, f: impl FnOnce(&mut BankRuntime) -> T) -> Option<T> {
@@ -48,49 +48,33 @@ pub(super) fn emit_log(rt: &mut BankRuntime, message: String) -> Value {
     rt.emit(json!({ "kind": "log", "message": message }))
 }
 
-pub(super) fn emit_close(rt: &mut BankRuntime, kind: OpKind) -> Value {
-    let obs = observation();
-    rt.pending = Some(Pending {
+fn pending(obs: &BankObservation, kind: OpKind, name: &str, id: i32, fail_trip: bool) -> Pending {
+    Pending {
         kind,
-        name: String::new(),
-        id: 0,
-        fail_trip: true,
+        name: name.to_owned(),
+        id,
+        fail_trip,
         before_inv: 0,
         before_bank: 0,
         before_side: 0,
         before_hp: obs.hp_effective,
-        seq: obs.bank_op_result_seq,
-        x_seq: obs.withdraw_x_result_seq,
+        sequence: obs.bank_op_result_seq,
+        x_sequence: obs.withdraw_x_result_seq,
         generation: obs.bank_generation,
-    });
-    rt.click_acked = false;
-    rt.phase = Phase::WaitOp;
-    rt.clock.arm(CLOSE_MS);
-    rt.emit(json!({ "kind": "close" }))
-}
-
-pub(super) fn quantity_label(have: i32, want: i32) -> Option<Quantity> {
-    match script::bank::ops::next_chunk(f64::from(want) - f64::from(have))? {
-        script::bank::ops::Chunk::X(count) => Some(Quantity::X {
-            count: count.max(0.0) as i32,
-        }),
-        script::bank::ops::Chunk::Op(action) => Some(Quantity::Fixed {
-            action: action.to_string(),
-        }),
     }
 }
 
-pub(super) enum Quantity {
-    Fixed { action: String },
-    X { count: i32 },
+fn post(rt: &mut BankRuntime, op: Pending, timeout: u64, effect: Value) -> Value {
+    rt.pending = Some(op);
+    rt.click_acked = false;
+    rt.phase = Phase::WaitOp;
+    rt.clock.arm(timeout);
+    rt.emit(effect)
 }
 
-pub(super) fn x_action(row: &BankRow) -> Option<String> {
-    use script::bank::ops::BankRow as _;
-    (1..=row.op_len())
-        .filter_map(|op| row.op_label(op))
-        .find(|label| script::bank::ops::dash_space_eq(label, "Withdraw X"))
-        .map(str::to_owned)
+pub(super) fn emit_close(rt: &mut BankRuntime, kind: OpKind) -> Value {
+    let op = pending(&observation(), kind, "", 0, true);
+    post(rt, op, CLOSE_MS, json!({ "kind": "close" }))
 }
 
 pub(super) fn emit_withdraw(
@@ -100,64 +84,36 @@ pub(super) fn emit_withdraw(
     fail_trip: bool,
     have: i32,
 ) -> Value {
-    let obs = observation();
-    rt.pending = Some(Pending {
-        kind: OpKind::Withdraw,
-        name: row.name.clone(),
-        id: row.id,
-        fail_trip,
-        before_inv: have,
-        before_bank: row.count,
-        before_side: name_count(&obs.bank_side, &row.name),
-        before_hp: obs.hp_effective,
-        seq: obs.bank_op_result_seq,
-        x_seq: obs.withdraw_x_result_seq,
-        generation: obs.bank_generation,
-    });
-    rt.click_acked = false;
-    rt.phase = Phase::WaitOp;
-    rt.clock.arm(WITHDRAW_MS);
-    rt.emit(json!({
-        "kind": "withdraw",
-        "name": row.name,
-        "action": action,
-    }))
+    withdraw(rt, row, action, None, fail_trip, have)
 }
 
-pub(super) fn emit_withdraw_x(
+fn withdraw(
     rt: &mut BankRuntime,
     row: &BankRow,
-    count: i32,
     action: &str,
+    count: Option<i32>,
     fail_trip: bool,
     have: i32,
 ) -> Value {
     let obs = observation();
-    rt.pending = Some(Pending {
-        kind: OpKind::WithdrawX,
-        name: row.name.clone(),
-        id: row.id,
-        fail_trip,
-        before_inv: have,
-        before_bank: row.count,
-        before_side: name_count(&obs.bank_side, &row.name),
-        before_hp: obs.hp_effective,
-        seq: obs.bank_op_result_seq,
-        x_seq: obs.withdraw_x_result_seq,
-        generation: obs.bank_generation,
-    });
-    rt.click_acked = false;
-    rt.phase = Phase::WaitOp;
-    rt.clock.arm(WITHDRAW_MS);
-    rt.emit(json!({
-        "kind": "withdraw-x",
-        "name": row.name,
-        "count": count,
-        "bank_item_id": row.id,
-        "lands_as_id": row.id,
-        "action": action,
-        "bank_generation": obs.bank_generation,
-    }))
+    let (kind, effect) = match count {
+        Some(count) => (
+            OpKind::WithdrawX,
+            json!({
+                "kind": "withdraw-x", "name": row.name, "count": count,
+                "bank_item_id": row.id, "lands_as_id": row.id, "action": action,
+                "bank_generation": obs.bank_generation,
+            }),
+        ),
+        None => (
+            OpKind::Withdraw,
+            json!({ "kind": "withdraw", "name": row.name, "action": action }),
+        ),
+    };
+    let mut op = pending(&obs, kind, &row.name, row.id, fail_trip);
+    op.before_inv = have;
+    op.before_bank = row.count;
+    post(rt, op, WITHDRAW_MS, effect)
 }
 
 pub(super) fn emit_named_withdraw(
@@ -167,60 +123,27 @@ pub(super) fn emit_named_withdraw(
     want: i32,
     fail_trip: bool,
 ) -> Value {
-    match quantity_label(have, want) {
-        Some(Quantity::X { count }) => {
-            if let Some(action) = x_action(row) {
-                emit_withdraw_x(rt, row, count.max(1), &action, fail_trip, have)
-            } else {
-                emit_withdraw(rt, row, "Withdraw-10", fail_trip, have)
-            }
+    match next_withdraw_action(row, have, want) {
+        WithdrawAction::X { count, action } => {
+            withdraw(rt, row, action, Some(count), fail_trip, have)
         }
-        Some(Quantity::Fixed { action }) => emit_withdraw(rt, row, &action, fail_trip, have),
-        None => emit_withdraw(rt, row, "Withdraw-1", fail_trip, have),
+        WithdrawAction::Fixed(action) => emit_withdraw(rt, row, action, fail_trip, have),
     }
 }
 
-/// Deposit-all the selected bank-side row. `id` is that row's item id: the
-/// host takes only that id, so a noted stack and the edible food of the same
-/// name stay apart (the noted form is its own obj type).
 pub(super) fn emit_deposit(rt: &mut BankRuntime, name: &str, id: i32, kind: OpKind) -> Value {
     let obs = observation();
-    rt.pending = Some(Pending {
-        kind,
-        name: name.to_string(),
-        id,
-        fail_trip: kind == OpKind::SlotFree,
-        before_inv: 0,
-        before_bank: 0,
-        before_side: count_id(&obs.bank_side, id),
-        before_hp: obs.hp_effective,
-        seq: obs.bank_op_result_seq,
-        x_seq: obs.withdraw_x_result_seq,
-        generation: obs.bank_generation,
-    });
-    rt.click_acked = false;
-    rt.phase = Phase::WaitOp;
-    rt.clock.arm(WITHDRAW_MS);
-    rt.emit(json!({ "kind": "deposit", "name": name, "id": id }))
+    let mut op = pending(&obs, kind, name, id, kind == OpKind::SlotFree);
+    op.before_side = count_id(&obs.bank_side, id);
+    post(
+        rt,
+        op,
+        WITHDRAW_MS,
+        json!({ "kind": "deposit", "name": name, "id": id }),
+    )
 }
 
 pub(super) fn emit_wear(rt: &mut BankRuntime, name: &str) -> Value {
-    let obs = observation();
-    rt.pending = Some(Pending {
-        kind: OpKind::Wear,
-        name: name.to_string(),
-        id: 0,
-        fail_trip: false,
-        before_inv: 0,
-        before_bank: 0,
-        before_side: 0,
-        before_hp: obs.hp_effective,
-        seq: obs.bank_op_result_seq,
-        x_seq: obs.withdraw_x_result_seq,
-        generation: obs.bank_generation,
-    });
-    rt.click_acked = false;
-    rt.phase = Phase::WaitOp;
-    rt.clock.arm(WITHDRAW_MS);
-    rt.emit(json!({ "kind": "wear", "name": name }))
+    let op = pending(&observation(), OpKind::Wear, name, 0, false);
+    post(rt, op, WITHDRAW_MS, json!({ "kind": "wear", "name": name }))
 }

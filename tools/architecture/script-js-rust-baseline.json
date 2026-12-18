@@ -1,7 +1,7 @@
 {
   "scope": "crates/script-js/src/**/*.rs (excluding plumbing)",
   "files": 243,
-  "total_bytes": 1759599,
+  "total_bytes": 1726096,
   "family_impls": [
     "Acquire",
     "ArmAutocastTask",

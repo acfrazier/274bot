@@ -5,22 +5,20 @@ use super::TransferHooks;
 use crate::bank::ops::{self, NoteIntent, SERVER_TICK_MS, TRANSFER_OBSERVED_TICK_LIMIT};
 use crate::native::ActionError;
 use api::snapshot::{ItemView, SnapshotView};
-use serde_json::Value;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 const WAIT_DEFAULT_MS: f64 = 5_000.0;
 
-pub(super) fn lock_hooks(hooks: &Mutex<TransferHooks>) -> MutexGuard<'_, TransferHooks> {
+pub(in crate::bank) fn lock_hooks(hooks: &Mutex<TransferHooks>) -> MutexGuard<'_, TransferHooks> {
     hooks
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-pub(super) fn unavailable(message: &'static str) -> ActionError {
+pub(in crate::bank) fn unavailable(message: &'static str) -> ActionError {
     ActionError::Unavailable(Arc::from(message))
 }
-
 pub(super) fn bank_open(snapshot: SnapshotView<'_>) -> bool {
     snapshot
         .bank_session()
@@ -49,14 +47,6 @@ pub(super) fn row_name(row: &ItemView) -> Option<&str> {
     row.def.name.as_deref()
 }
 
-/// Whether a bank row carries the given item name.
-pub(super) fn row_has_name(row: &ItemView, name: &str) -> bool {
-    row.def
-        .name
-        .as_deref()
-        .is_some_and(|actual| ops::same_name(actual, name))
-}
-
 pub(super) fn find_bank_row<'a>(
     rows: &'a [ItemView],
     id: Option<i32>,
@@ -64,7 +54,7 @@ pub(super) fn find_bank_row<'a>(
 ) -> Option<&'a ItemView> {
     match (id, name) {
         (Some(id), None) => rows.iter().find(|row| row.def.id == id),
-        (None, Some(name)) => rows.iter().find(|row| row_has_name(row, name)),
+        (None, Some(name)) => rows.iter().find(|row| ops::row_named(*row, name)),
         _ => None,
     }
 }
@@ -84,10 +74,7 @@ pub(super) fn withdraw_amount_action(
     quantity: Option<i64>,
 ) -> String {
     let amount = quantity.map_or(f64::NAN, |quantity| quantity as f64);
-    let count = rows
-        .iter()
-        .find(|row| row_has_name(row, name))
-        .map_or(0.0, |row| f64::from(row.count));
+    let count = ops::named_counts(rows, name).next().map_or(0.0, f64::from);
     if amount >= 10.0 && amount >= count {
         "Withdraw All".to_owned()
     } else if amount >= 10.0 {
@@ -129,16 +116,4 @@ pub(super) fn transfer_expired(
             >= Duration::from_millis(TRANSFER_OBSERVED_TICK_LIMIT.saturating_mul(SERVER_TICK_MS)),
         TRANSFER_OBSERVED_TICK_LIMIT,
     )
-}
-
-pub(super) fn js_truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(value) => *value,
-        Value::Number(value) => value
-            .as_f64()
-            .is_some_and(|value| value != 0.0 && !value.is_nan()),
-        Value::String(value) => !value.is_empty(),
-        Value::Array(_) | Value::Object(_) => true,
-    }
 }

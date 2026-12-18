@@ -2,44 +2,16 @@
 
 use serde_json::Value;
 
-pub(super) fn bank_object<'a>(
-    value: &'a Value,
-    description: &str,
-) -> Result<&'a serde_json::Map<String, Value>, String> {
-    value
-        .as_object()
-        .ok_or_else(|| format!("{description} must be an object"))
-}
-
-pub(super) fn bank_field<'a>(
-    object: &'a serde_json::Map<String, Value>,
+/// A boolean the object may omit or null; any other type is refused by name.
+pub(super) fn optional_bool(
+    object: &serde_json::Map<String, Value>,
     name: &str,
-    alias: Option<&str>,
-) -> Option<&'a Value> {
+) -> Result<Option<bool>, String> {
     match object.get(name) {
-        Some(value) => Some(value),
-        None => alias.and_then(|alias| object.get(alias)),
-    }
-}
-
-pub(super) fn bank_string(
-    object: &serde_json::Map<String, Value>,
-    name: &str,
-    alias: Option<&str>,
-) -> Result<Option<String>, String> {
-    match bank_field(object, name, alias) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(value)) => Ok(Some(value.clone())),
-        Some(_) => Err(format!("{name} must be a string")),
+        Some(Value::Bool(value)) => Ok(Some(*value)),
+        Some(_) => Err(format!("{name} must be a boolean")),
     }
-}
-
-pub(super) fn bank_required_string(
-    object: &serde_json::Map<String, Value>,
-    name: &str,
-    alias: Option<&str>,
-) -> Result<String, String> {
-    bank_string(object, name, alias)?.ok_or_else(|| format!("{name} is required"))
 }
 
 pub(super) fn bank_boolean(
@@ -47,11 +19,7 @@ pub(super) fn bank_boolean(
     name: &str,
     default: bool,
 ) -> Result<bool, String> {
-    match object.get(name) {
-        None | Some(Value::Null) => Ok(default),
-        Some(Value::Bool(value)) => Ok(*value),
-        Some(_) => Err(format!("{name} must be a boolean")),
-    }
+    Ok(optional_bool(object, name)?.unwrap_or(default))
 }
 
 pub(super) fn bank_number(
