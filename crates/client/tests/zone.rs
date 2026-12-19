@@ -326,14 +326,14 @@ fn change_loc_unchecked_wall_straight_with_anim_sets_wall() {
 fn seed_anim_loc(c: &mut Client, id: usize) {
     while c.cache.locs.len() <= id {
         Arc::get_mut(&mut c.cache)
-            .unwrap()
+            .expect("cache Arc is uniquely owned")
             .locs
             .push(LocType::default());
     }
     Arc::get_mut(&mut c.cache).unwrap().locs[id].anim = 0;
     if c.cache.seqs.is_empty() {
         Arc::get_mut(&mut c.cache)
-            .unwrap()
+            .expect("cache Arc is uniquely owned")
             .seqs
             .push(client::config::SeqType::default());
     }
@@ -828,7 +828,7 @@ fn loc_anim_missing_wall_is_noop() {
 fn seed_obj(c: &mut Client, id: usize, cost: i32) {
     while c.cache.objs.len() <= id {
         Arc::get_mut(&mut c.cache)
-            .unwrap()
+            .expect("cache Arc is uniquely owned")
             .objs
             .push(client::config::ObjType::default());
     }
@@ -954,7 +954,7 @@ fn obj_add_headless_still_sets_world() {
 fn seed_spot(c: &mut Client, id: usize) {
     while c.cache.spots.len() <= id {
         Arc::get_mut(&mut c.cache)
-            .unwrap()
+            .expect("cache Arc is uniquely owned")
             .spots
             .push(SpotType::default());
     }

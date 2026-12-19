@@ -289,9 +289,9 @@ fn sole_operation<'a>(packet: &'a ValidatedPacket377<'_>) -> &'a ZoneOperation37
 
 fn decoded_zone(opcode: u8, payload: &[u8]) -> ValidatedPacket377<'_> {
     let packet = decode_packet_377(opcode, payload)
-        .unwrap()
+        .expect("fixture packet decodes")
         .validate(&TestPacketContext377::complete())
-        .unwrap();
+        .expect("decoded packet validates against a complete context");
     assert!(matches!(packet.operation(), Operation377::Zone(_)));
     packet
 }

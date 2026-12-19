@@ -44,10 +44,14 @@ pub fn gpu_scene() -> Option<(isolation::IsolatedClient, Renderer)> {
         4,
         104,
     )));
-    client.world.as_deref_mut().unwrap().fill_base_level(0);
+    let world = client
+        .world
+        .as_deref_mut()
+        .expect("fixture world was installed above");
+    world.fill_base_level(0);
     for x in 49..=51 {
         for z in 49..=51 {
-            client.world.as_deref_mut().unwrap().set_ground(
+            world.set_ground(
                 0,
                 x,
                 z,

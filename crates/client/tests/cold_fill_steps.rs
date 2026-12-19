@@ -58,7 +58,9 @@ struct Fixture {
 fn fixture(label: &str) -> Fixture {
     let packs = PackSet::with_entries(37, COUNTS);
     let source = TempDir::new(&format!("{label}-source"));
-    packs.write_to(source.path()).unwrap();
+    packs
+        .write_to(source.path())
+        .expect("pack set writes into the source directory");
     Fixture {
         http: HttpServer::start(packs.clone()),
         packs,
@@ -70,14 +72,17 @@ fn fixture(label: &str) -> Fixture {
 fn retained_digests(root: &Path) -> BTreeMap<String, String> {
     let dir = retained_dir(root).expect("a retained snapshot");
     let mut digests = BTreeMap::new();
-    for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+    for entry in std::fs::read_dir(&dir)
+        .expect("directory is readable")
+        .flatten()
+    {
         if entry.path().is_file() {
-            let bytes = std::fs::read(entry.path()).unwrap();
+            let bytes = std::fs::read(entry.path()).expect("file is readable");
             let name = entry.file_name().to_string_lossy().into_owned();
             // The manifest and its integrity digest name the snapshot's own
             // directory; compare them with that path removed.
             let bytes = if name == "manifest" || name == "integrity" {
-                let text = String::from_utf8(bytes).unwrap();
+                let text = String::from_utf8(bytes).expect("bytes are valid UTF-8");
                 text.lines()
                     .filter(|line| !line.starts_with("dir=") && !line.starts_with("manifest."))
                     .collect::<Vec<_>>()
@@ -129,7 +134,9 @@ fn hidden_entries(root: &Path, prefix: &str) -> Vec<PathBuf> {
 fn step_to_ready(fill: &mut RuntimeCacheFill, deadline: Duration) -> usize {
     let mut steps = 0;
     loop {
-        let step = fill.step(Some(Instant::now() + deadline)).unwrap();
+        let step = fill
+            .step(Some(Instant::now() + deadline))
+            .expect("cold fill step succeeds");
         steps += 1;
         if let RuntimeCacheStep::Ready(_) = step {
             return steps;
@@ -381,7 +388,7 @@ fn fill_keeps_ten_requests_in_flight_and_never_idles() {
         source,
     } = fixture("window");
     let expected_requests = packs.entries.len();
-    let entries = PacedEntryServer::start_gated(packs.entries.clone());
+    let entries = PacedEntryServer::start_gated(packs.entries);
     let entry_port = entries.port();
     let root = TempDir::new("window-root");
     let fill = thread::spawn(move || {
@@ -577,7 +584,9 @@ fn step_to_prepared(
 ) -> (std::sync::Arc<client::unpack::PreparedRuntimeCache>, usize) {
     let mut steps = 0;
     loop {
-        let step = fill.step(Some(Instant::now() + HOST_STEP)).unwrap();
+        let step = fill
+            .step(Some(Instant::now() + HOST_STEP))
+            .expect("cold fill step succeeds");
         steps += 1;
         if let RuntimeCacheStep::Ready(prepared) = step {
             return (prepared, steps);
@@ -639,12 +648,14 @@ impl Drop for StepWatchdog {
 
 fn timed_step(fill: &mut RuntimeCacheFill, deadline: Duration) -> (RuntimeCacheStep, Duration) {
     let started = Instant::now();
-    let step = fill.step(Some(started + deadline)).unwrap();
+    let step = fill
+        .step(Some(started + deadline))
+        .expect("cold fill step succeeds");
     (step, started.elapsed())
 }
 
 fn assert_held_time_within_bound(held_steps: usize, elapsed: Duration, phase: &str) {
-    let allowance = STEP_BOUND * u32::try_from(held_steps).unwrap();
+    let allowance = STEP_BOUND * u32::try_from(held_steps).expect("held step count fits in u32");
     assert!(
         elapsed <= allowance,
         "{phase}: {held_steps} held steps took {elapsed:?}, above the cumulative {allowance:?} bound"
@@ -659,7 +670,7 @@ fn a_slow_update_server_never_holds_a_step_past_the_bound() {
     const HELD_STEPS_PER_REPLY: usize = 3;
     let packs = PackSet::with_entries(37, COUNTS);
     let http = Arc::new(HttpServer::start_gated(packs.clone()));
-    let entries = PacedEntryServer::start(packs.entries.clone(), Duration::ZERO, Duration::ZERO);
+    let entries = PacedEntryServer::start(packs.entries, Duration::ZERO, Duration::ZERO);
     // An empty source: every pack is downloaded.
     let source = TempDir::in_memory("slow-http-source");
     let root = TempDir::in_memory("slow-http-root");
@@ -764,7 +775,7 @@ fn a_slow_update_server_never_holds_a_step_past_the_bound() {
 
 /// Hold `file`'s lock until the test explicitly releases it.
 fn hold_lock(file: std::fs::File) -> std::fs::File {
-    file.lock().unwrap();
+    file.lock().expect("file lock is acquired");
     file
 }
 

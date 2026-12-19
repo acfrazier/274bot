@@ -63,7 +63,7 @@ fn anim_record() -> Vec<u8> {
 fn tmp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("274bot-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&dir).expect("directory is creatable");
     dir
 }
 
@@ -88,7 +88,7 @@ fn lock() -> std::sync::MutexGuard<'static, ()> {
 fn plant_complete_snapshot(out: &Path, versionlist: &[u8], models: &[u8], anims: &[u8]) -> PathBuf {
     let version = version_hash(versionlist);
     let dir = out.join(&version);
-    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&dir).expect("directory is creatable");
     let mut manifest = String::new();
     manifest.push_str(&format!("version={version}\n"));
     manifest.push_str(&format!("dir={}\n", dir.display()));
@@ -100,13 +100,13 @@ fn plant_complete_snapshot(out: &Path, versionlist: &[u8], models: &[u8], anims:
         } else {
             &[0u8, 0, 6, 0, 0, 6, 0, 0]
         };
-        std::fs::write(dir.join(name), bytes).unwrap();
+        std::fs::write(dir.join(name), bytes).expect("fixture file is writable");
         manifest.push_str(&format!("jag.{name}.bytes={}\n", bytes.len()));
     }
-    std::fs::write(dir.join("models.bin"), models).unwrap();
-    std::fs::write(dir.join("anims.bin"), anims).unwrap();
-    std::fs::write(dir.join("midi.bin"), [0u8]).unwrap();
-    std::fs::write(dir.join("maps.bin"), [0u8]).unwrap();
+    std::fs::write(dir.join("models.bin"), models).expect("fixture file is writable");
+    std::fs::write(dir.join("anims.bin"), anims).expect("fixture file is writable");
+    std::fs::write(dir.join("midi.bin"), [0u8]).expect("fixture file is writable");
+    std::fs::write(dir.join("maps.bin"), [0u8]).expect("fixture file is writable");
     for (name, bytes) in [("models", models), ("anims", anims)] {
         manifest.push_str(&format!("{name}.total=1\n"));
         manifest.push_str(&format!("{name}.unpacked=1\n"));
@@ -119,7 +119,7 @@ fn plant_complete_snapshot(out: &Path, versionlist: &[u8], models: &[u8], anims:
         manifest.push_str(&format!("{name}.skipped=0\n"));
         manifest.push_str(&format!("{name}.bytes=1\n"));
     }
-    std::fs::write(dir.join("manifest"), manifest).unwrap();
+    std::fs::write(dir.join("manifest"), manifest).expect("fixture file is writable");
     dir
 }
 

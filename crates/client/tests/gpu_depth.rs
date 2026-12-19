@@ -117,16 +117,26 @@ fn prep_model(id: i32, angle: i32) -> Model {
 }
 
 fn bounds(model: &Model) -> (i32, i32, i32, i32, i32, i32) {
-    let xs = model.point_x.as_ref().unwrap();
-    let ys = model.point_y.as_ref().unwrap();
-    let zs = model.point_z.as_ref().unwrap();
+    let xs = model
+        .point_x
+        .as_ref()
+        .expect("loaded model has vertex x positions");
+    let ys = model
+        .point_y
+        .as_ref()
+        .expect("loaded model has vertex y positions");
+    let zs = model
+        .point_z
+        .as_ref()
+        .expect("loaded model has vertex z positions");
+    const NON_EMPTY: &str = "loaded model has at least one vertex";
     (
-        *xs.iter().min().unwrap(),
-        *xs.iter().max().unwrap(),
-        *ys.iter().min().unwrap(),
-        *ys.iter().max().unwrap(),
-        *zs.iter().min().unwrap(),
-        *zs.iter().max().unwrap(),
+        *xs.iter().min().expect(NON_EMPTY),
+        *xs.iter().max().expect(NON_EMPTY),
+        *ys.iter().min().expect(NON_EMPTY),
+        *ys.iter().max().expect(NON_EMPTY),
+        *zs.iter().min().expect(NON_EMPTY),
+        *zs.iter().max().expect(NON_EMPTY),
     )
 }
 
@@ -187,7 +197,7 @@ fn save_ppm(pixels: &[i32], path: &str) {
         ppm.push(((p >> 8) & 0xff) as u8);
         ppm.push((p & 0xff) as u8);
     }
-    std::fs::write(path, ppm).unwrap();
+    std::fs::write(path, ppm).expect("diagnostic PPM path is writable");
     eprintln!("wrote {path}");
 }
 
@@ -213,15 +223,39 @@ fn count_rgb(scene: &[i32]) -> (usize, usize, usize) {
 }
 
 fn dump_wall_planes(model: &Model) {
-    let xs = model.point_x.as_ref().unwrap();
-    let ys = model.point_y.as_ref().unwrap();
-    let zs = model.point_z.as_ref().unwrap();
-    let a = model.face_vertex_a.as_ref().unwrap();
-    let b = model.face_vertex_b.as_ref().unwrap();
-    let c = model.face_vertex_c.as_ref().unwrap();
+    let xs = model
+        .point_x
+        .as_ref()
+        .expect("loaded model has vertex x positions");
+    let ys = model
+        .point_y
+        .as_ref()
+        .expect("loaded model has vertex y positions");
+    let zs = model
+        .point_z
+        .as_ref()
+        .expect("loaded model has vertex z positions");
+    let a = model
+        .face_vertex_a
+        .as_ref()
+        .expect("loaded model has face vertex a");
+    let b = model
+        .face_vertex_b
+        .as_ref()
+        .expect("loaded model has face vertex b");
+    let c = model
+        .face_vertex_c
+        .as_ref()
+        .expect("loaded model has face vertex c");
     let fp = model.face_priority.as_ref();
-    let xmin = *xs.iter().min().unwrap();
-    let xmax = *xs.iter().max().unwrap();
+    let xmin = *xs
+        .iter()
+        .min()
+        .expect("loaded model has at least one vertex");
+    let xmax = *xs
+        .iter()
+        .max()
+        .expect("loaded model has at least one vertex");
     let mut west_w = 0u32;
     let mut west_e = 0u32;
     let mut east_w = 0u32;
@@ -342,6 +376,54 @@ struct Scene {
     rw: RenderWorld,
 }
 
+/// Camera placement passed to `capture_scene` / `render_all`.
+#[derive(Clone, Copy)]
+struct Eye {
+    x: i32,
+    y: i32,
+    z: i32,
+    yaw: i32,
+    pitch: i32,
+}
+
+impl Eye {
+    const fn new(x: i32, y: i32, z: i32, yaw: i32, pitch: i32) -> Self {
+        Self {
+            x,
+            y,
+            z,
+            yaw,
+            pitch,
+        }
+    }
+}
+
+/// West of the wall tile looking east, head-on at the plaster.
+const HEAD_ON: Eye = Eye::new(192, 1950, 320, 1536, 128);
+
+/// South of the same tile looking north.
+const SOUTH_SAME: Eye = Eye::new(320, 1850, 192, 0, 160);
+
+/// Captures `scene` from `eye` on plane 0 into `mesh`.
+fn capture(scene: &mut Scene, pix: &mut Pix3DDraw, cache: &Cache, eye: Eye, mesh: &mut SceneMesh) {
+    scene
+        .rw
+        .capture_scene(
+            &mut scene.world,
+            pix,
+            cache,
+            0,
+            eye.x,
+            eye.y,
+            eye.z,
+            3,
+            eye.yaw,
+            eye.pitch,
+            mesh,
+        )
+        .expect("fixture scene captures within its render budget");
+}
+
 fn make_scene(booth_tile_x: i32, include_wall: bool, include_booth: bool) -> Scene {
     let wall_tile = 2i32;
     let z_tile = 2i32;
@@ -401,40 +483,20 @@ fn make_scene(booth_tile_x: i32, include_wall: bool, include_booth: bool) -> Sce
             .expect("unscoped scene booth stays within its render budget");
     }
     rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
-        .unwrap();
+        .expect("visibility table fits the render budget");
     Scene { world, rw }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn gpu_render(
     backend: &mut GpuBackend,
     scene: &mut Scene,
-    eye_x: i32,
-    eye_y: i32,
-    eye_z: i32,
-    yaw: i32,
-    pitch: i32,
+    eye: Eye,
     label: &str,
 ) -> (usize, usize, usize) {
     let mut pix = Pix3DDraw::default();
     pix.set_clipping(512, 334);
     let mut mesh = SceneMesh::default();
-    scene
-        .rw
-        .capture_scene(
-            &mut scene.world,
-            &mut pix,
-            &Cache::default(),
-            0,
-            eye_x,
-            eye_y,
-            eye_z,
-            3,
-            yaw,
-            pitch,
-            &mut mesh,
-        )
-        .unwrap();
+    capture(scene, &mut pix, &Cache::default(), eye, &mut mesh);
     let (wmin, wmax, wn) = shade_z_range(&mesh, WALL_GREEN);
     let (bmin, bmax, bn) = shade_z_range(&mesh, BOOTH_RED);
     eprintln!("{label} mesh wall verts={wn} z=[{wmin},{wmax}] booth verts={bn} z=[{bmin},{bmax}]");
@@ -501,16 +563,7 @@ fn flush_booth_occluded_by_wall() {
     // Control: booth alone must actually paint red, otherwise the colour
     // threshold is lying.
     let mut booth_only = make_scene(3, false, true);
-    let booth_ctrl = gpu_render(
-        &mut backend,
-        &mut booth_only,
-        192,
-        1950,
-        320,
-        1536,
-        128,
-        "booth_only",
-    );
+    let booth_ctrl = gpu_render(&mut backend, &mut booth_only, HEAD_ON, "booth_only");
     assert!(
         booth_ctrl.0 > 100,
         "booth-only control must draw red (got {} red px)",
@@ -520,27 +573,9 @@ fn flush_booth_occluded_by_wall() {
     // Dead-on east-looking: the previous agent already showed a 128-unit
     // gap occludes. Confirm flush at the same camera.
     let mut sep = make_scene(4, true, true);
-    let sep_c = gpu_render(
-        &mut backend,
-        &mut sep,
-        192,
-        1950,
-        320,
-        1536,
-        128,
-        "separated",
-    );
+    let sep_c = gpu_render(&mut backend, &mut sep, HEAD_ON, "separated");
     let mut flush = make_scene(3, true, true);
-    let flush_c = gpu_render(
-        &mut backend,
-        &mut flush,
-        192,
-        1950,
-        320,
-        1536,
-        128,
-        "flush_headon",
-    );
+    let flush_c = gpu_render(&mut backend, &mut flush, HEAD_ON, "flush_headon");
     eprintln!(
         "head-on RESULT separated red={} green={} | flush red={} green={}",
         sep_c.0, sep_c.1, flush_c.0, flush_c.1
@@ -554,11 +589,7 @@ fn flush_booth_occluded_by_wall() {
         let c = gpu_render(
             &mut backend,
             &mut s,
-            192,
-            1880,
-            192,
-            yaw,
-            160,
+            Eye::new(192, 1880, 192, yaw, 160),
             &format!("flush_yaw{yaw}"),
         );
         eprintln!("yaw {yaw}: red={} green={}", c.0, c.1);
@@ -567,45 +598,22 @@ fn flush_booth_occluded_by_wall() {
     // Interior poke-through = red pixels in the combined render that were
     // green in the wall-only render. Red that appears only around the
     // silhouette is "seeing around the edge", not the live plaster bug.
-    for (tag, eye_x, eye_y, eye_z, yaw, pitch) in [
-        ("headon", 192, 1950, 320, 1536, 128),
-        ("sw_edge", 192, 1880, 192, 1536, 160),
-        ("front_south", 128, 1850, 280, 1536, 180),
-        ("front_closer", 80, 1800, 320, 1536, 200),
-        ("liveish", 64, 1750, 240, 1600, 180),
+    for (tag, eye) in [
+        ("headon", HEAD_ON),
+        ("sw_edge", Eye::new(192, 1880, 192, 1536, 160)),
+        ("front_south", Eye::new(128, 1850, 280, 1536, 180)),
+        ("front_closer", Eye::new(80, 1800, 320, 1536, 200)),
+        ("liveish", Eye::new(64, 1750, 240, 1600, 180)),
     ] {
-        overlap_test(&mut backend, tag, eye_x, eye_y, eye_z, yaw, pitch);
+        overlap_test(&mut backend, tag, eye);
     }
 }
 
-fn render_pixels(
-    backend: &mut GpuBackend,
-    scene: &mut Scene,
-    eye_x: i32,
-    eye_y: i32,
-    eye_z: i32,
-    yaw: i32,
-    pitch: i32,
-) -> Vec<i32> {
+fn render_pixels(backend: &mut GpuBackend, scene: &mut Scene, eye: Eye) -> Vec<i32> {
     let mut pix = Pix3DDraw::default();
     pix.set_clipping(512, 334);
     let mut mesh = SceneMesh::default();
-    scene
-        .rw
-        .capture_scene(
-            &mut scene.world,
-            &mut pix,
-            &Cache::default(),
-            0,
-            eye_x,
-            eye_y,
-            eye_z,
-            3,
-            yaw,
-            pitch,
-            &mut mesh,
-        )
-        .unwrap();
+    capture(scene, &mut pix, &Cache::default(), eye, &mut mesh);
     backend.render_scene_for_test(&mesh, &pix)
 }
 
@@ -623,21 +631,13 @@ fn is_red(rgb: i32) -> bool {
     r > g + 20 && r > b + 20 && r > 140
 }
 
-fn overlap_test(
-    backend: &mut GpuBackend,
-    tag: &str,
-    eye_x: i32,
-    eye_y: i32,
-    eye_z: i32,
-    yaw: i32,
-    pitch: i32,
-) {
+fn overlap_test(backend: &mut GpuBackend, tag: &str, eye: Eye) {
     let mut wall_only = make_scene(3, true, false);
     let mut booth_only = make_scene(3, false, true);
     let mut both = make_scene(3, true, true);
-    let wall = render_pixels(backend, &mut wall_only, eye_x, eye_y, eye_z, yaw, pitch);
-    let booth = render_pixels(backend, &mut booth_only, eye_x, eye_y, eye_z, yaw, pitch);
-    let comb = render_pixels(backend, &mut both, eye_x, eye_y, eye_z, yaw, pitch);
+    let wall = render_pixels(backend, &mut wall_only, eye);
+    let booth = render_pixels(backend, &mut booth_only, eye);
+    let comb = render_pixels(backend, &mut both, eye);
     save_ppm(&comb, &format!("/tmp/gpu_depth_overlap_{tag}.ppm"));
     let mut poke = 0usize;
     let mut around = 0usize;
@@ -659,7 +659,8 @@ fn overlap_test(
         }
     }
     eprintln!(
-        "OVERLAP {tag} cam=({eye_x},{eye_y},{eye_z}) yaw={yaw}: wall_px={wall_px} booth_px={booth_px} poke_through={poke} around_edge={around}"
+        "OVERLAP {tag} cam=({},{},{}) yaw={}: wall_px={wall_px} booth_px={booth_px} poke_through={poke} around_edge={around}",
+        eye.x, eye.y, eye.z, eye.yaw
     );
 }
 
@@ -718,13 +719,31 @@ fn dump_hidden(tag: &str, model: &Model) {
     let Some(rt) = model.face_render_type.as_ref() else {
         return;
     };
-    let xs = model.point_x.as_ref().unwrap();
-    let a = model.face_vertex_a.as_ref().unwrap();
-    let b = model.face_vertex_b.as_ref().unwrap();
-    let c = model.face_vertex_c.as_ref().unwrap();
+    let xs = model
+        .point_x
+        .as_ref()
+        .expect("loaded model has vertex x positions");
+    let a = model
+        .face_vertex_a
+        .as_ref()
+        .expect("loaded model has face vertex a");
+    let b = model
+        .face_vertex_b
+        .as_ref()
+        .expect("loaded model has face vertex b");
+    let c = model
+        .face_vertex_c
+        .as_ref()
+        .expect("loaded model has face vertex c");
     let fp = model.face_priority.as_ref();
-    let xmin = *xs.iter().min().unwrap();
-    let xmax = *xs.iter().max().unwrap();
+    let xmin = *xs
+        .iter()
+        .min()
+        .expect("loaded model has at least one vertex");
+    let xmax = *xs
+        .iter()
+        .max()
+        .expect("loaded model has at least one vertex");
     let mut west = 0u32;
     let mut east = 0u32;
     let mut other = 0u32;
@@ -760,16 +779,11 @@ fn textured_pix(pack: &str) -> Pix3DDraw {
     pix
 }
 
-#[allow(clippy::too_many_arguments)]
 fn cpu_render(
     scene: &mut Scene,
     cache: &Cache,
     pix: &mut Pix3DDraw,
-    eye_x: i32,
-    eye_y: i32,
-    eye_z: i32,
-    yaw: i32,
-    pitch: i32,
+    eye: Eye,
     label: &str,
 ) -> Vec<i32> {
     let mut map = PixMap::new(512, 334);
@@ -784,49 +798,29 @@ fn cpu_render(
                 &mut surface,
                 cache,
                 0,
-                eye_x,
-                eye_y,
-                eye_z,
+                eye.x,
+                eye.y,
+                eye.z,
                 3,
-                yaw,
-                pitch,
+                eye.yaw,
+                eye.pitch,
             )
-            .unwrap();
+            .expect("fixture scene renders within its render budget");
     }
     save_ppm(&map.pixels, &format!("/tmp/gpu_depth_cpu_{label}.ppm"));
     map.pixels
 }
 
-#[allow(clippy::too_many_arguments)]
 fn gpu_render_cache(
     backend: &mut GpuBackend,
     scene: &mut Scene,
     cache: &Cache,
     pix: &mut Pix3DDraw,
-    eye_x: i32,
-    eye_y: i32,
-    eye_z: i32,
-    yaw: i32,
-    pitch: i32,
+    eye: Eye,
     label: &str,
 ) -> Vec<i32> {
     let mut mesh = SceneMesh::default();
-    scene
-        .rw
-        .capture_scene(
-            &mut scene.world,
-            pix,
-            cache,
-            0,
-            eye_x,
-            eye_y,
-            eye_z,
-            3,
-            yaw,
-            pitch,
-            &mut mesh,
-        )
-        .unwrap();
+    capture(scene, pix, cache, eye, &mut mesh);
     let pixels = backend.render_scene_for_test(&mesh, pix);
     save_ppm(&pixels, &format!("/tmp/gpu_depth_gpu_{label}.ppm"));
     pixels
@@ -916,30 +910,9 @@ fn sharelight_wall_run_gpu_matches_cpu_away_from_edges() {
             Scene { world, rw }
         };
         let mut pix = textured_pix(&pack);
-        let gpu = gpu_render_cache(
-            &mut backend,
-            &mut scene(),
-            &cache,
-            &mut pix,
-            192,
-            1950,
-            320,
-            1536,
-            128,
-            tag,
-        );
+        let gpu = gpu_render_cache(&mut backend, &mut scene(), &cache, &mut pix, HEAD_ON, tag);
         // Fresh world for the CPU oracle (GPU emit stamps sprite.cycle).
-        let cpu = cpu_render(
-            &mut scene(),
-            &cache,
-            &mut pix,
-            192,
-            1950,
-            320,
-            1536,
-            128,
-            tag,
-        );
+        let cpu = cpu_render(&mut scene(), &cache, &mut pix, HEAD_ON, tag);
         let cpu_drawn = cpu.iter().filter(|&&p| p != 0).count();
         assert!(
             cpu_drawn * 2 > cpu.len(),
@@ -1004,18 +977,7 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
             .unwrap();
         let mut pix = textured_pix(&pack);
         let mut scene = Scene { world, rw };
-        let gpu = gpu_render_cache(
-            &mut backend,
-            &mut scene,
-            &cache,
-            &mut pix,
-            192,
-            1950,
-            320,
-            1536,
-            128,
-            tag,
-        );
+        let gpu = gpu_render_cache(&mut backend, &mut scene, &cache, &mut pix, HEAD_ON, tag);
         // The capture ran the share-light pass; dump the lit walls.
         for z in z_lo..=z_hi {
             if let Some(SceneModel::Model(model)) = scene
@@ -1036,7 +998,7 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
         rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
             .unwrap();
         let mut scene = Scene { world, rw };
-        let cpu = cpu_render(&mut scene, &cache, &mut pix, 192, 1950, 320, 1536, 128, tag);
+        let cpu = cpu_render(&mut scene, &cache, &mut pix, HEAD_ON, tag);
 
         let mut differ = 0usize;
         let mut gpu_only = 0usize;
@@ -1085,28 +1047,16 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
         rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
             .unwrap();
         let mut pix = textured_pix(&pack);
+        let eye = Eye::new(eye_x, eye_y, eye_z, yaw, pitch);
         let mut scene = Scene { world, rw };
-        let gpu = gpu_render_cache(
-            &mut backend,
-            &mut scene,
-            &cache,
-            &mut pix,
-            eye_x,
-            eye_y,
-            eye_z,
-            yaw,
-            pitch,
-            tag,
-        );
+        let gpu = gpu_render_cache(&mut backend, &mut scene, &cache, &mut pix, eye, tag);
         let mut world = flat_world(8);
         place_wall_run(&mut world, 2..=6, true);
         let mut rw = RenderWorld::new();
         rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
             .unwrap();
         let mut scene = Scene { world, rw };
-        let cpu = cpu_render(
-            &mut scene, &cache, &mut pix, eye_x, eye_y, eye_z, yaw, pitch, tag,
-        );
+        let cpu = cpu_render(&mut scene, &cache, &mut pix, eye, tag);
         let mut strong = 0usize;
         for i in 0..gpu.len() {
             let g = gpu[i];
@@ -1203,11 +1153,7 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
         &mut scene,
         &cache,
         &mut pix,
-        320,
-        1850,
-        192,
-        0,
-        160,
+        SOUTH_SAME,
         "south_same",
     );
     let mut world = flat_world(8);
@@ -1245,17 +1191,7 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
     rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
         .unwrap();
     let mut scene = Scene { world, rw };
-    let cpu = cpu_render(
-        &mut scene,
-        &cache,
-        &mut pix,
-        320,
-        1850,
-        192,
-        0,
-        160,
-        "south_same",
-    );
+    let cpu = cpu_render(&mut scene, &cache, &mut pix, SOUTH_SAME, "south_same");
     let mut strong = 0usize;
     for i in 0..gpu.len() {
         let g = gpu[i];
@@ -1298,11 +1234,7 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
         &mut scene,
         &cache,
         &mut pix,
-        320,
-        1850,
-        192,
-        0,
-        160,
+        SOUTH_SAME,
         "south_nobooth",
     );
     let mut world = flat_world(8);
@@ -1325,17 +1257,7 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
     rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
         .unwrap();
     let mut scene = Scene { world, rw };
-    let cpu_w = cpu_render(
-        &mut scene,
-        &cache,
-        &mut pix,
-        320,
-        1850,
-        192,
-        0,
-        160,
-        "south_nobooth",
-    );
+    let cpu_w = cpu_render(&mut scene, &cache, &mut pix, SOUTH_SAME, "south_nobooth");
     let mut strong = 0usize;
     for i in 0..gpu_w.len() {
         let g = gpu_w[i];
@@ -1501,26 +1423,21 @@ fn make_same_tile_west(include_wall: bool, include_booth: bool) -> Scene {
             .expect("unscoped booth sprite stays within its render budget");
     }
     rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
-        .unwrap();
+        .expect("visibility table fits the render budget");
     Scene { world, rw }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn overlap_counts(
     backend: &mut GpuBackend,
     wall_only: &mut Scene,
     booth_only: &mut Scene,
     both: &mut Scene,
-    eye_x: i32,
-    eye_y: i32,
-    eye_z: i32,
-    yaw: i32,
-    pitch: i32,
+    eye: Eye,
     tag: &str,
 ) -> (usize, usize, usize, usize) {
-    let wall = render_pixels(backend, wall_only, eye_x, eye_y, eye_z, yaw, pitch);
-    let booth = render_pixels(backend, booth_only, eye_x, eye_y, eye_z, yaw, pitch);
-    let comb = render_pixels(backend, both, eye_x, eye_y, eye_z, yaw, pitch);
+    let wall = render_pixels(backend, wall_only, eye);
+    let booth = render_pixels(backend, booth_only, eye);
+    let comb = render_pixels(backend, both, eye);
     save_ppm(&comb, &format!("/tmp/gpu_depth_overlap_{tag}.ppm"));
     let mut poke = 0usize;
     let mut around = 0usize;
@@ -1578,8 +1495,7 @@ fn same_tile_west_wall_occludes_booth() {
     let _ = wall;
     let _ = booth;
 
-    // West of the tile, looking east — the live street view of the facade.
-    let eye = (192, 1950, 320, 1536, 128);
+    // West of the tile, looking east (HEAD_ON) — the live street view of the facade.
     let mut wall_only = make_same_tile_west(true, false);
     let mut booth_only = make_same_tile_west(false, true);
     let mut both = make_same_tile_west(true, true);
@@ -1588,11 +1504,7 @@ fn same_tile_west_wall_occludes_booth() {
         &mut wall_only,
         &mut booth_only,
         &mut both,
-        eye.0,
-        eye.1,
-        eye.2,
-        eye.3,
-        eye.4,
+        HEAD_ON,
         "same_tile_west",
     );
     assert!(
@@ -1691,7 +1603,7 @@ fn embedded_decor_scene() -> Scene {
         .expect("unscoped embedded decor stays within its render budget");
     }
     rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
-        .unwrap();
+        .expect("visibility table fits the render budget");
     Scene { world, rw }
 }
 
@@ -1701,28 +1613,18 @@ fn embedded_decor_scene() -> Scene {
 #[test]
 fn wall_decor_composes_like_the_cpu_painter() {
     Pix3D::init_colour_table(0.6);
-    let (eye_x, eye_y, eye_z, yaw, pitch) = (320, 1750, 0, 0, 128);
+    let eye = Eye::new(320, 1750, 0, 0, 128);
 
-    let mut depth_scene = embedded_decor_scene();
     let mut depth_pix = Pix3DDraw::default();
     depth_pix.set_clipping(SCENE_W as i32, SCENE_H as i32);
     let mut depth_mesh = SceneMesh::default();
-    depth_scene
-        .rw
-        .capture_scene(
-            &mut depth_scene.world,
-            &mut depth_pix,
-            &Cache::default(),
-            0,
-            eye_x,
-            eye_y,
-            eye_z,
-            3,
-            yaw,
-            pitch,
-            &mut depth_mesh,
-        )
-        .unwrap();
+    capture(
+        &mut embedded_decor_scene(),
+        &mut depth_pix,
+        &Cache::default(),
+        eye,
+        &mut depth_mesh,
+    );
     let (wall_min_z, wall_max_z, wall_vertices) = shade_z_range(&depth_mesh, WALL_GREEN);
     let (decor_min_z, decor_max_z, decor_vertices) = shade_z_range(&depth_mesh, BOOTH_RED);
     assert_eq!((wall_vertices, decor_vertices), (6, 6));
@@ -1736,11 +1638,7 @@ fn wall_decor_composes_like_the_cpu_painter() {
         &mut embedded_decor_scene(),
         &Cache::default(),
         &mut pix,
-        eye_x,
-        eye_y,
-        eye_z,
-        yaw,
-        pitch,
+        eye,
         "embedded_decor",
     );
     let (cpu_red, cpu_green, _) = count_rgb(&cpu);
@@ -1757,15 +1655,7 @@ fn wall_decor_composes_like_the_cpu_painter() {
         eprintln!("no adapter; skip GPU comparison");
         return;
     };
-    let gpu = render_pixels(
-        &mut backend,
-        &mut embedded_decor_scene(),
-        eye_x,
-        eye_y,
-        eye_z,
-        yaw,
-        pitch,
-    );
+    let gpu = render_pixels(&mut backend, &mut embedded_decor_scene(), eye);
     let preserved_red = cpu
         .iter()
         .zip(&gpu)

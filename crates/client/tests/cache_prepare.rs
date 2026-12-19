@@ -34,21 +34,21 @@ const JAGS: [&str; 8] = [
 fn tmp_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("274bot-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&dir).expect("test directory is created");
     dir
 }
 
 fn gz(raw: &[u8]) -> Vec<u8> {
     use flate2::write::GzEncoder;
     let mut enc = GzEncoder::new(Vec::new(), flate2::Compression::best());
-    enc.write_all(raw).unwrap();
-    enc.finish().unwrap()
+    enc.write_all(raw).expect("bytes are written");
+    enc.finish().expect("encoder finishes")
 }
 
 fn bz2(data: &[u8]) -> Vec<u8> {
     let mut enc = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
-    enc.write_all(data).unwrap();
-    let out = enc.finish().unwrap();
+    enc.write_all(data).expect("bytes are written");
+    let out = enc.finish().expect("encoder finishes");
     out[4..].to_vec()
 }
 
@@ -101,10 +101,11 @@ fn versionlist_jag(entries: &[(i32, i32, Vec<u8>)]) -> Vec<u8> {
 /// source of entries left is the update server.
 fn cold_cache(dir: &std::path::Path, entries: &[(i32, i32, Vec<u8>)]) -> Vec<u8> {
     let versionlist = versionlist_jag(entries);
-    std::fs::write(dir.join("versionlist"), &versionlist).unwrap();
+    std::fs::write(dir.join("versionlist"), &versionlist).expect("output file is written");
     for name in JAGS {
         if name != "versionlist" {
-            std::fs::write(dir.join(name), b"\0\0\x06\0\0\x06\0\0").unwrap();
+            std::fs::write(dir.join(name), b"\0\0\x06\0\0\x06\0\0")
+                .expect("output file is written");
         }
     }
     versionlist
@@ -116,16 +117,20 @@ fn cold_cache(dir: &std::path::Path, entries: &[(i32, i32, Vec<u8>)]) -> Vec<u8>
 fn serve_entries(
     entries: Arc<Vec<(i32, i32, Vec<u8>)>>,
 ) -> (u16, thread::JoinHandle<Vec<(i32, i32)>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+    let port = listener
+        .local_addr()
+        .expect("listener has a local address")
+        .port();
     let handle = thread::spawn(move || {
-        let (mut sock, _) = listener.accept().unwrap();
+        let (mut sock, _) = listener.accept().expect("client connects to the listener");
         sock.set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
+            .expect("read timeout is set");
         let mut handshake = [0u8; 1];
-        sock.read_exact(&mut handshake).unwrap();
+        sock.read_exact(&mut handshake)
+            .expect("peer bytes are received");
         assert_eq!(handshake[0], 15, "ondemand handshake byte");
-        sock.write_all(&[0; 8]).unwrap();
+        sock.write_all(&[0; 8]).expect("bytes are written");
         let deadline = Instant::now() + Duration::from_secs(20);
         let mut served = Vec::new();
         while Instant::now() < deadline && served.len() < entries.len() {
@@ -148,7 +153,7 @@ fn serve_entries(
             let mut chunk = vec![archive as u8, (file >> 8) as u8, file as u8];
             chunk.extend_from_slice(&[(len >> 8) as u8, len as u8, 0]);
             chunk.extend_from_slice(&body);
-            sock.write_all(&chunk).unwrap();
+            sock.write_all(&chunk).expect("bytes are written");
             served.push((archive, file));
         }
         served
@@ -364,10 +369,15 @@ fn respond(sock: &mut std::net::TcpStream, body: &[u8]) {
 /// file, each on its own connection (the client's HTTP helper opens one per
 /// request). Serves until every pack has been fetched.
 fn serve_jags(packs: Arc<Vec<(String, Vec<u8>)>>) -> (u16, thread::JoinHandle<Vec<String>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+    let port = listener
+        .local_addr()
+        .expect("listener has a local address")
+        .port();
     let handle = thread::spawn(move || {
-        listener.set_nonblocking(true).unwrap();
+        listener
+            .set_nonblocking(true)
+            .expect("nonblocking mode is set");
         let deadline = Instant::now() + Duration::from_secs(30);
         let mut served = Vec::new();
         while Instant::now() < deadline && served.len() < packs.len() {
@@ -384,7 +394,7 @@ fn serve_jags(packs: Arc<Vec<(String, Vec<u8>)>>) -> (u16, thread::JoinHandle<Ve
                 Err(e) => panic!("mock update server accept: {e}"),
             };
             sock.set_read_timeout(Some(Duration::from_secs(10)))
-                .unwrap();
+                .expect("read timeout is set");
             let request = read_http_request(&mut sock);
             let path = request
                 .split_whitespace()
@@ -404,7 +414,7 @@ fn serve_jags(packs: Arc<Vec<(String, Vec<u8>)>>) -> (u16, thread::JoinHandle<Ve
                 .iter()
                 .find(|(pack, _)| *pack == name)
                 .map(|(_, bytes)| bytes.clone())
-                .unwrap();
+                .expect("served pack name is in the pack list");
             respond(&mut sock, &bytes);
             served.push(name);
         }
@@ -471,7 +481,7 @@ fn empty_cache_is_fetched_then_filled_from_the_update_server() {
         }
         other => panic!("no store and no worker cannot be ready: {other:?}"),
     }
-    let mut seen = served.clone();
+    let mut seen = served;
     seen.sort();
     let mut want: Vec<String> = packs.iter().map(|(name, _)| name.clone()).collect();
     want.sort();
@@ -498,7 +508,7 @@ fn empty_cache_is_fetched_then_filled_from_the_update_server() {
     //    inherited, and this one fill publishes the complete snapshot.
     let (entries_port, engine) = serve_entries(Arc::clone(&entries));
     let mut on_demand = OnDemand::new(
-        &JagFile::new(versionlist.clone()),
+        &JagFile::new(versionlist),
         "127.0.0.1",
         entries_port,
         cache.to_str().unwrap(),

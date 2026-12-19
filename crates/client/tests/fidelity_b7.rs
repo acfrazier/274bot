@@ -8,14 +8,14 @@ use std::net::TcpListener;
 use std::time::Duration;
 
 fn relog(revision: ClientRevision, expected: &[u8]) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+    let address = listener.local_addr().expect("listener has a local address");
     let server = std::thread::spawn(move || {
         for _ in 0..2 {
             let (mut stream, _) = listener.accept().unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
+                .expect("socket accepts a read timeout");
             let mut header = [0; 2];
             stream.read_exact(&mut header).unwrap();
             stream.write_all(&[0; 17]).unwrap();

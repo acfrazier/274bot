@@ -1584,7 +1584,7 @@ fn run_fixed_bzip() -> Result<(), String> {
     let original = frozen_hex(BZ_MULTI);
     let mut crc_bad = original.clone();
     crc_bad[6] ^= 0x80;
-    let mut block_bad = original.clone();
+    let mut block_bad = original;
     block_bad[0] ^= 0x01;
     let panic_result = std::panic::catch_unwind(|| bunzip2(&crc_bad));
     let mut malformed = vec![
@@ -1785,7 +1785,7 @@ fn run_fixed_gzip() -> Result<(), String> {
     ] {
         let work = WorkDir::new(&format!("gzip-{label}"))?;
         let mut records = model_records.clone();
-        records[0] = invalid_record.clone();
+        records[0].clone_from(&invalid_record);
         let client_dir = write_cache_bundle(work.path(), &versionlist, &records)?;
         let output = work.path().join("snapshot-output");
         let client_dir_text = client_dir

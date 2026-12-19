@@ -22,7 +22,7 @@ fn cfg(dir: &std::path::Path) -> ClientConfig {
     ClientConfig {
         host: "127.0.0.1".into(),
         port: 43594,
-        cache_dir: dir.to_str().unwrap().into(),
+        cache_dir: dir.to_str().expect("path is valid UTF-8").into(),
         members: true,
         lowmem: false,
     }
@@ -107,7 +107,7 @@ fn seed_jags(dir: &std::path::Path, config_bytes: &[u8], checksums: &mut [i32; 9
         } else {
             EMPTY_JAG.to_vec()
         };
-        std::fs::write(dir.join(name), &bytes).unwrap();
+        std::fs::write(dir.join(name), &bytes).expect("fixture file is writable");
         checksums[i + 1] = Packet::getcrc(&bytes, 0, bytes.len());
     }
 }

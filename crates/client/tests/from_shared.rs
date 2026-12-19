@@ -46,10 +46,10 @@ fn serve_login(s: &mut std::net::TcpStream, opcode: u8, grant: &[u8]) {
     s.write_all(&[0]).unwrap(); // response 0 → send seed
     s.write_all(&[0, 0, 0, 0, 0, 0, 0, 1]).unwrap();
     let mut buf = [0u8; 512];
-    let n = s.read(&mut buf).unwrap();
+    let n = s.read(&mut buf).expect("stream read succeeds");
     assert!(n > 0);
     assert_eq!(buf[0], opcode, "login wrapper opcode");
-    s.write_all(grant).unwrap();
+    s.write_all(grant).expect("stream write succeeds");
 }
 
 /// Host construct: one `Arc<Cache>`, the shared iface decode `Arc` and a

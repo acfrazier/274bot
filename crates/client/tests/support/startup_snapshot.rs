@@ -1,4 +1,7 @@
-#![allow(dead_code)] // Shared by separate integration-test executables.
+#![expect(
+    dead_code,
+    reason = "shared by several integration-test binaries; each binary uses a subset of the helpers"
+)]
 
 use client::io::{JagFile, Packet};
 use client::unpack::{prepare_runtime_cache, PreparedRuntimeCache, RuntimeCacheRequest};
@@ -169,7 +172,7 @@ impl PackSet {
         let index = PACK_NAMES
             .iter()
             .position(|name| *name == "versionlist")
-            .unwrap();
+            .expect("pack name is in PACK_NAMES");
         replacement.packs[index] = jag(&self.versionlist_members, 1);
         assert_ne!(
             replacement.packs[index], self.packs[index],
@@ -184,7 +187,7 @@ impl PackSet {
         let index = PACK_NAMES
             .iter()
             .position(|name| *name == "config")
-            .unwrap();
+            .expect("pack name is in PACK_NAMES");
         let members = vec![
             (
                 "data".to_string(),
@@ -223,8 +226,8 @@ fn padding() -> Vec<u8> {
 
 fn gzip(raw: &[u8]) -> Vec<u8> {
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
-    encoder.write_all(raw).unwrap();
-    encoder.finish().unwrap()
+    encoder.write_all(raw).expect("bytes are written");
+    encoder.finish().expect("encoder finishes")
 }
 
 fn jag(files: &[(String, Vec<u8>)], level: u32) -> Vec<u8> {
@@ -238,8 +241,8 @@ fn jag(files: &[(String, Vec<u8>)], level: u32) -> Vec<u8> {
         raw.extend_from_slice(bytes);
     }
     let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::new(level));
-    encoder.write_all(&raw).unwrap();
-    let compressed = encoder.finish().unwrap();
+    encoder.write_all(&raw).expect("bytes are written");
+    let compressed = encoder.finish().expect("encoder finishes");
     let compressed = &compressed[4..]; // JagFile supplies the BZh header.
     assert_ne!(
         raw.len(),
@@ -283,7 +286,7 @@ impl TempDir {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).unwrap();
+        std::fs::create_dir_all(&path).expect("test directory is created");
         Self(path)
     }
 
@@ -306,9 +309,12 @@ struct ResponseGate {
 
 impl ResponseGate {
     fn acquire(&self, stop: &AtomicBool) -> bool {
-        let mut permits = self.permits.lock().unwrap();
+        let mut permits = self.permits.lock().expect("mutex is not poisoned");
         while *permits == 0 && !stop.load(Ordering::Acquire) {
-            permits = self.changed.wait(permits).unwrap();
+            permits = self
+                .changed
+                .wait(permits)
+                .expect("condvar wait is not poisoned");
         }
         if stop.load(Ordering::Acquire) {
             false
@@ -319,13 +325,13 @@ impl ResponseGate {
     }
 
     fn release(&self, count: usize) {
-        let mut permits = self.permits.lock().unwrap();
+        let mut permits = self.permits.lock().expect("mutex is not poisoned");
         *permits = permits.saturating_add(count);
         self.changed.notify_all();
     }
 
     fn wake(&self) {
-        let _permits = self.permits.lock().unwrap();
+        let _permits = self.permits.lock().expect("mutex is not poisoned");
         self.changed.notify_all();
     }
 }
@@ -337,13 +343,15 @@ fn wait_until<T>(
     ready: impl Fn(&T) -> bool,
 ) -> bool {
     let deadline = Instant::now() + timeout;
-    let mut state = state.lock().unwrap();
+    let mut state = state.lock().expect("mutex is not poisoned");
     while !ready(&state) {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return false;
         }
-        let (next, result) = changed.wait_timeout(state, remaining).unwrap();
+        let (next, result) = changed
+            .wait_timeout(state, remaining)
+            .expect("condvar wait is not poisoned");
         state = next;
         if result.timed_out() && !ready(&state) {
             return false;
@@ -396,8 +404,11 @@ impl HttpServer {
     }
 
     fn start_inner(packs: PackSet, delay: Duration, gated: bool) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+        let port = listener
+            .local_addr()
+            .expect("listener has a local address")
+            .port();
         let crc_body = checksum_body(&packs);
         let response_gate = gated.then(|| Arc::new(ResponseGate::default()));
         let state = Arc::new(HttpState {
@@ -419,11 +430,11 @@ impl HttpServer {
             }
             socket
                 .set_read_timeout(Some(Duration::from_secs(2)))
-                .unwrap();
+                .expect("read timeout is set");
             let path = read_http_path(&mut socket);
             let body = if path == "/crc" {
                 {
-                    let mut counts = server_state.counts.lock().unwrap();
+                    let mut counts = server_state.counts.lock().expect("mutex is not poisoned");
                     counts.crcs += 1;
                     server_state.changed.notify_all();
                 }
@@ -434,7 +445,7 @@ impl HttpServer {
                 .find(|(name, _)| path.starts_with(&format!("/{name}")))
             {
                 {
-                    let mut counts = server_state.counts.lock().unwrap();
+                    let mut counts = server_state.counts.lock().expect("mutex is not poisoned");
                     *counts.jags.entry((*name).to_string()).or_default() += 1;
                     server_state.changed.notify_all();
                 }
@@ -451,7 +462,7 @@ impl HttpServer {
             if respond_http(&mut socket, body).is_err() {
                 break;
             }
-            let mut counts = server_state.counts.lock().unwrap();
+            let mut counts = server_state.counts.lock().expect("mutex is not poisoned");
             counts.responses += 1;
             server_state.changed.notify_all();
         });
@@ -467,7 +478,11 @@ impl HttpServer {
     }
 
     pub fn crc_count(&self) -> usize {
-        self.state.counts.lock().unwrap().crcs
+        self.state
+            .counts
+            .lock()
+            .expect("mutex is not poisoned")
+            .crcs
     }
 
     pub fn jag_count(&self, name: &str) -> usize {
@@ -475,18 +490,26 @@ impl HttpServer {
             .state
             .counts
             .lock()
-            .unwrap()
+            .expect("mutex is not poisoned")
             .jags
             .get(name)
             .unwrap_or(&0)
     }
 
     pub fn request_count(&self) -> usize {
-        self.state.counts.lock().unwrap().requests()
+        self.state
+            .counts
+            .lock()
+            .expect("mutex is not poisoned")
+            .requests()
     }
 
     pub fn response_count(&self) -> usize {
-        self.state.counts.lock().unwrap().responses
+        self.state
+            .counts
+            .lock()
+            .expect("mutex is not poisoned")
+            .responses
     }
 
     pub fn wait_for_crcs(&self, count: usize, timeout: Duration) -> bool {
@@ -533,15 +556,17 @@ fn read_http_path(socket: &mut TcpStream) -> String {
     let mut request = Vec::new();
     let mut byte = [0u8; 1];
     while !request.ends_with(b"\r\n\r\n") {
-        socket.read_exact(&mut byte).unwrap();
+        socket
+            .read_exact(&mut byte)
+            .expect("peer bytes are received");
         request.push(byte[0]);
         assert!(request.len() < 16 * 1024, "oversized HTTP request headers");
     }
     String::from_utf8(request)
-        .unwrap()
+        .expect("bytes are valid utf-8")
         .split_whitespace()
         .nth(1)
-        .unwrap()
+        .expect("http request line has a path")
         .to_string()
 }
 
@@ -590,18 +615,21 @@ impl EntryGate {
     }
 
     pub fn arrivals(&self) -> usize {
-        self.state.lock().unwrap().arrivals
+        self.state.lock().expect("mutex is not poisoned").arrivals
     }
 
     pub fn wait_for_arrivals(&self, count: usize, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.lock().expect("mutex is not poisoned");
         while state.arrivals < count {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
                 return false;
             }
-            let (next, result) = self.changed.wait_timeout(state, remaining).unwrap();
+            let (next, result) = self
+                .changed
+                .wait_timeout(state, remaining)
+                .expect("condvar wait is not poisoned");
             state = next;
             if result.timed_out() && state.arrivals < count {
                 return false;
@@ -611,17 +639,20 @@ impl EntryGate {
     }
 
     pub fn release(&self) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.lock().expect("mutex is not poisoned");
         state.released = true;
         self.changed.notify_all();
     }
 
     fn pause_connection(&self) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.lock().expect("mutex is not poisoned");
         state.arrivals += 1;
         self.changed.notify_all();
         while !state.released {
-            state = self.changed.wait(state).unwrap();
+            state = self
+                .changed
+                .wait(state)
+                .expect("condvar wait is not poisoned");
         }
     }
 }
@@ -651,8 +682,11 @@ impl EntryServer {
     }
 
     fn start_inner(entries: Vec<Entry>, gate: Option<Arc<EntryGate>>) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+        let port = listener
+            .local_addr()
+            .expect("listener has a local address")
+            .port();
         let state = Arc::new(EntryState {
             entries,
             requests: Mutex::new(Vec::new()),
@@ -676,8 +710,8 @@ impl EntryServer {
                 server_state
                     .active
                     .lock()
-                    .unwrap()
-                    .push(socket.try_clone().unwrap());
+                    .expect("mutex is not poisoned")
+                    .push(socket.try_clone().expect("socket handle is cloned"));
                 let client_state = Arc::clone(&server_state);
                 handlers.push(thread::spawn(move || {
                     serve_entry_connection(socket, client_state)
@@ -699,12 +733,16 @@ impl EntryServer {
     }
 
     pub fn request_count(&self) -> usize {
-        self.state.requests.lock().unwrap().len()
+        self.state
+            .requests
+            .lock()
+            .expect("mutex is not poisoned")
+            .len()
     }
 
     pub fn wait_for_requests(&self, count: usize, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
-        let mut requests = self.state.requests.lock().unwrap();
+        let mut requests = self.state.requests.lock().expect("mutex is not poisoned");
         while requests.len() < count {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
@@ -714,7 +752,7 @@ impl EntryServer {
                 .state
                 .changed
                 .wait_timeout(requests, remaining)
-                .unwrap();
+                .expect("condvar wait is not poisoned");
             requests = next;
             if result.timed_out() && requests.len() < count {
                 return false;
@@ -730,7 +768,13 @@ impl Drop for EntryServer {
         if let Some(gate) = &self.state.gate {
             gate.release();
         }
-        for socket in self.state.active.lock().unwrap().iter() {
+        for socket in self
+            .state
+            .active
+            .lock()
+            .expect("mutex is not poisoned")
+            .iter()
+        {
             let _ = socket.shutdown(Shutdown::Both);
         }
         let _ = TcpStream::connect(("127.0.0.1", self.port));
@@ -743,7 +787,7 @@ impl Drop for EntryServer {
 fn serve_entry_connection(mut socket: TcpStream, state: Arc<EntryState>) {
     socket
         .set_read_timeout(Some(Duration::from_secs(2)))
-        .unwrap();
+        .expect("read timeout is set");
     let mut handshake = [0u8; 1];
     if socket.read_exact(&mut handshake).is_err() || handshake[0] != 15 {
         return;
@@ -764,12 +808,16 @@ fn serve_entry_connection(mut socket: TcpStream, state: Arc<EntryState>) {
         let archive = request[0];
         let file = u16::from_be_bytes([request[1], request[2]]);
         {
-            let mut requests = state.requests.lock().unwrap();
+            let mut requests = state.requests.lock().expect("mutex is not poisoned");
             requests.push((archive, file));
             state.changed.notify_all();
         }
         if gate_pending {
-            state.gate.as_ref().unwrap().pause_connection();
+            state
+                .gate
+                .as_ref()
+                .expect("request gate is configured")
+                .pause_connection();
             gate_pending = false;
         }
         let Some(entry) = state
@@ -871,8 +919,11 @@ impl PacedEntryServer {
         hold: &[(u8, u16)],
         gated: bool,
     ) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+        let port = listener
+            .local_addr()
+            .expect("listener has a local address")
+            .port();
         let entries = entries
             .into_iter()
             .map(|entry| {
@@ -909,8 +960,8 @@ impl PacedEntryServer {
                 server_state
                     .active
                     .lock()
-                    .unwrap()
-                    .push(socket.try_clone().unwrap());
+                    .expect("mutex is not poisoned")
+                    .push(socket.try_clone().expect("socket handle is cloned"));
                 let client_state = Arc::clone(&server_state);
                 handlers.push(thread::spawn(move || {
                     serve_paced_connection(socket, client_state)
@@ -932,7 +983,7 @@ impl PacedEntryServer {
     }
 
     pub fn stats(&self) -> PacedStats {
-        *self.state.stats.lock().unwrap()
+        *self.state.stats.lock().expect("mutex is not poisoned")
     }
 
     /// Wait until the reader observes `count` requests.
@@ -969,7 +1020,7 @@ impl PacedEntryServer {
         self.state
             .seen
             .lock()
-            .unwrap()
+            .expect("mutex is not poisoned")
             .get(&(archive, file))
             .map(|seen| seen.requests)
             .unwrap_or(0)
@@ -983,7 +1034,13 @@ impl PacedEntryServer {
         if let Some(gate) = &self.state.response_gate {
             gate.wake();
         }
-        for socket in self.state.active.lock().unwrap().iter() {
+        for socket in self
+            .state
+            .active
+            .lock()
+            .expect("mutex is not poisoned")
+            .iter()
+        {
             let _ = socket.shutdown(Shutdown::Both);
         }
         let _ = TcpStream::connect(("127.0.0.1", self.port));
@@ -1001,7 +1058,7 @@ impl Drop for PacedEntryServer {
 fn serve_paced_connection(mut socket: TcpStream, state: Arc<PacedState>) {
     // One write per response and no Nagle delay: a split header and body
     // would otherwise wait for the client's delayed ACK.
-    socket.set_nodelay(true).unwrap();
+    socket.set_nodelay(true).expect("nodelay is set");
     let mut handshake = [0u8; 1];
     if socket.read_exact(&mut handshake).is_err() || handshake[0] != 15 {
         return;
@@ -1010,10 +1067,12 @@ fn serve_paced_connection(mut socket: TcpStream, state: Arc<PacedState>) {
         return;
     }
     let (due_tx, due_rx) = std::sync::mpsc::channel::<(Instant, u8, u16)>();
-    let mut writer = socket.try_clone().unwrap();
+    let mut writer = socket.try_clone().expect("socket handle is cloned");
     let writer_state = Arc::clone(&state);
     let writer_thread = thread::spawn(move || {
-        let mut last = Instant::now() - writer_state.service;
+        let mut last = Instant::now()
+            .checked_sub(writer_state.service)
+            .expect("monotonic clock is further along than the writer service time");
         while let Ok((arrived, archive, file)) = due_rx.recv() {
             if writer_state.hold.contains(&(archive, file)) {
                 continue;
@@ -1036,11 +1095,11 @@ fn serve_paced_connection(mut socket: TcpStream, state: Arc<PacedState>) {
             response.extend_from_slice(body);
             // Hold the stats lock through the write so a new unique request
             // cannot race the outstanding decrement.
-            let mut stats = writer_state.stats.lock().unwrap();
+            let mut stats = writer_state.stats.lock().expect("mutex is not poisoned");
             if writer.write_all(&response).is_err() {
                 stats.write_failures += 1;
                 {
-                    let mut seen = writer_state.seen.lock().unwrap();
+                    let mut seen = writer_state.seen.lock().expect("mutex is not poisoned");
                     for key in std::iter::once((archive, file))
                         .chain(due_rx.try_iter().map(|(_, archive, file)| (archive, file)))
                     {
@@ -1060,7 +1119,7 @@ fn serve_paced_connection(mut socket: TcpStream, state: Arc<PacedState>) {
             }
             last = Instant::now();
             {
-                let mut seen = writer_state.seen.lock().unwrap();
+                let mut seen = writer_state.seen.lock().expect("mutex is not poisoned");
                 let request = seen
                     .get_mut(&(archive, file))
                     .expect("written entries have an observed request");
@@ -1083,7 +1142,7 @@ fn serve_paced_connection(mut socket: TcpStream, state: Arc<PacedState>) {
         let (archive, file) = (request[0], u16::from_be_bytes([request[1], request[2]]));
         let key = (archive, file);
         let (is_new, schedule) = {
-            let mut seen = state.seen.lock().unwrap();
+            let mut seen = state.seen.lock().expect("mutex is not poisoned");
             let request = seen.entry(key).or_default();
             let is_new = request.requests == 0;
             request.requests += 1;
@@ -1094,7 +1153,7 @@ fn serve_paced_connection(mut socket: TcpStream, state: Arc<PacedState>) {
             (is_new, schedule)
         };
         let arrived = Instant::now();
-        let mut stats = state.stats.lock().unwrap();
+        let mut stats = state.stats.lock().expect("mutex is not poisoned");
         stats.requests += 1;
         if is_new {
             if stats.unique_requests > 0 && stats.outstanding == 0 {
@@ -1107,7 +1166,12 @@ fn serve_paced_connection(mut socket: TcpStream, state: Arc<PacedState>) {
         }
         state.changed.notify_all();
         if schedule && due_tx.send((arrived, archive, file)).is_err() {
-            if let Some(request) = state.seen.lock().unwrap().get_mut(&key) {
+            if let Some(request) = state
+                .seen
+                .lock()
+                .expect("mutex is not poisoned")
+                .get_mut(&key)
+            {
                 if !request.completed {
                     request.scheduled = false;
                 }

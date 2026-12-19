@@ -48,8 +48,8 @@ fn socket_pair() -> (ClientStream, TcpStream) {
     let (server, _) = listener.accept().unwrap();
     server
         .set_read_timeout(Some(Duration::from_secs(3)))
-        .unwrap();
-    server.set_nodelay(true).unwrap();
+        .expect("read timeout is set");
+    server.set_nodelay(true).expect("nodelay is set");
     (client, server)
 }
 
@@ -65,17 +65,17 @@ fn refusal(code: u8, revision: ClientRevision) -> client::client::LoginError {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = thread::spawn(move || {
-        let (mut socket, _) = listener.accept().unwrap();
+        let (mut socket, _) = listener.accept().expect("client connects to the listener");
         socket
             .set_read_timeout(Some(Duration::from_secs(3)))
-            .unwrap();
+            .expect("read timeout is set");
         let mut hello = [0; 2];
         socket.read_exact(&mut hello).unwrap();
         assert_eq!(hello, [14, 6]); // Original Java JString.toBase37("alice") selector.
-        socket.write_all(&[0; 8]).unwrap();
-        socket.write_all(&[code]).unwrap();
+        socket.write_all(&[0; 8]).expect("bytes are written");
+        socket.write_all(&[code]).expect("bytes are written");
         if code == 21 {
-            socket.write_all(&[7]).unwrap();
+            socket.write_all(&[7]).expect("bytes are written");
         }
     });
     let mut c = client(revision, port);
@@ -85,7 +85,7 @@ fn refusal(code: u8, revision: ClientRevision) -> client::client::LoginError {
     assert_eq!(error.code, i32::from(code));
     assert_eq!(c.login_mes1, error.mes1);
     assert_eq!(c.login_mes2, error.mes2);
-    server.join().unwrap();
+    server.join().expect("server thread completes");
     error
 }
 
@@ -254,7 +254,7 @@ fn profiled_client(port: u16) -> Client {
             ondemand_persist_dir: None,
             map_archive: None,
         })
-        .unwrap(),
+        .expect("session profile config is valid"),
     );
     Client::from_shared_with_profile(
         profile.client_config(true, false),
@@ -263,7 +263,7 @@ fn profiled_client(port: u16) -> Client {
         Arc::new(Vec::new()),
         profile,
     )
-    .unwrap()
+    .expect("profiled client builds")
 }
 
 #[test]

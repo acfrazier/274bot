@@ -80,50 +80,40 @@ fn flat_world() -> World {
     world
 }
 
-/// Task 3b: the sim world holds typecodes/placement only; the tests inject
-/// the synthetic models into the render side's lazy cache.
-#[allow(clippy::too_many_arguments)]
-fn place_wall(
-    rw: &mut RenderWorld,
-    world: &mut World,
-    level: i32,
+/// A level-0 tile `(x, z)` whose placed loc sits at height `y`.
+#[derive(Clone, Copy)]
+struct Tile {
     x: i32,
     z: i32,
     y: i32,
-    angle1: i32,
-    angle2: i32,
-    model1: Option<SceneModel>,
-    model2: Option<SceneModel>,
-    typecode: i32,
-    typecode2: i32,
-) {
-    world.set_wall(
-        level, x, z, y, angle1, angle2, typecode, typecode2, 0, 0, 0, 0,
-    );
-    rw.set_wall_model(world, level, x, z, model1, model2)
-        .unwrap();
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Task 3b: the sim world holds typecodes/placement only; the tests inject
+/// the synthetic models into the render side's lazy cache.
+///
+/// Places a single-model wall (no second model, typecode 0) on `at`.
+fn place_wall(rw: &mut RenderWorld, world: &mut World, at: Tile, angle1: i32, model: SceneModel) {
+    world.set_wall(0, at.x, at.z, at.y, angle1, 0, 0, 0, 0, 0, 0, 0);
+    rw.set_wall_model(world, 0, at.x, at.z, Some(model), None)
+        .expect("fixture wall stays within its render budget");
+}
+
+/// Places an unrotated `width` x `length` scenery loc with `typecode` on `at`.
 fn place_scenery(
     rw: &mut RenderWorld,
     world: &mut World,
-    level: i32,
-    x: i32,
-    z: i32,
-    y: i32,
+    at: Tile,
     model: SceneModel,
     typecode: i32,
-    typecode2: i32,
     width: i32,
     length: i32,
-    yaw: i32,
 ) {
     world.add_scenery(
-        level, x, z, y, typecode, typecode2, width, length, yaw, 0, 0, 0, 0,
+        0, at.x, at.z, at.y, typecode, 0, width, length, 0, 0, 0, 0, 0,
     );
     let index = world.last_sprite_index().expect("sprite pushed");
-    rw.set_sprite_model(world, index, Some(model)).unwrap();
+    rw.set_sprite_model(world, index, Some(model))
+        .expect("fixture sprite stays within its render budget");
 }
 
 /// A one-face model with computed point normals, as a placed loc would be
@@ -174,16 +164,9 @@ fn share_light_lights_wall_models_and_consumes_normals() {
     place_wall(
         &mut rw,
         &mut world,
+        Tile { x: 1, z: 1, y: 0 },
         0,
-        1,
-        1,
-        0,
-        0,
-        0,
-        Some(SceneModel::Model(normals_model().into())),
-        None,
-        0,
-        0,
+        SceneModel::Model(normals_model().into()),
     );
 
     rw.share_light(&mut world, 64, 768, -50, -10, -50).unwrap();
@@ -217,16 +200,9 @@ fn ground_item_updates_preserve_shared_wall_lighting() {
     place_wall(
         &mut rw,
         &mut world,
+        Tile { x: 1, z: 1, y: 0 },
         0,
-        1,
-        1,
-        0,
-        0,
-        0,
-        Some(SceneModel::Model(normals_model().into())),
-        None,
-        0,
-        0,
+        SceneModel::Model(normals_model().into()),
     );
     rw.share_light(&mut world, 64, 768, -50, -10, -50).unwrap();
     let cache = Cache::default();
@@ -257,16 +233,9 @@ fn decor_mutations_preserve_shared_wall_lighting() {
     place_wall(
         &mut rw,
         &mut world,
+        Tile { x: 1, z: 1, y: 0 },
         0,
-        1,
-        1,
-        0,
-        0,
-        0,
-        Some(SceneModel::Model(normals_model().into())),
-        None,
-        0,
-        0,
+        SceneModel::Model(normals_model().into()),
     );
     rw.share_light(&mut world, 64, 768, -50, -10, -50).unwrap();
     let cache = Cache::default();
@@ -300,16 +269,15 @@ fn share_light_lights_scenery_sprites() {
     place_scenery(
         &mut rw,
         &mut world,
-        0,
-        1,
-        1,
-        2000,
+        Tile {
+            x: 1,
+            z: 1,
+            y: 2000,
+        },
         SceneModel::Model(normals_model().into()),
         0x40000000,
-        0,
         1,
         1,
-        0,
     );
 
     rw.share_light(&mut world, 64, 768, -50, -10, -50).unwrap();
@@ -623,23 +591,18 @@ fn wall_pixel_count(winding_ccw_from_south: bool) -> usize {
     let mut world = flat_world();
     let mut rw = RenderWorld::new();
     rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
-        .unwrap();
+        .expect("visibility table fits the render budget");
     // SOUTH wall (WSHAPE0[3] = 8) on tile (1,2), in front of the vis-test camera.
     place_wall(
         &mut rw,
         &mut world,
-        0,
-        1,
-        2,
-        2000,
+        Tile {
+            x: 1,
+            z: 2,
+            y: 2000,
+        },
         8,
-        0,
-        Some(SceneModel::Model(
-            south_wall_model(winding_ccw_from_south).into(),
-        )),
-        None,
-        0,
-        0,
+        SceneModel::Model(south_wall_model(winding_ccw_from_south).into()),
     );
     let mut pix = Pix3DDraw::default();
     let mut map = PixMap::new(512, 334);
@@ -659,7 +622,7 @@ fn wall_pixel_count(winding_ccw_from_south: bool) -> usize {
             0,
             128,
         )
-        .unwrap();
+        .expect("fixture scene renders within its render budget");
     }
     map.pixels.iter().filter(|&&p| p == wall_rgb).count()
 }
@@ -684,22 +647,17 @@ fn wall_pixel_count_at(winding_ccw_from_south: bool, eye_x: i32, eye_y: i32, eye
     let mut world = flat_world();
     let mut rw = RenderWorld::new();
     rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
-        .unwrap();
+        .expect("visibility table fits the render budget");
     place_wall(
         &mut rw,
         &mut world,
-        0,
-        1,
-        2,
-        2000,
+        Tile {
+            x: 1,
+            z: 2,
+            y: 2000,
+        },
         8,
-        0,
-        Some(SceneModel::Model(
-            south_wall_model(winding_ccw_from_south).into(),
-        )),
-        None,
-        0,
-        0,
+        SceneModel::Model(south_wall_model(winding_ccw_from_south).into()),
     );
     let mut pix = Pix3DDraw::default();
     let mut map = PixMap::new(512, 334);
@@ -719,7 +677,7 @@ fn wall_pixel_count_at(winding_ccw_from_south: bool, eye_x: i32, eye_y: i32, eye
             0,
             128,
         )
-        .unwrap();
+        .expect("fixture scene renders within its render budget");
     }
     map.pixels.iter().filter(|&&p| p == wall_rgb).count()
 }
@@ -750,16 +708,13 @@ fn south_wall_not_swallowed_by_its_own_occluder() {
     place_wall(
         &mut rw,
         &mut world,
-        0,
-        1,
-        2,
-        2000,
+        Tile {
+            x: 1,
+            z: 2,
+            y: 2000,
+        },
         8,
-        0,
-        Some(SceneModel::Model(south_wall_model(true).into())),
-        None,
-        0,
-        0,
+        SceneModel::Model(south_wall_model(true).into()),
     );
     // finishBuild wall1 occluder: plane at tile_z*128, type 2, stored on
     // outdoor max_level 3.
@@ -810,30 +765,24 @@ fn share_light_does_not_delete_adjacent_south_walls() {
     place_wall(
         &mut rw,
         &mut world,
-        0,
-        1,
-        2,
-        2000,
+        Tile {
+            x: 1,
+            z: 2,
+            y: 2000,
+        },
         8,
-        0,
-        Some(SceneModel::Model(wall_a.into())),
-        None,
-        0,
-        0,
+        SceneModel::Model(wall_a.into()),
     );
     place_wall(
         &mut rw,
         &mut world,
-        0,
-        2,
-        2,
-        2000,
+        Tile {
+            x: 2,
+            z: 2,
+            y: 2000,
+        },
         8,
-        0,
-        Some(SceneModel::Model(wall_b.into())),
-        None,
-        0,
-        0,
+        SceneModel::Model(wall_b.into()),
     );
     rw.share_light(&mut world, 64, 768, -50, -10, -50).unwrap();
 
@@ -915,7 +864,7 @@ fn count_non_ground_at(
             yaw,
             pitch,
         )
-        .unwrap();
+        .expect("fixture scene renders within its render budget");
     }
     let ground = Pix3D::colour_table()[SHADE as usize];
     map.pixels
@@ -994,16 +943,13 @@ fn painted_house_wall_covers_from_outside_after_share_light() {
     place_wall(
         &mut rw,
         &mut world,
-        0,
-        1,
-        2,
-        2000,
+        Tile {
+            x: 1,
+            z: 2,
+            y: 2000,
+        },
         8,
-        0,
-        Some(SceneModel::Model(model.into())),
-        None,
-        0,
-        0,
+        SceneModel::Model(model.into()),
     );
     rw.share_light(&mut world, 64, 768, -50, -10, -50).unwrap();
     let n = count_non_ground(&mut world, &mut rw, 192, 1950, 64);
@@ -1095,16 +1041,13 @@ fn eight_tile_south_occluder_does_not_eat_outside_walls() {
         place_wall(
             &mut rw,
             &mut world,
-            0,
-            x,
-            wall_z,
-            groundh,
+            Tile {
+                x,
+                z: wall_z,
+                y: groundh,
+            },
             8,
-            0,
-            Some(SceneModel::Model(model.into())),
-            None,
-            0,
-            0,
+            SceneModel::Model(model.into()),
         );
     }
     rw.share_light(&mut world, 64, 768, -50, -10, -50).unwrap();
@@ -1200,32 +1143,28 @@ fn house_world_with_interior(rw: &mut RenderWorld, scenery: bool) -> World {
         place_wall(
             &mut *rw,
             &mut world,
-            0,
-            x,
-            wall_z,
-            2000,
+            Tile {
+                x,
+                z: wall_z,
+                y: 2000,
+            },
             8,
-            0,
-            Some(SceneModel::Model(south_wall_model(true).into())),
-            None,
-            0,
-            0,
+            SceneModel::Model(south_wall_model(true).into()),
         );
     }
     if scenery {
         place_scenery(
             &mut *rw,
             &mut world,
-            0,
-            7,
-            9,
-            2000,
+            Tile {
+                x: 7,
+                z: 9,
+                y: 2000,
+            },
             SceneModel::Model(one_face_model().into()),
             0,
-            0,
             1,
             1,
-            0,
         );
     }
     world
@@ -1241,7 +1180,7 @@ fn count_wall_shade(
     Pix3D::init_colour_table(0.6);
     let wall_rgb = Pix3D::colour_table()[WALL_SHADE as usize];
     rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
-        .unwrap();
+        .expect("visibility table fits the render budget");
     let mut pix = Pix3DDraw::default();
     let mut map = PixMap::new(512, 334);
     {
@@ -1260,7 +1199,7 @@ fn count_wall_shade(
             0,
             128,
         )
-        .unwrap();
+        .expect("fixture scene renders within its render budget");
     }
     map.pixels.iter().filter(|&&p| p == wall_rgb).count()
 }
@@ -1324,16 +1263,13 @@ fn south_wall_covers_when_camera_is_southeast() {
     place_wall(
         &mut rw,
         &mut world,
-        0,
+        Tile {
+            x: 8,
+            z: 8,
+            y: 2000,
+        },
         8,
-        8,
-        2000,
-        8,
-        0,
-        Some(SceneModel::Model(south_wall_model(true).into())),
-        None,
-        0,
-        0,
+        SceneModel::Model(south_wall_model(true).into()),
     );
     let aligned = count_wall_shade(&mut rw, &mut world, 8 * 128, 1950, 6 * 128);
     // One tile west: gx=7, tile_x=8 → direction 2, SOUTH bit hits MIDTAB.
@@ -1479,16 +1415,15 @@ fn render_all_renders_scenery_sprites() {
     place_scenery(
         &mut rw,
         &mut world,
-        0,
-        1,
-        2,
-        2000,
+        Tile {
+            x: 1,
+            z: 2,
+            y: 2000,
+        },
         SceneModel::Model(one_face_model().into()),
         0x40000000 + (5 << 14),
-        0,
         1,
         1,
-        0,
     );
     let mut pix = Pix3DDraw::default();
     let mut map = PixMap::new(512, 334);
@@ -1844,16 +1779,15 @@ fn render_box_in_world(sharelight_cube: bool, yaw: i32, pitch: i32) -> (usize, u
     place_scenery(
         &mut rw,
         &mut world,
-        0,
-        6,
-        8,
-        2000,
+        Tile {
+            x: 6,
+            z: 8,
+            y: 2000,
+        },
         SceneModel::Model(ns_box_model(sharelight_cube).into()),
         0,
-        0,
         2,
         2,
-        0,
     );
     // Corner wall on a footprint tile: Java defers the sprite until this
     // wall's corner-sides handshake completes (`(spans & cornerSides) ==
@@ -1862,19 +1796,16 @@ fn render_box_in_world(sharelight_cube: bool, yaw: i32, pitch: i32) -> (usize, u
     place_wall(
         &mut rw,
         &mut world,
-        0,
-        7,
-        9,
-        2000,
+        Tile {
+            x: 7,
+            z: 9,
+            y: 2000,
+        },
         16,
-        0,
-        Some(SceneModel::Model(south_wall_model(true).into())),
-        None,
-        0,
-        0,
+        SceneModel::Model(south_wall_model(true).into()),
     );
     rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
-        .unwrap();
+        .expect("visibility table fits the render budget");
     let mut pix = Pix3DDraw::default();
     let mut map = PixMap::new(512, 334);
     {
@@ -1899,7 +1830,7 @@ fn render_box_in_world(sharelight_cube: bool, yaw: i32, pitch: i32) -> (usize, u
             yaw,
             pitch,
         )
-        .unwrap();
+        .expect("fixture scene renders within its render budget");
     }
     count_shades(&map.pixels, south_rgb, north_rgb)
 }
@@ -2041,16 +1972,15 @@ fn varrock_fountain_facing_side_covers() {
     place_scenery(
         &mut rw,
         &mut world,
-        0,
-        6,
-        8,
-        groundh,
+        Tile {
+            x: 6,
+            z: 8,
+            y: groundh,
+        },
         SceneModel::Model(model.into()),
-        0,
         0,
         width,
         length,
-        0,
     );
     rw.share_light(&mut world, 64, 768, -50, -10, -50).unwrap();
 
@@ -2187,16 +2117,15 @@ fn fountain_facing_side_survives_dense_neighbours() {
     place_scenery(
         &mut rw,
         &mut world,
-        0,
-        fx,
-        fz,
-        groundh,
+        Tile {
+            x: fx,
+            z: fz,
+            y: groundh,
+        },
         SceneModel::Model(model.into()),
         0,
-        0,
         2,
         2,
-        0,
     );
     for x in 8..22 {
         for z in 10..24 {
@@ -2206,30 +2135,18 @@ fn fountain_facing_side_survives_dense_neighbours() {
             place_wall(
                 &mut rw,
                 &mut world,
-                0,
-                x,
-                z,
-                groundh,
+                Tile { x, z, y: groundh },
                 8,
-                0,
-                Some(SceneModel::Model(south_wall_model(true).into())),
-                None,
-                0,
-                0,
+                SceneModel::Model(south_wall_model(true).into()),
             );
             place_scenery(
                 &mut rw,
                 &mut world,
-                0,
-                x,
-                z,
-                groundh,
+                Tile { x, z, y: groundh },
                 SceneModel::Model(one_face_model().into()),
                 0,
-                0,
                 1,
                 1,
-                0,
             );
         }
     }
@@ -2335,16 +2252,15 @@ fn camera_facing_box_survives_full_vis_window() {
     place_scenery(
         &mut rw,
         &mut world,
-        0,
-        50,
-        52,
-        groundh,
+        Tile {
+            x: 50,
+            z: 52,
+            y: groundh,
+        },
         SceneModel::Model(box_model.into()),
         0,
-        0,
         2,
         2,
-        0,
     );
     for x in 40..60 {
         for z in 42..62 {
@@ -2354,16 +2270,11 @@ fn camera_facing_box_survives_full_vis_window() {
             place_scenery(
                 &mut rw,
                 &mut world,
-                0,
-                x,
-                z,
-                groundh,
+                Tile { x, z, y: groundh },
                 SceneModel::Model(one_face_model().into()),
                 0,
-                0,
                 1,
                 1,
-                0,
             );
         }
     }

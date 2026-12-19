@@ -9,7 +9,7 @@ use client::render::world::{GpuVertex, SceneMesh};
 use std::path::Path;
 
 fn load_model(snapshot: &Path) -> (Cache, JagFile) {
-    let bytes = std::fs::read(snapshot.join("models.bin")).unwrap();
+    let bytes = std::fs::read(snapshot.join("models.bin")).expect("file is readable");
     let mut pos = 0;
     while pos + 8 <= bytes.len() {
         let id = u32::from_le_bytes(bytes[pos..pos + 4].try_into().unwrap()) as i32;
@@ -21,7 +21,7 @@ fn load_model(snapshot: &Path) -> (Cache, JagFile) {
         pos += len;
     }
     let cache = Cache::unpack(&JagFile::new(
-        std::fs::read(snapshot.join("config")).unwrap(),
+        std::fs::read(snapshot.join("config")).expect("file is readable"),
     ));
     let textures = JagFile::new(std::fs::read(snapshot.join("textures")).unwrap());
     (cache, textures)
@@ -61,7 +61,7 @@ fn save(path: &Path, pixels: &[i32]) {
         .iter()
         .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
         .collect();
-    std::fs::write(path, bytes).unwrap();
+    std::fs::write(path, bytes).expect("fixture file is writable");
 }
 
 fn metrics(label: &str, cpu: &[i32], gpu: &[i32]) -> f64 {

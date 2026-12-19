@@ -29,13 +29,20 @@ fn client(revision: ClientRevision) -> isolation::IsolatedClient {
 }
 
 fn attach_sink(c: &mut Client) -> TcpStream {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    c.stream = Some(ClientStream::connect(&addr.ip().to_string(), addr.port()).unwrap());
-    let (server, _) = listener.accept().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+    let addr = listener
+        .local_addr()
+        .expect("bound listener has a local address");
+    c.stream = Some(
+        ClientStream::connect(&addr.ip().to_string(), addr.port())
+            .expect("client connects to the loopback server"),
+    );
+    let (server, _) = listener
+        .accept()
+        .expect("client connects to the loopback listener");
     server
         .set_read_timeout(Some(Duration::from_secs(2)))
-        .unwrap();
+        .expect("socket accepts a read timeout");
     server
 }
 
@@ -43,7 +50,9 @@ fn write_idle_request(c: &mut Client, server: &mut TcpStream) {
     c.shell.idle_cycles = 4500;
     c.game_loop();
     let mut opcode = [0; 1];
-    server.read_exact(&mut opcode).unwrap();
+    server
+        .read_exact(&mut opcode)
+        .expect("stream yields the expected bytes");
     assert_eq!(opcode, [145]);
 }
 
@@ -323,7 +332,9 @@ fn design_chat_modes_keepalive_and_map_completion() {
     c.chat_mode_loop();
     assert_eq!(&c.out.data()[..c.out.pos], &[161, 1, 2, 1]);
     let mut c = client(ClientRevision::R289);
-    c.last_outbound = Instant::now() - Duration::from_secs(1);
+    c.last_outbound = Instant::now()
+        .checked_sub(Duration::from_secs(1))
+        .expect("monotonic clock is more than one second past its origin");
 
     c.awaiting_player_info = false;
     c.scene_state = 1;
@@ -342,7 +353,9 @@ fn design_chat_modes_keepalive_and_map_completion() {
 fn slow_pumped_slot_sends_keepalive_after_wall_clock_second() {
     let mut c = client(ClientRevision::R289);
     let _server = attach_sink(&mut c);
-    c.last_outbound = Instant::now() - Duration::from_secs(1);
+    c.last_outbound = Instant::now()
+        .checked_sub(Duration::from_secs(1))
+        .expect("monotonic clock is more than one second past its origin");
 
     c.game_loop();
     assert_eq!(c.stream.as_ref().unwrap().bytes_out(), 1);
@@ -354,7 +367,9 @@ fn slow_pumped_slot_sends_keepalive_after_wall_clock_second() {
         "a successful keepalive flush must suppress another for one second"
     );
 
-    c.last_outbound = Instant::now() - Duration::from_secs(1);
+    c.last_outbound = Instant::now()
+        .checked_sub(Duration::from_secs(1))
+        .expect("monotonic clock is more than one second past its origin");
     c.game_loop();
     assert_eq!(
         c.stream.as_ref().unwrap().bytes_out(),

@@ -40,8 +40,8 @@ fn lossless_png(pixels: &[i32], width: usize, height: usize) -> Vec<u8> {
         }
     }
     let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-    encoder.write_all(&scanlines).unwrap();
-    let compressed = encoder.finish().unwrap();
+    encoder.write_all(&scanlines).expect("bytes are written");
+    let compressed = encoder.finish().expect("encoder finishes");
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
     let mut header = Vec::with_capacity(13);
     header.extend_from_slice(&(width as u32).to_be_bytes());
@@ -105,7 +105,7 @@ fn actor_state(e: &ClientEntity) -> Value {
 
 fn combat_bank_state(c: &Client) -> Value {
     let mut snapshot = state(c);
-    let p = c.local_player.as_ref().unwrap();
+    let p = c.local_player.as_ref().expect("local player is present");
     snapshot["player"] = json!({"entity":actor_state(&p.entity),"name":p.name,"ready":p.ready,
         "gender":p.gender,"headicons":p.headicons,"appearance":p.appearance,"colour":p.colour,
         "headicon_pk":p.pk_icon_377,"headicon_prayer":p.prayer_icon_377,"team":p.team,
@@ -154,13 +154,13 @@ fn stage(c: &mut Client, r: &mut Renderer, root: &Path, name: &str, stages: &mut
         &path,
         lossless_png(&map.pixels, map.width as usize, map.height as usize),
     )
-    .unwrap();
+    .expect("output file is written");
     if let Some(minimap) = &r.minimap {
         std::fs::write(
             root.join(format!("rust-{name}-minimap-raw.png")),
             lossless_png(&minimap.data, minimap.wi as usize, minimap.hi as usize),
         )
-        .unwrap();
+        .expect("output file is written");
     }
     let icons = (0..r.active_map_function_count as usize)
         .map(|index| {
@@ -174,9 +174,9 @@ fn stage(c: &mut Client, r: &mut Renderer, root: &Path, name: &str, stages: &mut
         "minimap_functions":icons,"state":combat_bank_state(c)});
     std::fs::write(
         root.join(format!("{name}.json")),
-        serde_json::to_vec_pretty(&snapshot).unwrap(),
+        serde_json::to_vec_pretty(&snapshot).expect("state serializes to json"),
     )
-    .unwrap();
+    .expect("output file is written");
     eprintln!(
         "377 stage11 {name} tile={:?} xp={} level={}",
         tile(c),
@@ -187,9 +187,9 @@ fn stage(c: &mut Client, r: &mut Renderer, root: &Path, name: &str, stages: &mut
         .push(json!({"stage":name,"snapshot":root.join(format!("{name}.json")),"screenshot":path}));
     std::fs::write(
         root.join("stages.json"),
-        serde_json::to_vec_pretty(stages).unwrap(),
+        serde_json::to_vec_pretty(stages).expect("state serializes to json"),
     )
-    .unwrap();
+    .expect("output file is written");
 }
 
 fn worn(c: &Client, object: i32) -> bool {
@@ -214,7 +214,7 @@ fn inventory_option(
     let slot = view
         .link_obj_type
         .as_ref()
-        .unwrap()
+        .expect("interface has link object types")
         .iter()
         .position(|id| *id == object + 1)
         .expect("operation targets actual received object") as i32;
@@ -236,7 +236,7 @@ fn inventory_option(
 }
 
 fn operate_banker(c: &mut Client, slot: i32, action: i32, option: &str) -> Value {
-    let npc = c.npc[slot as usize].as_ref().unwrap();
+    let npc = c.npc[slot as usize].as_ref().expect("npc slot is occupied");
     let receipt = json!({"slot":slot,"type":npc.r#type,"option":option,"player":tile(c),
         "npc_tile":[npc.route_x[0]+c.map_build_base_x,npc.route_z[0]+c.map_build_base_z],
         "input":"production doAction on the exact nearest received bank teller"});
@@ -323,8 +323,8 @@ fn fight_goblin(
     actions: &mut Vec<Value>,
 ) -> Value {
     let slot = nearest_goblin(c);
-    let npc = c.npc[slot as usize].as_ref().unwrap();
-    let kind = npc.r#type.unwrap();
+    let npc = c.npc[slot as usize].as_ref().expect("npc slot is occupied");
+    let kind = npc.r#type.expect("npc has a type");
     assert_eq!(c.cache.npcs[kind].op[1].as_deref(), Some("Attack"));
     let xp_before = c.stat_xp[0];
     let levels_before = c.stat_base_level.clone();
@@ -336,9 +336,9 @@ fn fight_goblin(
     eprintln!("377 stage11 attack {action}");
     std::fs::write(
         root.join(format!("combat-{kill}-target.json")),
-        serde_json::to_vec_pretty(&action).unwrap(),
+        serde_json::to_vec_pretty(&action).expect("state serializes to json"),
     )
-    .unwrap();
+    .expect("output file is written");
     c.menu_action[0] = MiniMenuAction::OP_NPC2;
     c.menu_param_a[0] = slot;
     c.menu_param_b[0] = 0;
@@ -377,10 +377,10 @@ fn fight_goblin(
             std::fs::write(
                 root.join(format!("combat-{kill}-xp-{}.json", c.stat_xp[0])),
                 serde_json::to_vec_pretty(&json!({
-                    "selected_target":slot,"player":actor_state(&c.local_player.as_ref().unwrap().entity),
+                    "selected_target":slot,"player":actor_state(&c.local_player.as_ref().expect("local player is present").entity),
                     "map_base":[c.map_build_base_x,c.map_build_base_z],"damaged_npcs":damaged
-                })).unwrap(),
-            ).unwrap();
+                })).expect("state serializes to json"),
+            ).expect("output file is written");
         }
         let event = json!({"player_info":c.gens.player_info,"cycle":c.loop_cycle,
             "npc":actor,"attack_xp":c.stat_xp[0],"levels":c.stat_base_level,
@@ -431,9 +431,9 @@ fn fight_goblin(
     }
     std::fs::write(
         root.join(format!("combat-{kill}-events.json")),
-        serde_json::to_vec_pretty(&events).unwrap(),
+        serde_json::to_vec_pretty(&events).expect("state serializes to json"),
     )
-    .unwrap();
+    .expect("output file is written");
     if !hits_frame || !saw_zero_health || c.npc[slot as usize].is_some() {
         stage(c, r, root, &format!("combat-{kill}-deadline"), stages);
     }
@@ -508,7 +508,7 @@ fn combat(
         .iter()
         .enumerate()
         .min_by_key(|(_, point)| (point.0 - current.0).abs() + (point.1 - current.1).abs())
-        .unwrap()
+        .expect("route is non-empty")
         .0;
     for &point in &route[start..] {
         walk_route(c, r, point, actions);
@@ -536,7 +536,7 @@ fn bank_count(c: &Client, component: i32, object: i32) -> i32 {
     let view = c.if_(component as usize).expect("received bank inventory");
     view.link_obj_type
         .as_ref()
-        .unwrap()
+        .expect("interface has link object types")
         .iter()
         .zip(view.link_obj_number.as_ref().unwrap())
         .filter(|(id, _)| **id == object + 1)
@@ -580,7 +580,7 @@ fn bank(
         .iter()
         .enumerate()
         .min_by_key(|(_, point)| (point.0 - current.0).abs() + (point.1 - current.1).abs())
-        .unwrap()
+        .expect("route is non-empty")
         .0;
     for &point in &route[start..] {
         tutorial_lesson_377::walk_to(c, r, point, actions);
@@ -608,7 +608,7 @@ fn bank(
                 })
         })
         .min_by_key(|&slot| {
-            let npc = c.npc[slot as usize].as_ref().unwrap();
+            let npc = c.npc[slot as usize].as_ref().expect("npc slot is occupied");
             let dx = (npc.route_x[0] + c.map_build_base_x - player.0).abs();
             let dz = (npc.route_z[0] + c.map_build_base_z - player.1).abs();
             (dx.max(dz), dx + dz)
@@ -711,7 +711,7 @@ fn walk_waypoint(
         (requested.0 - c.map_build_base_x) * 128 + 64,
         (requested.1 - c.map_build_base_z) * 128 + 64,
     );
-    let p = c.local_player.as_ref().unwrap();
+    let p = c.local_player.as_ref().expect("local player is present");
     let (px, pz) = (p.x, p.z);
     let yaw = ((c.orbit_camera_yaw + c.macro_minimap_angle) & 0x7ff) as usize;
     let sin = (Pix3D::sin_table()[yaw] * (c.macro_minimap_zoom + 256)) >> 8;
@@ -760,9 +760,9 @@ fn walk_waypoint(
             root.join("waypoint-no-path.json"),
             serde_json::to_vec_pretty(&json!({"from":before,"requested":requested,
                 "pixel":pixel,"scene_state":c.scene_state,"state":state(c)}))
-            .unwrap(),
+            .expect("state serializes to json"),
         )
-        .unwrap();
+        .expect("output file is written");
         screenshot(&root.join("waypoint-no-path.jpg"), r.mainredraw(c));
         panic!("no production path from {before:?} to {requested:?}");
     });
@@ -848,7 +848,7 @@ fn varrock(
         .iter()
         .enumerate()
         .min_by_key(|(_, point)| (point.0 - current.0).abs() + (point.1 - current.1).abs())
-        .unwrap()
+        .expect("route is non-empty")
         .0;
     for &point in &route[start..] {
         if point == (3222, 3400) {

@@ -92,9 +92,7 @@ fn retention_failure_keeps_verified_runtime_without_retaining() {
     let negotiation = root.join(rel.parent().unwrap().parent().unwrap());
     std::fs::create_dir_all(&negotiation).unwrap();
     std::fs::set_permissions(&negotiation, std::fs::Permissions::from_mode(0o555)).unwrap();
-    let _restore = WritableOnDrop {
-        path: negotiation.clone(),
-    };
+    let _restore = WritableOnDrop { path: negotiation };
 
     let before_first = entries.request_count();
     let first = support::prepare(
@@ -155,7 +153,7 @@ fn assert_verified_runtime(
         "canonical identity comes from the verified runtime bytes"
     );
     assert_eq!(
-        std::fs::read(prepared.snapshot_dir.join("maps.bin")).unwrap(),
+        std::fs::read(prepared.snapshot_dir.join("maps.bin")).expect("file is readable"),
         maps,
         "the private runtime copy keeps the decoded maps"
     );
@@ -166,20 +164,22 @@ fn assert_serves_fixture_map(
     game_port: u16,
     fixture: &support::PackSet,
 ) {
-    let jag = JagFile::new(std::fs::read(prepared.jag_dir.join("versionlist")).unwrap());
+    let jag = JagFile::new(
+        std::fs::read(prepared.jag_dir.join("versionlist")).expect("file is readable"),
+    );
     let mut maps = OnDemand::new_bound(
         &jag,
         Transport::Tcp,
         ClientRevision::R289,
         "127.0.0.1",
         game_port,
-        prepared.jag_dir.to_str().unwrap(),
+        prepared.jag_dir.to_str().expect("path is valid UTF-8"),
         &prepared.identity.content_id_hex(),
         None,
         None,
         Some(Arc::clone(&prepared.map_archive)),
     )
-    .unwrap();
+    .expect("on-demand client binds to the loopback server");
     maps.request(3, 0);
     let deadline = Instant::now() + Duration::from_secs(3);
     let data = loop {

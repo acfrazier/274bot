@@ -782,8 +782,8 @@ fn jag(files: &[(&str, &[u8])]) -> Vec<u8> {
 
 fn bz2(data: &[u8]) -> Vec<u8> {
     let mut enc = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
-    enc.write_all(data).unwrap();
-    let out = enc.finish().unwrap();
+    enc.write_all(data).expect("gzip encoder accepts input");
+    let out = enc.finish().expect("gzip encoder finishes");
     assert!(out.starts_with(b"BZh"));
     out[4..].to_vec()
 }
@@ -796,6 +796,6 @@ fn g3(out: &mut Vec<u8>, value: i32) {
 
 fn gz(data: &[u8]) -> Vec<u8> {
     let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    enc.write_all(data).unwrap();
-    enc.finish().unwrap()
+    enc.write_all(data).expect("gzip encoder accepts input");
+    enc.finish().expect("gzip encoder finishes")
 }

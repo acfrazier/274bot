@@ -738,7 +738,7 @@ fn run_resource_failure(
         client
             .world
             .as_deref_mut()
-            .unwrap()
+            .expect("client has a loaded world")
             .add_dynamic(0, 50 * 128 + 64, 0, 50 * 128 + 64, 0, 0, 60, false)
             .expect("fixture dynamic sprite must fit the build area");
         assert_eq!(client.world.as_deref().unwrap().dynamic_count(), 1);

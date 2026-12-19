@@ -2,10 +2,6 @@
 //! Requires the orchestrator's already-running engine; it never starts or
 //! changes the server. Inputs are admitted only when PREPARE=1; all outputs,
 //! experience, levels, interfaces, animations and screenshots are server-driven.
-#![expect(
-    clippy::too_many_arguments,
-    reason = "live proof helpers pass session and evidence dependencies explicitly"
-)]
 use client::client::{CheatAdmission, Client, ClientConfig, ClientRevision, MiniMenuAction};
 use client::io::{ClientProt377, PacketObserver};
 use client::render::backend::FrameOutput;
@@ -65,14 +61,14 @@ impl PacketObserver for Outbound {
     fn packet_committed(&self, opcode: u8, encoded_length: usize) {
         self.0
             .lock()
-            .unwrap()
+            .expect("outbound packet log lock is not poisoned")
             .push(json!({"opcode":opcode,"encoded_length":encoded_length}));
     }
 
     fn observed_tick(&self, tick: u64, session: u64) {
         self.0
             .lock()
-            .unwrap()
+            .expect("outbound packet log lock is not poisoned")
             .push(json!({"player_info":tick,"session":session}));
     }
 }
@@ -203,11 +199,15 @@ fn find_location(
             }) {
                 continue;
             }
+            let world = c
+                .world
+                .as_deref()
+                .expect("scene world is loaded while searching locations");
             let codes = [
-                c.world.as_deref().unwrap().wall_type(c.minusedlevel, x, z),
-                c.world.as_deref().unwrap().decor_type(c.minusedlevel, x, z),
-                c.world.as_deref().unwrap().scene_type(c.minusedlevel, x, z),
-                c.world.as_deref().unwrap().gd_type(c.minusedlevel, x, z),
+                world.wall_type(c.minusedlevel, x, z),
+                world.decor_type(c.minusedlevel, x, z),
+                world.scene_type(c.minusedlevel, x, z),
+                world.gd_type(c.minusedlevel, x, z),
             ];
             for (layer, code) in codes.into_iter().enumerate() {
                 if code == 0 {
@@ -259,29 +259,22 @@ fn location_animation(c: &Client) -> Value {
     };
     let local_x = location.x - c.map_build_base_x;
     let local_z = location.z - c.map_build_base_z;
+    // find_location only returns a location it read from the loaded world.
+    let world = c
+        .world
+        .as_deref()
+        .expect("scene world holds the location find_location returned");
     let animation = match location.layer {
-        0 => c
-            .world
-            .as_deref()
-            .unwrap()
+        0 => world
             .get_wall(c.minusedlevel, local_x, local_z)
             .map(|object| (object.anim_seq, object.anim_shape, object.anim_angle)),
-        1 => c
-            .world
-            .as_deref()
-            .unwrap()
+        1 => world
             .get_decor(c.minusedlevel, local_x, local_z)
             .map(|object| (object.anim_seq, object.anim_shape, object.anim_angle)),
-        2 => c
-            .world
-            .as_deref()
-            .unwrap()
+        2 => world
             .get_scene(c.minusedlevel, local_x, local_z)
             .map(|object| (object.anim_seq, object.anim_shape, object.anim_angle)),
-        3 => c
-            .world
-            .as_deref()
-            .unwrap()
+        3 => world
             .get_gd(c.minusedlevel, local_x, local_z)
             .map(|object| (object.anim_seq, object.anim_shape, object.anim_angle)),
         _ => None,
@@ -377,14 +370,18 @@ fn action_state(c: &Client) -> Value {
 }
 
 fn packet_count(outbound: &Outbound) -> usize {
-    outbound.0.lock().unwrap().len()
+    outbound
+        .0
+        .lock()
+        .expect("outbound packet log lock is not poisoned")
+        .len()
 }
 
 fn packets_since(outbound: &Outbound, start: usize) -> Vec<Value> {
     outbound
         .0
         .lock()
-        .unwrap()
+        .expect("outbound packet log lock is not poisoned")
         .iter()
         .skip(start)
         .cloned()
@@ -392,7 +389,11 @@ fn packets_since(outbound: &Outbound, start: usize) -> Vec<Value> {
 }
 
 fn write_json(path: &Path, value: &Value) {
-    std::fs::write(path, serde_json::to_vec_pretty(value).unwrap()).unwrap();
+    std::fs::write(
+        path,
+        serde_json::to_vec_pretty(value).expect("evidence JSON serializes"),
+    )
+    .expect("evidence JSON file is writable");
 }
 
 fn persist_array(path: &Path, values: &[Value]) {
@@ -461,8 +462,10 @@ fn lossless_png(pixels: &[i32], width: usize, height: usize) -> Vec<u8> {
         }
     }
     let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-    encoder.write_all(&scanlines).unwrap();
-    let compressed = encoder.finish().unwrap();
+    encoder
+        .write_all(&scanlines)
+        .expect("in-memory zlib encoder accepts scanlines");
+    let compressed = encoder.finish().expect("in-memory zlib encoder finishes");
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
     let mut header = Vec::with_capacity(13);
     header.extend_from_slice(&(width as u32).to_be_bytes());
@@ -502,10 +505,11 @@ fn capture_stage(
         &full_path,
         lossless_png(&map.pixels, map.width as usize, map.height as usize),
     )
-    .unwrap();
+    .expect("stage screenshot is writable");
     let raw_path = root.join(format!("rust-{name}-raw512x334.png"));
     let viewport = viewport_pixels(&map.pixels, map.width as usize, map.height as usize);
-    std::fs::write(&raw_path, lossless_png(&viewport, 512, 334)).unwrap();
+    std::fs::write(&raw_path, lossless_png(&viewport, 512, 334))
+        .expect("stage viewport screenshot is writable");
     let record = json!({
         "stage":name,"screenshot":full_path,"raw512x334":raw_path,
         "state":full_state(c,&packets_since(outbound,0))
@@ -516,16 +520,34 @@ fn capture_stage(
     eprintln!("377 production stage {record}");
 }
 
-fn push_action(
-    root: &Path,
-    actions: &mut Vec<Value>,
-    outbound: &Outbound,
-    name: &str,
+/// One production action receipt: client state around the action and the
+/// outbound packets it emitted from `packet_start`.
+struct ActionReceipt<'a> {
+    name: &'a str,
     before: Value,
     after: Value,
     packet_start: usize,
     details: Value,
-) {
+}
+
+/// Evidence sinks and the seeding policy shared by every production phase.
+struct Proof<'a> {
+    root: &'a Path,
+    outbound: &'a Outbound,
+    prepare: bool,
+    stages: Vec<Value>,
+    actions: Vec<Value>,
+    interventions: Vec<Value>,
+}
+
+fn push_action(root: &Path, actions: &mut Vec<Value>, outbound: &Outbound, action: ActionReceipt) {
+    let ActionReceipt {
+        name,
+        before,
+        after,
+        packet_start,
+        details,
+    } = action;
     let receipt = json!({
         "action":name,"details":details,"before":before,"after":after,
         "packets":packets_since(outbound,packet_start)
@@ -540,18 +562,24 @@ fn record_intervention(root: &Path, interventions: &mut Vec<Value>, intervention
     persist_array(&root.join("interventions.json"), interventions);
 }
 
+/// The intervention `admit_cheat` just recorded, for attaching observed state.
+fn last_intervention(interventions: &mut [Value]) -> &mut serde_json::Map<String, Value> {
+    interventions
+        .last_mut()
+        .and_then(Value::as_object_mut)
+        .expect("admit_cheat just recorded a JSON-object intervention")
+}
+
 fn admit_cheat(
     c: &mut Client,
     r: &mut Renderer,
-    root: &Path,
-    interventions: &mut Vec<Value>,
-    prepare: bool,
+    p: &mut Proof<'_>,
     command: String,
     label: &str,
     mut ready: impl FnMut(&Client) -> bool,
 ) {
     assert!(
-        prepare,
+        p.prepare,
         "inventory/stat seeding requires CLIENT_377_PRODUCTION_PREPARE=1"
     );
     c.set_cheat_admission(CheatAdmission::Granted);
@@ -560,8 +588,8 @@ fn admit_cheat(
     assert!(sent, "admitted test-account cheat was sent: {label}");
     pump_until(c, r, 15, label, |client| ready(client));
     record_intervention(
-        root,
-        interventions,
+        p.root,
+        &mut p.interventions,
         json!({"label":label,"method":"admitted CLIENT_CHEAT to selected test account",
             "command":command,"result":"server-applied state observed"}),
     );
@@ -570,9 +598,7 @@ fn admit_cheat(
 fn ensure_item(
     c: &mut Client,
     r: &mut Renderer,
-    root: &Path,
-    interventions: &mut Vec<Value>,
-    prepare: bool,
+    p: &mut Proof<'_>,
     object: i32,
     cheat_name: &str,
     needed: i32,
@@ -591,60 +617,36 @@ fn ensure_item(
     admit_cheat(
         c,
         r,
-        root,
-        interventions,
-        prepare,
+        p,
         command,
         "seed only input inventory items",
         |client| inventory_count(client, object) >= needed,
     );
-    interventions
-        .last_mut()
-        .unwrap()
-        .as_object_mut()
-        .unwrap()
-        .insert("object".into(), json!(object));
-    interventions
-        .last_mut()
-        .unwrap()
-        .as_object_mut()
-        .unwrap()
-        .insert("before_count".into(), json!(before));
-    interventions
-        .last_mut()
-        .unwrap()
-        .as_object_mut()
-        .unwrap()
-        .insert("after_count".into(), json!(inventory_count(c, object)));
-    persist_array(&root.join("interventions.json"), interventions);
+    let intervention = last_intervention(&mut p.interventions);
+    intervention.insert("object".into(), json!(object));
+    intervention.insert("before_count".into(), json!(before));
+    intervention.insert("after_count".into(), json!(inventory_count(c, object)));
+    persist_array(&p.root.join("interventions.json"), &p.interventions);
 }
 
-fn prepare_smithing_baseline(
-    c: &mut Client,
-    r: &mut Renderer,
-    root: &Path,
-    interventions: &mut Vec<Value>,
-    prepare: bool,
-) {
+fn prepare_smithing_baseline(c: &mut Client, r: &mut Renderer, p: &mut Proof<'_>) {
     let level = c.stat_base_level[SMITHING];
     let xp = c.stat_xp[SMITHING];
-    if prepare && level != 1 {
+    if p.prepare && level != 1 {
         admit_cheat(
             c,
             r,
-            root,
-            interventions,
-            true,
+            p,
             "setstat smithing 1".to_owned(),
             "reset only Smithing to a level-one, zero-XP baseline",
             |client| client.stat_base_level[SMITHING] == 1 && client.stat_xp[SMITHING] == 0,
         );
-        let intervention = interventions.last_mut().unwrap().as_object_mut().unwrap();
+        let intervention = last_intervention(&mut p.interventions);
         intervention.insert("before_level".into(), json!(level));
         intervention.insert("before_xp".into(), json!(xp));
         intervention.insert("after_level".into(), json!(c.stat_base_level[SMITHING]));
         intervention.insert("after_xp".into(), json!(c.stat_xp[SMITHING]));
-        persist_array(&root.join("interventions.json"), interventions);
+        persist_array(&p.root.join("interventions.json"), &p.interventions);
     }
     assert_eq!(
         c.stat_base_level[SMITHING], 1,
@@ -835,7 +837,10 @@ fn resume_pause_chain(
 }
 
 fn await_firework_midpoint(c: &mut Client, r: &mut Renderer) {
-    let player = c.local_player.as_ref().unwrap();
+    let player = c
+        .local_player
+        .as_ref()
+        .expect("in-game client has a local player for the level-up firework");
     let spotanim = player.entity.spotanim_id;
     assert!(spotanim >= 0, "level-up firework was received");
     assert_eq!(
@@ -854,7 +859,8 @@ fn await_firework_midpoint(c: &mut Client, r: &mut Renderer) {
         .as_ref()
         .expect("firework frames");
     assert!(frames.len() > 1, "firework has an animated sequence");
-    let midpoint = i32::try_from(frames.len() / 2).unwrap();
+    let midpoint =
+        i32::try_from(frames.len() / 2).expect("sequence frame count fits a client frame index");
     eprintln!(
         "377 production firework {spotanim}, sequence {sequence}, {} frames, capture frame {midpoint}",
         frames.len()
@@ -900,7 +906,10 @@ fn walk_waypoint(
         client.scene_state == 2
     });
     let before = tile(c);
-    let player = c.local_player.as_ref().unwrap();
+    let player = c
+        .local_player
+        .as_ref()
+        .expect("loaded scene has a local player to walk");
     let (x, z) = (player.route_x[0], player.route_z[0]);
     assert!(
         c.tryMove(
@@ -1013,7 +1022,7 @@ fn varrock_road(c: &mut Client, r: &mut Renderer, actions: &mut Vec<Value>, nort
         .iter()
         .enumerate()
         .min_by_key(|(_, point)| (point.0 - current.0).abs() + (point.1 - current.1).abs())
-        .unwrap()
+        .expect("VARROCK_ROAD has waypoints")
         .0;
     if north {
         for &waypoint in &VARROCK_ROAD[start..] {
@@ -1115,7 +1124,7 @@ fn ensure_lumbridge(c: &mut Client, r: &mut Renderer, actions: &mut Vec<Value>) 
             )
         })
         .min_by_key(|(_, distance)| *distance)
-        .unwrap();
+        .expect("LUMBRIDGE_ROUTE has waypoints");
     assert!(
         route_distance <= 45,
         "selected mainland account is on the Draynor-Lumbridge route: {current:?}"
@@ -1179,7 +1188,13 @@ fn open_passage(
         Some("Open"),
         Some((position.0, position.1, 3)),
     ) {
-        actions.push(operate_location(c, closed, closed.option_index.unwrap()));
+        actions.push(operate_location(
+            c,
+            closed,
+            closed
+                .option_index
+                .expect("find_location matched the requested Open option"),
+        ));
         pump_until(c, r, 30, "door opened by server", |client| {
             find_location(
                 client,
@@ -1259,7 +1274,8 @@ fn use_item_on_location(c: &mut Client, object: i32, location: LoadedLocation) -
     let source = select_item(c, object);
     let receipt = json!({"source":source,"location":location.id,
         "typecode":location.code,"tile":[location.x,location.z],
-        "name":c.cache.resolve_loc(location.id as usize,&c.var).unwrap().name,
+        "name":c.cache.resolve_loc(location.id as usize,&c.var)
+            .expect("find_location resolved this loc id").name,
         "input":"production doAction(USEHELD_START), doAction(USEHELD_ONLOC) on actual scene typecode"});
     c.menu_action[0] = MiniMenuAction::USEHELD_ONLOC;
     c.menu_param_a[0] = location.code;
@@ -1309,7 +1325,9 @@ fn click_smithing_product(c: &mut Client, r: &mut Renderer, root: i32, object: i
         "one smithing product slot for item {object}"
     );
     let (component, slot) = slots[0];
-    let item_component = c.if_(component as usize).unwrap();
+    let item_component = c
+        .if_(component as usize)
+        .expect("smithing product slot names a loaded interface component");
     assert!(
         item_component.width > 0,
         "smithing product grid has a positive column count"
@@ -1477,15 +1495,17 @@ fn cook_range(
         root,
         actions,
         outbound,
-        "cook-x-one",
-        before,
-        x_after,
-        packet_start,
-        json!({"input":use_receipt,"button_component":x_button,
-            "amount_prompt":prompt,"requested_amount":1,
-            "cooked_delta":cooked_delta_x,
-            "burnt_delta":1-cooked_delta_x,"xp_per_success":SHRIMP_XP/10,
-            "levelup":cooked_levelup}),
+        ActionReceipt {
+            name: "cook-x-one",
+            before,
+            after: x_after,
+            packet_start,
+            details: json!({"input":use_receipt,"button_component":x_button,
+                "amount_prompt":prompt,"requested_amount":1,
+                "cooked_delta":cooked_delta_x,
+                "burnt_delta":1-cooked_delta_x,"xp_per_success":SHRIMP_XP/10,
+                "levelup":cooked_levelup}),
+        },
     );
     capture_stage(c, r, root, outbound, stages, "cook-x-one-complete");
 
@@ -1552,14 +1572,16 @@ fn cook_range(
         root,
         actions,
         outbound,
-        "cook-all-remaining",
-        before_all,
-        all_after,
-        packet_start_all,
-        json!({"input":all_use,"button_component":all_button,
-            "requested_amount":remaining,"cooked_delta":cooked_delta_all,
-            "burnt_delta":burnt_delta_all,"xp_per_success":SHRIMP_XP/10,
-            "cooking_levelups":levelup_number}),
+        ActionReceipt {
+            name: "cook-all-remaining",
+            before: before_all,
+            after: all_after,
+            packet_start: packet_start_all,
+            details: json!({"input":all_use,"button_component":all_button,
+                "requested_amount":remaining,"cooked_delta":cooked_delta_all,
+                "burnt_delta":burnt_delta_all,"xp_per_success":SHRIMP_XP/10,
+                "cooking_levelups":levelup_number}),
+        },
     );
     capture_stage(c, r, root, outbound, stages, "cook-all-complete");
 }
@@ -1567,16 +1589,12 @@ fn cook_range(
 fn smelt_once(
     c: &mut Client,
     r: &mut Renderer,
-    root: &Path,
-    outbound: &Outbound,
-    stages: &mut Vec<Value>,
-    actions: &mut Vec<Value>,
-    interventions: &mut Vec<Value>,
-    prepare: bool,
+    p: &mut Proof<'_>,
     furnace: LoadedLocation,
     action_name: &str,
     levelup_stage_name: &str,
 ) -> bool {
+    let (root, outbound, prepare) = (p.root, p.outbound, p.prepare);
     let needed_slots = usize::from(inventory_count(c, COPPER_ORE) == 0)
         + usize::from(inventory_count(c, TIN_ORE) == 0);
     while inventory_free_slots(c) < needed_slots {
@@ -1604,7 +1622,7 @@ fn smelt_once(
         });
         record_intervention(
             root,
-            interventions,
+            &mut p.interventions,
             json!({"kind":"natural_drop_bronze_bar_for_capacity","object":BRONZE_BAR,
                 "slot":slot,"component":INVENTORY,
                 "input":"production doAction(OP_HELD5), real server inventory response",
@@ -1613,17 +1631,8 @@ fn smelt_once(
                 "outbound_start":packet_start,"outbound_end":packet_count(outbound)}),
         );
     }
-    ensure_item(
-        c,
-        r,
-        root,
-        interventions,
-        prepare,
-        COPPER_ORE,
-        "copper_ore",
-        1,
-    );
-    ensure_item(c, r, root, interventions, prepare, TIN_ORE, "tin_ore", 1);
+    ensure_item(c, r, p, COPPER_ORE, "copper_ore", 1);
+    ensure_item(c, r, p, TIN_ORE, "tin_ore", 1);
     let before = action_state(c);
     let packet_start = packet_count(outbound);
     let copper_before = inventory_count(c, COPPER_ORE);
@@ -1649,8 +1658,8 @@ fn smelt_once(
     let leveled = c.stat_base_level[SMITHING] > level_before;
     if leveled {
         await_firework_midpoint(c, r);
-        capture_stage(c, r, root, outbound, stages, levelup_stage_name);
-        resume_pause_chain(c, r, root, outbound, stages, levelup_stage_name);
+        capture_stage(c, r, root, outbound, &mut p.stages, levelup_stage_name);
+        resume_pause_chain(c, r, root, outbound, &mut p.stages, levelup_stage_name);
         pump_until(
             c,
             r,
@@ -1674,33 +1683,27 @@ fn smelt_once(
     let after = action_state(c);
     push_action(
         root,
-        actions,
+        &mut p.actions,
         outbound,
-        action_name,
-        before,
-        after,
-        packet_start,
-        json!({"input":input,"expected_product":BRONZE_BAR,
-            "copper_delta":-1,"tin_delta":-1,"bar_delta":1,
-            "smithing_xp_delta":c.stat_xp[SMITHING]-xp_before,
-            "script_deci_xp":BRONZE_BAR_XP,"levelup":leveled,
-            "source":"content/scripts/skill_smithing/scripts/smelting/smelting.rs2:28-102"}),
+        ActionReceipt {
+            name: action_name,
+            before,
+            after,
+            packet_start,
+            details: json!({"input":input,"expected_product":BRONZE_BAR,
+                "copper_delta":-1,"tin_delta":-1,"bar_delta":1,
+                "smithing_xp_delta":c.stat_xp[SMITHING]-xp_before,
+                "script_deci_xp":BRONZE_BAR_XP,"levelup":leveled,
+                "source":"content/scripts/skill_smithing/scripts/smelting/smelting.rs2:28-102"}),
+        },
     );
     leveled
 }
 
-fn smith_bronze_dagger(
-    c: &mut Client,
-    r: &mut Renderer,
-    root: &Path,
-    outbound: &Outbound,
-    stages: &mut Vec<Value>,
-    actions: &mut Vec<Value>,
-    interventions: &mut Vec<Value>,
-    prepare: bool,
-    anvil: LoadedLocation,
-) {
-    ensure_item(c, r, root, interventions, prepare, HAMMER, "hammer", 1);
+fn smith_bronze_dagger(c: &mut Client, r: &mut Renderer, p: &mut Proof<'_>, anvil: LoadedLocation) {
+    ensure_item(c, r, p, HAMMER, "hammer", 1);
+    let (root, outbound) = (p.root, p.outbound);
+    let stages = &mut p.stages;
     let packet_start = packet_count(outbound);
     let use_receipt = use_item_on_location(c, BRONZE_BAR, anvil);
     pump_until(c, r, 20, "server smithing product interface", |client| {
@@ -1755,33 +1758,34 @@ fn smith_bronze_dagger(
     let after = action_state(c);
     push_action(
         root,
-        actions,
+        &mut p.actions,
         outbound,
-        "smith-bronze-dagger",
-        before,
-        after,
-        packet_start,
-        json!({"anvil_use":use_receipt,"product_action":action,
-            "expected_product":BRONZE_DAGGER,"bar_delta":-1,"dagger_delta":1,
-            "smithing_xp_delta":c.stat_xp[SMITHING]-xp_before,
-            "script_deci_xp":BRONZE_DAGGER_XP,"levelup":leveled,
-            "source":"content/scripts/skill_smithing/scripts/smithing/smithing.rs2:200-273; content/scripts/skill_smithing/configs/smithing/smithing.dbrow:1-10"}),
+        ActionReceipt {
+            name: "smith-bronze-dagger",
+            before,
+            after,
+            packet_start,
+            details: json!({"anvil_use":use_receipt,"product_action":action,
+                "expected_product":BRONZE_DAGGER,"bar_delta":-1,"dagger_delta":1,
+                "smithing_xp_delta":c.stat_xp[SMITHING]-xp_before,
+                "script_deci_xp":BRONZE_DAGGER_XP,"levelup":leveled,
+                "source":"content/scripts/skill_smithing/scripts/smithing/smithing.rs2:200-273; content/scripts/skill_smithing/configs/smithing/smithing.dbrow:1-10"}),
+        },
     );
-    capture_stage(c, r, root, outbound, stages, "anvil-bronze-dagger-complete");
+    capture_stage(
+        c,
+        r,
+        root,
+        outbound,
+        &mut p.stages,
+        "anvil-bronze-dagger-complete",
+    );
 }
 
-fn record_fletching_attempt(
-    c: &mut Client,
-    r: &mut Renderer,
-    root: &Path,
-    outbound: &Outbound,
-    stages: &mut Vec<Value>,
-    actions: &mut Vec<Value>,
-    interventions: &mut Vec<Value>,
-    prepare: bool,
-) {
-    ensure_item(c, r, root, interventions, prepare, KNIFE, "knife", 1);
-    ensure_item(c, r, root, interventions, prepare, LOGS, "logs", 1);
+fn record_fletching_attempt(c: &mut Client, r: &mut Renderer, p: &mut Proof<'_>) {
+    ensure_item(c, r, p, KNIFE, "knife", 1);
+    ensure_item(c, r, p, LOGS, "logs", 1);
+    let (root, outbound) = (p.root, p.outbound);
     let before = action_state(c);
     let packet_start = packet_count(outbound);
     let knife_before = inventory_count(c, KNIFE);
@@ -1799,33 +1803,27 @@ fn record_fletching_attempt(
     let after = action_state(c);
     push_action(
         root,
-        actions,
+        &mut p.actions,
         outbound,
-        "knife-on-logs-attempt",
-        before,
-        after,
-        packet_start,
-        json!({"input":input,"observation_only":true,
-            "knife_delta":inventory_count(c,KNIFE)-knife_before,
-            "logs_delta":inventory_count(c,LOGS)-logs_before,
-            "xp_delta":c.stat_xp[9]-xp_before,
-            "product_or_quantity_choice_assumed":false}),
+        ActionReceipt {
+            name: "knife-on-logs-attempt",
+            before,
+            after,
+            packet_start,
+            details: json!({"input":input,"observation_only":true,
+                "knife_delta":inventory_count(c,KNIFE)-knife_before,
+                "logs_delta":inventory_count(c,LOGS)-logs_before,
+                "xp_delta":c.stat_xp[9]-xp_before,
+                "product_or_quantity_choice_assumed":false}),
+        },
     );
-    capture_stage(c, r, root, outbound, stages, "fletching-observation");
+    capture_stage(c, r, root, outbound, &mut p.stages, "fletching-observation");
 }
 
-fn spin_one_wool(
-    c: &mut Client,
-    r: &mut Renderer,
-    root: &Path,
-    outbound: &Outbound,
-    stages: &mut Vec<Value>,
-    actions: &mut Vec<Value>,
-    interventions: &mut Vec<Value>,
-    prepare: bool,
-    wheel: LoadedLocation,
-) {
-    ensure_item(c, r, root, interventions, prepare, WOOL, "wool", 1);
+fn spin_one_wool(c: &mut Client, r: &mut Renderer, p: &mut Proof<'_>, wheel: LoadedLocation) {
+    ensure_item(c, r, p, WOOL, "wool", 1);
+    let (root, outbound) = (p.root, p.outbound);
+    let stages = &mut p.stages;
     let before = action_state(c);
     let packet_start = packet_count(outbound);
     let wool_before = inventory_count(c, WOOL);
@@ -1835,7 +1833,12 @@ fn spin_one_wool(
     let wheel_before = location_animation(c);
     let scene_generation = c.gens.scene;
     let player_generation = c.gens.player_info;
-    let player_sequence_before = c.local_player.as_ref().unwrap().entity.primary_anim;
+    let player_sequence_before = c
+        .local_player
+        .as_ref()
+        .expect("in-game client has a local player before spinning")
+        .entity
+        .primary_anim;
     capture_stage(c, r, root, outbound, stages, "spinning-wheel-before");
     let input = use_item_on_location(c, WOOL, wheel);
     pump_until(
@@ -1861,31 +1864,41 @@ fn spin_one_wool(
     );
     assert_eq!(c.stat_base_level[CRAFTING], level_before);
     let after_animation = location_animation(c);
-    let player_sequence = c.local_player.as_ref().unwrap().entity.primary_anim;
+    let player_sequence = c
+        .local_player
+        .as_ref()
+        .expect("pump_until observed the local player's spinning sequence")
+        .entity
+        .primary_anim;
     assert!(
         player_sequence >= 0,
         "server sent the spinning player sequence"
     );
     assert_ne!(after_animation, Value::Null);
     assert!(
-        after_animation["anim_seq"].as_i64().unwrap() >= 0,
+        after_animation["anim_seq"]
+            .as_i64()
+            .expect("location_animation records an integer anim_seq")
+            >= 0,
         "server LOC_ANIM sequence is stored on the actual scene slot"
     );
     let after = action_state(c);
     push_action(
         root,
-        actions,
+        &mut p.actions,
         outbound,
-        "spin-wool-on-wheel",
-        before,
-        after,
-        packet_start,
-        json!({"input":input,"scene_before":wheel_before,
-            "scene_after":after_animation,"player_sequence_before":player_sequence_before,
-            "player_sequence":player_sequence,"wool_delta":-1,
-            "ball_of_wool_delta":1,"crafting_xp_delta":c.stat_xp[CRAFTING]-xp_before,
-            "script_deci_xp":WOOL_XP,
-            "source":"content/scripts/skill_crafting/scripts/spinning/spinning.rs2:43-64; content/scripts/skill_crafting/configs/spinning/spinning.struct:8-12"}),
+        ActionReceipt {
+            name: "spin-wool-on-wheel",
+            before,
+            after,
+            packet_start,
+            details: json!({"input":input,"scene_before":wheel_before,
+                "scene_after":after_animation,"player_sequence_before":player_sequence_before,
+                "player_sequence":player_sequence,"wool_delta":-1,
+                "ball_of_wool_delta":1,"crafting_xp_delta":c.stat_xp[CRAFTING]-xp_before,
+                "script_deci_xp":WOOL_XP,
+                "source":"content/scripts/skill_crafting/scripts/spinning/spinning.rs2:43-64; content/scripts/skill_crafting/configs/spinning/spinning.struct:8-12"}),
+        },
     );
     let leveled = handle_levelup_pause(
         c,
@@ -1924,7 +1937,13 @@ fn climb_up_to_spinner(
     )
     .expect("actual Lumbridge south staircase on plane 0");
     walk_near(c, r, (stair.x, stair.z), actions);
-    let receipt = operate_location(c, stair, stair.option_index.unwrap());
+    let receipt = operate_location(
+        c,
+        stair,
+        stair
+            .option_index
+            .expect("find_location matched the requested Climb-up option"),
+    );
     actions.push(receipt);
     pump_until(c, r, 30, "Climb-up server destination", |client| {
         client.minusedlevel == 1 && tile(client) == (3205, 3209)
@@ -1959,23 +1978,20 @@ fn descend_to_furnace(c: &mut Client, r: &mut Renderer, actions: &mut Vec<Value>
     )
     .expect("actual Lumbridge staircase on plane 1");
     // The production location action approaches the full staircase footprint.
-    actions.push(operate_location(c, stair, stair.option_index.unwrap()));
+    actions.push(operate_location(
+        c,
+        stair,
+        stair
+            .option_index
+            .expect("find_location matched the requested Climb-down option"),
+    ));
     pump_until(c, r, 30, "Climb-down server destination", |client| {
         client.minusedlevel == 0 && tile(client) == (3205, 3209)
     });
 }
 
-fn run_phase(
-    c: &mut Client,
-    r: &mut Renderer,
-    root: &Path,
-    outbound: &Outbound,
-    stages: &mut Vec<Value>,
-    actions: &mut Vec<Value>,
-    interventions: &mut Vec<Value>,
-    phase: &str,
-    prepare: bool,
-) {
+fn run_phase(c: &mut Client, r: &mut Renderer, p: &mut Proof<'_>, phase: &str) {
+    let (root, outbound) = (p.root, p.outbound);
     let all = phase == "all";
     if all
         || phase == "furnace"
@@ -1984,127 +2000,80 @@ fn run_phase(
         || phase == "cook"
         || phase == "craft"
     {
-        descend_to_furnace(c, r, actions);
-        ensure_lumbridge(c, r, actions);
+        descend_to_furnace(c, r, &mut p.actions);
+        ensure_lumbridge(c, r, &mut p.actions);
     }
 
     if all || phase == "furnace" {
-        let furnace = approach_furnace(c, r, actions);
-        ensure_item(
-            c,
-            r,
-            root,
-            interventions,
-            prepare,
-            COPPER_ORE,
-            "copper_ore",
-            1,
-        );
-        ensure_item(c, r, root, interventions, prepare, TIN_ORE, "tin_ore", 1);
-        capture_stage(c, r, root, outbound, stages, "furnace-before-bronze-smelt");
-        smelt_once(
+        let furnace = approach_furnace(c, r, &mut p.actions);
+        ensure_item(c, r, p, COPPER_ORE, "copper_ore", 1);
+        ensure_item(c, r, p, TIN_ORE, "tin_ore", 1);
+        capture_stage(
             c,
             r,
             root,
             outbound,
-            stages,
-            actions,
-            interventions,
-            prepare,
+            &mut p.stages,
+            "furnace-before-bronze-smelt",
+        );
+        smelt_once(
+            c,
+            r,
+            p,
             furnace,
             "smelt-one-bronze-bar",
             "levelup-from-first-smelt",
         );
-        capture_stage(c, r, root, outbound, stages, "furnace-bronze-bar-complete");
-    }
-
-    if all || phase == "anvil" {
-        leave_furnace(c, r, actions);
-        let anvil = approach_anvil(c, r, actions);
-        if phase == "anvil" {
-            ensure_item(
-                c,
-                r,
-                root,
-                interventions,
-                prepare,
-                BRONZE_BAR,
-                "bronze_bar",
-                1,
-            );
-        }
-        smith_bronze_dagger(
+        capture_stage(
             c,
             r,
             root,
             outbound,
-            stages,
-            actions,
-            interventions,
-            prepare,
-            anvil,
+            &mut p.stages,
+            "furnace-bronze-bar-complete",
         );
-        leave_anvil(c, r, actions);
+    }
+
+    if all || phase == "anvil" {
+        leave_furnace(c, r, &mut p.actions);
+        let anvil = approach_anvil(c, r, &mut p.actions);
+        if phase == "anvil" {
+            ensure_item(c, r, p, BRONZE_BAR, "bronze_bar", 1);
+        }
+        smith_bronze_dagger(c, r, p, anvil);
+        leave_anvil(c, r, &mut p.actions);
     }
 
     if all || phase == "cook" {
-        let range = approach_range(c, r, actions);
-        ensure_item(
-            c,
-            r,
-            root,
-            interventions,
-            prepare,
-            RAW_SHRIMP,
-            "raw_shrimp",
-            6,
-        );
+        let range = approach_range(c, r, &mut p.actions);
+        ensure_item(c, r, p, RAW_SHRIMP, "raw_shrimp", 6);
         let raw_count = inventory_count(c, RAW_SHRIMP);
         assert!(
             (3..=27).contains(&raw_count),
             "preserve room for the All batch and later inputs"
         );
-        cook_range(c, r, root, outbound, stages, actions, range);
+        cook_range(c, r, root, outbound, &mut p.stages, &mut p.actions, range);
     }
 
     if all || phase == "fletch" {
-        record_fletching_attempt(
-            c,
-            r,
-            root,
-            outbound,
-            stages,
-            actions,
-            interventions,
-            prepare,
-        );
+        record_fletching_attempt(c, r, p);
     }
 
     if all || phase == "craft" {
         if tile(c) != (3208, 3213) {
-            approach_cook(c, r, actions);
+            approach_cook(c, r, &mut p.actions);
         }
-        leave_kitchen(c, r, actions);
-        let wheel = climb_up_to_spinner(c, r, actions);
-        spin_one_wool(
-            c,
-            r,
-            root,
-            outbound,
-            stages,
-            actions,
-            interventions,
-            prepare,
-            wheel,
-        );
+        leave_kitchen(c, r, &mut p.actions);
+        let wheel = climb_up_to_spinner(c, r, &mut p.actions);
+        spin_one_wool(c, r, p, wheel);
     }
 
     if all || phase == "levelup" {
-        descend_to_furnace(c, r, actions);
-        ensure_lumbridge(c, r, actions);
-        let furnace = approach_furnace(c, r, actions);
+        descend_to_furnace(c, r, &mut p.actions);
+        ensure_lumbridge(c, r, &mut p.actions);
+        let furnace = approach_furnace(c, r, &mut p.actions);
         if phase == "levelup" {
-            prepare_smithing_baseline(c, r, root, interventions, prepare);
+            prepare_smithing_baseline(c, r, p);
             let pitch_before = c.orbit_camera_pitch;
             c.shell.key_held[3] = 1;
             pump_until(
@@ -2117,7 +2086,7 @@ fn run_phase(
             c.shell.key_held[3] = 0;
             record_intervention(
                 root,
-                interventions,
+                &mut p.interventions,
                 json!({"kind":"camera_framing","input":"GameShell held Up-arrow",
                     "pitch_before":pitch_before,"pitch_after":c.orbit_camera_pitch,
                     "note":"view framing only; no player, skill, inventory or world mutation"}),
@@ -2129,12 +2098,7 @@ fn run_phase(
             let did_level = smelt_once(
                 c,
                 r,
-                root,
-                outbound,
-                stages,
-                actions,
-                interventions,
-                prepare,
+                p,
                 furnace,
                 &format!("levelup-bronze-smelt-{}", index + 1),
                 "smithing-levelup-dialog-firework",
@@ -2162,7 +2126,7 @@ fn run_phase(
             r,
             root,
             outbound,
-            stages,
+            &mut p.stages,
             "smithing-levelup-after-resume",
         );
     }
@@ -2171,7 +2135,12 @@ fn run_phase(
 fn server_logout(c: &mut Client, r: &mut Renderer) -> String {
     // Same real clientButton gate as live_login_377; don't leave a phase's
     // account connected while the next phase attempts to log in.
-    assert_eq!(c.if_(2458).unwrap().client_code, 205);
+    assert_eq!(
+        c.if_(2458)
+            .expect("377 logout button component 2458 is loaded")
+            .client_code,
+        205
+    );
     c.menu_action[0] = MiniMenuAction::IF_BUTTON;
     c.menu_param_a[0] = 0;
     c.menu_param_b[0] = 0;
@@ -2184,7 +2153,10 @@ fn server_logout(c: &mut Client, r: &mut Renderer) -> String {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!c.ingame, "server acknowledged phase logout");
-    let reason = c.take_session_exit_reason().unwrap().to_string();
+    let reason = c
+        .take_session_exit_reason()
+        .expect("server logout leaves a session exit reason")
+        .to_string();
     assert!(reason.contains("server_logout"), "{reason}");
     reason
 }
@@ -2259,8 +2231,8 @@ fn live_production_377_smelt_smith_cook_fletch_craft_and_levelup() {
         );
     }
     persist_array(&root.join("interventions.json"), &interventions);
-    let mut actions = Vec::new();
-    let mut stages = Vec::new();
+    let actions = Vec::new();
+    let stages = Vec::new();
     persist_array(&root.join("actions.json"), &actions);
     persist_array(&root.join("stages.json"), &stages);
 
@@ -2304,20 +2276,24 @@ fn live_production_377_smelt_smith_cook_fletch_craft_and_levelup() {
                 && client.stat_base_level[CRAFTING] >= 1
         },
     );
-    if phase == "all" || phase == "levelup" {
-        prepare_smithing_baseline(&mut c, &mut r, &root, &mut interventions, prepare);
-    }
-    run_phase(
-        &mut c,
-        &mut r,
-        &root,
-        &outbound,
-        &mut stages,
-        &mut actions,
-        &mut interventions,
-        &phase,
+    let mut proof = Proof {
+        root: &root,
+        outbound: &outbound,
         prepare,
-    );
+        stages,
+        actions,
+        interventions,
+    };
+    if phase == "all" || phase == "levelup" {
+        prepare_smithing_baseline(&mut c, &mut r, &mut proof);
+    }
+    run_phase(&mut c, &mut r, &mut proof, &phase);
+    let Proof {
+        stages,
+        actions,
+        interventions,
+        ..
+    } = proof;
     let final_state = full_state(&c, &packets_since(&outbound, 0));
     let logout_start = packet_count(&outbound);
     let logout = server_logout(&mut c, &mut r);

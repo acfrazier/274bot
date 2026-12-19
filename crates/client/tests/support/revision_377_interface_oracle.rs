@@ -97,7 +97,7 @@ pub fn assert_archive(archive: &InterfaceArchive377, data: &[u8]) {
         .map(|id| {
             archive
                 .get(id as i32)
-                .unwrap()
+                .expect("archive contains the interface record")
                 .map_or(Value::Null, |com| fields(&com))
         })
         .collect();
@@ -115,13 +115,13 @@ pub fn assert_archive(archive: &InterfaceArchive377, data: &[u8]) {
         let hash = format!("{:x}", Sha256::digest(serde_json::to_vec(&values).unwrap()));
         assert_eq!(
             hash,
-            digest.as_str().unwrap(),
+            digest.as_str().expect("fixture field is a string"),
             "interface.{field}, all populated and absent slots"
         );
     }
     for (id, sample) in expected["samples"].as_object().unwrap() {
         assert_eq!(
-            &rows[id.parse::<usize>().unwrap()],
+            &rows[id.parse::<usize>().expect("id parses as usize")],
             sample,
             "interface sample {id}"
         );
@@ -132,10 +132,10 @@ pub fn assert_archive(archive: &InterfaceArchive377, data: &[u8]) {
     let mut layer = -1;
     let mut records = Vec::new();
     while reader.pos < reader.data.len() {
-        let mut id = reader.g2().unwrap();
+        let mut id = reader.g2().expect("record stream has a u16");
         if id == 65535 {
-            layer = reader.g2().unwrap();
-            id = reader.g2().unwrap();
+            layer = reader.g2().expect("record stream has a u16");
+            id = reader.g2().expect("record stream has a u16");
         }
         let start = reader.pos;
         IfType377::decode(id, layer, &mut reader).unwrap();
@@ -151,7 +151,7 @@ pub fn assert_archive(archive: &InterfaceArchive377, data: &[u8]) {
             reader.pos
         ));
     }
-    reader.finish().unwrap();
+    reader.finish().expect("encoder finishes");
     assert_eq!(
         records.len() as u64,
         fixture["interface_records"]["count"].as_u64().unwrap()

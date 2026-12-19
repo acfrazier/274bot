@@ -46,7 +46,7 @@ fn injected_device_wins_over_self_init_and_later_injections() {
     // Inject the "panel" device before any renderer exists, then a second
     // (later) injection: the first context wins — a slot renderer must
     // never create its own device after the panel injected.
-    inject_device(device.clone(), queue.clone());
+    inject_device(device.clone(), queue);
     inject_device(other, other_queue);
     // Force a self-init to fail: `try_new` still succeeds, which proves
     // the injected context (not a fresh self-init) satisfies the backend.

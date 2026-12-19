@@ -49,7 +49,7 @@ fn bits(fields: &[(usize, u32)]) -> Vec<u8> {
             if position % 8 == 0 {
                 bytes.push(0);
             }
-            let last = bytes.last_mut().unwrap();
+            let last = bytes.last_mut().expect("buffer is not empty");
             *last |= (((value >> shift) & 1) as u8) << (7 - position % 8);
             position += 1;
         }
@@ -563,8 +563,8 @@ fn seed_npc(c: &mut Client) {
     c.npc_count = 1;
     c.npc_ids[0] = 3;
     c.npc[3] = Some(Box::new(ClientNpc::default()));
-    c.npc[3].as_mut().unwrap().route_x[0] = 8;
-    c.npc[3].as_mut().unwrap().route_z[0] = 9;
+    c.npc[3].as_mut().expect("npc slot 3 is populated").route_x[0] = 8;
+    c.npc[3].as_mut().expect("npc slot 3 is populated").route_z[0] = 9;
 }
 
 fn seed_remote(c: &mut Client) {

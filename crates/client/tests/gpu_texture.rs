@@ -253,7 +253,7 @@ fn probe_mesh(
             .expect("unscoped probe wall stays within its render budget");
     }
     rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
-        .unwrap();
+        .expect("visibility calculation resets");
     let mut mesh = SceneMesh::default();
     rw.capture_scene(
         &mut world,
@@ -268,7 +268,7 @@ fn probe_mesh(
         128,
         &mut mesh,
     )
-    .unwrap();
+    .expect("scene capture succeeds");
     mesh
 }
 
@@ -278,8 +278,8 @@ fn probe_mesh(
 /// many real 289 loc faces do by a few texels.
 fn zero_crossing_probe_model(texture: i32) -> client::dash3d::Model {
     let mut model = address_probe_model(texture, true);
-    let x = model.point_x.as_mut().unwrap();
-    let y = model.point_y.as_mut().unwrap();
+    let x = model.point_x.as_mut().expect("model has point_x");
+    let y = model.point_y.as_mut().expect("model has point_y");
     (x[4], y[4]) = (-30, -25); // P: (u, v) = (0, 0)
     (x[5], y[5]) = (90, -25); // M: u = 1
     (x[6], y[6]) = (-30, 155); // N: v = 1
@@ -327,7 +327,7 @@ fn filter_probe_mesh(
         .expect("unscoped filter probe wall stays within its render budget");
     }
     rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
-        .unwrap();
+        .expect("visibility calculation resets");
     let mut mesh = SceneMesh::default();
     rw.capture_scene(
         &mut world,
@@ -342,7 +342,7 @@ fn filter_probe_mesh(
         128,
         &mut mesh,
     )
-    .unwrap();
+    .expect("scene capture succeeds");
     mesh
 }
 
@@ -384,12 +384,12 @@ fn animated_frame(
     client
         .world
         .as_deref_mut()
-        .unwrap()
+        .expect("client has a loaded world")
         .set_wall(0, 1, 2, 2000, 8, 0, 0, 0, 0, 0, 0, 0);
     renderer
         .world
         .set_wall_model(
-            client.world.as_deref().unwrap(),
+            client.world.as_deref().expect("client has a loaded world"),
             0,
             1,
             2,
@@ -442,7 +442,7 @@ fn textured_wall_mesh(
     )
     .expect("unscoped textured wall stays within its render budget");
     rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
-        .unwrap();
+        .expect("visibility calculation resets");
     let mut mesh = SceneMesh::default();
     rw.capture_scene(
         &mut world,
@@ -457,7 +457,7 @@ fn textured_wall_mesh(
         128,
         &mut mesh,
     )
-    .unwrap();
+    .expect("scene capture succeeds");
     (rw, world, mesh)
 }
 
@@ -912,7 +912,7 @@ fn gpu_lowmem_texture_samples_the_full_128px_layer() {
     pix.set_clipping(512, 334);
     pix.low_mem = true;
     let tex = quadrant_texture();
-    pix.textures[TEXTURE_QUAD as usize] = Some(tex.clone());
+    pix.textures[TEXTURE_QUAD as usize] = Some(tex);
     pix.tex_pal[TEXTURE_QUAD as usize] = Some(vec![0, 0xff0000, 0x00ff00, 0x0000ff, 0xffff00]);
 
     let mut world = flat_world();

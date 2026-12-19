@@ -35,14 +35,14 @@ fn engine_fixture() -> Vec<u8> {
         serde_json::from_str(include_str!("fixtures/revision_377/packets.json")).unwrap();
     let case = corpus["cases"]
         .as_array()
-        .unwrap()
+        .expect("corpus cases is an array")
         .iter()
         .find(|case| case["name"] == "RebuildRegion")
-        .unwrap();
+        .expect("corpus contains the RebuildRegion case");
     assert_eq!(case["origin"], "original-engine-encoder");
     case["payload_hex"]
         .as_str()
-        .unwrap()
+        .expect("payload_hex is a string")
         .as_bytes()
         .as_chunks::<2>()
         .0

@@ -18,7 +18,7 @@ fn temp_dir(name: &str) -> PathBuf {
         thread::current().id()
     ));
     let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
+    std::fs::create_dir_all(&path).expect("output directory is created");
     path
 }
 
@@ -59,13 +59,13 @@ fn drain_request(stream: &mut TcpStream) -> String {
     let mut request = Vec::new();
     let mut buf = [0u8; 1024];
     while !request.windows(4).any(|window| window == b"\r\n\r\n") {
-        let read = stream.read(&mut buf).unwrap();
+        let read = stream.read(&mut buf).expect("fixture socket read succeeds");
         if read == 0 {
             break;
         }
         request.extend_from_slice(&buf[..read]);
     }
-    String::from_utf8(request).unwrap()
+    String::from_utf8(request).expect("request is valid UTF-8")
 }
 
 fn crc_body(checksums: &[i32; 9]) -> Vec<u8> {
@@ -137,7 +137,7 @@ fn write_empty_cache(dir: &Path) -> [i32; 9] {
         } else {
             EMPTY_JAG.to_vec()
         };
-        std::fs::write(dir.join(name), &bytes).unwrap();
+        std::fs::write(dir.join(name), &bytes).expect("output file is written");
         checksums[index + 1] = Packet::getcrc(&bytes, 0, bytes.len());
     }
     checksums
@@ -237,7 +237,7 @@ fn bound_maininit_uses_asset_endpoint_cache_and_expected_crc() {
     let (asset_port, server) = serve_http_once(crc_body(&checksums));
     let game_listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let game_port = game_listener.local_addr().unwrap().port();
-    let mut config = profile_config(cache.clone(), game_port, asset_port);
+    let mut config = profile_config(cache, game_port, asset_port);
     config.expected_crc = Some(checksums);
     let profile = Arc::new(ClientSessionProfile::new(config).unwrap());
     let mut client = shared_client(profile).unwrap();

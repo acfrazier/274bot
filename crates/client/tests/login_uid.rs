@@ -40,9 +40,13 @@ fn two_clients_get_distinct_login_uids() {
 /// 16 threads constructing at once cannot collide on the same `login_uid`.
 #[test]
 fn concurrent_clients_get_distinct_login_uids() {
-    let handles: Vec<_> = (0..16)
-        .map(|_| thread::spawn(|| isolation::IsolatedClient::with_default_config(cfg()).login_uid))
-        .collect();
+    // Spawn every constructor before joining any so they run concurrently.
+    let mut handles = Vec::with_capacity(16);
+    for _ in 0..16 {
+        handles.push(thread::spawn(|| {
+            isolation::IsolatedClient::with_default_config(cfg()).login_uid
+        }));
+    }
     let uids: Vec<i32> = handles.into_iter().map(|h| h.join().unwrap()).collect();
     for uid in &uids {
         assert_ne!(*uid, 0);

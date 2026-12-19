@@ -114,8 +114,8 @@ fn animation_state_at_first_draw(hosted: bool) -> Vec<u64> {
     for cycle in 1..=120 {
         c.loop_cycle = cycle;
         c.world_update_num = 1;
-        c.local_player.as_mut().unwrap().x += 2;
-        c.npc[7].as_mut().unwrap().x += 1;
+        c.local_player.as_mut().expect("local player is present").x += 2;
+        c.npc[7].as_mut().expect("npc slot 7 is populated").x += 1;
         if hosted {
             c.advance_hosted_animations(false);
         }
@@ -129,8 +129,8 @@ fn animation_state_at_first_draw(hosted: bool) -> Vec<u64> {
         c.orbit_camera_x as u64,
         c.orbit_camera_z as u64,
         c.camera_pitch_clamp as u64,
-        c.if_(2).unwrap().anim_frame as u64,
-        c.if_(2).unwrap().anim_cycle as u64,
+        c.if_(2).expect("interface 2 is loaded").anim_frame as u64,
+        c.if_(2).expect("interface 2 is loaded").anim_cycle as u64,
     ];
     c.projectiles.for_each(|projectile| {
         state.extend([

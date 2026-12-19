@@ -208,7 +208,7 @@ fn feed_chunks(c: &mut Client, chunks: &[Vec<u8>], polls_per_chunk: usize) -> us
     c.stream = Some(ClientStream::connect(&addr.ip().to_string(), addr.port()).unwrap());
     let (mut sock, _) = listener.accept().unwrap();
     sock.set_write_timeout(Some(Duration::from_secs(2)))
-        .unwrap();
+        .expect("socket accepts a write timeout");
     c.random_in = None;
     c.ptype = -1;
     let mut accepted = 0usize;
@@ -231,7 +231,7 @@ fn feed_chunks(c: &mut Client, chunks: &[Vec<u8>], polls_per_chunk: usize) -> us
 fn wait_received(stream: &mut ClientStream, written: usize) {
     let unread = written - stream.bytes_in() as usize;
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    while (stream.available().unwrap() as usize) < unread {
+    while (stream.available().expect("stream reports available bytes") as usize) < unread {
         assert!(std::time::Instant::now() < deadline, "chunk not received");
         thread::sleep(Duration::from_millis(1));
     }

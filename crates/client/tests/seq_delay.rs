@@ -8,6 +8,9 @@ struct Counting;
 thread_local! {
     static COUNT: Cell<Option<usize>> = const { Cell::new(None) };
 }
+// SAFETY: every allocation and deallocation is forwarded unchanged to
+// `System`, which upholds the `GlobalAlloc` contract; the counter only reads
+// and writes a thread-local `Cell` and never allocates.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         COUNT.with(|count| {
@@ -15,9 +18,13 @@ unsafe impl GlobalAlloc for Counting {
                 count.set(Some(n + 1));
             }
         });
+        // SAFETY: `layout` comes straight from the caller of `alloc`, which
+        // guarantees the `GlobalAlloc::alloc` preconditions.
         unsafe { System.alloc(layout) }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: `ptr` was returned by `System.alloc` with this `layout`
+        // (every allocation above is forwarded to `System`).
         unsafe { System.dealloc(ptr, layout) }
     }
 }

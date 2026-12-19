@@ -25,13 +25,13 @@ impl PacketObserver for Outbound {
     fn packet_committed(&self, opcode: u8, encoded_length: usize) {
         self.0
             .lock()
-            .unwrap()
+            .expect("mutex is not poisoned")
             .push(json!({"opcode":opcode,"encoded_length":encoded_length}));
     }
     fn observed_tick(&self, tick: u64, session: u64) {
         self.0
             .lock()
-            .unwrap()
+            .expect("mutex is not poisoned")
             .push(json!({"player_info":tick,"session":session}));
     }
 }
@@ -57,7 +57,7 @@ fn screenshot(path: &Path, output: FrameOutput) {
 }
 
 fn tile(c: &Client) -> (i32, i32) {
-    let p = c.local_player.as_ref().unwrap();
+    let p = c.local_player.as_ref().expect("local player is present");
     (
         c.map_build_base_x + p.route_x[0],
         c.map_build_base_z + p.route_z[0],
@@ -103,7 +103,7 @@ fn named_inventory(c: &Client) -> Vec<Value> {
         .collect()
 }
 fn state(c: &Client) -> Value {
-    let p = c.local_player.as_ref().unwrap();
+    let p = c.local_player.as_ref().expect("local player is present");
     let mut projectiles = Vec::new();
     c.projectiles.for_each(|p| {
         projectiles.push(json!({"spotanim":p.spotanim,
@@ -228,9 +228,9 @@ fn pump_until(
         screenshot(&root.join("rust-deadline.jpg"), r.mainredraw(c));
         std::fs::write(
             root.join("rust-deadline-state.json"),
-            serde_json::to_vec_pretty(&failed_state).unwrap(),
+            serde_json::to_vec_pretty(&failed_state).expect("state serializes to json"),
         )
-        .unwrap();
+        .expect("output file is written");
     }
     panic!("live interaction deadline: {failed_state}");
 }
@@ -336,9 +336,9 @@ fn capture_stage(
     stages.push(receipt);
     std::fs::write(
         root.join("stages.json"),
-        serde_json::to_vec_pretty(stages).unwrap(),
+        serde_json::to_vec_pretty(stages).expect("state serializes to json"),
     )
-    .unwrap();
+    .expect("output file is written");
 }
 
 fn inventory_count(c: &Client, object: i32) -> i32 {
@@ -363,7 +363,7 @@ fn progress_segments(c: &Client) -> Vec<Value> {
         .map(|i| {
             assert_eq!(i.script_comparator.as_deref(), Some(&[3][..]));
             let value = Renderer::get_if_var(c, i.id, 0).expect("actual varp406 script evaluates");
-            let threshold = i.script_operand.as_ref().unwrap()[0];
+            let threshold = i.script_operand.as_ref().expect("interface has script operands")[0];
             json!({"component":i.id,"script_value":value,"threshold":threshold,"filled":value > threshold})
         }).collect()
 }
@@ -390,7 +390,7 @@ fn talk_to(c: &mut Client, npc_type: usize) -> i32 {
                 .is_some_and(|npc| npc.r#type == Some(npc_type))
         })
         .expect("server-populated tutorial instructor");
-    let npc = c.npc[slot as usize].as_ref().unwrap();
+    let npc = c.npc[slot as usize].as_ref().expect("npc slot is occupied");
     eprintln!(
         "377 npc action {}",
         json!({"slot":slot,"type":npc_type,"player":tile(c),

@@ -50,7 +50,7 @@ fn bits(fields: &[(usize, u32)]) -> Vec<u8> {
             if position.is_multiple_of(8) {
                 bytes.push(0);
             }
-            let last = bytes.last_mut().unwrap();
+            let last = bytes.last_mut().expect("buffer is not empty");
             *last |= (((value >> shift) & 1) as u8) << (7 - position % 8);
             position += 1;
         }

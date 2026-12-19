@@ -47,10 +47,10 @@ fn stub_server(listener: TcpListener, close: mpsc::Receiver<()>) {
     s.write_all(&[0]).unwrap(); // response 0 → send seed
     s.write_all(&[0, 0, 0, 0, 0, 0, 0, 1]).unwrap(); // g8 seed
     let mut buf = [0u8; 512];
-    let n = s.read(&mut buf).unwrap();
+    let n = s.read(&mut buf).expect("stream read succeeds");
     assert!(n > 0);
     assert_eq!(buf[0], 16); // cold login
-    s.write_all(&[2, 0, 0]).unwrap(); // response 2, staff=0, mouseTrack=0
+    s.write_all(&[2, 0, 0]).expect("stream write succeeds"); // response 2, staff=0, mouseTrack=0
 
     s.set_nonblocking(true).unwrap();
     let mut junk = [0u8; 4096];

@@ -23,7 +23,7 @@ impl PacketObserver for Outbound {
     }
     fn packet_committed(&self, opcode: u8, _: usize) {
         eprintln!("377 outbound opcode={opcode}");
-        self.0.lock().unwrap().push(opcode);
+        self.0.lock().expect("mutex is not poisoned").push(opcode);
     }
 }
 

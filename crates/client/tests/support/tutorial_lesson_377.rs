@@ -122,7 +122,7 @@ fn object_count(c: &Client, component: usize, object: i32) -> i32 {
         .expect("server-populated inventory component");
     view.link_obj_type
         .as_ref()
-        .unwrap()
+        .expect("interface has link_obj_type")
         .iter()
         .zip(view.link_obj_number.as_ref().unwrap())
         .filter(|(id, _)| **id == object + 1)
@@ -133,10 +133,10 @@ fn object_count(c: &Client, component: usize, object: i32) -> i32 {
 fn inventory_operation(c: &mut Client, component: i32, object: i32, action: i32) -> Value {
     let slot = c
         .if_(component as usize)
-        .unwrap()
+        .expect("interface component exists")
         .link_obj_type
         .as_ref()
-        .unwrap()
+        .expect("interface has link_obj_type")
         .iter()
         .position(|id| *id == object + 1)
         .expect("object exists in actual server inventory") as i32;
@@ -214,7 +214,7 @@ fn mining(
                     .as_ref()
                     .is_some_and(|types| types.contains(&1206))
         })
-        .unwrap()
+        .expect("smithing interface is open")
         .id;
     let xp = c.stat_xp[13];
     actions.push(inventory_operation(
@@ -512,7 +512,7 @@ pub(super) fn walk_to(
         (target.0 - c.map_build_base_x) * 128 + 64,
         (target.1 - c.map_build_base_z) * 128 + 64,
     );
-    let p = c.local_player.as_ref().unwrap();
+    let p = c.local_player.as_ref().expect("local player exists");
     let (px, pz) = (p.x, p.z);
     let yaw = ((c.orbit_camera_yaw + c.macro_minimap_angle) & 0x7ff) as usize;
     let sin = (Pix3D::sin_table()[yaw] * (c.macro_minimap_zoom + 256)) >> 8;

@@ -42,8 +42,13 @@ pub fn require_engine(evidence: &Path, user: &str, cache: &str) -> PathBuf {
     let key = engine.join("data/config/private.pem");
     client::login_rsa::rsa_from_pkcs1_pem_file(&key)
         .expect("selected engine RSA key must exist and decode, with no fallback");
-    assert_eq!(client::engine_dir().canonicalize().unwrap(), engine);
-    std::fs::create_dir_all(evidence).unwrap();
+    assert_eq!(
+        client::engine_dir()
+            .canonicalize()
+            .expect("client engine dir resolves on disk"),
+        engine
+    );
+    std::fs::create_dir_all(evidence).expect("evidence directory is creatable");
     let receipt = serde_json::json!({
         "engine_dir": engine,
         "rsa_key_path": key,
@@ -55,9 +60,9 @@ pub fn require_engine(evidence: &Path, user: &str, cache: &str) -> PathBuf {
     });
     std::fs::write(
         evidence.join("live-config.json"),
-        serde_json::to_vec_pretty(&receipt).unwrap(),
+        serde_json::to_vec_pretty(&receipt).expect("receipt JSON serializes"),
     )
-    .unwrap();
+    .expect("live-config.json is writable");
     eprintln!("377 engine receipt: {receipt}");
     engine
 }

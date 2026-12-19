@@ -241,7 +241,7 @@ fn enqueue_wave(c: &mut client::client::Client, id: i32, loops: i32, delay: i32)
 }
 
 fn queued_wave_samples(c: &client::client::Client) -> usize {
-    c.waves.lock().unwrap().len()
+    c.waves.lock().expect("mutex is not poisoned").len()
 }
 
 #[test]

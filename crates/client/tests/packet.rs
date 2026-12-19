@@ -37,14 +37,14 @@ impl PacketObserver for RecordingObserver {
     fn packet_committed(&self, opcode: u8, encoded_length: usize) {
         self.0
             .lock()
-            .unwrap()
+            .expect("mutex is not poisoned")
             .push(ObserverEvent::Packet(opcode, encoded_length));
     }
 
     fn observed_tick(&self, tick: u64, session: u64) {
         self.0
             .lock()
-            .unwrap()
+            .expect("mutex is not poisoned")
             .push(ObserverEvent::Tick(tick, session));
     }
 }
@@ -79,14 +79,14 @@ fn attach_game_loop_sink(client: &mut client::client::Client) -> TcpStream {
     let (server, _) = listener.accept().unwrap();
     server
         .set_read_timeout(Some(Duration::from_secs(2)))
-        .unwrap();
+        .expect("socket accepts a read timeout");
     server
 }
 
 fn send_empty_289_player_info(server: &mut TcpStream) {
     server
         .write_all(&[ServerProt289::PLAYER_INFO as u8, 0, 2, 0, 0])
-        .unwrap();
+        .expect("stream write succeeds");
 }
 
 fn read_game_loop_flush(server: &mut TcpStream, length: usize) -> Vec<u8> {

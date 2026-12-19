@@ -33,12 +33,12 @@ fn tmp(name: &str) -> PathBuf {
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
+    std::fs::create_dir_all(&path).expect("directory is creatable");
     path
 }
 
 fn write_pack(dir: &Path, name: &str, bytes: &[u8]) {
-    std::fs::write(dir.join(name), bytes).unwrap();
+    std::fs::write(dir.join(name), bytes).expect("fixture file is writable");
 }
 
 fn crc_body(packs: &[(String, Vec<u8>)]) -> Vec<u8> {
@@ -47,7 +47,7 @@ fn crc_body(packs: &[(String, Vec<u8>)]) -> Vec<u8> {
         let slot = JAG_SLOTS
             .iter()
             .position(|candidate| candidate == name)
-            .unwrap()
+            .expect("pack name is a known jag slot")
             + 1;
         checksums[slot] = Packet::getcrc(bytes, 0, bytes.len());
     }
@@ -102,10 +102,15 @@ fn serve_packs_with_body(
     max_file_serves: usize,
     corrupt_file_body: Option<&'static [u8]>,
 ) -> (u16, thread::JoinHandle<Vec<String>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+    let port = listener
+        .local_addr()
+        .expect("bound listener has a local address")
+        .port();
     let handle = thread::spawn(move || {
-        listener.set_nonblocking(true).unwrap();
+        listener
+            .set_nonblocking(true)
+            .expect("socket accepts nonblocking mode");
         let deadline = Instant::now() + Duration::from_secs(20);
         let mut served = Vec::new();
         let mut got_crc = false;
@@ -121,8 +126,10 @@ fn serve_packs_with_body(
             // Accepted sockets inherit O_NONBLOCK on some platforms. The
             // fixture must wait for the client's request, not treat WouldBlock
             // as an empty HTTP message.
-            sock.set_nonblocking(false).unwrap();
-            sock.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            sock.set_nonblocking(false)
+                .expect("socket accepts nonblocking mode");
+            sock.set_read_timeout(Some(Duration::from_secs(5)))
+                .expect("socket accepts a read timeout");
             let request = read_http_request(&mut sock);
             let path = request
                 .split_whitespace()
@@ -143,7 +150,7 @@ fn serve_packs_with_body(
                 .iter()
                 .find(|(pack, _)| *pack == name)
                 .map(|(_, bytes)| bytes.clone())
-                .unwrap();
+                .expect("requested pack exists in the fixture set");
             if let Some(corrupt) = corrupt_file_body {
                 respond(&mut sock, corrupt);
             } else {
@@ -185,7 +192,7 @@ fn mismatched_versionlist_is_refreshed_into_dest_without_writing_source() {
     write_source(&source, &local);
     let source_before: Vec<u8> = std::fs::read(source.join("versionlist")).unwrap();
 
-    let packs = Arc::new(server.clone());
+    let packs = Arc::new(server);
     let (port, handle) = serve_packs(Arc::clone(&packs), 1);
     let refreshed = refresh_jags(
         &[&source],

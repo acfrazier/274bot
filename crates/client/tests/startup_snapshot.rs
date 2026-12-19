@@ -120,7 +120,7 @@ impl WorkerChild {
 
     fn finish(mut self, timeout: Duration) -> WorkerExit {
         let deadline = Instant::now() + timeout;
-        let mut child = self.0.take().unwrap();
+        let mut child = self.0.take().expect("child handle is still held");
         let status = loop {
             match child.try_wait().expect("poll worker process") {
                 Some(status) => break status,
@@ -138,15 +138,15 @@ impl WorkerChild {
         child
             .stdout
             .take()
-            .unwrap()
+            .expect("child stdout is piped")
             .read_to_string(&mut stdout)
-            .unwrap();
+            .expect("stream is readable as text");
         child
             .stderr
             .take()
-            .unwrap()
+            .expect("child stderr is piped")
             .read_to_string(&mut stderr)
-            .unwrap();
+            .expect("stream is readable as text");
         WorkerExit {
             status,
             stdout,
@@ -823,14 +823,14 @@ fn assert_published(root: &Path, retained: &Path, fixture: &support::PackSet) {
         "ready retained marker must be discovered recursively under {root:?}: {ready:?}"
     );
     for (name, expected) in support::PACK_NAMES.iter().zip(&fixture.packs) {
-        let actual = std::fs::read(retained.join(name)).unwrap();
+        let actual = std::fs::read(retained.join(name)).expect("file is readable");
         assert_eq!(actual.as_slice(), expected.as_slice(), "JAG {name}");
     }
     for (bin, entry) in ["models.bin", "anims.bin", "midi.bin", "maps.bin"]
         .iter()
         .zip(&fixture.entries)
     {
-        let bytes = std::fs::read(retained.join(bin)).unwrap();
+        let bytes = std::fs::read(retained.join(bin)).expect("file is readable");
         assert_eq!(
             u32::from_le_bytes(bytes[0..4].try_into().unwrap()),
             u32::from(entry.file),

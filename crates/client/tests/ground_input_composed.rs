@@ -140,7 +140,7 @@ fn composed(gpu: bool, menu: bool, oblique: bool, blocked: bool) {
     tick(&mut c);
     if menu {
         assert!(c.is_menu_open);
-        assert!(!c.world.as_deref().unwrap().click);
+        assert!(!c.world.as_deref().expect("client has a loaded world").click);
         draw(&mut c, &mut r, gpu);
         // Select the real top menu row; WALK must use the saved ground
         // coordinates, not this different row-selection position.
@@ -152,7 +152,7 @@ fn composed(gpu: bool, menu: bool, oblique: bool, blocked: bool) {
         assert!(!c.is_menu_open);
     }
     assert!(
-        c.world.as_deref().unwrap().click,
+        c.world.as_deref().expect("client has a loaded world").click,
         "input must arm terrain picking"
     );
     assert_eq!(
@@ -176,7 +176,7 @@ fn composed(gpu: bool, menu: bool, oblique: bool, blocked: bool) {
         ),
         (50, 51)
     );
-    assert!(!c.world.as_deref().unwrap().click);
+    assert!(!c.world.as_deref().expect("client has a loaded world").click);
     assert_eq!(
         c.out.pos, before,
         "render must defer movement to simulation"

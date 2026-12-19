@@ -80,7 +80,7 @@ fn feed_frames(c: &mut Client, frame: &[u8], max_polls: usize) -> usize {
         let (mut sock, _) = listener.accept().unwrap();
         sock.write_all(&frame).unwrap();
         let _ = sock.flush();
-        *written_s.lock().unwrap() = true;
+        *written_s.lock().expect("mutex is not poisoned") = true;
         thread::sleep(Duration::from_millis(30));
         done_s.wait();
         let _ = sock.shutdown(std::net::Shutdown::Both);
@@ -91,7 +91,7 @@ fn feed_frames(c: &mut Client, frame: &[u8], max_polls: usize) -> usize {
     c.ptype = -1;
 
     for _ in 0..50 {
-        if *written.lock().unwrap() {
+        if *written.lock().expect("mutex is not poisoned") {
             break;
         }
         thread::sleep(Duration::from_millis(5));

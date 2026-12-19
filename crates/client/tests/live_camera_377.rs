@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 mod live_engine_377;
 
 fn tile(c: &Client) -> [i32; 2] {
-    let p = c.local_player.as_ref().unwrap();
+    let p = c.local_player.as_ref().expect("local player is present");
     [
         c.map_build_base_x + p.route_x[0],
         c.map_build_base_z + p.route_z[0],
@@ -76,7 +76,7 @@ fn seed(
     command: &str,
     ready: impl Fn(&Client) -> bool,
 ) {
-    writeln!(log, "{}", json!({"step":"SeedOwnAccount","why":"tutorial/position prerequisite only","command":command,"before":state(c)})).unwrap();
+    writeln!(log, "{}", json!({"step":"SeedOwnAccount","why":"tutorial/position prerequisite only","command":command,"before":state(c)})).expect("live log line is written");
     c.set_cheat_admission(CheatAdmission::Granted);
     let sent = c.send_cheat(command).is_sent();
     c.set_cheat_admission(CheatAdmission::Denied);
@@ -87,7 +87,7 @@ fn seed(
         "{}",
         json!({"step":"SeedObserved","command":command,"after":state(c)})
     )
-    .unwrap();
+    .expect("live log line is written");
 }
 fn capture(c: &mut Client, r: &mut Renderer, path: &Path) {
     let FrameOutput::PixMap(map) = r.mainredraw(c) else {

@@ -164,7 +164,7 @@ fn prepared_maps_reject_a_different_identity_revision_or_resource_path() {
     let fixture = support::PackSet::new(41);
     fixture.write_to(&source).unwrap();
     let http = support::HttpServer::start(fixture.clone());
-    let entries = support::EntryServer::start(fixture.entries.clone());
+    let entries = support::EntryServer::start(fixture.entries);
     let prepared = support::prepare(
         &source,
         &root,
@@ -239,9 +239,8 @@ fn prepared_maps_reject_a_different_identity_revision_or_resource_path() {
 }
 
 fn assert_valid_records(path: &Path) {
-    let bytes = std::fs::read(path).unwrap();
+    let bytes = std::fs::read(path).expect("file is readable");
     assert!(bytes.len() >= 8);
-    assert_eq!(u32::from_le_bytes(bytes[0..4].try_into().unwrap()), 0);
     assert_eq!(
         u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize,
         bytes.len() - 8

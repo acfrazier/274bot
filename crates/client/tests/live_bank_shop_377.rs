@@ -34,14 +34,14 @@ impl PacketObserver for Outbound {
     fn packet_committed(&self, opcode: u8, encoded_length: usize) {
         self.0
             .lock()
-            .unwrap()
+            .expect("outbound packet mutex is not poisoned")
             .push(json!({"opcode":opcode,"encoded_length":encoded_length}));
     }
 
     fn observed_tick(&self, tick: u64, session: u64) {
         self.0
             .lock()
-            .unwrap()
+            .expect("outbound packet mutex is not poisoned")
             .push(json!({"player_info":tick,"session":session}));
     }
 }
@@ -433,7 +433,7 @@ fn walk_waypoint(
 ) {
     pump_until(c, r, 30, |c| c.scene_state == 2);
     let before = tile(c);
-    let player = c.local_player.as_ref().unwrap();
+    let player = c.local_player.as_ref().expect("local player exists");
     let (x, z) = (player.route_x[0], player.route_z[0]);
     assert!(c.tryMove(
         x,
@@ -593,9 +593,9 @@ fn capture_stage(
     stages.push(record.clone());
     std::fs::write(
         root.join("stages.json"),
-        serde_json::to_vec_pretty(stages).unwrap(),
+        serde_json::to_vec_pretty(stages).expect("stage report serializes to JSON"),
     )
-    .unwrap();
+    .expect("output file is written");
     eprintln!("377 bank/shop stage {record}");
 }
 

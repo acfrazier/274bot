@@ -35,7 +35,7 @@ fn serve_login_success(s: &mut TcpStream) {
     s.write_all(&[0]).unwrap();
     s.write_all(&[0u8; 8]).unwrap();
     let mut buf = [0u8; 512];
-    let n = s.read(&mut buf).unwrap();
+    let n = s.read(&mut buf).expect("fixture socket read succeeds");
     assert!(n > 0);
     s.write_all(&[2, 0, 0]).unwrap();
 }
@@ -61,17 +61,17 @@ fn serve_login_reconnect15(s: &mut TcpStream) {
     s.write_all(&[0]).unwrap();
     s.write_all(&[0u8; 8]).unwrap();
     let mut buf = [0u8; 512];
-    let n = s.read(&mut buf).unwrap();
+    let n = s.read(&mut buf).expect("fixture socket read succeeds");
     assert!(n > 0);
     assert_eq!(buf[0], 18); // reconnect wrapper
-    s.write_all(&[15]).unwrap();
+    s.write_all(&[15]).expect("fixture socket write completes");
 }
 
 /// First connection is a successful cold login; the second is a reconnect
 /// rejected with code 6 (so `lost_con` logs out).
 fn login_then_reject() -> (SocketAddr, thread::JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+    let addr = listener.local_addr().expect("listener has a local address");
     let server = thread::spawn(move || {
         let (mut s, _) = listener.accept().unwrap();
         serve_login_success(&mut s);

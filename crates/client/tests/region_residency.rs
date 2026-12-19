@@ -134,7 +134,7 @@ fn load_content(dir: &Path) -> Content {
         buf.g1();
         squares.insert(square, (land, loc));
     }
-    let bytes = std::fs::read(dir.join("maps.bin")).unwrap();
+    let bytes = std::fs::read(dir.join("maps.bin")).expect("file is readable");
     let mut maps = HashMap::new();
     let mut at = 0;
     while at < bytes.len() {

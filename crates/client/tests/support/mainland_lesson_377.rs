@@ -86,7 +86,7 @@ pub(super) fn ground_state(c: &Client) -> Vec<Value> {
             let ground = c
                 .world
                 .as_deref()
-                .unwrap()
+                .expect("client has a loaded world")
                 .ground_object_at(c.minusedlevel, x, z)?;
             let stack = [ground.top, ground.middle, ground.bottom]
                 .into_iter()
@@ -126,9 +126,9 @@ fn save_mainland_stage(
     stages.push(stage);
     std::fs::write(
         root.join("mainland-stages.json"),
-        serde_json::to_vec_pretty(stages).unwrap(),
+        serde_json::to_vec_pretty(stages).expect("stage report serializes to JSON"),
     )
-    .unwrap();
+    .expect("output file is written");
 }
 
 fn walk_route(c: &mut Client, r: &mut Renderer, target: (i32, i32), actions: &mut Vec<Value>) {
@@ -500,7 +500,7 @@ fn ground_item(c: &Client, object: i32) -> Option<(i32, i32, i32)> {
             let ground = c
                 .world
                 .as_deref()
-                .unwrap()
+                .expect("client has a loaded world")
                 .ground_object_at(c.minusedlevel, x, z)?;
             [ground.top, ground.middle, ground.bottom]
                 .into_iter()

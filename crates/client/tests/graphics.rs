@@ -16,8 +16,8 @@ fn g3(out: &mut Vec<u8>, v: i32) {
 
 fn bz2(data: &[u8]) -> Vec<u8> {
     let mut enc = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
-    enc.write_all(data).unwrap();
-    let out = enc.finish().unwrap();
+    enc.write_all(data).expect("gzip encoder accepts input");
+    let out = enc.finish().expect("gzip encoder finishes");
     // Jagex streams omit the "BZh<level>" file header (see io/bzip2.rs)
     assert!(out.starts_with(b"BZh"));
     out[4..].to_vec()

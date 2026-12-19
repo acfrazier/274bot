@@ -19,8 +19,8 @@ fn read_record<T>(
     decode: impl FnOnce(&mut Reader377<'_>) -> Result<T, DecodeError377>,
 ) -> T {
     let mut dat = Reader377::new(bytes, "synthetic", 7);
-    let result = decode(&mut dat).unwrap();
-    dat.finish().unwrap();
+    let result = decode(&mut dat).expect("synthetic record decodes");
+    dat.finish().expect("dat reader is fully consumed");
     result
 }
 
@@ -249,7 +249,7 @@ fn replace(members: &mut [(String, Vec<u8>)], name: &str, bytes: &[u8]) {
     members
         .iter_mut()
         .find(|(member, _)| member == name)
-        .unwrap()
+        .expect("replaced member exists in the archive")
         .1 = bytes.to_vec();
 }
 
@@ -432,14 +432,14 @@ fn assert_java_table(name: &str, rows: Vec<Value>, fixture: &Value) {
         let hash = format!("{:x}", Sha256::digest(serde_json::to_vec(&values).unwrap()));
         assert_eq!(
             hash,
-            digest.as_str().unwrap(),
+            digest.as_str().expect("fixture digest is a string"),
             "{name}.{field}, all {} entries",
             rows.len()
         );
     }
     for (id, sample) in expected["samples"].as_object().unwrap() {
         assert_eq!(
-            &rows[id.parse::<usize>().unwrap()],
+            &rows[id.parse::<usize>().expect("sample id is a table index")],
             sample,
             "{name} sample {id}"
         );
@@ -460,8 +460,8 @@ fn object_for_world(data: &[u8], index: &[u8], id: usize, members: bool) -> ObjT
         .sum::<usize>();
     let length = u16::from_be_bytes([index[2 + id * 2], index[3 + id * 2]]) as usize;
     let mut record = Reader377::new(&data[start..start + length], "obj.dat", id);
-    let mut object = ObjType377::decode(&mut record).unwrap();
-    record.finish().unwrap();
+    let mut object = ObjType377::decode(&mut record).expect("object record decodes");
+    record.finish().expect("record reader is fully consumed");
     if object.certtemplate != -1 {
         let template = object_for_world(data, index, object.certtemplate as usize, members);
         let link = object_for_world(data, index, object.certlink as usize, members);

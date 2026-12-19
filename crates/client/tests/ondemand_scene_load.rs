@@ -30,7 +30,7 @@ fn tmp(name: &str) -> PathBuf {
         NEXT_TMP.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&dir).expect("output directory is created");
     dir
 }
 
@@ -100,7 +100,7 @@ fn map_versionlist(crc: i32) -> JagFile {
 
 /// `main_file_cache` record for OnDemand archive 3 / idx 4, file 0.
 fn write_map_store(dir: &Path, payload: &[u8]) {
-    std::fs::create_dir_all(dir).unwrap();
+    std::fs::create_dir_all(dir).expect("output directory is created");
     let sector = 1i32;
     let mut dat = vec![0u8; 520 * 2];
     let block = 520usize;
@@ -117,14 +117,14 @@ fn write_map_store(dir: &Path, payload: &[u8]) {
     idx[3] = ((sector as u32 >> 16) & 0xff) as u8;
     idx[4] = ((sector as u32 >> 8) & 0xff) as u8;
     idx[5] = (sector as u32 & 0xff) as u8;
-    std::fs::write(dir.join("main_file_cache.idx4"), idx).unwrap();
-    std::fs::write(dir.join("main_file_cache.dat"), dat).unwrap();
+    std::fs::write(dir.join("main_file_cache.idx4"), idx).expect("output file is written");
+    std::fs::write(dir.join("main_file_cache.dat"), dat).expect("output file is written");
 }
 
 fn handshake(sock: &mut TcpStream) {
     sock.set_read_timeout(Some(Duration::from_secs(8))).unwrap();
     sock.set_write_timeout(Some(Duration::from_secs(8)))
-        .unwrap();
+        .expect("socket accepts a write timeout");
     let mut b = [0u8; 1];
     sock.read_exact(&mut b).unwrap();
     assert_eq!(b[0], 15, "ondemand handshake byte");
@@ -442,13 +442,13 @@ fn bound_ondemand(
         revision,
         "127.0.0.1",
         port,
-        cache.to_str().unwrap(),
+        cache.to_str().expect("cache path is valid UTF-8"),
         content_id,
         None,
         persist.and_then(|p| p.to_str()),
         None,
     )
-    .unwrap()
+    .expect("on-demand client binds to the fixture server")
 }
 
 fn idle_run(od: &mut OnDemand, until: Instant, stop: Option<&AtomicBool>) {
@@ -465,8 +465,7 @@ fn idle_run(od: &mut OnDemand, until: Instant, stop: Option<&AtomicBool>) {
 #[test]
 fn bound_revision_289_does_not_send_legacy_keepalive() {
     let _r = Renderer::new(false);
-    let (payload, _crc) = map_payload();
-    let body = payload.clone();
+    let (body, _crc) = map_payload();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let saw_legacy = Arc::new(AtomicBool::new(false));
@@ -536,8 +535,7 @@ fn bound_revision_289_does_not_send_legacy_keepalive() {
 #[test]
 fn bound_revision_274_sends_java_keepalive() {
     let _r = Renderer::new(false);
-    let (payload, _crc) = map_payload();
-    let body = payload.clone();
+    let (body, _crc) = map_payload();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let saw_legacy = Arc::new(AtomicBool::new(false));
@@ -591,8 +589,7 @@ fn bound_revision_274_sends_java_keepalive() {
 #[test]
 fn unbound_load_on_demand_274_sends_java_keepalive() {
     let _r = Renderer::new(false);
-    let (payload, crc) = map_payload();
-    let body = payload.clone();
+    let (body, crc) = map_payload();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let saw_legacy = Arc::new(AtomicBool::new(false));
@@ -703,8 +700,7 @@ fn no_progress_reconnect_is_rate_limited() {
 #[test]
 fn refused_connect_keeps_java_open_gate() {
     let _r = Renderer::new(false);
-    let (payload, crc) = map_payload();
-    let body = payload.clone();
+    let (body, crc) = map_payload();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     drop(listener);
@@ -746,8 +742,7 @@ fn refused_connect_keeps_java_open_gate() {
 #[test]
 fn idle_close_after_network_complete_reconnects_immediately() {
     let _r = Renderer::new(false);
-    let (payload, crc) = map_payload();
-    let body = payload.clone();
+    let (body, crc) = map_payload();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let accepts = Arc::new(AtomicUsize::new(0));

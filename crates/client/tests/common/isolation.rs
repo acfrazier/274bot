@@ -14,7 +14,10 @@ pub struct IsolatedClient {
     _environment: IsolatedEnvironment,
 }
 
-#[allow(dead_code)] // Each integration test uses only part of this shared helper.
+#[expect(
+    dead_code,
+    reason = "shared by many integration-test binaries; each binary uses a subset of constructors"
+)]
 impl IsolatedClient {
     pub fn new(revision: ClientRevision, game_server: Option<SocketAddr>) -> Self {
         Self::with_config(
@@ -66,7 +69,7 @@ impl IsolatedClient {
     ) -> Self {
         let environment = IsolatedEnvironment::new(game_server);
         config.cache_dir = environment.cache_dir();
-        config.host = environment.game_host().to_owned();
+        environment.game_host().clone_into(&mut config.host);
         config.port = environment.game_port();
         let client = Client::from_shared_with_revision(config, cache, ifaces, ifaces_mut, revision);
         Self {
@@ -80,7 +83,7 @@ impl IsolatedClient {
         revision: ClientRevision,
         environment: IsolatedEnvironment,
     ) -> Self {
-        config.host = environment.game_host().to_owned();
+        environment.game_host().clone_into(&mut config.host);
         config.port = environment.game_port();
         let client =
             Client::new_with_revision_and_http_port(config, revision, environment.http_port());

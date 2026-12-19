@@ -36,7 +36,7 @@ impl Outbound {
     fn public_count(&self) -> usize {
         self.0
             .lock()
-            .unwrap()
+            .expect("mutex is not poisoned")
             .iter()
             .filter(|(opcode, _)| i32::from(*opcode) == ClientProt377::MESSAGE_PUBLIC.id)
             .count()
@@ -156,9 +156,9 @@ fn pump_pair(
     let failure = json!({"sender":state(sender),"observer":state(observer)});
     std::fs::write(
         root.join("deadline.json"),
-        serde_json::to_vec_pretty(&failure).unwrap(),
+        serde_json::to_vec_pretty(&failure).expect("failure report serializes"),
     )
-    .unwrap();
+    .expect("fixture file is writable");
     screenshot(
         &root.join("deadline-sender.jpg"),
         sender_renderer.mainredraw(sender),

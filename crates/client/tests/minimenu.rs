@@ -617,7 +617,7 @@ fn side_inv_fixture(c: &mut Client) {
     c.set_iface_mut(2, inv_mut);
     if c.cache.objs.len() < 2 {
         Arc::get_mut(&mut c.cache)
-            .unwrap()
+            .expect("cache Arc is uniquely owned")
             .objs
             .resize(2, ObjType::default());
         Arc::get_mut(&mut c.cache).unwrap().objs[1].name = "Rune".into();

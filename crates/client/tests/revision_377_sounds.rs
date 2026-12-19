@@ -13,7 +13,7 @@ use std::sync::Arc;
 fn client(cache_dir: &Path, revision: ClientRevision, lowmem: bool) -> Client {
     Client::from_shared_with_revision(
         ClientConfig {
-            cache_dir: cache_dir.to_str().unwrap().into(),
+            cache_dir: cache_dir.to_str().expect("path is valid UTF-8").into(),
             lowmem,
             host: "127.0.0.1".into(),
             port: 43595,
