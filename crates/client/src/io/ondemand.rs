@@ -318,7 +318,9 @@ struct Worker {
     packet_cycle: i32,
     no_timeout_cycle: i32,
     active: bool,
-    socket_open_time: Instant,
+    /// When `send` may open the update socket again: Java's `socketOpenTime`
+    /// plus [`SOCKET_OPEN_GATE`] (or plus the reconnect backoff).
+    next_socket_open: Instant,
     current: Option<usize>,
     stream: Option<ClientStream>,
     host: String,
@@ -438,7 +440,10 @@ impl OnDemand {
 
     /// Bind the worker to one frozen resource identity. `map_archive` must
     /// originate from the matching actual-byte-verified runtime preparation.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "public constructor whose callers (client.rs, the integration tests) pass the hub binding field by field"
+    )]
     pub fn new_bound(
         versionlist: &JagFile,
         transport: Transport,
@@ -489,7 +494,10 @@ impl OnDemand {
     /// caller: the worker connects to them and never calls the resolver,
     /// so a cancel never waits for a name lookup. `host` keys the hub and
     /// names the server for the TLS and WebSocket setup.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "public constructor whose callers (unpack/runtime.rs, the integration tests) pass the hub binding field by field"
+    )]
     pub fn new_cold_fill(
         versionlist: &JagFile,
         transport: Transport,
@@ -621,8 +629,7 @@ impl OnDemand {
             host,
             port,
             store_hint,
-            &tables.versions,
-            &tables.crcs,
+            &tables,
             identity,
             revision,
             cold_fill_addrs,
@@ -1110,13 +1117,11 @@ impl Drop for OnDemand {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn subscribe_hub(
     host: &str,
     port: u16,
     cache_dir: &str,
-    versions: &[Vec<i32>],
-    crcs: &[Vec<i32>],
+    tables: &OnDemandTables,
     identity: Option<HubIdentity>,
     revision: Option<ClientRevision>,
     cold_fill_addrs: Option<Vec<SocketAddr>>,
@@ -1157,9 +1162,9 @@ fn subscribe_hub(
     let ingame = Arc::new(AtomicBool::new(false));
     let worker = Worker {
         commands: cmd_rx,
-        versions: versions.to_vec(),
-        crcs: crcs.to_vec(),
-        priorities: versions.iter().map(|v| vec![0; v.len()]).collect(),
+        versions: tables.versions.clone(),
+        crcs: tables.crcs.clone(),
+        priorities: tables.versions.iter().map(|v| vec![0; v.len()]).collect(),
         top_priority: 0,
         queue: VecDeque::new(),
         missing: VecDeque::new(),
@@ -1177,7 +1182,7 @@ fn subscribe_hub(
         packet_cycle: 0,
         no_timeout_cycle: 0,
         active: false,
-        socket_open_time: Instant::now() - SOCKET_OPEN_GATE,
+        next_socket_open: Instant::now(),
         current: None,
         stream: None,
         host: host.to_string(),
@@ -1311,7 +1316,7 @@ impl Worker {
                     self.current = None;
                     self.reconnect_backoff = Duration::ZERO;
                     self.saw_network_progress = false;
-                    self.socket_open_time = Instant::now() - SOCKET_OPEN_GATE;
+                    self.next_socket_open = Instant::now();
                 }
                 WorkerCommand::Stop => {
                     self.running.store(false, Ordering::Relaxed);
@@ -1635,7 +1640,7 @@ impl Worker {
     fn send(&mut self, archive: i32, file: i32, urgent: bool) {
         if self.stream.is_none() {
             let now = Instant::now();
-            if now.duration_since(self.socket_open_time) < SOCKET_OPEN_GATE {
+            if now < self.next_socket_open {
                 return;
             }
             if self.open_socket().is_err() {
@@ -1643,11 +1648,11 @@ impl Worker {
                 // Java stamps `socketOpenTime` around the attempt, so a
                 // refused connect sits out the 4 s gate (`fail_count` +1 per
                 // open). Fast backoff is only for dead sockets.
-                self.socket_open_time = now;
+                self.next_socket_open = now + SOCKET_OPEN_GATE;
                 self.set_fail_count(self.fail_count + 1);
                 return;
             }
-            self.socket_open_time = now;
+            self.next_socket_open = now + SOCKET_OPEN_GATE;
             self.packet_cycle = 0;
         }
         self.buf[0] = archive as u8;
@@ -1944,7 +1949,7 @@ impl Worker {
         if self.saw_network_progress {
             // Consume progress so only this recovery skips the gate.
             self.saw_network_progress = false;
-            self.socket_open_time = Instant::now() - SOCKET_OPEN_GATE;
+            self.next_socket_open = Instant::now();
             self.reconnect_backoff = Duration::ZERO;
             return;
         }
@@ -1956,7 +1961,7 @@ impl Worker {
                 .saturating_mul(2)
                 .min(SOCKET_OPEN_GATE);
         }
-        self.socket_open_time = Instant::now() + self.reconnect_backoff - SOCKET_OPEN_GATE;
+        self.next_socket_open = Instant::now() + self.reconnect_backoff;
     }
 
     fn note_dead_stream(&mut self) {
@@ -2251,7 +2256,7 @@ mod tests {
             packet_cycle: 0,
             no_timeout_cycle: 0,
             active: false,
-            socket_open_time: Instant::now(),
+            next_socket_open: Instant::now() + SOCKET_OPEN_GATE,
             current: None,
             stream: Some(stream),
             host: "127.0.0.1".into(),

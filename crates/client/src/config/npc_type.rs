@@ -2,7 +2,7 @@
 // `unpack` replaces the lazy `init` + `list(id)` ring buffer: `npc.idx`
 // offsets the entries concatenated in `npc.dat` (both files lead with a g2
 // count, so entry `id` starts at `2 + sum(idx[0..id])`).
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use crate::config::Cache;
 use crate::dash3d::model::RenderModel;
@@ -14,9 +14,11 @@ use crate::render::budget::{ByteBudget, RenderLimit};
 // Process-wide by design: an LRU of decoded, immutable models shared by
 // every client (the TS `modelCache` static). Cache bookkeeping, not
 // per-client draw state; eviction is LRU so clients only contend on the lock.
-fn model_cache() -> &'static Mutex<LruCache<RenderModel>> {
-    static CACHE: OnceLock<Mutex<LruCache<RenderModel>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(30)))
+// Only a panic while the lock was held poisons it, and that panic carries on.
+fn model_cache() -> MutexGuard<'static, LruCache<RenderModel>> {
+    static CACHE: LazyLock<Mutex<LruCache<RenderModel>>> =
+        LazyLock::new(|| Mutex::new(LruCache::new(30)));
+    CACHE.lock().expect("NpcType model cache lock poisoned")
 }
 
 #[cfg(feature = "render-test-hooks")]
@@ -191,7 +193,7 @@ impl NpcType {
         seq_mask: Option<&[i32]>,
     ) -> Option<Model> {
         let base = {
-            let mut model_cache = model_cache().lock().unwrap();
+            let mut model_cache = model_cache();
             model_cache.find(self.id as i64).map(|m| m.as_ref().clone())
         };
 
@@ -229,10 +231,7 @@ impl NpcType {
 
                     model.prepare_anim();
                     model.calculate_normals(64, 850, -30, -50, -30, true);
-                    model_cache()
-                        .lock()
-                        .unwrap()
-                        .put(model.clone().into(), self.id as i64);
+                    model_cache().put(model.clone().into(), self.id as i64);
                 }
                 model
             }
@@ -276,7 +275,7 @@ impl NpcType {
         budget: &ByteBudget,
     ) -> Result<Option<RenderModel>, RenderLimit> {
         let base = {
-            let mut model_cache = model_cache().lock().unwrap();
+            let mut model_cache = model_cache();
             model_cache
                 .find(self.id as i64)
                 .map(|model| model.try_clone_for_render(budget))
@@ -314,7 +313,7 @@ impl NpcType {
                     let cached = model.try_clone_for_render(
                         &crate::dash3d::model_source::shared_model_budget(budget),
                     )?;
-                    model_cache().lock().unwrap().put(cached, self.id as i64);
+                    model_cache().put(cached, self.id as i64);
                 }
                 model
             }

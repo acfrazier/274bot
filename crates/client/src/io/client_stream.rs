@@ -26,7 +26,7 @@ use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
 #[cfg(test)]
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -50,6 +50,14 @@ const LOGIN_CANCEL_POLL: Duration = Duration::from_millis(100);
 /// `available()` peek buffer; larger than any 274 `psize` (variable-size
 /// packets read their length via `g2` and never exceed a few KiB).
 const AVAILABLE_BUF: usize = 8192;
+
+/// Lock one of the stream's mutexes. Only a thread that panicked while it
+/// held the lock poisons it; the state behind the lock is then unknown, so
+/// that panic carries on here.
+#[track_caller]
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().expect("client stream lock poisoned")
+}
 
 /// Transport-level session exit captured before `io::Error` erases protocol
 /// details. The client takes this once when it classifies a disconnected
@@ -653,64 +661,98 @@ impl Write for WriteOnceWouldBlock {
 }
 
 /// Underlying WS transport. Production is TLS; plain TCP is test-only loopback
-/// so regressions do not need a production TLS trust bypass.
-// The test-only `Plain` variant makes the enum two-variant, and Windows'
-// TLS stream is far larger than the plain one. Boxing `Tls` would add an
-// allocation to the production path for a test-build-only lint.
-#[cfg_attr(any(test, feature = "test-support"), allow(clippy::large_enum_variant))]
+/// so regressions do not need a production TLS trust bypass. Each variant
+/// boxes its WebSocket, one allocation per connection: Windows' TLS stream
+/// is far larger than the plain one.
 enum WsConn {
-    Tls(WebSocket<TlsStream<DeadlineSocket>>),
+    Tls(Box<WebSocket<TlsStream<DeadlineSocket>>>),
     #[cfg(test)]
-    BlockedWriter(WebSocket<WriteOnceWouldBlock>),
+    BlockedWriter(Box<WebSocket<WriteOnceWouldBlock>>),
     /// Loopback plain WS used by unit tests only (no TLS trust bypass).
     #[cfg(any(test, feature = "test-support"))]
-    Plain(WebSocket<DeadlineSocket>),
+    Plain(Box<WebSocket<DeadlineSocket>>),
+}
+
+/// A failed WebSocket call. The socket's own error stays unboxed: the
+/// `WouldBlock` that ends every non-blocking drain ([`fill_ws_nonblocking`])
+/// must not allocate. Any other tungstenite error ends the session
+/// ([`map_ws_err`], [`record_ws_close`]), so boxing it (tungstenite's error
+/// can carry a whole HTTP response) allocates only as a connection ends.
+enum WsError {
+    Io(io::Error),
+    Ended(Box<tungstenite::Error>),
+}
+
+impl From<tungstenite::Error> for WsError {
+    fn from(error: tungstenite::Error) -> Self {
+        match error {
+            tungstenite::Error::Io(error) => WsError::Io(error),
+            error => WsError::Ended(Box::new(error)),
+        }
+    }
+}
+
+impl WsError {
+    fn would_block(&self) -> bool {
+        matches!(self, WsError::Io(error) if error.kind() == io::ErrorKind::WouldBlock)
+    }
+
+    /// The peer closed the connection, or it was closed already.
+    fn closed(&self) -> bool {
+        matches!(
+            self,
+            WsError::Ended(error) if matches!(
+                **error,
+                tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed
+            )
+        )
+    }
 }
 
 impl WsConn {
-    // tungstenite::Error is large (~136B); boxing would allocate on the hot WS path.
-    #[allow(clippy::result_large_err)]
-    fn read_message(&mut self) -> Result<Message, tungstenite::Error> {
-        match self {
+    fn read_message(&mut self) -> Result<Message, WsError> {
+        let read = match self {
             WsConn::Tls(ws) => ws.read(),
             #[cfg(any(test, feature = "test-support"))]
             WsConn::Plain(ws) => ws.read(),
             #[cfg(test)]
             WsConn::BlockedWriter(ws) => ws.read(),
-        }
+        };
+        read.map_err(WsError::from)
     }
 
-    #[allow(clippy::result_large_err)]
-    fn send_message(&mut self, msg: Message) -> Result<(), tungstenite::Error> {
-        match self {
+    fn send_message(&mut self, msg: Message) -> Result<(), WsError> {
+        let sent = match self {
             WsConn::Tls(ws) => ws.send(msg),
             #[cfg(any(test, feature = "test-support"))]
             WsConn::Plain(ws) => ws.send(msg),
             #[cfg(test)]
             WsConn::BlockedWriter(ws) => ws.send(msg),
-        }
+        };
+        sent.map_err(WsError::from)
     }
 
-    #[allow(clippy::result_large_err)]
-    fn flush(&mut self) -> Result<(), tungstenite::Error> {
-        match self {
+    fn flush(&mut self) -> Result<(), WsError> {
+        let flushed = match self {
             WsConn::Tls(ws) => ws.flush(),
             #[cfg(any(test, feature = "test-support"))]
             WsConn::Plain(ws) => ws.flush(),
             #[cfg(test)]
             WsConn::BlockedWriter(ws) => ws.flush(),
-        }
+        };
+        flushed.map_err(WsError::from)
     }
 
-    #[allow(clippy::result_large_err)]
-    fn close(&mut self) -> Result<(), tungstenite::Error> {
-        match self {
+    /// Start the WebSocket close handshake. The stream is done either way,
+    /// so a failure here has no one to report to.
+    fn close(&mut self) {
+        let _ = match self {
             WsConn::Tls(ws) => ws.close(None),
             #[cfg(any(test, feature = "test-support"))]
             WsConn::Plain(ws) => ws.close(None),
             #[cfg(test)]
             WsConn::BlockedWriter(ws) => ws.close(None),
-        }
+        };
     }
 
     fn set_nonblocking(&mut self, nonblocking: bool) -> io::Result<()> {
@@ -899,7 +941,7 @@ impl ClientStream {
         match &self.inner {
             Inner::Tcp(t) => cancel.attach(&t.reader)?,
             Inner::Ws(w) => {
-                let mut ws = w.ws.lock().unwrap();
+                let mut ws = lock(&w.ws);
                 cancel.attach(ws.socket())?;
                 ws.set_cancel(Some(cancel.clone()));
             }
@@ -916,7 +958,7 @@ impl ClientStream {
             if let Some(cancel) = self.cancel.take() {
                 cancel.detach();
                 if let Inner::Ws(w) = &mut self.inner {
-                    w.ws.lock().unwrap().set_cancel(None);
+                    lock(&w.ws).set_cancel(None);
                 }
             }
         }
@@ -929,7 +971,7 @@ impl ClientStream {
                 }
                 Ok(())
             }
-            Inner::Ws(w) => w.ws.lock().unwrap().set_deadline(deadline),
+            Inner::Ws(w) => lock(&w.ws).set_deadline(deadline),
         }
     }
 
@@ -999,7 +1041,7 @@ impl ClientStream {
             .map_err(|error| setup_error(deadline, io_other(error)))?;
         Ok(ClientStream {
             inner: Inner::Ws(Box::new(WsInner {
-                ws: Mutex::new(WsConn::Tls(ws)),
+                ws: Mutex::new(WsConn::Tls(Box::new(ws))),
                 leftover: Mutex::new(VecDeque::new()),
                 dummy: Mutex::new(false),
                 pending_exit: Mutex::new(None),
@@ -1028,7 +1070,7 @@ impl ClientStream {
     pub(crate) fn take_exit_reason(&mut self) -> Option<StreamExitReason> {
         match &self.inner {
             Inner::Tcp(_) => None,
-            Inner::Ws(w) => w.pending_exit.lock().unwrap().take(),
+            Inner::Ws(w) => lock(&w.pending_exit).take(),
         }
     }
 
@@ -1089,7 +1131,7 @@ impl ClientStream {
         let cancel = self.cancel.as_ref();
         match &mut self.inner {
             Inner::Tcp(t) => {
-                if t.shared.lock().unwrap().dummy {
+                if lock(&t.shared).dummy {
                     return Ok(0);
                 }
                 if !t.read_buf.is_empty() {
@@ -1125,15 +1167,16 @@ impl ClientStream {
                 }
             }
             Inner::Ws(w) => {
-                if *w.dummy.lock().unwrap() {
+                if *lock(&w.dummy) {
                     return Ok(0);
                 }
                 // Buffered payload is no excuse to go on past the deadline.
-                if let Some(deadline) = w.ws.lock().unwrap().deadline() {
+                let deadline = lock(&w.ws).deadline();
+                if let Some(deadline) = deadline {
                     time_left(deadline)?;
                 }
                 transport_wait(|| fill_ws_blocking(w))?;
-                let mut leftover = w.leftover.lock().unwrap();
+                let mut leftover = lock(&w.leftover);
                 if leftover.is_empty() {
                     return Ok(-1);
                 }
@@ -1167,8 +1210,8 @@ impl ClientStream {
 
     fn is_dummy(&self) -> bool {
         match &self.inner {
-            Inner::Tcp(t) => t.shared.lock().unwrap().dummy,
-            Inner::Ws(w) => *w.dummy.lock().unwrap(),
+            Inner::Tcp(t) => lock(&t.shared).dummy,
+            Inner::Ws(w) => *lock(&w.dummy),
         }
     }
 
@@ -1183,7 +1226,7 @@ impl ClientStream {
     pub fn available(&mut self) -> io::Result<i32> {
         match &mut self.inner {
             Inner::Tcp(t) => {
-                if t.shared.lock().unwrap().dummy {
+                if lock(&t.shared).dummy {
                     return Ok(0);
                 }
                 if let Err(e) = t.drain_nonblocking() {
@@ -1198,7 +1241,7 @@ impl ClientStream {
             }
 
             Inner::Ws(w) => {
-                if *w.dummy.lock().unwrap() {
+                if *lock(&w.dummy) {
                     return Ok(0);
                 }
                 // Always attempt a non-blocking drain: leftover alone is not
@@ -1208,7 +1251,7 @@ impl ClientStream {
                 match fill_ws_nonblocking(w) {
                     Ok(()) => {}
                     Err(e) => {
-                        let n = w.leftover.lock().unwrap().len();
+                        let n = lock(&w.leftover).len();
                         if n == 0 {
                             return Err(e);
                         }
@@ -1216,7 +1259,7 @@ impl ClientStream {
                         // transient drain error; next call can surface the err.
                     }
                 }
-                let n = w.leftover.lock().unwrap().len().min(AVAILABLE_BUF);
+                let n = lock(&w.leftover).len().min(AVAILABLE_BUF);
                 Ok(n as i32)
             }
         }
@@ -1291,13 +1334,12 @@ impl ClientStream {
                 None => tcp_write(t, buf, len, &self.bytes_out),
             },
             Inner::Ws(w) => {
-                if *w.dummy.lock().unwrap() {
+                if *lock(&w.dummy) {
                     return Ok(());
                 }
                 let payload = buf[..len].to_vec();
                 transport_wait(|| {
-                    w.ws.lock()
-                        .unwrap()
+                    lock(&w.ws)
                         .send_message(Message::Binary(payload))
                         .map_err(|error| map_ws_err(w, error))
                 })?;
@@ -1315,7 +1357,7 @@ impl ClientStream {
         match &mut self.inner {
             Inner::Tcp(t) => {
                 {
-                    let mut st = t.shared.lock().unwrap();
+                    let mut st = lock(&t.shared);
                     if st.dummy {
                         return;
                     }
@@ -1330,10 +1372,8 @@ impl ClientStream {
                 }
             }
             Inner::Ws(w) => {
-                *w.dummy.lock().unwrap() = true;
-                transport_wait(|| {
-                    let _ = w.ws.lock().unwrap().close();
-                });
+                *lock(&w.dummy) = true;
+                transport_wait(|| lock(&w.ws).close());
             }
         }
     }
@@ -1342,18 +1382,18 @@ impl ClientStream {
 /// Blocking fill used by reads: wait for the next binary payload (or close).
 /// Control frames are not payload and must not be treated as EOF.
 fn fill_ws_blocking(w: &WsInner) -> io::Result<()> {
-    if !w.leftover.lock().unwrap().is_empty() {
+    if !lock(&w.leftover).is_empty() {
         return Ok(());
     }
-    let mut ws = w.ws.lock().unwrap();
+    let mut ws = lock(&w.ws);
     loop {
         match ws.read_message() {
             Ok(Message::Binary(b)) => {
                 if !b.is_empty() {
-                    w.leftover.lock().unwrap().extend(b);
+                    lock(&w.leftover).extend(b);
                 }
                 // Empty binary is a no-op frame; keep waiting for payload/close.
-                if !w.leftover.lock().unwrap().is_empty() {
+                if !lock(&w.leftover).is_empty() {
                     return Ok(());
                 }
             }
@@ -1363,9 +1403,7 @@ fn fill_ws_blocking(w: &WsInner) -> io::Result<()> {
             }
             Ok(Message::Pong(_)) | Ok(Message::Frame(_)) | Ok(Message::Text(_)) => {}
             Ok(Message::Close(frame)) => return Err(record_ws_close(w, frame)),
-            Err(tungstenite::Error::ConnectionClosed) | Err(tungstenite::Error::AlreadyClosed) => {
-                return Err(record_ws_close(w, None));
-            }
+            Err(error) if error.closed() => return Err(record_ws_close(w, None)),
             Err(e) => return Err(map_ws_err(w, e)),
         }
     }
@@ -1375,21 +1413,19 @@ fn fill_ws_blocking(w: &WsInner) -> io::Result<()> {
 /// leftover (capped), including frames already held in tungstenite/TLS when
 /// the TCP socket is quiet.
 fn fill_ws_nonblocking(w: &WsInner) -> io::Result<()> {
-    let mut ws = w.ws.lock().unwrap();
+    let mut ws = lock(&w.ws);
     ws.set_nonblocking(true)?;
     let result = (|| {
         // Tungstenite retains a queued control frame when a write returns
         // WouldBlock. Retry it before reading more frames on the next probe.
         match ws.flush() {
             Ok(()) => {}
-            Err(tungstenite::Error::Io(e)) if e.kind() == io::ErrorKind::WouldBlock => {
-                return Ok(());
-            }
+            Err(error) if error.would_block() => return Ok(()),
             Err(e) => return Err(map_ws_err(w, e)),
         }
         loop {
             {
-                let n = w.leftover.lock().unwrap().len();
+                let n = lock(&w.leftover).len();
                 if n >= AVAILABLE_BUF {
                     return Ok(());
                 }
@@ -1397,25 +1433,18 @@ fn fill_ws_nonblocking(w: &WsInner) -> io::Result<()> {
             match ws.read_message() {
                 Ok(Message::Binary(b)) => {
                     if !b.is_empty() {
-                        w.leftover.lock().unwrap().extend(b);
+                        lock(&w.leftover).extend(b);
                     }
                 }
                 Ok(Message::Ping(p)) => match ws.send_message(Message::Pong(p)) {
                     Ok(()) => {}
-                    Err(tungstenite::Error::Io(e)) if e.kind() == io::ErrorKind::WouldBlock => {
-                        return Ok(());
-                    }
+                    Err(error) if error.would_block() => return Ok(()),
                     Err(e) => return Err(map_ws_err(w, e)),
                 },
                 Ok(Message::Pong(_)) | Ok(Message::Frame(_)) | Ok(Message::Text(_)) => {}
                 Ok(Message::Close(frame)) => return Err(record_ws_close(w, frame)),
-                Err(tungstenite::Error::ConnectionClosed)
-                | Err(tungstenite::Error::AlreadyClosed) => {
-                    return Err(record_ws_close(w, None));
-                }
-                Err(tungstenite::Error::Io(e)) if e.kind() == io::ErrorKind::WouldBlock => {
-                    return Ok(());
-                }
+                Err(error) if error.closed() => return Err(record_ws_close(w, None)),
+                Err(error) if error.would_block() => return Ok(()),
                 Err(e) => return Err(map_ws_err(w, e)),
             }
         }
@@ -1533,19 +1562,23 @@ fn record_ws_close(
     let (code, reason) = frame.map_or((None, String::new()), |frame| {
         (Some(frame.code.into()), frame.reason.into_owned())
     });
-    let mut pending = w.pending_exit.lock().unwrap();
+    let mut pending = lock(&w.pending_exit);
     if pending.is_none() {
         *pending = Some(StreamExitReason::WebSocketClose { code, reason });
     }
     io::Error::new(io::ErrorKind::UnexpectedEof, "websocket closed")
 }
 
-fn map_ws_err(w: &WsInner, err: tungstenite::Error) -> io::Error {
+fn map_ws_err(w: &WsInner, err: WsError) -> io::Error {
+    let err = match err {
+        WsError::Io(error) => return error,
+        WsError::Ended(err) => *err,
+    };
     match err {
         tungstenite::Error::Io(error) => error,
         tungstenite::Error::Tls(error) => {
             let message = error.to_string();
-            let mut pending = w.pending_exit.lock().unwrap();
+            let mut pending = lock(&w.pending_exit);
             if pending.is_none() {
                 *pending = Some(StreamExitReason::Tls(message.clone()));
             }
@@ -1553,7 +1586,7 @@ fn map_ws_err(w: &WsInner, err: tungstenite::Error) -> io::Error {
         }
         other => {
             let message = other.to_string();
-            let mut pending = w.pending_exit.lock().unwrap();
+            let mut pending = lock(&w.pending_exit);
             if pending.is_none() {
                 *pending = Some(StreamExitReason::WebSocket(message.clone()));
             }
@@ -1566,7 +1599,7 @@ fn tcp_write(t: &mut TcpInner, buf: &[u8], len: usize, bytes_out: &AtomicU64) ->
     let sock = t.writer_sock.try_clone()?;
     let shared = t.shared.clone();
     let condvar = t.condvar.clone();
-    let mut st = t.shared.lock().unwrap();
+    let mut st = lock(&t.shared);
     if st.dummy {
         return Ok(());
     }
@@ -1612,7 +1645,7 @@ fn tcp_write_until(
             return Err(login_cancelled());
         }
         {
-            let mut st = t.shared.lock().unwrap();
+            let mut st = lock(&t.shared);
             if st.dummy {
                 return Ok(());
             }
@@ -1659,9 +1692,9 @@ impl Drop for ClientStream {
 fn writer_loop(shared: Arc<Mutex<WriterState>>, condvar: Arc<Condvar>, mut sock: TcpStream) {
     loop {
         let (tcycl, var3) = {
-            let mut st = shared.lock().unwrap();
+            let mut st = lock(&shared);
             while st.tnum == st.tcycl && st.writer {
-                st = condvar.wait(st).unwrap();
+                st = condvar.wait(st).expect("client stream lock poisoned");
             }
             if !st.writer {
                 return;
@@ -1679,7 +1712,7 @@ fn writer_loop(shared: Arc<Mutex<WriterState>>, condvar: Arc<Condvar>, mut sock:
         }
         let mut chunk = vec![0u8; var3];
         {
-            let st = shared.lock().unwrap();
+            let st = lock(&shared);
             let mut idx = tcycl;
             for b in chunk.iter_mut() {
                 *b = st.buf[idx];
@@ -1687,7 +1720,7 @@ fn writer_loop(shared: Arc<Mutex<WriterState>>, condvar: Arc<Condvar>, mut sock:
             }
         }
         let wr = sock.write_all(&chunk);
-        let mut st = shared.lock().unwrap();
+        let mut st = lock(&shared);
         st.tcycl = (st.tcycl + var3) % BUF_SIZE;
         if wr.is_err() {
             st.ioerror = true;
@@ -1794,7 +1827,7 @@ pub fn connect_ws_plain(host: &str, port: u16) -> io::Result<ClientStream> {
     let (ws, _) = tungstenite::client::client(req, tcp).map_err(io_other)?;
     Ok(ClientStream {
         inner: Inner::Ws(Box::new(WsInner {
-            ws: Mutex::new(WsConn::Plain(ws)),
+            ws: Mutex::new(WsConn::Plain(Box::new(ws))),
             leftover: Mutex::new(VecDeque::new()),
             dummy: Mutex::new(false),
             pending_exit: Mutex::new(None),
@@ -1815,7 +1848,7 @@ impl ClientStream {
         let Inner::Tcp(t) = &self.inner else {
             panic!("TCP writer failure requires a TCP stream");
         };
-        t.shared.lock().unwrap().ioerror = true;
+        lock(&t.shared).ioerror = true;
     }
 }
 
@@ -1867,7 +1900,7 @@ mod tests {
         let (ws, _) = tungstenite::client::client(req, writer).unwrap();
         let stream = ClientStream {
             inner: Inner::Ws(Box::new(WsInner {
-                ws: Mutex::new(WsConn::BlockedWriter(ws)),
+                ws: Mutex::new(WsConn::BlockedWriter(Box::new(ws))),
                 leftover: Mutex::new(VecDeque::new()),
                 dummy: Mutex::new(false),
                 pending_exit: Mutex::new(None),
@@ -2296,7 +2329,7 @@ mod tests {
         assert!(quiet >= Duration::from_millis(80), "{quiet:?}");
         assert_eq!(stream.available().unwrap(), 0);
 
-        let release = release_tx.clone();
+        let release = release_tx;
         let sender = thread::spawn(move || {
             thread::sleep(Duration::from_millis(40));
             release.send(()).unwrap();
@@ -2870,9 +2903,11 @@ mod tests {
         let error = result.unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
         assert_eq!(error.to_string(), "Read timed out");
+        let early = budget
+            .checked_sub(Duration::from_millis(50))
+            .expect("the budget is longer than 50 ms");
         assert!(
-            took >= budget - Duration::from_millis(50)
-                && took < budget + Duration::from_millis(500),
+            took >= early && took < budget + Duration::from_millis(500),
             "the read ended after {took:?}, not at its {budget:?} budget"
         );
         drop(peer);
@@ -2970,7 +3005,7 @@ mod tests {
             let Inner::Ws(w) = &stream.inner else {
                 unreachable!("a WebSocket stream")
             };
-            let ws = w.ws.lock().unwrap();
+            let ws = lock(&w.ws);
             (
                 ws.socket().read_timeout().unwrap(),
                 ws.socket().write_timeout().unwrap(),
@@ -3128,25 +3163,29 @@ mod tests {
     /// the server to finish, so a hung fixture fails the test.
     #[test]
     fn a_tls_handshake_reaches_a_local_tls_server() {
+        use tungstenite::handshake::server::{Callback, ErrorResponse, Request, Response};
+
+        /// The client asks for the `binary` subprotocol. Answer it, as a
+        /// production server does. tungstenite fixes the callback's large
+        /// error type; a trait impl is the form that may return it.
+        struct AnswerBinarySubprotocol;
+
+        impl Callback for AnswerBinarySubprotocol {
+            fn on_request(
+                self,
+                _: &Request,
+                mut response: Response,
+            ) -> Result<Response, ErrorResponse> {
+                response.headers_mut().insert(
+                    "Sec-WebSocket-Protocol",
+                    tungstenite::http::HeaderValue::from_static("binary"),
+                );
+                Ok(response)
+            }
+        }
+
         let server_config = crate::tls::test_tls::fixture_server_config();
         let client_config = crate::tls::test_tls::fixture_client_config();
-        // The client asks for the `binary` subprotocol. Answer it, as a
-        // production server does.
-        // tungstenite's callback type fixes the large error response.
-        #[allow(clippy::result_large_err)]
-        fn answer_binary_subprotocol(
-            _: &tungstenite::handshake::server::Request,
-            mut response: tungstenite::handshake::server::Response,
-        ) -> Result<
-            tungstenite::handshake::server::Response,
-            tungstenite::handshake::server::ErrorResponse,
-        > {
-            response.headers_mut().insert(
-                "Sec-WebSocket-Protocol",
-                tungstenite::http::HeaderValue::from_static("binary"),
-            );
-            Ok(response)
-        }
         for cancel in [None, Some(LoginCancel::new())] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let addr = listener.local_addr().unwrap();
@@ -3161,7 +3200,7 @@ mod tests {
                     .set_write_timeout(Some(Duration::from_secs(10)))
                     .unwrap();
                 let tls = crate::tls::test_tls::accept(&server_config, socket).unwrap();
-                let mut ws = tungstenite::accept_hdr(tls, answer_binary_subprotocol).unwrap();
+                let mut ws = tungstenite::accept_hdr(tls, AnswerBinarySubprotocol).unwrap();
                 let hello = ws.read().unwrap();
                 ws.send(Message::Binary(vec![4, 5, 6])).unwrap();
                 // The client's close, or else the 10 s read timeout.

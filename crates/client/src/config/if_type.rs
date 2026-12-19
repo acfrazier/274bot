@@ -3,7 +3,7 @@
 // `unpack` of a config jag returns empty. Sprite loads (`graphic`/`graphic2`
 // and the `invBackground` names are kept and depacked from the `media` jag by
 // `draw_interface`); `font` keeps the font-array index for the same task.
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
 
 use crate::config::Cache;
 use crate::dash3d::model::RenderModel;
@@ -15,9 +15,11 @@ use crate::render::budget::{ByteBudget, RenderLimit};
 // Process-wide by design: an LRU of decoded, immutable models shared by
 // every client (the TS `IfType.modelCache` static). Cache bookkeeping, not
 // per-client draw state; eviction is LRU so clients only contend on the lock.
-fn model_cache() -> &'static Mutex<LruCache<RenderModel>> {
-    static CACHE: OnceLock<Mutex<LruCache<RenderModel>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(30)))
+// Only a panic while the lock was held poisons it, and that panic carries on.
+fn model_cache() -> MutexGuard<'static, LruCache<RenderModel>> {
+    static CACHE: LazyLock<Mutex<LruCache<RenderModel>>> =
+        LazyLock::new(|| Mutex::new(LruCache::new(30)));
+    CACHE.lock().expect("IfType model cache lock poisoned")
 }
 
 #[cfg(feature = "render-test-hooks")]
@@ -321,13 +323,10 @@ impl IfTypeMut {
     /// `swapSlots` from client-ts IfType.ts 350-361: exchange the object
     /// id and count of two inventory slots.
     pub fn swap_slots(&mut self, src: usize, dst: usize) {
-        if self.link_obj_type.is_none() || self.link_obj_number.is_none() {
+        let (Some(t), Some(n)) = (self.link_obj_type.as_mut(), self.link_obj_number.as_mut())
+        else {
             return;
-        }
-        let (t, n) = (
-            self.link_obj_type.as_mut().unwrap(),
-            self.link_obj_number.as_mut().unwrap(),
-        );
+        };
         t.swap(src, dst);
         n.swap(src, dst);
     }
@@ -597,7 +596,7 @@ impl IfType {
     ) -> Option<Model> {
         let key = ((r#type as i64) << 16) + id as i64;
         {
-            let mut model_cache = model_cache().lock().unwrap();
+            let mut model_cache = model_cache();
             if let Some(model) = model_cache.find(key) {
                 return Some(model.as_ref().clone());
             }
@@ -624,7 +623,7 @@ impl IfType {
         };
 
         if let Some(model) = &model {
-            model_cache().lock().unwrap().put(model.clone().into(), key);
+            model_cache().put(model.clone().into(), key);
         }
         model
     }
@@ -638,7 +637,7 @@ impl IfType {
     ) -> Result<Option<RenderModel>, RenderLimit> {
         let key = ((r#type as i64) << 16) + id as i64;
         {
-            let mut model_cache = model_cache().lock().unwrap();
+            let mut model_cache = model_cache();
             if let Some(model) = model_cache.find(key) {
                 return model.try_clone_for_render(budget).map(Some);
             }
@@ -672,7 +671,7 @@ impl IfType {
         if let Some(model) = &model {
             let cache_budget = crate::dash3d::model_source::shared_model_budget(budget);
             let cached = model.try_clone_for_render(&cache_budget)?;
-            model_cache().lock().unwrap().put(cached, key);
+            model_cache().put(cached, key);
         }
         Ok(model)
     }
@@ -683,7 +682,7 @@ impl IfType {
     /// which `get_model(5, 0)` finds before its `_ => None` arm (TS
     /// `getModel` type 5 reads the cache the same way).
     pub fn cache_model(model: Model, r#type: i32, id: i32) {
-        let mut model_cache = model_cache().lock().unwrap();
+        let mut model_cache = model_cache();
         model_cache.clear();
         if r#type != 4 {
             model_cache.put(model.into(), ((r#type as i64) << 16) + id as i64);

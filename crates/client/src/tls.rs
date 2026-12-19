@@ -19,7 +19,10 @@ pub fn platform_client_config() -> io::Result<Arc<ClientConfig>> {
     }
 }
 
-#[allow(deprecated)]
+#[expect(
+    deprecated,
+    reason = "rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange); this crate builds rustls with the `ring` feature only"
+)]
 fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }

@@ -52,6 +52,18 @@ pub struct Pix2D<'a> {
     pub(crate) coverage: Option<&'a mut [u8]>,
 }
 
+/// One clipped sprite or glyph blit onto a [`Pix2D`]: `h` rows of `w`
+/// pixels, read from `src_off` in the source and written from `dst_off` in
+/// the surface, each offset skipping its `*_step` pixels after every row.
+pub(super) struct Blit {
+    pub(super) w: i32,
+    pub(super) h: i32,
+    pub(super) src_off: i32,
+    pub(super) src_step: i32,
+    pub(super) dst_off: i32,
+    pub(super) dst_step: i32,
+}
+
 impl<'a> Pix2D<'a> {
     /// TS `setPixels(pixels, width, height)` followed by the default full
     /// clipping: bind a framebuffer as the active draw target. A surface

@@ -9,7 +9,7 @@
 // the reseeded `rand`) is local to the draw call.
 
 use super::colour::Colour;
-use super::pix2d::Pix2D;
+use super::pix2d::{Blit, Pix2D};
 use crate::io::{JagFile, Packet};
 use crate::util::JavaRandom;
 
@@ -21,6 +21,16 @@ pub struct PixFont {
     pub char_offset_y: [i32; 256],
     pub char_advance: [i32; 256],
     pub height: i32,
+}
+
+/// One character's mask and size, and the offset of the mask from the pen
+/// position.
+struct Glyph<'a> {
+    mask: &'a [i8],
+    ox: i32,
+    oy: i32,
+    w: i32,
+    h: i32,
 }
 
 impl Default for PixFont {
@@ -137,23 +147,26 @@ impl PixFont {
         space
     }
 
-    fn glyph(&self, code: u32) -> (&[i8], i32, i32, i32, i32) {
-        (
-            self.char_mask
+    fn glyph(&self, code: u32) -> Glyph<'_> {
+        Glyph {
+            mask: self
+                .char_mask
                 .get(code as usize)
                 .map(|m| m.as_slice())
                 .unwrap_or(&[]),
-            self.char_offset_x.get(code as usize).copied().unwrap_or(0),
-            self.char_offset_y.get(code as usize).copied().unwrap_or(0),
-            self.char_mask_width
+            ox: self.char_offset_x.get(code as usize).copied().unwrap_or(0),
+            oy: self.char_offset_y.get(code as usize).copied().unwrap_or(0),
+            w: self
+                .char_mask_width
                 .get(code as usize)
                 .copied()
                 .unwrap_or(0),
-            self.char_mask_height
+            h: self
+                .char_mask_height
                 .get(code as usize)
                 .copied()
                 .unwrap_or(0),
-        )
+        }
     }
 
     pub fn centre_string(&self, surface: &mut Pix2D, str: Option<&str>, x: i32, y: i32, rgb: i32) {
@@ -229,8 +242,7 @@ impl PixFont {
         for c in str.chars() {
             let code = c as u32;
             if code != 32 {
-                let (mask, ox, oy, w, h) = self.glyph(code);
-                self.plot_letter(surface, mask, x + ox, y + oy, w, h, rgb);
+                self.plot_letter(surface, &self.glyph(code), x, y, rgb);
             }
             x += self.char_advance.get(code as usize).copied().unwrap_or(0);
         }
@@ -254,9 +266,8 @@ impl PixFont {
         for (i, c) in str.chars().enumerate() {
             let code = c as u32;
             if code != 32 {
-                let (mask, ox, oy, w, h) = self.glyph(code);
                 let wave = (f64::sin(i as f64 / 2.0 + phase as f64 / 5.0) * 5.0) as i32;
-                self.plot_letter(surface, mask, x + ox, off_y + oy + wave, w, h, rgb);
+                self.plot_letter(surface, &self.glyph(code), x, off_y + wave, rgb);
             }
             x += self.char_advance.get(code as usize).copied().unwrap_or(0);
         }
@@ -295,19 +306,11 @@ impl PixFont {
             } else {
                 let code = chars[i] as u32;
                 if code != 32 {
-                    let (mask, ox, oy, w, h) = self.glyph(code);
+                    let glyph = self.glyph(code);
                     if shadowed {
-                        self.plot_letter(
-                            surface,
-                            mask,
-                            x + ox + 1,
-                            y + oy + 1,
-                            w,
-                            h,
-                            Colour::BLACK,
-                        );
+                        self.plot_letter(surface, &glyph, x + 1, y + 1, Colour::BLACK);
                     }
-                    self.plot_letter(surface, mask, x + ox, y + oy, w, h, rgb);
+                    self.plot_letter(surface, &glyph, x, y, rgb);
                 }
                 x += self.char_advance.get(code as usize).copied().unwrap_or(0);
             }
@@ -323,7 +326,10 @@ impl PixFont {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `drawStringAntiMacro(str, x, y, rgb, shadowed, seed)` signature; public draw call used by render/draw.rs and the tests"
+    )]
     pub fn draw_string_anti_macro(
         &self,
         surface: &mut Pix2D,
@@ -356,29 +362,18 @@ impl PixFont {
             } else {
                 let code = chars[i] as u32;
                 if code != 32 {
-                    let (mask, ox, oy, w, h) = self.glyph(code);
+                    let glyph = self.glyph(code);
                     if shadowed {
                         self.plot_letter_trans(
                             surface,
-                            mask,
-                            x + ox + 1,
-                            off_y + oy + 1,
-                            w,
-                            h,
+                            &glyph,
+                            x + 1,
+                            off_y + 1,
                             Colour::BLACK,
                             192,
                         );
                     }
-                    self.plot_letter_trans(
-                        surface,
-                        mask,
-                        x + ox,
-                        off_y + oy,
-                        w,
-                        h,
-                        rgb,
-                        rand_alpha,
-                    );
+                    self.plot_letter_trans(surface, &glyph, x, off_y, rgb, rand_alpha);
                 }
                 x += self.char_advance.get(code as usize).copied().unwrap_or(0);
                 if (rand.next_int() & 0x3) == 0 {
@@ -434,21 +429,12 @@ impl PixFont {
         self.draw_string(surface, Some(str), x - self.string_wid(Some(str)), y, rgb);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn plot_letter(
-        &self,
-        surface: &mut Pix2D,
-        data: &[i8],
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
-        rgb: i32,
-    ) {
-        let mut x = x;
-        let mut y = y;
-        let mut w = w;
-        let mut h = h;
+    /// Plot `glyph` in `rgb` with the pen at (`x`, `y`).
+    fn plot_letter(&self, surface: &mut Pix2D, glyph: &Glyph<'_>, x: i32, y: i32, rgb: i32) {
+        let mut x = x + glyph.ox;
+        let mut y = y + glyph.oy;
+        let mut w = glyph.w;
+        let mut h = glyph.h;
         let mut dst_off = x + y * surface.width;
         let mut dst_step = surface.width - w;
         let mut src_step = 0;
@@ -482,24 +468,30 @@ impl PixFont {
 
         if w > 0 && h > 0 {
             self.plot(
-                surface, data, rgb, src_off, dst_off, w, h, dst_step, src_step,
+                surface,
+                glyph.mask,
+                rgb,
+                Blit {
+                    w,
+                    h,
+                    src_off,
+                    src_step,
+                    dst_off,
+                    dst_step,
+                },
             );
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn plot(
-        &self,
-        surface: &mut Pix2D,
-        src: &[i8],
-        rgb: i32,
-        mut src_off: i32,
-        mut dst_off: i32,
-        w: i32,
-        h: i32,
-        dst_step: i32,
-        src_step: i32,
-    ) {
+    fn plot(&self, surface: &mut Pix2D, src: &[i8], rgb: i32, blit: Blit) {
+        let Blit {
+            w,
+            h,
+            mut src_off,
+            src_step,
+            mut dst_off,
+            dst_step,
+        } = blit;
         let hw = w >> 2;
         let rem = w & 0x3;
 
@@ -535,22 +527,20 @@ impl PixFont {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// Plot `glyph` in `rgb` at `alpha` with the pen at (`x`, `y`).
     fn plot_letter_trans(
         &self,
         surface: &mut Pix2D,
-        data: &[i8],
+        glyph: &Glyph<'_>,
         x: i32,
         y: i32,
-        w: i32,
-        h: i32,
         rgb: i32,
         alpha: i32,
     ) {
-        let mut x = x;
-        let mut y = y;
-        let mut w = w;
-        let mut h = h;
+        let mut x = x + glyph.ox;
+        let mut y = y + glyph.oy;
+        let mut w = glyph.w;
+        let mut h = glyph.h;
         let mut dst_off = x + y * surface.width;
         let mut dst_step = surface.width - w;
         let mut src_step = 0;
@@ -584,25 +574,31 @@ impl PixFont {
 
         if w > 0 && h > 0 {
             self.plot_trans(
-                surface, data, rgb, src_off, dst_off, w, h, dst_step, src_step, alpha,
+                surface,
+                glyph.mask,
+                rgb,
+                Blit {
+                    w,
+                    h,
+                    src_off,
+                    src_step,
+                    dst_off,
+                    dst_step,
+                },
+                alpha,
             );
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn plot_trans(
-        &self,
-        surface: &mut Pix2D,
-        src: &[i8],
-        rgb: i32,
-        mut src_off: i32,
-        mut dst_off: i32,
-        w: i32,
-        h: i32,
-        dst_step: i32,
-        src_step: i32,
-        alpha: i32,
-    ) {
+    fn plot_trans(&self, surface: &mut Pix2D, src: &[i8], rgb: i32, blit: Blit, alpha: i32) {
+        let Blit {
+            w,
+            h,
+            mut src_off,
+            src_step,
+            mut dst_off,
+            dst_step,
+        } = blit;
         let mixed = ((((rgb & 0xff00ff).wrapping_mul(alpha)) & 0xff00_ff00u32 as i32)
             + (((rgb & 0xff00).wrapping_mul(alpha)) & 0xff0000))
             >> 8;

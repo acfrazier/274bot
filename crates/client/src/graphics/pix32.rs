@@ -6,7 +6,7 @@
 // return `undefined` → 0); destination writes outside the framebuffer are
 // skipped (TS silently ignores them).
 
-use super::pix2d::Pix2D;
+use super::pix2d::{Blit, Pix2D};
 use super::pix8::Pix8;
 use crate::datastruct::{LinkableTrait, Links};
 use crate::io::{JagFile, Packet};
@@ -396,21 +396,29 @@ impl Pix32 {
         }
 
         if w > 0 && h > 0 {
-            self.plot_quick(surface, w, h, src_off, src_step, dst_off, dst_step);
+            self.plot_quick(
+                surface,
+                Blit {
+                    w,
+                    h,
+                    src_off,
+                    src_step,
+                    dst_off,
+                    dst_step,
+                },
+            );
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn plot_quick(
-        &self,
-        surface: &mut Pix2D,
-        w: i32,
-        h: i32,
-        mut src_off: i32,
-        src_step: i32,
-        mut dst_off: i32,
-        dst_step: i32,
-    ) {
+    fn plot_quick(&self, surface: &mut Pix2D, blit: Blit) {
+        let Blit {
+            w,
+            h,
+            mut src_off,
+            src_step,
+            mut dst_off,
+            dst_step,
+        } = blit;
         let qw = w >> 2;
         let rem = w & 0x3;
 
@@ -480,21 +488,29 @@ impl Pix32 {
         }
 
         if w > 0 && h > 0 {
-            self.plot(surface, w, h, src_off, src_step, dst_off, dst_step);
+            self.plot(
+                surface,
+                Blit {
+                    w,
+                    h,
+                    src_off,
+                    src_step,
+                    dst_off,
+                    dst_step,
+                },
+            );
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn plot(
-        &self,
-        surface: &mut Pix2D,
-        w: i32,
-        h: i32,
-        mut src_off: i32,
-        src_step: i32,
-        mut dst_off: i32,
-        dst_step: i32,
-    ) {
+    fn plot(&self, surface: &mut Pix2D, blit: Blit) {
+        let Blit {
+            w,
+            h,
+            mut src_off,
+            src_step,
+            mut dst_off,
+            dst_step,
+        } = blit;
         let qw = w >> 2;
         let rem = w & 0x3;
 
@@ -538,19 +554,21 @@ impl Pix32 {
         x += self.xof;
         y += self.yof;
 
-        let mut dst_step = x + y * surface.width;
-        let mut src_step = 0;
+        // The TS swaps these names (`dstStep` holds the offset and `dstOff`
+        // the row step, likewise for `src`); the values and updates are its.
+        let mut dst_off = x + y * surface.width;
+        let mut src_off = 0;
         let mut h = self.hi;
         let mut w = self.wi;
-        let mut dst_off = surface.width - w;
-        let mut src_off = 0;
+        let mut dst_step = surface.width - w;
+        let mut src_step = 0;
 
         if y < surface.clip_min_y {
             let cutoff = surface.clip_min_y - y;
             h -= cutoff;
             y = surface.clip_min_y;
-            src_step += cutoff * w;
-            dst_step += cutoff * surface.width;
+            src_off += cutoff * w;
+            dst_off += cutoff * surface.width;
         }
         if y + h > surface.clip_max_y {
             h -= y + h - surface.clip_max_y;
@@ -559,35 +577,43 @@ impl Pix32 {
             let cutoff = surface.clip_min_x - x;
             w -= cutoff;
             x = surface.clip_min_x;
-            src_step += cutoff;
-            dst_step += cutoff;
             src_off += cutoff;
             dst_off += cutoff;
+            src_step += cutoff;
+            dst_step += cutoff;
         }
         if x + w > surface.clip_max_x {
             let cutoff = x + w - surface.clip_max_x;
             w -= cutoff;
-            src_off += cutoff;
-            dst_off += cutoff;
+            src_step += cutoff;
+            dst_step += cutoff;
         }
 
         if w > 0 && h > 0 {
-            self.tran_sprite(surface, src_step, dst_step, w, h, dst_off, src_off, alpha);
+            self.tran_sprite(
+                surface,
+                Blit {
+                    w,
+                    h,
+                    src_off,
+                    src_step,
+                    dst_off,
+                    dst_step,
+                },
+                alpha,
+            );
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn tran_sprite(
-        &self,
-        surface: &mut Pix2D,
-        mut src_off: i32,
-        mut dst_off: i32,
-        w: i32,
-        h: i32,
-        dst_step: i32,
-        src_step: i32,
-        alpha: i32,
-    ) {
+    fn tran_sprite(&self, surface: &mut Pix2D, blit: Blit, alpha: i32) {
+        let Blit {
+            w,
+            h,
+            mut src_off,
+            src_step,
+            mut dst_off,
+            dst_step,
+        } = blit;
         let inv_alpha = 256 - alpha;
 
         for _ in 0..h {
@@ -615,7 +641,10 @@ impl Pix32 {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `scanlineRotatePlotSprite` signature; public draw call used by render/draw.rs (compass, minimap)"
+    )]
     pub fn scanline_rotate_plot_sprite(
         &self,
         surface: &mut Pix2D,
@@ -674,7 +703,10 @@ impl Pix32 {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `rotatePlotSprite` signature; public draw call used by render/draw.rs and the tests"
+    )]
     pub fn rotate_plot_sprite(
         &self,
         surface: &mut Pix2D,
@@ -750,19 +782,21 @@ impl Pix32 {
         x += self.xof;
         y += self.yof;
 
-        let mut dst_step = x + y * surface.width;
-        let mut src_step = 0;
+        // The TS swaps these names (`dstStep` holds the offset and `dstOff`
+        // the row step, likewise for `src`); the values and updates are its.
+        let mut dst_off = x + y * surface.width;
+        let mut src_off = 0;
         let mut h = self.hi;
         let mut w = self.wi;
-        let mut dst_off = surface.width - w;
-        let mut src_off = 0;
+        let mut dst_step = surface.width - w;
+        let mut src_step = 0;
 
         if y < surface.clip_min_y {
             let cutoff = surface.clip_min_y - y;
             h -= cutoff;
             y = surface.clip_min_y;
-            src_step += cutoff * w;
-            dst_step += cutoff * surface.width;
+            src_off += cutoff * w;
+            dst_off += cutoff * surface.width;
         }
         if y + h > surface.clip_max_y {
             h -= y + h - surface.clip_max_y;
@@ -771,37 +805,43 @@ impl Pix32 {
             let cutoff = surface.clip_min_x - x;
             w -= cutoff;
             x = surface.clip_min_x;
-            src_step += cutoff;
-            dst_step += cutoff;
             src_off += cutoff;
             dst_off += cutoff;
+            src_step += cutoff;
+            dst_step += cutoff;
         }
         if x + w > surface.clip_max_x {
             let cutoff = x + w - surface.clip_max_x;
             w -= cutoff;
-            src_off += cutoff;
-            dst_off += cutoff;
+            src_step += cutoff;
+            dst_step += cutoff;
         }
 
         if w > 0 && h > 0 {
             self.plot_scanline(
-                surface, src_step, dst_step, w, h, dst_off, src_off, &mask.data,
+                surface,
+                Blit {
+                    w,
+                    h,
+                    src_off,
+                    src_step,
+                    dst_off,
+                    dst_step,
+                },
+                &mask.data,
             );
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn plot_scanline(
-        &self,
-        surface: &mut Pix2D,
-        mut src_off: i32,
-        mut dst_off: i32,
-        w: i32,
-        h: i32,
-        dst_step: i32,
-        src_step: i32,
-        mask: &[i8],
-    ) {
+    fn plot_scanline(&self, surface: &mut Pix2D, blit: Blit, mask: &[i8]) {
+        let Blit {
+            w,
+            h,
+            mut src_off,
+            src_step,
+            mut dst_off,
+            dst_step,
+        } = blit;
         let qw = w >> 2;
         let rem = w & 0x3;
 

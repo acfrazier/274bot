@@ -101,11 +101,12 @@ impl PreparedMapArchive {
         let mut records = HashMap::new();
         let mut position = 0u64;
         while position < size {
-            let mut header = [0u8; 8];
-            file.read_exact(&mut header).map_err(|e| e.to_string())?;
-            let id = i32::try_from(u32::from_le_bytes(header[..4].try_into().unwrap()))
+            let mut header = [[0u8; 4]; 2];
+            file.read_exact(header.as_flattened_mut())
                 .map_err(|e| e.to_string())?;
-            let len = u32::from_le_bytes(header[4..].try_into().unwrap());
+            let [id, len] = header;
+            let id = i32::try_from(u32::from_le_bytes(id)).map_err(|e| e.to_string())?;
+            let len = u32::from_le_bytes(len);
             let payload = position.checked_add(8).ok_or("map offset overflow")?;
             position = payload
                 .checked_add(u64::from(len))

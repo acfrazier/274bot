@@ -2695,16 +2695,16 @@ mod tests {
         ));
 
         // Concurrent callers share one attempt: every thread observes the same
-        // outcome, and only the first reports having published it.
-        let threads: Vec<_> = (0..8)
-            .map(|_| {
-                let cache = cache.clone();
-                let out = out.clone();
-                std::thread::spawn(move || {
-                    prepare_snapshot(cache.to_str().unwrap(), out.to_str().unwrap(), None, None)
-                })
-            })
-            .collect();
+        // outcome, and only the first reports having published it. All eight
+        // start before the first join, so their preparations overlap.
+        let mut threads = Vec::with_capacity(8);
+        for _ in 0..8 {
+            let cache = cache.clone();
+            let out = out.clone();
+            threads.push(std::thread::spawn(move || {
+                prepare_snapshot(cache.to_str().unwrap(), out.to_str().unwrap(), None, None)
+            }));
+        }
         let outcomes: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
         let first = outcomes[0].clone();
         assert!(

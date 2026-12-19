@@ -1,7 +1,7 @@
 // Port of `~/experiments/Server/webclient/src/config/SpotType.ts`. `seq` is
 // resolved by `Cache::unpack` once the seq table is loaded (TS links it in
 // `init` when `SeqType.list` exists).
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use crate::dash3d::model::RenderModel;
 use crate::dash3d::Model;
@@ -12,9 +12,11 @@ use crate::render::budget::{ByteBudget, RenderLimit};
 // Process-wide by design: an LRU of decoded, immutable models shared by
 // every client (the TS `modelCache` static). Cache bookkeeping, not
 // per-client draw state; eviction is LRU so clients only contend on the lock.
-fn model_cache() -> &'static Mutex<LruCache<RenderModel>> {
-    static CACHE: OnceLock<Mutex<LruCache<RenderModel>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(30)))
+// Only a panic while the lock was held poisons it, and that panic carries on.
+fn model_cache() -> MutexGuard<'static, LruCache<RenderModel>> {
+    static CACHE: LazyLock<Mutex<LruCache<RenderModel>>> =
+        LazyLock::new(|| Mutex::new(LruCache::new(30)));
+    CACHE.lock().expect("SpotType model cache lock poisoned")
 }
 
 #[cfg(feature = "render-test-hooks")]
@@ -97,7 +99,7 @@ impl SpotType {
     /// `getTempModel2()` from client-ts.
     pub fn get_temp_model2(&self, _cache: &crate::config::Cache) -> Option<Model> {
         {
-            let mut cache = model_cache().lock().unwrap();
+            let mut cache = model_cache();
             if let Some(model) = cache.find(self.id as i64) {
                 return Some(model.as_ref().clone());
             }
@@ -115,10 +117,7 @@ impl SpotType {
             }
         }
 
-        model_cache()
-            .lock()
-            .unwrap()
-            .put(model.clone().into(), self.id as i64);
+        model_cache().put(model.clone().into(), self.id as i64);
         Some(model)
     }
 
@@ -127,7 +126,7 @@ impl SpotType {
         budget: &ByteBudget,
     ) -> Result<Option<RenderModel>, RenderLimit> {
         {
-            let mut cache = model_cache().lock().unwrap();
+            let mut cache = model_cache();
             if let Some(model) = cache.find(self.id as i64) {
                 return model.try_clone_for_render(budget).map(Some);
             }
@@ -145,7 +144,7 @@ impl SpotType {
 
         let cached = model
             .try_clone_for_render(&crate::dash3d::model_source::shared_model_budget(budget))?;
-        model_cache().lock().unwrap().put(cached, self.id as i64);
+        model_cache().put(cached, self.id as i64);
         Ok(Some(model))
     }
 }

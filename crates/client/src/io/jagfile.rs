@@ -12,8 +12,6 @@ pub struct JagFile {
     unpacked: bool,
     pub file_count: i32,
     file_hash: Vec<i32>,
-    // public in TS; read by later tasks (ondemand/config) for size checks
-    #[allow(dead_code)]
     file_unpacked_size: Vec<i32>,
     file_packed_size: Vec<i32>,
     file_offset: Vec<i32>,
@@ -84,9 +82,12 @@ impl JagFile {
         let mut position = header + 2;
         let mut offset = (position as i32) + file_count * 10;
         for _ in 0..count {
-            file_hash.push(i32::from_be_bytes(
-                data[position..position + 4].try_into().unwrap(),
-            ));
+            file_hash.push(i32::from_be_bytes([
+                data[position],
+                data[position + 1],
+                data[position + 2],
+                data[position + 3],
+            ]));
             position += 4;
             file_unpacked_size.push(
                 ((data[position] as i32) << 16)
@@ -94,14 +95,13 @@ impl JagFile {
                     | data[position + 2] as i32,
             );
             position += 3;
-            file_packed_size.push(
-                ((data[position] as i32) << 16)
-                    | ((data[position + 1] as i32) << 8)
-                    | data[position + 2] as i32,
-            );
+            let packed = ((data[position] as i32) << 16)
+                | ((data[position + 1] as i32) << 8)
+                | data[position + 2] as i32;
             position += 3;
+            file_packed_size.push(packed);
             file_offset.push(offset);
-            offset += *file_packed_size.last().unwrap();
+            offset += packed;
         }
 
         let data_bytes = if unpacked { data.capacity() } else { 0 };
@@ -198,9 +198,10 @@ impl JagFile {
         for _ in 0..file_count {
             file_hash.push(packet.g4());
             file_unpacked_size.push(packet.g3());
-            file_packed_size.push(packet.g3());
+            let packed = packet.g3();
+            file_packed_size.push(packed);
             file_offset.push(offset);
-            offset += *file_packed_size.last().unwrap();
+            offset += packed;
         }
 
         JagFile {

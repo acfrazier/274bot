@@ -36,7 +36,7 @@ fn fixture() -> (Worker, mpsc::Receiver<WorkerMessage>, TcpStream) {
         packet_cycle: 0,
         no_timeout_cycle: 0,
         active: false,
-        socket_open_time: Instant::now() - SOCKET_OPEN_GATE,
+        next_socket_open: Instant::now(),
         current: None,
         stream: Some(stream),
         host,

@@ -2,7 +2,7 @@
 // reset and `genCert`, plus the wear/head model methods and the 2D
 // `getSprite` render).
 use std::ops::{Deref, DerefMut};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use crate::config::Cache;
 use crate::dash3d::model::RenderModel;
@@ -16,9 +16,18 @@ use crate::render::budget::{BudgetCharge, ByteBudget, RenderBudget, RenderLimit,
 // Process-wide by design: an LRU of decoded, immutable models shared by
 // every client (the TS `modelCache` static). Cache bookkeeping, not
 // per-client draw state; eviction is LRU so clients only contend on the lock.
-fn model_cache() -> &'static Mutex<LruCache<RenderModel>> {
-    static CACHE: OnceLock<Mutex<LruCache<RenderModel>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(50)))
+// Only a panic while the lock was held poisons it, and that panic carries on.
+fn model_cache() -> MutexGuard<'static, LruCache<RenderModel>> {
+    static CACHE: LazyLock<Mutex<LruCache<RenderModel>>> =
+        LazyLock::new(|| Mutex::new(LruCache::new(50)));
+    CACHE.lock().expect("ObjType model cache lock poisoned")
+}
+
+/// The shared [`ModelStore`] (it holds the rendered sprites), locked.
+fn model_store() -> MutexGuard<'static, ModelStore> {
+    ModelStore::instance()
+        .lock()
+        .expect("model store lock poisoned")
 }
 
 #[cfg(feature = "render-test-hooks")]
@@ -231,9 +240,7 @@ impl ObjType {
     /// Java `ObjType.spriteCache.clear()` from `clientVar` brightness. The
     /// rendered sprites live in the shared `ModelStore` (Task 5).
     pub fn clear_sprite_cache() {
-        {
-            ModelStore::instance().lock().unwrap().clear_sprites();
-        }
+        model_store().clear_sprites();
         crate::render::store::forget_dead_render_sprites();
     }
 
@@ -370,10 +377,10 @@ impl ObjType {
         self.zan2d = template.zan2d;
         self.xof2d = template.xof2d;
         self.yof2d = template.yof2d;
-        self.recol_s = template.recol_s.clone();
-        self.recol_d = template.recol_d.clone();
+        self.recol_s.clone_from(&template.recol_s);
+        self.recol_d.clone_from(&template.recol_d);
 
-        self.name = link.name.clone();
+        self.name.clone_from(&link.name);
         self.members = link.members;
         self.cost = link.cost;
 
@@ -436,7 +443,7 @@ impl ObjType {
         }
 
         {
-            let mut cache = model_cache().lock().unwrap();
+            let mut cache = model_cache();
             if let Some(model) = cache.find(self.id as i64) {
                 return Some(model.as_ref().clone());
             }
@@ -457,10 +464,7 @@ impl ObjType {
         model.calculate_normals(self.ambient + 64, self.contrast + 768, -50, -10, -50, true);
         model.use_aabb_mouse_check = true;
 
-        model_cache()
-            .lock()
-            .unwrap()
-            .put(model.clone().into(), self.id as i64);
+        model_cache().put(model.clone().into(), self.id as i64);
         Some(model)
     }
 
@@ -528,7 +532,7 @@ impl ObjType {
         }
 
         {
-            let mut cache = model_cache().lock().unwrap();
+            let mut cache = model_cache();
             if let Some(model) = cache.find(self.id as i64) {
                 return model.try_clone_for_render(budget).map(Some);
             }
@@ -558,7 +562,7 @@ impl ObjType {
 
         let cache_budget = crate::dash3d::model_source::shared_model_budget(budget);
         let cached = model.try_clone_for_render(&cache_budget)?;
-        model_cache().lock().unwrap().put(cached, self.id as i64);
+        model_cache().put(cached, self.id as i64);
         Ok(Some(model))
     }
 
@@ -614,7 +618,7 @@ impl ObjType {
         budgets: Option<(&ByteBudget, &ByteBudget, &ByteBudget)>,
     ) -> Result<Option<BudgetedSprite>, RenderLimit> {
         if outline_rgb == 0 {
-            let mut store = ModelStore::instance().lock().unwrap();
+            let mut store = model_store();
             if let Some(cached) = store.sprite(id) {
                 if cached.ohi == count || cached.ohi == -1 {
                     if let Some((shared_budget, head_misc, _)) = budgets {
@@ -792,7 +796,7 @@ impl ObjType {
         var10.ohi = count;
         if outline_rgb == 0 {
             if let Some((shared_budget, _, _)) = budgets {
-                let mut store = ModelStore::instance().lock().unwrap();
+                let mut store = model_store();
                 // Cache retention is optional; a full shared cache does not
                 // discard or alter the complete sprite returned for this draw.
                 if let Err(limit) =
@@ -804,10 +808,7 @@ impl ObjType {
                 let mut cached = var10.clone();
                 cached.owi = var10.owi;
                 cached.ohi = var10.ohi;
-                ModelStore::instance()
-                    .lock()
-                    .unwrap()
-                    .put_sprite(Arc::new(cached), id);
+                model_store().put_sprite(Arc::new(cached), id);
             }
         }
 
@@ -1040,7 +1041,6 @@ mod tests {
     use super::*;
     use crate::dash3d::store::tests::CACHE_LOCK;
     use crate::render::budget::RenderBudgetLimits;
-    use std::sync::MutexGuard;
 
     #[test]
     fn decode_team_code_consumes_payload_and_preserves_alignment() {
@@ -1084,7 +1084,7 @@ mod tests {
     fn reset_caches() {
         ModelStore::instance().lock().unwrap().clear();
         crate::render::store::forget_dead_render_sprites();
-        model_cache().lock().unwrap().clear();
+        model_cache().clear();
         Model::unpack(0, Some(MODEL));
     }
 
@@ -1171,7 +1171,7 @@ mod tests {
         // must not touch the model at all — with the model dropped from the
         // store (and the model cache cleared), a re-render would fail.
         assert!(ObjType::get_sprite(&cache, &mut pix, 20, 0, 5).is_some());
-        model_cache().lock().unwrap().clear();
+        model_cache().clear();
         Model::unload(0);
         let hit = ObjType::get_sprite(&cache, &mut pix, 20, 0, 5);
         assert!(
@@ -1307,7 +1307,7 @@ mod tests {
 
         drop(scope);
         ModelStore::instance().lock().unwrap().clear();
-        model_cache().lock().unwrap().clear();
+        model_cache().clear();
         crate::render::store::reset_render_model_index();
         crate::render::store::forget_dead_render_sprites();
     }

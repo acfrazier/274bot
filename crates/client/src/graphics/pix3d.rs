@@ -117,8 +117,10 @@ impl Pix3D {
     pub fn init_colour_table(brightness: f64) {
         let slot = brightness_slot(brightness);
         COLOUR_TABLES[slot].get_or_init(|| {
-            let mut table: Box<[i32; 65536]> =
-                vec![0i32; 65536].into_boxed_slice().try_into().unwrap();
+            let mut table: Box<[i32; 65536]> = vec![0i32; 65536]
+                .into_boxed_slice()
+                .try_into()
+                .expect("the boxed slice holds exactly 65536 entries");
             build_colour_table(&mut table[..], slot_brightness(slot));
             table
         });
@@ -412,6 +414,30 @@ impl Default for Pix3DDraw {
     }
 }
 
+/// One `texture_triangle`'s perspective texture mapping, shared by its
+/// `texture_raster` spans: the texel row, and how far `u`, `v` and `w` move
+/// per 8 screen pixels.
+struct TextureMap<'a> {
+    texels: &'a [i32],
+    u_stride: i32,
+    v_stride: i32,
+    w_stride: i32,
+}
+
+/// One `texture_raster` span: screen columns `x_a..x_b` of the row that
+/// starts at `off`, shaded from `shade_a` to `shade_b`, with the texture
+/// coordinates `u`, `v` and depth `w` at the row's screen origin.
+struct TextureSpan {
+    x_a: i32,
+    x_b: i32,
+    off: i32,
+    u: i32,
+    v: i32,
+    w: i32,
+    shade_a: i32,
+    shade_b: i32,
+}
+
 impl Pix3DDraw {
     /// Heap capacities retained by the CPU rasterizer, excluding a temporarily
     /// lent scene capture (the capture owner is counted separately).
@@ -575,9 +601,8 @@ impl Pix3DDraw {
     /// before the first `map_build` or textured overlay rgb is 0.
     pub fn cached_averages(cache_dir: &str, low_mem: bool) -> [i32; 50] {
         type AvgCell = Mutex<Option<(String, bool, [i32; 50])>>;
-        static CELL: OnceLock<AvgCell> = OnceLock::new();
-        let cell = CELL.get_or_init(|| Mutex::new(None));
-        let mut guard = cell.lock().unwrap();
+        static CELL: AvgCell = Mutex::new(None);
+        let mut guard = CELL.lock().expect("texture average cache lock poisoned");
         if let Some((dir, mem, avg)) = &*guard {
             if dir == cache_dir && *mem == low_mem {
                 return *avg;
@@ -681,13 +706,13 @@ impl Pix3DDraw {
         }
         let mut texels = texels?;
 
-        if self.textures[id].is_none() || self.tex_pal[id].is_none() {
+        let (Some(texture), Some(palette)) =
+            (self.textures[id].as_ref(), self.tex_pal[id].as_ref())
+        else {
             // TS leaves the unfilled row in `activeTexels` and returns null.
             self.active_texels[id] = Some(texels);
             return None;
-        }
-        let texture = self.textures[id].as_ref().unwrap();
-        let palette = self.tex_pal[id].as_ref().unwrap();
+        };
 
         if self.low_mem {
             self.tex_trans[id] = false;
@@ -770,7 +795,10 @@ impl Pix3DDraw {
     /// TS `gouraudTriangle`: shaded triangle into `surface`, clipping against
     /// `surface.clip_max_y` and (with `hclip`) `surface.size_x`. Colours are
     /// 16-bit shade indices into the colour table.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `gouraudTriangle(xA, xB, xC, yA, yB, yC, colourA, colourB, colourC)`; public rasterizer entry called from dash3d, render and the tests"
+    )]
     pub fn gouraud_triangle(
         &mut self,
         surface: &mut Pix2D,
@@ -1787,7 +1815,10 @@ impl Pix3DDraw {
     }
 
     /// TS `flatTriangle`: flat-coloured triangle into `surface`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `flatTriangle(xA, xB, xC, yA, yB, yC, colour)`; public rasterizer entry called from dash3d and the tests"
+    )]
     pub fn flat_triangle(
         &mut self,
         surface: &mut Pix2D,
@@ -2326,7 +2357,10 @@ impl Pix3DDraw {
     /// `originX/Y/Z` parameters are the first texture-space vertex (they
     /// shadow the TS `originX`/`originY` statics exactly like the TS
     /// parameter names do); `self.origin_y` below is the screen origin.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `textureTriangle` per-vertex screen, shade and texture-space arguments; public rasterizer entry called from dash3d and render"
+    )]
     pub fn texture_triangle(
         &mut self,
         surface: &mut Pix2D,
@@ -2398,6 +2432,12 @@ impl Pix3DDraw {
         let w_step_vertical = (vertical_x.wrapping_mul(horizontal_z))
             .wrapping_sub(vertical_z.wrapping_mul(horizontal_x))
             .wrapping_shl(5);
+        let map = TextureMap {
+            texels: &texels,
+            u_stride,
+            v_stride,
+            w_stride,
+        };
 
         let mut x_step_ab = 0;
         let mut shade_step_ab = 0;
@@ -2473,18 +2513,17 @@ impl Pix3DDraw {
                                     }
                                     self.texture_raster(
                                         surface,
-                                        x_c >> 16,
-                                        x_b >> 16,
-                                        y_a,
-                                        &texels,
-                                        u,
-                                        v,
-                                        w,
-                                        u_stride,
-                                        v_stride,
-                                        w_stride,
-                                        shade_c >> 8,
-                                        shade_b >> 8,
+                                        &map,
+                                        TextureSpan {
+                                            x_a: x_c >> 16,
+                                            x_b: x_b >> 16,
+                                            off: y_a,
+                                            u,
+                                            v,
+                                            w,
+                                            shade_a: shade_c >> 8,
+                                            shade_b: shade_b >> 8,
+                                        },
                                     );
                                     x_c = x_c.wrapping_add(x_step_ac);
                                     x_b = x_b.wrapping_add(x_step_bc);
@@ -2498,18 +2537,17 @@ impl Pix3DDraw {
                             }
                             self.texture_raster(
                                 surface,
-                                x_c >> 16,
-                                x_a >> 16,
-                                y_a,
-                                &texels,
-                                u,
-                                v,
-                                w,
-                                u_stride,
-                                v_stride,
-                                w_stride,
-                                shade_c >> 8,
-                                shade_a >> 8,
+                                &map,
+                                TextureSpan {
+                                    x_a: x_c >> 16,
+                                    x_b: x_a >> 16,
+                                    off: y_a,
+                                    u,
+                                    v,
+                                    w,
+                                    shade_a: shade_c >> 8,
+                                    shade_b: shade_a >> 8,
+                                },
                             );
                             x_c = x_c.wrapping_add(x_step_ac);
                             x_a = x_a.wrapping_add(x_step_ab);
@@ -2534,18 +2572,17 @@ impl Pix3DDraw {
                                     }
                                     self.texture_raster(
                                         surface,
-                                        x_b >> 16,
-                                        x_c >> 16,
-                                        y_a,
-                                        &texels,
-                                        u,
-                                        v,
-                                        w,
-                                        u_stride,
-                                        v_stride,
-                                        w_stride,
-                                        shade_b >> 8,
-                                        shade_c >> 8,
+                                        &map,
+                                        TextureSpan {
+                                            x_a: x_b >> 16,
+                                            x_b: x_c >> 16,
+                                            off: y_a,
+                                            u,
+                                            v,
+                                            w,
+                                            shade_a: shade_b >> 8,
+                                            shade_b: shade_c >> 8,
+                                        },
                                     );
                                     x_c = x_c.wrapping_add(x_step_ac);
                                     x_b = x_b.wrapping_add(x_step_bc);
@@ -2559,18 +2596,17 @@ impl Pix3DDraw {
                             }
                             self.texture_raster(
                                 surface,
-                                x_a >> 16,
-                                x_c >> 16,
-                                y_a,
-                                &texels,
-                                u,
-                                v,
-                                w,
-                                u_stride,
-                                v_stride,
-                                w_stride,
-                                shade_a >> 8,
-                                shade_c >> 8,
+                                &map,
+                                TextureSpan {
+                                    x_a: x_a >> 16,
+                                    x_b: x_c >> 16,
+                                    off: y_a,
+                                    u,
+                                    v,
+                                    w,
+                                    shade_a: shade_a >> 8,
+                                    shade_b: shade_c >> 8,
+                                },
                             );
                             x_c = x_c.wrapping_add(x_step_ac);
                             x_a = x_a.wrapping_add(x_step_ab);
@@ -2621,18 +2657,17 @@ impl Pix3DDraw {
                                     }
                                     self.texture_raster(
                                         surface,
-                                        x_a >> 16,
-                                        x_c >> 16,
-                                        y_a,
-                                        &texels,
-                                        u,
-                                        v,
-                                        w,
-                                        u_stride,
-                                        v_stride,
-                                        w_stride,
-                                        shade_a >> 8,
-                                        shade_c >> 8,
+                                        &map,
+                                        TextureSpan {
+                                            x_a: x_a >> 16,
+                                            x_b: x_c >> 16,
+                                            off: y_a,
+                                            u,
+                                            v,
+                                            w,
+                                            shade_a: shade_a >> 8,
+                                            shade_b: shade_c >> 8,
+                                        },
                                     );
                                     x_c = x_c.wrapping_add(x_step_bc);
                                     x_a = x_a.wrapping_add(x_step_ab);
@@ -2646,18 +2681,17 @@ impl Pix3DDraw {
                             }
                             self.texture_raster(
                                 surface,
-                                x_a >> 16,
-                                x_b >> 16,
-                                y_a,
-                                &texels,
-                                u,
-                                v,
-                                w,
-                                u_stride,
-                                v_stride,
-                                w_stride,
-                                shade_a >> 8,
-                                shade_b >> 8,
+                                &map,
+                                TextureSpan {
+                                    x_a: x_a >> 16,
+                                    x_b: x_b >> 16,
+                                    off: y_a,
+                                    u,
+                                    v,
+                                    w,
+                                    shade_a: shade_a >> 8,
+                                    shade_b: shade_b >> 8,
+                                },
                             );
                             x_b = x_b.wrapping_add(x_step_ac);
                             x_a = x_a.wrapping_add(x_step_ab);
@@ -2682,18 +2716,17 @@ impl Pix3DDraw {
                                     }
                                     self.texture_raster(
                                         surface,
-                                        x_c >> 16,
-                                        x_a >> 16,
-                                        y_a,
-                                        &texels,
-                                        u,
-                                        v,
-                                        w,
-                                        u_stride,
-                                        v_stride,
-                                        w_stride,
-                                        shade_c >> 8,
-                                        shade_a >> 8,
+                                        &map,
+                                        TextureSpan {
+                                            x_a: x_c >> 16,
+                                            x_b: x_a >> 16,
+                                            off: y_a,
+                                            u,
+                                            v,
+                                            w,
+                                            shade_a: shade_c >> 8,
+                                            shade_b: shade_a >> 8,
+                                        },
                                     );
                                     x_c = x_c.wrapping_add(x_step_bc);
                                     x_a = x_a.wrapping_add(x_step_ab);
@@ -2707,18 +2740,17 @@ impl Pix3DDraw {
                             }
                             self.texture_raster(
                                 surface,
-                                x_b >> 16,
-                                x_a >> 16,
-                                y_a,
-                                &texels,
-                                u,
-                                v,
-                                w,
-                                u_stride,
-                                v_stride,
-                                w_stride,
-                                shade_b >> 8,
-                                shade_a >> 8,
+                                &map,
+                                TextureSpan {
+                                    x_a: x_b >> 16,
+                                    x_b: x_a >> 16,
+                                    off: y_a,
+                                    u,
+                                    v,
+                                    w,
+                                    shade_a: shade_b >> 8,
+                                    shade_b: shade_a >> 8,
+                                },
                             );
                             x_b = x_b.wrapping_add(x_step_ac);
                             x_a = x_a.wrapping_add(x_step_ab);
@@ -2780,18 +2812,17 @@ impl Pix3DDraw {
                                     }
                                     self.texture_raster(
                                         surface,
-                                        x_a >> 16,
-                                        x_c >> 16,
-                                        y_b,
-                                        &texels,
-                                        u,
-                                        v,
-                                        w,
-                                        u_stride,
-                                        v_stride,
-                                        w_stride,
-                                        shade_a >> 8,
-                                        shade_c >> 8,
+                                        &map,
+                                        TextureSpan {
+                                            x_a: x_a >> 16,
+                                            x_b: x_c >> 16,
+                                            off: y_b,
+                                            u,
+                                            v,
+                                            w,
+                                            shade_a: shade_a >> 8,
+                                            shade_b: shade_c >> 8,
+                                        },
                                     );
                                     x_a = x_a.wrapping_add(x_step_ab);
                                     x_c = x_c.wrapping_add(x_step_ac);
@@ -2805,18 +2836,17 @@ impl Pix3DDraw {
                             }
                             self.texture_raster(
                                 surface,
-                                x_a >> 16,
-                                x_b >> 16,
-                                y_b,
-                                &texels,
-                                u,
-                                v,
-                                w,
-                                u_stride,
-                                v_stride,
-                                w_stride,
-                                shade_a >> 8,
-                                shade_b >> 8,
+                                &map,
+                                TextureSpan {
+                                    x_a: x_a >> 16,
+                                    x_b: x_b >> 16,
+                                    off: y_b,
+                                    u,
+                                    v,
+                                    w,
+                                    shade_a: shade_a >> 8,
+                                    shade_b: shade_b >> 8,
+                                },
                             );
                             x_a = x_a.wrapping_add(x_step_ab);
                             x_b = x_b.wrapping_add(x_step_bc);
@@ -2841,18 +2871,17 @@ impl Pix3DDraw {
                                     }
                                     self.texture_raster(
                                         surface,
-                                        x_c >> 16,
-                                        x_a >> 16,
-                                        y_b,
-                                        &texels,
-                                        u,
-                                        v,
-                                        w,
-                                        u_stride,
-                                        v_stride,
-                                        w_stride,
-                                        shade_c >> 8,
-                                        shade_a >> 8,
+                                        &map,
+                                        TextureSpan {
+                                            x_a: x_c >> 16,
+                                            x_b: x_a >> 16,
+                                            off: y_b,
+                                            u,
+                                            v,
+                                            w,
+                                            shade_a: shade_c >> 8,
+                                            shade_b: shade_a >> 8,
+                                        },
                                     );
                                     x_a = x_a.wrapping_add(x_step_ab);
                                     x_c = x_c.wrapping_add(x_step_ac);
@@ -2866,18 +2895,17 @@ impl Pix3DDraw {
                             }
                             self.texture_raster(
                                 surface,
-                                x_b >> 16,
-                                x_a >> 16,
-                                y_b,
-                                &texels,
-                                u,
-                                v,
-                                w,
-                                u_stride,
-                                v_stride,
-                                w_stride,
-                                shade_b >> 8,
-                                shade_a >> 8,
+                                &map,
+                                TextureSpan {
+                                    x_a: x_b >> 16,
+                                    x_b: x_a >> 16,
+                                    off: y_b,
+                                    u,
+                                    v,
+                                    w,
+                                    shade_a: shade_b >> 8,
+                                    shade_b: shade_a >> 8,
+                                },
                             );
                             x_a = x_a.wrapping_add(x_step_ab);
                             x_b = x_b.wrapping_add(x_step_bc);
@@ -2926,18 +2954,17 @@ impl Pix3DDraw {
                                     }
                                     self.texture_raster(
                                         surface,
-                                        x_a >> 16,
-                                        x_b >> 16,
-                                        y_b,
-                                        &texels,
-                                        u,
-                                        v,
-                                        w,
-                                        u_stride,
-                                        v_stride,
-                                        w_stride,
-                                        shade_a >> 8,
-                                        shade_b >> 8,
+                                        &map,
+                                        TextureSpan {
+                                            x_a: x_a >> 16,
+                                            x_b: x_b >> 16,
+                                            off: y_b,
+                                            u,
+                                            v,
+                                            w,
+                                            shade_a: shade_a >> 8,
+                                            shade_b: shade_b >> 8,
+                                        },
                                     );
                                     x_a = x_a.wrapping_add(x_step_ac);
                                     x_b = x_b.wrapping_add(x_step_bc);
@@ -2951,18 +2978,17 @@ impl Pix3DDraw {
                             }
                             self.texture_raster(
                                 surface,
-                                x_c >> 16,
-                                x_b >> 16,
-                                y_b,
-                                &texels,
-                                u,
-                                v,
-                                w,
-                                u_stride,
-                                v_stride,
-                                w_stride,
-                                shade_c >> 8,
-                                shade_b >> 8,
+                                &map,
+                                TextureSpan {
+                                    x_a: x_c >> 16,
+                                    x_b: x_b >> 16,
+                                    off: y_b,
+                                    u,
+                                    v,
+                                    w,
+                                    shade_a: shade_c >> 8,
+                                    shade_b: shade_b >> 8,
+                                },
                             );
                             x_c = x_c.wrapping_add(x_step_ab);
                             x_b = x_b.wrapping_add(x_step_bc);
@@ -2984,18 +3010,17 @@ impl Pix3DDraw {
                                     }
                                     self.texture_raster(
                                         surface,
-                                        x_b >> 16,
-                                        x_a >> 16,
-                                        y_b,
-                                        &texels,
-                                        u,
-                                        v,
-                                        w,
-                                        u_stride,
-                                        v_stride,
-                                        w_stride,
-                                        shade_b >> 8,
-                                        shade_a >> 8,
+                                        &map,
+                                        TextureSpan {
+                                            x_a: x_b >> 16,
+                                            x_b: x_a >> 16,
+                                            off: y_b,
+                                            u,
+                                            v,
+                                            w,
+                                            shade_a: shade_b >> 8,
+                                            shade_b: shade_a >> 8,
+                                        },
                                     );
                                     x_a = x_a.wrapping_add(x_step_ac);
                                     x_b = x_b.wrapping_add(x_step_bc);
@@ -3009,18 +3034,17 @@ impl Pix3DDraw {
                             }
                             self.texture_raster(
                                 surface,
-                                x_b >> 16,
-                                x_c >> 16,
-                                y_b,
-                                &texels,
-                                u,
-                                v,
-                                w,
-                                u_stride,
-                                v_stride,
-                                w_stride,
-                                shade_b >> 8,
-                                shade_c >> 8,
+                                &map,
+                                TextureSpan {
+                                    x_a: x_b >> 16,
+                                    x_b: x_c >> 16,
+                                    off: y_b,
+                                    u,
+                                    v,
+                                    w,
+                                    shade_a: shade_b >> 8,
+                                    shade_b: shade_c >> 8,
+                                },
                             );
                             x_c = x_c.wrapping_add(x_step_ab);
                             x_b = x_b.wrapping_add(x_step_bc);
@@ -3080,18 +3104,17 @@ impl Pix3DDraw {
                                     }
                                     self.texture_raster(
                                         surface,
-                                        x_b >> 16,
-                                        x_a >> 16,
-                                        y_c,
-                                        &texels,
-                                        u,
-                                        v,
-                                        w,
-                                        u_stride,
-                                        v_stride,
-                                        w_stride,
-                                        shade_b >> 8,
-                                        shade_a >> 8,
+                                        &map,
+                                        TextureSpan {
+                                            x_a: x_b >> 16,
+                                            x_b: x_a >> 16,
+                                            off: y_c,
+                                            u,
+                                            v,
+                                            w,
+                                            shade_a: shade_b >> 8,
+                                            shade_b: shade_a >> 8,
+                                        },
                                     );
                                     x_b = x_b.wrapping_add(x_step_bc);
                                     x_a = x_a.wrapping_add(x_step_ab);
@@ -3105,18 +3128,17 @@ impl Pix3DDraw {
                             }
                             self.texture_raster(
                                 surface,
-                                x_b >> 16,
-                                x_c >> 16,
-                                y_c,
-                                &texels,
-                                u,
-                                v,
-                                w,
-                                u_stride,
-                                v_stride,
-                                w_stride,
-                                shade_b >> 8,
-                                shade_c >> 8,
+                                &map,
+                                TextureSpan {
+                                    x_a: x_b >> 16,
+                                    x_b: x_c >> 16,
+                                    off: y_c,
+                                    u,
+                                    v,
+                                    w,
+                                    shade_a: shade_b >> 8,
+                                    shade_b: shade_c >> 8,
+                                },
                             );
                             x_b = x_b.wrapping_add(x_step_bc);
                             x_c = x_c.wrapping_add(x_step_ac);
@@ -3138,18 +3160,17 @@ impl Pix3DDraw {
                                     }
                                     self.texture_raster(
                                         surface,
-                                        x_a >> 16,
-                                        x_b >> 16,
-                                        y_c,
-                                        &texels,
-                                        u,
-                                        v,
-                                        w,
-                                        u_stride,
-                                        v_stride,
-                                        w_stride,
-                                        shade_a >> 8,
-                                        shade_b >> 8,
+                                        &map,
+                                        TextureSpan {
+                                            x_a: x_a >> 16,
+                                            x_b: x_b >> 16,
+                                            off: y_c,
+                                            u,
+                                            v,
+                                            w,
+                                            shade_a: shade_a >> 8,
+                                            shade_b: shade_b >> 8,
+                                        },
                                     );
                                     x_b = x_b.wrapping_add(x_step_bc);
                                     x_a = x_a.wrapping_add(x_step_ab);
@@ -3163,18 +3184,17 @@ impl Pix3DDraw {
                             }
                             self.texture_raster(
                                 surface,
-                                x_c >> 16,
-                                x_b >> 16,
-                                y_c,
-                                &texels,
-                                u,
-                                v,
-                                w,
-                                u_stride,
-                                v_stride,
-                                w_stride,
-                                shade_c >> 8,
-                                shade_b >> 8,
+                                &map,
+                                TextureSpan {
+                                    x_a: x_c >> 16,
+                                    x_b: x_b >> 16,
+                                    off: y_c,
+                                    u,
+                                    v,
+                                    w,
+                                    shade_a: shade_c >> 8,
+                                    shade_b: shade_b >> 8,
+                                },
                             );
                             x_b = x_b.wrapping_add(x_step_bc);
                             x_c = x_c.wrapping_add(x_step_ac);
@@ -3223,18 +3243,17 @@ impl Pix3DDraw {
                                     }
                                     self.texture_raster(
                                         surface,
-                                        x_b >> 16,
-                                        x_c >> 16,
-                                        y_c,
-                                        &texels,
-                                        u,
-                                        v,
-                                        w,
-                                        u_stride,
-                                        v_stride,
-                                        w_stride,
-                                        shade_b >> 8,
-                                        shade_c >> 8,
+                                        &map,
+                                        TextureSpan {
+                                            x_a: x_b >> 16,
+                                            x_b: x_c >> 16,
+                                            off: y_c,
+                                            u,
+                                            v,
+                                            w,
+                                            shade_a: shade_b >> 8,
+                                            shade_b: shade_c >> 8,
+                                        },
                                     );
                                     x_b = x_b.wrapping_add(x_step_ab);
                                     x_c = x_c.wrapping_add(x_step_ac);
@@ -3248,18 +3267,17 @@ impl Pix3DDraw {
                             }
                             self.texture_raster(
                                 surface,
-                                x_a >> 16,
-                                x_c >> 16,
-                                y_c,
-                                &texels,
-                                u,
-                                v,
-                                w,
-                                u_stride,
-                                v_stride,
-                                w_stride,
-                                shade_a >> 8,
-                                shade_c >> 8,
+                                &map,
+                                TextureSpan {
+                                    x_a: x_a >> 16,
+                                    x_b: x_c >> 16,
+                                    off: y_c,
+                                    u,
+                                    v,
+                                    w,
+                                    shade_a: shade_a >> 8,
+                                    shade_b: shade_c >> 8,
+                                },
                             );
                             x_a = x_a.wrapping_add(x_step_bc);
                             x_c = x_c.wrapping_add(x_step_ac);
@@ -3281,18 +3299,17 @@ impl Pix3DDraw {
                                     }
                                     self.texture_raster(
                                         surface,
-                                        x_c >> 16,
-                                        x_b >> 16,
-                                        y_c,
-                                        &texels,
-                                        u,
-                                        v,
-                                        w,
-                                        u_stride,
-                                        v_stride,
-                                        w_stride,
-                                        shade_c >> 8,
-                                        shade_b >> 8,
+                                        &map,
+                                        TextureSpan {
+                                            x_a: x_c >> 16,
+                                            x_b: x_b >> 16,
+                                            off: y_c,
+                                            u,
+                                            v,
+                                            w,
+                                            shade_a: shade_c >> 8,
+                                            shade_b: shade_b >> 8,
+                                        },
                                     );
                                     x_b = x_b.wrapping_add(x_step_ab);
                                     x_c = x_c.wrapping_add(x_step_ac);
@@ -3306,18 +3323,17 @@ impl Pix3DDraw {
                             }
                             self.texture_raster(
                                 surface,
-                                x_c >> 16,
-                                x_a >> 16,
-                                y_c,
-                                &texels,
-                                u,
-                                v,
-                                w,
-                                u_stride,
-                                v_stride,
-                                w_stride,
-                                shade_c >> 8,
-                                shade_a >> 8,
+                                &map,
+                                TextureSpan {
+                                    x_a: x_c >> 16,
+                                    x_b: x_a >> 16,
+                                    off: y_c,
+                                    u,
+                                    v,
+                                    w,
+                                    shade_a: shade_c >> 8,
+                                    shade_b: shade_a >> 8,
+                                },
                             );
                             x_a = x_a.wrapping_add(x_step_bc);
                             x_c = x_c.wrapping_add(x_step_ac);
@@ -3342,23 +3358,23 @@ impl Pix3DDraw {
     /// Writes go through `put_pixel`, so an out-of-bounds offset (negative
     /// `off`, or past the buffer) is a silent no-op like a TS typed-array
     /// write; `hclip` still clamps spans to `[0, size_x]` when set.
-    #[allow(clippy::too_many_arguments)]
-    fn texture_raster(
-        &self,
-        surface: &mut Pix2D,
-        mut x_a: i32,
-        mut x_b: i32,
-        mut off: i32,
-        texels: &[i32],
-        mut u: i32,
-        mut v: i32,
-        mut w: i32,
-        u_stride: i32,
-        v_stride: i32,
-        w_stride: i32,
-        mut shade_a: i32,
-        shade_b: i32,
-    ) {
+    fn texture_raster(&self, surface: &mut Pix2D, map: &TextureMap<'_>, span: TextureSpan) {
+        let &TextureMap {
+            texels,
+            u_stride,
+            v_stride,
+            w_stride,
+        } = map;
+        let TextureSpan {
+            mut x_a,
+            mut x_b,
+            mut off,
+            mut u,
+            mut v,
+            mut w,
+            mut shade_a,
+            shade_b,
+        } = span;
         if x_a >= x_b {
             return;
         }

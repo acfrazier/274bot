@@ -158,7 +158,11 @@ fn quiet_steps_return_at_their_deadline() {
             started.elapsed()
         );
     }
-    window.last_progress = Some(Instant::now() - FETCH_IDLE_TIMEOUT);
+    window.last_progress = Some(
+        Instant::now()
+            .checked_sub(FETCH_IDLE_TIMEOUT)
+            .expect("the monotonic clock runs longer than the idle timeout"),
+    );
     let error = window
         .step(
             &dir,

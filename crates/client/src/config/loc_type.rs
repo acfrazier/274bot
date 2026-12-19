@@ -2,7 +2,7 @@
 // init plus the `getModel`/`buildModel` loc-model pipeline that
 // `REBUILD_NORMAL` loc placement consumes). The TS statics `mc1`/`mc2` are
 // process-wide `Mutex<LruCache>`es so the port stays `Send`.
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use crate::config::Cache;
 use crate::dash3d::loc_angle::LocAngle;
@@ -38,14 +38,17 @@ impl LinkableTrait for CachedLoc {
 // Process-wide by design: LRUs of decoded, immutable loc models shared by
 // every client (the TS `mc1`/`mc2` statics). Cache bookkeeping, not
 // per-client draw state; eviction is LRU so clients only contend on the lock.
-fn mc1() -> &'static Mutex<LruCache<CachedLoc>> {
-    static CACHE: OnceLock<Mutex<LruCache<CachedLoc>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(500)))
+// Only a panic while a lock was held poisons it, and that panic carries on.
+fn mc1() -> MutexGuard<'static, LruCache<CachedLoc>> {
+    static CACHE: LazyLock<Mutex<LruCache<CachedLoc>>> =
+        LazyLock::new(|| Mutex::new(LruCache::new(500)));
+    CACHE.lock().expect("LocType mc1 lock poisoned")
 }
 
-fn mc2() -> &'static Mutex<LruCache<CachedLoc>> {
-    static CACHE: OnceLock<Mutex<LruCache<CachedLoc>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(30)))
+fn mc2() -> MutexGuard<'static, LruCache<CachedLoc>> {
+    static CACHE: LazyLock<Mutex<LruCache<CachedLoc>>> =
+        LazyLock::new(|| Mutex::new(LruCache::new(30)));
+    CACHE.lock().expect("LocType mc2 lock poisoned")
 }
 
 #[cfg(feature = "render-test-hooks")]
@@ -478,7 +481,10 @@ impl LocType {
 
     /// `getModel(shape, angle, heightSW, heightSE, heightNE, heightNW,
     /// transformId)` from client-ts.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "client-ts `getModel` signature; public API called from client, dash3d, render, client-adapter and the tests"
+    )]
     pub fn get_model(
         &self,
         _cache: &Cache,
@@ -505,7 +511,10 @@ impl LocType {
 
     /// Shared form of `get_model`: hill-skew/sharelight still copy, but a
     /// plain loc hits the process LRU as an `Arc` so two heads share it.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "client-ts `getModel` signature; public API called from render and client-adapter"
+    )]
     pub fn get_model_shared(
         &self,
         _cache: &Cache,
@@ -547,7 +556,10 @@ impl LocType {
         Some(modified)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "client-ts `getModel` signature plus the render budget; public API called from dash3d"
+    )]
     pub fn try_get_model_for_render(
         &self,
         _cache: &Cache,
@@ -675,7 +687,10 @@ impl LocType {
         Ok(Some(model))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "client-ts `getModel` signature plus the render budget; public API called from render"
+    )]
     pub fn try_get_model_shared_for_render(
         &self,
         cache: &Cache,
@@ -733,7 +748,7 @@ impl LocType {
             }
 
             {
-                let mut cache = mc2().lock().unwrap();
+                let mut cache = mc2();
                 if let Some(cached) = cache.find(typecode) {
                     return Some(Arc::clone(&cached.model));
                 }
@@ -750,7 +765,7 @@ impl LocType {
                 }
 
                 let loaded = {
-                    let mut cache = mc1().lock().unwrap();
+                    let mut cache = mc1();
                     if let Some(m) = cache.find(model_id as i64) {
                         Arc::clone(&m.model)
                     } else {
@@ -794,7 +809,7 @@ impl LocType {
             }
 
             {
-                let mut cache = mc2().lock().unwrap();
+                let mut cache = mc2();
                 if let Some(cached) = cache.find(typecode) {
                     return Some(Arc::clone(&cached.model));
                 }
@@ -816,7 +831,7 @@ impl LocType {
             }
 
             {
-                let mut cache = mc1().lock().unwrap();
+                let mut cache = mc1();
                 if let Some(m) = cache.find(model_id as i64) {
                     model = Some(Arc::clone(&m.model));
                 } else {
@@ -888,7 +903,7 @@ impl LocType {
         }
 
         let arc = Arc::new(modified.into());
-        mc2().lock().unwrap().put(
+        mc2().put(
             CachedLoc {
                 model: Arc::clone(&arc),
                 links: Links::new(typecode),

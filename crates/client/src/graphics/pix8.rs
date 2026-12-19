@@ -4,8 +4,25 @@
 // `Result` and callers skip missing archives. Out-of-bounds reads follow the
 // TS typed-array semantics (undefined → palette index 0 → black/transparent).
 
-use super::pix2d::Pix2D;
+use super::pix2d::{Blit, Pix2D};
 use crate::io::{JagFile, Packet};
+
+/// One clipped scaled blit ([`Pix8::scale_plot_sprite`]): `h` rows of `w`
+/// pixels written from `dst_off`, skipping `dst_step` after each row. The
+/// source position (`off_w`, `off_h`) is 16.16 fixed point, stepped by
+/// `scale_crop_width` per pixel and `scale_crop_height` per row, in a source
+/// `src_width` pixels wide.
+struct ScaleBlit {
+    w: i32,
+    h: i32,
+    dst_off: i32,
+    dst_step: i32,
+    off_w: i32,
+    off_h: i32,
+    scale_crop_width: i32,
+    scale_crop_height: i32,
+    src_width: i32,
+}
 
 #[derive(Clone)]
 pub struct Pix8 {
@@ -231,21 +248,29 @@ impl Pix8 {
         }
 
         if w > 0 && h > 0 {
-            self.plot(surface, w, h, src_off, src_step, dst_off, dst_step);
+            self.plot(
+                surface,
+                Blit {
+                    w,
+                    h,
+                    src_off,
+                    src_step,
+                    dst_off,
+                    dst_step,
+                },
+            );
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn plot(
-        &self,
-        surface: &mut Pix2D,
-        w: i32,
-        h: i32,
-        mut src_off: i32,
-        src_step: i32,
-        mut dst_off: i32,
-        dst_step: i32,
-    ) {
+    fn plot(&self, surface: &mut Pix2D, blit: Blit) {
+        let Blit {
+            w,
+            h,
+            mut src_off,
+            src_step,
+            mut dst_off,
+            dst_step,
+        } = blit;
         let qw = w >> 2;
         let rem = w & 0x3;
 
@@ -354,27 +379,36 @@ impl Pix8 {
             local137 += local144;
         }
         self.plot_scale(
-            surface, local7, local9, local133, local137, arg2, arg3, local33, local39, local2,
+            surface,
+            ScaleBlit {
+                w: arg2,
+                h: arg3,
+                dst_off: local133,
+                dst_step: local137,
+                off_w: local7,
+                off_h: local9,
+                scale_crop_width: local33,
+                scale_crop_height: local39,
+                src_width: local2,
+            },
         );
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn plot_scale(
-        &self,
-        surface: &mut Pix2D,
-        mut off_w: i32,
-        mut off_h: i32,
-        mut dst_off: i32,
-        dst_step: i32,
-        w: i32,
-        h: i32,
-        scale_crop_width: i32,
-        scale_crop_height: i32,
-        arg11: i32,
-    ) {
+    fn plot_scale(&self, surface: &mut Pix2D, blit: ScaleBlit) {
+        let ScaleBlit {
+            w,
+            h,
+            mut dst_off,
+            dst_step,
+            mut off_w,
+            mut off_h,
+            scale_crop_width,
+            scale_crop_height,
+            src_width,
+        } = blit;
         let last_off_w = off_w;
         for _ in 0..h {
-            let off_y = (off_h >> 16) * arg11;
+            let off_y = (off_h >> 16) * src_width;
             for _ in 0..w {
                 let index = (off_w >> 16) + off_y;
                 let rgb = self.data.get(index as usize).copied();
