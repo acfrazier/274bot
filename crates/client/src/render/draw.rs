@@ -958,28 +958,26 @@ impl Renderer {
                 player.z,
                 client.minusedlevel,
             );
-            // Java stamps `entity.height = model.minY` on the live entity
-            // during the render pass (ClientPlayer.getTempModel); the scene
-            // sprite holds a clone, so stamp the live player here or
-            // `entity_overlays` projects from a height of 0 (Java 8870).
+            let has_loc_model = player.loc_model.is_some()
+                && client.loop_cycle >= player.loc_start_cycle
+                && client.loop_cycle < player.loc_stop_cycle;
+            if has_loc_model {
+                player.low_memory = false;
+            }
+            // Build the frame's temp model once directly on the live player
+            // (stamping `player.height` and clearing expired `loc_model`),
+            // avoiding both a full `ClientPlayer` clone and a second build
+            // inside `fill_with_varps`.
+            player.y = y;
             let model = if RenderBudget::is_scoped() {
-                let mut scene_model = SceneModel::Player(player.clone());
-                if player.loc_model.is_some() && client.loop_cycle >= player.loc_stop_cycle {
-                    player.loc_model = None;
-                }
-                let temporary = scene_model.try_get_temp_model_for_render(
-                    &client.cache,
-                    client.loop_cycle,
-                    &client.var,
-                )?;
-                if let SceneModel::Player(prepared_player) = &scene_model {
-                    player.height = prepared_player.height;
-                }
-                drop(temporary);
-                Some(scene_model)
+                let budget = crate::dash3d::model_source::temp_model_budget()?;
+                player
+                    .try_get_temp_model_for_render(&client.cache, client.loop_cycle, &budget)?
+                    .map(SceneModel::Model)
             } else {
-                player.get_temp_model(&client.cache, client.loop_cycle);
-                Some(SceneModel::Player(player.clone()))
+                player
+                    .get_temp_model(&client.cache, client.loop_cycle)
+                    .map(|m| SceneModel::Model(m.into()))
             };
 
             self.world.prepare_dynamic_storage(
@@ -988,10 +986,7 @@ impl Renderer {
                     .as_deref_mut()
                     .expect(crate::render::RENDER_WORLD),
             )?;
-            if player.loc_model.is_none()
-                || client.loop_cycle < player.loc_start_cycle
-                || client.loop_cycle >= player.loc_stop_cycle
-            {
+            if !has_loc_model {
                 if (player.x & 0x7f) == 64 && (player.z & 0x7f) == 64 {
                     let tile = (stx * BuildArea::SIZE + stz) as usize;
                     if self.tile_last_occupied_cycle[tile] == self.scene_cycle {
@@ -1000,7 +995,6 @@ impl Renderer {
                     self.tile_last_occupied_cycle[tile] = self.scene_cycle;
                 }
 
-                player.y = y;
                 if let Some(index) = client
                     .world
                     .as_deref_mut()
@@ -1022,32 +1016,28 @@ impl Renderer {
                         model,
                     )?;
                 }
-            } else {
-                player.low_memory = false;
-                player.y = y;
-                if let Some(index) = client
-                    .world
-                    .as_deref_mut()
-                    .expect(crate::render::RENDER_WORLD)
-                    .add_dynamic2(
-                        client.minusedlevel,
-                        player.x,
-                        player.y,
-                        player.z,
-                        player.min_tile_x,
-                        player.min_tile_z,
-                        player.max_tile_x,
-                        player.max_tile_z,
-                        id,
-                        player.yaw,
-                    )
-                {
-                    self.world.set_sprite_model(
-                        client.world.as_deref().expect(crate::render::RENDER_WORLD),
-                        index,
-                        model,
-                    )?;
-                }
+            } else if let Some(index) = client
+                .world
+                .as_deref_mut()
+                .expect(crate::render::RENDER_WORLD)
+                .add_dynamic2(
+                    client.minusedlevel,
+                    player.x,
+                    player.y,
+                    player.z,
+                    player.min_tile_x,
+                    player.min_tile_z,
+                    player.max_tile_x,
+                    player.max_tile_z,
+                    id,
+                    player.yaw,
+                )
+            {
+                self.world.set_sprite_model(
+                    client.world.as_deref().expect(crate::render::RENDER_WORLD),
+                    index,
+                    model,
+                )?;
             }
         }
         Ok(())
@@ -1098,23 +1088,16 @@ impl Renderer {
                 npc.z,
                 client.minusedlevel,
             );
-            // Same clone-vs-live split as add_players: stamp the live NPC's
-            // height so `entity_overlays` sees the Java value.
+            // Build the frame's temp model once directly on the live NPC
+            // (stamping `npc.height`), avoiding both a full `ClientNpc` clone
+            // and a second animated model build inside `fill_with_varps`.
             let model = if RenderBudget::is_scoped() {
-                let mut scene_model = SceneModel::Npc(npc.clone());
-                let temporary = scene_model.try_get_temp_model_for_render(
-                    &client.cache,
-                    client.loop_cycle,
-                    &client.var,
-                )?;
-                if let SceneModel::Npc(prepared_npc) = &scene_model {
-                    npc.height = prepared_npc.height;
-                }
-                drop(temporary);
-                Some(scene_model)
+                let budget = crate::dash3d::model_source::temp_model_budget()?;
+                npc.try_get_temp_model_for_render(&client.cache, client.loop_cycle, &budget)?
+                    .map(SceneModel::Model)
             } else {
-                npc.get_temp_model(&client.cache, client.loop_cycle);
-                Some(SceneModel::Npc(npc.clone()))
+                npc.get_temp_model(&client.cache, client.loop_cycle)
+                    .map(|m| SceneModel::Model(m.into()))
             };
             self.world.prepare_dynamic_storage(
                 client

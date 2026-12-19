@@ -8,18 +8,20 @@ use super::*;
 /// fields the host last posted, compared against the next input to build
 /// the delta. Content equality (not a hash) is fine — the tables are
 /// small and the compare runs once per slot per tick.
+pub type StatRowFp = (i32, String, i32, i32, i32);
+
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct SnapshotFingerprint {
     pub here: Option<TileInput>,
     pub ingame: bool,
-    pub inv: Vec<ItemRowFp>,
+    pub inv: Arc<[ItemRowFp]>,
     pub inv_size: i32,
-    pub stats: Vec<(i32, String, i32, i32, i32)>,
+    pub stats: Arc<[StatRowFp]>,
     pub booths: Vec<TileInput>,
     pub nearest_booth: Option<NearestBoothFp>,
-    pub banks: Vec<BankStandFp>,
-    pub bank: Vec<ItemRowFp>,
-    pub bank_side: Vec<ItemRowFp>,
+    pub banks: Arc<[BankStandFp]>,
+    pub bank: Arc<[ItemRowFp]>,
+    pub bank_side: Arc<[ItemRowFp]>,
     pub bank_open: bool,
     pub bank_loaded: bool,
     pub inv_ready: bool,
@@ -31,19 +33,19 @@ pub struct SnapshotFingerprint {
     pub withdraw_x_result: bool,
     pub hold: bool,
     pub ours: bool,
-    pub npcs: Vec<SceneEntityFp>,
+    pub npcs: Arc<[SceneEntityFp]>,
     pub bank_op_result_seq: u64,
     pub bank_op_result: bool,
-    pub locs: Vec<SceneEntityFp>,
-    pub players: Vec<SceneEntityFp>,
-    pub ground: Vec<(SceneEntityFp, i32)>,
-    pub equipment: Vec<ItemRowFp>,
+    pub locs: Arc<[SceneEntityFp]>,
+    pub players: Arc<[SceneEntityFp]>,
+    pub ground: Arc<[(SceneEntityFp, i32)]>,
+    pub equipment: Arc<[ItemRowFp]>,
     pub chat_open: bool,
     pub chat_continue: bool,
     pub chat_text: Option<String>,
     pub chat_options: Vec<(String, i32)>,
     pub side_tab: i32,
-    pub varps: Vec<VarpInput>,
+    pub varps: Arc<[VarpInput]>,
     pub combat_styles: Vec<CombatStyleFp>,
     pub run_energy: i32,
     pub run_enabled: bool,
@@ -69,15 +71,15 @@ pub struct SnapshotFingerprint {
     pub trade_offer_open: bool,
     pub trade_confirm_open: bool,
     pub trade_partner: Option<String>,
-    pub trade_mine: Vec<ItemRowFp>,
-    pub trade_theirs: Vec<ItemRowFp>,
-    pub trade_side: Vec<ItemRowFp>,
+    pub trade_mine: Arc<[ItemRowFp]>,
+    pub trade_theirs: Arc<[ItemRowFp]>,
+    pub trade_side: Arc<[ItemRowFp]>,
     pub trade_accept_id: i32,
     pub trade_decline_id: i32,
     pub shop_open: bool,
-    pub shop_stock: Vec<ItemRowFp>,
-    pub shop_player: Option<Vec<ItemRowFp>>,
-    pub main_make: Option<Vec<ItemRowFp>>,
+    pub shop_stock: Arc<[ItemRowFp]>,
+    pub shop_player: Option<Arc<[ItemRowFp]>>,
+    pub main_make: Option<Arc<[ItemRowFp]>>,
     pub reach: ReachViewFp,
     pub attacked_by_player: bool,
     pub self_target_kind: i32,
@@ -94,7 +96,7 @@ pub struct SnapshotFingerprint {
     /// a closed modal, so the comparison cannot tear lines off the root.
     pub main_modal_texts: Option<(i32, Vec<String>)>,
     /// One complete host-captured projection of synchronous ClientAdapter reads.
-    pub client_adapter: Option<ClientAdapterFactsFp>,
+    pub client_adapter: Option<Arc<ClientAdapterFactsFp>>,
     /// The whole board observation (identity, size, rows, generation) or
     /// nothing — one family, so a delta cannot post one half.
     pub puzzle_board: Option<PuzzleBoardFp>,
@@ -195,19 +197,195 @@ impl SnapshotFingerprint {
         input: &SnapshotInput<'_>,
         native: NativeFactsInput<'_>,
     ) -> SnapshotFingerprint {
+        Self::from_input_with_native_reusing(None, input, &native)
+    }
+
+    /// Build the next fingerprint while reusing `Arc`-backed slices from `prev`
+    /// whenever the borrowed input matches verbatim (zero allocations for
+    /// unchanged entity/item/bank/varp/widget families).
+    pub(super) fn from_input_with_native_reusing(
+        prev: Option<&SnapshotFingerprint>,
+        input: &SnapshotInput<'_>,
+        native: &NativeFactsInput<'_>,
+    ) -> SnapshotFingerprint {
         let mut fp = SnapshotFingerprint::default();
-        fp_fill_core(&mut fp, input, &native);
-        fp_fill_rows(&mut fp, input, &native);
-        fp_fill_banks(&mut fp, input, &native);
-        fp_fill_entities(&mut fp, input, &native);
-        fp_fill_chat(&mut fp, input, &native);
-        fp_fill_combat(&mut fp, input, &native);
+        fp_fill_core(&mut fp, input, native);
+        fp_fill_rows(&mut fp, prev, input, native);
+        fp_fill_banks(&mut fp, prev, input, native);
+        fp_fill_entities(&mut fp, prev, input, native);
+        fp_fill_chat(&mut fp, prev, input, native);
+        fp_fill_combat(&mut fp, input, native);
         fp_fill_trade(&mut fp, input);
-        fp_fill_native(&mut fp, input, &native);
-        fp_fill_walk(&mut fp, input, &native);
-        fp_fill_route(&mut fp, input, &native);
+        fp_fill_native(&mut fp, prev, input, native);
+        fp_fill_walk(&mut fp, input, native);
+        fp_fill_route(&mut fp, input, native);
         fp
     }
+}
+
+fn item_row_eq(fp: &ItemRowFp, r: &ItemRowInput<'_>) -> bool {
+    fp.id == r.id
+        && fp.count == r.count
+        && fp.slot == r.slot
+        && fp.component_id == r.component_id
+        && fp.noted == r.noted
+        && fp.cert == r.cert
+        && fp.name.as_deref() == r.name
+        && fp.ops.len() == r.ops.len()
+        && fp
+            .ops
+            .iter()
+            .zip(r.ops.iter())
+            .all(|(a, b)| a.as_str() == b.as_str())
+}
+
+fn item_rows_eq(fp: &[ItemRowFp], rows: &[ItemRowInput<'_>]) -> bool {
+    fp.len() == rows.len() && fp.iter().zip(rows.iter()).all(|(a, b)| item_row_eq(a, b))
+}
+
+fn entity_eq(fp: &SceneEntityFp, e: &SceneEntityInput<'_>) -> bool {
+    fp.index == e.index
+        && fp.id == e.id
+        && fp.x == e.x
+        && fp.z == e.z
+        && fp.level == e.level
+        && fp.distance == e.distance
+        && fp.health == e.health
+        && fp.max_health == e.max_health
+        && fp.in_combat == e.in_combat
+        && fp.animating == e.animating
+        && fp.animation == e.animation
+        && fp.reachable == e.reachable
+        && fp.reachable_adj == e.reachable_adj
+        && fp.combat_level == e.combat_level
+        && fp.target_kind == e.target_kind
+        && fp.target_index == e.target_index
+        && fp.size == e.size
+        && fp.nx == e.nx
+        && fp.nz == e.nz
+        && fp.shape == e.shape
+        && fp.angle == e.angle
+        && fp.name.as_deref() == e.name
+        && fp.actions.len() == e.actions.len()
+        && fp
+            .actions
+            .iter()
+            .zip(e.actions.iter())
+            .all(|(a, b)| a.as_str() == b.as_str())
+}
+
+fn entities_eq(fp: &[SceneEntityFp], rows: &[SceneEntityInput<'_>]) -> bool {
+    fp.len() == rows.len() && fp.iter().zip(rows.iter()).all(|(a, b)| entity_eq(a, b))
+}
+
+fn ground_eq(fp: &[(SceneEntityFp, i32)], rows: &[GroundItemInput<'_>]) -> bool {
+    fp.len() == rows.len()
+        && fp
+            .iter()
+            .zip(rows.iter())
+            .all(|((e, count), row)| *count == row.count && entity_eq(e, &row.entity))
+}
+
+fn bank_stands_eq(fp: &[BankStandFp], rows: &[BankStandInput<'_>]) -> bool {
+    fp.len() == rows.len()
+        && fp.iter().zip(rows.iter()).all(|(a, b)| {
+            a.x == b.x
+                && a.z == b.z
+                && a.level == b.level
+                && a.op == b.op
+                && a.name == b.name
+                && a.kind == b.kind
+                && a.choose.as_deref() == b.choose
+        })
+}
+
+fn stats_eq(fp: &[StatRowFp], rows: &[StatInput<'_>]) -> bool {
+    fp.len() == rows.len()
+        && fp.iter().zip(rows.iter()).all(|(a, b)| {
+            a.0 == b.index && a.2 == b.xp && a.3 == b.base && a.4 == b.effective && a.1 == b.name
+        })
+}
+
+fn widget_fact_eq(fp: &WidgetFactFp, w: &WidgetFactInput<'_>) -> bool {
+    fp.component_id == w.component_id
+        && fp.root_component_id == w.root_component_id
+        && fp.parent_id == w.parent_id
+        && fp.type_ == w.type_
+        && fp.button_type == w.button_type
+        && fp.client_code == w.client_code
+        && fp.x == w.x
+        && fp.y == w.y
+        && fp.width == w.width
+        && fp.height == w.height
+        && fp.hidden == w.hidden
+        && fp.model_type == w.model_type
+        && fp.model_id == w.model_id
+        && fp.script_opcode == w.script_opcode
+        && fp.script_varp == w.script_varp
+        && fp.script_value == w.script_value
+        && fp.colour == w.colour
+        && fp.inventory_ready == w.inventory_ready
+        && fp.text.as_deref() == w.text
+        && fp.alternate_text.as_deref() == w.alternate_text
+        && fp.button_text.as_deref() == w.button_text
+        && fp.target_base.as_deref() == w.target_base
+        && item_rows_eq(&fp.items, w.items)
+}
+
+fn client_adapter_facts_eq(fp: &ClientAdapterFactsFp, facts: &ClientAdapterFactsInput<'_>) -> bool {
+    fp.attached == facts.attached
+        && fp.map_build_base == facts.map_build_base
+        && fp.server_tile == facts.server_tile
+        && fp.hint_tile_level == facts.hint_tile_level
+        && fp.bank_com_id == facts.bank_com_id
+        && fp.chat_continue_component_id == facts.chat_continue_component_id
+        && fp.player_count == facts.player_count
+        && fp.npc_count == facts.npc_count
+        && fp.run_controls == facts.run_controls
+        && fp.session_generation == facts.session_generation
+        && fp.modal_close_generation == facts.modal_close_generation
+        && fp.login_message == facts.login_message
+        && fp.last_walk_path_local.as_slice() == facts.last_walk_path_local
+        && fp.chat_modal_texts.0 == facts.chat_modal_texts.root
+        && fp.chat_modal_texts.1.as_slice() == facts.chat_modal_texts.texts
+        && fp.menu_entries.len() == facts.menu_entries.len()
+        && fp
+            .menu_entries
+            .iter()
+            .zip(facts.menu_entries.iter())
+            .all(|(a, b)| a.as_str() == *b)
+        && fp.widgets.len() == facts.widget_facts.len()
+        && fp
+            .widgets
+            .iter()
+            .zip(facts.widget_facts.iter())
+            .all(|(a, b)| widget_fact_eq(a, b))
+        && match (&fp.projection_scene, &facts.projection_scene) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.view == *b.view,
+            _ => false,
+        }
+}
+
+fn reuse_item_rows(prev: Option<&Arc<[ItemRowFp]>>, rows: &[ItemRowInput<'_>]) -> Arc<[ItemRowFp]> {
+    if let Some(prev) = prev {
+        if item_rows_eq(prev, rows) {
+            return Arc::clone(prev);
+        }
+    }
+    rows.iter().map(item_row_fp).collect()
+}
+
+fn reuse_entities(
+    prev: Option<&Arc<[SceneEntityFp]>>,
+    rows: &[SceneEntityInput<'_>],
+) -> Arc<[SceneEntityFp]> {
+    if let Some(prev) = prev {
+        if entities_eq(prev, rows) {
+            return Arc::clone(prev);
+        }
+    }
+    rows.iter().map(entity_fp).collect()
 }
 
 fn item_row_fp(r: &ItemRowInput<'_>) -> ItemRowFp {
@@ -370,37 +548,42 @@ fn fp_fill_core(
     fp.taking_damage = native.taking_damage;
 }
 
-fn item_rows_fp(rows: &[ItemRowInput<'_>]) -> Vec<ItemRowFp> {
-    rows.iter().map(item_row_fp).collect()
-}
-
 fn fp_fill_rows(
     fp: &mut SnapshotFingerprint,
+    prev: Option<&SnapshotFingerprint>,
     input: &SnapshotInput<'_>,
     native: &NativeFactsInput<'_>,
 ) {
-    fp.inv = item_rows_fp(input.inv);
-    fp.bank = item_rows_fp(input.bank);
-    fp.bank_side = item_rows_fp(input.bank_side);
-    fp.equipment = item_rows_fp(input.equipment);
-    fp.trade_mine = item_rows_fp(input.trade_mine);
-    fp.trade_theirs = item_rows_fp(input.trade_theirs);
-    fp.trade_side = item_rows_fp(input.trade_side);
-    fp.shop_stock = item_rows_fp(input.shop_stock);
-    fp.shop_player = native.shop_player.map(|rows| item_rows_fp(rows));
-    fp.main_make = native.main_make.map(|rows| item_rows_fp(rows));
+    fp.inv = reuse_item_rows(prev.map(|p| &p.inv), input.inv);
+    fp.bank = reuse_item_rows(prev.map(|p| &p.bank), input.bank);
+    fp.bank_side = reuse_item_rows(prev.map(|p| &p.bank_side), input.bank_side);
+    fp.equipment = reuse_item_rows(prev.map(|p| &p.equipment), input.equipment);
+    fp.trade_mine = reuse_item_rows(prev.map(|p| &p.trade_mine), input.trade_mine);
+    fp.trade_theirs = reuse_item_rows(prev.map(|p| &p.trade_theirs), input.trade_theirs);
+    fp.trade_side = reuse_item_rows(prev.map(|p| &p.trade_side), input.trade_side);
+    fp.shop_stock = reuse_item_rows(prev.map(|p| &p.shop_stock), input.shop_stock);
+    fp.shop_player = native
+        .shop_player
+        .map(|rows| reuse_item_rows(prev.and_then(|p| p.shop_player.as_ref()), rows));
+    fp.main_make = native
+        .main_make
+        .map(|rows| reuse_item_rows(prev.and_then(|p| p.main_make.as_ref()), rows));
 }
 
 fn fp_fill_banks(
     fp: &mut SnapshotFingerprint,
+    prev: Option<&SnapshotFingerprint>,
     input: &SnapshotInput<'_>,
     native: &NativeFactsInput<'_>,
 ) {
-    fp.stats = input
-        .stats
-        .iter()
-        .map(|s| (s.index, s.name.to_string(), s.xp, s.base, s.effective))
-        .collect();
+    fp.stats = match prev {
+        Some(p) if stats_eq(&p.stats, input.stats) => Arc::clone(&p.stats),
+        _ => input
+            .stats
+            .iter()
+            .map(|s| (s.index, s.name.to_string(), s.xp, s.base, s.effective))
+            .collect(),
+    };
     fp.booths = input.booths.to_vec();
     fp.nearest_booth = input.nearest_booth.as_ref().map(|b| NearestBoothFp {
         x: b.x,
@@ -410,19 +593,22 @@ fn fp_fill_banks(
         name: b.name.to_string(),
         op: b.op.to_string(),
     });
-    fp.banks = input
-        .banks
-        .iter()
-        .map(|b| BankStandFp {
-            name: b.name.to_string(),
-            x: b.x,
-            z: b.z,
-            level: b.level,
-            kind: b.kind.to_string(),
-            op: b.op,
-            choose: b.choose.map(str::to_string),
-        })
-        .collect();
+    fp.banks = match prev {
+        Some(p) if bank_stands_eq(&p.banks, input.banks) => Arc::clone(&p.banks),
+        _ => input
+            .banks
+            .iter()
+            .map(|b| BankStandFp {
+                name: b.name.to_string(),
+                x: b.x,
+                z: b.z,
+                level: b.level,
+                kind: b.kind.to_string(),
+                op: b.op,
+                choose: b.choose.map(str::to_string),
+            })
+            .collect(),
+    };
     fp.bank_open = input.bank_open;
     fp.bank_loaded = input.bank_loaded;
     fp.inv_ready = native.inv_ready;
@@ -443,17 +629,21 @@ fn fp_fill_banks(
 
 fn fp_fill_entities(
     fp: &mut SnapshotFingerprint,
+    prev: Option<&SnapshotFingerprint>,
     input: &SnapshotInput<'_>,
     native: &NativeFactsInput<'_>,
 ) {
-    fp.npcs = input.npcs.iter().map(entity_fp).collect();
-    fp.locs = input.locs.iter().map(entity_fp).collect();
-    fp.players = input.players.iter().map(entity_fp).collect();
-    fp.ground = input
-        .ground
-        .iter()
-        .map(|item| (entity_fp(&item.entity), item.count))
-        .collect();
+    fp.npcs = reuse_entities(prev.map(|p| &p.npcs), input.npcs);
+    fp.locs = reuse_entities(prev.map(|p| &p.locs), input.locs);
+    fp.players = reuse_entities(prev.map(|p| &p.players), input.players);
+    fp.ground = match prev {
+        Some(p) if ground_eq(&p.ground, input.ground) => Arc::clone(&p.ground),
+        _ => input
+            .ground
+            .iter()
+            .map(|item| (entity_fp(&item.entity), item.count))
+            .collect(),
+    };
     fp.npc_boxes = native.npc_boxes.map(<[NpcBoxInput]>::to_vec);
 }
 
@@ -465,6 +655,7 @@ fn quest_status_rows(rows: &[QuestStatusInput<'_>]) -> Vec<(String, String, Opti
 
 fn fp_fill_chat(
     fp: &mut SnapshotFingerprint,
+    prev: Option<&SnapshotFingerprint>,
     input: &SnapshotInput<'_>,
     native: &NativeFactsInput<'_>,
 ) {
@@ -501,7 +692,10 @@ fn fp_fill_chat(
     fp.hint_tile = native.hint_tile;
     fp.api_progress = native.api_progress.map(|page| (page.token(), page.kind()));
     fp.chat_page_fingerprint = native.chat_page_fingerprint;
-    fp.varps = input.varps.to_vec();
+    fp.varps = match prev {
+        Some(p) if p.varps.as_ref() == input.varps => Arc::clone(&p.varps),
+        _ => Arc::from(input.varps),
+    };
 }
 
 fn fp_fill_combat(
@@ -537,12 +731,18 @@ fn fp_fill_trade(fp: &mut SnapshotFingerprint, input: &SnapshotInput<'_>) {
 
 fn fp_fill_native(
     fp: &mut SnapshotFingerprint,
+    prev: Option<&SnapshotFingerprint>,
     input: &SnapshotInput<'_>,
     native: &NativeFactsInput<'_>,
 ) {
-    fp.client_adapter = native
-        .client_adapter
-        .map(|facts| client_adapter_facts_fp(&facts));
+    fp.client_adapter =
+        native
+            .client_adapter
+            .map(|facts| match prev.and_then(|p| p.client_adapter.as_ref()) {
+                Some(last) if client_adapter_facts_eq(last, &facts) => Arc::clone(last),
+                _ => Arc::new(client_adapter_facts_fp(&facts)),
+            });
+
     fp.puzzle_board = native.puzzle_board.map(|board| puzzle_board_fp(&board));
     fp.self_anim = native.self_anim;
     fp.make_products = input.make_products.iter().map(make_product_fp).collect();

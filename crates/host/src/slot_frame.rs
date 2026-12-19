@@ -96,7 +96,7 @@ impl TitleWait {
                 run_sends: &mut run_sends,
                 knock: None,
             },
-            &mut |c, _, _, _, _| {
+            &mut |c, _, _, _, _, _| {
                 per_frame(c);
                 false
             },
@@ -112,6 +112,7 @@ fn slot_observe_no_work(
     _run_sends: u32,
     _status: &RandomStatus,
     _run_policy: &mut ScriptRunPolicy,
+    _frame: (&mut api::snapshot::GameSnapshot, crate::DrainResult, bool),
 ) -> bool {
     false
 }
@@ -181,7 +182,14 @@ struct FrameCtx<'a, F, K> {
 
 impl<'a, F, K> FrameCtx<'a, F, K>
 where
-    F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
+    F: FnMut(
+        &mut Client,
+        &str,
+        u32,
+        &RandomStatus,
+        &mut ScriptRunPolicy,
+        (&mut api::snapshot::GameSnapshot, crate::DrainResult, bool),
+    ) -> bool,
     K: RandomClaimSource,
 {
     /// Run one frame tick, returning the observer's busy flag.
@@ -208,7 +216,14 @@ where
 /// the leftover of the 20 ms period. Returns the new busy flag.
 fn frame_pass<F, K>(ctx: &mut FrameCtx<'_, F, K>) -> bool
 where
-    F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
+    F: FnMut(
+        &mut Client,
+        &str,
+        u32,
+        &RandomStatus,
+        &mut ScriptRunPolicy,
+        (&mut api::snapshot::GameSnapshot, crate::DrainResult, bool),
+    ) -> bool,
     K: RandomClaimSource,
 {
     if let Some(ctl) = ctx.ctl {
@@ -240,7 +255,14 @@ where
 #[cfg(feature = "lockstep")]
 fn lockstep_pass<F, K>(ctx: &mut FrameCtx<'_, F, K>) -> bool
 where
-    F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
+    F: FnMut(
+        &mut Client,
+        &str,
+        u32,
+        &RandomStatus,
+        &mut ScriptRunPolicy,
+        (&mut api::snapshot::GameSnapshot, crate::DrainResult, bool),
+    ) -> bool,
     K: RandomClaimSource,
 {
     let Some(mut pacer) = ctx.slot.lockstep.take() else {
@@ -270,7 +292,14 @@ where
 /// repaint bound; everything else on the game-tick bound.
 fn idle_pass<F, K>(ctx: &mut FrameCtx<'_, F, K>)
 where
-    F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
+    F: FnMut(
+        &mut Client,
+        &str,
+        u32,
+        &RandomStatus,
+        &mut ScriptRunPolicy,
+        (&mut api::snapshot::GameSnapshot, crate::DrainResult, bool),
+    ) -> bool,
     K: RandomClaimSource,
 {
     let before = slot_cadence::stream_bytes(ctx.client);
@@ -364,7 +393,14 @@ impl Host {
     /// selected game data.
     pub fn run_client<F, P, K>(client: &mut Client, run: ClientRun<F, P, K>) -> ScriptRunPolicy
     where
-        F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
+        F: FnMut(
+            &mut Client,
+            &str,
+            u32,
+            &RandomStatus,
+            &mut ScriptRunPolicy,
+            (&mut api::snapshot::GameSnapshot, crate::DrainResult, bool),
+        ) -> bool,
         P: FnMut(&mut Client) -> bool,
         K: RandomClaimSource,
     {
@@ -383,7 +419,14 @@ impl Host {
         wiring: EventPolicyWiring,
     ) -> ScriptRunPolicy
     where
-        F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
+        F: FnMut(
+            &mut Client,
+            &str,
+            u32,
+            &RandomStatus,
+            &mut ScriptRunPolicy,
+            (&mut api::snapshot::GameSnapshot, crate::DrainResult, bool),
+        ) -> bool,
         P: FnMut(&mut Client) -> bool,
         K: RandomClaimSource,
     {
@@ -466,7 +509,14 @@ impl Host {
         observe: &mut F,
     ) -> (bool, RandomStatus)
     where
-        F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
+        F: FnMut(
+            &mut Client,
+            &str,
+            u32,
+            &RandomStatus,
+            &mut ScriptRunPolicy,
+            (&mut api::snapshot::GameSnapshot, crate::DrainResult, bool),
+        ) -> bool,
     {
         let _profile_tick = client_adapter::profiling::CLIENT_TICK.start();
         Self::client_frame_observed(client, slot, username, io, ctl, observe)
@@ -496,7 +546,14 @@ impl Host {
         observe: &mut F,
     ) -> (bool, RandomStatus)
     where
-        F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
+        F: FnMut(
+            &mut Client,
+            &str,
+            u32,
+            &RandomStatus,
+            &mut ScriptRunPolicy,
+            (&mut api::snapshot::GameSnapshot, crate::DrainResult, bool),
+        ) -> bool,
     {
         let FrameIo { input, render } = io;
         let _render_budget_scope = slot_budget_scope_for(client, slot);
@@ -512,15 +569,25 @@ impl Host {
         slot.loop_ns = slot
             .loop_ns
             .wrapping_add(t_loop.elapsed().as_nanos() as u64);
-        let result = slot.after_drain(client);
+        let (result, snapshot_was_ingame) = slot.after_drain(client);
         phases::sync_guardian_settings(slot);
         let status = phases::guardian_tick(client, slot, ctl.knock.take());
         slot.guardian_status = status.clone();
         slot.tick_n = slot.tick_n.wrapping_add(result.packet_delta);
         let want_cpu = slot_cadence::slot_want_cpu(input);
         phases::nav_debug_drawable(client, slot, want_cpu);
-        let (busy, nav_paint_removed) =
-            observe_phase(client, slot, username, ctl.run_sends, observe, &status);
+        let (busy, nav_paint_removed) = observe_phase(
+            client,
+            slot,
+            username,
+            ctl.run_sends,
+            observe,
+            phases::ObservedDrain {
+                status: &status,
+                drain: result,
+                snapshot_was_ingame,
+            },
+        );
         slot.apply_auto_run(client);
         let busy = busy || client.has_unflushed_outbound();
         let frame = run_paint(PaintDecision {
@@ -583,14 +650,22 @@ fn observe_phase<F>(
     username: &str,
     run_sends: &mut u32,
     observe: &mut F,
-    status: &RandomStatus,
+    observed: phases::ObservedDrain<'_>,
 ) -> (bool, bool)
 where
-    F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
+    F: FnMut(
+        &mut Client,
+        &str,
+        u32,
+        &RandomStatus,
+        &mut ScriptRunPolicy,
+        (&mut api::snapshot::GameSnapshot, crate::DrainResult, bool),
+    ) -> bool,
 {
     let t_obs = Instant::now();
     let had_nav_debug_paint = client.nav_debug_paint().is_some();
-    let busy = phases::observe_frame(client, slot, username, run_sends, observe, status);
+    let busy = phases::observe_frame(client, slot, username, run_sends, observe, observed);
+
     let nav_paint_removed = had_nav_debug_paint && client.nav_debug_paint().is_none();
     phases::release_nav_overlay(slot, nav_paint_removed);
     let observe_ns = t_obs.elapsed().as_nanos() as u64;

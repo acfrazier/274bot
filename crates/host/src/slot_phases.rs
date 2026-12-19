@@ -119,6 +119,14 @@ fn cpu_delta_nanos(start: Duration, end: Duration) -> u64 {
 }
 
 /// Run the observe hook once under the allocation/CPU probe.
+/// The outer `SlotLoop` drain + guardian status handed into the observe hook.
+#[derive(Clone, Copy)]
+pub(crate) struct ObservedDrain<'a> {
+    pub(crate) status: &'a RandomStatus,
+    pub(crate) drain: crate::DrainResult,
+    pub(crate) snapshot_was_ingame: bool,
+}
+
 #[cfg(feature = "observe-cost-profile")]
 fn observe_measured<F>(
     client: &mut Client,
@@ -126,10 +134,17 @@ fn observe_measured<F>(
     username: &str,
     run_sends: &mut u32,
     observe: &mut F,
-    status: &RandomStatus,
+    observed: ObservedDrain<'_>,
 ) -> ObserveCostWindow
 where
-    F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
+    F: FnMut(
+        &mut Client,
+        &str,
+        u32,
+        &RandomStatus,
+        &mut ScriptRunPolicy,
+        (&mut api::snapshot::GameSnapshot, crate::DrainResult, bool),
+    ) -> bool,
 {
     let mut window = ObserveCostWindow {
         busy: false,
@@ -137,7 +152,18 @@ where
     };
     let allocations = allocation_counter::measure(|| {
         let cpu_start = capacity::thread_cpu_time();
-        window.busy = observe(client, username, *run_sends, status, &mut slot.run_policy);
+        window.busy = observe(
+            client,
+            username,
+            *run_sends,
+            observed.status,
+            &mut slot.run_policy,
+            (
+                &mut slot.snapshot,
+                observed.drain,
+                observed.snapshot_was_ingame,
+            ),
+        );
         window.cpu_ns = match (cpu_start, capacity::thread_cpu_time()) {
             (Some(start), Some(end)) => Some(cpu_delta_nanos(start, end)),
             _ => None,
@@ -164,27 +190,56 @@ pub(crate) fn observe_frame<F>(
     username: &str,
     run_sends: &mut u32,
     observe: &mut F,
-    status: &RandomStatus,
+    observed: ObservedDrain<'_>,
 ) -> bool
 where
-    F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
+    F: FnMut(
+        &mut Client,
+        &str,
+        u32,
+        &RandomStatus,
+        &mut ScriptRunPolicy,
+        (&mut api::snapshot::GameSnapshot, crate::DrainResult, bool),
+    ) -> bool,
 {
     #[cfg(feature = "render-test-hooks")]
     let _budget_scope = slot.head.as_ref().map(Head::budget_scope);
     #[cfg(feature = "observe-cost-profile")]
     let busy = {
         let window = if crate::performance_profile::observe_cost_profile_enabled() {
-            observe_measured(client, slot, username, run_sends, observe, status)
+            observe_measured(client, slot, username, run_sends, observe, observed)
         } else {
             ObserveCostWindow {
-                busy: observe(client, username, *run_sends, status, &mut slot.run_policy),
+                busy: observe(
+                    client,
+                    username,
+                    *run_sends,
+                    observed.status,
+                    &mut slot.run_policy,
+                    (
+                        &mut slot.snapshot,
+                        observed.drain,
+                        observed.snapshot_was_ingame,
+                    ),
+                ),
                 cpu_ns: None,
             }
         };
         window.busy
     };
     #[cfg(not(feature = "observe-cost-profile"))]
-    let busy = observe(client, username, *run_sends, status, &mut slot.run_policy);
+    let busy = observe(
+        client,
+        username,
+        *run_sends,
+        observed.status,
+        &mut slot.run_policy,
+        (
+            &mut slot.snapshot,
+            observed.drain,
+            observed.snapshot_was_ingame,
+        ),
+    );
     busy
 }
 

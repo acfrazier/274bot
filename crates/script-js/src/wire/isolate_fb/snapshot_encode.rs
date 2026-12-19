@@ -84,7 +84,7 @@ impl IsolateBuf {
         native: &NativeFactsInput<'_>,
         force_banks: bool,
     ) -> (Vec<u8>, SnapshotFingerprint, bool) {
-        let mut fp = SnapshotFingerprint::from_input_with_native(input, *native);
+        let mut fp = SnapshotFingerprint::from_input_with_native_reusing(last, input, native);
         if let Some(previous) = last {
             fp.taking_damage = native.taking_damage.or(previous.taking_damage);
             if input.ingame && fp.door_crossing.is_none() {
@@ -137,8 +137,9 @@ impl IsolateBuf {
                 retain.force_banks,
             );
         };
-        let mut fp = SnapshotFingerprint::from_input_with_native(input, *native);
+        let mut fp = SnapshotFingerprint::from_input_with_native_reusing(Some(last), input, native);
         fp.taking_damage = native.taking_damage.or(last.taking_damage);
+
         if input.ingame && fp.door_crossing.is_none() {
             fp.door_crossing = last.door_crossing;
         }

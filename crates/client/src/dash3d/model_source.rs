@@ -34,7 +34,7 @@ pub(crate) fn try_load_models_for_render(
     ))
 }
 
-fn temp_model_budget() -> Result<ByteBudget, RenderLimit> {
+pub(crate) fn temp_model_budget() -> Result<ByteBudget, RenderLimit> {
     RenderBudget::current_resource(RenderResource::TempModels)
         .ok_or_else(|| RenderLimit::new(RenderResource::TempModels, usize::MAX, 0))
 }

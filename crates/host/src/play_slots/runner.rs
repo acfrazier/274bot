@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::{Pump, ScriptRunPolicy};
+use crate::ScriptRunPolicy;
 use api::host_log;
 use api::hostlog::{Category, Level};
 use api::snapshot::GameSnapshot;
@@ -42,7 +42,6 @@ pub(super) struct SlotFrameRunner<'a> {
     #[cfg(feature = "js")]
     public_world_profile: bool,
     mainland_sent: bool,
-    pump: Pump,
     pub(super) nav_snapshot: GameSnapshot,
     pub(super) welcome: login_readiness::LoginReadiness,
     pub(super) status_row_hint: std::cell::Cell<usize>,
@@ -140,7 +139,6 @@ impl<'a> SlotFrameRunner<'a> {
             #[cfg(feature = "js")]
             public_world_profile,
             mainland_sent: false,
-            pump: Pump::new(),
             nav_snapshot: GameSnapshot::new(),
             welcome: login_readiness::LoginReadiness::default(),
             status_row_hint: std::cell::Cell::new(0),
@@ -228,6 +226,23 @@ impl<'a> SlotFrameRunner<'a> {
         run_sends: u32,
         status: &RandomStatus,
         run_policy: &mut ScriptRunPolicy,
+        (outer_snapshot, drain, snapshot_was_ingame): (&mut GameSnapshot, crate::DrainResult, bool),
+    ) -> bool {
+        std::mem::swap(&mut self.nav_snapshot, outer_snapshot);
+        let busy =
+            self.observe_frame_inner(c, run_sends, status, run_policy, drain, snapshot_was_ingame);
+        std::mem::swap(&mut self.nav_snapshot, outer_snapshot);
+        busy
+    }
+
+    fn observe_frame_inner(
+        &mut self,
+        c: &mut Client,
+        run_sends: u32,
+        status: &RandomStatus,
+        run_policy: &mut ScriptRunPolicy,
+        drain: crate::DrainResult,
+        snapshot_was_ingame: bool,
     ) -> bool {
         let name = self.ctx.username;
         #[cfg(all(
@@ -235,7 +250,7 @@ impl<'a> SlotFrameRunner<'a> {
             any(feature = "live-harness", feature = "test-support")
         ))]
         let _file_boundary = self.ctx.file_dispatch().map(|file| file.role.boundary());
-        let setup = self.frame_setup(c, run_policy);
+        let setup = self.frame_setup(c, drain, snapshot_was_ingame);
         let (gathered, frame_delivered) =
             match self.gather_frame_facts(c, name, status, setup.1, &setup.0) {
                 Ok(parts) => parts,
@@ -354,23 +369,21 @@ impl<'a> SlotFrameRunner<'a> {
         )
     }
 
-    /// Drain the client, publish the snapshot and run the frame's opening
-    /// hooks: the native test hook, the logged-out title pump, the session
+    /// Apply the outer `SlotLoop` drain and run the frame's opening hooks:
+    /// the native test hook, the logged-out title pump, the session
     /// condition and the open-bank observation.
     fn frame_setup(
         &mut self,
         c: &mut Client,
-        run_policy: &mut ScriptRunPolicy,
+        drain: crate::DrainResult,
+        snapshot_was_ingame: bool,
     ) -> (crate::DrainResult, bool) {
         #[cfg(feature = "test-support")]
         self.bind_native_test_hook(c);
         if !c.ingame() {
             self.step_logged_out_title_frame(c);
         }
-        let (drain, session_boundary) = self.drain_and_boundary(c);
-        self.nav_snapshot
-            .set_loc_projection_wanted(run_policy.loc_projection_wanted());
-        crate::publish_snapshot(&mut self.nav_snapshot, c, drain);
+        let session_boundary = self.observe_boundary(c, drain, snapshot_was_ingame);
         if session_boundary && c.ingame() {
             self.start_session_condition(c, self.ctx.username);
         }
@@ -385,10 +398,14 @@ impl<'a> SlotFrameRunner<'a> {
         }
     }
 
-    /// Drain the client and publish the session-boundary status, resetting the
-    /// slot's session references when the boundary landed.
-    fn drain_and_boundary(&mut self, c: &mut Client) -> (crate::DrainResult, bool) {
-        let drain = self.pump.drain_client(c);
+    /// Publish session-boundary status from the single outer drain, resetting
+    /// the slot's session references when the boundary landed.
+    fn observe_boundary(
+        &mut self,
+        c: &mut Client,
+        drain: crate::DrainResult,
+        snapshot_was_ingame: bool,
+    ) -> bool {
         #[cfg(feature = "memory-profile")]
         {
             if drain.session_changed {
@@ -410,13 +427,13 @@ impl<'a> SlotFrameRunner<'a> {
             BoundarySample {
                 session_changed: drain.session_changed,
                 client_ingame: c.ingame(),
-                snapshot_ingame: self.nav_snapshot.ingame(),
+                snapshot_ingame: snapshot_was_ingame,
             },
         );
         if session_boundary {
             self.ctx.handle_session_boundary(c);
         }
-        (drain, session_boundary)
+        session_boundary
     }
 
     fn start_session_condition(&mut self, c: &mut Client, name: &str) {

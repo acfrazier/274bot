@@ -239,13 +239,16 @@ fn run_slot_worker(
             SlotFrameRunner::new(args, username, &mut script_tick, &mut login.last_relog_park);
         let probe_arm = Arc::clone(&args.arm);
         let ifaces_template = Arc::clone(&args.ifaces_template);
-        let observe = move |c: &mut Client,
-                            _ignored: &str,
-                            run_sends: u32,
-                            status: &crate::RandomStatus,
-                            run_policy: &mut crate::ScriptRunPolicy| {
-            runner.observe_frame(c, run_sends, status, run_policy)
-        };
+        let observe =
+            move |c: &mut Client,
+                  _ignored: &str,
+                  run_sends: u32,
+                  status: &crate::RandomStatus,
+                  run_policy: &mut crate::ScriptRunPolicy,
+                  frame: (&mut api::snapshot::GameSnapshot, crate::DrainResult, bool)| {
+                runner.observe_frame(c, run_sends, status, run_policy, frame)
+            };
+
         let probe = move |c: &mut Client| {
             super::title::slot_client_pump_should_exit(c, &ifaces_template, &probe_arm)
         };

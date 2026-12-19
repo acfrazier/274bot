@@ -258,9 +258,10 @@ impl SlotLoop {
         self.profile_published_at = Instant::now();
     }
 
-    pub(crate) fn after_drain(&mut self, client: &mut Client) -> DrainResult {
+    pub(crate) fn after_drain(&mut self, client: &mut Client) -> (DrainResult, bool) {
+        let snapshot_was_ingame = self.snapshot.ingame();
         let result = self.pump.drain_client(client);
-        if result.session_changed || (!client.ingame() && self.snapshot.ingame()) {
+        if result.session_changed || (!client.ingame() && snapshot_was_ingame) {
             self.guardian_session = self.guardian_session.wrapping_add(1);
             self.guardian = Guardian::in_session(self.guardian_session);
             self.guardian_status = RandomStatus::default();
@@ -270,7 +271,7 @@ impl SlotLoop {
         self.snapshot
             .set_loc_projection_wanted(self.run_policy.loc_projection_wanted());
         publish_snapshot(&mut self.snapshot, client, result);
-        result
+        (result, snapshot_was_ingame)
     }
 
     pub(crate) fn apply_auto_run(&mut self, client: &mut Client) {
