@@ -1274,6 +1274,8 @@ mod tests {
 
     use super::super::{ClientConfig, ClientNpc, ClientPlayer, MiniMenuAction};
     use crate::config::if_type::{ComponentType, IfType, IfTypeMut};
+    use crate::config::CornerHeights;
+    use crate::core::build::Placement;
     use crate::dash3d::LocShape;
     use crate::io::{ClientProt, ClientRevision};
 
@@ -1305,13 +1307,17 @@ mod tests {
             0,
             x,
             z,
-            0,
-            typecode,
-            LocShape::GROUND_DECOR,
-            0,
-            0,
-            0,
-            0,
+            &Placement {
+                y: 0,
+                typecode,
+                typecode2: LocShape::GROUND_DECOR,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
         );
         typecode
     }

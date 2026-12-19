@@ -19,7 +19,7 @@ pub use crate::io::{ClientRevision, ServerProt289, SERVER_PROT_SIZES_289};
 pub use crate::render::draw as client_draw;
 pub use client::{
     CheatAdmission, CheatRefusal, CheatSend, Client, ClientAdoptionError, ClientGens, ClientNpc,
-    ClientPlayer, DerivedSlot, GroundObjects, APPLET_H, APPLET_W,
+    ClientPlayer, DerivedSlot, GroundObjects, Scrollbar, APPLET_H, APPLET_W,
 };
 pub use client_build::ClientBuild;
 pub mod config;

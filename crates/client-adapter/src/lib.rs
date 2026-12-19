@@ -93,6 +93,7 @@ pub mod client_types {
         present, ClientConfig, ClientNpc, ClientPlayer, GameShell, LoginError, MiniMenuAction,
         APPLET_H, APPLET_W,
     };
+    pub use client::core::build::Placement;
 }
 
 #[cfg(all(test, feature = "live"))]

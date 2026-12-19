@@ -411,9 +411,7 @@ impl ClientPlayer {
                 temp.try_calculate_normals_for_render(
                     spot.ambient + 64,
                     spot.contrast + 850,
-                    -30,
-                    -50,
-                    -30,
+                    [-30, -50, -30],
                     true,
                     budget,
                 )?;
@@ -604,7 +602,7 @@ impl ClientPlayer {
                 }
             }
             combined.try_prepare_anim_for_render(budget)?;
-            combined.try_calculate_normals_for_render(64, 850, -30, -50, -30, true, budget)?;
+            combined.try_calculate_normals_for_render(64, 850, [-30, -50, -30], true, budget)?;
             let cached = combined
                 .try_clone_for_render(&crate::dash3d::model_source::shared_model_budget(budget))?;
             model_cache().put(cached, hash);

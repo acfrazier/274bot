@@ -149,9 +149,7 @@ impl MapSpotAnim {
         model.try_calculate_normals_for_render(
             64 + spot.ambient,
             850 + spot.contrast,
-            -30,
-            -50,
-            -30,
+            [-30, -50, -30],
             true,
             budget,
         )?;

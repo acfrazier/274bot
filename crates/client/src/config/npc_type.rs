@@ -309,7 +309,13 @@ impl NpcType {
                         }
                     }
                     model.try_prepare_anim_for_render(budget)?;
-                    model.try_calculate_normals_for_render(64, 850, -30, -50, -30, true, budget)?;
+                    model.try_calculate_normals_for_render(
+                        64,
+                        850,
+                        [-30, -50, -30],
+                        true,
+                        budget,
+                    )?;
                     let cached = model.try_clone_for_render(
                         &crate::dash3d::model_source::shared_model_budget(budget),
                     )?;

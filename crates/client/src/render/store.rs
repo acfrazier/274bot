@@ -738,7 +738,8 @@ fn reset_empty_sprite_index(index: &mut RenderSpriteIndex) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{Cache, LocType};
+    use crate::config::{Cache, CornerHeights, LocType};
+    use crate::core::build::{DecorGeometry, Placement, SceneryFootprint};
     use crate::core::world::World;
     use crate::dash3d::store::tests::CACHE_LOCK;
     use crate::dash3d::{LocShape, Model, SceneModel};
@@ -859,8 +860,42 @@ mod tests {
 
         let mut world = World::new(vec![vec![vec![0; 3]; 3]; 1], 2, 1, 2);
         world.fill_base_level(0);
-        world.set_wall(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        world.set_wall(0, 1, 0, 0, 0, 0, 1 << 14, 0, 0, 0, 0, 0);
+        world.set_wall(
+            0,
+            0,
+            0,
+            0,
+            0,
+            &Placement {
+                y: 0,
+                typecode: 0,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
+        world.set_wall(
+            0,
+            1,
+            0,
+            0,
+            0,
+            &Placement {
+                y: 0,
+                typecode: 1 << 14,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
 
         let mut rw1 = RenderWorld::new();
         rw1.resolve_tile(&world, &cache, 0, 0, 0, 0)
@@ -993,7 +1028,24 @@ mod tests {
         let mut rw = RenderWorld::new();
 
         // Wall: resolve model 100, mutate to the model-101 loc, re-resolve.
-        world.set_wall(0, 0, 0, 0, 0, 0, 100 << 14, 0, 0, 0, 0, 0);
+        world.set_wall(
+            0,
+            0,
+            0,
+            0,
+            0,
+            &Placement {
+                y: 0,
+                typecode: 100 << 14,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         rw.resolve_tile(&world, &cache, 0, 0, 0, 0)
             .expect("unscoped tile resolve stays within its render budget");
         assert_eq!(
@@ -1001,7 +1053,24 @@ mod tests {
             3,
             "the first set_wall resolves the model-100 wall"
         );
-        world.set_wall(0, 0, 0, 0, 0, 0, 101 << 14, 0, 0, 0, 0, 0);
+        world.set_wall(
+            0,
+            0,
+            0,
+            0,
+            0,
+            &Placement {
+                y: 0,
+                typecode: 101 << 14,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         rw.resolve_tile(&world, &cache, 0, 0, 0, 0)
             .expect("unscoped tile re-resolve stays within its render budget");
         assert_eq!(
@@ -1011,7 +1080,27 @@ mod tests {
         );
 
         // Decor.
-        world.set_decor(0, 0, 0, 0, 0, 0, 102 << 14, 0, 0, 0, 0, 0, 0, 0);
+        world.set_decor(
+            0,
+            0,
+            0,
+            DecorGeometry {
+                offset: (0, 0),
+                angle: 0,
+                wshape: 0,
+            },
+            &Placement {
+                y: 0,
+                typecode: 102 << 14,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         rw.resolve_tile(&world, &cache, 0, 0, 0, 0)
             .expect("unscoped tile re-resolve stays within its render budget");
         assert_eq!(
@@ -1019,7 +1108,27 @@ mod tests {
             3,
             "set_decor resolves model 100"
         );
-        world.set_decor(0, 0, 0, 0, 0, 0, 103 << 14, 0, 0, 0, 0, 0, 0, 0);
+        world.set_decor(
+            0,
+            0,
+            0,
+            DecorGeometry {
+                offset: (0, 0),
+                angle: 0,
+                wshape: 0,
+            },
+            &Placement {
+                y: 0,
+                typecode: 103 << 14,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         rw.resolve_tile(&world, &cache, 0, 0, 0, 0)
             .expect("unscoped tile re-resolve stays within its render budget");
         assert_eq!(
@@ -1029,7 +1138,22 @@ mod tests {
         );
 
         // Ground decor.
-        world.set_ground_decor(0, 0, 0, 0, 104 << 14, 0, 0, 0, 0, 0);
+        world.set_ground_decor(
+            0,
+            0,
+            0,
+            &Placement {
+                y: 0,
+                typecode: 104 << 14,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         rw.resolve_tile(&world, &cache, 0, 0, 0, 0)
             .expect("unscoped tile re-resolve stays within its render budget");
         assert_eq!(
@@ -1037,7 +1161,22 @@ mod tests {
             3,
             "set_ground_decor resolves model 100"
         );
-        world.set_ground_decor(0, 0, 0, 0, 105 << 14, 0, 0, 0, 0, 0);
+        world.set_ground_decor(
+            0,
+            0,
+            0,
+            &Placement {
+                y: 0,
+                typecode: 105 << 14,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         rw.resolve_tile(&world, &cache, 0, 0, 0, 0)
             .expect("unscoped tile re-resolve stays within its render budget");
         assert_eq!(
@@ -1049,7 +1188,18 @@ mod tests {
         // Scene sprite: the typecode is `0x40000000 | loc_id << 14` with a
         // CENTREPIECE_STRAIGHT typecode2 (the `addLoc` encoding).
         let scene_typecode = |loc_id: i32| 0x4000_0000i32 | (loc_id << 14);
-        assert!(world.add_scenery(0, 0, 0, 0, scene_typecode(106), 10, 1, 1, 0, 0, 0, 0, 0));
+        let scenery = |loc_id: i32| Placement {
+            y: 0,
+            typecode: scene_typecode(loc_id),
+            typecode2: 10,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        };
+        assert!(world.add_scenery(0, 0, 0, SceneryFootprint::SINGLE_TILE, &scenery(106)));
         let sprite = world
             .last_sprite_index()
             .expect("a scenery sprite was pushed");
@@ -1058,7 +1208,7 @@ mod tests {
             3,
             "the scenery resolves model 100"
         );
-        assert!(world.add_scenery(0, 0, 0, 0, scene_typecode(107), 10, 1, 1, 0, 0, 0, 0, 0));
+        assert!(world.add_scenery(0, 0, 0, SceneryFootprint::SINGLE_TILE, &scenery(107)));
         let sprite_b = world.last_sprite_index().expect("a second scenery sprite");
         assert_eq!(
             sprite_points(&mut rw, &world, &cache, sprite_b),
@@ -1095,7 +1245,24 @@ mod tests {
         };
         let mut world = World::new(vec![vec![vec![0; 3]; 3]; 1], 2, 1, 2);
         world.fill_base_level(0);
-        world.set_wall(0, 0, 0, 0, 0, 0, 100 << 14, 0, 0, 0, 0, 0);
+        world.set_wall(
+            0,
+            0,
+            0,
+            0,
+            0,
+            &Placement {
+                y: 0,
+                typecode: 100 << 14,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         let mut rw = RenderWorld::new();
         rw.resolve_tile(&world, &cache, 0, 0, 0, 0)
             .expect("unscoped tile resolve stays within its render budget");
@@ -1115,7 +1282,7 @@ mod tests {
         .expect("unscoped wall mark stays within its render budget");
 
         // A dynamic sprite steps onto the tile (the player/NPC movement path).
-        let index = world.add_dynamic(0, 64, 0, 64, 0, 0, 0, false);
+        let index = world.add_dynamic(0, [64, 0, 64], 0, 0, 0, false);
         assert!(index.is_some(), "a dynamic sprite places on the tile");
 
         match rw

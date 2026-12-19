@@ -93,31 +93,28 @@ impl Ground {
         self.face_count as usize
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors the TS Ground constructor; tests/world.rs passes the corner inputs positionally"
-    )]
-    pub fn new(
-        x: i32,
-        z: i32,
-        shape: i32,
-        rotation: i32,
-        texture: i32,
-        height_sw: i32,
-        height_se: i32,
-        height_ne: i32,
-        height_nw: i32,
-        colour_sw: i32,
-        colour_se: i32,
-        colour_ne: i32,
-        colour_nw: i32,
-        colour2_sw: i32,
-        colour2_se: i32,
-        colour2_ne: i32,
-        colour2_nw: i32,
-        overlay: i32,
-        underlay: i32,
-    ) -> Self {
+    /// The TS `Ground` constructor for tile `x`, `z`; `stamp` carries the
+    /// overlay shape, rotation, texture, corner heights and colours.
+    pub fn new(x: i32, z: i32, stamp: GroundStamp) -> Self {
+        let GroundStamp {
+            shape,
+            rotation,
+            texture,
+            height_sw,
+            height_se,
+            height_ne,
+            height_nw,
+            colour_sw,
+            colour_se,
+            colour_ne,
+            colour_nw,
+            colour2_sw,
+            colour2_se,
+            colour2_ne,
+            colour2_nw,
+            overlay,
+            underlay,
+        } = stamp;
         let flat = !(height_sw != height_se || height_sw != height_ne || height_sw != height_nw);
         let overlay_shape = shape;
         let overlay_rotation = rotation;
@@ -343,7 +340,9 @@ impl Ground {
 }
 
 /// The sim-side record of one `set_ground` call: the raw overlay inputs
-/// `Ground::new`/`QuickGround::new` need to build the render-only mesh.
+/// `Ground::new`/`QuickGround::new` need to build the render-only mesh
+/// (`World::set_ground` takes it whole; the tile's `x`/`z` are omitted
+/// because the owning `Square` already carries them).
 /// Unheaded `map_build` (rule 6 of the head design) writes only this stamp
 /// per overlay tile — no `Ground` verts, no heap — and the first headed
 /// paint calls `apply_to` to materialize the mesh from it. Heights are
@@ -371,52 +370,6 @@ pub struct GroundStamp {
 }
 
 impl GroundStamp {
-    /// Mirror of `World::set_ground`'s arguments; `x`/`z` are omitted
-    /// because the owning `Square` already carries them.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors World::set_ground; core/world.rs passes the overlay inputs positionally"
-    )]
-    pub fn new(
-        shape: i32,
-        rotation: i32,
-        texture: i32,
-        height_sw: i32,
-        height_se: i32,
-        height_ne: i32,
-        height_nw: i32,
-        colour_sw: i32,
-        colour_se: i32,
-        colour_ne: i32,
-        colour_nw: i32,
-        colour2_sw: i32,
-        colour2_se: i32,
-        colour2_ne: i32,
-        colour2_nw: i32,
-        overlay: i32,
-        underlay: i32,
-    ) -> Self {
-        GroundStamp {
-            shape,
-            rotation,
-            texture,
-            height_sw,
-            height_se,
-            height_ne,
-            height_nw,
-            colour_sw,
-            colour_se,
-            colour_ne,
-            colour_nw,
-            colour2_sw,
-            colour2_se,
-            colour2_ne,
-            colour2_nw,
-            overlay,
-            underlay,
-        }
-    }
-
     /// Build the render-only overlay mesh for `tile` from this stamp — the
     /// exact branch headed `set_ground` runs. Idempotent: a tile that
     /// already carries a mesh is left alone (a headed build wrote it
@@ -427,7 +380,6 @@ impl GroundStamp {
         }
         let Self {
             shape,
-            rotation,
             texture,
             height_sw,
             height_se,
@@ -443,6 +395,7 @@ impl GroundStamp {
             colour2_nw,
             overlay,
             underlay,
+            ..
         } = *self;
         if shape == TerrainOverlayShape::PLAIN {
             tile.quick_ground = Some(QuickGround::new(
@@ -459,11 +412,7 @@ impl GroundStamp {
                 height_sw == height_se && height_sw == height_ne && height_sw == height_nw,
             ));
         } else {
-            tile.ground = Some(Box::new(Ground::new(
-                tile.x, tile.z, shape, rotation, texture, height_sw, height_se, height_ne,
-                height_nw, colour_sw, colour_se, colour_ne, colour_nw, colour2_sw, colour2_se,
-                colour2_ne, colour2_nw, overlay, underlay,
-            )));
+            tile.ground = Some(Box::new(Ground::new(tile.x, tile.z, *self)));
         }
     }
 }

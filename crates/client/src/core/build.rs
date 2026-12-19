@@ -16,7 +16,10 @@ use crate::config::{Cache, CornerHeights};
 use crate::core::region_cache::LocWord;
 use crate::core::world::LevelHeightmaps;
 use crate::core::World;
-use crate::dash3d::{BuildArea, CollisionMap, LocAngle, LocShape, MapFlag, TerrainOverlayShape};
+use crate::dash3d::{
+    BuildArea, CollisionMap, GroundStamp, LocAngle, LocShape, MapFlag, OccludeBounds,
+    TerrainOverlayShape,
+};
 use crate::graphics::{Colour, Pix3D};
 use crate::io::{OnDemand, Packet};
 use crate::map_cache::{terrain_height, visit_land, visit_locations, MapCacheError};
@@ -42,18 +45,15 @@ pub(crate) fn random_float() -> f64 {
     ((nanos >> 20) % 1_000_000) as f64 / 1_000_000.0
 }
 
-/// The placement data `changeLocUnchecked` hands to a `World` setter: the
-/// loc's typecodes, its base height and the four corner heights in the
-/// order the setter takes them.
+/// The placement data `addLoc`/`changeLocUnchecked` hand to a `World`
+/// setter: the loc's base height, its typecodes and the four corner
+/// heights its model is fetched with.
 #[derive(Clone, Copy, Debug)]
 pub struct Placement {
     pub y: i32,
     pub typecode: i32,
     pub typecode2: i32,
-    pub h_sw: i32,
-    pub h_se: i32,
-    pub h_ne: i32,
-    pub h_nw: i32,
+    pub heights: CornerHeights,
 }
 
 impl Placement {
@@ -121,54 +121,15 @@ impl LocPlacer for World {
     }
 
     fn place_wall(&mut self, level: i32, x: i32, z: i32, angle1: i32, angle2: i32, p: &Placement) {
-        self.set_wall(
-            level,
-            x,
-            z,
-            p.y,
-            angle1,
-            angle2,
-            p.typecode,
-            p.typecode2,
-            p.h_sw,
-            p.h_se,
-            p.h_ne,
-            p.h_nw,
-        );
+        self.set_wall(level, x, z, angle1, angle2, p);
     }
 
     fn place_decor(&mut self, level: i32, x: i32, z: i32, decor: DecorGeometry, p: &Placement) {
-        self.set_decor(
-            level,
-            x,
-            z,
-            p.y,
-            decor.offset.0,
-            decor.offset.1,
-            p.typecode,
-            p.typecode2,
-            decor.angle,
-            decor.wshape,
-            p.h_sw,
-            p.h_se,
-            p.h_ne,
-            p.h_nw,
-        );
+        self.set_decor(level, x, z, decor, p);
     }
 
     fn place_ground_decor(&mut self, level: i32, x: i32, z: i32, p: &Placement) {
-        self.set_ground_decor(
-            level,
-            x,
-            z,
-            p.y,
-            p.typecode,
-            p.typecode2,
-            p.h_sw,
-            p.h_se,
-            p.h_ne,
-            p.h_nw,
-        );
+        self.set_ground_decor(level, x, z, p);
     }
 
     fn place_scenery(
@@ -179,21 +140,7 @@ impl LocPlacer for World {
         footprint: SceneryFootprint,
         p: &Placement,
     ) -> bool {
-        self.add_scenery(
-            level,
-            x,
-            z,
-            p.y,
-            p.typecode,
-            p.typecode2,
-            footprint.width,
-            footprint.length,
-            footprint.yaw,
-            p.h_sw,
-            p.h_se,
-            p.h_ne,
-            p.h_nw,
-        )
+        self.add_scenery(level, x, z, footprint, p)
     }
 }
 
@@ -266,23 +213,23 @@ pub(crate) struct RegionChunk {
 /// The scene `addLoc` places locs into: the loc table, the 3D world, and the
 /// client's heights and map flags (the TS reads the last two through the
 /// `ClientBuild` constructor references).
-pub(crate) struct LocScene<'a> {
-    pub(crate) cache: &'a Cache,
-    pub(crate) world: &'a mut World,
-    pub(crate) groundh: &'a LevelHeightmaps,
-    pub(crate) mapl: &'a [Vec<Vec<u8>>],
+pub struct LocScene<'a> {
+    pub cache: &'a Cache,
+    pub world: &'a mut World,
+    pub groundh: &'a LevelHeightmaps,
+    pub mapl: &'a [Vec<Vec<u8>>],
 }
 
-/// One decoded loc for `addLoc`: its level and build-area tile, loc id,
-/// shape and angle.
-#[derive(Clone, Copy)]
-struct LocInstance {
-    level: i32,
-    x: i32,
-    z: i32,
-    id: i32,
-    shape: i32,
-    angle: i32,
+/// One decoded loc for `addLoc`/`changeLocUnchecked`: its level and
+/// build-area tile, loc id, shape and angle.
+#[derive(Clone, Copy, Debug)]
+pub struct LocInstance {
+    pub level: i32,
+    pub x: i32,
+    pub z: i32,
+    pub id: i32,
+    pub shape: i32,
+    pub angle: i32,
 }
 
 pub struct ClientBuild {
@@ -344,23 +291,19 @@ impl ClientBuild {
 
     /// `loadGround(src, originX, originZ, xOffset, zOffset)` from client-ts:
     /// decode one 64x64x4 map square into `groundh` and `mapl`. `origin` is
-    /// the build base (`(centreZone - 6) * 8`); `xOffset`/`zOffset` are the
-    /// square's local tiles. Out-of-area tiles still consume the packet
-    /// bytes.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `loadGround` argument list plus the client grids; called by map_cache and the integration tests"
-    )]
+    /// the `(x, z)` build base (`(centreZone - 6) * 8`); `xOffset`/`zOffset`
+    /// are the square's local tiles. Out-of-area tiles still consume the
+    /// packet bytes.
     pub fn load_ground(
         &mut self,
         groundh: &mut LevelHeightmaps,
         mapl: &mut [Vec<Vec<u8>>],
         src: &[u8],
-        origin_x: i32,
-        origin_z: i32,
+        origin: (i32, i32),
         x_offset: i32,
         z_offset: i32,
     ) {
+        let (origin_x, origin_z) = origin;
         let decoded = visit_land(src, |cell| {
             let stx = i32::from(cell.x) + x_offset;
             let stz = i32::from(cell.z) + z_offset;
@@ -608,34 +551,22 @@ impl ClientBuild {
 
     /// `loadLocations(src, xOffset, zOffset, world, collisions)` from
     /// client-ts (ClientBuild.ts 718-763): decode the gsmart loc-id/pos
-    /// delta stream and place each in-area loc via `addLoc`. `groundh` and
-    /// `mapl` are the `Client`'s scene grids the TS reads through its
-    /// constructor references. `_loop_cycle` is the TS `Client.loopCycle`
-    /// read by `ClientLocAnim`; loc animations start on the render side, so
-    /// the build does not read it. Out-of-area tiles still consume the
-    /// packet bytes.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `loadLocations` argument list plus the client grids; called by map_cache and the integration tests"
-    )]
+    /// delta stream and place each in-area loc via `addLoc`. `scene.groundh`
+    /// and `scene.mapl` are the `Client`'s scene grids the TS reads through
+    /// its constructor references. `_loop_cycle` is the TS
+    /// `Client.loopCycle` read by `ClientLocAnim`; loc animations start on
+    /// the render side, so the build does not read it. Out-of-area tiles
+    /// still consume the packet bytes.
     pub fn load_locations(
         &mut self,
-        cache: &Cache,
-        world: &mut World,
+        scene: &mut LocScene<'_>,
         collisions: &mut [Arc<CollisionMap>; 4],
-        groundh: &LevelHeightmaps,
-        mapl: &[Vec<Vec<u8>>],
         src: &[u8],
         x_offset: i32,
         z_offset: i32,
         _loop_cycle: i32,
     ) {
-        let mut scene = LocScene {
-            cache,
-            world,
-            groundh,
-            mapl,
-        };
+        let mapl = scene.mapl;
         let decoded = visit_locations(src, |placement| {
             let x = i32::from(placement.x);
             let z = i32::from(placement.z);
@@ -674,7 +605,7 @@ impl ClientBuild {
                     shape: i32::from(placement.shape),
                     angle: i32::from(placement.rotation),
                 };
-                self.add_loc(&mut scene, collision, placed);
+                self.add_loc(scene, collision, placed);
             }
         });
         debug_assert!(decoded.is_ok(), "prepared location record must be valid");
@@ -809,16 +740,24 @@ impl ClientBuild {
         }
 
         let typecode2 = ((angle << 6) + shape).wrapping_shl(24) >> 24;
+        let placement = Placement {
+            y,
+            typecode,
+            typecode2,
+            heights: CornerHeights {
+                sw: height_sw,
+                se: height_se,
+                ne: height_ne,
+                nw: height_nw,
+            },
+        };
 
         if shape == LocShape::GROUND_DECOR {
             if !self.low_mem || loc.active || loc.forcedecor {
                 // `setGroundDecor` no-ops on a missing model (TS 803-805);
                 // the availability gate mirrors `getModel` without decoding.
                 if morph || loc.get_model_available(LocShape::GROUND_DECOR, angle) {
-                    world.set_ground_decor(
-                        level, x, z, y, typecode, typecode2, height_sw, height_se, height_ne,
-                        height_nw,
-                    );
+                    world.set_ground_decor(level, x, z, &placement);
                 }
 
                 if loc.blockwalk && loc.active {
@@ -840,11 +779,13 @@ impl ClientBuild {
                 (loc.width, loc.length)
             };
 
+            let footprint = SceneryFootprint {
+                width,
+                length: height,
+                yaw,
+            };
             if (morph || loc.get_model_available(10, angle))
-                && world.add_scenery(
-                    level, x, z, y, typecode, typecode2, width, height, yaw, height_sw, height_se,
-                    height_ne, height_nw,
-                )
+                && world.add_scenery(level, x, z, footprint, &placement)
                 && self.compute_shadows
                 && loc.shadow
             {
@@ -854,18 +795,7 @@ impl ClientBuild {
                 // remaining sim-side model decode (see the task-3b report);
                 // it only runs for shadow-casting centrepieces.
                 let radius = loc
-                    .get_model(
-                        cache,
-                        10,
-                        angle,
-                        CornerHeights {
-                            sw: height_sw,
-                            se: height_se,
-                            ne: height_ne,
-                            nw: height_nw,
-                        },
-                        -1,
-                    )
+                    .get_model(cache, 10, angle, placement.heights, -1)
                     .map(|m| m.radius);
 
                 if let Some(radius) = radius {
@@ -899,10 +829,7 @@ impl ClientBuild {
             }
         } else if shape >= LocShape::ROOF_STRAIGHT {
             if morph || loc.get_model_available(shape, angle) {
-                world.add_scenery(
-                    level, x, z, y, typecode, typecode2, 1, 1, 0, height_sw, height_se, height_ne,
-                    height_nw,
-                );
+                world.add_scenery(level, x, z, SceneryFootprint::SINGLE_TILE, &placement);
             }
 
             if (LocShape::ROOF_STRAIGHT..=LocShape::ROOF_FLAT).contains(&shape)
@@ -921,20 +848,7 @@ impl ClientBuild {
             // `setWall` no-ops on a missing model but the wall still blocks
             // walking (TS 924-928); only the visual placement is gated.
             if morph || loc.get_model_available(LocShape::WALL_STRAIGHT, angle) {
-                world.set_wall(
-                    level,
-                    x,
-                    z,
-                    y,
-                    WSHAPE0[angle as usize],
-                    0,
-                    typecode,
-                    typecode2,
-                    height_sw,
-                    height_se,
-                    height_ne,
-                    height_nw,
-                );
+                world.set_wall(level, x, z, WSHAPE0[angle as usize], 0, &placement);
             }
 
             if angle == LocAngle::WEST {
@@ -986,20 +900,7 @@ impl ClientBuild {
             }
         } else if shape == LocShape::WALL_DIAGONAL_CORNER {
             if morph || loc.get_model_available(LocShape::WALL_DIAGONAL_CORNER, angle) {
-                world.set_wall(
-                    level,
-                    x,
-                    z,
-                    y,
-                    WSHAPE1[angle as usize],
-                    0,
-                    typecode,
-                    typecode2,
-                    height_sw,
-                    height_se,
-                    height_ne,
-                    height_nw,
-                );
+                world.set_wall(level, x, z, WSHAPE1[angle as usize], 0, &placement);
             }
 
             if loc.shadow {
@@ -1029,15 +930,9 @@ impl ClientBuild {
                     level,
                     x,
                     z,
-                    y,
                     WSHAPE0[angle as usize],
                     WSHAPE0[offset as usize],
-                    typecode,
-                    typecode2,
-                    height_sw,
-                    height_se,
-                    height_ne,
-                    height_nw,
+                    &placement,
                 );
             }
 
@@ -1068,20 +963,7 @@ impl ClientBuild {
             }
         } else if shape == LocShape::WALL_SQUARE_CORNER {
             if morph || loc.get_model_available(LocShape::WALL_SQUARE_CORNER, angle) {
-                world.set_wall(
-                    level,
-                    x,
-                    z,
-                    y,
-                    WSHAPE1[angle as usize],
-                    0,
-                    typecode,
-                    typecode2,
-                    height_sw,
-                    height_se,
-                    height_ne,
-                    height_nw,
-                );
+                world.set_wall(level, x, z, WSHAPE1[angle as usize], 0, &placement);
             }
 
             if loc.shadow {
@@ -1103,10 +985,7 @@ impl ClientBuild {
             }
         } else if shape == LocShape::WALL_DIAGONAL {
             if morph || loc.get_model_available(LocShape::WALL_DIAGONAL, angle) {
-                world.add_scenery(
-                    level, x, z, y, typecode, typecode2, 1, 1, 0, height_sw, height_se, height_ne,
-                    height_nw,
-                );
+                world.add_scenery(level, x, z, SceneryFootprint::SINGLE_TILE, &placement);
             }
 
             if loc.blockwalk {
@@ -1129,28 +1008,32 @@ impl ClientBuild {
                     std::mem::swap(&mut height_se, &mut height_ne);
                 }
             }
+            let placement = Placement {
+                heights: CornerHeights {
+                    sw: height_sw,
+                    se: height_se,
+                    ne: height_ne,
+                    nw: height_nw,
+                },
+                ..placement
+            };
 
             // `setDecor` no-ops on a missing model; only the visual
             // placement is gated.
             let decor_available = morph || loc.get_model_available(4, 0);
+            let diagonal = |wshape| DecorGeometry {
+                offset: (0, 0),
+                angle,
+                wshape,
+            };
             if shape == LocShape::WALLDECOR_STRAIGHT_NOOFFSET {
                 if decor_available {
-                    world.set_decor(
-                        level,
-                        x,
-                        z,
-                        y,
-                        0,
-                        0,
-                        typecode,
-                        typecode2,
-                        angle * 512,
-                        WSHAPE0[angle as usize],
-                        height_sw,
-                        height_se,
-                        height_ne,
-                        height_nw,
-                    );
+                    let decor = DecorGeometry {
+                        offset: (0, 0),
+                        angle: angle * 512,
+                        wshape: WSHAPE0[angle as usize],
+                    };
+                    world.set_decor(level, x, z, decor, &placement);
                 }
             } else if shape == LocShape::WALLDECOR_STRAIGHT_OFFSET {
                 let mut wallwidth = 16;
@@ -1162,38 +1045,22 @@ impl ClientBuild {
                 }
 
                 if decor_available {
-                    world.set_decor(
-                        level,
-                        x,
-                        z,
-                        y,
-                        DECORXOF[angle as usize] * wallwidth,
-                        DECORZOF[angle as usize] * wallwidth,
-                        typecode,
-                        typecode2,
-                        angle * 512,
-                        WSHAPE0[angle as usize],
-                        height_sw,
-                        height_se,
-                        height_ne,
-                        height_nw,
-                    );
+                    let decor = DecorGeometry {
+                        offset: (
+                            DECORXOF[angle as usize] * wallwidth,
+                            DECORZOF[angle as usize] * wallwidth,
+                        ),
+                        angle: angle * 512,
+                        wshape: WSHAPE0[angle as usize],
+                    };
+                    world.set_decor(level, x, z, decor, &placement);
                 }
             } else if shape == LocShape::WALLDECOR_DIAGONAL_OFFSET && decor_available {
-                world.set_decor(
-                    level, x, z, y, 0, 0, typecode, typecode2, angle, 256, height_sw, height_se,
-                    height_ne, height_nw,
-                );
+                world.set_decor(level, x, z, diagonal(256), &placement);
             } else if shape == LocShape::WALLDECOR_DIAGONAL_NOOFFSET && decor_available {
-                world.set_decor(
-                    level, x, z, y, 0, 0, typecode, typecode2, angle, 512, height_sw, height_se,
-                    height_ne, height_nw,
-                );
+                world.set_decor(level, x, z, diagonal(512), &placement);
             } else if shape == LocShape::WALLDECOR_DIAGONAL_BOTH && decor_available {
-                world.set_decor(
-                    level, x, z, y, 0, 0, typecode, typecode2, angle, 768, height_sw, height_se,
-                    height_ne, height_nw,
-                );
+                world.set_decor(level, x, z, diagonal(768), &placement);
             }
         }
     }
@@ -1215,28 +1082,27 @@ impl ClientBuild {
     /// 1171-1392): place one loc from a change-loc packet into the world
     /// and collision map, with no low-mem visibility gating (unlike
     /// `addLoc`). Heights come from `true_level` while the world writes use
-    /// `level`; the height variables follow the TS names (`heightNW` is
+    /// `placed.level`; the height variables follow the TS names (`heightNW` is
     /// `[x+1][z+1]`, `heightNE` is `[x][z+1]`, the reverse of `addLoc`).
     /// `loop_cycle` stands in for the TS `Client.loopCycle`. `world` is the
     /// 3D `World` or a bot's headless loc overlay ([`LocPlacer`]).
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `changeLocUnchecked` argument list plus the client grids; called by the integration tests"
-    )]
     pub fn change_loc_unchecked<W: LocPlacer + ?Sized>(
         cache: &Cache,
         world: &mut W,
         mut cmap: Option<&mut CollisionMap>,
         groundh: &LevelHeightmaps,
-        level: i32,
-        x: i32,
-        z: i32,
-        loc_id: i32,
-        shape: i32,
-        angle: i32,
+        placed: LocInstance,
         true_level: i32,
         _loop_cycle: i32,
     ) {
+        let LocInstance {
+            level,
+            x,
+            z,
+            id: loc_id,
+            shape,
+            angle,
+        } = placed;
         let mut height_sw = groundh[true_level as usize][x as usize][z as usize];
         let mut height_se = groundh[true_level as usize][(x + 1) as usize][z as usize];
         let mut height_nw = groundh[true_level as usize][(x + 1) as usize][(z + 1) as usize];
@@ -1259,10 +1125,12 @@ impl ClientBuild {
             y,
             typecode,
             typecode2,
-            h_sw: height_sw,
-            h_se: height_se,
-            h_ne: height_ne,
-            h_nw: height_nw,
+            heights: CornerHeights {
+                sw: height_sw,
+                se: height_se,
+                ne: height_ne,
+                nw: height_nw,
+            },
         };
 
         if shape == LocShape::GROUND_DECOR {
@@ -1391,10 +1259,12 @@ impl ClientBuild {
                 }
             }
             let placement = Placement {
-                h_sw: height_sw,
-                h_se: height_se,
-                h_ne: height_ne,
-                h_nw: height_nw,
+                heights: CornerHeights {
+                    sw: height_sw,
+                    se: height_se,
+                    ne: height_ne,
+                    nw: height_nw,
+                },
                 ..placement
             };
 
@@ -1651,28 +1521,33 @@ impl ClientBuild {
                                         [Self::get_ucol(t1_rand_colour, 96) as usize];
                                 }
 
+                                // Like the TS, the build's `underlay`/`overlay`
+                                // colours fill `setGround`'s `overlay`/`underlay`
+                                // slots in that crossed order.
                                 if t2 == 0 {
                                     world.set_ground(
                                         level,
                                         x0,
                                         z0,
-                                        TerrainOverlayShape::PLAIN,
-                                        LocAngle::WEST,
-                                        -1,
-                                        height_sw,
-                                        height_se,
-                                        height_ne,
-                                        height_nw,
-                                        Self::get_ucol(t1_colour, light_sw),
-                                        Self::get_ucol(t1_colour, light_se),
-                                        Self::get_ucol(t1_colour, light_ne),
-                                        Self::get_ucol(t1_colour, light_nw),
-                                        Colour::BLACK,
-                                        Colour::BLACK,
-                                        Colour::BLACK,
-                                        Colour::BLACK,
-                                        underlay,
-                                        Colour::BLACK,
+                                        GroundStamp {
+                                            shape: TerrainOverlayShape::PLAIN,
+                                            rotation: LocAngle::WEST,
+                                            texture: -1,
+                                            height_sw,
+                                            height_se,
+                                            height_ne,
+                                            height_nw,
+                                            colour_sw: Self::get_ucol(t1_colour, light_sw),
+                                            colour_se: Self::get_ucol(t1_colour, light_se),
+                                            colour_ne: Self::get_ucol(t1_colour, light_ne),
+                                            colour_nw: Self::get_ucol(t1_colour, light_nw),
+                                            colour2_sw: Colour::BLACK,
+                                            colour2_se: Colour::BLACK,
+                                            colour2_ne: Colour::BLACK,
+                                            colour2_nw: Colour::BLACK,
+                                            overlay: underlay,
+                                            underlay: Colour::BLACK,
+                                        },
                                     );
                                 } else {
                                     let shape = self.floors[level as usize][x0 as usize]
@@ -1708,23 +1583,25 @@ impl ClientBuild {
                                         level,
                                         x0,
                                         z0,
-                                        shape,
-                                        rotation,
-                                        texture,
-                                        height_sw,
-                                        height_se,
-                                        height_ne,
-                                        height_nw,
-                                        Self::get_ucol(t1_colour, light_sw),
-                                        Self::get_ucol(t1_colour, light_se),
-                                        Self::get_ucol(t1_colour, light_ne),
-                                        Self::get_ucol(t1_colour, light_nw),
-                                        Self::get_ocol(t2_colour, light_sw),
-                                        Self::get_ocol(t2_colour, light_se),
-                                        Self::get_ocol(t2_colour, light_ne),
-                                        Self::get_ocol(t2_colour, light_nw),
-                                        underlay,
-                                        overlay,
+                                        GroundStamp {
+                                            shape,
+                                            rotation,
+                                            texture,
+                                            height_sw,
+                                            height_se,
+                                            height_ne,
+                                            height_nw,
+                                            colour_sw: Self::get_ucol(t1_colour, light_sw),
+                                            colour_se: Self::get_ucol(t1_colour, light_se),
+                                            colour_ne: Self::get_ucol(t1_colour, light_ne),
+                                            colour_nw: Self::get_ucol(t1_colour, light_nw),
+                                            colour2_sw: Self::get_ocol(t2_colour, light_sw),
+                                            colour2_se: Self::get_ocol(t2_colour, light_se),
+                                            colour2_ne: Self::get_ocol(t2_colour, light_ne),
+                                            colour2_nw: Self::get_ocol(t2_colour, light_nw),
+                                            overlay: underlay,
+                                            underlay: overlay,
+                                        },
                                     );
                                 }
                             }
@@ -1850,12 +1727,14 @@ impl ClientBuild {
                                 world.set_occlude(
                                     top_level,
                                     1,
-                                    tile_x * 128,
-                                    min_y,
-                                    min_tile_z * 128,
-                                    tile_x * 128,
-                                    max_x,
-                                    max_tile_z * 128 + 128,
+                                    OccludeBounds {
+                                        min_x: tile_x * 128,
+                                        min_y,
+                                        min_z: min_tile_z * 128,
+                                        max_x: tile_x * 128,
+                                        max_y: max_x,
+                                        max_z: max_tile_z * 128 + 128,
+                                    },
                                 );
 
                                 for l in min_level..=max_level {
@@ -1940,12 +1819,14 @@ impl ClientBuild {
                                 world.set_occlude(
                                     top_level,
                                     2,
-                                    min_tile_x * 128,
-                                    min_y,
-                                    tile_z * 128,
-                                    max_tile_x * 128 + 128,
-                                    max_y,
-                                    tile_z * 128,
+                                    OccludeBounds {
+                                        min_x: min_tile_x * 128,
+                                        min_y,
+                                        min_z: tile_z * 128,
+                                        max_x: max_tile_x * 128 + 128,
+                                        max_y,
+                                        max_z: tile_z * 128,
+                                    },
                                 );
 
                                 for l in min_level..=max_level {
@@ -2025,12 +1906,14 @@ impl ClientBuild {
                                 world.set_occlude(
                                     top_level,
                                     4,
-                                    min_tile_x * 128,
-                                    y,
-                                    min_tile_z * 128,
-                                    max_tile_x * 128 + 128,
-                                    y,
-                                    max_tile_z * 128 + 128,
+                                    OccludeBounds {
+                                        min_x: min_tile_x * 128,
+                                        min_y: y,
+                                        min_z: min_tile_z * 128,
+                                        max_x: max_tile_x * 128 + 128,
+                                        max_y: y,
+                                        max_z: max_tile_z * 128 + 128,
+                                    },
                                 );
 
                                 for x in min_tile_x..=max_tile_x {

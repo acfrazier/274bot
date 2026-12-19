@@ -35,7 +35,7 @@ use crate::config::{Cache, ObjType};
 use crate::core::world::LevelHeightmaps;
 use crate::core::World;
 use crate::dash3d::client_entity::ClientEntity;
-use crate::dash3d::{BuildArea, CollisionFlag, LocAngle, LocShape, MapFlag, SceneModel};
+use crate::dash3d::{BuildArea, CollisionFlag, LocAngle, LocShape, MapFlag, SceneModel, TileSpan};
 use crate::graphics::{Colour, Pix2D, Pix32, Pix3D, Pix8, PixMap, RotateBlit};
 use crate::io::{ClientProt, JagFile};
 use crate::render::backend::{FrameKind, FrameOutput};
@@ -1000,9 +1000,7 @@ impl Renderer {
                     .expect(crate::render::RENDER_WORLD)
                     .add_dynamic(
                         client.minusedlevel,
-                        player.x,
-                        player.y,
-                        player.z,
+                        [player.x, player.y, player.z],
                         id,
                         player.yaw,
                         60,
@@ -1021,13 +1019,13 @@ impl Renderer {
                 .expect(crate::render::RENDER_WORLD)
                 .add_dynamic2(
                     client.minusedlevel,
-                    player.x,
-                    player.y,
-                    player.z,
-                    player.min_tile_x,
-                    player.min_tile_z,
-                    player.max_tile_x,
-                    player.max_tile_z,
+                    [player.x, player.y, player.z],
+                    TileSpan {
+                        min_x: player.min_tile_x,
+                        max_x: player.max_tile_x,
+                        min_z: player.min_tile_z,
+                        max_z: player.max_tile_z,
+                    },
                     id,
                     player.yaw,
                 )
@@ -1110,9 +1108,7 @@ impl Renderer {
                 .expect(crate::render::RENDER_WORLD)
                 .add_dynamic(
                     client.minusedlevel,
-                    npc.x,
-                    y,
-                    npc.z,
+                    [npc.x, y, npc.z],
                     typecode,
                     npc.yaw,
                     (npc.size - 1) * 64 + 60,
@@ -1145,7 +1141,7 @@ impl Renderer {
             let (x, y, z, yaw) = (proj.x as i32, proj.y as i32, proj.z as i32, proj.yaw);
             let model = Some(SceneModel::Proj(proj.clone()));
             self.world.prepare_dynamic_storage(world)?;
-            if let Some(index) = world.add_dynamic(proj.level, x, y, z, -1, yaw, 60, false) {
+            if let Some(index) = world.add_dynamic(proj.level, [x, y, z], -1, yaw, 60, false) {
                 self.world.set_sprite_model(world, index, model)?;
             }
             Ok(())
@@ -1203,7 +1199,7 @@ impl Renderer {
             let model = Some(SceneModel::SpotAnim(spot.clone()));
             self.world.prepare_dynamic_storage(world)?;
             if let Some(index) =
-                world.add_dynamic(spot.level, spot.x, spot.y, spot.z, -1, 0, 60, false)
+                world.add_dynamic(spot.level, [spot.x, spot.y, spot.z], -1, 0, 60, false)
             {
                 self.world.set_sprite_model(world, index, model)?;
             }
@@ -2983,13 +2979,9 @@ impl Renderer {
                         if let Err(error) = model.obj_render(
                             &mut self.pix3d,
                             surface,
-                            0,
-                            child.model_yan,
-                            0,
+                            [0, child.model_yan, 0],
                             child.model_xan,
-                            0,
-                            eye_y,
-                            eye_z,
+                            [0, eye_y, eye_z],
                         ) {
                             self.pix3d.origin_x = saved_origin_x;
                             self.pix3d.origin_y = saved_origin_y;

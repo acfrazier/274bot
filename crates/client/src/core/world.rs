@@ -20,14 +20,26 @@
 //! sets `share_light_pending`; the renderer runs the pass on its first
 //! frame after a build (a headless client leaves it pending forever).
 
+use crate::config::CornerHeights;
+use crate::core::build::{DecorGeometry, Placement, SceneryFootprint};
 use crate::dash3d::{
-    Decor, GroundDecor, GroundObject, GroundStamp, LocLayer, Occlude, Sprite, Square, Wall,
+    Decor, GroundDecor, GroundObject, GroundStamp, LocLayer, ObjStack, Occlude, OccludeBounds,
+    Sprite, Square, TileSpan, Wall,
 };
 
 pub const OCCLUDER_LEVELS: usize = 4;
 pub const MAX_OCCLUDERS: usize = 500;
 pub const MAX_DYNAMIC_SPRITES: usize = 5000;
 pub const MAX_ACTIVE_OCCLUDERS: usize = 500;
+
+/// All-zero corner heights: a dynamic sprite decodes no loc model, so its
+/// decode heights stay zero.
+const ZERO_HEIGHTS: CornerHeights = CornerHeights {
+    sw: 0,
+    se: 0,
+    ne: 0,
+    nw: 0,
+};
 
 /// `levelHeightmaps[level][x][z]` ground heights, sized
 /// `[maxLevel][maxTileX + 1][maxTileZ + 1]` (one extra row/column of corners).
@@ -305,38 +317,14 @@ impl World {
         *self.squares.slot_mut(3, ux, uz) = None;
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `World.setOcclude` argument list; also called by the world integration tests"
-    )]
-    pub fn set_occlude(
-        &mut self,
-        level: i32,
-        r#type: i32,
-        min_x: i32,
-        min_y: i32,
-        min_z: i32,
-        max_x: i32,
-        max_y: i32,
-        max_z: i32,
-    ) {
+    /// TS `World.setOcclude(level, type, minX, minY, minZ, maxX, maxY,
+    /// maxZ)`.
+    pub fn set_occlude(&mut self, level: i32, r#type: i32, bounds: OccludeBounds) {
         let count = self.num_occluders[level as usize] as usize;
         if count >= MAX_OCCLUDERS {
             return;
         }
-        self.occluders[level as usize * MAX_OCCLUDERS + count] = Some(Occlude::new(
-            min_x / 128,
-            max_x / 128,
-            min_z / 128,
-            max_z / 128,
-            r#type,
-            min_x,
-            max_x,
-            min_z,
-            max_z,
-            min_y,
-            max_y,
-        ));
+        self.occluders[level as usize * MAX_OCCLUDERS + count] = Some(Occlude::new(r#type, bounds));
         self.num_occluders[level as usize] += 1;
     }
 
@@ -349,33 +337,9 @@ impl World {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `World.setGround` argument list; also called by the renderer and the integration tests"
-    )]
-    pub fn set_ground(
-        &mut self,
-        level: i32,
-        x: i32,
-        z: i32,
-        shape: i32,
-        rotation: i32,
-        texture: i32,
-        height_sw: i32,
-        height_se: i32,
-        height_ne: i32,
-        height_nw: i32,
-        colour_sw: i32,
-        colour_se: i32,
-        colour_ne: i32,
-        colour_nw: i32,
-        colour2_sw: i32,
-        colour2_se: i32,
-        colour2_ne: i32,
-        colour2_nw: i32,
-        overlay: i32,
-        underlay: i32,
-    ) {
+    /// TS `World.setGround(level, x, z, ...)`; `stamp` carries the overlay
+    /// inputs after the tile.
+    pub fn set_ground(&mut self, level: i32, x: i32, z: i32, stamp: GroundStamp) {
         for l in (0..=level).rev() {
             let slot = self.squares.slot_mut(l as usize, x as usize, z as usize);
             if slot.is_none() {
@@ -391,11 +355,6 @@ impl World {
         // Rule 6 of the head design: the sim always records the overlay
         // typecodes (`overlay_stamp`); the render-only mesh is built now
         // only when headed. An unheaded build materializes it on attach.
-        let stamp = GroundStamp::new(
-            shape, rotation, texture, height_sw, height_se, height_ne, height_nw, colour_sw,
-            colour_se, colour_ne, colour_nw, colour2_sw, colour2_se, colour2_ne, colour2_nw,
-            overlay, underlay,
-        );
         tile.overlay_stamp = Some(Box::new(stamp));
         if self.overlay_mesh && !crate::render::budget::RenderBudget::is_scoped() {
             stamp.apply_to(tile);
@@ -406,23 +365,9 @@ impl World {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `World.setGroundDecor` argument list; also called by the renderer and the integration tests"
-    )]
-    pub fn set_ground_decor(
-        &mut self,
-        tile_level: i32,
-        tile_x: i32,
-        tile_z: i32,
-        y: i32,
-        typecode: i32,
-        typecode2: i32,
-        h_sw: i32,
-        h_se: i32,
-        h_ne: i32,
-        h_nw: i32,
-    ) {
+    /// TS `World.setGroundDecor(level, x, z, y, ...)`; `p` carries the
+    /// loc's base height, typecodes and decode heights.
+    pub fn set_ground_decor(&mut self, tile_level: i32, tile_x: i32, tile_z: i32, p: &Placement) {
         let tile = self
             .squares
             .slot_mut(tile_level as usize, tile_x as usize, tile_z as usize);
@@ -431,15 +376,10 @@ impl World {
         }
         if let Some(tile) = tile {
             tile.ground_decor = Some(Box::new(GroundDecor::new(
-                y,
-                tile_x * 128 + 64,
-                tile_z * 128 + 64,
-                typecode,
-                typecode2,
-                h_sw,
-                h_se,
-                h_ne,
-                h_nw,
+                [tile_x * 128 + 64, p.y, tile_z * 128 + 64],
+                p.typecode,
+                p.typecode2,
+                p.heights,
             )));
             tile.gd_model_stamp = tile.gd_model_stamp.wrapping_add(1);
         }
@@ -456,10 +396,7 @@ impl World {
         tile.gd_model_stamp = tile.gd_model_stamp.wrapping_add(1);
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `World.setObj` argument list; also called by the world integration tests"
-    )]
+    /// TS `World.setObj`; `stack` is the top/middle/bottom object stack.
     pub fn set_obj(
         &mut self,
         stx: i32,
@@ -467,10 +404,13 @@ impl World {
         y: i32,
         level: i32,
         typecode: i32,
-        top: Option<(i32, i32)>,
-        middle: Option<(i32, i32)>,
-        bottom: Option<(i32, i32)>,
+        stack: ObjStack,
     ) {
+        let ObjStack {
+            top,
+            middle,
+            bottom,
+        } = stack;
         let tile = self
             .squares
             .slot_mut(level as usize, stx as usize, stz as usize);
@@ -502,24 +442,16 @@ impl World {
         tile.obj_model_stamp = tile.obj_model_stamp.wrapping_add(1);
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `World.setWall` argument list; also called by the renderer and the integration tests"
-    )]
+    /// TS `World.setWall(level, x, z, y, angle1, angle2, ...)`; `p` carries
+    /// the loc's base height, typecodes and decode heights.
     pub fn set_wall(
         &mut self,
         level: i32,
         tile_x: i32,
         tile_z: i32,
-        y: i32,
         angle1: i32,
         angle2: i32,
-        typecode1: i32,
-        typecode2: i32,
-        h_sw: i32,
-        h_se: i32,
-        h_ne: i32,
-        h_nw: i32,
+        p: &Placement,
     ) {
         for l in (0..=level).rev() {
             let slot = self
@@ -535,17 +467,12 @@ impl World {
             .slot_mut(level as usize, tile_x as usize, tile_z as usize);
         if let Some(tile) = tile {
             tile.wall = Some(Box::new(Wall::new(
-                y,
-                tile_x * 128 + 64,
-                tile_z * 128 + 64,
+                [tile_x * 128 + 64, p.y, tile_z * 128 + 64],
                 angle1,
                 angle2,
-                typecode1,
-                typecode2,
-                h_sw,
-                h_se,
-                h_ne,
-                h_nw,
+                p.typecode,
+                p.typecode2,
+                p.heights,
             )));
             tile.wall_model_stamp = tile.wall_model_stamp.wrapping_add(1);
         }
@@ -562,27 +489,22 @@ impl World {
         tile.wall_model_stamp = tile.wall_model_stamp.wrapping_add(1);
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `World.setDecor` argument list; also called by the renderer and the integration tests"
-    )]
+    /// TS `World.setDecor(level, x, z, y, offsetX, offsetZ, ...)`; `decor`
+    /// carries the offset, angle and wall shape, `p` the loc's base height,
+    /// typecodes and decode heights.
     pub fn set_decor(
         &mut self,
         level: i32,
         tile_x: i32,
         tile_z: i32,
-        y: i32,
-        offset_x: i32,
-        offset_z: i32,
-        typecode: i32,
-        typecode2: i32,
-        angle: i32,
-        wshape: i32,
-        h_sw: i32,
-        h_se: i32,
-        h_ne: i32,
-        h_nw: i32,
+        decor: DecorGeometry,
+        p: &Placement,
     ) {
+        let DecorGeometry {
+            offset: (offset_x, offset_z),
+            angle,
+            wshape,
+        } = decor;
         for l in (0..=level).rev() {
             let slot = self
                 .squares
@@ -597,17 +519,16 @@ impl World {
             .slot_mut(level as usize, tile_x as usize, tile_z as usize);
         if let Some(tile) = tile {
             tile.decor = Some(Box::new(Decor::new(
-                y,
-                tile_x * 128 + offset_x + 64,
-                tile_z * 128 + offset_z + 64,
+                [
+                    tile_x * 128 + offset_x + 64,
+                    p.y,
+                    tile_z * 128 + offset_z + 64,
+                ],
                 wshape,
                 angle,
-                typecode,
-                typecode2,
-                h_sw,
-                h_se,
-                h_ne,
-                h_nw,
+                p.typecode,
+                p.typecode2,
+                p.heights,
             )));
             tile.decor_model_stamp = tile.decor_model_stamp.wrapping_add(1);
         }
@@ -641,44 +562,33 @@ impl World {
         decor.z = sz + (((decor.z - sz) * offset) / 16);
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `World.addScenery` argument list; also called by the renderer and the integration tests"
-    )]
+    /// TS `World.addScenery(level, x, z, y, model, typecode, info, width,
+    /// length, yaw)`; `footprint` carries the width, length and yaw, `p` the
+    /// loc's base height, typecodes and decode heights.
     pub fn add_scenery(
         &mut self,
         level: i32,
         tile_x: i32,
         tile_z: i32,
-        y: i32,
-        typecode: i32,
-        info: i32,
-        width: i32,
-        length: i32,
-        yaw: i32,
-        h_sw: i32,
-        h_se: i32,
-        h_ne: i32,
-        h_nw: i32,
+        footprint: SceneryFootprint,
+        p: &Placement,
     ) -> bool {
+        let SceneryFootprint { width, length, yaw } = footprint;
         let scene_x = tile_x * 128 + width * 64;
         let scene_z = tile_z * 128 + length * 64;
         let sprite = Sprite::new(
             level,
-            y,
-            scene_x,
-            scene_z,
+            [scene_x, p.y, scene_z],
             yaw,
-            tile_x,
-            tile_x + width - 1,
-            tile_z,
-            tile_z + length - 1,
-            typecode,
-            info,
-            h_sw,
-            h_se,
-            h_ne,
-            h_nw,
+            TileSpan {
+                min_x: tile_x,
+                max_x: tile_x + width - 1,
+                min_z: tile_z,
+                max_z: tile_z + length - 1,
+            },
+            p.typecode,
+            p.typecode2,
+            p.heights,
         );
         let added = self.set_sprite(sprite, false).is_some();
         if added {
@@ -688,24 +598,19 @@ impl World {
     }
 
     /// `addDynamic` from client-ts: place a dynamic sprite (players/npcs/
-    /// projectiles/spot-anims) and return its arena index so the render
-    /// side can attach the (already-built, entity-state) `SceneModel` to
-    /// its parallel `sprite_models` arena.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `World.addDynamic` argument list; called by the renderer and the integration tests"
-    )]
+    /// projectiles/spot-anims) at scene `pos` (`[x, y, z]`) and return its
+    /// arena index so the render side can attach the (already-built,
+    /// entity-state) `SceneModel` to its parallel `sprite_models` arena.
     pub fn add_dynamic(
         &mut self,
         level: i32,
-        x: i32,
-        y: i32,
-        z: i32,
+        pos: [i32; 3],
         typecode: i32,
         yaw: i32,
         padding: i32,
         forward_padding: bool,
     ) -> Option<usize> {
+        let [x, _, z] = pos;
         let mut x0 = x - padding;
         let mut z0 = z - padding;
         let mut x1 = x + padding;
@@ -731,31 +636,27 @@ impl World {
         x1 /= 128;
         z1 /= 128;
 
-        let sprite = Sprite::new(level, y, x, z, yaw, x0, x1, z0, z1, typecode, 0, 0, 0, 0, 0);
+        let span = TileSpan {
+            min_x: x0,
+            max_x: x1,
+            min_z: z0,
+            max_z: z1,
+        };
+        let sprite = Sprite::new(level, pos, yaw, span, typecode, 0, ZERO_HEIGHTS);
         self.set_sprite(sprite, true)
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `World.addDynamic2` argument list; called by the renderer's entity pass"
-    )]
+    /// `addDynamic2` from client-ts: place a dynamic sprite at scene `pos`
+    /// (`[x, y, z]`) over the explicit tile `span`.
     pub fn add_dynamic2(
         &mut self,
         level: i32,
-        x: i32,
-        y: i32,
-        z: i32,
-        min_tile_x: i32,
-        min_tile_z: i32,
-        max_tile_x: i32,
-        max_tile_z: i32,
+        pos: [i32; 3],
+        span: TileSpan,
         typecode: i32,
         yaw: i32,
     ) -> Option<usize> {
-        let sprite = Sprite::new(
-            level, y, x, z, yaw, min_tile_x, max_tile_x, min_tile_z, max_tile_z, typecode, 0, 0, 0,
-            0, 0,
-        );
+        let sprite = Sprite::new(level, pos, yaw, span, typecode, 0, ZERO_HEIGHTS);
         self.set_sprite(sprite, true)
     }
 
@@ -1421,9 +1322,13 @@ mod sprite_reuse_tests {
     /// it, with `typecode`.
     fn tile_sprite(tile: i32, typecode: i32) -> Sprite {
         let centre = tile * 128 + 64;
-        Sprite::new(
-            0, 0, centre, centre, 0, tile, tile, tile, tile, typecode, 0, 0, 0, 0, 0,
-        )
+        let span = TileSpan {
+            min_x: tile,
+            max_x: tile,
+            min_z: tile,
+            max_z: tile,
+        };
+        Sprite::new(0, [centre, 0, centre], 0, span, typecode, 0, ZERO_HEIGHTS)
     }
 
     #[test]
@@ -1506,12 +1411,22 @@ mod static_loc_observation_tests {
         0x4000_0000 | (id << 14)
     }
 
+    /// Loc `id`'s scenery placement: ground height 0, info 10, flat.
+    fn scenery(id: i32) -> Placement {
+        Placement {
+            y: 0,
+            typecode: scene_typecode(id),
+            typecode2: 10,
+            heights: ZERO_HEIGHTS,
+        }
+    }
+
     #[test]
     fn static_add_and_remove_bump_generation() {
         let mut world = tiny_world();
         assert_eq!(world.static_loc_generation(), 0);
 
-        assert!(world.add_scenery(0, 2, 3, 0, scene_typecode(9), 10, 1, 1, 0, 0, 0, 0, 0));
+        assert!(world.add_scenery(0, 2, 3, SceneryFootprint::SINGLE_TILE, &scenery(9)));
         assert_eq!(world.static_loc_generation(), 1);
         assert!(world.get_scene(0, 2, 3).is_some());
 
@@ -1526,22 +1441,27 @@ mod static_loc_observation_tests {
         world.del_loc(0, 2, 3);
         assert_eq!(world.static_loc_generation(), 0);
 
-        assert!(!world.add_scenery(0, 20, 20, 0, scene_typecode(1), 10, 1, 1, 0, 0, 0, 0, 0));
+        assert!(!world.add_scenery(0, 20, 20, SceneryFootprint::SINGLE_TILE, &scenery(1)));
         assert_eq!(world.static_loc_generation(), 0);
 
         for id in 0..5 {
-            assert!(world.add_scenery(0, 1, 1, 0, scene_typecode(id), 10, 1, 1, 0, 0, 0, 0, 0));
+            assert!(world.add_scenery(0, 1, 1, SceneryFootprint::SINGLE_TILE, &scenery(id)));
         }
         let gen = world.static_loc_generation();
         assert_eq!(gen, 5);
-        assert!(!world.add_scenery(0, 1, 1, 0, scene_typecode(5), 10, 1, 1, 0, 0, 0, 0, 0));
+        assert!(!world.add_scenery(0, 1, 1, SceneryFootprint::SINGLE_TILE, &scenery(5)));
         assert_eq!(world.static_loc_generation(), gen);
     }
 
     #[test]
     fn multi_tile_static_loc_bumps_once() {
         let mut world = tiny_world();
-        assert!(world.add_scenery(0, 2, 2, 0, scene_typecode(4), 10, 2, 2, 0, 0, 0, 0, 0));
+        let footprint = SceneryFootprint {
+            width: 2,
+            length: 2,
+            yaw: 0,
+        };
+        assert!(world.add_scenery(0, 2, 2, footprint, &scenery(4)));
         assert_eq!(world.static_loc_generation(), 1);
         world.del_loc(0, 2, 2);
         assert_eq!(world.static_loc_generation(), 2);
@@ -1551,10 +1471,10 @@ mod static_loc_observation_tests {
     #[test]
     fn dynamic_churn_does_not_bump_static_generation() {
         let mut world = tiny_world();
-        assert!(world.add_scenery(0, 1, 1, 0, scene_typecode(8), 10, 1, 1, 0, 0, 0, 0, 0));
+        assert!(world.add_scenery(0, 1, 1, SceneryFootprint::SINGLE_TILE, &scenery(8)));
         let gen = world.static_loc_generation();
         let index = world
-            .add_dynamic(0, 192, 0, 192, scene_typecode(2), 0, 0, false)
+            .add_dynamic(0, [192, 0, 192], scene_typecode(2), 0, 0, false)
             .expect("dynamic sprite");
         world.release_dynamic_sprite(index);
         assert_eq!(world.static_loc_generation(), gen);
@@ -1564,7 +1484,7 @@ mod static_loc_observation_tests {
     #[test]
     fn reset_map_bumps_static_generation() {
         let mut world = tiny_world();
-        assert!(world.add_scenery(0, 1, 1, 0, scene_typecode(8), 10, 1, 1, 0, 0, 0, 0, 0));
+        assert!(world.add_scenery(0, 1, 1, SceneryFootprint::SINGLE_TILE, &scenery(8)));
         world.reset_map();
         assert_eq!(world.static_loc_generation(), 2);
         assert!(world.get_scene(0, 1, 1).is_none());
@@ -1588,23 +1508,25 @@ mod overlay_scope_tests {
             0,
             1,
             1,
-            TerrainOverlayShape::PLAIN,
-            0,
-            -1,
-            0,
-            0,
-            0,
-            0,
-            100,
-            100,
-            100,
-            100,
-            100,
-            100,
-            100,
-            100,
-            0,
-            0,
+            GroundStamp {
+                shape: TerrainOverlayShape::PLAIN,
+                rotation: 0,
+                texture: -1,
+                height_sw: 0,
+                height_se: 0,
+                height_ne: 0,
+                height_nw: 0,
+                colour_sw: 100,
+                colour_se: 100,
+                colour_ne: 100,
+                colour_nw: 100,
+                colour2_sw: 100,
+                colour2_se: 100,
+                colour2_ne: 100,
+                colour2_nw: 100,
+                overlay: 0,
+                underlay: 0,
+            },
         );
     }
 

@@ -3,7 +3,7 @@
 // `picked_count >= 1` after `world_render` — the pick is geometric, not a
 // signature check: the AABB pre-test in worldRender and the per-face
 // triangle test in render2 both have to pass for the append to happen.
-use client::dash3d::Model;
+use client::dash3d::{EyeTrig, Model, WorldRenderArgs};
 use client::graphics::{Pix2D, Pix3D, Pix3DDraw, PixMap};
 
 /// 3-point, 1-face model at the origin spanning (-50,-50)..(50,50) on the
@@ -64,7 +64,21 @@ fn world_render_with_mouse_check_picks_the_face_in_front_of_camera() {
 
         // Camera at the origin looking +z (eye yaw/pitch 0, model 500 away).
         model
-            .world_render(&mut pix, &mut surface, 0, 0, 65536, 0, 65536, 0, 0, 500, 5)
+            .world_render(
+                &mut pix,
+                &mut surface,
+                WorldRenderArgs {
+                    yaw: 0,
+                    eye: EyeTrig {
+                        sin_pitch: 0,
+                        cos_pitch: 65536,
+                        sin_yaw: 0,
+                        cos_yaw: 65536,
+                    },
+                    relative: [0, 0, 500],
+                    typecode: 5,
+                },
+            )
             .expect("unscoped world_render stays within its render budget");
     }
 
@@ -92,7 +106,21 @@ fn world_render_with_aabb_mouse_check_picks_without_triangle_test() {
         pix.mouse_x = 256;
         pix.mouse_y = 160;
         model
-            .world_render(&mut pix, &mut surface, 0, 0, 65536, 0, 65536, 0, 0, 500, 5)
+            .world_render(
+                &mut pix,
+                &mut surface,
+                WorldRenderArgs {
+                    yaw: 0,
+                    eye: EyeTrig {
+                        sin_pitch: 0,
+                        cos_pitch: 65536,
+                        sin_yaw: 0,
+                        cos_yaw: 65536,
+                    },
+                    relative: [0, 0, 500],
+                    typecode: 5,
+                },
+            )
             .expect("unscoped world_render stays within its render budget");
     }
 
@@ -114,7 +142,21 @@ fn world_render_miss_leaves_pick_unchanged() {
         pix.mouse_x = 0; // top-left corner, far from the model
         pix.mouse_y = 0;
         model
-            .world_render(&mut pix, &mut surface, 0, 0, 65536, 0, 65536, 0, 0, 500, 5)
+            .world_render(
+                &mut pix,
+                &mut surface,
+                WorldRenderArgs {
+                    yaw: 0,
+                    eye: EyeTrig {
+                        sin_pitch: 0,
+                        cos_pitch: 65536,
+                        sin_yaw: 0,
+                        cos_yaw: 65536,
+                    },
+                    relative: [0, 0, 500],
+                    typecode: 5,
+                },
+            )
             .expect("unscoped world_render stays within its render budget");
     }
 
@@ -139,15 +181,17 @@ fn world_render_off_screen_model_is_skipped() {
             .world_render(
                 &mut pix,
                 &mut surface,
-                0,
-                0,
-                65536,
-                0,
-                65536,
-                -20000 * 128,
-                0,
-                500,
-                5,
+                WorldRenderArgs {
+                    yaw: 0,
+                    eye: EyeTrig {
+                        sin_pitch: 0,
+                        cos_pitch: 65536,
+                        sin_yaw: 0,
+                        cos_yaw: 65536,
+                    },
+                    relative: [-20000 * 128, 0, 500],
+                    typecode: 5,
+                },
             )
             .expect("unscoped world_render stays within its render budget");
     }
@@ -174,7 +218,21 @@ fn world_render_skips_models_with_missing_points() {
         pix.mouse_x = 256;
         pix.mouse_y = 160;
         model
-            .world_render(&mut pix, &mut surface, 0, 0, 65536, 0, 65536, 0, 0, 500, 5)
+            .world_render(
+                &mut pix,
+                &mut surface,
+                WorldRenderArgs {
+                    yaw: 0,
+                    eye: EyeTrig {
+                        sin_pitch: 0,
+                        cos_pitch: 65536,
+                        sin_yaw: 0,
+                        cos_yaw: 65536,
+                    },
+                    relative: [0, 0, 500],
+                    typecode: 5,
+                },
+            )
             .expect("unscoped world_render stays within its render budget");
     }
 
@@ -197,7 +255,21 @@ fn world_render_skips_faces_with_missing_colours() {
         pix.mouse_x = 256;
         pix.mouse_y = 160;
         model
-            .world_render(&mut pix, &mut surface, 0, 0, 65536, 0, 65536, 0, 0, 500, 5)
+            .world_render(
+                &mut pix,
+                &mut surface,
+                WorldRenderArgs {
+                    yaw: 0,
+                    eye: EyeTrig {
+                        sin_pitch: 0,
+                        cos_pitch: 65536,
+                        sin_yaw: 0,
+                        cos_yaw: 65536,
+                    },
+                    relative: [0, 0, 500],
+                    typecode: 5,
+                },
+            )
             .expect("unscoped world_render stays within its render budget");
     }
 
@@ -226,7 +298,7 @@ fn obj_render_vertex_on_camera_plane_does_not_panic() {
         // The vertex lands exactly on the camera plane (view z == 0): the TS
         // `((x << 9) / z) | 0` is 0, so the port must not divide by zero.
         model
-            .obj_render(&mut pix, &mut surface, 0, 0, 0, 0, 0, 0, 0)
+            .obj_render(&mut pix, &mut surface, [0, 0, 0], 0, [0, 0, 0])
             .expect("camera-plane vertex must not fail obj_render");
     }
     assert_eq!(pix.model_scratch.vertex_screen_x[0], 256);
@@ -268,15 +340,17 @@ fn world_render_wide_winding_cross_does_not_overflow() {
             .world_render(
                 &mut pix,
                 &mut surface,
-                0,
-                0,
-                65536,
-                0,
-                65536,
-                20 * 65536,
-                0,
-                100,
-                5,
+                WorldRenderArgs {
+                    yaw: 0,
+                    eye: EyeTrig {
+                        sin_pitch: 0,
+                        cos_pitch: 65536,
+                        sin_yaw: 0,
+                        cos_yaw: 65536,
+                    },
+                    relative: [20 * 65536, 0, 100],
+                    typecode: 5,
+                },
             )
             .expect("unscoped world_render stays within its render budget");
     }
@@ -315,7 +389,21 @@ fn depth_bucket_overflow_does_not_spill_into_next_row() {
         let mut surface = Pix2D::with_pixels(&mut map.pixels, map.width, map.height);
         viewport(&mut pix, &mut surface);
         model
-            .world_render(&mut pix, &mut surface, 0, 0, 65536, 0, 65536, 0, 0, 500, 0)
+            .world_render(
+                &mut pix,
+                &mut surface,
+                WorldRenderArgs {
+                    yaw: 0,
+                    eye: EyeTrig {
+                        sin_pitch: 0,
+                        cos_pitch: 65536,
+                        sin_yaw: 0,
+                        cos_yaw: 65536,
+                    },
+                    relative: [0, 0, 500],
+                    typecode: 0,
+                },
+            )
             .expect("unscoped world_render stays within its render budget");
     }
 
@@ -354,7 +442,21 @@ fn world_render_priority_model_draws_via_merge_buckets() {
         let mut surface = Pix2D::with_pixels(&mut map.pixels, map.width, map.height);
         viewport(&mut pix, &mut surface);
         model
-            .world_render(&mut pix, &mut surface, 0, 0, 65536, 0, 65536, 0, 0, 500, 0)
+            .world_render(
+                &mut pix,
+                &mut surface,
+                WorldRenderArgs {
+                    yaw: 0,
+                    eye: EyeTrig {
+                        sin_pitch: 0,
+                        cos_pitch: 65536,
+                        sin_yaw: 0,
+                        cos_yaw: 65536,
+                    },
+                    relative: [0, 0, 500],
+                    typecode: 0,
+                },
+            )
             .expect("unscoped world_render stays within its render budget");
     }
 

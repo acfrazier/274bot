@@ -11,7 +11,8 @@ use std::sync::Arc;
 
 use client::client::{Client, ClientRevision, MiniMenuAction};
 use client::config::if_type::{ButtonType, ComponentType, IfType, IfTypeMut};
-use client::config::{Cache, LocType, NpcType, ObjType};
+use client::config::{Cache, CornerHeights, LocType, NpcType, ObjType};
+use client::core::build::{Placement, SceneryFootprint};
 use client::dash3d::{ClientEntity, ClientNpc, ClientObj, ClientPlayer};
 use client::datastruct::LinkList;
 use client::io::{synthetic_jag, JagFile};
@@ -235,10 +236,27 @@ fn r289_examine_uses_single_form_loc() {
     Arc::get_mut(&mut c.cache).unwrap().locs[1].id = type_id;
     Arc::get_mut(&mut c.cache).unwrap().locs[1].op =
         vec![Some("Chop".into()), None, None, None, None];
-    c.world
-        .as_deref_mut()
-        .unwrap()
-        .add_scenery(0, x, z, 0, typecode, 0, 1, 1, 0, 0, 0, 0, 0);
+    c.world.as_deref_mut().unwrap().add_scenery(
+        0,
+        x,
+        z,
+        SceneryFootprint {
+            width: 1,
+            length: 1,
+            yaw: 0,
+        },
+        &Placement {
+            y: 0,
+            typecode,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     assert!(c.world.as_deref().unwrap().type_code2(0, x, z, typecode) >= 0);
     c.add_world_options();
     let actions: Vec<i32> = (0..c.menu_num_entries)
@@ -287,10 +305,27 @@ fn r289_examine_uses_the_selected_multiloc_form() {
     let typecode = (2 << 29) | (root_id << 14) | (z << 7) | x;
     c.pick_count = 1;
     c.pick_typecodes[0] = typecode;
-    c.world
-        .as_deref_mut()
-        .unwrap()
-        .add_scenery(0, x, z, 0, typecode, 0, 1, 1, 0, 0, 0, 0, 0);
+    c.world.as_deref_mut().unwrap().add_scenery(
+        0,
+        x,
+        z,
+        SceneryFootprint {
+            width: 1,
+            length: 1,
+            yaw: 0,
+        },
+        &Placement {
+            y: 0,
+            typecode,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     assert!(c.world.as_deref().unwrap().type_code2(0, x, z, typecode) >= 0);
 
     c.add_world_options();

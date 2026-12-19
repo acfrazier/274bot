@@ -6,6 +6,7 @@ mod isolation;
 
 use client::client::{Client, ClientConfig, ClientPlayer, ClientRevision};
 use client::config::CornerHeights;
+use client::core::build::{DecorGeometry, Placement};
 use client::io::Packet;
 
 fn zone(c: &mut Client, enclosed: bool, id: u8, bytes: &[u8]) {
@@ -213,10 +214,27 @@ fn rebuild_translates_local_and_pending_state_and_keeps_world_until_load() {
     c.map_build_prev_base_z = 0;
     c.minimap_flag_x = 20;
     c.minimap_flag_z = 30;
-    c.world
-        .as_deref_mut()
-        .unwrap()
-        .set_decor(0, 10, 10, 0, 0, 0, 0x40000000, 0, 0, 0, 0, 0, 0, 0);
+    c.world.as_deref_mut().unwrap().set_decor(
+        0,
+        10,
+        10,
+        DecorGeometry {
+            offset: (0, 0),
+            angle: 0,
+            wshape: 0,
+        },
+        &Placement {
+            y: 0,
+            typecode: 0x40000000,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     c.loc_changes.push(client::dash3d::LocChange {
         x: 20,
         z: 30,
@@ -441,17 +459,22 @@ fn loc_anim_direct_and_enclosed_uses_primary_edge_and_southeast() {
                 3,
                 edge as i32,
                 edge as i32,
-                0,
-                0,
-                0,
-                0x40000000,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
+                DecorGeometry {
+                    offset: (0, 0),
+                    angle: 0,
+                    wshape: 0,
+                },
+                &Placement {
+                    y: 0,
+                    typecode: 0x40000000,
+                    typecode2: 0,
+                    heights: CornerHeights {
+                        sw: 0,
+                        se: 0,
+                        ne: 0,
+                        nw: 0,
+                    },
+                },
             );
             let pos = if edge == 102 { 0x66 } else { 0x77 };
             zone(&mut c, enclosed, 106, &[pos, 0x13, 0, 7]);

@@ -4,7 +4,8 @@ use super::Renderer;
 use crate::client::client::Client;
 use crate::client::config::ClientConfig;
 use crate::config::if_type::{ButtonType, ComponentType, IfType, IfTypeMut};
-use crate::config::{Cache, LocType, NpcType};
+use crate::config::{Cache, CornerHeights, LocType, NpcType};
+use crate::core::build::Placement;
 use crate::dash3d::{ClientNpc, ClientPlayer};
 use crate::graphics::{Pix32, Pix8, PixFont, PixMap};
 use crate::io::ClientRevision;
@@ -460,11 +461,22 @@ fn high_mapscene_and_mapfunction_indices_reach_minimap_rendering() {
         },
         ..ClientPlayer::default()
     });
-    client
-        .world
-        .as_deref_mut()
-        .unwrap()
-        .set_ground_decor(0, 50, 50, 0, 1, 0, 0, 0, 0, 0);
+    client.world.as_deref_mut().unwrap().set_ground_decor(
+        0,
+        50,
+        50,
+        &Placement {
+            y: 0,
+            typecode: 1,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
 
     let mut revision_377 = Media377::empty();
     let mut scene = Pix8::new(1, 1, vec![0, 0x123456]);

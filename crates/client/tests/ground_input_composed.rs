@@ -5,7 +5,7 @@
 mod isolation;
 
 use client::client::{Client, ClientConfig, ClientPlayer, ClientRevision, MiniMenuAction};
-use client::dash3d::TerrainOverlayShape;
+use client::dash3d::{GroundStamp, TerrainOverlayShape};
 use client::graphics::{Pix3D, PixMap};
 use client::render::backend::{FrameOutput, GpuBackend};
 use client::render::Renderer;
@@ -66,23 +66,25 @@ fn fixture_revision(gpu: bool, revision: ClientRevision) -> (isolation::Isolated
                     0,
                     x,
                     z,
-                    TerrainOverlayShape::PLAIN,
-                    0,
-                    -1,
-                    2000,
-                    2000,
-                    2000,
-                    2000,
-                    25700,
-                    25700,
-                    25700,
-                    25700,
-                    25700,
-                    25700,
-                    25700,
-                    25700,
-                    0,
-                    0,
+                    GroundStamp {
+                        shape: TerrainOverlayShape::PLAIN,
+                        rotation: 0,
+                        texture: -1,
+                        height_sw: 2000,
+                        height_se: 2000,
+                        height_ne: 2000,
+                        height_nw: 2000,
+                        colour_sw: 25700,
+                        colour_se: 25700,
+                        colour_ne: 25700,
+                        colour_nw: 25700,
+                        colour2_sw: 25700,
+                        colour2_se: 25700,
+                        colour2_ne: 25700,
+                        colour2_nw: 25700,
+                        overlay: 0,
+                        underlay: 0,
+                    },
                 );
         }
     }

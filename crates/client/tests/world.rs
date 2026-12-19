@@ -9,10 +9,13 @@
 mod isolation;
 use client::client::ClientConfig;
 use client::config::{Cache, CornerHeights, LocType};
+use client::core::build::{DecorGeometry, Placement, SceneryFootprint};
 use client::core::World;
 use client::dash3d::ground::Ground;
 use client::dash3d::LocAngle;
-use client::dash3d::{LocShape, Model, SceneModel, TerrainOverlayShape};
+use client::dash3d::{
+    GroundStamp, LocShape, Model, ObjStack, OccludeBounds, SceneModel, TerrainOverlayShape,
+};
 use client::graphics::{Pix2D, Pix3D, Pix3DDraw, PixMap};
 use client::io::JagFile;
 use client::render::world::SceneEye;
@@ -58,23 +61,25 @@ fn flat_world() -> World {
                 0,
                 x,
                 z,
-                TerrainOverlayShape::PLAIN,
-                0,
-                -1,
-                0,
-                0,
-                0,
-                0,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                0,
-                0,
+                GroundStamp {
+                    shape: TerrainOverlayShape::PLAIN,
+                    rotation: 0,
+                    texture: -1,
+                    height_sw: 0,
+                    height_se: 0,
+                    height_ne: 0,
+                    height_nw: 0,
+                    colour_sw: SHADE,
+                    colour_se: SHADE,
+                    colour_ne: SHADE,
+                    colour_nw: SHADE,
+                    colour2_sw: SHADE,
+                    colour2_se: SHADE,
+                    colour2_ne: SHADE,
+                    colour2_nw: SHADE,
+                    overlay: 0,
+                    underlay: 0,
+                },
             );
         }
     }
@@ -94,7 +99,24 @@ struct Tile {
 ///
 /// Places a single-model wall (no second model, typecode 0) on `at`.
 fn place_wall(rw: &mut RenderWorld, world: &mut World, at: Tile, angle1: i32, model: SceneModel) {
-    world.set_wall(0, at.x, at.z, at.y, angle1, 0, 0, 0, 0, 0, 0, 0);
+    world.set_wall(
+        0,
+        at.x,
+        at.z,
+        angle1,
+        0,
+        &Placement {
+            y: at.y,
+            typecode: 0,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     rw.set_wall_model(world, 0, at.x, at.z, Some(model), None)
         .expect("fixture wall stays within its render budget");
 }
@@ -110,7 +132,25 @@ fn place_scenery(
     length: i32,
 ) {
     world.add_scenery(
-        0, at.x, at.z, at.y, typecode, 0, width, length, 0, 0, 0, 0, 0,
+        0,
+        at.x,
+        at.z,
+        SceneryFootprint {
+            width,
+            length,
+            yaw: 0,
+        },
+        &Placement {
+            y: at.y,
+            typecode,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
     );
     let index = world.last_sprite_index().expect("sprite pushed");
     rw.set_sprite_model(world, index, Some(model))
@@ -220,7 +260,18 @@ fn ground_item_updates_preserve_shared_wall_lighting() {
     let lit = shade(&mut rw, &world);
     assert_ne!(lit, 0);
     for count in [1, 20] {
-        world.set_obj(1, 1, 2000, 0, 0, Some((0, count)), None, None);
+        world.set_obj(
+            1,
+            1,
+            2000,
+            0,
+            0,
+            ObjStack {
+                top: Some((0, count)),
+                middle: None,
+                bottom: None,
+            },
+        );
         assert_eq!(shade(&mut rw, &world), lit);
     }
     world.del_obj(0, 1, 1);
@@ -252,11 +303,46 @@ fn decor_mutations_preserve_shared_wall_lighting() {
     };
     let lit = shade(&mut rw, &world);
     assert_ne!(lit, 0);
-    world.set_decor(0, 1, 1, 2000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    world.set_decor(
+        0,
+        1,
+        1,
+        DecorGeometry {
+            offset: (0, 0),
+            angle: 0,
+            wshape: 0,
+        },
+        &Placement {
+            y: 2000,
+            typecode: 0,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     assert_eq!(shade(&mut rw, &world), lit);
     world.del_decor(0, 1, 1);
     assert_eq!(shade(&mut rw, &world), lit);
-    world.set_ground_decor(0, 1, 1, 2000, 0, 0, 0, 0, 0, 0);
+    world.set_ground_decor(
+        0,
+        1,
+        1,
+        &Placement {
+            y: 2000,
+            typecode: 0,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     assert_eq!(shade(&mut rw, &world), lit);
     world.del_ground_decor(0, 1, 1);
     assert_eq!(shade(&mut rw, &world), lit);
@@ -299,7 +385,22 @@ fn share_light_lights_scenery_sprites() {
 fn share_light_lights_ground_decor() {
     let mut world = flat_world();
     let mut rw = RenderWorld::new();
-    world.set_ground_decor(0, 1, 1, 2000, 0, 0, 0, 0, 0, 0);
+    world.set_ground_decor(
+        0,
+        1,
+        1,
+        &Placement {
+            y: 2000,
+            typecode: 0,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     rw.set_gd_model(
         &world,
         0,
@@ -359,16 +460,22 @@ fn render_all_lights_pending_sharelight_scene_sprites() {
         0,
         1,
         1,
-        2000,
-        0x4000_0000 + (ID << 14),
-        LocShape::CENTREPIECE_STRAIGHT,
-        1,
-        1,
-        0,
-        2000,
-        2000,
-        2000,
-        2000,
+        SceneryFootprint {
+            width: 1,
+            length: 1,
+            yaw: 0,
+        },
+        &Placement {
+            y: 2000,
+            typecode: 0x4000_0000 + (ID << 14),
+            typecode2: LocShape::CENTREPIECE_STRAIGHT,
+            heights: CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
+        },
     );
     // `finishBuild` flags the pass (TS 331); `render_all` consumes it.
     world.share_light_pending = true;
@@ -498,16 +605,22 @@ fn render_all_lights_animated_sharelight_loc_frames() {
         0,
         1,
         1,
-        2000,
-        0x4000_0000 + (1812 << 14),
-        LocShape::CENTREPIECE_STRAIGHT,
-        1,
-        1,
-        0,
-        2000,
-        2000,
-        2000,
-        2000,
+        SceneryFootprint {
+            width: 1,
+            length: 1,
+            yaw: 0,
+        },
+        &Placement {
+            y: 2000,
+            typecode: 0x4000_0000 + (1812 << 14),
+            typecode2: LocShape::CENTREPIECE_STRAIGHT,
+            heights: CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
+        },
     );
     // `finishBuild` flags the pass; `render_all` consumes it with the real
     // cache, exactly like the live build → draw cycle.
@@ -727,7 +840,18 @@ fn south_wall_not_swallowed_by_its_own_occluder() {
     );
     // finishBuild wall1 occluder: plane at tile_z*128, type 2, stored on
     // outdoor max_level 3.
-    world.set_occlude(3, 2, 0, 2000 - 240, 2 * 128, 3 * 128, 2000, 2 * 128);
+    world.set_occlude(
+        3,
+        2,
+        OccludeBounds {
+            min_x: 0,
+            min_y: 2000 - 240,
+            min_z: 2 * 128,
+            max_x: 3 * 128,
+            max_y: 2000,
+            max_z: 2 * 128,
+        },
+    );
 
     let mut pix = Pix3DDraw::default();
     let mut map = PixMap::new(512, 334);
@@ -1017,23 +1141,25 @@ fn eight_tile_south_occluder_does_not_eat_outside_walls() {
                 0,
                 x,
                 z,
-                TerrainOverlayShape::PLAIN,
-                0,
-                -1,
-                0,
-                0,
-                0,
-                0,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                0,
-                0,
+                GroundStamp {
+                    shape: TerrainOverlayShape::PLAIN,
+                    rotation: 0,
+                    texture: -1,
+                    height_sw: 0,
+                    height_se: 0,
+                    height_ne: 0,
+                    height_nw: 0,
+                    colour_sw: SHADE,
+                    colour_se: SHADE,
+                    colour_ne: SHADE,
+                    colour_nw: SHADE,
+                    colour2_sw: SHADE,
+                    colour2_se: SHADE,
+                    colour2_ne: SHADE,
+                    colour2_nw: SHADE,
+                    overlay: 0,
+                    underlay: 0,
+                },
             );
         }
     }
@@ -1073,12 +1199,14 @@ fn eight_tile_south_occluder_does_not_eat_outside_walls() {
     world.set_occlude(
         3,
         2,
-        4 * 128,
-        groundh - 240,
-        wall_z * 128,
-        12 * 128,
-        groundh,
-        wall_z * 128,
+        OccludeBounds {
+            min_x: 4 * 128,
+            min_y: groundh - 240,
+            min_z: wall_z * 128,
+            max_x: 12 * 128,
+            max_y: groundh,
+            max_z: wall_z * 128,
+        },
     );
 
     rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
@@ -1137,23 +1265,25 @@ fn house_world_with_interior(rw: &mut RenderWorld, scenery: bool) -> World {
                 0,
                 x,
                 z,
-                TerrainOverlayShape::PLAIN,
-                0,
-                -1,
-                0,
-                0,
-                0,
-                0,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                0,
-                0,
+                GroundStamp {
+                    shape: TerrainOverlayShape::PLAIN,
+                    rotation: 0,
+                    texture: -1,
+                    height_sw: 0,
+                    height_se: 0,
+                    height_ne: 0,
+                    height_nw: 0,
+                    colour_sw: SHADE,
+                    colour_se: SHADE,
+                    colour_ne: SHADE,
+                    colour_nw: SHADE,
+                    colour2_sw: SHADE,
+                    colour2_se: SHADE,
+                    colour2_ne: SHADE,
+                    colour2_nw: SHADE,
+                    overlay: 0,
+                    underlay: 0,
+                },
             );
         }
     }
@@ -1260,23 +1390,25 @@ fn south_wall_covers_when_camera_is_southeast() {
                 0,
                 x,
                 z,
-                TerrainOverlayShape::PLAIN,
-                0,
-                -1,
-                0,
-                0,
-                0,
-                0,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                0,
-                0,
+                GroundStamp {
+                    shape: TerrainOverlayShape::PLAIN,
+                    rotation: 0,
+                    texture: -1,
+                    height_sw: 0,
+                    height_se: 0,
+                    height_ne: 0,
+                    height_nw: 0,
+                    colour_sw: SHADE,
+                    colour_se: SHADE,
+                    colour_ne: SHADE,
+                    colour_nw: SHADE,
+                    colour2_sw: SHADE,
+                    colour2_se: SHADE,
+                    colour2_ne: SHADE,
+                    colour2_nw: SHADE,
+                    overlay: 0,
+                    underlay: 0,
+                },
             );
         }
     }
@@ -1313,23 +1445,25 @@ fn overlay_edge_ground_keeps_dirt_and_grass_face_colours() {
     let g = Ground::new(
         1,
         1,
-        TerrainOverlayShape::LEFT_SEMI_DIAGONAL_SMALL,
-        0,
-        -1,
-        2000,
-        2000,
-        2000,
-        2000,
-        100,
-        100,
-        100,
-        100,
-        200,
-        200,
-        200,
-        200,
-        0,
-        0,
+        GroundStamp {
+            shape: TerrainOverlayShape::LEFT_SEMI_DIAGONAL_SMALL,
+            rotation: 0,
+            texture: -1,
+            height_sw: 2000,
+            height_se: 2000,
+            height_ne: 2000,
+            height_nw: 2000,
+            colour_sw: 100,
+            colour_se: 100,
+            colour_ne: 100,
+            colour_nw: 100,
+            colour2_sw: 200,
+            colour2_se: 200,
+            colour2_ne: 200,
+            colour2_nw: 200,
+            overlay: 0,
+            underlay: 0,
+        },
     );
     let colours = &g.face_colour_a[..g.faces()];
     assert!(
@@ -1577,23 +1711,25 @@ fn diagonal_world(non_flat: bool) -> World {
         0,
         1,
         2,
-        TerrainOverlayShape::DIAGONAL,
-        0,
-        0,
-        h_sw,
-        h_se,
-        h_ne,
-        h_nw,
-        SHADE,
-        SHADE,
-        SHADE,
-        SHADE,
-        SHADE,
-        SHADE,
-        SHADE,
-        SHADE,
-        0,
-        0,
+        GroundStamp {
+            shape: TerrainOverlayShape::DIAGONAL,
+            rotation: 0,
+            texture: 0,
+            height_sw: h_sw,
+            height_se: h_se,
+            height_ne: h_ne,
+            height_nw: h_nw,
+            colour_sw: SHADE,
+            colour_se: SHADE,
+            colour_ne: SHADE,
+            colour_nw: SHADE,
+            colour2_sw: SHADE,
+            colour2_se: SHADE,
+            colour2_ne: SHADE,
+            colour2_nw: SHADE,
+            overlay: 0,
+            underlay: 0,
+        },
     );
     world
 }
@@ -1696,23 +1832,25 @@ fn render_2d_ground_plain_quick_fills_4x4() {
         0,
         1,
         1,
-        TerrainOverlayShape::PLAIN,
-        0,
-        -1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0x00aabb,
-        0,
+        GroundStamp {
+            shape: TerrainOverlayShape::PLAIN,
+            rotation: 0,
+            texture: -1,
+            height_sw: 0,
+            height_se: 0,
+            height_ne: 0,
+            height_nw: 0,
+            colour_sw: 0,
+            colour_se: 0,
+            colour_ne: 0,
+            colour_nw: 0,
+            colour2_sw: 0,
+            colour2_se: 0,
+            colour2_ne: 0,
+            colour2_nw: 0,
+            overlay: 0x00aabb,
+            underlay: 0,
+        },
     );
 
     let mut dst = vec![0i32; 512 * 512];
@@ -1788,23 +1926,25 @@ fn render_box_in_world(sharelight_cube: bool, yaw: i32, pitch: i32) -> (usize, u
                 0,
                 x,
                 z,
-                TerrainOverlayShape::PLAIN,
-                0,
-                -1,
-                0,
-                0,
-                0,
-                0,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                0,
-                0,
+                GroundStamp {
+                    shape: TerrainOverlayShape::PLAIN,
+                    rotation: 0,
+                    texture: -1,
+                    height_sw: 0,
+                    height_se: 0,
+                    height_ne: 0,
+                    height_nw: 0,
+                    colour_sw: SHADE,
+                    colour_se: SHADE,
+                    colour_ne: SHADE,
+                    colour_nw: SHADE,
+                    colour2_sw: SHADE,
+                    colour2_se: SHADE,
+                    colour2_ne: SHADE,
+                    colour2_nw: SHADE,
+                    overlay: 0,
+                    underlay: 0,
+                },
             );
         }
     }
@@ -1985,23 +2125,25 @@ fn varrock_fountain_facing_side_covers() {
                 0,
                 x,
                 z,
-                TerrainOverlayShape::PLAIN,
-                0,
-                -1,
-                0,
-                0,
-                0,
-                0,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                0,
-                0,
+                GroundStamp {
+                    shape: TerrainOverlayShape::PLAIN,
+                    rotation: 0,
+                    texture: -1,
+                    height_sw: 0,
+                    height_se: 0,
+                    height_ne: 0,
+                    height_nw: 0,
+                    colour_sw: SHADE,
+                    colour_se: SHADE,
+                    colour_ne: SHADE,
+                    colour_nw: SHADE,
+                    colour2_sw: SHADE,
+                    colour2_se: SHADE,
+                    colour2_ne: SHADE,
+                    colour2_nw: SHADE,
+                    overlay: 0,
+                    underlay: 0,
+                },
             );
         }
     }
@@ -2132,23 +2274,25 @@ fn fountain_facing_side_survives_dense_neighbours() {
                 0,
                 x,
                 z,
-                TerrainOverlayShape::PLAIN,
-                0,
-                -1,
-                0,
-                0,
-                0,
-                0,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                0,
-                0,
+                GroundStamp {
+                    shape: TerrainOverlayShape::PLAIN,
+                    rotation: 0,
+                    texture: -1,
+                    height_sw: 0,
+                    height_se: 0,
+                    height_ne: 0,
+                    height_nw: 0,
+                    colour_sw: SHADE,
+                    colour_se: SHADE,
+                    colour_ne: SHADE,
+                    colour_nw: SHADE,
+                    colour2_sw: SHADE,
+                    colour2_se: SHADE,
+                    colour2_ne: SHADE,
+                    colour2_nw: SHADE,
+                    overlay: 0,
+                    underlay: 0,
+                },
             );
         }
     }
@@ -2260,23 +2404,25 @@ fn camera_facing_box_survives_full_vis_window() {
                 0,
                 x,
                 z,
-                TerrainOverlayShape::PLAIN,
-                0,
-                -1,
-                0,
-                0,
-                0,
-                0,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                0,
-                0,
+                GroundStamp {
+                    shape: TerrainOverlayShape::PLAIN,
+                    rotation: 0,
+                    texture: -1,
+                    height_sw: 0,
+                    height_se: 0,
+                    height_ne: 0,
+                    height_nw: 0,
+                    colour_sw: SHADE,
+                    colour_se: SHADE,
+                    colour_ne: SHADE,
+                    colour_nw: SHADE,
+                    colour2_sw: SHADE,
+                    colour2_se: SHADE,
+                    colour2_ne: SHADE,
+                    colour2_nw: SHADE,
+                    overlay: 0,
+                    underlay: 0,
+                },
             );
         }
     }
@@ -2371,13 +2517,41 @@ fn core_world_has_typecodes_without_renderer() {
     world.fill_base_level(0);
 
     let wall_typecode = 0x4000_0000 + 100;
-    world.set_wall(0, 1, 1, 2000, 8, 0, wall_typecode, 0x1f, 0, 0, 0, 0);
+    world.set_wall(
+        0,
+        1,
+        1,
+        8,
+        0,
+        &Placement {
+            y: 2000,
+            typecode: wall_typecode,
+            typecode2: 0x1f,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     assert_eq!(world.wall_type(0, 1, 1), wall_typecode);
     assert_eq!(world.type_code2(0, 1, 1, wall_typecode), 0x1f);
     assert_eq!(world.type_code2(0, 1, 1, wall_typecode + 1), -1);
 
     let scene_typecode = 0x4000_0000 + 200;
-    assert!(world.add_scenery(0, 1, 1, 2000, scene_typecode, 0x7f, 1, 1, 0, 0, 0, 0, 0));
+    let scene = Placement {
+        y: 2000,
+        typecode: scene_typecode,
+        typecode2: 0x7f,
+        heights: CornerHeights {
+            sw: 0,
+            se: 0,
+            ne: 0,
+            nw: 0,
+        },
+    };
+    assert!(world.add_scenery(0, 1, 1, SceneryFootprint::SINGLE_TILE, &scene));
     assert_eq!(world.scene_type(0, 1, 1), scene_typecode);
     assert_eq!(world.type_code2(0, 1, 1, scene_typecode), 0x7f);
 
@@ -2393,10 +2567,24 @@ fn core_world_has_typecodes_without_renderer() {
     });
     c.ingame = true;
     let client_wall_tc = 0x4000_0000 + 300;
-    c.world
-        .as_deref_mut()
-        .unwrap()
-        .set_wall(0, 1, 1, 0, 8, 0, client_wall_tc, 0, 0, 0, 0, 0);
+    c.world.as_deref_mut().unwrap().set_wall(
+        0,
+        1,
+        1,
+        8,
+        0,
+        &Placement {
+            y: 0,
+            typecode: client_wall_tc,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     assert_eq!(
         c.world.as_deref().unwrap().wall_type(0, 1, 1),
         client_wall_tc

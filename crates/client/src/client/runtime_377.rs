@@ -368,16 +368,23 @@ impl Client {
                                 let mut projectile = ClientProj::new(
                                     spotanim,
                                     self.minusedlevel,
-                                    sx,
-                                    get_av_h(&self.groundh, &self.mapl, sx, sz, self.minusedlevel)
-                                        - source_height,
-                                    sz,
-                                    start,
-                                    self.loop_cycle + end_delay,
-                                    *peak,
-                                    *arc,
-                                    *target,
-                                    *destination_height,
+                                    ProjLaunch {
+                                        src_x: sx,
+                                        h1: get_av_h(
+                                            &self.groundh,
+                                            &self.mapl,
+                                            sx,
+                                            sz,
+                                            self.minusedlevel,
+                                        ) - source_height,
+                                        src_z: sz,
+                                        t1: start,
+                                        t2: self.loop_cycle + end_delay,
+                                        angle: *peak,
+                                        startpos: *arc,
+                                        target: *target,
+                                        h2: *destination_height,
+                                    },
                                 );
                                 projectile.set_target(
                                     f64::from(dx),
@@ -2080,6 +2087,7 @@ fn hit_377(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::build::{DecorGeometry, Placement, SceneryFootprint};
 
     fn client_with_revision(cache: Cache, revision: ClientRevision) -> Client {
         let mut client = Client::from_shared_with_revision(
@@ -3929,6 +3937,21 @@ mod tests {
         assert_eq!(client.gens.inv, generation + 1);
     }
 
+    /// Loc 0 placed flat at ground height 0 with info 0.
+    fn spinning_loc() -> Placement {
+        Placement {
+            y: 0,
+            typecode: 0x40000000,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        }
+    }
+
     fn spinning_scene() -> Client {
         let mut cache = Cache::default();
         cache.seqs.resize_with(2, Default::default);
@@ -3943,22 +3966,29 @@ mod tests {
             .world
             .as_deref_mut()
             .unwrap()
-            .set_wall(0, 12, 19, 0, 1, 2, 0x40000000, 0, 0, 0, 0, 0);
+            .set_wall(0, 12, 19, 1, 2, &spinning_loc());
+        let decor = DecorGeometry {
+            offset: (0, 0),
+            angle: 0,
+            wshape: 0,
+        };
         client
             .world
             .as_deref_mut()
             .unwrap()
-            .set_decor(0, 12, 19, 0, 0, 0, 0x40000000, 0, 0, 0, 0, 0, 0, 0);
-        assert!(client
-            .world
-            .as_deref_mut()
-            .unwrap()
-            .add_scenery(0, 12, 19, 0, 0x40000000, 0, 1, 1, 0, 0, 0, 0, 0));
+            .set_decor(0, 12, 19, decor, &spinning_loc());
+        assert!(client.world.as_deref_mut().unwrap().add_scenery(
+            0,
+            12,
+            19,
+            SceneryFootprint::SINGLE_TILE,
+            &spinning_loc(),
+        ));
         client
             .world
             .as_deref_mut()
             .unwrap()
-            .set_ground_decor(0, 12, 19, 0, 0x40000000, 0, 0, 0, 0, 0);
+            .set_ground_decor(0, 12, 19, &spinning_loc());
         client
     }
 
@@ -4115,15 +4145,19 @@ mod tests {
             0,
             12,
             19,
-            0,
             1,
             2,
-            0x40000000,
-            placement_shape,
-            10,
-            20,
-            30,
-            40,
+            &Placement {
+                y: 0,
+                typecode: 0x40000000,
+                typecode2: placement_shape,
+                heights: CornerHeights {
+                    sw: 10,
+                    se: 20,
+                    ne: 30,
+                    nw: 40,
+                },
+            },
         );
         client
     }
@@ -4249,15 +4283,19 @@ mod tests {
             0,
             12,
             19,
-            0,
             1,
             2,
-            100 << 14,
-            crate::dash3d::LocShape::WALL_L,
-            10,
-            20,
-            30,
-            40,
+            &Placement {
+                y: 0,
+                typecode: 100 << 14,
+                typecode2: crate::dash3d::LocShape::WALL_L,
+                heights: CornerHeights {
+                    sw: 10,
+                    se: 20,
+                    ne: 30,
+                    nw: 40,
+                },
+            },
         );
         client
     }
@@ -4515,16 +4553,20 @@ mod tests {
     fn spinning_loc_animation_consumes_missing_locations_and_java_edge_tiles() {
         let mut client = spinning_scene();
         client.zone_update_x = 96;
-        assert!(client
-            .world
-            .as_deref_mut()
-            .unwrap()
-            .add_scenery(0, 102, 19, 0, 0x40000000, 0, 1, 1, 0, 0, 0, 0, 0));
-        assert!(client
-            .world
-            .as_deref_mut()
-            .unwrap()
-            .add_scenery(0, 103, 19, 0, 0x40000000, 0, 1, 1, 0, 0, 0, 0, 0));
+        assert!(client.world.as_deref_mut().unwrap().add_scenery(
+            0,
+            102,
+            19,
+            SceneryFootprint::SINGLE_TILE,
+            &spinning_loc(),
+        ));
+        assert!(client.world.as_deref_mut().unwrap().add_scenery(
+            0,
+            103,
+            19,
+            SceneryFootprint::SINGLE_TILE,
+            &spinning_loc(),
+        ));
         for tile in [0x03, 0x63, 0x73] {
             let mut packet = Packet::new(vec![0, 1, 168, tile]);
             client.dispatch_packet_377(142, &mut packet).unwrap();

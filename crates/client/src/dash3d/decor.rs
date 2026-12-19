@@ -5,6 +5,8 @@
 // LOC_ANIM override state; `render::world::RenderWorld` decodes the model
 // lazily on first draw. `typecode2` is the `info` byte the TS `Decor`
 // stores (the caller passes the `typecode2` of the loc placement).
+use crate::config::CornerHeights;
+
 pub struct Decor {
     pub y: i32,
     pub x: i32,
@@ -27,23 +29,23 @@ pub struct Decor {
 }
 
 impl Decor {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors the TS Decor constructor; core/world.rs passes the placement positionally"
-    )]
+    /// The TS `Decor` constructor: `pos` is the scene `[x, y, z]` and
+    /// `heights` the decode heights the model is fetched with.
     pub fn new(
-        y: i32,
-        x: i32,
-        z: i32,
+        pos: [i32; 3],
         wshape: i32,
         angle: i32,
         typecode: i32,
         typecode2: i32,
-        h_sw: i32,
-        h_se: i32,
-        h_ne: i32,
-        h_nw: i32,
+        heights: CornerHeights,
     ) -> Self {
+        let [x, y, z] = pos;
+        let CornerHeights {
+            sw: h_sw,
+            se: h_se,
+            ne: h_ne,
+            nw: h_nw,
+        } = heights;
         Decor {
             y,
             x,

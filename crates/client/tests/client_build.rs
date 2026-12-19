@@ -15,10 +15,12 @@ use std::mem::size_of;
 use std::sync::{Arc, Mutex};
 
 use client::client::{ClientBuild, ClientConfig, ClientRevision};
-use client::config::{Cache, FloType, LocType};
+use client::config::{Cache, CornerHeights, FloType, LocType};
+use client::core::build::{LocScene, Placement};
 use client::dash3d::model::ModelProvider;
 use client::dash3d::{
-    BuildArea, CollisionFlag, Ground, LocAngle, MapFlag, Model, SceneModel, TerrainOverlayShape,
+    BuildArea, CollisionFlag, Ground, GroundStamp, LocAngle, MapFlag, Model, SceneModel,
+    TerrainOverlayShape,
 };
 use client::graphics::Colour;
 use client::io::{OnDemand, Packet};
@@ -205,11 +207,13 @@ fn load_locations_empty_is_noop() {
     let mut build = ClientBuild::new();
     // gsmart 0 ends the loc-id loop immediately
     build.load_locations(
-        &c.cache,
-        c.world.as_deref_mut().unwrap(),
+        &mut LocScene {
+            cache: &c.cache,
+            world: c.world.as_deref_mut().unwrap(),
+            groundh: &c.groundh,
+            mapl: &c.mapl,
+        },
         &mut c.collision,
-        &c.groundh,
-        &c.mapl,
         &[0],
         0,
         0,
@@ -243,11 +247,13 @@ fn load_locations_ground_decor_blocks_when_active() {
     // info 0x58 -> shape 22 (GROUND_DECOR), rotation 0; end pos; end id
     let src = [0x01, 0x80, 0x83, 0x58, 0x00, 0x00];
     build.load_locations(
-        &c.cache,
-        c.world.as_deref_mut().unwrap(),
+        &mut LocScene {
+            cache: &c.cache,
+            world: c.world.as_deref_mut().unwrap(),
+            groundh: &c.groundh,
+            mapl: &c.mapl,
+        },
         &mut c.collision,
-        &c.groundh,
-        &c.mapl,
         &src,
         0,
         0,
@@ -275,11 +281,13 @@ fn load_locations_low_mem_skips_force_high_detail() {
     let mut build = ClientBuild::new();
     let src = [0x01, 0x80, 0x83, 0x58, 0x00, 0x00];
     build.load_locations(
-        &c.cache,
-        c.world.as_deref_mut().unwrap(),
+        &mut LocScene {
+            cache: &c.cache,
+            world: c.world.as_deref_mut().unwrap(),
+            groundh: &c.groundh,
+            mapl: &c.mapl,
+        },
         &mut c.collision,
-        &c.groundh,
-        &c.mapl,
         &src,
         0,
         0,
@@ -304,11 +312,13 @@ fn load_locations_low_mem_skips_wrong_vis_below() {
     build.minusedlevel = 1;
     let src = [0x01, 0x80, 0x83, 0x58, 0x00, 0x00];
     build.load_locations(
-        &c.cache,
-        c.world.as_deref_mut().unwrap(),
+        &mut LocScene {
+            cache: &c.cache,
+            world: c.world.as_deref_mut().unwrap(),
+            groundh: &c.groundh,
+            mapl: &c.mapl,
+        },
         &mut c.collision,
-        &c.groundh,
-        &c.mapl,
         &src,
         0,
         0,
@@ -331,11 +341,13 @@ fn load_locations_wall_blocks_collision_without_model() {
     // info 0x00 -> shape 0 (WALL_STRAIGHT), rotation 0 (WEST)
     let src = [0x01, 0x80, 0x83, 0x00, 0x00, 0x00];
     build.load_locations(
-        &c.cache,
-        c.world.as_deref_mut().unwrap(),
+        &mut LocScene {
+            cache: &c.cache,
+            world: c.world.as_deref_mut().unwrap(),
+            groundh: &c.groundh,
+            mapl: &c.mapl,
+        },
         &mut c.collision,
-        &c.groundh,
-        &c.mapl,
         &src,
         0,
         0,
@@ -361,11 +373,13 @@ fn load_locations_skips_out_of_area_tiles() {
     // area, so the bytes are consumed but no loc is placed (TS 748)
     let src = [0x01, 0x03, 0x00, 0x00, 0x00];
     build.load_locations(
-        &c.cache,
-        c.world.as_deref_mut().unwrap(),
+        &mut LocScene {
+            cache: &c.cache,
+            world: c.world.as_deref_mut().unwrap(),
+            groundh: &c.groundh,
+            mapl: &c.mapl,
+        },
         &mut c.collision,
-        &c.groundh,
-        &c.mapl,
         &src,
         0,
         0,
@@ -392,11 +406,13 @@ fn load_locations_places_at_offset_tiles() {
     // stx = x + 8 = 10: addLoc must receive the offset tile coords, not the
     // raw packet x/z (TS `this.addLoc(level, stx, stz, ...)` at 758)
     build.load_locations(
-        &c.cache,
-        c.world.as_deref_mut().unwrap(),
+        &mut LocScene {
+            cache: &c.cache,
+            world: c.world.as_deref_mut().unwrap(),
+            groundh: &c.groundh,
+            mapl: &c.mapl,
+        },
         &mut c.collision,
-        &c.groundh,
-        &c.mapl,
         &src,
         8,
         0,
@@ -454,8 +470,7 @@ fn finish_build_sets_quick_ground_after_load_ground() {
         std::sync::Arc::make_mut(&mut c.groundh),
         std::sync::Arc::<Vec<Vec<Vec<u8>>>>::make_mut(&mut c.mapl),
         &src,
-        0,
-        0,
+        (0, 0),
         0,
         0,
     );
@@ -520,8 +535,7 @@ fn unheaded_build_keeps_stamp_but_no_mesh_until_materialize() {
         std::sync::Arc::make_mut(&mut c.groundh),
         std::sync::Arc::<Vec<Vec<Vec<u8>>>>::make_mut(&mut c.mapl),
         &src,
-        0,
-        0,
+        (0, 0),
         0,
         0,
     );
@@ -658,14 +672,52 @@ fn ground_stamp_materializes_the_mesh_a_headed_build_writes() {
             0xaa,
         );
         unheaded.world.as_deref_mut().unwrap().set_ground(
-            args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9,
-            args.10, args.11, args.12, args.13, args.14, args.15, args.16, args.17, args.18,
-            args.19,
+            args.0,
+            args.1,
+            args.2,
+            GroundStamp {
+                shape: args.3,
+                rotation: args.4,
+                texture: args.5,
+                height_sw: args.6,
+                height_se: args.7,
+                height_ne: args.8,
+                height_nw: args.9,
+                colour_sw: args.10,
+                colour_se: args.11,
+                colour_ne: args.12,
+                colour_nw: args.13,
+                colour2_sw: args.14,
+                colour2_se: args.15,
+                colour2_ne: args.16,
+                colour2_nw: args.17,
+                overlay: args.18,
+                underlay: args.19,
+            },
         );
         headed.world.as_deref_mut().unwrap().set_ground(
-            args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9,
-            args.10, args.11, args.12, args.13, args.14, args.15, args.16, args.17, args.18,
-            args.19,
+            args.0,
+            args.1,
+            args.2,
+            GroundStamp {
+                shape: args.3,
+                rotation: args.4,
+                texture: args.5,
+                height_sw: args.6,
+                height_se: args.7,
+                height_ne: args.8,
+                height_nw: args.9,
+                colour_sw: args.10,
+                colour_se: args.11,
+                colour_ne: args.12,
+                colour_nw: args.13,
+                colour2_sw: args.14,
+                colour2_se: args.15,
+                colour2_ne: args.16,
+                colour2_nw: args.17,
+                overlay: args.18,
+                underlay: args.19,
+            },
         );
     }
 
@@ -819,23 +871,25 @@ fn finish_build_push_down_link_below() {
         1,
         2,
         2,
-        TerrainOverlayShape::PLAIN,
-        LocAngle::WEST,
-        -1,
-        0,
-        0,
-        0,
-        0,
-        1,
-        1,
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
+        GroundStamp {
+            shape: TerrainOverlayShape::PLAIN,
+            rotation: LocAngle::WEST,
+            texture: -1,
+            height_sw: 0,
+            height_se: 0,
+            height_ne: 0,
+            height_nw: 0,
+            colour_sw: 1,
+            colour_se: 1,
+            colour_ne: 1,
+            colour_nw: 1,
+            colour2_sw: 0,
+            colour2_se: 0,
+            colour2_ne: 0,
+            colour2_nw: 0,
+            overlay: 0,
+            underlay: 0,
+        },
     );
     c.mapl_mut()[1][2][2] = MapFlag::LINK_BELOW as u8;
     let mut build = ClientBuild::new();
@@ -892,10 +946,24 @@ fn finish_build_hooks_share_light() {
     // vertices exactly as the old `finishBuild` hook did.
     let mut c = client();
     let c = &mut *c;
-    c.world
-        .as_deref_mut()
-        .unwrap()
-        .set_wall(0, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    c.world.as_deref_mut().unwrap().set_wall(
+        0,
+        2,
+        2,
+        0,
+        0,
+        &Placement {
+            y: 0,
+            typecode: 0,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
 
     let mut build = ClientBuild::new();
     build.finish_build(
@@ -1002,8 +1070,7 @@ fn finish_build_magenta_overlay_floor() {
         std::sync::Arc::make_mut(&mut c.groundh),
         std::sync::Arc::<Vec<Vec<Vec<u8>>>>::make_mut(&mut c.mapl),
         &src,
-        0,
-        0,
+        (0, 0),
         0,
         0,
     );
@@ -1045,8 +1112,7 @@ fn finish_build_textured_overlay_uses_tex_average() {
         std::sync::Arc::make_mut(&mut c.groundh),
         std::sync::Arc::<Vec<Vec<Vec<u8>>>>::make_mut(&mut c.mapl),
         &src,
-        0,
-        0,
+        (0, 0),
         0,
         0,
     );
@@ -1166,13 +1232,17 @@ fn scene_model_ids_protects_placed_loc_models() {
         2,
         0,
         0,
-        0,
-        2 + (2 << 7) + 0x40000000,
-        0,
-        0,
-        0,
-        0,
-        0,
+        &Placement {
+            y: 0,
+            typecode: 2 + (2 << 7) + 0x40000000,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
     );
     let used = c.scene_model_ids(64);
     assert!(
@@ -1202,13 +1272,17 @@ fn scene_model_ids_protects_push_down_linked_walls() {
         2,
         0,
         0,
-        0,
-        2 + (2 << 7) + 0x40000000,
-        0,
-        0,
-        0,
-        0,
-        0,
+        &Placement {
+            y: 0,
+            typecode: 2 + (2 << 7) + 0x40000000,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
     );
     c.world.as_deref_mut().unwrap().push_down(2, 2);
     assert!(

@@ -4,7 +4,8 @@ mod isolation;
 
 use client::client::client::SessionExitReason;
 use client::client::{Client, ClientConfig, ClientRevision};
-use client::config::IfType;
+use client::config::{CornerHeights, IfType};
+use client::core::build::{Placement, SceneryFootprint};
 use client::io::{ClientStream, Packet, ServerProt289};
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
@@ -119,10 +120,27 @@ fn all_action_families_ordered_bytes_and_declared_lengths() {
         c.menu_param_c[0] = 12;
         if kind == 1 {
             let typecode = (2 << 29) | (7 << 14) | (12 << 7) | 10;
-            c.world
-                .as_deref_mut()
-                .unwrap()
-                .add_scenery(0, 10, 12, 0, typecode, 0, 1, 1, 0, 0, 0, 0, 0);
+            c.world.as_deref_mut().unwrap().add_scenery(
+                0,
+                10,
+                12,
+                SceneryFootprint {
+                    width: 1,
+                    length: 1,
+                    yaw: 0,
+                },
+                &Placement {
+                    y: 0,
+                    typecode,
+                    typecode2: 0,
+                    heights: CornerHeights {
+                        sw: 0,
+                        se: 0,
+                        ne: 0,
+                        nw: 0,
+                    },
+                },
+            );
             c.menu_param_a[0] = typecode;
         }
         c.doAction(0);
@@ -446,10 +464,27 @@ fn deterministic_cycle2_is_a_legal_choice_sequence() {
     let mut c = client(ClientRevision::R289);
     c.local_player = Some(client::client::ClientPlayer::at(5, 5));
     let typecode = (2 << 29) | (1 << 14) | (10 << 7) | 10;
-    c.world
-        .as_deref_mut()
-        .unwrap()
-        .add_scenery(0, 10, 10, 0, typecode, 0, 1, 1, 0, 0, 0, 0, 0);
+    c.world.as_deref_mut().unwrap().add_scenery(
+        0,
+        10,
+        10,
+        SceneryFootprint {
+            width: 1,
+            length: 1,
+            yaw: 0,
+        },
+        &Placement {
+            y: 0,
+            typecode,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     c.menu_action[0] = client::client::MiniMenuAction::OP_LOC1;
     c.menu_param_a[0] = typecode;
     c.menu_param_b[0] = 10;
@@ -490,10 +525,27 @@ fn operation_counter_boundaries_preserve_primary_no_reset() {
         c.local_player = Some(ClientPlayer::at(5, 5));
         c.players[1] = Some(Box::new(ClientPlayer::at(5, 5)));
         let typecode = (2 << 29) | (1 << 14) | (1 << 7) | 1;
-        c.world
-            .as_deref_mut()
-            .unwrap()
-            .add_scenery(0, 1, 1, 0, typecode, 0, 1, 1, 0, 0, 0, 0, 0);
+        c.world.as_deref_mut().unwrap().add_scenery(
+            0,
+            1,
+            1,
+            SceneryFootprint {
+                width: 1,
+                length: 1,
+                yaw: 0,
+            },
+            &Placement {
+                y: 0,
+                typecode,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         c.menu_action[0] = action;
         c.menu_param_a[0] = if which <= 2 {
             typecode

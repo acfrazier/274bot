@@ -8,12 +8,14 @@ use client::client::{Client, ClientConfig, ClientPlayer, ClientRevision, MiniMen
 use client::config::if_type::ComponentType;
 use client::config::runtime_377::{CacheFields377, InterfaceFields377};
 use client::config::{
-    Cache, CacheRevision377, IfType, IfTypeMut, LocMorph, LocType, SeqType, VarBitType, VarpType,
+    Cache, CacheRevision377, CornerHeights, IfType, IfTypeMut, LocMorph, LocType, SeqType,
+    VarBitType, VarpType,
 };
+use client::core::build::{LocInstance, LocScene, Placement, SceneryFootprint};
 use client::core::{ClientBuild, World};
 use client::dash3d::model::ModelProvider;
 use client::dash3d::{
-    AnimFrame, ClientLocAnim, ClientNpc, CollisionMap, LocShape, Model, SceneModel,
+    AnimFrame, ClientLocAnim, ClientNpc, CollisionMap, LocAnimStart, LocShape, Model, SceneModel,
 };
 use client::graphics::{Pix2D, Pix32, PixMap};
 use client::io::Packet;
@@ -724,17 +726,32 @@ fn model_free_morph_roots_survive_map_and_zone_placement() {
                     world.reset_map();
                     if changed {
                         ClientBuild::change_loc_unchecked(
-                            &cache, &mut world, None, &groundh, 0, 1, 1, 0, shape, angle, 0, 0,
+                            &cache,
+                            &mut world,
+                            None,
+                            &groundh,
+                            LocInstance {
+                                level: 0,
+                                x: 1,
+                                z: 1,
+                                id: 0,
+                                shape,
+                                angle,
+                            },
+                            0,
+                            0,
                         );
                     } else {
                         // Loc 0 at local (1,1), then placement/loc terminators.
                         let bytes = [1, 66, ((shape << 2) | angle) as u8, 0, 0];
                         build.load_locations(
-                            &cache,
-                            &mut world,
+                            &mut LocScene {
+                                cache: &cache,
+                                world: &mut world,
+                                groundh: &groundh,
+                                mapl: &mapl,
+                            },
                             &mut collisions,
-                            &groundh,
-                            &mapl,
                             &bytes,
                             0,
                             0,
@@ -773,16 +790,22 @@ fn location_morph_models_are_dynamic_without_an_animation() {
         0,
         1,
         1,
-        0,
-        typecode,
-        LocShape::CENTREPIECE_STRAIGHT,
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
+        SceneryFootprint {
+            width: 1,
+            length: 1,
+            yaw: 0,
+        },
+        &Placement {
+            y: 0,
+            typecode,
+            typecode2: LocShape::CENTREPIECE_STRAIGHT,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
     );
     let index = world.last_sprite_index().unwrap();
     let mut render = RenderWorld::new();
@@ -858,13 +881,17 @@ fn location_morph_models_are_dynamic_without_an_animation() {
         0,
         LocShape::CENTREPIECE_STRAIGHT,
         0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        false,
-        0,
+        CornerHeights {
+            sw: 0,
+            se: 0,
+            ne: 0,
+            nw: 0,
+        },
+        LocAnimStart {
+            seq: 0,
+            random_frame: false,
+            loop_cycle: 0,
+        },
     );
     assert!(animated
         .get_temp_model_with_varps(&cache, 3, &[2])
@@ -889,10 +916,22 @@ fn received_varp_changes_location_menu_but_keeps_java_scene_identity() {
     let mut c = client(ClientRevision::R377);
     c.cache = Arc::new(morph_cache());
     let typecode = 0x4000_0000 | 1 << 7 | 1;
-    c.world
-        .as_deref_mut()
-        .unwrap()
-        .set_ground_decor(0, 1, 1, 0, typecode, 0, 0, 0, 0, 0);
+    c.world.as_deref_mut().unwrap().set_ground_decor(
+        0,
+        1,
+        1,
+        &Placement {
+            y: 0,
+            typecode,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     c.pick_count = 1;
     c.pick_typecodes[0] = typecode;
     c.add_world_options();

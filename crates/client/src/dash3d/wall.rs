@@ -1,3 +1,5 @@
+use crate::config::CornerHeights;
+
 /// Java's retained wall model2 (`Wall.field1538`).
 ///
 /// `sequence == None` records the original static model; `Some(sequence)`
@@ -66,23 +68,23 @@ impl Wall {
         })
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors the TS Wall constructor; core/world.rs passes the placement positionally"
-    )]
+    /// The TS `Wall` constructor: `pos` is the scene `[x, y, z]` and
+    /// `heights` the decode heights the models are fetched with.
     pub fn new(
-        y: i32,
-        x: i32,
-        z: i32,
+        pos: [i32; 3],
         angle1: i32,
         angle2: i32,
         typecode: i32,
         typecode2: i32,
-        h_sw: i32,
-        h_se: i32,
-        h_ne: i32,
-        h_nw: i32,
+        heights: CornerHeights,
     ) -> Self {
+        let [x, y, z] = pos;
+        let CornerHeights {
+            sw: h_sw,
+            se: h_se,
+            ne: h_ne,
+            nw: h_nw,
+        } = heights;
         Wall {
             y,
             x,

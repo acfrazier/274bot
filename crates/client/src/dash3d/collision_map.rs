@@ -17,6 +17,18 @@ impl BuildArea {
 
 const SIZE: i32 = BuildArea::SIZE;
 
+/// The loc [`CollisionMap::test_loc`] approaches: its south-west tile, its
+/// size in tiles and the `forceapproach` mask of [`DirectionFlag`] sides a
+/// route may not arrive from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LocTarget {
+    pub x: i32,
+    pub z: i32,
+    pub size_x: i32,
+    pub size_z: i32,
+    pub forceapproach: i32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CollisionMap {
     pub start_x: i32,
@@ -465,20 +477,16 @@ impl CollisionMap {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors the TS CollisionMap.testLoc; client.rs passes the approach inputs positionally"
-    )]
-    pub fn test_loc(
-        &self,
-        src_x: i32,
-        src_z: i32,
-        dst_x: i32,
-        dst_z: i32,
-        dst_size_x: i32,
-        dst_size_z: i32,
-        forceapproach: i32,
-    ) -> bool {
+    /// TS `CollisionMap.testLoc(srcX, srcZ, dstX, dstZ, dstSizeX, dstSizeZ,
+    /// forceapproach)`: whether `src_x`, `src_z` reaches the loc `dst`.
+    pub fn test_loc(&self, src_x: i32, src_z: i32, dst: LocTarget) -> bool {
+        let LocTarget {
+            x: dst_x,
+            z: dst_z,
+            size_x: dst_size_x,
+            size_z: dst_size_z,
+            forceapproach,
+        } = dst;
         let max_x = dst_x + dst_size_x - 1;
         let max_z = dst_z + dst_size_z - 1;
         let flag = self.flags[(src_x - self.start_x) as usize][(src_z - self.start_z) as usize];

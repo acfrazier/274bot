@@ -12,84 +12,32 @@
       }
     },
     "client": {
-      "clippy::collapsible_match": {
-        "non_test": 1,
-        "test": 0
-      },
-      "clippy::field_reassign_with_default": {
-        "non_test": 2,
-        "test": 0
-      },
-      "clippy::if_same_then_else": {
-        "non_test": 4,
-        "test": 0
-      },
       "clippy::large_enum_variant": {
-        "non_test": 3,
-        "test": 0
-      },
-      "clippy::manual_clamp": {
-        "non_test": 2,
-        "test": 0
-      },
-      "clippy::manual_range_contains": {
-        "non_test": 4,
-        "test": 0
-      },
-      "clippy::manual_swap": {
-        "non_test": 2,
+        "non_test": 1,
         "test": 0
       },
       "clippy::module_inception": {
         "non_test": 1,
         "test": 0
       },
-      "clippy::needless_bool": {
-        "non_test": 1,
-        "test": 0
-      },
-      "clippy::question_mark": {
-        "non_test": 1,
-        "test": 0
-      },
-      "clippy::result_large_err": {
-        "non_test": 5,
-        "test": 0
-      },
       "clippy::too_many_arguments": {
-        "non_test": 83,
-        "test": 7
-      },
-      "clippy::type_complexity": {
         "non_test": 1,
         "test": 0
       },
       "dead_code": {
-        "non_test": 7,
-        "test": 3
+        "non_test": 0,
+        "test": 2
       },
       "deprecated": {
         "non_test": 2,
         "test": 0
       },
       "non_snake_case": {
-        "non_test": 3,
+        "non_test": 2,
         "test": 0
       },
       "non_upper_case_globals": {
         "non_test": 1,
-        "test": 0
-      },
-      "unused_assignments": {
-        "non_test": 4,
-        "test": 0
-      },
-      "unused_imports": {
-        "non_test": 1,
-        "test": 0
-      },
-      "unused_variables": {
-        "non_test": 13,
         "test": 0
       }
     },

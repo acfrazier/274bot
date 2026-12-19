@@ -18,6 +18,15 @@ pub struct GroundObject {
     pub bottom: Option<(i32, i32)>,
 }
 
+/// The `(obj id, count)` descriptors of a ground-object stack's top,
+/// middle and bottom levels (`World::set_obj`); `None` = no object there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObjStack {
+    pub top: Option<(i32, i32)>,
+    pub middle: Option<(i32, i32)>,
+    pub bottom: Option<(i32, i32)>,
+}
+
 impl GroundObject {
     pub fn new(
         y: i32,

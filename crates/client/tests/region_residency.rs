@@ -17,7 +17,7 @@ use client::client::{Client, ClientConfig, ClientPlayer, ClientRevision};
 use client::config::{Cache, IfType, IfTypeMut};
 use client::core::region_cache::LocWord;
 use client::core::World;
-use client::dash3d::{ClientProj, LocLayer, MapSpotAnim};
+use client::dash3d::{ClientProj, LocLayer, MapSpotAnim, ProjLaunch};
 use client::io::{JagFile, Packet, ServerProt289};
 use client::render::Renderer;
 
@@ -511,7 +511,21 @@ fn headless_hosted_animations_advance_without_hydrating_the_world() {
         })
         .expect("snapshot has a multi-frame spotanim") as i32;
     let (level, cycle) = (c.minusedlevel, c.loop_cycle);
-    let mut proj = ClientProj::new(0, level, 3328, 0, 3328, cycle, cycle + 30, 0, 0, 0, 0);
+    let mut proj = ClientProj::new(
+        0,
+        level,
+        ProjLaunch {
+            src_x: 3328,
+            h1: 0,
+            src_z: 3328,
+            t1: cycle,
+            t2: cycle + 30,
+            angle: 0,
+            startpos: 0,
+            target: 0,
+            h2: 0,
+        },
+    );
     proj.mobile = true;
     proj.velocity_x = 2.0;
     proj.velocity_z = -3.0;

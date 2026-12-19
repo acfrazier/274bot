@@ -4,8 +4,9 @@ mod isolation;
 use std::sync::Arc;
 
 use client::client::{Client, ClientBuild, ClientConfig};
-use client::config::{Cache, LocType, SeqType, SpotType};
-use client::dash3d::{ClientObj, LocChange};
+use client::config::{Cache, CornerHeights, LocType, SeqType, SpotType};
+use client::core::build::{DecorGeometry, LocInstance, Placement, SceneryFootprint};
+use client::dash3d::{ClientObj, LocChange, ProjLaunch};
 use client::datastruct::LinkList;
 use client::io::{Packet, ServerProt};
 use client::render::{RenderWorld, Renderer};
@@ -54,7 +55,21 @@ fn rotate_x_axis_90_swaps_y_and_z() {
 #[test]
 fn client_proj_set_target_places_startpos_along_delta() {
     let _r = Renderer::new(false);
-    let mut p = ClientProj::new(0, 0, 0, 100, 0, 0, 10, 0, 64, 0, 0);
+    let mut p = ClientProj::new(
+        0,
+        0,
+        ProjLaunch {
+            src_x: 0,
+            h1: 100,
+            src_z: 0,
+            t1: 0,
+            t2: 10,
+            angle: 0,
+            startpos: 64,
+            target: 0,
+            h2: 0,
+        },
+    );
     p.set_target(128.0, 100.0, 0.0, 0);
     // d=128, startpos=64 → x = 0 + 128*64/128 = 64
     assert!((p.x - 64.0).abs() < 1e-6);
@@ -97,7 +112,21 @@ fn client_proj_move_by_uses_bound_seq_delays() {
         ..Cache::default()
     };
 
-    let mut p = ClientProj::new(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let mut p = ClientProj::new(
+        1,
+        0,
+        ProjLaunch {
+            src_x: 0,
+            h1: 0,
+            src_z: 0,
+            t1: 0,
+            t2: 0,
+            angle: 0,
+            startpos: 0,
+            target: 0,
+            h2: 0,
+        },
+    );
     p.bind_seq(&cache);
     p.anim_cycle = 20;
     p.move_by(1);
@@ -106,7 +135,21 @@ fn client_proj_move_by_uses_bound_seq_delays() {
     assert_eq!(p.anim_cycle, 4);
 
     // Unbound seq leaves the anim loop skipped.
-    let mut q = ClientProj::new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let mut q = ClientProj::new(
+        0,
+        0,
+        ProjLaunch {
+            src_x: 0,
+            h1: 0,
+            src_z: 0,
+            t1: 0,
+            t2: 0,
+            angle: 0,
+            startpos: 0,
+            target: 0,
+            h2: 0,
+        },
+    );
     q.anim_cycle = 20;
     q.move_by(1);
     assert_eq!(q.anim_frame, 0);
@@ -166,7 +209,21 @@ fn client_proj_bind_seq_resolves_zero_delays_via_animframe_fallback() {
 
     // Seq 0: raw delays [0, 0] resolve to [2, 1] (frame 0 → AnimFrame 0's
     // delay 2, frame 1 → missing transform → 1).
-    let mut p = ClientProj::new(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let mut p = ClientProj::new(
+        1,
+        0,
+        ProjLaunch {
+            src_x: 0,
+            h1: 0,
+            src_z: 0,
+            t1: 0,
+            t2: 0,
+            angle: 0,
+            startpos: 0,
+            target: 0,
+            h2: 0,
+        },
+    );
     p.bind_seq(&cache);
     p.anim_cycle = 0;
     p.move_by(1);
@@ -176,7 +233,21 @@ fn client_proj_bind_seq_resolves_zero_delays_via_animframe_fallback() {
     assert_eq!(p.anim_cycle, 1);
 
     // Seq 1: raw delays [0, 0], both transforms missing → resolved [1, 1].
-    let mut q = ClientProj::new(2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let mut q = ClientProj::new(
+        2,
+        0,
+        ProjLaunch {
+            src_x: 0,
+            h1: 0,
+            src_z: 0,
+            t1: 0,
+            t2: 0,
+            angle: 0,
+            startpos: 0,
+            target: 0,
+            h2: 0,
+        },
+    );
     q.bind_seq(&cache);
     q.anim_cycle = 1;
     q.move_by(1);
@@ -194,7 +265,21 @@ fn empty_world() -> World {
 #[test]
 fn scene_model_proj_min_y_defaults_1000() {
     let _r = Renderer::new(false);
-    let p = ClientProj::new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let p = ClientProj::new(
+        0,
+        0,
+        ProjLaunch {
+            src_x: 0,
+            h1: 0,
+            src_z: 0,
+            t1: 0,
+            t2: 0,
+            angle: 0,
+            startpos: 0,
+            target: 0,
+            h2: 0,
+        },
+    );
     let sm = SceneModel::Proj(p);
     assert_eq!(sm.min_y(), 1000);
 }
@@ -254,9 +339,8 @@ fn world_update_num_increments_when_draw_then_zeros_headless() {
 fn logout_clears_zone_lists() {
     let _r = Renderer::new(false);
     let mut c = client();
-    c.projectiles.push(client::dash3d::ClientProj::new(
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    ));
+    c.projectiles
+        .push(client::dash3d::ClientProj::new(0, 0, ProjLaunch::default()));
     c.logout();
     assert!(c.projectiles.head().is_none());
 }
@@ -304,12 +388,14 @@ fn change_loc_unchecked_wall_straight_with_anim_sets_wall() {
         &mut world,
         Some(&mut cmap),
         &groundh,
-        0,
-        2,
-        2,
-        0,
-        LocShape::WALL_STRAIGHT,
-        0,
+        LocInstance {
+            level: 0,
+            x: 2,
+            z: 2,
+            id: 0,
+            shape: LocShape::WALL_STRAIGHT,
+            angle: 0,
+        },
         0,
         0,
     );
@@ -403,10 +489,27 @@ fn loc_del_wall_decor_uses_tile_xz_not_swapped() {
     c.zone_update_z = 0;
     // Seed a wall-decor at (2, 5) directly; a swapped decor_type lookup
     // reads (5, 2) and finds nothing, so the delete would be skipped.
-    c.world
-        .as_deref_mut()
-        .unwrap()
-        .set_decor(0, 2, 5, 0, 0, 0, 0x40000000, 0, 0, 0, 0, 0, 0, 0);
+    c.world.as_deref_mut().unwrap().set_decor(
+        0,
+        2,
+        5,
+        DecorGeometry {
+            offset: (0, 0),
+            angle: 0,
+            wshape: 0,
+        },
+        &Placement {
+            y: 0,
+            typecode: 0x40000000,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     // pos 0x25 → tile (2, 5), info 0x10 → shape 4 (wall-decor), LOC_DEL.
     let mut p = Packet::alloc(0);
     p.p1(0x25);
@@ -626,10 +729,27 @@ fn loc_anim_wall_decor_uses_tile_xz() {
     c.groundh_mut()[0][3][6] = 300;
     c.groundh_mut()[0][2][6] = 400;
     c.zone_update_z = 0;
-    c.world
-        .as_deref_mut()
-        .unwrap()
-        .set_decor(0, 2, 5, 0, 0, 0, 0x40000000, 0, 0, 0, 0, 0, 0, 0);
+    c.world.as_deref_mut().unwrap().set_decor(
+        0,
+        2,
+        5,
+        DecorGeometry {
+            offset: (0, 0),
+            angle: 0,
+            wshape: 0,
+        },
+        &Placement {
+            y: 0,
+            typecode: 0x40000000,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     let mut p = Packet::alloc(0);
     p.p1(0x25); // tile (2, 5)
     p.p1(0x10); // shape 4 → WALL_DECOR
@@ -671,10 +791,27 @@ fn loc_anim_scene_remaps_shape_11_to_10() {
     c.ingame = true;
     // typecode bits 29-30 == 2 marks the sprite as a scene (get_scene_mut
     // looks for that bit pattern on the tile's sprites).
-    c.world
-        .as_deref_mut()
-        .unwrap()
-        .add_scenery(0, 1, 1, 0, 0x40000000, 0, 1, 1, 0, 0, 0, 0, 0);
+    c.world.as_deref_mut().unwrap().add_scenery(
+        0,
+        1,
+        1,
+        SceneryFootprint {
+            width: 1,
+            length: 1,
+            yaw: 0,
+        },
+        &Placement {
+            y: 0,
+            typecode: 0x40000000,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     let mut p = Packet::alloc(0);
     p.p1(0x11);
     p.p1(0x2c); // shape 11
@@ -715,10 +852,22 @@ fn loc_anim_ground_decor_model() {
     seed_anim_loc(&mut c, 0);
     c.scene_state = 2;
     c.ingame = true;
-    c.world
-        .as_deref_mut()
-        .unwrap()
-        .set_ground_decor(0, 1, 1, 0, 0x40000000, 0, 0, 0, 0, 0);
+    c.world.as_deref_mut().unwrap().set_ground_decor(
+        0,
+        1,
+        1,
+        &Placement {
+            y: 0,
+            typecode: 0x40000000,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     let mut p = Packet::alloc(0);
     p.p1(0x11);
     p.p1(0x58); // shape 22 → GROUND_DECOR
@@ -786,10 +935,27 @@ fn loc_anim_rejects_the_103_edge_like_java() {
         c.ingame = true;
         c.zone_update_x = zone_x;
         c.zone_update_z = zone_z;
-        c.world
-            .as_deref_mut()
-            .unwrap()
-            .set_decor(0, x, z, 0, 0, 0, 0x40000000, 0, 0, 0, 0, 0, 0, 0);
+        c.world.as_deref_mut().unwrap().set_decor(
+            0,
+            x,
+            z,
+            DecorGeometry {
+                offset: (0, 0),
+                angle: 0,
+                wshape: 0,
+            },
+            &Placement {
+                y: 0,
+                typecode: 0x40000000,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         let mut p = Packet::alloc(0);
         p.p1(tile);
         p.p1(0x10); // shape 4 → WALL_DECOR

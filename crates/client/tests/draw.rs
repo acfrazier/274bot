@@ -50,7 +50,7 @@ fn animation_state_at_first_draw(hosted: bool) -> Vec<u64> {
     use client::client::{ClientNpc, ClientPlayer};
     use client::config::if_type::{ComponentType, IfType, IfTypeMut};
     use client::config::{Cache, SeqType, SpotType};
-    use client::dash3d::{ClientProj, MapSpotAnim};
+    use client::dash3d::{ClientProj, MapSpotAnim, ProjLaunch};
     use std::sync::Arc;
 
     let mut c = client();
@@ -79,12 +79,39 @@ fn animation_state_at_first_draw(hosted: bool) -> Vec<u64> {
     // Wrong-level and already-expired effects must be pruned too.
     c.spotanims
         .push(MapSpotAnim::new(0, 1, 6464, 6464, 0, 0, 0));
-    let mut projectile = ClientProj::new(0, 0, 6464, 0, 6464, 10, 200, 15, 0, 8, 0);
+    let mut projectile = ClientProj::new(
+        0,
+        0,
+        ProjLaunch {
+            src_x: 6464,
+            h1: 0,
+            src_z: 6464,
+            t1: 10,
+            t2: 200,
+            angle: 15,
+            startpos: 0,
+            target: 8,
+            h2: 0,
+        },
+    );
     projectile.bind_seq(&c.cache);
     projectile.set_target(6720.0, 0.0, 6464.0, 10);
     c.projectiles.push(projectile);
-    c.projectiles
-        .push(ClientProj::new(0, 0, 6464, 0, 6464, 0, 5, 0, 0, 0, 0));
+    c.projectiles.push(ClientProj::new(
+        0,
+        0,
+        ProjLaunch {
+            src_x: 6464,
+            h1: 0,
+            src_z: 6464,
+            t1: 0,
+            t2: 5,
+            angle: 0,
+            startpos: 0,
+            target: 0,
+            h2: 0,
+        },
+    ));
     c.set_iface(
         1,
         IfType {

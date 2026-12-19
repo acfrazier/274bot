@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use client::client::{ClientConfig, ClientNpc, ClientPlayer, MiniMenuAction};
 use client::config::if_type::{ButtonType, IfType, IfTypeMut};
-use client::config::ObjType;
+use client::config::{CornerHeights, ObjType};
+use client::core::build::{Placement, SceneryFootprint};
 use client::io::{ClientProt, Isaac};
 
 fn client() -> isolation::IsolatedClient {
@@ -243,10 +244,27 @@ fn do_action_op_loc_encodes_loc_id_not_shape() {
     let x = 10i32;
     let z = 12i32;
     let typecode = (2 << 29) | ((type_id & 0x7fff) << 14) | ((z & 0x7f) << 7) | (x & 0x7f);
-    c.world
-        .as_deref_mut()
-        .unwrap()
-        .add_scenery(0, x, z, 0, typecode, 0, 1, 1, 0, 0, 0, 0, 0);
+    c.world.as_deref_mut().unwrap().add_scenery(
+        0,
+        x,
+        z,
+        SceneryFootprint {
+            width: 1,
+            length: 1,
+            yaw: 0,
+        },
+        &Placement {
+            y: 0,
+            typecode,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     assert!(c.world.as_deref().unwrap().type_code2(0, x, z, typecode) >= 0);
     c.menu_action[0] = MiniMenuAction::OP_LOC1;
     c.menu_param_a[0] = typecode;

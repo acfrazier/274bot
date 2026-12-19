@@ -16,8 +16,9 @@
 use std::path::Path;
 
 use client::config::{Cache, CornerHeights};
+use client::core::build::{DecorGeometry, Placement, SceneryFootprint};
 use client::core::World;
-use client::dash3d::{LocAngle, LocShape, Model, SceneModel, TerrainOverlayShape};
+use client::dash3d::{GroundStamp, LocAngle, LocShape, Model, SceneModel, TerrainOverlayShape};
 use client::graphics::{Pix2D, Pix3D, Pix3DDraw, PixMap};
 use client::io::JagFile;
 use client::render::backend::GpuBackend;
@@ -84,23 +85,25 @@ fn flat_world(max_tile: i32) -> World {
                 0,
                 x,
                 z,
-                TerrainOverlayShape::PLAIN,
-                0,
-                -1,
-                0,
-                0,
-                0,
-                0,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                0,
-                0,
+                GroundStamp {
+                    shape: TerrainOverlayShape::PLAIN,
+                    rotation: 0,
+                    texture: -1,
+                    height_sw: 0,
+                    height_se: 0,
+                    height_ne: 0,
+                    height_nw: 0,
+                    colour_sw: SHADE,
+                    colour_se: SHADE,
+                    colour_ne: SHADE,
+                    colour_nw: SHADE,
+                    colour2_sw: SHADE,
+                    colour2_se: SHADE,
+                    colour2_ne: SHADE,
+                    colour2_nw: SHADE,
+                    overlay: 0,
+                    underlay: 0,
+                },
             );
         }
     }
@@ -435,15 +438,19 @@ fn make_scene(booth_tile_x: i32, include_wall: bool, include_booth: bool) -> Sce
             0,
             wall_tile,
             z_tile,
-            2000,
             4,
             0,
-            scene_typecode(1602),
-            0,
-            2000,
-            2000,
-            2000,
-            2000,
+            &Placement {
+                y: 2000,
+                typecode: scene_typecode(1602),
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 2000,
+                    se: 2000,
+                    ne: 2000,
+                    nw: 2000,
+                },
+            },
         );
     }
     if include_booth {
@@ -451,16 +458,18 @@ fn make_scene(booth_tile_x: i32, include_wall: bool, include_booth: bool) -> Sce
             0,
             booth_tile_x,
             z_tile,
-            2000,
-            scene_typecode(2213),
-            (LocAngle::EAST << 6) + 10,
-            1,
-            1,
-            0,
-            2000,
-            2000,
-            2000,
-            2000,
+            SceneryFootprint::SINGLE_TILE,
+            &Placement {
+                y: 2000,
+                typecode: scene_typecode(2213),
+                typecode2: (LocAngle::EAST << 6) + 10,
+                heights: CornerHeights {
+                    sw: 2000,
+                    se: 2000,
+                    ne: 2000,
+                    nw: 2000,
+                },
+            },
         ));
     }
     let mut rw = RenderWorld::new();
@@ -680,15 +689,19 @@ fn place_wall_run(world: &mut World, z_tiles: std::ops::RangeInclusive<i32>, boo
             0,
             2,
             z,
-            2000,
             4,
             0,
-            scene_typecode(1602),
-            wall_typecode2(),
-            2000,
-            2000,
-            2000,
-            2000,
+            &Placement {
+                y: 2000,
+                typecode: scene_typecode(1602),
+                typecode2: wall_typecode2(),
+                heights: CornerHeights {
+                    sw: 2000,
+                    se: 2000,
+                    ne: 2000,
+                    nw: 2000,
+                },
+            },
         );
     }
     if booth {
@@ -696,16 +709,18 @@ fn place_wall_run(world: &mut World, z_tiles: std::ops::RangeInclusive<i32>, boo
             0,
             3,
             2,
-            2000,
-            scene_typecode(2213),
-            booth_typecode2(),
-            1,
-            1,
-            0,
-            2000,
-            2000,
-            2000,
-            2000,
+            SceneryFootprint::SINGLE_TILE,
+            &Placement {
+                y: 2000,
+                typecode: scene_typecode(2213),
+                typecode2: booth_typecode2(),
+                heights: CornerHeights {
+                    sw: 2000,
+                    se: 2000,
+                    ne: 2000,
+                    nw: 2000,
+                },
+            },
         ));
     }
     world.share_light_pending = true;
@@ -1086,30 +1101,36 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
         0,
         2,
         2,
-        2000,
         8, // WSHAPE0[SOUTH]
         0,
-        scene_typecode(1602),
-        (LocAngle::SOUTH << 6) + LocShape::WALL_STRAIGHT,
-        2000,
-        2000,
-        2000,
-        2000,
+        &Placement {
+            y: 2000,
+            typecode: scene_typecode(1602),
+            typecode2: (LocAngle::SOUTH << 6) + LocShape::WALL_STRAIGHT,
+            heights: CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
+        },
     );
     assert!(world.add_scenery(
         0,
         2,
         2,
-        2000,
-        scene_typecode(2213),
-        (LocAngle::EAST << 6) + LocShape::CENTREPIECE_STRAIGHT,
-        1,
-        1,
-        0,
-        2000,
-        2000,
-        2000,
-        2000,
+        SceneryFootprint::SINGLE_TILE,
+        &Placement {
+            y: 2000,
+            typecode: scene_typecode(2213),
+            typecode2: (LocAngle::EAST << 6) + LocShape::CENTREPIECE_STRAIGHT,
+            heights: CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
+        },
     ));
     world.share_light_pending = true;
     let wall_m = cache
@@ -1169,30 +1190,36 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
         0,
         2,
         2,
-        2000,
         8,
         0,
-        scene_typecode(1602),
-        (LocAngle::SOUTH << 6) + LocShape::WALL_STRAIGHT,
-        2000,
-        2000,
-        2000,
-        2000,
+        &Placement {
+            y: 2000,
+            typecode: scene_typecode(1602),
+            typecode2: (LocAngle::SOUTH << 6) + LocShape::WALL_STRAIGHT,
+            heights: CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
+        },
     );
     assert!(world.add_scenery(
         0,
         2,
         2,
-        2000,
-        scene_typecode(2213),
-        (LocAngle::EAST << 6) + LocShape::CENTREPIECE_STRAIGHT,
-        1,
-        1,
-        0,
-        2000,
-        2000,
-        2000,
-        2000,
+        SceneryFootprint::SINGLE_TILE,
+        &Placement {
+            y: 2000,
+            typecode: scene_typecode(2213),
+            typecode2: (LocAngle::EAST << 6) + LocShape::CENTREPIECE_STRAIGHT,
+            heights: CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
+        },
     ));
     world.share_light_pending = true;
     let mut rw = RenderWorld::new();
@@ -1221,15 +1248,19 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
         0,
         2,
         2,
-        2000,
         8,
         0,
-        scene_typecode(1602),
-        (LocAngle::SOUTH << 6) + LocShape::WALL_STRAIGHT,
-        2000,
-        2000,
-        2000,
-        2000,
+        &Placement {
+            y: 2000,
+            typecode: scene_typecode(1602),
+            typecode2: (LocAngle::SOUTH << 6) + LocShape::WALL_STRAIGHT,
+            heights: CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
+        },
     );
     world.share_light_pending = true;
     let mut rw = RenderWorld::new();
@@ -1250,15 +1281,19 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
         0,
         2,
         2,
-        2000,
         8,
         0,
-        scene_typecode(1602),
-        (LocAngle::SOUTH << 6) + LocShape::WALL_STRAIGHT,
-        2000,
-        2000,
-        2000,
-        2000,
+        &Placement {
+            y: 2000,
+            typecode: scene_typecode(1602),
+            typecode2: (LocAngle::SOUTH << 6) + LocShape::WALL_STRAIGHT,
+            heights: CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
+        },
     );
     world.share_light_pending = true;
     let mut rw = RenderWorld::new();
@@ -1285,30 +1320,36 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
         0,
         2,
         2,
-        2000,
         8,
         0,
-        scene_typecode(1602),
-        (LocAngle::SOUTH << 6) + LocShape::WALL_STRAIGHT,
-        2000,
-        2000,
-        2000,
-        2000,
+        &Placement {
+            y: 2000,
+            typecode: scene_typecode(1602),
+            typecode2: (LocAngle::SOUTH << 6) + LocShape::WALL_STRAIGHT,
+            heights: CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
+        },
     );
     assert!(world.add_scenery(
         0,
         2,
         2,
-        2000,
-        scene_typecode(2213),
-        (LocAngle::EAST << 6) + LocShape::CENTREPIECE_STRAIGHT,
-        1,
-        1,
-        0,
-        2000,
-        2000,
-        2000,
-        2000,
+        SceneryFootprint::SINGLE_TILE,
+        &Placement {
+            y: 2000,
+            typecode: scene_typecode(2213),
+            typecode2: (LocAngle::EAST << 6) + LocShape::CENTREPIECE_STRAIGHT,
+            heights: CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
+        },
     ));
     let sprite_index = world.last_sprite_index().expect("booth");
     let wall = cache
@@ -1387,15 +1428,19 @@ fn make_same_tile_west(include_wall: bool, include_booth: bool) -> Scene {
             0,
             tile_x,
             tile_z,
-            2000,
             1, // WSHAPE0[WEST]
             0,
-            scene_typecode(1602),
-            LocAngle::WEST,
-            2000,
-            2000,
-            2000,
-            2000,
+            &Placement {
+                y: 2000,
+                typecode: scene_typecode(1602),
+                typecode2: LocAngle::WEST,
+                heights: CornerHeights {
+                    sw: 2000,
+                    se: 2000,
+                    ne: 2000,
+                    nw: 2000,
+                },
+            },
         );
     }
     if include_booth {
@@ -1403,16 +1448,18 @@ fn make_same_tile_west(include_wall: bool, include_booth: bool) -> Scene {
             0,
             tile_x,
             tile_z,
-            2000,
-            scene_typecode(2213),
-            (LocAngle::EAST << 6) + LocShape::CENTREPIECE_STRAIGHT,
-            1,
-            1,
-            0,
-            2000,
-            2000,
-            2000,
-            2000,
+            SceneryFootprint::SINGLE_TILE,
+            &Placement {
+                y: 2000,
+                typecode: scene_typecode(2213),
+                typecode2: (LocAngle::EAST << 6) + LocShape::CENTREPIECE_STRAIGHT,
+                heights: CornerHeights {
+                    sw: 2000,
+                    se: 2000,
+                    ne: 2000,
+                    nw: 2000,
+                },
+            },
         ));
     }
     let mut rw = RenderWorld::new();
@@ -1566,32 +1613,41 @@ fn embedded_decor_scene() -> Scene {
         0,
         tile_x,
         tile_z,
-        2000,
         1,
         0,
-        scene_typecode(1911),
-        0,
-        2000,
-        2000,
-        2000,
-        2000,
+        &Placement {
+            y: 2000,
+            typecode: scene_typecode(1911),
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
+        },
     );
     {
         world.set_decor(
             0,
             tile_x,
             tile_z,
-            2000,
-            0,
-            0,
-            scene_typecode(1938),
-            LocShape::WALLDECOR_STRAIGHT_NOOFFSET,
-            0,
-            1,
-            2000,
-            2000,
-            2000,
-            2000,
+            DecorGeometry {
+                offset: (0, 0),
+                angle: 0,
+                wshape: 1,
+            },
+            &Placement {
+                y: 2000,
+                typecode: scene_typecode(1938),
+                typecode2: LocShape::WALLDECOR_STRAIGHT_NOOFFSET,
+                heights: CornerHeights {
+                    sw: 2000,
+                    se: 2000,
+                    ne: 2000,
+                    nw: 2000,
+                },
+            },
         );
     }
     let mut rw = RenderWorld::new();

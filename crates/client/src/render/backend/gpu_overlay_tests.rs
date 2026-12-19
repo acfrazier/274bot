@@ -2,6 +2,8 @@
 //! adapter failure is a failure, never a silently successful skipped proof.
 use super::*;
 use crate::client::{ClientConfig, ClientRevision};
+use crate::config::CornerHeights;
+use crate::core::build::{Placement, SceneryFootprint};
 use crate::dash3d::ClientNpc;
 use crate::graphics::Pix32;
 
@@ -366,21 +368,24 @@ fn busy_nav_does_not_accumulate_into_retained_scene() {
     assert_eq!(backend.render_bytes().gpu_vertex_live(), vertex_capacity);
     assert_eq!(backend.nav_mesh.retained_capacity(), a_nav_bytes);
 
+    let placement = Placement {
+        y: 0,
+        typecode: (2 << 29) | 1,
+        typecode2: 10,
+        heights: CornerHeights {
+            sw: 0,
+            se: 0,
+            ne: 0,
+            nw: 0,
+        },
+    };
     assert!(
         core.world.as_deref_mut().unwrap().add_scenery(
             0,
             2,
             3,
-            0,
-            (2 << 29) | 1,
-            10,
-            1,
-            1,
-            0,
-            0,
-            0,
-            0,
-            0,
+            SceneryFootprint::SINGLE_TILE,
+            &placement,
         ),
         "static loc fixture must be added"
     );
@@ -424,7 +429,7 @@ fn install_nav_scene_world(core: &mut Client) {
 }
 
 fn install_nav_scene_world_with_colour(core: &mut Client, ground_colour: i32) {
-    use crate::dash3d::TerrainOverlayShape;
+    use crate::dash3d::{GroundStamp, TerrainOverlayShape};
 
     core.ingame = true;
     core.scene_state = 2;
@@ -451,23 +456,25 @@ fn install_nav_scene_world_with_colour(core: &mut Client, ground_colour: i32) {
                     0,
                     x,
                     z,
-                    TerrainOverlayShape::PLAIN,
-                    0,
-                    -1,
-                    2000,
-                    2000,
-                    2000,
-                    2000,
-                    ground_colour,
-                    ground_colour,
-                    ground_colour,
-                    ground_colour,
-                    ground_colour,
-                    ground_colour,
-                    ground_colour,
-                    ground_colour,
-                    0,
-                    0,
+                    GroundStamp {
+                        shape: TerrainOverlayShape::PLAIN,
+                        rotation: 0,
+                        texture: -1,
+                        height_sw: 2000,
+                        height_se: 2000,
+                        height_ne: 2000,
+                        height_nw: 2000,
+                        colour_sw: ground_colour,
+                        colour_se: ground_colour,
+                        colour_ne: ground_colour,
+                        colour_nw: ground_colour,
+                        colour2_sw: ground_colour,
+                        colour2_se: ground_colour,
+                        colour2_ne: ground_colour,
+                        colour2_nw: ground_colour,
+                        overlay: 0,
+                        underlay: 0,
+                    },
                 );
         }
     }

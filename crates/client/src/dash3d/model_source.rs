@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use crate::config::Cache;
-use crate::dash3d::model::RenderModel;
+use crate::dash3d::model::{RenderModel, WorldRenderArgs};
 use crate::dash3d::{
     ClientEntity, ClientLocAnim, ClientNpc, ClientObj, ClientPlayer, ClientProj, MapSpotAnim, Model,
 };
@@ -223,10 +223,6 @@ impl SceneModel {
     /// `ModelSource.worldRender(...)` from client-ts: fetch the temp model,
     /// record its `minY`, then render. The `Model` variant renders its
     /// geometry directly (TS `Model` overrides `worldRender`).
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors the TS ModelSource.worldRender; render/world.rs passes the eye state positionally"
-    )]
     pub fn try_world_render(
         &mut self,
         cache: &Cache,
@@ -234,30 +230,10 @@ impl SceneModel {
         varps: &[i32],
         pix: &mut Pix3DDraw,
         surface: &mut Pix2D,
-        yaw: i32,
-        sin_eye_pitch: i32,
-        cos_eye_pitch: i32,
-        sin_eye_yaw: i32,
-        cos_eye_yaw: i32,
-        relative_x: i32,
-        relative_y: i32,
-        relative_z: i32,
-        typecode: i32,
+        args: WorldRenderArgs,
     ) -> Result<(), RenderLimit> {
         if let Some(model) = self.as_model() {
-            model.world_render(
-                pix,
-                surface,
-                yaw,
-                sin_eye_pitch,
-                cos_eye_pitch,
-                sin_eye_yaw,
-                cos_eye_yaw,
-                relative_x,
-                relative_y,
-                relative_z,
-                typecode,
-            )?;
+            model.world_render(pix, surface, args)?;
             return Ok(());
         }
         if let Some(model) = self.try_get_temp_model_for_render(cache, loop_cycle, varps)? {
@@ -271,22 +247,10 @@ impl SceneModel {
                 SceneModel::SpotAnim(anim) => anim.min_y = min_y,
                 SceneModel::Model(_) | SceneModel::Shared(_) => unreachable!(),
             }
-            model.world_render(
-                pix,
-                surface,
-                yaw,
-                sin_eye_pitch,
-                cos_eye_pitch,
-                sin_eye_yaw,
-                cos_eye_yaw,
-                relative_x,
-                relative_y,
-                relative_z,
-                typecode,
-            )?;
+            model.world_render(pix, surface, args)?;
         } else {
             #[cfg(feature = "render-diagnostics")]
-            crate::render::diagnostics::paint(typecode, "unresolved", 0, 0);
+            crate::render::diagnostics::paint(args.typecode, "unresolved", 0, 0);
         }
         Ok(())
     }

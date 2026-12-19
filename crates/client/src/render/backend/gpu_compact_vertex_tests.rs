@@ -1,6 +1,6 @@
 use super::{GpuBackend, GpuContext, SceneVertices, GPU_SCENE_LOCK, SCENE_H, SCENE_W};
 use crate::config::{Cache, CornerHeights};
-use crate::dash3d::Model;
+use crate::dash3d::{EyeTrig, Model, WorldRenderArgs};
 use crate::graphics::{Pix2D, Pix3D, Pix3DDraw};
 use crate::io::JagFile;
 use crate::render::backend::TextureHandle;
@@ -677,15 +677,17 @@ fn capture_model(
         .world_render(
             pix,
             &mut surface,
-            camera.model_yaw,
-            camera.sin_eye_pitch,
-            camera.cos_eye_pitch,
-            camera.sin_eye_yaw,
-            camera.cos_eye_yaw,
-            camera.relative_x,
-            camera.relative_y,
-            camera.relative_z,
-            0,
+            WorldRenderArgs {
+                yaw: camera.model_yaw,
+                eye: EyeTrig {
+                    sin_pitch: camera.sin_eye_pitch,
+                    cos_pitch: camera.cos_eye_pitch,
+                    sin_yaw: camera.sin_eye_yaw,
+                    cos_yaw: camera.cos_eye_yaw,
+                },
+                relative: [camera.relative_x, camera.relative_y, camera.relative_z],
+                typecode: 0,
+            },
         )
         .map_err(ProofFailure::Capture)?;
     pix.capture.take().ok_or_else(|| {

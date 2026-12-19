@@ -3,6 +3,8 @@
 // Task 3b: the placed model no longer lives here; the sim half keeps the
 // placement and typecodes, and `render::world::RenderWorld` decodes the
 // model lazily on first draw.
+use crate::config::CornerHeights;
+
 pub struct GroundDecor {
     pub y: i32,
     pub x: i32,
@@ -22,21 +24,16 @@ pub struct GroundDecor {
 }
 
 impl GroundDecor {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors the TS GroundDecor constructor; core/world.rs passes the placement positionally"
-    )]
-    pub fn new(
-        y: i32,
-        x: i32,
-        z: i32,
-        typecode: i32,
-        typecode2: i32,
-        h_sw: i32,
-        h_se: i32,
-        h_ne: i32,
-        h_nw: i32,
-    ) -> Self {
+    /// The TS `GroundDecor` constructor: `pos` is the scene `[x, y, z]` and
+    /// `heights` the decode heights the model is fetched with.
+    pub fn new(pos: [i32; 3], typecode: i32, typecode2: i32, heights: CornerHeights) -> Self {
+        let [x, y, z] = pos;
+        let CornerHeights {
+            sw: h_sw,
+            se: h_se,
+            ne: h_ne,
+            nw: h_nw,
+        } = heights;
         GroundDecor {
             y,
             x,

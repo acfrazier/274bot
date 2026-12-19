@@ -43,24 +43,37 @@ pub struct ClientProj {
     pub min_y: i32,
 }
 
+/// A projectile's flight as the zone packet launches it (the TS
+/// `ClientProj` constructor after `spotanim`/`level`): the source scene
+/// position `src_x`/`src_z` at height `h1`, the start and end cycles
+/// `t1`/`t2`, the launch `angle` and `startpos` offset, the `target`
+/// entity and the target height offset `h2`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ProjLaunch {
+    pub src_x: i32,
+    pub h1: i32,
+    pub src_z: i32,
+    pub t1: i32,
+    pub t2: i32,
+    pub angle: i32,
+    pub startpos: i32,
+    pub target: i32,
+    pub h2: i32,
+}
+
 impl ClientProj {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors the TS ClientProj constructor; the zone packet handlers pass the fields positionally"
-    )]
-    pub fn new(
-        spotanim: i32,
-        level: i32,
-        src_x: i32,
-        h1: i32,
-        src_z: i32,
-        t1: i32,
-        t2: i32,
-        angle: i32,
-        startpos: i32,
-        target: i32,
-        h2: i32,
-    ) -> Self {
+    pub fn new(spotanim: i32, level: i32, launch: ProjLaunch) -> Self {
+        let ProjLaunch {
+            src_x,
+            h1,
+            src_z,
+            t1,
+            t2,
+            angle,
+            startpos,
+            target,
+            h2,
+        } = launch;
         ClientProj {
             links: Links::new(0),
             spotanim,
@@ -243,9 +256,7 @@ impl ClientProj {
         model.try_calculate_normals_for_render(
             64 + spot.ambient,
             850 + spot.contrast,
-            -30,
-            -50,
-            -30,
+            [-30, -50, -30],
             true,
             budget,
         )?;
@@ -263,6 +274,6 @@ impl LinkableTrait for ClientProj {
     }
 
     fn sentinel() -> Self {
-        ClientProj::new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        ClientProj::new(0, 0, ProjLaunch::default())
     }
 }

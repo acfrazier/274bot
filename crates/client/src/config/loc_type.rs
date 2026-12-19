@@ -636,9 +636,7 @@ impl LocType {
         model.try_calculate_normals_for_render(
             (self.ambient & 0xff) + 64,
             (self.contrast & 0xff) * 5 + 768,
-            -50,
-            -10,
-            -50,
+            [-50, -10, -50],
             !self.sharelight,
             budget,
         )?;

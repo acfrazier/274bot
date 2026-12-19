@@ -466,15 +466,17 @@ impl ZoneOperation {
                 let mut proj = ClientProj::new(
                     id,
                     c.minusedlevel,
-                    x,
-                    get_av_h(&c.groundh, &c.mapl, x, z, c.minusedlevel) - h1,
-                    z,
-                    t1 + c.loop_cycle,
-                    t2 + c.loop_cycle,
-                    angle,
-                    startpos,
-                    target,
-                    h2,
+                    ProjLaunch {
+                        src_x: x,
+                        h1: get_av_h(&c.groundh, &c.mapl, x, z, c.minusedlevel) - h1,
+                        src_z: z,
+                        t1: t1 + c.loop_cycle,
+                        t2: t2 + c.loop_cycle,
+                        angle,
+                        startpos,
+                        target,
+                        h2,
+                    },
                 );
                 proj.set_target(
                     x2 as f64,

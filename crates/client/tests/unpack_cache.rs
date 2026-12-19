@@ -5,9 +5,10 @@
 use std::path::Path;
 
 use client::config::{Cache, CornerHeights};
+use client::core::build::Placement;
 use client::core::World;
 use client::dash3d::Model;
-use client::dash3d::{LocAngle, SceneModel, TerrainOverlayShape};
+use client::dash3d::{GroundStamp, LocAngle, SceneModel, TerrainOverlayShape};
 use client::graphics::{Pix2D, Pix3D, Pix3DDraw, PixMap};
 use client::io::JagFile;
 use client::render::world::SceneEye;
@@ -235,7 +236,24 @@ fn cpu_renders_maze_wall_and_textured_door() {
         let mut rw = RenderWorld::new();
         rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
             .unwrap();
-        world.set_wall(0, 1, 2, 2000, wall_type, 0, loc_id as i32, 0, 0, 0, 0, 0);
+        world.set_wall(
+            0,
+            1,
+            2,
+            wall_type,
+            0,
+            &Placement {
+                y: 2000,
+                typecode: loc_id as i32,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         rw.set_wall_model(&world, 0, 1, 2, Some(SceneModel::Model(model.into())), None)
             .unwrap();
         rw.share_light(&mut world, 64, 768, -50, -10, -50).unwrap();
@@ -293,23 +311,25 @@ fn flat_world() -> World {
                 0,
                 x,
                 z,
-                TerrainOverlayShape::PLAIN,
-                0,
-                -1,
-                0,
-                0,
-                0,
-                0,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                0,
-                0,
+                GroundStamp {
+                    shape: TerrainOverlayShape::PLAIN,
+                    rotation: 0,
+                    texture: -1,
+                    height_sw: 0,
+                    height_se: 0,
+                    height_ne: 0,
+                    height_nw: 0,
+                    colour_sw: SHADE,
+                    colour_se: SHADE,
+                    colour_ne: SHADE,
+                    colour_nw: SHADE,
+                    colour2_sw: SHADE,
+                    colour2_se: SHADE,
+                    colour2_ne: SHADE,
+                    colour2_nw: SHADE,
+                    overlay: 0,
+                    underlay: 0,
+                },
             );
         }
     }

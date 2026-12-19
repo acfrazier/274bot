@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use api::snapshot::{GameSnapshot, LocLayer, SceneView, WorldTile};
 use api::ClientRevision;
-use client_adapter::client_types::ClientConfig;
-use client_adapter::config::{Cache, IfType, IfTypeMut, LocType};
+use client_adapter::client_types::{ClientConfig, Placement};
+use client_adapter::config::{Cache, CornerHeights, IfType, IfTypeMut, LocType};
 use client_adapter::dash3d::{ClientPlayer, Model};
 use client_adapter::io::{Packet, ServerProt289};
 use client_adapter::Client;
@@ -110,7 +110,24 @@ fn plant_closed_gate(client: &mut Client) {
         .as_raw_mut()
         .world_mut()
         .expect("a standalone client keeps its 3D world")
-        .set_wall(0, PROBE.x, PROBE.z, 0, 0, 0, GATE << 14, 0, 0, 0, 0, 0);
+        .set_wall(
+            0,
+            PROBE.x,
+            PROBE.z,
+            0,
+            0,
+            &Placement {
+                y: 0,
+                typecode: GATE << 14,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
 }
 
 fn reset(client: &mut Client) {

@@ -1,7 +1,7 @@
 //! Offline fountain differential: the actual cache model is opt-in; the
 //! self-contained scanline-lighting regression runs without game assets.
 use client::config::{Cache, CornerHeights};
-use client::dash3d::Model;
+use client::dash3d::{EyeTrig, Model, WorldRenderArgs};
 use client::graphics::{Pix2D, Pix3D, Pix3DDraw};
 use client::io::JagFile;
 use client::render::backend::GpuBackend;
@@ -51,15 +51,17 @@ fn pixels(model: &Model, pix: &mut Pix3DDraw, pitch: i32, gpu: bool) -> (Vec<i32
         .world_render(
             pix,
             &mut surface,
-            0,
-            Pix3D::sin_table()[pitch as usize],
-            Pix3D::cos_table()[pitch as usize],
-            0,
-            65536,
-            6912 - 6720,
-            -eye_y,
-            7552 - eye_z,
-            0,
+            WorldRenderArgs {
+                yaw: 0,
+                eye: EyeTrig {
+                    sin_pitch: Pix3D::sin_table()[pitch as usize],
+                    cos_pitch: Pix3D::cos_table()[pitch as usize],
+                    sin_yaw: 0,
+                    cos_yaw: 65536,
+                },
+                relative: [6912 - 6720, -eye_y, 7552 - eye_z],
+                typecode: 0,
+            },
         )
         .expect("unscoped world_render stays within its render budget");
     (out, pix.capture.take().unwrap_or_default())
@@ -227,15 +229,17 @@ fn triangle_pixels(
             .world_render(
                 pix,
                 &mut surface,
-                0,
-                0,
-                65536,
-                0,
-                65536,
-                offset.0,
-                offset.1,
-                offset.2,
-                0,
+                WorldRenderArgs {
+                    yaw: 0,
+                    eye: EyeTrig {
+                        sin_pitch: 0,
+                        cos_pitch: 65536,
+                        sin_yaw: 0,
+                        cos_yaw: 65536,
+                    },
+                    relative: [offset.0, offset.1, offset.2],
+                    typecode: 0,
+                },
             )
             .expect("unscoped world_render stays within its render budget");
     }
@@ -485,8 +489,22 @@ fn textured_lighting_survives_vertex_buffer_growth() {
     let padding_faces = (1 << 20) / (3 * std::mem::size_of::<GpuVertex>()) + 1;
     for i in 0..=padding_faces {
         let face = if i == padding_faces { &model } else { &padding };
-        face.world_render(&mut pix, &mut surface, 0, 0, 65536, 0, 65536, 0, 0, 768, 0)
-            .expect("unscoped world_render stays within its render budget");
+        face.world_render(
+            &mut pix,
+            &mut surface,
+            WorldRenderArgs {
+                yaw: 0,
+                eye: EyeTrig {
+                    sin_pitch: 0,
+                    cos_pitch: 65536,
+                    sin_yaw: 0,
+                    cos_yaw: 65536,
+                },
+                relative: [0, 0, 768],
+                typecode: 0,
+            },
+        )
+        .expect("unscoped world_render stays within its render budget");
     }
     let mesh = pix.capture.take().unwrap();
     assert!(std::mem::size_of_val(mesh.vertices()) > 1 << 20);

@@ -22,8 +22,8 @@ use crate::core::world::{
     ground_h, tile_at, tile_at_mut, World, MAX_ACTIVE_OCCLUDERS, MAX_OCCLUDERS, OCCLUDER_LEVELS,
 };
 use crate::dash3d::{
-    model::RenderModel, wrapping_cross, ClientLocAnim, ClientObj, Ground, LocAngle, LocLayer,
-    LocShape, Model, QuickGround, SceneModel,
+    model::RenderModel, wrapping_cross, ClientLocAnim, ClientObj, EyeTrig, Ground, LocAngle,
+    LocAnimStart, LocLayer, LocShape, Model, QuickGround, SceneModel, WorldRenderArgs,
 };
 use crate::graphics::{Pix2D, Pix3D, Pix3DDraw, TextureSpace};
 use crate::render::budget::{
@@ -1292,18 +1292,13 @@ impl RenderWorld {
         heights: [i32; 4],
         loop_cycle: i32,
     ) -> Result<Option<SceneModel>, RenderLimit> {
-        let [h_sw, h_se, h_ne, h_nw] = heights;
+        let [sw, se, ne, nw] = heights;
+        let corners = CornerHeights { sw, se, ne, nw };
         Ok({
             let Some(loc) = Self::loc_at(cache, loc_id) else {
                 return Ok(None);
             };
             if loc.anim == -1 && !cache.loc_has_morph(loc_id as usize) {
-                let corners = CornerHeights {
-                    sw: h_sw,
-                    se: h_se,
-                    ne: h_ne,
-                    nw: h_nw,
-                };
                 let model = if let Some(budget) =
                     RenderBudget::current_resource(RenderResource::HeadModels)
                 {
@@ -1330,7 +1325,16 @@ impl RenderWorld {
                 model.map(SceneModel::Shared)
             } else {
                 Some(SceneModel::LocAnim(ClientLocAnim::new(
-                    cache, loc_id, shape, angle, h_sw, h_se, h_ne, h_nw, loc.anim, true, loop_cycle,
+                    cache,
+                    loc_id,
+                    shape,
+                    angle,
+                    corners,
+                    LocAnimStart {
+                        seq: loc.anim,
+                        random_frame: true,
+                        loop_cycle,
+                    },
                 )))
             }
         })
@@ -1376,6 +1380,12 @@ impl RenderWorld {
         let angle = info >> 6;
         let shape = info & 0x1f;
         let (h_sw, h_se, h_ne, h_nw) = (wall.h_sw, wall.h_se, wall.h_ne, wall.h_nw);
+        let corners = CornerHeights {
+            sw: h_sw,
+            se: h_se,
+            ne: h_ne,
+            nw: h_nw,
+        };
         let wall_key = (wall.typecode, wall.typecode2, wall.model2_state());
         let cached_model2 = if wall.anim_seq != -1 && wall.anim_shape != LocShape::WALL_L {
             let slot = self.slot(world, level, x, z)?;
@@ -1398,13 +1408,17 @@ impl RenderWorld {
                             loc_id,
                             2,
                             state.angle,
-                            state.h_sw,
-                            state.h_se,
-                            state.h_ne,
-                            state.h_nw,
-                            sequence,
-                            false,
-                            state.start_cycle,
+                            CornerHeights {
+                                sw: state.h_sw,
+                                se: state.h_se,
+                                ne: state.h_ne,
+                                nw: state.h_nw,
+                            },
+                            LocAnimStart {
+                                seq: sequence,
+                                random_frame: false,
+                                loop_cycle: state.start_cycle,
+                            },
                         ))
                     })
                 });
@@ -1414,13 +1428,12 @@ impl RenderWorld {
                         loc_id,
                         2,
                         wall.anim_angle + 4,
-                        h_sw,
-                        h_se,
-                        h_ne,
-                        h_nw,
-                        wall.anim_seq,
-                        false,
-                        loop_cycle,
+                        corners,
+                        LocAnimStart {
+                            seq: wall.anim_seq,
+                            random_frame: false,
+                            loop_cycle,
+                        },
                     ))),
                     Some(model2.unwrap_or_else(|| {
                         SceneModel::LocAnim(ClientLocAnim::new(
@@ -1428,13 +1441,12 @@ impl RenderWorld {
                             loc_id,
                             2,
                             (wall.anim_angle + 1) & 0x3,
-                            h_sw,
-                            h_se,
-                            h_ne,
-                            h_nw,
-                            wall.anim_seq,
-                            false,
-                            loop_cycle,
+                            corners,
+                            LocAnimStart {
+                                seq: wall.anim_seq,
+                                random_frame: false,
+                                loop_cycle,
+                            },
                         ))
                     })),
                 )
@@ -1448,13 +1460,17 @@ impl RenderWorld {
                                 loc_id,
                                 2,
                                 state.angle,
-                                state.h_sw,
-                                state.h_se,
-                                state.h_ne,
-                                state.h_nw,
-                                sequence,
-                                false,
-                                state.start_cycle,
+                                CornerHeights {
+                                    sw: state.h_sw,
+                                    se: state.h_se,
+                                    ne: state.h_ne,
+                                    nw: state.h_nw,
+                                },
+                                LocAnimStart {
+                                    seq: sequence,
+                                    random_frame: false,
+                                    loop_cycle: state.start_cycle,
+                                },
                             ))),
                             None => Self::decode_loc_model(
                                 loc_id,
@@ -1482,13 +1498,12 @@ impl RenderWorld {
                         loc_id,
                         wall.anim_shape,
                         wall.anim_angle,
-                        h_sw,
-                        h_se,
-                        h_ne,
-                        h_nw,
-                        wall.anim_seq,
-                        false,
-                        loop_cycle,
+                        corners,
+                        LocAnimStart {
+                            seq: wall.anim_seq,
+                            random_frame: false,
+                            loop_cycle,
+                        },
                     ))),
                     model2,
                 )
@@ -1543,13 +1558,17 @@ impl RenderWorld {
                 loc_id,
                 4,
                 0,
-                decor.h_sw,
-                decor.h_se,
-                decor.h_ne,
-                decor.h_nw,
-                decor.anim_seq,
-                false,
-                loop_cycle,
+                CornerHeights {
+                    sw: decor.h_sw,
+                    se: decor.h_se,
+                    ne: decor.h_ne,
+                    nw: decor.h_nw,
+                },
+                LocAnimStart {
+                    seq: decor.anim_seq,
+                    random_frame: false,
+                    loop_cycle,
+                },
             )))
         } else {
             Self::decode_loc_model(
@@ -1588,13 +1607,17 @@ impl RenderWorld {
                 loc_id,
                 LocShape::GROUND_DECOR,
                 gd.anim_angle,
-                gd.h_sw,
-                gd.h_se,
-                gd.h_ne,
-                gd.h_nw,
-                gd.anim_seq,
-                false,
-                loop_cycle,
+                CornerHeights {
+                    sw: gd.h_sw,
+                    se: gd.h_se,
+                    ne: gd.h_ne,
+                    nw: gd.h_nw,
+                },
+                LocAnimStart {
+                    seq: gd.anim_seq,
+                    random_frame: false,
+                    loop_cycle,
+                },
             )))
         } else if let Some(loc) = Self::loc_at(cache, loc_id) {
             if loc.anim == -1 && !cache.loc_has_morph(loc_id as usize) {
@@ -1613,13 +1636,17 @@ impl RenderWorld {
                     loc_id,
                     LocShape::GROUND_DECOR,
                     angle,
-                    gd.h_sw,
-                    gd.h_se,
-                    gd.h_ne,
-                    gd.h_nw,
-                    loc.anim,
-                    true,
-                    loop_cycle,
+                    CornerHeights {
+                        sw: gd.h_sw,
+                        se: gd.h_se,
+                        ne: gd.h_ne,
+                        nw: gd.h_nw,
+                    },
+                    LocAnimStart {
+                        seq: loc.anim,
+                        random_frame: true,
+                        loop_cycle,
+                    },
                 )))
             }
         } else {
@@ -1699,13 +1726,17 @@ impl RenderWorld {
                 loc_id,
                 sprite.anim_shape,
                 sprite.anim_angle,
-                sprite.h_sw,
-                sprite.h_se,
-                sprite.h_ne,
-                sprite.h_nw,
-                sprite.anim_seq,
-                false,
-                loop_cycle,
+                CornerHeights {
+                    sw: sprite.h_sw,
+                    se: sprite.h_se,
+                    ne: sprite.h_ne,
+                    nw: sprite.h_nw,
+                },
+                LocAnimStart {
+                    seq: sprite.anim_seq,
+                    random_frame: false,
+                    loop_cycle,
+                },
             )))
         } else {
             Self::decode_loc_model(
@@ -3684,10 +3715,12 @@ impl RenderWorld {
             let max_x = self.max_x;
             let min_z = self.min_z;
             let max_z = self.max_z;
-            let sin_pitch = self.camera_sin_x;
-            let cos_pitch = self.camera_cos_x;
-            let sin_yaw = self.camera_sin_y;
-            let cos_yaw = self.camera_cos_y;
+            let eye = EyeTrig {
+                sin_pitch: self.camera_sin_x,
+                cos_pitch: self.camera_cos_x,
+                sin_yaw: self.camera_sin_y,
+                cos_yaw: self.camera_cos_y,
+            };
             let original_level = tile_at(&world.squares, level, tile_x, tile_z)
                 .map(|t| t.original_level)
                 .unwrap_or(level);
@@ -3816,8 +3849,17 @@ impl RenderWorld {
                             .as_mut()
                         {
                             model.try_world_render(
-                                cache, loop_cycle, varps, pix, surface, 0, sin_pitch, cos_pitch,
-                                sin_yaw, cos_yaw, wall_x, wall_y, wall_z, typecode,
+                                cache,
+                                loop_cycle,
+                                varps,
+                                pix,
+                                surface,
+                                WorldRenderArgs {
+                                    yaw: 0,
+                                    eye,
+                                    relative: [wall_x, wall_y, wall_z],
+                                    typecode,
+                                },
                             )?;
                         }
                     }
@@ -3845,15 +3887,12 @@ impl RenderWorld {
                                 varps,
                                 pix,
                                 surface,
-                                yaw,
-                                sin_pitch,
-                                cos_pitch,
-                                sin_yaw,
-                                cos_yaw,
-                                x - cx,
-                                y - cy,
-                                z - cz,
-                                typecode,
+                                WorldRenderArgs {
+                                    yaw,
+                                    eye,
+                                    relative: [x - cx, y - cy, z - cz],
+                                    typecode,
+                                },
                             )?;
                         }
                     }
@@ -3983,8 +4022,17 @@ impl RenderWorld {
                                 fill_trace::record(tile_x, tile_z, FillKind::Wall, typecode);
                                 dump_loc_shades(tile_x, tile_z, typecode, "wall", model);
                                 model.try_world_render(
-                                    cache, loop_cycle, varps, pix, surface, 0, sin_pitch,
-                                    cos_pitch, sin_yaw, cos_yaw, wall_x, wall_y, wall_z, typecode,
+                                    cache,
+                                    loop_cycle,
+                                    varps,
+                                    pix,
+                                    surface,
+                                    WorldRenderArgs {
+                                        yaw: 0,
+                                        eye,
+                                        relative: [wall_x, wall_y, wall_z],
+                                        typecode,
+                                    },
                                 )?;
                                 submitted = true;
                             }
@@ -4006,8 +4054,17 @@ impl RenderWorld {
                                 fill_trace::record(tile_x, tile_z, FillKind::Wall, typecode);
                                 dump_loc_shades(tile_x, tile_z, typecode, "wall2", model);
                                 model.try_world_render(
-                                    cache, loop_cycle, varps, pix, surface, 0, sin_pitch,
-                                    cos_pitch, sin_yaw, cos_yaw, wall_x, wall_y, wall_z, typecode,
+                                    cache,
+                                    loop_cycle,
+                                    varps,
+                                    pix,
+                                    surface,
+                                    WorldRenderArgs {
+                                        yaw: 0,
+                                        eye,
+                                        relative: [wall_x, wall_y, wall_z],
+                                        typecode,
+                                    },
                                 )?;
                                 submitted = true;
                             }
@@ -4048,8 +4105,17 @@ impl RenderWorld {
                         {
                             dump_loc_shades(tile_x, tile_z, typecode, "decor", decor);
                             decor.try_world_render(
-                                cache, loop_cycle, varps, pix, surface, angle, sin_pitch,
-                                cos_pitch, sin_yaw, cos_yaw, decor_x, decor_y, decor_z, typecode,
+                                cache,
+                                loop_cycle,
+                                varps,
+                                pix,
+                                surface,
+                                WorldRenderArgs {
+                                    yaw: angle,
+                                    eye,
+                                    relative: [decor_x, decor_y, decor_z],
+                                    typecode,
+                                },
                             )?;
                             "resolved"
                         } else {
@@ -4099,15 +4165,12 @@ impl RenderWorld {
                                     varps,
                                     pix,
                                     surface,
-                                    angle * 512 + 256,
-                                    sin_pitch,
-                                    cos_pitch,
-                                    sin_yaw,
-                                    cos_yaw,
-                                    draw_x,
-                                    decor_y,
-                                    draw_z,
-                                    typecode,
+                                    WorldRenderArgs {
+                                        yaw: angle * 512 + 256,
+                                        eye,
+                                        relative: [draw_x, decor_y, draw_z],
+                                        typecode,
+                                    },
                                 )?;
                                 offset_submitted = true;
                             }
@@ -4129,15 +4192,12 @@ impl RenderWorld {
                                     varps,
                                     pix,
                                     surface,
-                                    (angle * 512 + 1280) & 0x7ff,
-                                    sin_pitch,
-                                    cos_pitch,
-                                    sin_yaw,
-                                    cos_yaw,
-                                    draw_x,
-                                    decor_y,
-                                    draw_z,
-                                    typecode,
+                                    WorldRenderArgs {
+                                        yaw: (angle * 512 + 1280) & 0x7ff,
+                                        eye,
+                                        relative: [draw_x, decor_y, draw_z],
+                                        typecode,
+                                    },
                                 )?;
                                 offset_submitted = true;
                             }
@@ -4187,8 +4247,17 @@ impl RenderWorld {
                             .as_mut()
                         {
                             model.try_world_render(
-                                cache, loop_cycle, varps, pix, surface, 0, sin_pitch, cos_pitch,
-                                sin_yaw, cos_yaw, gd_x, gd_y, gd_z, typecode,
+                                cache,
+                                loop_cycle,
+                                varps,
+                                pix,
+                                surface,
+                                WorldRenderArgs {
+                                    yaw: 0,
+                                    eye,
+                                    relative: [gd_x, gd_y, gd_z],
+                                    typecode,
+                                },
                             )?;
                         }
                     }
@@ -4205,22 +4274,49 @@ impl RenderWorld {
                                 self.obj_models_mut(&*world, level, tile_x, tile_z)?;
                             if let Some(model) = bottom.as_mut() {
                                 model.try_world_render(
-                                    cache, loop_cycle, varps, pix, surface, 0, sin_pitch,
-                                    cos_pitch, sin_yaw, cos_yaw, ox, oy, oz, typecode,
+                                    cache,
+                                    loop_cycle,
+                                    varps,
+                                    pix,
+                                    surface,
+                                    WorldRenderArgs {
+                                        yaw: 0,
+                                        eye,
+                                        relative: [ox, oy, oz],
+                                        typecode,
+                                    },
                                 )?;
                             }
 
                             if let Some(model) = middle.as_mut() {
                                 model.try_world_render(
-                                    cache, loop_cycle, varps, pix, surface, 0, sin_pitch,
-                                    cos_pitch, sin_yaw, cos_yaw, ox, oy, oz, typecode,
+                                    cache,
+                                    loop_cycle,
+                                    varps,
+                                    pix,
+                                    surface,
+                                    WorldRenderArgs {
+                                        yaw: 0,
+                                        eye,
+                                        relative: [ox, oy, oz],
+                                        typecode,
+                                    },
                                 )?;
                             }
 
                             if let Some(model) = top.as_mut() {
                                 model.try_world_render(
-                                    cache, loop_cycle, varps, pix, surface, 0, sin_pitch,
-                                    cos_pitch, sin_yaw, cos_yaw, ox, oy, oz, typecode,
+                                    cache,
+                                    loop_cycle,
+                                    varps,
+                                    pix,
+                                    surface,
+                                    WorldRenderArgs {
+                                        yaw: 0,
+                                        eye,
+                                        relative: [ox, oy, oz],
+                                        typecode,
+                                    },
                                 )?;
                             }
                         }
@@ -4313,8 +4409,17 @@ impl RenderWorld {
                                 #[cfg(test)]
                                 fill_trace::record(tile_x, tile_z, FillKind::Wall, typecode);
                                 model.try_world_render(
-                                    cache, loop_cycle, varps, pix, surface, 0, sin_pitch,
-                                    cos_pitch, sin_yaw, cos_yaw, wall_x, wall_y, wall_z, typecode,
+                                    cache,
+                                    loop_cycle,
+                                    varps,
+                                    pix,
+                                    surface,
+                                    WorldRenderArgs {
+                                        yaw: 0,
+                                        eye,
+                                        relative: [wall_x, wall_y, wall_z],
+                                        typecode,
+                                    },
                                 )?;
                             }
                         }
@@ -4555,15 +4660,12 @@ impl RenderWorld {
                                 varps,
                                 pix,
                                 surface,
-                                yaw,
-                                sin_pitch,
-                                cos_pitch,
-                                sin_yaw,
-                                cos_yaw,
-                                sx - cx,
-                                sy - cy,
-                                sz - cz,
-                                typecode,
+                                WorldRenderArgs {
+                                    yaw,
+                                    eye,
+                                    relative: [sx - cx, sy - cy, sz - cz],
+                                    typecode,
+                                },
                             )?;
                             sprite_submitted = true;
                         }
@@ -4670,15 +4772,12 @@ impl RenderWorld {
                             varps,
                             pix,
                             surface,
-                            0,
-                            sin_pitch,
-                            cos_pitch,
-                            sin_yaw,
-                            cos_yaw,
-                            ox,
-                            oy - height,
-                            oz,
-                            typecode,
+                            WorldRenderArgs {
+                                yaw: 0,
+                                eye,
+                                relative: [ox, oy - height, oz],
+                                typecode,
+                            },
                         )?;
                     }
 
@@ -4689,15 +4788,12 @@ impl RenderWorld {
                             varps,
                             pix,
                             surface,
-                            0,
-                            sin_pitch,
-                            cos_pitch,
-                            sin_yaw,
-                            cos_yaw,
-                            ox,
-                            oy - height,
-                            oz,
-                            typecode,
+                            WorldRenderArgs {
+                                yaw: 0,
+                                eye,
+                                relative: [ox, oy - height, oz],
+                                typecode,
+                            },
                         )?;
                     }
 
@@ -4708,15 +4804,12 @@ impl RenderWorld {
                             varps,
                             pix,
                             surface,
-                            0,
-                            sin_pitch,
-                            cos_pitch,
-                            sin_yaw,
-                            cos_yaw,
-                            ox,
-                            oy - height,
-                            oz,
-                            typecode,
+                            WorldRenderArgs {
+                                yaw: 0,
+                                eye,
+                                relative: [ox, oy - height, oz],
+                                typecode,
+                            },
                         )?;
                     }
                 }
@@ -4758,8 +4851,17 @@ impl RenderWorld {
                         {
                             dump_loc_shades(tile_x, tile_z, typecode, "decor", decor);
                             decor.try_world_render(
-                                cache, loop_cycle, varps, pix, surface, angle, sin_pitch,
-                                cos_pitch, sin_yaw, cos_yaw, decor_x, decor_y, decor_z, typecode,
+                                cache,
+                                loop_cycle,
+                                varps,
+                                pix,
+                                surface,
+                                WorldRenderArgs {
+                                    yaw: angle,
+                                    eye,
+                                    relative: [decor_x, decor_y, decor_z],
+                                    typecode,
+                                },
                             )?;
                             "resolved"
                         } else {
@@ -4809,15 +4911,12 @@ impl RenderWorld {
                                     varps,
                                     pix,
                                     surface,
-                                    angle * 512 + 256,
-                                    sin_pitch,
-                                    cos_pitch,
-                                    sin_yaw,
-                                    cos_yaw,
-                                    draw_x,
-                                    decor_y,
-                                    draw_z,
-                                    typecode,
+                                    WorldRenderArgs {
+                                        yaw: angle * 512 + 256,
+                                        eye,
+                                        relative: [draw_x, decor_y, draw_z],
+                                        typecode,
+                                    },
                                 )?;
                                 offset_submitted = true;
                             }
@@ -4839,15 +4938,12 @@ impl RenderWorld {
                                     varps,
                                     pix,
                                     surface,
-                                    (angle * 512 + 1280) & 0x7ff,
-                                    sin_pitch,
-                                    cos_pitch,
-                                    sin_yaw,
-                                    cos_yaw,
-                                    draw_x,
-                                    decor_y,
-                                    draw_z,
-                                    typecode,
+                                    WorldRenderArgs {
+                                        yaw: (angle * 512 + 1280) & 0x7ff,
+                                        eye,
+                                        relative: [draw_x, decor_y, draw_z],
+                                        typecode,
+                                    },
                                 )?;
                                 offset_submitted = true;
                             }
@@ -4904,8 +5000,17 @@ impl RenderWorld {
                                 fill_trace::record(tile_x, tile_z, FillKind::Wall, typecode);
                                 dump_loc_shades(tile_x, tile_z, typecode, "wall2", model);
                                 model.try_world_render(
-                                    cache, loop_cycle, varps, pix, surface, 0, sin_pitch,
-                                    cos_pitch, sin_yaw, cos_yaw, wall_x, wall_y, wall_z, typecode,
+                                    cache,
+                                    loop_cycle,
+                                    varps,
+                                    pix,
+                                    surface,
+                                    WorldRenderArgs {
+                                        yaw: 0,
+                                        eye,
+                                        relative: [wall_x, wall_y, wall_z],
+                                        typecode,
+                                    },
                                 )?;
                                 submitted = true;
                             }
@@ -4927,8 +5032,17 @@ impl RenderWorld {
                                 fill_trace::record(tile_x, tile_z, FillKind::Wall, typecode);
                                 dump_loc_shades(tile_x, tile_z, typecode, "wall", model);
                                 model.try_world_render(
-                                    cache, loop_cycle, varps, pix, surface, 0, sin_pitch,
-                                    cos_pitch, sin_yaw, cos_yaw, wall_x, wall_y, wall_z, typecode,
+                                    cache,
+                                    loop_cycle,
+                                    varps,
+                                    pix,
+                                    surface,
+                                    WorldRenderArgs {
+                                        yaw: 0,
+                                        eye,
+                                        relative: [wall_x, wall_y, wall_z],
+                                        typecode,
+                                    },
                                 )?;
                                 submitted = true;
                             }
@@ -7088,9 +7202,10 @@ mod fill_java_order_tests {
         fill_trace, sprite_farther_than, FillEvent, FillKind, ModelContext, RenderWorld, SceneEye,
         SpriteRank,
     };
-    use crate::config::Cache;
+    use crate::config::{Cache, CornerHeights};
+    use crate::core::build::{Placement, SceneryFootprint};
     use crate::core::World;
-    use crate::dash3d::{Model, SceneModel, TerrainOverlayShape};
+    use crate::dash3d::{GroundStamp, Model, SceneModel, TerrainOverlayShape};
     use crate::graphics::{Pix2D, Pix3D, Pix3DDraw, PixMap};
 
     #[test]
@@ -7188,23 +7303,25 @@ mod fill_java_order_tests {
             0,
             x,
             z,
-            TerrainOverlayShape::PLAIN,
-            0,
-            -1,
-            0,
-            0,
-            0,
-            0,
-            SHADE,
-            SHADE,
-            SHADE,
-            SHADE,
-            SHADE,
-            SHADE,
-            SHADE,
-            SHADE,
-            0,
-            0,
+            GroundStamp {
+                shape: TerrainOverlayShape::PLAIN,
+                rotation: 0,
+                texture: -1,
+                height_sw: 0,
+                height_se: 0,
+                height_ne: 0,
+                height_nw: 0,
+                colour_sw: SHADE,
+                colour_se: SHADE,
+                colour_ne: SHADE,
+                colour_nw: SHADE,
+                colour2_sw: SHADE,
+                colour2_se: SHADE,
+                colour2_ne: SHADE,
+                colour2_nw: SHADE,
+                overlay: 0,
+                underlay: 0,
+            },
         );
     }
 
@@ -7242,7 +7359,27 @@ mod fill_java_order_tests {
         typecode: i32,
         (width, length): (i32, i32),
     ) {
-        world.add_scenery(0, x, z, 2000, typecode, 0, width, length, 0, 0, 0, 0, 0);
+        world.add_scenery(
+            0,
+            x,
+            z,
+            SceneryFootprint {
+                width,
+                length,
+                yaw: 0,
+            },
+            &Placement {
+                y: 2000,
+                typecode,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         let index = world.last_sprite_index().expect("sprite pushed");
         rw.set_sprite_model(world, index, Some(SceneModel::Model(model.into())))
             .unwrap();
@@ -7256,7 +7393,24 @@ mod fill_java_order_tests {
         typecode: i32,
         angle1: i32,
     ) {
-        world.set_wall(0, x, z, 2000, angle1, 0, typecode, 0, 0, 0, 0, 0);
+        world.set_wall(
+            0,
+            x,
+            z,
+            angle1,
+            0,
+            &Placement {
+                y: 2000,
+                typecode,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         rw.set_wall_model(
             world,
             0,
@@ -7450,7 +7604,7 @@ mod fill_java_order_tests {
         let mut world = sparse_world(16, &[(7, 8), (8, 8)]);
         let mut rw = RenderWorld::new();
         let index = world
-            .add_dynamic(0, 7 * 128 + 120, 2000, 8 * 128 + 64, 200, 0, 60, false)
+            .add_dynamic(0, [7 * 128 + 120, 2000, 8 * 128 + 64], 200, 0, 60, false)
             .unwrap();
         rw.set_sprite_model(
             &world,
@@ -7511,6 +7665,7 @@ mod fill_java_order_tests {
 mod wall_anim_377_tests {
     use super::*;
     use crate::config::{runtime_377::InterfaceFields377, CacheRevision377};
+    use crate::core::build::Placement;
     use crate::dash3d::wall::WallModel2State;
     use std::sync::Arc;
 
@@ -7532,7 +7687,24 @@ mod wall_anim_377_tests {
     fn wall_world(placement_shape: i32) -> World {
         let mut world = World::new(vec![vec![vec![0; 3]; 3]; 1], 2, 1, 2);
         world.fill_base_level(0);
-        world.set_wall(0, 0, 0, 0, 0, 0, 100 << 14, placement_shape, 10, 20, 30, 40);
+        world.set_wall(
+            0,
+            0,
+            0,
+            0,
+            0,
+            &Placement {
+                y: 0,
+                typecode: 100 << 14,
+                typecode2: placement_shape,
+                heights: CornerHeights {
+                    sw: 10,
+                    se: 20,
+                    ne: 30,
+                    nw: 40,
+                },
+            },
+        );
         world
     }
 
@@ -7613,13 +7785,17 @@ mod wall_anim_377_tests {
             100,
             2,
             state.angle,
-            state.h_sw,
-            state.h_se,
-            state.h_ne,
-            state.h_nw,
-            state.sequence.expect("animated fixture"),
-            false,
-            state.start_cycle,
+            CornerHeights {
+                sw: state.h_sw,
+                se: state.h_se,
+                ne: state.h_ne,
+                nw: state.h_nw,
+            },
+            LocAnimStart {
+                seq: state.sequence.expect("animated fixture"),
+                random_frame: false,
+                loop_cycle: state.start_cycle,
+            },
         ));
         let mut renderer = RenderWorld::new();
         renderer
@@ -7688,7 +7864,10 @@ mod wall_anim_377_tests {
 #[cfg(test)]
 mod ground_decor_anim_tests {
     use super::{RenderWorld, SceneModel};
-    use crate::config::{runtime_377::InterfaceFields377, Cache, CacheRevision377, LocType};
+    use crate::config::{
+        runtime_377::InterfaceFields377, Cache, CacheRevision377, CornerHeights, LocType,
+    };
+    use crate::core::build::Placement;
     use crate::core::world::World;
 
     fn cache(revision_377: bool) -> Cache {
@@ -7719,7 +7898,22 @@ mod ground_decor_anim_tests {
             let cache = cache(revision_377);
             let mut world = World::new(vec![vec![vec![0; 2]; 2]; 1], 1, 1, 1);
             world.fill_base_level(0);
-            world.set_ground_decor(0, 0, 0, 0, 0, (placement_angle << 6) | 22, 10, 20, 30, 40);
+            world.set_ground_decor(
+                0,
+                0,
+                0,
+                &Placement {
+                    y: 0,
+                    typecode: 0,
+                    typecode2: (placement_angle << 6) | 22,
+                    heights: CornerHeights {
+                        sw: 10,
+                        se: 20,
+                        ne: 30,
+                        nw: 40,
+                    },
+                },
+            );
             let mut renderer = RenderWorld::new();
 
             match renderer
@@ -7743,6 +7937,7 @@ mod ground_decor_anim_tests {
 #[cfg(test)]
 mod budget_capture_tests {
     use super::*;
+    use crate::dash3d::GroundStamp;
     use crate::graphics::PixMap;
     use crate::render::budget::RenderBudgetLimits;
     use crate::test_allocator::ALLOCATION_CALLS;
@@ -7763,7 +7958,28 @@ mod budget_capture_tests {
 
     fn stamp_ground(world: &mut World, shape: i32) {
         world.set_ground(
-            0, 1, 1, shape, 0, -1, 0, 0, 0, 0, 100, 100, 100, 100, 100, 100, 100, 100, 0, 0,
+            0,
+            1,
+            1,
+            GroundStamp {
+                shape,
+                rotation: 0,
+                texture: -1,
+                height_sw: 0,
+                height_se: 0,
+                height_ne: 0,
+                height_nw: 0,
+                colour_sw: 100,
+                colour_se: 100,
+                colour_ne: 100,
+                colour_nw: 100,
+                colour2_sw: 100,
+                colour2_se: 100,
+                colour2_ne: 100,
+                colour2_nw: 100,
+                overlay: 0,
+                underlay: 0,
+            },
         );
     }
 
@@ -7860,10 +8076,10 @@ mod budget_capture_tests {
 
         let mut world = World::new(vec![vec![vec![0; 5]; 5]], 4, 1, 4);
         let mut render = RenderWorld::new();
-        let index = world.add_dynamic(0, 192, 0, 192, 1, 0, 0, false).unwrap();
+        let index = world.add_dynamic(0, [192, 0, 192], 1, 0, 0, false).unwrap();
         render.remove_sprites(&mut world);
         assert_eq!(
-            world.add_dynamic(0, 192, 0, 192, 1, 0, 0, false),
+            world.add_dynamic(0, [192, 0, 192], 1, 0, 0, false),
             Some(index)
         );
         let error = render
@@ -7904,7 +8120,7 @@ mod budget_capture_tests {
         stamp_ground(&mut world, 13);
         let mut render = RenderWorld::new();
         render.prepare_dynamic_storage(&mut world).unwrap();
-        world.add_dynamic(0, 192, 0, 192, 1, 0, 0, false).unwrap();
+        world.add_dynamic(0, [192, 0, 192], 1, 0, 0, false).unwrap();
         let mut target = SceneMesh::default();
         target.prepare_budget().unwrap();
         triangle(&mut target).unwrap();
@@ -7996,7 +8212,7 @@ mod budget_capture_tests {
         let mut surface = Pix2D::with_pixels(&mut map.pixels, map.width, map.height);
         pix.set_render_clipping(&surface);
         let error = model
-            .obj_render(&mut pix, &mut surface, 0, 0, 0, 0, 0, 0, 512)
+            .obj_render(&mut pix, &mut surface, [0, 0, 0], 0, [0, 0, 512])
             .expect_err("zero capture budget must reject the obj_render face");
         assert_eq!(error.resource(), RenderResource::Capture);
         assert_eq!(

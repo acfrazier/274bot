@@ -260,6 +260,29 @@ impl Clone for Model {
     }
 }
 
+/// The eye orientation one frame projects with: the sine and cosine of the
+/// eye pitch and yaw (TS `sinEyePitch`, `cosEyePitch`, `sinEyeYaw`,
+/// `cosEyeYaw`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EyeTrig {
+    pub sin_pitch: i32,
+    pub cos_pitch: i32,
+    pub sin_yaw: i32,
+    pub cos_yaw: i32,
+}
+
+/// One TS `worldRender(yaw, sinEyePitch, cosEyePitch, sinEyeYaw, cosEyeYaw,
+/// relativeX, relativeY, relativeZ, typecode)` call: the model's own `yaw`,
+/// the frame's `eye`, the model origin `relative` to the eye as `[x, y, z]`
+/// and the pick `typecode`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorldRenderArgs {
+    pub yaw: i32,
+    pub eye: EyeTrig,
+    pub relative: [i32; 3],
+    pub typecode: i32,
+}
+
 /// A model container that allocates budget metadata only for charged geometry.
 /// The uncharged variant keeps the legacy inline layout in caches and scenes.
 #[expect(
@@ -429,20 +452,17 @@ impl RenderModel {
         self.resize_render_charge(budget, self.as_ref().retained_bytes())
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors calculate_normals plus the budget; config/*_type.rs pass the light positionally"
-    )]
+    /// Budgeted `calculate_normals`; `light` is the `[x, y, z]` light
+    /// direction.
     pub fn try_calculate_normals_for_render(
         &mut self,
         ambient: i32,
         contrast: i32,
-        x: i32,
-        y: i32,
-        z: i32,
+        light: [i32; 3],
         do_not_share_light: bool,
         budget: &ByteBudget,
     ) -> Result<(), RenderLimit> {
+        let [x, y, z] = light;
         let peak = self
             .checked_calculate_normals_peak_bytes(do_not_share_light)
             .ok_or_else(|| Model::render_error_for_overflow(budget))?;
@@ -2651,25 +2671,20 @@ impl Model {
 
     /// `Model.objRender(pitch, yaw, roll, eyePitch, eyeX, eyeY, eyeZ)` from
     /// client-ts: draws the model from eye-space offsets (mapview sprite
-    /// overlays, entity decorations). Projection statics live on `pix`; the
-    /// near plane is not guarded — TS relies on `render2`'s winding test
-    /// dropping the garbage triangles.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors the TS Model.objRender; config/obj_type.rs and render/ pass the eye positionally"
-    )]
+    /// overlays, entity decorations). `rotation` is the model's
+    /// `[pitch, yaw, roll]` and `eye` the `[x, y, z]` eye offset.
+    /// Projection statics live on `pix`; the near plane is not guarded — TS
+    /// relies on `render2`'s winding test dropping the garbage triangles.
     pub fn obj_render(
         &self,
         pix: &mut Pix3DDraw,
         surface: &mut Pix2D,
-        pitch: i32,
-        yaw: i32,
-        roll: i32,
+        rotation: [i32; 3],
         eye_pitch: i32,
-        eye_x: i32,
-        eye_y: i32,
-        eye_z: i32,
+        eye: [i32; 3],
     ) -> Result<(), RenderLimit> {
+        let [pitch, yaw, roll] = rotation;
+        let [eye_x, eye_y, eye_z] = eye;
         let sin_table = Pix3D::sin_table();
         let cos_table = Pix3D::cos_table();
         let sin_pitch = sin_table.get(pitch as usize).copied().unwrap_or(0);
@@ -2780,31 +2795,32 @@ impl Model {
     }
 
     /// `Model.worldRender(yaw, sinEyePitch, cosEyePitch, sinEyeYaw,
-    /// cosEyeYaw, relativeX, relativeY, relativeZ, typecode)` from client-ts,
-    /// 1:1 including the `typecode > 0 && mouseCheck` pick append. The TS
-    /// `Pix3D`/`Model` statics (origin, `hclip`, `trans`, the projection
-    /// scratch, the mouse pick state) live on `pix`; the TS `Pix2D` statics
+    /// cosEyeYaw, relativeX, relativeY, relativeZ, typecode)` from client-ts
+    /// (the arguments travel as one [`WorldRenderArgs`]), 1:1 including the
+    /// `typecode > 0 && mouseCheck` pick append. The TS `Pix3D`/`Model`
+    /// statics (origin, `hclip`, `trans`, the projection scratch, the mouse
+    /// pick state) live on `pix`; the TS `Pix2D` statics
     /// (`maxX`/`maxY`/`sizeX`) become the bound `surface`. The viewport
     /// frustum tests use TS wrap semantics (relative coordinates and the trig
     /// values overflow i32 in the products).
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors the TS Model.worldRender; model_source.rs and tests pass the eye positionally"
-    )]
     pub fn world_render(
         &self,
         pix: &mut Pix3DDraw,
         surface: &mut Pix2D,
-        yaw: i32,
-        sin_eye_pitch: i32,
-        cos_eye_pitch: i32,
-        sin_eye_yaw: i32,
-        cos_eye_yaw: i32,
-        relative_x: i32,
-        relative_y: i32,
-        relative_z: i32,
-        typecode: i32,
+        args: WorldRenderArgs,
     ) -> Result<(), RenderLimit> {
+        let WorldRenderArgs {
+            yaw,
+            eye:
+                EyeTrig {
+                    sin_pitch: sin_eye_pitch,
+                    cos_pitch: cos_eye_pitch,
+                    sin_yaw: sin_eye_yaw,
+                    cos_yaw: cos_eye_yaw,
+                },
+            relative: [relative_x, relative_y, relative_z],
+            typecode,
+        } = args;
         let z_prime = (relative_z
             .wrapping_mul(cos_eye_yaw)
             .wrapping_sub(relative_x.wrapping_mul(sin_eye_yaw)))

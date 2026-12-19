@@ -10,7 +10,7 @@
 use std::sync::OnceLock;
 
 use super::retained_camera::OverlayCameraScope;
-use crate::client::client::Client;
+use crate::client::client::{Client, Scrollbar};
 use crate::graphics::{Colour, Pix2D, Pix3D};
 use crate::render::backend::{FrameKind, FrameOutput, RenderBackend, RenderFault, SceneProgress};
 use crate::render::budget::RenderLimit;
@@ -990,11 +990,13 @@ impl RenderBackend for CpuBackend {
                         core.do_scrollbar(
                             core.shell.mouse_x - 17,
                             core.shell.mouse_y - 357,
-                            core.chat_scroll_height,
-                            77,
+                            Scrollbar {
+                                left: 463,
+                                top: 0,
+                                height: 77,
+                                scrollable_height: core.chat_scroll_height,
+                            },
                             false,
-                            463,
-                            0,
                             -1,
                         );
                     }

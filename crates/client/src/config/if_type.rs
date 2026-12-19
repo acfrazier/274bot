@@ -785,7 +785,7 @@ impl IfTypeView<'_> {
         if secondary != -1 {
             tmp.animate(secondary);
         }
-        tmp.try_calculate_normals_for_render(64, 768, -50, -10, -50, true, budget)?;
+        tmp.try_calculate_normals_for_render(64, 768, [-50, -10, -50], true, budget)?;
         Ok(Some(tmp))
     }
 }

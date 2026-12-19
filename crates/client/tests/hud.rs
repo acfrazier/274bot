@@ -9,7 +9,9 @@ mod isolation;
 use isolation::IsolatedClient;
 use std::sync::Arc;
 
-use client::client::{CheatAdmission, CheatRefusal, CheatSend, Client, ClientConfig, ClientPlayer};
+use client::client::{
+    CheatAdmission, CheatRefusal, CheatSend, Client, ClientConfig, ClientPlayer, Scrollbar,
+};
 use client::config::if_type::{ButtonType, ComponentType, IfType, IfTypeMut};
 use client::config::{ObjType, SeqType, VarpType};
 use client::graphics::{Colour, Pix2D, Pix8, PixMap};
@@ -1492,7 +1494,18 @@ fn do_scrollbar_up_arrow_decreases_pos() {
     c.set_iface(0, com);
     c.set_iface_mut(0, com_mut);
     // x,y inside the top 16×16 at left=463 top=0 → pass x=463 y=0
-    c.do_scrollbar(463, 0, 200, 77, true, 463, 0, 0);
+    c.do_scrollbar(
+        463,
+        0,
+        Scrollbar {
+            left: 463,
+            top: 0,
+            height: 77,
+            scrollable_height: 200,
+        },
+        true,
+        0,
+    );
     assert_eq!(c.if_(0).unwrap().scroll_pos, 36); // - scroll_cycle*4
     assert!(c.redraw_side);
 }

@@ -22,24 +22,37 @@ pub struct ClientLocAnim {
     pub min_y: i32,
 }
 
+/// How a [`ClientLocAnim`] starts: the anim `seq` (`-1` = none), whether
+/// it begins on a random frame, and the client `loopCycle` it starts at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LocAnimStart {
+    pub seq: i32,
+    pub random_frame: bool,
+    pub loop_cycle: i32,
+}
+
 impl ClientLocAnim {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors the TS ClientLocAnim constructor; render/world.rs passes the loc inputs positionally"
-    )]
+    /// The TS `ClientLocAnim` constructor for loc `index` with `shape` and
+    /// `angle`; `heights` are the corner heights the model is skewed onto.
     pub fn new(
         cache: &Cache,
         index: i32,
         shape: i32,
         angle: i32,
-        height_sw: i32,
-        height_se: i32,
-        height_ne: i32,
-        height_nw: i32,
-        seq: i32,
-        random_frame: bool,
-        loop_cycle: i32,
+        heights: CornerHeights,
+        start: LocAnimStart,
     ) -> Self {
+        let CornerHeights {
+            sw: height_sw,
+            se: height_se,
+            ne: height_ne,
+            nw: height_nw,
+        } = heights;
+        let LocAnimStart {
+            seq,
+            random_frame,
+            loop_cycle,
+        } = start;
         let anim = usize::try_from(seq).ok();
         let mut anim_cycle = loop_cycle.wrapping_sub(i32::from(cache.revision_377.is_some()));
         let mut anim_frame = 0;

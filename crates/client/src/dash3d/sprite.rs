@@ -10,6 +10,18 @@
 // draw. `cycle`/`distance` stay here: they are per-frame render-pass
 // stamps that ride on the shared arena exactly like `Square.draw_front`/
 // `draw_back` ride on the sim tile grid.
+use crate::config::CornerHeights;
+
+/// The tiles a sprite covers, inclusive (TS `minTileX`, `maxTileX`,
+/// `minTileZ`, `maxTileZ`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TileSpan {
+    pub min_x: i32,
+    pub max_x: i32,
+    pub min_z: i32,
+    pub max_z: i32,
+}
+
 pub struct Sprite {
     pub level: i32,
     pub y: i32,
@@ -41,27 +53,31 @@ pub struct Sprite {
 }
 
 impl Sprite {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors the TS Sprite constructor; core/world.rs passes the placement positionally"
-    )]
+    /// The TS `Sprite` constructor: `pos` is the scene `[x, y, z]`, `span`
+    /// the covered tiles and `heights` the decode heights the model is
+    /// fetched with.
     pub fn new(
         level: i32,
-        y: i32,
-        x: i32,
-        z: i32,
+        pos: [i32; 3],
         yaw: i32,
-        min_tile_x: i32,
-        max_tile_x: i32,
-        min_tile_z: i32,
-        max_tile_z: i32,
+        span: TileSpan,
         typecode: i32,
         typecode2: i32,
-        h_sw: i32,
-        h_se: i32,
-        h_ne: i32,
-        h_nw: i32,
+        heights: CornerHeights,
     ) -> Self {
+        let [x, y, z] = pos;
+        let TileSpan {
+            min_x: min_tile_x,
+            max_x: max_tile_x,
+            min_z: min_tile_z,
+            max_z: max_tile_z,
+        } = span;
+        let CornerHeights {
+            sw: h_sw,
+            se: h_se,
+            ne: h_ne,
+            nw: h_nw,
+        } = heights;
         Sprite {
             level,
             y,

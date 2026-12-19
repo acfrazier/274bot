@@ -110,8 +110,7 @@ fn load_ground_opcode_zero_uses_perlin_terrain() {
             std::sync::Arc::<client::core::world::LevelHeightmaps>::make_mut(&mut client.groundh),
             std::sync::Arc::<Vec<Vec<Vec<u8>>>>::make_mut(&mut client.mapl),
             map.data(),
-            352,
-            352,
+            (352, 352),
             0,
             0,
         );
@@ -150,8 +149,7 @@ fn load_ground_opcode_one_sets_explicit_height() {
             std::sync::Arc::<client::core::world::LevelHeightmaps>::make_mut(&mut client.groundh),
             std::sync::Arc::<Vec<Vec<Vec<u8>>>>::make_mut(&mut client.mapl),
             map.data(),
-            352,
-            352,
+            (352, 352),
             0,
             0,
         );
@@ -179,8 +177,7 @@ fn load_ground_writes_client_mapl_flags() {
             std::sync::Arc::<client::core::world::LevelHeightmaps>::make_mut(&mut client.groundh),
             std::sync::Arc::<Vec<Vec<Vec<u8>>>>::make_mut(&mut client.mapl),
             &src,
-            0,
-            0,
+            (0, 0),
             0,
             0,
         );
@@ -198,8 +195,7 @@ fn load_ground_writes_client_mapl_flags() {
             std::sync::Arc::<client::core::world::LevelHeightmaps>::make_mut(&mut client.groundh),
             std::sync::Arc::<Vec<Vec<Vec<u8>>>>::make_mut(&mut client.mapl),
             &src,
-            0,
-            0,
+            (0, 0),
             0,
             0,
         );

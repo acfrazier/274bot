@@ -15,7 +15,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use client::client::{Client, ClientConfig, ClientPlayer, ClientRevision};
-use client::dash3d::TerrainOverlayShape;
+use client::dash3d::{GroundStamp, TerrainOverlayShape};
 use client::graphics::{PixFont, PixMap};
 use client::render::backend::cpu::set_cpu_host_overlay_hook;
 use client::render::backend::gpu::{
@@ -568,7 +568,7 @@ fn prepared_submit_failure_removes_sprites_and_restores_camera() {
             .world
             .as_deref_mut()
             .unwrap()
-            .add_dynamic(0, 50 * 128 + 64, 0, 50 * 128 + 64, 0, 0, 60, false)
+            .add_dynamic(0, [50 * 128 + 64, 0, 50 * 128 + 64], 0, 0, 60, false)
             .expect("fixture dynamic sprite must fit the build area");
         assert_eq!(client.world.as_deref().unwrap().dynamic_count(), 1);
 
@@ -779,7 +779,7 @@ fn run_resource_failure(
             .world
             .as_deref_mut()
             .expect("client has a loaded world")
-            .add_dynamic(0, 50 * 128 + 64, 0, 50 * 128 + 64, 0, 0, 60, false)
+            .add_dynamic(0, [50 * 128 + 64, 0, 50 * 128 + 64], 0, 0, 60, false)
             .expect("fixture dynamic sprite must fit the build area");
         assert_eq!(
             client
@@ -1041,23 +1041,25 @@ fn prepare_cpu_scene_with_colour(client: &mut Client, colour: i32) {
                     0,
                     x,
                     z,
-                    TerrainOverlayShape::PLAIN,
-                    0,
-                    -1,
-                    2000,
-                    2000,
-                    2000,
-                    2000,
-                    colour,
-                    colour,
-                    colour,
-                    colour,
-                    colour,
-                    colour,
-                    colour,
-                    colour,
-                    0,
-                    0,
+                    GroundStamp {
+                        shape: TerrainOverlayShape::PLAIN,
+                        rotation: 0,
+                        texture: -1,
+                        height_sw: 2000,
+                        height_se: 2000,
+                        height_ne: 2000,
+                        height_nw: 2000,
+                        colour_sw: colour,
+                        colour_se: colour,
+                        colour_ne: colour,
+                        colour_nw: colour,
+                        colour2_sw: colour,
+                        colour2_se: colour,
+                        colour2_ne: colour,
+                        colour2_nw: colour,
+                        overlay: 0,
+                        underlay: 0,
+                    },
                 );
         }
     }

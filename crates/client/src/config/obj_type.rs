@@ -552,9 +552,7 @@ impl ObjType {
         model.try_calculate_normals_for_render(
             self.ambient + 64,
             self.contrast + 768,
-            -50,
-            -10,
-            -50,
+            [-50, -10, -50],
             true,
             budget,
         )?;
@@ -722,13 +720,13 @@ impl ObjType {
             model.obj_render(
                 &mut raster_state,
                 &mut target,
-                0,
-                obj.yan2d,
-                obj.zan2d,
+                [0, obj.yan2d, obj.zan2d],
                 obj.xan2d,
-                obj.xof2d,
-                var22 + model.min_y / 2 + obj.yof2d,
-                var23 + obj.yof2d,
+                [
+                    obj.xof2d,
+                    var22 + model.min_y / 2 + obj.yof2d,
+                    var23 + obj.yof2d,
+                ],
             )?;
 
             for y in (0..32).rev() {

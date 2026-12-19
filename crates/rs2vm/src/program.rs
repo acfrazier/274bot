@@ -541,8 +541,6 @@ impl ProgramIndex {
             opcodes[usize::from(num)] = Some(OpCode::classify(name));
         }
         let mut lookup_index = std::collections::HashMap::with_capacity(program.scripts.len());
-        // Iterating in ascending ScriptId order overwrites earlier entries,
-        // matching `self.scripts.values().rev().find(...)`.
         for script in program.scripts.values() {
             if script.lookup != -1 {
                 lookup_index.insert(script.lookup, script.id);

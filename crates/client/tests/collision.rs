@@ -4,7 +4,7 @@ mod isolation;
 // CollisionMap / World scene-graph port (Task 15): block flags, loc/wall
 // placement, and entity route behaviour, pinned against `dash3d/CollisionMap.ts`.
 use client::client::{ClientConfig, ClientNpc, ClientPlayer};
-use client::dash3d::{CollisionFlag, CollisionMap, DirectionFlag, LocAngle, LocShape};
+use client::dash3d::{CollisionFlag, CollisionMap, DirectionFlag, LocAngle, LocShape, LocTarget};
 
 #[test]
 fn block_ground_sets_flag() {
@@ -82,13 +82,24 @@ fn test_wall_matches_ts_shape_tests() {
 fn test_loc_approaches_from_open_side() {
     let mut map = CollisionMap::new();
     map.add_loc(10, 10, 2, 2, LocAngle::WEST, false);
+    let loc = LocTarget {
+        x: 10,
+        z: 10,
+        size_x: 2,
+        size_z: 2,
+        forceapproach: 0,
+    };
     // inside the loc is an immediate approach
-    assert!(map.test_loc(10, 10, 10, 10, 2, 2, 0));
+    assert!(map.test_loc(10, 10, loc));
     // west of the loc with W_E free on the source tile; the forceapproach
     // bit must be unset for the side to be approachable (TS semantics)
-    assert!(map.test_loc(9, 10, 10, 10, 2, 2, 0));
+    assert!(map.test_loc(9, 10, loc));
     // a forceapproach from the east blocks that side
-    assert!(!map.test_loc(12, 10, 10, 10, 2, 2, DirectionFlag::EAST));
+    let east_forced = LocTarget {
+        forceapproach: DirectionFlag::EAST,
+        ..loc
+    };
+    assert!(!map.test_loc(12, 10, east_forced));
 }
 
 #[test]

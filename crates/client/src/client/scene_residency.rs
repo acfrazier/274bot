@@ -12,10 +12,12 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use super::*;
+use crate::core::build::{LocInstance, LocScene};
 use crate::core::region_cache::{
     for_each_loc_on_level, lookup_region, publish_region, LocWord, OverlaySink, RegionKey,
     SceneSprite, TileLocs, TileView,
 };
+use crate::dash3d::ObjStack;
 
 /// The object stacks lying on scene tiles (`groundObj` in client-ts),
 /// stored only for occupied tiles.
@@ -649,8 +651,10 @@ impl Client {
                         &mut groundh,
                         &mut mapl,
                         square,
-                        (self.map_build_centre_zone_x - 6) * 8,
-                        (self.map_build_centre_zone_z - 6) * 8,
+                        (
+                            (self.map_build_centre_zone_x - 6) * 8,
+                            (self.map_build_centre_zone_z - 6) * 8,
+                        ),
                         x,
                         z,
                     );
@@ -697,11 +701,13 @@ impl Client {
                     let x = (self.map_build_index[i] >> 8) * 64 - self.map_build_base_x;
                     let z = (self.map_build_index[i] & 0xff) * 64 - self.map_build_base_z;
                     build.load_locations(
-                        &self.cache,
-                        &mut world,
+                        &mut LocScene {
+                            cache: &self.cache,
+                            world: &mut world,
+                            groundh: terrain_h,
+                            mapl: terrain_m,
+                        },
                         &mut collision,
-                        terrain_h,
-                        terrain_m,
                         square,
                         x,
                         z,
@@ -895,12 +901,14 @@ impl Client {
                 world,
                 None,
                 &self.groundh,
-                level,
-                x,
-                z,
-                id,
-                shape,
-                angle,
+                LocInstance {
+                    level,
+                    x,
+                    z,
+                    id,
+                    shape,
+                    angle,
+                },
                 tile_level,
                 self.loop_cycle,
             );
@@ -1071,9 +1079,11 @@ impl Client {
             h,
             level,
             typecode,
-            Some((top.id, top.count)),
-            middle.map(|o| (o.id, o.count)),
-            bottom.map(|o| (o.id, o.count)),
+            ObjStack {
+                top: Some((top.id, top.count)),
+                middle: middle.map(|o| (o.id, o.count)),
+                bottom: bottom.map(|o| (o.id, o.count)),
+            },
         );
     }
 
@@ -1277,12 +1287,14 @@ impl Client {
                 &mut sink,
                 cmap,
                 &self.groundh,
-                level,
-                x,
-                z,
-                id,
-                shape,
-                angle,
+                LocInstance {
+                    level,
+                    x,
+                    z,
+                    id,
+                    shape,
+                    angle,
+                },
                 tile_level,
                 self.loop_cycle,
             );
@@ -1292,12 +1304,14 @@ impl Client {
                     world,
                     None,
                     &self.groundh,
-                    level,
-                    x,
-                    z,
-                    id,
-                    shape,
-                    angle,
+                    LocInstance {
+                        level,
+                        x,
+                        z,
+                        id,
+                        shape,
+                        angle,
+                    },
                     tile_level,
                     self.loop_cycle,
                 );

@@ -46,8 +46,8 @@ use crate::core::World;
 use crate::dash3d::client_player::{recol1d, recol2d};
 use crate::dash3d::{
     AnimFrame, BuildArea, ClientEntity, ClientObj, ClientProj, CollisionFlag, CollisionMap,
-    DirectionFlag, LocAngle, LocChange, LocLayer, LocShape, MapFlag, MapSpotAnim, Model,
-    LOC_SHAPE_TO_LAYER,
+    DirectionFlag, LocAngle, LocChange, LocLayer, LocShape, LocTarget, MapFlag, MapSpotAnim, Model,
+    ProjLaunch, LOC_SHAPE_TO_LAYER,
 };
 pub use crate::dash3d::{ClientNpc, ClientPlayer};
 use crate::datastruct::LinkList;
@@ -382,6 +382,17 @@ impl std::fmt::Display for SessionExitReason {
             Self::ConnectionLost => f.write_str("connection_lost"),
         }
     }
+}
+
+/// The scrollbar [`Client::do_scrollbar`] hit-tests (TS `doScrollbar`'s
+/// `left`, `top`, `height` and `scrollableHeight`): its top-left corner,
+/// its track height and the height of the content it scrolls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Scrollbar {
+    pub left: i32,
+    pub top: i32,
+    pub height: i32,
+    pub scrollable_height: i32,
 }
 
 /// One dispatched inbound frame: decoded opcode and payload size.
@@ -5583,7 +5594,17 @@ impl Client {
 
             if loc_width != 0
                 && loc_length != 0
-                && collision_map.test_loc(x, z, dx, dz, loc_width, loc_length, forceapproach)
+                && collision_map.test_loc(
+                    x,
+                    z,
+                    LocTarget {
+                        x: dx,
+                        z: dz,
+                        size_x: loc_width,
+                        size_z: loc_length,
+                        forceapproach,
+                    },
+                )
             {
                 arrived = true;
                 break;
@@ -8867,11 +8888,13 @@ impl Client {
                         self.do_scrollbar(
                             mouse_x,
                             mouse_y,
-                            child_sh,
-                            child_h,
+                            Scrollbar {
+                                left: child_x + child_w,
+                                top: child_y,
+                                height: child_h,
+                                scrollable_height: child_sh,
+                            },
                             true,
-                            child_x + child_w,
-                            child_y,
                             child_id,
                         );
                     }
@@ -11285,15 +11308,17 @@ impl Client {
                     let mut proj = ClientProj::new(
                         spotanim,
                         self.minusedlevel,
-                        x,
-                        get_av_h(&self.groundh, &self.mapl, x, z, self.minusedlevel) - h1,
-                        z,
-                        t1 + self.loop_cycle,
-                        t2 + self.loop_cycle,
-                        angle,
-                        startpos,
-                        target,
-                        h2,
+                        ProjLaunch {
+                            src_x: x,
+                            h1: get_av_h(&self.groundh, &self.mapl, x, z, self.minusedlevel) - h1,
+                            src_z: z,
+                            t1: t1 + self.loop_cycle,
+                            t2: t2 + self.loop_cycle,
+                            angle,
+                            startpos,
+                            target,
+                            h2,
+                        },
                     );
                     proj.set_target(
                         x2 as f64,
@@ -11505,21 +11530,13 @@ impl Client {
     /// Stays on `Client` (task 2b): the sim's menu walk
     /// (`add_component_options`) applies the scrollbar input each frame;
     /// the renderer's `draw_side` calls it for the chat scrollbar.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `doScrollbar` parameter list; also called by the CPU renderer and the hud integration test"
-    )]
-    pub fn do_scrollbar(
-        &mut self,
-        x: i32,
-        y: i32,
-        scrollable_height: i32,
-        height: i32,
-        redraw: bool,
-        left: i32,
-        top: i32,
-        com_id: i32,
-    ) {
+    pub fn do_scrollbar(&mut self, x: i32, y: i32, bar: Scrollbar, redraw: bool, com_id: i32) {
+        let Scrollbar {
+            left,
+            top,
+            height,
+            scrollable_height,
+        } = bar;
         if self.scroll_grabbed {
             self.scroll_input_padding = 32;
         } else {

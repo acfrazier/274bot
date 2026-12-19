@@ -11,6 +11,8 @@ use client::client::{
     Client, ClientConfig, ClientNpc, ClientPlayer, ClientRevision, MiniMenuAction,
 };
 use client::config::if_type::IfType;
+use client::config::CornerHeights;
+use client::core::build::{Placement, SceneryFootprint};
 use client::io::{
     load_offline_config_seam, map_client_prot, write_synthetic_cache_dir, CacheArchiveKind,
     CacheManifest289, ClientProt, ClientProt289, ClientStream, Isaac, ServerProt289,
@@ -507,10 +509,27 @@ fn r289_op_loc1_encodes_scene_coords_and_loc_id() {
     let x = 10i32;
     let z = 12i32;
     let typecode = (2 << 29) | ((type_id & 0x7fff) << 14) | ((z & 0x7f) << 7) | (x & 0x7f);
-    c.world
-        .as_deref_mut()
-        .unwrap()
-        .add_scenery(0, x, z, 0, typecode, 0, 1, 1, 0, 0, 0, 0, 0);
+    c.world.as_deref_mut().unwrap().add_scenery(
+        0,
+        x,
+        z,
+        SceneryFootprint {
+            width: 1,
+            length: 1,
+            yaw: 0,
+        },
+        &Placement {
+            y: 0,
+            typecode,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     c.menu_action[0] = MiniMenuAction::OP_LOC1;
     c.menu_param_a[0] = typecode;
     c.menu_param_b[0] = x;

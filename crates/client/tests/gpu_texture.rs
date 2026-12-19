@@ -12,9 +12,10 @@
 #[path = "common/isolation.rs"]
 mod isolation;
 
-use client::config::Cache;
+use client::config::{Cache, CornerHeights};
+use client::core::build::Placement;
 use client::core::World;
-use client::dash3d::{SceneModel, TerrainOverlayShape};
+use client::dash3d::{GroundStamp, SceneModel, TerrainOverlayShape};
 use client::graphics::{Pix3D, Pix3DDraw, Pix8};
 use client::render::backend::{FrameOutput, GpuBackend};
 use client::render::world::{GpuVertex, SceneEye, SceneMesh};
@@ -61,23 +62,25 @@ fn flat_world() -> World {
                 0,
                 x,
                 z,
-                TerrainOverlayShape::PLAIN,
-                0,
-                -1,
-                0,
-                0,
-                0,
-                0,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                0,
-                0,
+                GroundStamp {
+                    shape: TerrainOverlayShape::PLAIN,
+                    rotation: 0,
+                    texture: -1,
+                    height_sw: 0,
+                    height_se: 0,
+                    height_ne: 0,
+                    height_nw: 0,
+                    colour_sw: SHADE,
+                    colour_se: SHADE,
+                    colour_ne: SHADE,
+                    colour_nw: SHADE,
+                    colour2_sw: SHADE,
+                    colour2_se: SHADE,
+                    colour2_ne: SHADE,
+                    colour2_nw: SHADE,
+                    overlay: 0,
+                    underlay: 0,
+                },
             );
         }
     }
@@ -248,7 +251,24 @@ fn probe_mesh(
     let mut world = flat_world();
     let mut rw = RenderWorld::new();
     if let Some(model) = model {
-        world.set_wall(0, 1, 2, 2000, 8, 0, 0, 0, 0, 0, 0, 0);
+        world.set_wall(
+            0,
+            1,
+            2,
+            8,
+            0,
+            &Placement {
+                y: 2000,
+                typecode: 0,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         rw.set_wall_model(&world, 0, 1, 2, Some(SceneModel::Model(model.into())), None)
             .expect("unscoped probe wall stays within its render budget");
     }
@@ -317,7 +337,24 @@ fn filter_probe_mesh(
     let mut world = flat_world();
     let mut rw = RenderWorld::new();
     if let Some(texture) = texture {
-        world.set_wall(0, 1, 2, 2000, 8, 0, 0, 0, 0, 0, 0, 0);
+        world.set_wall(
+            0,
+            1,
+            2,
+            8,
+            0,
+            &Placement {
+                y: 2000,
+                typecode: 0,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         rw.set_wall_model(
             &world,
             0,
@@ -389,7 +426,24 @@ fn animated_frame(
         .world
         .as_deref_mut()
         .expect("client has a loaded world")
-        .set_wall(0, 1, 2, 2000, 8, 0, 0, 0, 0, 0, 0, 0);
+        .set_wall(
+            0,
+            1,
+            2,
+            8,
+            0,
+            &Placement {
+                y: 2000,
+                typecode: 0,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
     renderer
         .world
         .set_wall_model(
@@ -434,7 +488,24 @@ fn textured_wall_mesh(
     pix: &mut Pix3DDraw,
 ) -> (RenderWorld, World, client::render::world::SceneMesh) {
     let mut world = flat_world();
-    world.set_wall(0, 1, 2, 2000, 8, 0, 0, 0, 0, 0, 0, 0);
+    world.set_wall(
+        0,
+        1,
+        2,
+        8,
+        0,
+        &Placement {
+            y: 2000,
+            typecode: 0,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     let mut rw = RenderWorld::new();
     rw.set_wall_model(
         &world,
@@ -542,7 +613,24 @@ fn textured_type3_face_carries_tex_id_and_uv() {
     Pix3D::init_colour_table(0.6);
     let mut pix = textured_pix();
     let mut world = flat_world();
-    world.set_wall(0, 1, 2, 2000, 8, 0, 0, 0, 0, 0, 0, 0);
+    world.set_wall(
+        0,
+        1,
+        2,
+        8,
+        0,
+        &Placement {
+            y: 2000,
+            typecode: 0,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     let mut rw = RenderWorld::new();
     let mut model = textured_wall_model();
     // Both faces textured with a flat shade (renderType = 3 | 0<<2).
@@ -597,7 +685,24 @@ fn wall_face_crossing_the_near_plane_still_emits() {
     pix.set_clipping(512, 334);
 
     let mut world = flat_world();
-    world.set_wall(0, 1, 2, 2000, 8, 0, 0, 0, 0, 0, 0, 0);
+    world.set_wall(
+        0,
+        1,
+        2,
+        8,
+        0,
+        &Placement {
+            y: 2000,
+            typecode: 0,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     let mut rw = RenderWorld::new();
     let mut model = client::dash3d::Model {
         num_points: 4,
@@ -682,7 +787,24 @@ fn gpu_gouraud_face_shades_like_the_colour_table() {
     model.calc_bounding_cylinder();
 
     let mut world = flat_world();
-    world.set_wall(0, 1, 2, 2000, 8, 0, 0, 0, 0, 0, 0, 0);
+    world.set_wall(
+        0,
+        1,
+        2,
+        8,
+        0,
+        &Placement {
+            y: 2000,
+            typecode: 0,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     let mut rw = RenderWorld::new();
     rw.set_wall_model(&world, 0, 1, 2, Some(SceneModel::Model(model.into())), None)
         .expect("unscoped gouraud wall stays within its render budget");
@@ -805,7 +927,24 @@ fn gpu_textured_shade_scales_texel_brightness() {
     for (shade, expected) in cases {
         let mut pix = textured_pix();
         let mut world = flat_world();
-        world.set_wall(0, 1, 2, 2000, 8, 0, 0, 0, 0, 0, 0, 0);
+        world.set_wall(
+            0,
+            1,
+            2,
+            8,
+            0,
+            &Placement {
+                y: 2000,
+                typecode: 0,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         let mut rw = RenderWorld::new();
         let mut model = textured_wall_model();
         // Both faces red, the requested 0..127 texel brightness.
@@ -868,7 +1007,24 @@ fn gpu_render_clamps_out_of_range_tex_id() {
     pix.tex_pal[49] = Some(vec![0, 0x00ff00]);
 
     let mut world = flat_world();
-    world.set_wall(0, 1, 2, 2000, 8, 0, 0, 0, 0, 0, 0, 0);
+    world.set_wall(
+        0,
+        1,
+        2,
+        8,
+        0,
+        &Placement {
+            y: 2000,
+            typecode: 0,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     let mut rw = RenderWorld::new();
     let mut model = textured_wall_model();
     model.face_colour = Some(vec![60, 60]); // both faces past the 50-texture range
@@ -932,7 +1088,24 @@ fn gpu_lowmem_texture_samples_the_full_128px_layer() {
     pix.tex_pal[TEXTURE_QUAD as usize] = Some(vec![0, 0xff0000, 0x00ff00, 0x0000ff, 0xffff00]);
 
     let mut world = flat_world();
-    world.set_wall(0, 1, 2, 2000, 8, 0, 0, 0, 0, 0, 0, 0);
+    world.set_wall(
+        0,
+        1,
+        2,
+        8,
+        0,
+        &Placement {
+            y: 2000,
+            typecode: 0,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     let mut rw = RenderWorld::new();
     let mut model = textured_wall_model();
     model.face_colour = Some(vec![TEXTURE_QUAD, TEXTURE_QUAD]);
@@ -1416,10 +1589,24 @@ fn composite_lands_the_scene_in_the_full_frame() {
     c.menu_width = 100;
     c.menu_height = 120;
     c.world = Some(Box::new(flat_world()));
-    c.world
-        .as_deref_mut()
-        .unwrap()
-        .set_wall(0, 1, 2, 2000, 8, 0, 0, 0, 0, 0, 0, 0);
+    c.world.as_deref_mut().unwrap().set_wall(
+        0,
+        1,
+        2,
+        8,
+        0,
+        &Placement {
+            y: 2000,
+            typecode: 0,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     r.world
         .set_wall_model(
             c.world.as_deref().unwrap(),

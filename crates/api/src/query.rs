@@ -122,15 +122,11 @@ fn normalized(value: &str) -> String {
     value.trim().to_ascii_lowercase()
 }
 
-/// Zero-allocation check against a pre-normalized (`trim().to_ascii_lowercase()`)
-/// target slice.
 fn matches_normalized_any(value: &str, wanted: &[String]) -> bool {
     let trimmed = value.trim();
     wanted.iter().any(|w| trimmed.eq_ignore_ascii_case(w))
 }
 
-/// Zero-allocation substring check against pre-normalized terms; empty terms
-/// match to preserve `str::contains("")` semantics.
 fn contains_normalized_any(value: &str, terms: &[String]) -> bool {
     let trimmed = value.trim();
     terms
@@ -138,7 +134,6 @@ fn contains_normalized_any(value: &str, terms: &[String]) -> bool {
         .any(|term| term.is_empty() || contains_ignore_ascii_case(trimmed, term))
 }
 
-/// Zero-allocation action check against a pre-normalized target slice.
 fn actions_match_any(actions: &[Option<String>], wanted: &[String]) -> bool {
     for action in actions {
         if let Some(action) = action.as_deref() {

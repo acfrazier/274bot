@@ -10,9 +10,10 @@ mod isolation;
 // table at 0.8) must not run in the same process — so the backend-selection
 // tests live in `gpu_backend.rs` instead.
 use client::client::ClientConfig;
-use client::config::Cache;
+use client::config::{Cache, CornerHeights};
+use client::core::build::{Placement, SceneryFootprint};
 use client::core::World;
-use client::dash3d::{SceneModel, TerrainOverlayShape};
+use client::dash3d::{EyeTrig, GroundStamp, SceneModel, TerrainOverlayShape, WorldRenderArgs};
 use client::graphics::{Pix3D, Pix3DDraw};
 use client::render::nav_debug::{NavDebugHull, NavDebugPaint};
 use client::render::world::{ModelContext, SceneEye, SceneMesh};
@@ -38,23 +39,25 @@ fn flat_world() -> World {
                 0,
                 x,
                 z,
-                TerrainOverlayShape::PLAIN,
-                0,
-                -1,
-                0,
-                0,
-                0,
-                0,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                0,
-                0,
+                GroundStamp {
+                    shape: TerrainOverlayShape::PLAIN,
+                    rotation: 0,
+                    texture: -1,
+                    height_sw: 0,
+                    height_se: 0,
+                    height_ne: 0,
+                    height_nw: 0,
+                    colour_sw: SHADE,
+                    colour_se: SHADE,
+                    colour_ne: SHADE,
+                    colour_nw: SHADE,
+                    colour2_sw: SHADE,
+                    colour2_se: SHADE,
+                    colour2_ne: SHADE,
+                    colour2_nw: SHADE,
+                    overlay: 0,
+                    underlay: 0,
+                },
             );
         }
     }
@@ -104,7 +107,24 @@ fn scene_mesh_builds_ground_and_wall_triangles() {
     assert_ne!(ground_rgb, wall_rgb, "the fixture shades must differ");
 
     let mut world = flat_world();
-    world.set_wall(0, 1, 2, 2000, 8, 0, 0, 0, 0, 0, 0, 0);
+    world.set_wall(
+        0,
+        1,
+        2,
+        8,
+        0,
+        &Placement {
+            y: 2000,
+            typecode: 0,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     let mut rw = RenderWorld::new();
     rw.set_wall_model(
         &world,
@@ -199,7 +219,24 @@ fn out_of_range_texture_wall_model() -> client::dash3d::Model {
 fn textured_face_with_out_of_range_tex_id_still_emits() {
     Pix3D::init_colour_table(0.6);
     let mut world = flat_world();
-    world.set_wall(0, 1, 2, 2000, 8, 0, 0, 0, 0, 0, 0, 0);
+    world.set_wall(
+        0,
+        1,
+        2,
+        8,
+        0,
+        &Placement {
+            y: 2000,
+            typecode: 0,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     let mut rw = RenderWorld::new();
     rw.set_wall_model(
         &world,
@@ -295,23 +332,25 @@ fn lowmem_textured_quick_ground_shades_with_the_texture_average() {
                 0,
                 x,
                 z,
-                TerrainOverlayShape::DIAGONAL,
-                0,
-                1, // water
-                2000,
-                2000,
-                2000,
-                2000,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                0,
-                0,
+                GroundStamp {
+                    shape: TerrainOverlayShape::DIAGONAL,
+                    rotation: 0,
+                    texture: 1, // water
+                    height_sw: 2000,
+                    height_se: 2000,
+                    height_ne: 2000,
+                    height_nw: 2000,
+                    colour_sw: SHADE,
+                    colour_se: SHADE,
+                    colour_ne: SHADE,
+                    colour_nw: SHADE,
+                    colour2_sw: SHADE,
+                    colour2_se: SHADE,
+                    colour2_ne: SHADE,
+                    colour2_nw: SHADE,
+                    overlay: 0,
+                    underlay: 0,
+                },
             );
         }
     }
@@ -385,23 +424,25 @@ fn highmem_textured_quick_ground_samples_the_atlas() {
                 0,
                 x,
                 z,
-                TerrainOverlayShape::DIAGONAL,
-                0,
-                1, // water
-                2000,
-                2000,
-                2000,
-                2000,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                SHADE,
-                0,
-                0,
+                GroundStamp {
+                    shape: TerrainOverlayShape::DIAGONAL,
+                    rotation: 0,
+                    texture: 1, // water
+                    height_sw: 2000,
+                    height_se: 2000,
+                    height_ne: 2000,
+                    height_nw: 2000,
+                    colour_sw: SHADE,
+                    colour_se: SHADE,
+                    colour_ne: SHADE,
+                    colour_nw: SHADE,
+                    colour2_sw: SHADE,
+                    colour2_se: SHADE,
+                    colour2_ne: SHADE,
+                    colour2_nw: SHADE,
+                    overlay: 0,
+                    underlay: 0,
+                },
             );
         }
     }
@@ -465,23 +506,25 @@ fn lowmem_textured_ground_face_shades_with_the_texture_average() {
         0,
         1,
         2,
-        TerrainOverlayShape::LEFT_SEMI_DIAGONAL_SMALL,
-        0,
-        1, // water texture
-        2000,
-        2000,
-        2000,
-        2000,
-        WALL_SHADE,
-        WALL_SHADE,
-        WALL_SHADE,
-        WALL_SHADE,
-        SHADE,
-        SHADE,
-        SHADE,
-        SHADE,
-        0,
-        0,
+        GroundStamp {
+            shape: TerrainOverlayShape::LEFT_SEMI_DIAGONAL_SMALL,
+            rotation: 0,
+            texture: 1, // water texture
+            height_sw: 2000,
+            height_se: 2000,
+            height_ne: 2000,
+            height_nw: 2000,
+            colour_sw: WALL_SHADE,
+            colour_se: WALL_SHADE,
+            colour_ne: WALL_SHADE,
+            colour_nw: WALL_SHADE,
+            colour2_sw: SHADE,
+            colour2_se: SHADE,
+            colour2_ne: SHADE,
+            colour2_nw: SHADE,
+            overlay: 0,
+            underlay: 0,
+        },
     );
 
     let mut rw = RenderWorld::new();
@@ -673,15 +716,17 @@ fn gpu_loc_pick_is_per_face_not_aabb() {
         door.world_render(
             &mut pix,
             &mut surface,
-            0,
-            0,
-            65536,
-            0,
-            65536,
-            DOOR_REL_X,
-            0,
-            DOOR_REL_Z,
-            DOOR_TYPECODE,
+            WorldRenderArgs {
+                yaw: 0,
+                eye: EyeTrig {
+                    sin_pitch: 0,
+                    cos_pitch: 65536,
+                    sin_yaw: 0,
+                    cos_yaw: 65536,
+                },
+                relative: [DOOR_REL_X, 0, DOOR_REL_Z],
+                typecode: DOOR_TYPECODE,
+            },
         )
         .expect("unscoped door pick render stays within its render budget");
     }
@@ -704,15 +749,17 @@ fn gpu_loc_pick_is_per_face_not_aabb() {
             .world_render(
                 &mut pix,
                 &mut surface,
-                0,
-                0,
-                65536,
-                0,
-                65536,
-                DOOR_REL_X,
-                0,
-                DOOR_REL_Z,
-                DOOR_TYPECODE,
+                WorldRenderArgs {
+                    yaw: 0,
+                    eye: EyeTrig {
+                        sin_pitch: 0,
+                        cos_pitch: 65536,
+                        sin_yaw: 0,
+                        cos_yaw: 65536,
+                    },
+                    relative: [DOOR_REL_X, 0, DOOR_REL_Z],
+                    typecode: DOOR_TYPECODE,
+                },
             )
             .expect("unscoped door pick render stays within its render budget");
     }
@@ -726,7 +773,24 @@ fn gpu_loc_pick_is_per_face_not_aabb() {
     // centre is inside the inflated AABB and outside the projected faces
     // (CPU loc pick misses; GPU AABB currently hits).
     let mut world = flat_world();
-    world.set_wall(0, 1, 2, 2000, 8, 0, DOOR_TYPECODE, 0, 0, 0, 0, 0);
+    world.set_wall(
+        0,
+        1,
+        2,
+        8,
+        0,
+        &Placement {
+            y: 2000,
+            typecode: DOOR_TYPECODE,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     let mut rw = RenderWorld::new();
     rw.set_wall_model(
         &world,
@@ -751,15 +815,17 @@ fn gpu_loc_pick_is_per_face_not_aabb() {
         door.world_render(
             &mut pix,
             &mut surface,
-            0,
-            Pix3D::sin_table()[128],
-            Pix3D::cos_table()[128],
-            0,
-            65536,
-            0,
-            50,
-            128,
-            DOOR_TYPECODE,
+            WorldRenderArgs {
+                yaw: 0,
+                eye: EyeTrig {
+                    sin_pitch: Pix3D::sin_table()[128],
+                    cos_pitch: Pix3D::cos_table()[128],
+                    sin_yaw: 0,
+                    cos_yaw: 65536,
+                },
+                relative: [0, 50, 128],
+                typecode: DOOR_TYPECODE,
+            },
         )
         .expect("unscoped door pick render stays within its render budget");
     }
@@ -828,7 +894,24 @@ fn nav_debug_paint_does_not_enable_aabb_loc_pick() {
     }));
 
     let mut world = flat_world();
-    world.set_wall(0, 1, 2, 2000, 8, 0, DOOR_TYPECODE, 0, 0, 0, 0, 0);
+    world.set_wall(
+        0,
+        1,
+        2,
+        8,
+        0,
+        &Placement {
+            y: 2000,
+            typecode: DOOR_TYPECODE,
+            typecode2: 0,
+            heights: CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+        },
+    );
     let mut rw = RenderWorld::new();
     rw.set_wall_model(
         &world,
@@ -886,15 +969,17 @@ fn nav_debug_paint_does_not_enable_aabb_loc_pick() {
         door.world_render(
             &mut pix,
             &mut surface,
-            0,
-            0,
-            65536,
-            0,
-            65536,
-            DOOR_REL_X,
-            0,
-            DOOR_REL_Z,
-            DOOR_TYPECODE,
+            WorldRenderArgs {
+                yaw: 0,
+                eye: EyeTrig {
+                    sin_pitch: 0,
+                    cos_pitch: 65536,
+                    sin_yaw: 0,
+                    cos_yaw: 65536,
+                },
+                relative: [DOOR_REL_X, 0, DOOR_REL_Z],
+                typecode: DOOR_TYPECODE,
+            },
         )
         .expect("unscoped door pick render stays within its render budget");
     }
@@ -945,7 +1030,18 @@ fn nav_debug_paint_does_not_enable_aabb_loc_pick() {
 fn loc_model_at_resolves_grounded_scenery_loc() {
     let mut world = flat_world();
     let typecode = (2 << 29) | (1531 << 14) | (2 << 7) | 1;
-    assert!(world.add_scenery(0, 1, 2, 2000, typecode, 0, 1, 1, 0, 0, 0, 0, 0));
+    let scenery = Placement {
+        y: 2000,
+        typecode,
+        typecode2: 0,
+        heights: CornerHeights {
+            sw: 0,
+            se: 0,
+            ne: 0,
+            nw: 0,
+        },
+    };
+    assert!(world.add_scenery(0, 1, 2, SceneryFootprint::SINGLE_TILE, &scenery));
     let sprite_index = world.last_sprite_index().expect("the scenery sprite");
     let mut rw = RenderWorld::new();
     rw.set_sprite_model(

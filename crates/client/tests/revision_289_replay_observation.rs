@@ -3,7 +3,8 @@
 mod isolation;
 
 use client::client::{Client, ClientConfig, ClientPlayer, ClientRevision};
-use client::config::{Cache, IfTypeMut};
+use client::config::{Cache, CornerHeights, IfTypeMut};
+use client::core::build::Placement;
 use client::dash3d::LocChange;
 use client::io::{Packet, ServerProt289};
 use std::sync::Arc;
@@ -203,11 +204,24 @@ fn hook_reads_leave_client_state_and_link_list_cursor_untouched() {
 fn reading_hooks_does_not_change_packet_replay() {
     let run = |read_hooks| {
         let mut client = client(ClientRevision::R289);
-        client
-            .world
-            .as_deref_mut()
-            .unwrap()
-            .set_wall(0, 49, 50, 0, 0, 0, 37 << 14, 0, 0, 0, 0, 0);
+        client.world.as_deref_mut().unwrap().set_wall(
+            0,
+            49,
+            50,
+            0,
+            0,
+            &Placement {
+                y: 0,
+                typecode: 37 << 14,
+                typecode2: 0,
+                heights: CornerHeights {
+                    sw: 0,
+                    se: 0,
+                    ne: 0,
+                    nw: 0,
+                },
+            },
+        );
         let mut states = Vec::new();
         for (opcode, packet) in [
             (144, vec![48, 48]),
