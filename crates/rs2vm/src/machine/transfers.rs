@@ -7,16 +7,23 @@ mod varops;
 
 impl Exec<'_, '_> {
     /// CoreOps.ts:25-106,288-296. No secondary player store is modelled.
-    pub(super) fn var(&mut self, st: &mut State, name: &str, operand: i32) -> ExecResult<()> {
+    pub(super) fn var_op(
+        &mut self,
+        st: &mut State,
+        op: crate::program::OpCode,
+        operand: i32,
+    ) -> ExecResult<()> {
+        use crate::program::OpCode;
         if operand & 0x1_0000 != 0 {
             return Err(unsupported(st.at, "secondary var opcode").into());
         }
-        match name {
-            "PUSH_VARP" => self.var_push(st, operand as u16),
-            "POP_VARP" => self.var_pop(st, operand as u16),
-            "PUSH_VARBIT" => self.varbit_push(st, operand as u16),
-            "POP_VARBIT" => self.varbit_pop(st, operand as u16),
-            "PUSH_VARN" | "PUSH_VARS" => self.live_var_push(st, name, operand as u16),
+        match op {
+            OpCode::PushVarp => self.var_push(st, operand as u16),
+            OpCode::PopVarp => self.var_pop(st, operand as u16),
+            OpCode::PushVarbit => self.varbit_push(st, operand as u16),
+            OpCode::PopVarbit => self.varbit_pop(st, operand as u16),
+            OpCode::PushVarn => self.live_var_push(st, "PUSH_VARN", operand as u16),
+            OpCode::PushVars => self.live_var_push(st, "PUSH_VARS", operand as u16),
             _ => Err(unsupported(st.at, "unsupported variable opcode").into()),
         }
     }

@@ -37,6 +37,8 @@ pub(super) struct Exec<'a, 'b> {
     pub limits: Limits,
     pub entry: ScriptId,
     pub arena: Arena,
+    atom_index: std::collections::HashMap<Atom, AtomId>,
+    expr_index: std::collections::HashMap<Expr, ExprId>,
     pub stats: RunStats,
     pub audit: TransferAudit,
     choices: Vec<Option<Choice>>,
@@ -87,6 +89,8 @@ pub(super) fn run(
         limits,
         entry: entry.script,
         arena: Arena::default(),
+        atom_index: std::collections::HashMap::new(),
+        expr_index: std::collections::HashMap::new(),
         stats: RunStats {
             paths: 1,
             ..RunStats::default()
@@ -287,27 +291,29 @@ impl Exec<'_, '_> {
         })
     }
     pub fn expr(&mut self, expr: Expr, site: Site) -> Result<Value, EntryFailure> {
-        if let Some(i) = self.arena.exprs.iter().position(|e| *e == expr) {
-            return Ok(Value::Sym(ExprId(i as u32)));
+        if let Some(&id) = self.expr_index.get(&expr) {
+            return Ok(Value::Sym(id));
         }
         if let Some((additional, bytes)) = growth(&self.arena.exprs, 1) {
             self.charge(bytes, site)?;
             self.arena.exprs.reserve_exact(additional);
         }
         let id = ExprId(self.arena.exprs.len() as u32);
+        self.expr_index.insert(expr.clone(), id);
         self.arena.exprs.push(expr);
         Ok(Value::Sym(id))
     }
     pub fn atom(&mut self, atom: Atom) -> Result<Value, EntryFailure> {
         let site = atom.site;
-        let id = if let Some(i) = self.arena.atoms.iter().position(|a| *a == atom) {
-            AtomId(i as u32)
+        let id = if let Some(&id) = self.atom_index.get(&atom) {
+            id
         } else {
             if let Some((additional, bytes)) = growth(&self.arena.atoms, 1) {
                 self.charge(bytes, site)?;
                 self.arena.atoms.reserve_exact(additional);
             }
             let id = AtomId(self.arena.atoms.len() as u32);
+            self.atom_index.insert(atom.clone(), id);
             self.arena.atoms.push(atom);
             id
         };

@@ -389,8 +389,168 @@ pub enum LoadErrorKind {
     },
 }
 
+/// Numeric dispatch tag for built-in VM opcodes so hot execution loops avoid
+/// `BTreeMap` lookups and string comparisons per instruction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpCode {
+    /// Push constant integer operand.
+    PushConstantInt,
+    /// Push constant string operand.
+    PushConstantString,
+    /// Join `n` strings from the string stack.
+    JoinString,
+    /// Push integer local variable.
+    PushIntLocal,
+    /// Pop integer local variable.
+    PopIntLocal,
+    /// Push string local variable.
+    PushStringLocal,
+    /// Pop string local variable.
+    PopStringLocal,
+    /// Discard top integer stack slot.
+    PopIntDiscard,
+    /// Discard top string stack slot.
+    PopStringDiscard,
+    /// Unconditional relative jump.
+    Branch,
+    /// Relative jump when `lhs != rhs`.
+    BranchNot,
+    /// Relative jump when `lhs == rhs`.
+    BranchEquals,
+    /// Relative jump when `lhs < rhs`.
+    BranchLessThan,
+    /// Relative jump when `lhs > rhs`.
+    BranchGreaterThan,
+    /// Relative jump when `lhs <= rhs`.
+    BranchLessThanOrEquals,
+    /// Relative jump when `lhs >= rhs`.
+    BranchGreaterThanOrEquals,
+    /// Switch table dispatch.
+    Switch,
+    /// Return from current frame.
+    Return,
+    /// Call script with operand script id.
+    GosubWithParams,
+    /// Tail-jump script with operand script id.
+    JumpWithParams,
+    /// Call script with stack script id.
+    Gosub,
+    /// Tail-jump script with stack script id.
+    Jump,
+    /// Push player varp.
+    PushVarp,
+    /// Pop player varp.
+    PopVarp,
+    /// Push varbit.
+    PushVarbit,
+    /// Pop varbit.
+    PopVarbit,
+    /// Push NPC var.
+    PushVarn,
+    /// Pop NPC var.
+    PopVarn,
+    /// Push shared var.
+    PushVars,
+    /// Pop shared var.
+    PopVars,
+    /// Engine array opcode (throws in engine).
+    DefineArray,
+    /// Engine array opcode (throws in engine).
+    PushArrayInt,
+    /// Engine array opcode (throws in engine).
+    PopArrayInt,
+    /// Named command from `commands::COMMANDS`.
+    Command(&'static str),
+    /// Any other named opcode (e.g. engine/sim-only command).
+    Other,
+}
+
+impl OpCode {
+    /// Classify an engine opcode name once into a numeric dispatch tag.
+    pub fn classify(name: &str) -> Self {
+        match name {
+            "PUSH_CONSTANT_INT" => Self::PushConstantInt,
+            "PUSH_CONSTANT_STRING" => Self::PushConstantString,
+            "JOIN_STRING" => Self::JoinString,
+            "PUSH_INT_LOCAL" => Self::PushIntLocal,
+            "POP_INT_LOCAL" => Self::PopIntLocal,
+            "PUSH_STRING_LOCAL" => Self::PushStringLocal,
+            "POP_STRING_LOCAL" => Self::PopStringLocal,
+            "POP_INT_DISCARD" => Self::PopIntDiscard,
+            "POP_STRING_DISCARD" => Self::PopStringDiscard,
+            "BRANCH" => Self::Branch,
+            "BRANCH_NOT" => Self::BranchNot,
+            "BRANCH_EQUALS" => Self::BranchEquals,
+            "BRANCH_LESS_THAN" => Self::BranchLessThan,
+            "BRANCH_GREATER_THAN" => Self::BranchGreaterThan,
+            "BRANCH_LESS_THAN_OR_EQUALS" => Self::BranchLessThanOrEquals,
+            "BRANCH_GREATER_THAN_OR_EQUALS" => Self::BranchGreaterThanOrEquals,
+            "SWITCH" => Self::Switch,
+            "RETURN" => Self::Return,
+            "GOSUB_WITH_PARAMS" => Self::GosubWithParams,
+            "JUMP_WITH_PARAMS" => Self::JumpWithParams,
+            "GOSUB" => Self::Gosub,
+            "JUMP" => Self::Jump,
+            "PUSH_VARP" => Self::PushVarp,
+            "POP_VARP" => Self::PopVarp,
+            "PUSH_VARBIT" => Self::PushVarbit,
+            "POP_VARBIT" => Self::PopVarbit,
+            "PUSH_VARN" => Self::PushVarn,
+            "POP_VARN" => Self::PopVarn,
+            "PUSH_VARS" => Self::PushVars,
+            "POP_VARS" => Self::PopVars,
+            "DEFINE_ARRAY" => Self::DefineArray,
+            "PUSH_ARRAY_INT" => Self::PushArrayInt,
+            "POP_ARRAY_INT" => Self::PopArrayInt,
+            other => match crate::commands::lookup(other) {
+                Some(row) => Self::Command(row.name),
+                None => Self::Other,
+            },
+        }
+    }
+}
+
+/// Precomputed dense lookup caches derived from [`Program`] fields.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ProgramIndex {
+    /// Dense table `opcode_id -> Option<OpCode>` for O(1) numeric dispatch.
+    pub(crate) opcodes: Box<[Option<OpCode>]>,
+    /// Lookup-key -> highest `ScriptId` map matching `scripts.values().rev().find(...)`.
+    pub(crate) lookup_index: std::collections::HashMap<i32, ScriptId>,
+    /// Script count when `lookup_index` was built; detects post-load mutation
+    /// of the public `Program::scripts` field.
+    pub(crate) scripts_len: usize,
+}
+
+impl ProgramIndex {
+    pub(crate) fn build(program: &Program) -> Self {
+        let max_opcode = program
+            .opcodes
+            .keys()
+            .next_back()
+            .map_or(0, |&k| usize::from(k) + 1);
+        let mut opcodes = vec![None; max_opcode];
+        for (&num, name) in &program.opcodes {
+            opcodes[usize::from(num)] = Some(OpCode::classify(name));
+        }
+        let mut lookup_index = std::collections::HashMap::with_capacity(program.scripts.len());
+        // Iterating in ascending ScriptId order overwrites earlier entries,
+        // matching `self.scripts.values().rev().find(...)`.
+        for script in program.scripts.values() {
+            if script.lookup != -1 {
+                lookup_index.insert(script.lookup, script.id);
+            }
+        }
+        Self {
+            opcodes: opcodes.into_boxed_slice(),
+            lookup_index,
+            scripts_len: program.scripts.len(),
+        }
+    }
+}
+
 /// One loaded engine program and its supported server data.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Program {
     /// Scripts indexed by their server-pack id.
     pub scripts: BTreeMap<ScriptId, Script>,
@@ -402,7 +562,21 @@ pub struct Program {
     pub signatures: BTreeMap<Box<str>, Signature>,
     /// Server config packs used by the interpreter.
     pub packs: Packs,
+    /// Lazily built dense opcode and trigger-lookup caches.
+    pub(crate) index: std::sync::OnceLock<ProgramIndex>,
 }
+
+impl PartialEq for Program {
+    fn eq(&self, other: &Self) -> bool {
+        self.scripts == other.scripts
+            && self.opcodes == other.opcodes
+            && self.triggers == other.triggers
+            && self.signatures == other.signatures
+            && self.packs == other.packs
+    }
+}
+
+impl Eq for Program {}
 
 impl Program {
     /// Load bytecode, opcode and trigger tables, command signatures, and server packs.
@@ -435,13 +609,31 @@ impl Program {
 
         let packs = pack::load(&engine.join("data/pack/server"), client_varbits)?;
 
-        Ok(Self {
+        let program = Self {
             scripts,
             opcodes: opcode_table.by_number,
             triggers,
             signatures,
             packs,
-        })
+            index: std::sync::OnceLock::new(),
+        };
+        let _ = program.index();
+        Ok(program)
+    }
+
+    #[inline]
+    pub(crate) fn index(&self) -> &ProgramIndex {
+        self.index.get_or_init(|| ProgramIndex::build(self))
+    }
+
+    /// Return the preclassified numeric opcode for `opcode` in O(1).
+    #[inline]
+    pub fn opcode_kind(&self, opcode: u16) -> Option<OpCode> {
+        self.index()
+            .opcodes
+            .get(usize::from(opcode))
+            .copied()
+            .flatten()
     }
 
     /// Look up a script by trigger, preferring type, category, then global entries.
@@ -503,6 +695,10 @@ impl Program {
     }
 
     fn script_with_key(&self, key: i32) -> Option<ScriptId> {
+        let idx = self.index();
+        if idx.scripts_len == self.scripts.len() {
+            return idx.lookup_index.get(&key).copied();
+        }
         self.scripts
             .values()
             .rev()

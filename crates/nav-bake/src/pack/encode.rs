@@ -86,7 +86,19 @@ pub fn encode_with_atlas(
     atlas: &ReachabilityAtlas,
     sidecars: SidecarSections<'_>,
 ) -> Result<Vec<u8>, PackError> {
-    validate_collision(collision, graph, atlas)?;
+    encode_with_atlas_and_compact(collision, graph, None, banks, atlas, sidecars)
+}
+
+/// Serialize a V21 pack reusing an already-indexed compact graph for validation.
+pub(crate) fn encode_with_atlas_and_compact(
+    collision: &WorldCollision,
+    graph: &TransportGraph,
+    compact: Option<&nav_planner::transport::TransportGraph>,
+    banks: &[BankStand],
+    atlas: &ReachabilityAtlas,
+    sidecars: SidecarSections<'_>,
+) -> Result<Vec<u8>, PackError> {
+    validate_collision(collision, graph, compact, atlas)?;
     let state = state::encode_state(graph.state.as_ref())?;
     let payloads = encode_payloads(collision, graph, banks, atlas, state.is_some())?;
     let optional_sections = collect_optional_sections(state.as_ref(), sidecars);
@@ -417,6 +429,7 @@ fn write_section_entry(
 fn validate_collision(
     collision: &WorldCollision,
     graph: &TransportGraph,
+    compact: Option<&nav_planner::transport::TransportGraph>,
     atlas: &ReachabilityAtlas,
 ) -> Result<(), PackError> {
     if !(1..=MAX_GRID).contains(&collision.width) || !(1..=MAX_GRID).contains(&collision.height) {
@@ -452,8 +465,13 @@ fn validate_collision(
             "zone table bounds must match packed collision".into(),
         ));
     }
-    let compact = graph.clone().build_indexed(collision);
-    atlas.validate(collision, &compact)
+    match compact {
+        Some(compact) => atlas.validate(collision, compact),
+        None => {
+            let compact = graph.clone().build_indexed(collision);
+            atlas.validate(collision, &compact)
+        }
+    }
 }
 
 fn write_wilderness_rules(out: &mut Vec<u8>, rules: &WildernessRules) -> Result<(), PackError> {

@@ -15,7 +15,7 @@ use crate::canlight;
 use crate::collision::bake_from_maps;
 use crate::pack::{
     derive_banks, encode_canlight_sidecar, encode_flags_sidecar, encode_reach_sidecar,
-    encode_with_atlas, produce_multiway_keys_from_path, SidecarSections,
+    encode_with_atlas_and_compact, produce_multiway_keys_from_path, SidecarSections,
 };
 use crate::transport::{
     assert_transmitted_varp_reqs, derive_transports_for_bake, require_members_guards,
@@ -65,6 +65,7 @@ pub fn bake_world(request: &BakeRequest<'_>) -> Result<BakedNav, crate::Generati
         reach_bytes,
         canlight_bytes,
         atlas,
+        compact,
     } = bake_sidecars(
         request,
         content.content_root,
@@ -85,9 +86,10 @@ pub fn bake_world(request: &BakeRequest<'_>) -> Result<BakedNav, crate::Generati
         &content.npc_types,
         &content.loc_types,
     )?;
-    let pack = encode_with_atlas(
+    let pack = encode_with_atlas_and_compact(
         &collision,
         &transport.graph,
+        Some(&compact),
         &banks,
         &atlas,
         SidecarSections {
@@ -428,6 +430,7 @@ struct SidecarBytes {
     reach_bytes: Vec<u8>,
     canlight_bytes: Vec<u8>,
     atlas: nav_planner::reachability::ReachabilityAtlas,
+    compact: nav_planner::transport::TransportGraph,
 }
 
 /// Bake the canlight and reachability sidecars and encode the flags/reach/
@@ -449,7 +452,14 @@ fn bake_sidecars(
         canlight::bake_canlight(collision, flags_ref, request.maps_dir, loc_defs, &zones)?;
     let multiway_path = request.maps_dir.join("multiway.csv");
     graph.multiway = produce_multiway_keys_from_path(&multiway_path)?;
-    let atlas = crate::reachability::bake_atlas(collision, graph, request.maps_dir, loc_defs)?;
+    let compact = graph.clone().build_indexed(collision);
+    let atlas = crate::reachability::bake_atlas_with_compact(
+        collision,
+        graph,
+        &compact,
+        request.maps_dir,
+        loc_defs,
+    )?;
     let flags = collision
         .flags
         .take()
@@ -457,7 +467,7 @@ fn bake_sidecars(
     let flags_bytes =
         encode_flags_sidecar(collision.origin, collision.width, collision.height, &flags);
     drop(flags);
-    let reach_bits = bake_reach(collision, &graph.clone().build_indexed(collision));
+    let reach_bits = bake_reach(collision, &compact);
     let reach_bytes = encode_reach_sidecar(
         collision.origin,
         collision.width,
@@ -475,6 +485,7 @@ fn bake_sidecars(
         reach_bytes,
         canlight_bytes,
         atlas,
+        compact,
     })
 }
 

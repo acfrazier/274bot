@@ -120,17 +120,15 @@ fn script(id: u32, code: Vec<Instruction>, int_args: u16, int_locals: u16) -> Sc
 }
 
 fn program(scripts: impl IntoIterator<Item = Script>) -> Program {
-    let mut program = Program {
-        scripts: scripts
-            .into_iter()
-            .map(|script| (script.id, script))
-            .collect(),
-        opcodes: OPCODES
-            .iter()
-            .map(|(name, number)| (*number, (*name).into()))
-            .collect(),
-        ..Program::default()
-    };
+    let mut program = Program::default();
+    program.scripts = scripts
+        .into_iter()
+        .map(|script| (script.id, script))
+        .collect();
+    program.opcodes = OPCODES
+        .iter()
+        .map(|(name, number)| (*number, (*name).into()))
+        .collect();
     program
         .signatures
         .insert("cam_reset".into(), Signature::default());

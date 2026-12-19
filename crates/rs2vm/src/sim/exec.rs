@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::program::{Instruction, Operand, Program, Script};
+use crate::program::{Instruction, OpCode, Operand, Program, Script};
 use crate::{Coord, ScriptId, Site, VarpId};
 
 use super::state::SimState;
@@ -168,106 +168,100 @@ impl<'a> Runner<'a> {
         };
         frame.pc = next;
         self.trace.instructions = self.trace.instructions.saturating_add(1);
-        let Some(name) = self.program.opcode(ins.opcode) else {
+        let Some(op) = self.program.opcode_kind(ins.opcode) else {
             return Err(self.err("unnamed opcode"));
         };
         let operand = ins.int().unwrap_or(0);
-        self.dispatch(name, operand, ins)?;
+        self.dispatch(op, ins.opcode, operand, ins)?;
         Ok(!self.frames.is_empty())
     }
 
-    fn dispatch(&mut self, name: &str, operand: i32, ins: &Instruction) -> Result<(), SimStop> {
-        if self.dispatch_stack(name, operand, ins)? {
-            return Ok(());
-        }
-        if self.dispatch_pops(name, operand)? {
-            return Ok(());
-        }
-        self.dispatch_flow(name, operand)
-    }
-
-    fn dispatch_stack(
+    fn dispatch(
         &mut self,
-        name: &str,
+        op: OpCode,
+        raw_opcode: u16,
         operand: i32,
         ins: &Instruction,
-    ) -> Result<bool, SimStop> {
-        match name {
-            "PUSH_CONSTANT_INT" => self.push_int(operand),
-            "PUSH_CONSTANT_STRING" => self.push_const_str(ins),
-            "PUSH_INT_LOCAL" => self.op_push_int_local(operand)?,
-            "PUSH_STRING_LOCAL" => self.op_push_str_local(operand)?,
-            _ => return Ok(false),
-        }
-        Ok(true)
-    }
-
-    fn dispatch_pops(&mut self, name: &str, operand: i32) -> Result<bool, SimStop> {
-        match name {
-            "JOIN_STRING" => self.op_join_string(operand)?,
-            "POP_INT_LOCAL" => self.op_pop_int_local(operand)?,
-            "POP_STRING_LOCAL" => self.op_pop_str_local(operand)?,
-            "POP_INT_DISCARD" => {
+    ) -> Result<(), SimStop> {
+        match op {
+            OpCode::PushConstantInt => self.push_int(operand),
+            OpCode::PushConstantString => self.push_const_str(ins),
+            OpCode::PushIntLocal => self.op_push_int_local(operand)?,
+            OpCode::PushStringLocal => self.op_push_str_local(operand)?,
+            OpCode::JoinString => self.op_join_string(operand)?,
+            OpCode::PopIntLocal => self.op_pop_int_local(operand)?,
+            OpCode::PopStringLocal => self.op_pop_str_local(operand)?,
+            OpCode::PopIntDiscard => {
                 self.pop_int()?;
             }
-            "POP_STRING_DISCARD" => {
+            OpCode::PopStringDiscard => {
                 self.pop_str()?;
             }
-            _ => return Ok(false),
-        }
-        Ok(true)
-    }
-
-    fn dispatch_flow(&mut self, name: &str, operand: i32) -> Result<(), SimStop> {
-        match name {
-            "BRANCH" => self.jump_rel(operand),
-            "BRANCH_NOT"
-            | "BRANCH_EQUALS"
-            | "BRANCH_LESS_THAN"
-            | "BRANCH_GREATER_THAN"
-            | "BRANCH_LESS_THAN_OR_EQUALS"
-            | "BRANCH_GREATER_THAN_OR_EQUALS" => self.op_branch_cmp(name, operand)?,
-            "SWITCH" => self.op_switch(operand)?,
-            "RETURN" => {
+            OpCode::Branch => self.jump_rel(operand),
+            OpCode::BranchNot => self.op_branch_cmp("BRANCH_NOT", operand)?,
+            OpCode::BranchEquals => self.op_branch_cmp("BRANCH_EQUALS", operand)?,
+            OpCode::BranchLessThan => self.op_branch_cmp("BRANCH_LESS_THAN", operand)?,
+            OpCode::BranchGreaterThan => self.op_branch_cmp("BRANCH_GREATER_THAN", operand)?,
+            OpCode::BranchLessThanOrEquals => {
+                self.op_branch_cmp("BRANCH_LESS_THAN_OR_EQUALS", operand)?
+            }
+            OpCode::BranchGreaterThanOrEquals => {
+                self.op_branch_cmp("BRANCH_GREATER_THAN_OR_EQUALS", operand)?
+            }
+            OpCode::Switch => self.op_switch(operand)?,
+            OpCode::Return => {
                 self.frames.pop();
             }
-            "GOSUB_WITH_PARAMS" | "JUMP_WITH_PARAMS" | "GOSUB" | "JUMP" => {
-                self.op_call(name, operand)?;
-            }
-            _ => return self.dispatch_vars_or_cmd(name, operand),
+            OpCode::GosubWithParams => self.op_call(false, false, operand)?,
+            OpCode::JumpWithParams => self.op_call(true, false, operand)?,
+            OpCode::Gosub => self.op_call(false, true, operand)?,
+            OpCode::Jump => self.op_call(true, true, operand)?,
+            _ => self.dispatch_vars_or_cmd(op, raw_opcode, operand)?,
         }
         Ok(())
     }
 
-    fn dispatch_vars_or_cmd(&mut self, name: &str, operand: i32) -> Result<(), SimStop> {
-        match name {
-            "PUSH_VARP" => self.op_push_varp(operand),
-            "POP_VARP" => self.op_pop_varp(operand)?,
-            "PUSH_VARBIT" => self.op_push_varbit(operand),
-            "POP_VARBIT" => self.op_pop_varbit(operand)?,
-            "PUSH_VARN" => self.push_int(
+    fn dispatch_vars_or_cmd(
+        &mut self,
+        op: OpCode,
+        raw_opcode: u16,
+        operand: i32,
+    ) -> Result<(), SimStop> {
+        match op {
+            OpCode::PushVarp => self.op_push_varp(operand),
+            OpCode::PopVarp => self.op_pop_varp(operand)?,
+            OpCode::PushVarbit => self.op_push_varbit(operand),
+            OpCode::PopVarbit => self.op_pop_varbit(operand)?,
+            OpCode::PushVarn => self.push_int(
                 self.state
                     .varns
                     .get(&(operand as u16))
                     .copied()
                     .unwrap_or(0),
             ),
-            "POP_VARN" => {
+            OpCode::PopVarn => {
                 let v = self.pop_int()?;
                 self.state.varns.insert(operand as u16, v);
             }
-            "PUSH_VARS" => self.push_int(
+            OpCode::PushVars => self.push_int(
                 self.state
                     .varss
                     .get(&(operand as u16))
                     .copied()
                     .unwrap_or(0),
             ),
-            "POP_VARS" => {
+            OpCode::PopVars => {
                 let v = self.pop_int()?;
                 self.state.varss.insert(operand as u16, v);
             }
-            _ => self.exec_command(name, operand)?,
+            OpCode::Command(name) => self.exec_command(name, operand)?,
+            _ => {
+                let name = self
+                    .program
+                    .opcode(raw_opcode)
+                    .ok_or_else(|| self.err("unnamed opcode"))?;
+                self.exec_command(name, operand)?;
+            }
         }
         Ok(())
     }
@@ -393,13 +387,8 @@ impl<'a> Runner<'a> {
         Ok(())
     }
 
-    fn op_call(&mut self, name: &str, operand: i32) -> Result<(), SimStop> {
-        let target = if matches!(name, "GOSUB" | "JUMP") {
-            self.pop_int()?
-        } else {
-            operand
-        };
-        let is_jump = name.starts_with("JUMP");
+    fn op_call(&mut self, is_jump: bool, from_stack: bool, operand: i32) -> Result<(), SimStop> {
+        let target = if from_stack { self.pop_int()? } else { operand };
         self.call_script(ScriptId(target as u32), is_jump)
     }
 

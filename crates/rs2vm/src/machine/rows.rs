@@ -13,18 +13,12 @@ mod npc;
 mod number;
 
 impl Exec<'_, '_> {
-    pub(super) fn command(
+    pub(super) fn command_resolved(
         &mut self,
         st: &mut State,
-        opcode: &str,
+        name: &'static str,
         operand: i32,
     ) -> ExecResult<Step> {
-        let Some(row) = crate::commands::lookup(opcode) else {
-            return Err(
-                unsupported(st.at, "opcode is outside the closed command inventory").into(),
-            );
-        };
-        let name = row.name;
         if operand != 0
             && !matches!(
                 name,

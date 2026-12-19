@@ -399,11 +399,28 @@ pub const COMMANDS: &[Command] = &[
         handler: "engine/script/handlers/StringOps.ts:114-122",
     },
 ];
-/// Resolve an opcode name without allocating a lowercase copy.
+/// Resolve an opcode name in O(1) without allocating a lowercase copy on the
+/// common lowercase/ASCII path.
 pub fn lookup(opcode: &str) -> Option<&'static Command> {
-    COMMANDS
-        .iter()
-        .find(|row| row.name.eq_ignore_ascii_case(opcode))
+    static BY_LOWER: std::sync::LazyLock<
+        std::collections::HashMap<&'static str, &'static Command>,
+    > = std::sync::LazyLock::new(|| COMMANDS.iter().map(|row| (row.name, row)).collect());
+    if let Some(&cmd) = BY_LOWER.get(opcode) {
+        return Some(cmd);
+    }
+    if opcode.bytes().all(|b| !b.is_ascii_uppercase()) {
+        return None;
+    }
+    if opcode.len() <= 64 && opcode.is_ascii() {
+        let mut buf = [0u8; 64];
+        for (dst, &src) in buf.iter_mut().zip(opcode.as_bytes()) {
+            *dst = src.to_ascii_lowercase();
+        }
+        let lower = std::str::from_utf8(&buf[..opcode.len()]).ok()?;
+        return BY_LOWER.get(lower).copied();
+    }
+    let lower = opcode.to_ascii_lowercase();
+    BY_LOWER.get(lower.as_str()).copied()
 }
 /// Engine integer arithmetic operations.
 #[derive(Clone, Copy, Debug)]

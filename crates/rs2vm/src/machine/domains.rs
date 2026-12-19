@@ -445,14 +445,20 @@ pub(super) fn recorded(conds: &[Cond], pred: &Pred) -> Option<bool> {
     }
     None
 }
-pub(super) fn disjoint(arena: &Arena, a: &[Cond], b: &[Cond]) -> bool {
-    let mut d = Domains::default();
-    for c in a.iter().chain(b).filter(|c| c.class <= CondClass::Input) {
-        if a.iter()
-            .chain(b)
-            .filter(|q| q.class <= CondClass::Input)
-            .any(|q| {
-                same_relation(
+/// Pre-narrowed domain state for a fixed condition slice `a`, amortized across
+/// every candidate path in `Run::rivals` / `Run::covers`.
+pub(super) struct PreparedConds<'a> {
+    conds: Vec<&'a Cond>,
+    base_domains: Option<Domains>,
+}
+
+impl<'a> PreparedConds<'a> {
+    pub(super) fn new(arena: &Arena, a: &'a [Cond]) -> Self {
+        let conds: Vec<&'a Cond> = a.iter().filter(|c| c.class <= CondClass::Input).collect();
+        let mut d = Domains::default();
+        for (i, c) in conds.iter().enumerate() {
+            for q in &conds[i + 1..] {
+                if same_relation(
                     Branch {
                         pred: &c.pred,
                         truth: c.truth,
@@ -461,14 +467,69 @@ pub(super) fn disjoint(arena: &Arena, a: &[Cond], b: &[Cond]) -> bool {
                         pred: &q.pred,
                         truth: !q.truth,
                     },
-                )
-            })
-        {
-            return true;
+                ) {
+                    return Self {
+                        conds,
+                        base_domains: None,
+                    };
+                }
+            }
+            if !assume(arena, &mut d, &c.pred, c.truth) {
+                return Self {
+                    conds,
+                    base_domains: None,
+                };
+            }
         }
-        if !assume(arena, &mut d, &c.pred, c.truth) {
-            return true;
+        Self {
+            conds,
+            base_domains: Some(d),
         }
     }
-    false
+
+    pub(super) fn disjoint_from(&self, arena: &Arena, b: &[Cond]) -> bool {
+        let Some(base) = &self.base_domains else {
+            return true;
+        };
+        let mut d: Option<Domains> = None;
+        for (bi, c) in b.iter().filter(|c| c.class <= CondClass::Input).enumerate() {
+            for q in &self.conds {
+                if same_relation(
+                    Branch {
+                        pred: &c.pred,
+                        truth: c.truth,
+                    },
+                    Branch {
+                        pred: &q.pred,
+                        truth: !q.truth,
+                    },
+                ) {
+                    return true;
+                }
+            }
+            for q in b
+                .iter()
+                .filter(|q| q.class <= CondClass::Input)
+                .skip(bi + 1)
+            {
+                if same_relation(
+                    Branch {
+                        pred: &c.pred,
+                        truth: c.truth,
+                    },
+                    Branch {
+                        pred: &q.pred,
+                        truth: !q.truth,
+                    },
+                ) {
+                    return true;
+                }
+            }
+            let dom = d.get_or_insert_with(|| base.clone());
+            if !assume(arena, dom, &c.pred, c.truth) {
+                return true;
+            }
+        }
+        false
+    }
 }

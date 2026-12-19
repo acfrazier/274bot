@@ -81,22 +81,40 @@ fn fill_closure_bitsets(
 }
 
 fn closures_from_adj_sparse(adj: &[BTreeSet<u32>]) -> Result<ClosureTables, PackError> {
-    let n = adj.len() as u32;
-    let mut offsets = vec![0u32];
+    let n = adj.len();
+    let mut offsets = Vec::with_capacity(n + 1);
+    offsets.push(0u32);
     let mut runs = Vec::new();
+    let mut seen = vec![0u32; n];
+    let mut stamp = 0u32;
+    let mut stack = Vec::new();
+    let mut visited = Vec::new();
     for seed in 0..n {
-        let mut reachable = BTreeSet::from([seed]);
-        let mut stack = vec![seed];
+        stamp = stamp.wrapping_add(1);
+        if stamp == 0 {
+            seen.fill(0);
+            stamp = 1;
+        }
+        visited.clear();
+        stack.clear();
+        seen[seed] = stamp;
+        let seed_u32 = seed as u32;
+        visited.push(seed_u32);
+        stack.push(seed_u32);
         while let Some(node) = stack.pop() {
             for &next in &adj[node as usize] {
-                if reachable.insert(next) {
+                let next_idx = next as usize;
+                if seen[next_idx] != stamp {
+                    seen[next_idx] = stamp;
+                    visited.push(next);
                     stack.push(next);
                 }
             }
         }
+        visited.sort_unstable();
         let mut first = None;
         let mut count = 0u32;
-        for id in reachable {
+        for &id in &visited {
             match first {
                 Some(start) if start + count == id => count += 1,
                 Some(start) => {

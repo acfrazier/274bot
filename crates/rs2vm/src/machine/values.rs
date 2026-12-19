@@ -1,13 +1,13 @@
 use crate::{Site, VarpId};
 
 /// An interned expression in one entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ExprId(pub u32);
 /// An interned input or observation in one entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AtomId(pub u32);
 /// An integer stack value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Value {
     /// An engine integer.
     Known(i32),
@@ -25,7 +25,7 @@ pub enum Text {
     Unknown(Site),
 }
 /// A packed coordinate component.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Axis {
     /// East-west coordinate.
     X,
@@ -35,7 +35,7 @@ pub enum Axis {
     Z,
 }
 /// A modelled expression. Arithmetic outside these forms is opaque.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Expr {
     /// A direct observation.
     Atom(AtomId),
@@ -86,7 +86,7 @@ pub enum Expr {
     },
 }
 /// A text-layout observation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LayoutKind {
     /// Number of pages after initialization.
     Pages,
@@ -94,7 +94,7 @@ pub enum LayoutKind {
     Lines(Value),
 }
 /// An observation's source, independent of its value.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AtomKind {
     /// A whole backing varp.
     Varp(VarpId),
@@ -140,7 +140,7 @@ pub enum AtomKind {
     Live(&'static str),
 }
 /// An observation's stable identity across sibling paths.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Atom {
     /// Observation source.
     pub kind: AtomKind,
@@ -256,7 +256,7 @@ pub enum Pred {
     },
 }
 /// How the caller can control a predicate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CondClass {
     /// Observable account requirement.
     Requirement,

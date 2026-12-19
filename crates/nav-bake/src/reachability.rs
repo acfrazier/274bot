@@ -32,7 +32,19 @@ pub fn bake_atlas(
     maps_dir: &Path,
     loc_defs: &LocDefs,
 ) -> Result<ReachabilityAtlas, GenerationError> {
-    bake_atlas_inner(collision, graph, maps_dir, loc_defs)
+    let compact = graph.clone().build_indexed(collision);
+    bake_atlas_with_compact(collision, graph, &compact, maps_dir, loc_defs)
+}
+
+/// Bake the complete v18 atlas reusing an already-indexed compact graph.
+pub(crate) fn bake_atlas_with_compact(
+    collision: &WorldCollision,
+    graph: &TransportGraph,
+    compact: &nav_planner::transport::TransportGraph,
+    maps_dir: &Path,
+    loc_defs: &LocDefs,
+) -> Result<ReachabilityAtlas, GenerationError> {
+    bake_atlas_inner(collision, graph, compact, maps_dir, loc_defs)
         .map_err(|source| GenerationError::PackEncodeFailed { source })
 }
 
@@ -161,6 +173,7 @@ fn bake_transport_phase(
 fn bake_atlas_inner(
     collision: &WorldCollision,
     graph: &TransportGraph,
+    compact: &nav_planner::transport::TransportGraph,
     maps_dir: &Path,
     loc_defs: &LocDefs,
 ) -> Result<ReachabilityAtlas, PackError> {
@@ -195,8 +208,7 @@ fn bake_atlas_inner(
         started.elapsed()
     );
 
-    let compact = graph.clone().build_indexed(collision);
-    let paint = paint::bake_paint(collision, &compact, n, &at);
+    let paint = paint::bake_paint(collision, compact, n, &at);
     let label_tables = labels::encode_labels(collision, &movement.labels)?;
 
     let atlas = ReachabilityAtlas::from_bake(
@@ -223,6 +235,6 @@ fn bake_atlas_inner(
             stands,
         },
     )?;
-    atlas.validate(collision, &compact)?;
+    atlas.validate(collision, compact)?;
     Ok(atlas)
 }

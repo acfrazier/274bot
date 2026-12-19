@@ -1,9 +1,9 @@
 use super::stack::{jump, known, pop, pop_text};
 use super::*;
-use crate::program::{Instruction, Operand, Script};
+use crate::program::{Instruction, OpCode, Operand, Script};
 
 struct Fetched<'a> {
-    name: &'a str,
+    op: OpCode,
     operand: i32,
     instruction: &'a Instruction,
 }
@@ -11,7 +11,7 @@ struct Fetched<'a> {
 impl<'a, 'b> Exec<'a, 'b> {
     pub(super) fn dispatch(&mut self, st: &mut State) -> ExecResult<Step> {
         let fetched = self.fetch(st)?;
-        self.exec(st, fetched.name, fetched.operand, fetched.instruction)
+        self.exec(st, fetched.op, fetched.operand, fetched.instruction)
     }
     fn fetch(&mut self, st: &mut State) -> Result<Fetched<'a>, Stop> {
         if let Some(end) = st.forced_end.take() {
@@ -40,17 +40,17 @@ impl<'a, 'b> Exec<'a, 'b> {
         st.ops.max += 1;
         let instruction = fetch_instruction(self, st.at, frame.script, next)?;
         frame.pc = next;
-        let name = self
+        let op = self
             .machine
             .program
-            .opcode(instruction.opcode)
+            .opcode_kind(instruction.opcode)
             .ok_or_else(|| unsupported(st.at, "unnamed opcode"))?;
         let operand = match &instruction.operand {
             Operand::Int(i) => *i,
             Operand::Text(_) => 0,
         };
         Ok(Fetched {
-            name,
+            op,
             operand,
             instruction,
         })
@@ -58,43 +58,46 @@ impl<'a, 'b> Exec<'a, 'b> {
     fn exec(
         &mut self,
         st: &mut State,
-        name: &str,
+        op: OpCode,
         operand: i32,
         instruction: &Instruction,
     ) -> ExecResult<Step> {
-        match name {
-            "PUSH_CONSTANT_INT" => self.push(st, Value::Known(operand))?,
-            "PUSH_CONSTANT_STRING" => self.push_constant_string(st, instruction)?,
-            "JOIN_STRING" => self.join_strings(st, operand)?,
-            "PUSH_INT_LOCAL" => self.push_int_local(st, operand)?,
-            "POP_INT_LOCAL" => self.pop_int_local(st, operand)?,
-            "PUSH_STRING_LOCAL" => self.push_string_local(st, operand)?,
-            "POP_STRING_LOCAL" => self.pop_string_local(st, operand)?,
-            _ => return self.exec_control(st, name, operand),
+        match op {
+            OpCode::PushConstantInt => self.push(st, Value::Known(operand))?,
+            OpCode::PushConstantString => self.push_constant_string(st, instruction)?,
+            OpCode::JoinString => self.join_strings(st, operand)?,
+            OpCode::PushIntLocal => self.push_int_local(st, operand)?,
+            OpCode::PopIntLocal => self.pop_int_local(st, operand)?,
+            OpCode::PushStringLocal => self.push_string_local(st, operand)?,
+            OpCode::PopStringLocal => self.pop_string_local(st, operand)?,
+            _ => return self.exec_control(st, op, operand),
         }
         Ok(Step::Next)
     }
-    fn exec_control(&mut self, st: &mut State, name: &str, operand: i32) -> ExecResult<Step> {
-        match name {
-            "POP_INT_DISCARD" => {
+    fn exec_control(&mut self, st: &mut State, op: OpCode, operand: i32) -> ExecResult<Step> {
+        match op {
+            OpCode::PopIntDiscard => {
                 pop(st)?;
             }
-            "POP_STRING_DISCARD" => {
+            OpCode::PopStringDiscard => {
                 pop_text(st)?;
             }
-            "BRANCH" => jump(st, operand)?,
-            "BRANCH_NOT"
-            | "BRANCH_EQUALS"
-            | "BRANCH_LESS_THAN"
-            | "BRANCH_GREATER_THAN"
-            | "BRANCH_LESS_THAN_OR_EQUALS"
-            | "BRANCH_GREATER_THAN_OR_EQUALS" => return self.branch_compare(st, name, operand),
-            "SWITCH" => return self.switch(st, operand),
-            "RETURN" => return self.return_frame(st),
-            "GOSUB_WITH_PARAMS" | "JUMP_WITH_PARAMS" | "GOSUB" | "JUMP" => {
-                self.jump_or_call(st, name, operand)?;
+            OpCode::Branch => jump(st, operand)?,
+            OpCode::BranchNot => return self.branch_compare(st, CmpOp::Ne, operand),
+            OpCode::BranchEquals => return self.branch_compare(st, CmpOp::Eq, operand),
+            OpCode::BranchLessThan => return self.branch_compare(st, CmpOp::Lt, operand),
+            OpCode::BranchGreaterThan => return self.branch_compare(st, CmpOp::Gt, operand),
+            OpCode::BranchLessThanOrEquals => return self.branch_compare(st, CmpOp::Le, operand),
+            OpCode::BranchGreaterThanOrEquals => {
+                return self.branch_compare(st, CmpOp::Ge, operand)
             }
-            _ => return self.exec_vars(st, name, operand),
+            OpCode::Switch => return self.switch(st, operand),
+            OpCode::Return => return self.return_frame(st),
+            OpCode::GosubWithParams => self.jump_or_call(st, false, false, operand)?,
+            OpCode::JumpWithParams => self.jump_or_call(st, true, false, operand)?,
+            OpCode::Gosub => self.jump_or_call(st, false, true, operand)?,
+            OpCode::Jump => self.jump_or_call(st, true, true, operand)?,
+            _ => return self.exec_vars(st, op, operand),
         }
         Ok(Step::Next)
     }
@@ -106,15 +109,23 @@ impl<'a, 'b> Exec<'a, 'b> {
         self.finish(st)?;
         Ok(Step::End(End::Finished))
     }
-    fn exec_vars(&mut self, st: &mut State, name: &str, operand: i32) -> ExecResult<Step> {
-        match name {
-            "PUSH_VARP" | "POP_VARP" | "PUSH_VARBIT" | "POP_VARBIT" | "PUSH_VARN" | "PUSH_VARS" => {
-                self.var(st, name, operand)?
-            }
-            "DEFINE_ARRAY" | "PUSH_ARRAY_INT" | "POP_ARRAY_INT" => {
+    fn exec_vars(&mut self, st: &mut State, op: OpCode, operand: i32) -> ExecResult<Step> {
+        match op {
+            OpCode::PushVarp => self.var_op(st, op, operand)?,
+            OpCode::PopVarp => self.var_op(st, op, operand)?,
+            OpCode::PushVarbit => self.var_op(st, op, operand)?,
+            OpCode::PopVarbit => self.var_op(st, op, operand)?,
+            OpCode::PushVarn => self.var_op(st, op, operand)?,
+            OpCode::PushVars => self.var_op(st, op, operand)?,
+            OpCode::DefineArray | OpCode::PushArrayInt | OpCode::PopArrayInt => {
                 return Ok(Step::End(engine(st.at, "engine array opcode throws")))
             }
-            other => return self.command(st, other, operand),
+            OpCode::Command(name) => return self.command_resolved(st, name, operand),
+            _ => {
+                return Err(
+                    unsupported(st.at, "opcode is outside the closed command inventory").into(),
+                );
+            }
         }
         Ok(Step::Next)
     }
@@ -172,10 +183,9 @@ impl<'a, 'b> Exec<'a, 'b> {
         *dst = v;
         Ok(())
     }
-    fn branch_compare(&mut self, st: &mut State, name: &str, operand: i32) -> ExecResult<Step> {
+    fn branch_compare(&mut self, st: &mut State, op: CmpOp, operand: i32) -> ExecResult<Step> {
         let rhs = pop(st)?;
         let lhs = pop(st)?;
-        let op = branch_op(name);
         if let (Some(a), Some(b)) = (known(st, &self.arena, lhs), known(st, &self.arena, rhs)) {
             if op.test(a, b) {
                 jump(st, operand)?;
@@ -220,15 +230,21 @@ impl<'a, 'b> Exec<'a, 'b> {
         self.push_text(st, text)?;
         Ok(())
     }
-    fn jump_or_call(&mut self, st: &mut State, name: &str, operand: i32) -> ExecResult<()> {
-        let target = if name == "GOSUB" || name == "JUMP" {
+    fn jump_or_call(
+        &mut self,
+        st: &mut State,
+        is_jump: bool,
+        from_stack: bool,
+        operand: i32,
+    ) -> ExecResult<()> {
+        let target = if from_stack {
             let v = pop(st)?;
             known(st, &self.arena, v)
                 .ok_or_else(|| unsupported(st.at, "unknown stack call target"))?
         } else {
             operand
         };
-        self.call(st, ScriptId(target as u32), name.starts_with("JUMP"))?;
+        self.call(st, ScriptId(target as u32), is_jump)?;
         Ok(())
     }
     /// Call or jump procedure semantics follow `CoreOps.ts:225-261` and
@@ -391,16 +407,6 @@ impl<'a, 'b> Exec<'a, 'b> {
             children.push(child);
         }
         Ok(Step::Split(children))
-    }
-}
-fn branch_op(name: &str) -> CmpOp {
-    match name {
-        "BRANCH_NOT" => CmpOp::Ne,
-        "BRANCH_EQUALS" => CmpOp::Eq,
-        "BRANCH_LESS_THAN" => CmpOp::Lt,
-        "BRANCH_GREATER_THAN" => CmpOp::Gt,
-        "BRANCH_LESS_THAN_OR_EQUALS" => CmpOp::Le,
-        _ => CmpOp::Ge,
     }
 }
 fn take_int_args(st: &mut State, script: &Script) -> Vec<Value> {

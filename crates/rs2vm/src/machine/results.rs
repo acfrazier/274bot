@@ -154,9 +154,10 @@ impl Run {
     }
     /// Paths not proved disjoint from a proposed edge condition.
     pub fn rivals(&self, conds: &[Cond]) -> Vec<&PathResult> {
+        let prepared = domains::PreparedConds::new(&self.arena, conds);
         self.paths
             .iter()
-            .filter(|p| !domains::disjoint(&self.arena, conds, &p.conds))
+            .filter(|p| !prepared.disjoint_from(&self.arena, &p.conds))
             .collect()
     }
     /// Whether every possible rival has the caller's required outcome.
@@ -200,9 +201,10 @@ impl Run {
         conds
     }
     fn covers(&self, conds: &[Cond], same: &impl Fn(&PathResult) -> bool) -> bool {
+        let prepared = domains::PreparedConds::new(&self.arena, conds);
         self.paths
             .iter()
-            .filter(|q| !domains::disjoint(&self.arena, conds, &q.conds))
+            .filter(|q| !prepared.disjoint_from(&self.arena, &q.conds))
             .all(same)
     }
 }
