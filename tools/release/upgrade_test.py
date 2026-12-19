@@ -213,11 +213,15 @@ class Release(NamedTuple):
     schema: int
     keys: Keys
     luau_opt_in: bool = False
+    quester_queue_schema: bool = False
 
 
 SWEEP_031 = Keys(fleet='F2', bot='F3', map='F4', script='F5', chat='F6', log='F7')
 SWEEP_032 = Keys(fleet='F2', bot='F4', map='F6', script='F5', chat='F7', log='F9')
-RELEASES = {'0.3.1': Release(9, SWEEP_031, luau_opt_in=True), '0.3.2': Release(9, SWEEP_032)}
+RELEASES = {
+    '0.3.1': Release(9, SWEEP_031, luau_opt_in=True),
+    '0.3.2': Release(9, SWEEP_032, quester_queue_schema=True),
+}
 
 
 def release_for(version):
@@ -387,6 +391,10 @@ class Pane:
         self.script_pane()
         for card, setting in CARDS.items():
             self.select(card)
+            if self.release.quester_queue_schema and card == 'Quester':
+                self.parameter(card, 'Allow Teleports: true')
+                print(f'{self.phase}: {card}: schema loaded (Allow Teleports: true)', flush=True)
+                continue
             self.parameter(card, setting)
             idle = re.compile(r'script: idle\s+sel: ' + card + r'\b')
             self.until(idle.search, 'card not idle')

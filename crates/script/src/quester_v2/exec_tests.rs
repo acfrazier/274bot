@@ -261,3 +261,25 @@ fn romeojuliet_does_not_bank_acquire_quest_items_and_covers_cadava_spawn() {
         "romeojuliet stage 50 cadavaberries ground-take must cover real 289 spawn (3277, 3370, 0)"
     );
 }
+
+#[test]
+fn quester_card_reads_031_schema_version_3_and_ignores_removed_fields() {
+    use super::card::{parse_quest_list, parse_walk_opts, CARD};
+    use crate::native::{SettingsBag, WalkBit};
+    assert!(CARD.reads_saved_schema(3));
+    assert!(CARD.reads_saved_schema(4));
+    assert!(!CARD.reads_saved_schema(2));
+    let mut bag = SettingsBag::new();
+    bag.insert("max_deaths".into(), serde_json::json!(3));
+    bag.insert("include_draft_guides".into(), serde_json::json!(false));
+    bag.insert("quests".into(), serde_json::json!([]));
+    bag.insert("allow_teleports".into(), serde_json::json!(true));
+    bag.insert("allow_wilderness".into(), serde_json::json!(false));
+    assert_eq!(
+        parse_quest_list(&bag).expect("parse empty quest list"),
+        Vec::<String>::new()
+    );
+    let opts = parse_walk_opts(&bag);
+    assert_eq!(opts.allow_teleports, WalkBit::Allow);
+    assert_eq!(opts.allow_wilderness, WalkBit::Forbid);
+}

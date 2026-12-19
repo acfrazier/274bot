@@ -21,7 +21,7 @@ pub const CARD: CompiledCard = CompiledCard {
     description: "Thin Questionable-style quest runner with upfront preflight and Neural PvE.",
     category: "Quests",
     schema_version: 4,
-    reads_schema_versions: &[],
+    reads_schema_versions: &[3],
     schema,
     per_account_settings: &[],
     prepare,
@@ -151,7 +151,7 @@ fn load_and_validate_docs(
     Ok(docs)
 }
 
-fn parse_quest_list(bag: &SettingsBag) -> Result<Vec<String>, StartError> {
+pub(super) fn parse_quest_list(bag: &SettingsBag) -> Result<Vec<String>, StartError> {
     match bag.get("quests") {
         None => Ok(Vec::new()),
         Some(serde_json::Value::Array(items)) => parse_quest_array(items),
@@ -184,7 +184,7 @@ fn parse_quest_array(items: &[serde_json::Value]) -> Result<Vec<String>, StartEr
     Ok(out)
 }
 
-fn parse_walk_opts(bag: &SettingsBag) -> WalkOptions {
+pub(super) fn parse_walk_opts(bag: &SettingsBag) -> WalkOptions {
     let allow_wildy = bag_bool(bag, "allow_wilderness", false);
     let allow_tp = bag_bool(bag, "allow_teleports", true);
     let allow_bf = bag_bool(bag, "allow_bank_fetch", true);
