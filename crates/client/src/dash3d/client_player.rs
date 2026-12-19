@@ -381,6 +381,9 @@ impl ClientPlayer {
         };
         self.height = model.min_y;
         model.use_aabb_mouse_check = true;
+        if loop_cycle >= self.loc_stop_cycle {
+            self.loc_model = None;
+        }
         if self.low_memory {
             return Ok(Some(model));
         }
@@ -419,9 +422,7 @@ impl ClientPlayer {
             }
         }
 
-        if loop_cycle >= self.loc_stop_cycle {
-            self.loc_model = None;
-        } else if loop_cycle >= self.loc_start_cycle {
+        if loop_cycle >= self.loc_start_cycle && loop_cycle < self.loc_stop_cycle {
             if let Some(loc_model) = self.loc_model.as_deref() {
                 let mut loc = loc_model.try_clone_for_render(budget)?;
                 loc.translate(
@@ -439,26 +440,7 @@ impl ClientPlayer {
                 } else if self.dst_yaw == 1536 {
                     loc.rotate90();
                 }
-
-                let merge_loc = loc.try_clone_for_render(budget)?;
-                model = Model::try_combine(&[model, merge_loc], 2, budget)?;
-
-                if self.dst_yaw == 512 {
-                    loc.rotate90();
-                } else if self.dst_yaw == 1024 {
-                    loc.rotate90();
-                    loc.rotate90();
-                } else if self.dst_yaw == 1536 {
-                    loc.rotate90();
-                    loc.rotate90();
-                    loc.rotate90();
-                }
-                loc.translate(
-                    self.y - self.loc_offset_y,
-                    self.x - self.loc_offset_x,
-                    self.z - self.loc_offset_z,
-                );
-                self.loc_model = Some(Box::new(loc));
+                model = Model::try_combine(&[model, loc], 2, budget)?;
             }
         }
         model.use_aabb_mouse_check = true;

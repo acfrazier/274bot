@@ -122,14 +122,22 @@ pub(super) fn matches_all_terms<'f>(
         .all(|term| field_matches_term(fields.clone(), term))
 }
 
-fn field_matches_term<'f>(mut fields: impl Iterator<Item = &'f str>, term: &str) -> bool {
-    if term.is_ascii() {
-        let needle = term.as_bytes();
-        fields.any(|field| contains_ascii_ignore_case(field, needle))
-    } else {
-        let term = term.to_lowercase();
-        fields.any(|field| field.to_lowercase().contains(&term))
+fn field_matches_term<'f>(fields: impl Iterator<Item = &'f str>, term: &str) -> bool {
+    let needle = term.as_bytes();
+    let mut lowered: Option<String> = None;
+    for field in fields {
+        if term.is_ascii() && field.is_ascii() {
+            if contains_ascii_ignore_case(field, needle) {
+                return true;
+            }
+        } else {
+            let t = lowered.get_or_insert_with(|| term.to_lowercase());
+            if field.to_lowercase().contains(t.as_str()) {
+                return true;
+            }
+        }
     }
+    false
 }
 
 /// Zero-allocation ASCII case-insensitive substring check.

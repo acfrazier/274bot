@@ -393,27 +393,33 @@ pub(super) fn native_name_matches<'s>(
         return Ok(boolean(scope, false));
     };
     let wanted = cb::get(scope, filter, "wanted")?;
-    if let Ok(arr) = v8::Local::<v8::Array>::try_from(wanted) {
-        let trimmed = name.trim();
-        let len = arr.length();
-        let mut all_strings = true;
-        for i in 0..len {
-            let Some(item) = arr.get_index(scope, i) else {
-                all_strings = false;
-                break;
-            };
-            if let Ok(s) = v8::Local::<v8::String>::try_from(item) {
-                let candidate = s.to_rust_string_lossy(scope);
-                if trimmed.eq_ignore_ascii_case(&candidate) {
-                    return Ok(boolean(scope, true));
+    if name.is_ascii() {
+        if let Ok(arr) = v8::Local::<v8::Array>::try_from(wanted) {
+            let trimmed = name.trim();
+            let len = arr.length();
+            let mut all_ascii_strings = true;
+            for i in 0..len {
+                let Some(item) = arr.get_index(scope, i) else {
+                    all_ascii_strings = false;
+                    break;
+                };
+                if let Ok(s) = v8::Local::<v8::String>::try_from(item) {
+                    let candidate = s.to_rust_string_lossy(scope);
+                    if !candidate.is_ascii() {
+                        all_ascii_strings = false;
+                        break;
+                    }
+                    if trimmed.eq_ignore_ascii_case(&candidate) {
+                        return Ok(boolean(scope, true));
+                    }
+                } else {
+                    all_ascii_strings = false;
+                    break;
                 }
-            } else {
-                all_strings = false;
-                break;
             }
-        }
-        if all_strings {
-            return Ok(boolean(scope, false));
+            if all_ascii_strings {
+                return Ok(boolean(scope, false));
+            }
         }
     }
     let name = cb::string(scope, name);
@@ -431,11 +437,13 @@ pub(super) fn native_action_matches<'s>(
     let wanted = cb::get(scope, filter, "wanted")?;
     if let Ok(wanted_str) = v8::Local::<v8::String>::try_from(wanted) {
         let wanted_rust = wanted_str.to_rust_string_lossy(scope);
-        let matched = facts
-            .actions()
-            .iter()
-            .any(|action| &**action != "hidden" && action.eq_ignore_ascii_case(&wanted_rust));
-        return Ok(boolean(scope, matched));
+        if wanted_rust.is_ascii() && facts.actions().iter().all(|action| action.is_ascii()) {
+            let matched = facts
+                .actions()
+                .iter()
+                .any(|action| &**action != "hidden" && action.eq_ignore_ascii_case(&wanted_rust));
+            return Ok(boolean(scope, matched));
+        }
     }
     for action in facts.actions() {
         if &**action == "hidden" {

@@ -5,10 +5,14 @@ use crate::snapshot::{GameSnapshot, ItemContainer, ItemView};
 /// Whether a posted row's display name equals the trimmed, ASCII case-folded
 /// wanted name without allocating.
 fn shop_name_matches(item: &ItemView, wanted: &str) -> bool {
-    item.def
-        .name
-        .as_deref()
-        .is_some_and(|n| n.trim().eq_ignore_ascii_case(wanted))
+    item.def.name.as_deref().is_some_and(|n| {
+        let trimmed = n.trim();
+        if trimmed.is_ascii() && wanted.is_ascii() {
+            trimmed.eq_ignore_ascii_case(wanted)
+        } else {
+            trimmed.to_lowercase() == wanted.to_lowercase()
+        }
+    })
 }
 
 /// Resolve `name` in the selected posted shop container to exactly one row.

@@ -20,6 +20,7 @@ pub use values::*;
 /// A program and world bound for offline execution.
 pub struct Machine<'a> {
     program: &'a Program,
+    index: crate::program::ProgramIndex,
     profile: EngineProfile,
     world: &'a dyn World,
 }
@@ -27,6 +28,7 @@ impl<'a> Machine<'a> {
     /// Bind immutable inputs. Construction performs no world copies.
     pub fn new(program: &'a Program, profile: EngineProfile, world: &'a dyn World) -> Self {
         Self {
+            index: crate::program::ProgramIndex::build(program),
             program,
             profile,
             world,

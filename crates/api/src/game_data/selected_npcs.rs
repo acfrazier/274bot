@@ -55,7 +55,7 @@ impl SelectedGameData {
     }
 
     pub fn npc_by_config(&self, config: &str) -> Option<&NpcNameRow> {
-        let index = *self.npc_config_index.get(config)?;
+        let index = *self.indexes().npc_config_index.get(config)?;
         self.npc_names.as_ref()?.rows.get(index)
     }
 }

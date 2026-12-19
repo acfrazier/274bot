@@ -39,7 +39,7 @@ impl PassiveEatMode {
 pub(super) struct PassiveEat {
     emit: PendingEmit,
     last_eat_tick: Option<u64>,
-    protected_doc_id: String,
+    protected_doc_id: Option<String>,
     protected_ids: Vec<i32>,
 }
 
@@ -49,8 +49,11 @@ impl PassiveEat {
     }
 
     fn protected_ids(&mut self, selected: &SelectedGameData, doc: &QuestDoc) -> &[i32] {
-        if self.protected_doc_id != doc.id {
-            self.protected_doc_id.clone_from(&doc.id);
+        if self.protected_doc_id.as_deref() != Some(doc.id.as_str()) {
+            match &mut self.protected_doc_id {
+                Some(cached) => cached.clone_from(&doc.id),
+                None => self.protected_doc_id = Some(doc.id.clone()),
+            }
             self.protected_ids.clear();
             self.protected_ids.extend(
                 doc.must_keep

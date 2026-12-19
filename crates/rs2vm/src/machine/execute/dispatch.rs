@@ -42,7 +42,7 @@ impl<'a, 'b> Exec<'a, 'b> {
         frame.pc = next;
         let op = self
             .machine
-            .program
+            .index
             .opcode_kind(instruction.opcode)
             .ok_or_else(|| unsupported(st.at, "unnamed opcode"))?;
         let operand = match &instruction.operand {

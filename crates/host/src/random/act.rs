@@ -248,7 +248,7 @@ fn fishing_gear_index(name: &str) -> Option<usize> {
 #[derive(Clone, Debug)]
 pub struct GearLoss {
     held_mask: u8,
-    lost_at: [Option<u64>; 7],
+    lost_at: [Option<u64>; FISHING_GEAR.len()],
     was_suppressed: bool,
     last_fishing_tick: Option<u32>,
     can_recover: bool,
@@ -256,10 +256,9 @@ pub struct GearLoss {
 
 impl GearLoss {
     pub fn new() -> Self {
-        debug_assert_eq!(FISHING_GEAR.len(), 7);
         Self {
             held_mask: 0,
-            lost_at: [None; 7],
+            lost_at: [None; FISHING_GEAR.len()],
             was_suppressed: false,
             last_fishing_tick: None,
             can_recover: false,

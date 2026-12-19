@@ -299,6 +299,13 @@ impl Exec<'_, '_> {
             self.arena.exprs.reserve_exact(additional);
         }
         let id = ExprId(self.arena.exprs.len() as u32);
+        let old_cap = self.expr_index.capacity();
+        if self.expr_index.len() == old_cap {
+            let next_cap = old_cap.saturating_mul(2).max(4);
+            let delta = next_cap.saturating_sub(old_cap);
+            self.charge(delta * (std::mem::size_of::<(Expr, ExprId)>() + 1), site)?;
+            self.expr_index.reserve(1);
+        }
         self.expr_index.insert(expr.clone(), id);
         self.arena.exprs.push(expr);
         Ok(Value::Sym(id))
@@ -313,6 +320,13 @@ impl Exec<'_, '_> {
                 self.arena.atoms.reserve_exact(additional);
             }
             let id = AtomId(self.arena.atoms.len() as u32);
+            let old_cap = self.atom_index.capacity();
+            if self.atom_index.len() == old_cap {
+                let next_cap = old_cap.saturating_mul(2).max(4);
+                let delta = next_cap.saturating_sub(old_cap);
+                self.charge(delta * (std::mem::size_of::<(Atom, AtomId)>() + 1), site)?;
+                self.atom_index.reserve(1);
+            }
             self.atom_index.insert(atom.clone(), id);
             self.arena.atoms.push(atom);
             id

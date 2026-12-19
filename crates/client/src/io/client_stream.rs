@@ -106,27 +106,45 @@ struct TcpInner {
     /// `peek` on every packet attempt.
     read_buf: VecDeque<u8>,
     read_eof: bool,
-    reader_nonblocking: bool,
+}
+
+#[cfg(unix)]
+fn recv_nonblocking(reader: &TcpStream, dst: &mut [u8]) -> io::Result<usize> {
+    // SAFETY: `dst` is a valid writable buffer of `dst.len()` bytes for the
+    // duration of the `recv` call; `MSG_DONTWAIT` performs a per-call
+    // nonblocking read without altering the shared fd's `O_NONBLOCK` flag.
+    let rc = unsafe {
+        libc::recv(
+            reader.as_raw_fd(),
+            dst.as_mut_ptr().cast(),
+            dst.len(),
+            libc::MSG_DONTWAIT,
+        )
+    };
+    if rc < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(rc as usize)
+    }
+}
+
+#[cfg(windows)]
+fn recv_nonblocking(reader: &TcpStream, dst: &mut [u8]) -> io::Result<usize> {
+    if !park_until_ready(reader, Readiness::Read, Duration::ZERO) {
+        return Err(io::Error::from(io::ErrorKind::WouldBlock));
+    }
+    (&*reader).read(dst)
 }
 
 impl TcpInner {
-    fn set_reader_nonblocking(&mut self, nonblocking: bool) -> io::Result<()> {
-        if self.reader_nonblocking != nonblocking {
-            self.reader.set_nonblocking(nonblocking)?;
-            self.reader_nonblocking = nonblocking;
-        }
-        Ok(())
-    }
-
     fn drain_nonblocking(&mut self) -> io::Result<()> {
         if self.read_eof || self.read_buf.len() >= AVAILABLE_BUF {
             return Ok(());
         }
-        self.set_reader_nonblocking(true)?;
         let mut scratch = [0u8; AVAILABLE_BUF];
         while self.read_buf.len() < AVAILABLE_BUF {
             let cap = (AVAILABLE_BUF - self.read_buf.len()).min(scratch.len());
-            match (&self.reader).read(&mut scratch[..cap]) {
+            match recv_nonblocking(&self.reader, &mut scratch[..cap]) {
                 Ok(0) => {
                     self.read_eof = true;
                     break;
@@ -993,7 +1011,6 @@ impl ClientStream {
                 deadline,
                 read_buf: VecDeque::new(),
                 read_eof: false,
-                reader_nonblocking: false,
             }),
             bytes_in: AtomicU64::new(0),
             bytes_out: AtomicU64::new(0),
@@ -1145,7 +1162,6 @@ impl ClientStream {
                 if t.read_eof {
                     return Ok(-1);
                 }
-                t.set_reader_nonblocking(false)?;
                 let deadline = t.deadline;
                 let reader = &t.reader;
                 let read = transport_wait(|| {

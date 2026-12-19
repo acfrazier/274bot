@@ -957,22 +957,32 @@ impl Renderer {
                 player.z,
                 client.minusedlevel,
             );
+            if player.loc_model.is_some() && client.loop_cycle >= player.loc_stop_cycle {
+                player.loc_model = None;
+            }
             let has_loc_model = player.loc_model.is_some()
                 && client.loop_cycle >= player.loc_start_cycle
                 && client.loop_cycle < player.loc_stop_cycle;
             if has_loc_model {
                 player.low_memory = false;
             }
-            // Build the frame's temp model once directly on the live player
-            // (stamping `player.height` and clearing expired `loc_model`),
-            // avoiding both a full `ClientPlayer` clone and a second build
-            // inside `fill_with_varps`.
             player.y = y;
+            // Java stamps `entity.height = model.minY` on the live entity
+            // during the render pass (ClientPlayer.getTempModel); keep
+            // `SceneModel::Player` lazy so only one temp model is charged
+            // against `TempModels` at a time during `fill`.
             let model = if RenderBudget::is_scoped() {
-                let budget = crate::dash3d::model_source::temp_model_budget()?;
-                player
-                    .try_get_temp_model_for_render(&client.cache, client.loop_cycle, &budget)?
-                    .map(SceneModel::Model)
+                let mut scene_model = SceneModel::Player(player.clone());
+                let temporary = scene_model.try_get_temp_model_for_render(
+                    &client.cache,
+                    client.loop_cycle,
+                    &client.var,
+                )?;
+                if let SceneModel::Player(prepared_player) = &scene_model {
+                    player.height = prepared_player.height;
+                }
+                drop(temporary);
+                Some(scene_model)
             } else {
                 player
                     .get_temp_model(&client.cache, client.loop_cycle)
@@ -1085,13 +1095,20 @@ impl Renderer {
                 npc.z,
                 client.minusedlevel,
             );
-            // Build the frame's temp model once directly on the live NPC
-            // (stamping `npc.height`), avoiding both a full `ClientNpc` clone
-            // and a second animated model build inside `fill_with_varps`.
+            // Under a scoped `RenderBudget`, keep `SceneModel::Npc` lazy so
+            // `TempModels` only charges one NPC model at a time during `fill`.
             let model = if RenderBudget::is_scoped() {
-                let budget = crate::dash3d::model_source::temp_model_budget()?;
-                npc.try_get_temp_model_for_render(&client.cache, client.loop_cycle, &budget)?
-                    .map(SceneModel::Model)
+                let mut scene_model = SceneModel::Npc(npc.clone());
+                let temporary = scene_model.try_get_temp_model_for_render(
+                    &client.cache,
+                    client.loop_cycle,
+                    &client.var,
+                )?;
+                if let SceneModel::Npc(prepared_npc) = &scene_model {
+                    npc.height = prepared_npc.height;
+                }
+                drop(temporary);
+                Some(scene_model)
             } else {
                 npc.get_temp_model(&client.cache, client.loop_cycle)
                     .map(|m| SceneModel::Model(m.into()))

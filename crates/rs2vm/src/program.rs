@@ -517,16 +517,13 @@ impl OpCode {
     }
 }
 
-/// Precomputed dense lookup caches derived from [`Program`] fields.
+/// Precomputed dense lookup caches derived from an immutably borrowed [`Program`].
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ProgramIndex {
     /// Dense table `opcode_id -> Option<OpCode>` for O(1) numeric dispatch.
     pub(crate) opcodes: Box<[Option<OpCode>]>,
     /// Lookup-key -> highest `ScriptId` map matching `scripts.values().rev().find(...)`.
     pub(crate) lookup_index: std::collections::HashMap<i32, ScriptId>,
-    /// Script count when `lookup_index` was built; detects post-load mutation
-    /// of the public `Program::scripts` field.
-    pub(crate) scripts_len: usize,
 }
 
 impl ProgramIndex {
@@ -549,13 +546,36 @@ impl ProgramIndex {
         Self {
             opcodes: opcodes.into_boxed_slice(),
             lookup_index,
-            scripts_len: program.scripts.len(),
         }
+    }
+
+    #[inline]
+    pub(crate) fn opcode_kind(&self, opcode: u16) -> Option<OpCode> {
+        self.opcodes.get(usize::from(opcode)).copied().flatten()
+    }
+
+    pub(crate) fn lookup(
+        &self,
+        trigger: u8,
+        subject: Option<i32>,
+        category: Option<i32>,
+    ) -> Option<ScriptId> {
+        if let Some(subject) = subject {
+            if let Some(&id) = self.lookup_index.get(&lookup_key(trigger, 2, subject)) {
+                return Some(id);
+            }
+        }
+        if let Some(category) = category {
+            if let Some(&id) = self.lookup_index.get(&lookup_key(trigger, 1, category)) {
+                return Some(id);
+            }
+        }
+        self.lookup_index.get(&i32::from(trigger)).copied()
     }
 }
 
 /// One loaded engine program and its supported server data.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Program {
     /// Scripts indexed by their server-pack id.
     pub scripts: BTreeMap<ScriptId, Script>,
@@ -567,21 +587,7 @@ pub struct Program {
     pub signatures: BTreeMap<Box<str>, Signature>,
     /// Server config packs used by the interpreter.
     pub packs: Packs,
-    /// Lazily built dense opcode and trigger-lookup caches.
-    pub(crate) index: std::sync::OnceLock<ProgramIndex>,
 }
-
-impl PartialEq for Program {
-    fn eq(&self, other: &Self) -> bool {
-        self.scripts == other.scripts
-            && self.opcodes == other.opcodes
-            && self.triggers == other.triggers
-            && self.signatures == other.signatures
-            && self.packs == other.packs
-    }
-}
-
-impl Eq for Program {}
 
 impl Program {
     /// Load bytecode, opcode and trigger tables, command signatures, and server packs.
@@ -614,31 +620,19 @@ impl Program {
 
         let packs = pack::load(&engine.join("data/pack/server"), client_varbits)?;
 
-        let program = Self {
+        Ok(Self {
             scripts,
             opcodes: opcode_table.by_number,
             triggers,
             signatures,
             packs,
-            index: std::sync::OnceLock::new(),
-        };
-        let _ = program.index();
-        Ok(program)
+        })
     }
 
-    #[inline]
-    pub(crate) fn index(&self) -> &ProgramIndex {
-        self.index.get_or_init(|| ProgramIndex::build(self))
-    }
-
-    /// Return the preclassified numeric opcode for `opcode` in O(1).
+    /// Classify an engine opcode number into a numeric dispatch tag.
     #[inline]
     pub fn opcode_kind(&self, opcode: u16) -> Option<OpCode> {
-        self.index()
-            .opcodes
-            .get(usize::from(opcode))
-            .copied()
-            .flatten()
+        self.opcode(opcode).map(OpCode::classify)
     }
 
     /// Look up a script by trigger, preferring type, category, then global entries.
@@ -700,10 +694,6 @@ impl Program {
     }
 
     fn script_with_key(&self, key: i32) -> Option<ScriptId> {
-        let idx = self.index();
-        if idx.scripts_len == self.scripts.len() {
-            return idx.lookup_index.get(&key).copied();
-        }
         self.scripts
             .values()
             .rev()

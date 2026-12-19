@@ -19,6 +19,12 @@ use crate::core::region_cache::{
 };
 use crate::dash3d::ObjStack;
 
+#[derive(Clone, Copy)]
+enum SceneBuildMode {
+    HeadlessDiscard,
+    Retain { overlay_mesh: bool },
+}
+
 /// The object stacks lying on scene tiles (`groundObj` in client-ts),
 /// stored only for occupied tiles.
 #[derive(Default)]
@@ -280,8 +286,16 @@ impl Client {
         };
         let mut world = {
             let data = self.square_data();
-            self.build_scene(&data, params, None, Some(&base), self.draw)
-                .world
+            self.build_scene(
+                &data,
+                params,
+                None,
+                Some(&base),
+                SceneBuildMode::Retain {
+                    overlay_mesh: self.draw,
+                },
+            )
+            .world
         };
         self.replay_overlay(&mut world);
         self.world = Some(world);
@@ -611,8 +625,12 @@ impl Client {
         (effective_lowmem, build_level): (bool, i32),
         start: Option<(LevelHeightmaps, MapFlags)>,
         terrain: Option<&SharedRegionBase>,
-        overlay_mesh: bool,
+        mode: SceneBuildMode,
     ) -> SceneBuild {
+        let (full_world, overlay_mesh) = match mode {
+            SceneBuildMode::HeadlessDiscard => (false, false),
+            SceneBuildMode::Retain { overlay_mesh } => (true, overlay_mesh),
+        };
         let (mut groundh, mut mapl) = match (start, terrain) {
             (Some(start), _) => start,
             (None, Some(base)) => ((*base.groundh).clone(), (*base.mapl).clone()),
@@ -632,7 +650,7 @@ impl Client {
         let mut build = ClientBuild::new();
         build.low_mem = effective_lowmem;
         build.minusedlevel = build_level;
-        build.compute_shadows = self.world_resident();
+        build.compute_shadows = full_world;
 
         if self.map_build_region_377.is_some() {
             self.load_region_ground_377(
@@ -717,7 +735,7 @@ impl Client {
             }
         }
 
-        if self.world_resident() {
+        if full_world {
             build.finish_build(
                 &self.cache,
                 &self.tex_average,
@@ -769,8 +787,16 @@ impl Client {
             Some(base) => {
                 let world = self.world_resident().then(|| {
                     let data = self.square_data();
-                    self.build_scene(&data, params, None, Some(&base), self.draw)
-                        .world
+                    self.build_scene(
+                        &data,
+                        params,
+                        None,
+                        Some(&base),
+                        SceneBuildMode::Retain {
+                            overlay_mesh: self.draw,
+                        },
+                    )
+                    .world
                 });
                 (base, world)
             }
@@ -778,13 +804,14 @@ impl Client {
                 let built = {
                     let data = self.square_data();
                     let start = ((*self.groundh).clone(), (*self.mapl).clone());
-                    self.build_scene(
-                        &data,
-                        params,
-                        Some(start),
-                        None,
-                        self.world_resident() && self.draw,
-                    )
+                    let mode = if self.world_resident() {
+                        SceneBuildMode::Retain {
+                            overlay_mesh: self.draw,
+                        }
+                    } else {
+                        SceneBuildMode::HeadlessDiscard
+                    };
+                    self.build_scene(&data, params, Some(start), None, mode)
                 };
                 let base = Arc::new(SharedRegionBase::extract(
                     key,

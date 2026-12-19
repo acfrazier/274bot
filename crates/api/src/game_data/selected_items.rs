@@ -6,7 +6,7 @@ impl SelectedGameData {
     }
 
     pub fn item_by_alias(&self, alias: &str) -> Option<&GameItem> {
-        let index = *self.item_alias_index.get(alias)?;
+        let index = *self.indexes().item_alias_index.get(alias)?;
         self.items.get(index)
     }
 
@@ -28,7 +28,8 @@ impl SelectedGameData {
         &'a self,
         value: &'b str,
     ) -> impl Iterator<Item = &'a GameItem> + use<'a, 'b> {
-        self.item_name_index
+        self.indexes()
+            .item_name_index
             .get(&ascii_fold_hash(value))
             .into_iter()
             .flat_map(|indices| indices.iter())
@@ -44,12 +45,12 @@ impl SelectedGameData {
     }
 
     pub fn consumable(&self, alias: &str) -> Option<&ConsumptionFact> {
-        let index = *self.consumption_alias_index.get(alias)?;
+        let index = *self.indexes().consumption_alias_index.get(alias)?;
         self.consumption.get(index)
     }
 
     pub fn consumable_by_id(&self, id: i32) -> Option<&ConsumptionFact> {
-        let index = *self.consumption_id_index.get(&id)?;
+        let index = *self.indexes().consumption_id_index.get(&id)?;
         self.consumption.get(index)
     }
 
@@ -59,14 +60,16 @@ impl SelectedGameData {
 
     /// Generated consumption rows that are qualified as a fixed hitpoint heal.
     pub fn fixed_food_heals(&self) -> impl Iterator<Item = (&str, i32)> {
-        self.fixed_food_heals_index
+        self.indexes()
+            .fixed_food_heals_index
             .iter()
             .map(|(_, name, heal)| (name.as_str(), *heal))
     }
 
     /// Fixed hitpoint heals joined to the selected object id for native combat.
     pub fn fixed_food_heal_items(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
-        self.fixed_food_heals_index
+        self.indexes()
+            .fixed_food_heals_index
             .iter()
             .map(|(id, _, heal)| (*id, *heal))
     }
@@ -80,17 +83,19 @@ impl SelectedGameData {
     }
 
     pub fn fixed_food_heal(&self, name: &str) -> Option<i32> {
-        self.fixed_food_heal_index
+        let idx = self.indexes();
+        idx.fixed_food_heal_index
             .get(&ascii_fold_hash(name))?
             .iter()
             .find_map(|index| {
-                let (_, known, heal) = &self.fixed_food_heals_index[*index];
+                let (_, known, heal) = &idx.fixed_food_heals_index[*index];
                 known.eq_ignore_ascii_case(name).then_some(*heal)
             })
     }
 
     pub fn item_by_id(&self, id: i32) -> Option<&GameItem> {
         let index = self
+            .indexes()
             .item_id_index
             .get(usize::try_from(id).ok()?)
             .copied()

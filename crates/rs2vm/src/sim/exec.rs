@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::program::{Instruction, OpCode, Operand, Program, Script};
+use crate::program::{Instruction, OpCode, Operand, Program, ProgramIndex, Script};
 use crate::{Coord, ScriptId, Site, VarpId};
 
 use super::state::SimState;
@@ -20,6 +20,7 @@ pub(super) struct SimFrame {
 
 pub(super) struct Runner<'a> {
     pub(super) program: &'a Program,
+    pub(super) index: ProgramIndex,
     pub(super) state: &'a mut SimState,
     pub(super) ctx: &'a SimContext,
     pub(super) world: &'a dyn SimWorldView,
@@ -48,6 +49,7 @@ pub(super) fn run(
     world: &dyn SimWorldView,
 ) -> SimRun {
     let mut runner = Runner {
+        index: ProgramIndex::build(program),
         program,
         state,
         ctx,
@@ -168,7 +170,7 @@ impl<'a> Runner<'a> {
         };
         frame.pc = next;
         self.trace.instructions = self.trace.instructions.saturating_add(1);
-        let Some(op) = self.program.opcode_kind(ins.opcode) else {
+        let Some(op) = self.index.opcode_kind(ins.opcode) else {
             return Err(self.err("unnamed opcode"));
         };
         let operand = ins.int().unwrap_or(0);

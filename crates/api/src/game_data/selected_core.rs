@@ -122,7 +122,7 @@ impl SelectedGameData {
                 data.schema_version
             ));
         }
-        data.build_indexes();
+        let _ = data.indexes();
         data.validate_karamja()?;
         data.validate_crossing_dialogues()?;
         data.validate_bank_placements()?;

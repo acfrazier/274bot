@@ -167,7 +167,7 @@ impl Exec<'_, '_> {
                 .ok_or_else(|| unsupported(st.at, "IF_CLOSE trigger number is unavailable"))?;
             if self
                 .machine
-                .program
+                .index
                 .lookup(trigger, Some(interface), None)
                 .is_some()
             {

@@ -68,7 +68,13 @@ impl FlatSquares {
 
     #[inline]
     fn idx(&self, level: usize, x: usize, z: usize) -> usize {
-        debug_assert!(level < self.levels && x < self.width && z < self.depth);
+        assert!(
+            level < self.levels && x < self.width && z < self.depth,
+            "FlatSquares index out of bounds: ({level}, {x}, {z}) not in ({}, {}, {})",
+            self.levels,
+            self.width,
+            self.depth
+        );
         (level * self.width + x) * self.depth + z
     }
 
