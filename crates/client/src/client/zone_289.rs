@@ -320,10 +320,12 @@ impl ZoneOperation {
                     &c.cache,
                     shape,
                     angle,
-                    h[x as usize][z as usize],
-                    h[x as usize + 1][z as usize],
-                    h[x as usize + 1][z as usize + 1],
-                    h[x as usize][z as usize + 1],
+                    CornerHeights {
+                        sw: h[x as usize][z as usize],
+                        se: h[x as usize + 1][z as usize],
+                        ne: h[x as usize + 1][z as usize + 1],
+                        nw: h[x as usize][z as usize + 1],
+                    },
                     -1,
                 ) else {
                     return;
