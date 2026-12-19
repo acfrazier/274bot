@@ -19,7 +19,8 @@ pub(crate) fn isolated_client_with_game_server(
     config.host = environment.game_host().to_owned();
     config.port = environment.game_port();
     config.cache_dir = environment.cache_dir();
-    let client = Client::new_with_revision_and_http_port(config, revision, environment.http_port());
+    let (http_port, _) = environment.http_endpoint();
+    let client = Client::new_with_revision_and_http_port(config, revision, http_port);
     (client, environment)
 }
 

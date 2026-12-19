@@ -86,7 +86,14 @@ fn isolated_ondemand(
     port: u16,
 ) -> OnDemand {
     let cache_dir = environment.cache_dir();
-    new_ondemand(versionlist, &cache_dir, port)
+    OnDemand::new(
+        versionlist,
+        environment.game_host(),
+        port,
+        &cache_dir,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .expect("test versionlist has required OnDemand tables")
 }
 
 #[test]
@@ -94,8 +101,8 @@ fn two_handles_share_one_worker_on_the_same_port() {
     let _r = Renderer::new(false);
     let versionlist = tiny_versionlist();
     let environment = IsolatedEnvironment::new(None);
-    let port = environment.http_port();
-    let host = "127.0.0.1";
+    let port = environment.game_port();
+    let host = environment.game_host();
     let od1 = isolated_ondemand(&environment, &versionlist, port);
     let od2 = isolated_ondemand(&environment, &versionlist, port);
     assert_eq!(OnDemand::live_workers_for(host, port), 1);
@@ -229,7 +236,7 @@ fn hub_ingame_is_or_of_live_handles() {
     let _r = Renderer::new(false);
     let versionlist = tiny_versionlist();
     let environment = IsolatedEnvironment::new(None);
-    let port = environment.http_port();
+    let port = environment.http_endpoint().0;
     let host = "127.0.0.1";
     let mut title = isolated_ondemand(&environment, &versionlist, port);
     let mut game = isolated_ondemand(&environment, &versionlist, port);
@@ -412,7 +419,7 @@ fn request_all_models_requests_every_model() {
     let versionlist = JagFile::new(jag(&entries));
 
     let environment = IsolatedEnvironment::new(None);
-    let port = environment.http_port();
+    let port = environment.http_endpoint().0;
 
     // This test checks request selection, not the wire protocol. Stop the
     // worker before queuing requests so scheduling cannot start a handshake.
@@ -446,7 +453,7 @@ fn unpack_models_from_cache_makes_a_random_event_model_loadable() {
         return;
     }
     let versionlist = JagFile::new(std::fs::read(format!("{cache}/versionlist")).unwrap());
-    let od = new_ondemand(&versionlist, &cache, environment.http_port());
+    let od = new_ondemand(&versionlist, &cache, environment.http_endpoint().0);
 
     let unpacked = od.unpack_models_from_cache(&cache);
     assert!(unpacked > 0, "the local cache must hold models");
@@ -691,7 +698,7 @@ fn bar_urgent_models_are_in_use_bit_only() {
         return;
     }
     let versionlist = JagFile::new(std::fs::read(&path).unwrap());
-    let mut od = new_ondemand(&versionlist, &cache, environment.http_port());
+    let mut od = new_ondemand(&versionlist, &cache, environment.http_endpoint().0);
     od.request_in_use_models();
     let bar = od.remaining();
     let prefetchable = (0..od.get_file_count(0))
@@ -726,7 +733,7 @@ fn prefetch_cache_hit_posts_extra_model_for_unpack() {
         return;
     }
     let versionlist = JagFile::new(std::fs::read(&path).unwrap());
-    let mut od = new_ondemand(&versionlist, &cache, environment.http_port());
+    let mut od = new_ondemand(&versionlist, &cache, environment.http_endpoint().0);
     let extra = (0..od.get_file_count(0)).find(|&i| {
         let bits = od.get_model_use(i);
         bits & 1 == 0 && OnDemand::model_use_priority(bits) != 0

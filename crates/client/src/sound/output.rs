@@ -288,7 +288,7 @@ mod device {
             let (config, src_rate, dst_rate) = Self::pick_config(&device)?;
             // A headless client can retain completed PCM while no callback
             // advances it. Never play that stale sound when a speaker opens.
-            waves.lock().unwrap().stop();
+            waves.lock().expect("audio waves lock poisoned").stop();
             let stream = device
                 .build_output_stream::<i16, _, _>(
                     config,
@@ -399,18 +399,18 @@ mod device {
         }
         // Fade clock follows wall-clock of the output buffer.
         let gain = {
-            let mut fade = fade.lock().unwrap();
+            let mut fade = fade.lock().expect("audio fade lock poisoned");
             fade.step_ms((out_frames as u64 * 1000) / dst_rate.max(1) as u64);
             fade.gain()
         };
         let (left, rest) = scratch.split_at_mut(in_frames);
         let right = &mut rest[..in_frames];
         {
-            let mut midi = midi.lock().unwrap();
+            let mut midi = midi.lock().expect("audio midi lock poisoned");
             midi.render(left, right);
         }
         {
-            let mut waves = waves.lock().unwrap();
+            let mut waves = waves.lock().expect("audio waves lock poisoned");
             let wave_gain = waves.gain();
             if src_rate == dst_rate {
                 for (frame, out) in data.as_chunks_mut::<2>().0.iter_mut().enumerate() {

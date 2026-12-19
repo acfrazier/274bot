@@ -57,3 +57,6 @@ windows-sys = { version = "0.59", features = [
     "Win32_Storage_FileSystem",
     "Win32_System_Threading",
 ] }
+
+[lints]
+workspace = true

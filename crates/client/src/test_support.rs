@@ -44,12 +44,8 @@ impl IsolatedEnvironment {
         self.game_port
     }
 
-    pub fn http_port(&self) -> u16 {
-        self.loopback.port()
-    }
-
-    pub fn accepted_http_connections(&self) -> usize {
-        self.loopback.accepted_connections()
+    pub fn http_endpoint(&self) -> (u16, usize) {
+        self.loopback.endpoint()
     }
 }
 
@@ -120,8 +116,8 @@ impl FastCloseLoopback {
         self.address.port()
     }
 
-    fn accepted_connections(&self) -> usize {
-        self.accepted.load(Ordering::Relaxed)
+    fn endpoint(&self) -> (u16, usize) {
+        (self.address.port(), self.accepted.load(Ordering::Relaxed))
     }
 }
 

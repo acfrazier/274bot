@@ -54,7 +54,10 @@ impl Slot {
     fn peak_of_one_second(&self) -> f32 {
         let mut left = vec![0f32; 22050];
         let mut right = vec![0f32; 22050];
-        self.midi.lock().unwrap().render(&mut left, &mut right);
+        self.midi
+            .lock()
+            .expect("test midi lock poisoned")
+            .render(&mut left, &mut right);
         left.iter()
             .chain(right.iter())
             .fold(0f32, |p, s| p.max(s.abs()))

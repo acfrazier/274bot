@@ -85,8 +85,8 @@ impl IsolatedClient {
     ) -> Self {
         environment.game_host().clone_into(&mut config.host);
         config.port = environment.game_port();
-        let client =
-            Client::new_with_revision_and_http_port(config, revision, environment.http_port());
+        let (http_port, _) = environment.http_endpoint();
+        let client = Client::new_with_revision_and_http_port(config, revision, http_port);
         Self {
             client,
             _environment: environment,
@@ -98,7 +98,7 @@ impl IsolatedClient {
     }
 
     pub fn accepted_http_connections(&self) -> usize {
-        self._environment.accepted_http_connections()
+        self._environment.http_endpoint().1
     }
 }
 
