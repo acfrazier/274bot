@@ -50,7 +50,7 @@ static SLOW_LOOKUPS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 fn lookups_of(name: &str) -> usize {
     SLOW_LOOKUPS
         .lock()
-        .unwrap()
+        .expect("slow lookups lock poisoned")
         .iter()
         .filter(|looked_up| *looked_up == name)
         .count()
@@ -61,17 +61,18 @@ static NOTICES: Mutex<Vec<(&'static str, String, Duration)>> = Mutex::new(Vec::n
 
 fn record_notice(lookup: &SlowLookup<'_>) {
     assert!(lookup.past_deadline > Duration::ZERO);
-    NOTICES
-        .lock()
-        .unwrap()
-        .push((lookup.role, lookup.host.to_string(), lookup.took));
+    NOTICES.lock().expect("notices lock poisoned").push((
+        lookup.role,
+        lookup.host.to_string(),
+        lookup.took,
+    ));
 }
 
 /// The reported slow lookup steps of `host`: role and lookup time.
 fn notices_of(host: &str) -> Vec<(&'static str, Duration)> {
     NOTICES
         .lock()
-        .unwrap()
+        .expect("notices lock poisoned")
         .iter()
         .filter(|(_, name, _)| name == host)
         .map(|(role, _, took)| (*role, *took))
@@ -115,11 +116,17 @@ pub unsafe extern "C" fn getaddrinfo(
         // SAFETY: a non-null `node` is a C string (`getaddrinfo` contract).
         let name = unsafe { CStr::from_ptr(node) }.to_string_lossy();
         if name.ends_with(SLOW_SUFFIX) {
-            SLOW_LOOKUPS.lock().unwrap().push(name.into_owned());
+            SLOW_LOOKUPS
+                .lock()
+                .expect("slow lookups lock poisoned")
+                .push(name.into_owned());
             std::thread::sleep(LOOKUP_DELAY);
             node = c"127.0.0.1".as_ptr();
         } else if name == FAILED_HOST || name == FAILED_ASSET_HOST {
-            SLOW_LOOKUPS.lock().unwrap().push(name.into_owned());
+            SLOW_LOOKUPS
+                .lock()
+                .expect("slow lookups lock poisoned")
+                .push(name.into_owned());
             // SAFETY: `res` is the caller's result slot (`getaddrinfo`
             // contract).
             unsafe { *res = std::ptr::null_mut() };
@@ -319,7 +326,9 @@ fn step_to_ready(
     loop {
         assert!(started.elapsed() < Duration::from_secs(20), "fill stalled");
         let step_started = Instant::now();
-        let step = fill.step(Some(step_started + HOST_STEP)).unwrap();
+        let step = fill
+            .step(Some(step_started + HOST_STEP))
+            .expect("resolver test fill step should succeed");
         let took = step_started.elapsed();
         if took >= STEP_BOUND {
             slow.push(took);
@@ -336,7 +345,7 @@ fn step_to_ready(
 fn fill_with_hosts(label: &str, asset_host: &str, game_host: &str) -> (Vec<Duration>, usize) {
     let packs = PackSet::with_entries(37, [20, 5, 2, 5]);
     let http = HttpServer::start(packs.clone());
-    let entries = PacedEntryServer::start(packs.entries.clone(), Duration::ZERO, Duration::ZERO);
+    let entries = PacedEntryServer::start(packs.entries, Duration::ZERO, Duration::ZERO);
     let source = TempDir::in_memory(&format!("{label}-source"));
     let root = TempDir::in_memory(&format!("{label}-root"));
     let mut fill = RuntimeCacheFill::begin(&request(
