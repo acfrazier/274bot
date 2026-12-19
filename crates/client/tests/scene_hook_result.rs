@@ -687,11 +687,31 @@ fn prepared_submit_failure_removes_sprites_and_restores_camera() {
 
 /// Use the same deterministic terrain click as `ground_input_composed`.
 fn arm_ground_click(client: &mut Client) {
-    client.world.as_deref_mut().unwrap().click = true;
-    client.world.as_deref_mut().unwrap().click_x = 256;
-    client.world.as_deref_mut().unwrap().click_y = 134;
-    client.world.as_deref_mut().unwrap().ground_x = -1;
-    client.world.as_deref_mut().unwrap().ground_z = -1;
+    client
+        .world
+        .as_deref_mut()
+        .expect("client has a loaded world")
+        .click = true;
+    client
+        .world
+        .as_deref_mut()
+        .expect("client has a loaded world")
+        .click_x = 256;
+    client
+        .world
+        .as_deref_mut()
+        .expect("client has a loaded world")
+        .click_y = 134;
+    client
+        .world
+        .as_deref_mut()
+        .expect("client has a loaded world")
+        .ground_x = -1;
+    client
+        .world
+        .as_deref_mut()
+        .expect("client has a loaded world")
+        .ground_z = -1;
 }
 
 /// Materialize a renderable local player at the fixture's centre tile.
@@ -726,11 +746,31 @@ fn run_resource_failure(
     ] = camera_before;
     client.pick_count = 3;
     client.pick_typecodes[..3].copy_from_slice(&[701, 702, 703]);
-    client.world.as_deref_mut().unwrap().ground_x = -1;
-    client.world.as_deref_mut().unwrap().ground_z = -1;
-    client.world.as_deref_mut().unwrap().click = true;
-    client.world.as_deref_mut().unwrap().click_x = 256;
-    client.world.as_deref_mut().unwrap().click_y = 134;
+    client
+        .world
+        .as_deref_mut()
+        .expect("client has a loaded world")
+        .ground_x = -1;
+    client
+        .world
+        .as_deref_mut()
+        .expect("client has a loaded world")
+        .ground_z = -1;
+    client
+        .world
+        .as_deref_mut()
+        .expect("client has a loaded world")
+        .click = true;
+    client
+        .world
+        .as_deref_mut()
+        .expect("client has a loaded world")
+        .click_x = 256;
+    client
+        .world
+        .as_deref_mut()
+        .expect("client has a loaded world")
+        .click_y = 134;
 
     if point == SceneTestPoint::BeforeTerminal {
         // Capture uses this real dynamic sprite arena and PreparedScene must
@@ -741,7 +781,14 @@ fn run_resource_failure(
             .expect("client has a loaded world")
             .add_dynamic(0, 50 * 128 + 64, 0, 50 * 128 + 64, 0, 0, 60, false)
             .expect("fixture dynamic sprite must fit the build area");
-        assert_eq!(client.world.as_deref().unwrap().dynamic_count(), 1);
+        assert_eq!(
+            client
+                .world
+                .as_deref()
+                .expect("client has a loaded world")
+                .dynamic_count(),
+            1
+        );
     }
 
     let observation = Arc::new(Observation::default());
@@ -774,9 +821,21 @@ fn run_resource_failure(
     );
     assert_eq!(
         (
-            client.world.as_deref().unwrap().ground_x,
-            client.world.as_deref().unwrap().ground_z,
-            client.world.as_deref().unwrap().click
+            client
+                .world
+                .as_deref()
+                .expect("client has a loaded world")
+                .ground_x,
+            client
+                .world
+                .as_deref()
+                .expect("client has a loaded world")
+                .ground_z,
+            client
+                .world
+                .as_deref()
+                .expect("client has a loaded world")
+                .click
         ),
         (-1, -1, true),
         "a failed scene must restore the armed ground click and prior pick"
@@ -784,7 +843,14 @@ fn run_resource_failure(
     assert_eq!(client.pick_count, 3);
     assert_eq!(&client.pick_typecodes[..3], &[701, 702, 703]);
     assert!(renderer.pix3d.capture.is_none());
-    assert_eq!(client.world.as_deref().unwrap().dynamic_count(), 0);
+    assert_eq!(
+        client
+            .world
+            .as_deref()
+            .expect("client has a loaded world")
+            .dynamic_count(),
+        0
+    );
     assert_eq!(current_scene_submit_result(), SceneSubmit::NotRun);
 }
 
@@ -960,31 +1026,39 @@ fn prepare_cpu_scene_with_colour(client: &mut Client, colour: i32) {
         4,
         104,
     )));
-    client.world.as_deref_mut().unwrap().fill_base_level(0);
+    client
+        .world
+        .as_deref_mut()
+        .expect("client has a loaded world")
+        .fill_base_level(0);
     for x in 49..=51 {
         for z in 49..=51 {
-            client.world.as_deref_mut().unwrap().set_ground(
-                0,
-                x,
-                z,
-                TerrainOverlayShape::PLAIN,
-                0,
-                -1,
-                2000,
-                2000,
-                2000,
-                2000,
-                colour,
-                colour,
-                colour,
-                colour,
-                colour,
-                colour,
-                colour,
-                colour,
-                0,
-                0,
-            );
+            client
+                .world
+                .as_deref_mut()
+                .expect("client has a loaded world")
+                .set_ground(
+                    0,
+                    x,
+                    z,
+                    TerrainOverlayShape::PLAIN,
+                    0,
+                    -1,
+                    2000,
+                    2000,
+                    2000,
+                    2000,
+                    colour,
+                    colour,
+                    colour,
+                    colour,
+                    colour,
+                    colour,
+                    colour,
+                    colour,
+                    0,
+                    0,
+                );
         }
     }
 }

@@ -15,7 +15,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 fn oracle() -> Value {
-    serde_json::from_str(include_str!("fixtures/revision_377/wire.json")).unwrap()
+    serde_json::from_str(include_str!("fixtures/revision_377/wire.json"))
+        .expect("fixture json parses")
 }
 
 fn hex(text: &str) -> Vec<u8> {
@@ -23,7 +24,13 @@ fn hex(text: &str) -> Vec<u8> {
         .as_chunks::<2>()
         .0
         .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .map(|pair| {
+            u8::from_str_radix(
+                std::str::from_utf8(pair).expect("bytes are valid utf-8"),
+                16,
+            )
+            .expect("hex pair parses")
+        })
         .collect()
 }
 
@@ -42,10 +49,11 @@ fn client(revision: ClientRevision, port: u16) -> isolation::IsolatedClient {
 }
 
 fn socket_pair() -> (ClientStream, TcpStream) {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let address = listener.local_addr().unwrap();
-    let client = ClientStream::connect(&address.ip().to_string(), address.port()).unwrap();
-    let (server, _) = listener.accept().unwrap();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("loopback listener binds");
+    let address = listener.local_addr().expect("listener has a local address");
+    let client = ClientStream::connect(&address.ip().to_string(), address.port())
+        .expect("client connects to the loopback listener");
+    let (server, _) = listener.accept().expect("client connects to the listener");
     server
         .set_read_timeout(Some(Duration::from_secs(3)))
         .expect("read timeout is set");
@@ -55,22 +63,34 @@ fn socket_pair() -> (ClientStream, TcpStream) {
 
 fn buffered(c: &mut Client, count: i32) {
     let deadline = Instant::now() + Duration::from_secs(3);
-    while c.stream.as_mut().unwrap().available().unwrap() < count {
+    while c
+        .stream
+        .as_mut()
+        .expect("client has an open stream")
+        .available()
+        .expect("stream reports available bytes")
+        < count
+    {
         assert!(Instant::now() < deadline, "socket fragment did not arrive");
         thread::yield_now();
     }
 }
 
 fn refusal(code: u8, revision: ClientRevision) -> client::client::LoginError {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("loopback listener binds");
+    let port = listener
+        .local_addr()
+        .expect("listener has a local address")
+        .port();
     let server = thread::spawn(move || {
         let (mut socket, _) = listener.accept().expect("client connects to the listener");
         socket
             .set_read_timeout(Some(Duration::from_secs(3)))
             .expect("read timeout is set");
         let mut hello = [0; 2];
-        socket.read_exact(&mut hello).unwrap();
+        socket
+            .read_exact(&mut hello)
+            .expect("peer bytes are received");
         assert_eq!(hello, [14, 6]); // Original Java JString.toBase37("alice") selector.
         socket.write_all(&[0; 8]).expect("bytes are written");
         socket.write_all(&[code]).expect("bytes are written");
@@ -81,7 +101,9 @@ fn refusal(code: u8, revision: ClientRevision) -> client::client::LoginError {
     let mut c = client(revision, port);
     c.set_external_reconnect_owner(true);
     c.set_login_deadline(Instant::now() + Duration::from_secs(3));
-    let error = c.login("alice", "test", false).unwrap_err();
+    let error = c
+        .login("alice", "test", false)
+        .expect_err("login is rejected");
     assert_eq!(error.code, i32::from(code));
     assert_eq!(c.login_mes1, error.mes1);
     assert_eq!(c.login_mes2, error.mes2);

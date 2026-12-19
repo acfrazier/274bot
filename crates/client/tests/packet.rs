@@ -72,11 +72,17 @@ fn flush_test_client() -> isolation::IsolatedClient {
 }
 
 fn attach_game_loop_sink(client: &mut client::client::Client) -> TcpStream {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    client.stream =
-        Some(client::io::ClientStream::connect(&address.ip().to_string(), address.port()).unwrap());
-    let (server, _) = listener.accept().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+    let address = listener
+        .local_addr()
+        .expect("bound listener has a local address");
+    client.stream = Some(
+        client::io::ClientStream::connect(&address.ip().to_string(), address.port())
+            .expect("client connects to the loopback server"),
+    );
+    let (server, _) = listener
+        .accept()
+        .expect("client connects to the loopback listener");
     server
         .set_read_timeout(Some(Duration::from_secs(2)))
         .expect("socket accepts a read timeout");
@@ -91,7 +97,9 @@ fn send_empty_289_player_info(server: &mut TcpStream) {
 
 fn read_game_loop_flush(server: &mut TcpStream, length: usize) -> Vec<u8> {
     let mut bytes = vec![0; length];
-    server.read_exact(&mut bytes).unwrap();
+    server
+        .read_exact(&mut bytes)
+        .expect("stream yields the expected bytes");
     bytes
 }
 

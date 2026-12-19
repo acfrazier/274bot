@@ -129,7 +129,8 @@ fn bit_packet(fields: &[(usize, u32)]) -> Vec<u8> {
             if position % 8 == 0 {
                 bytes.push(0);
             }
-            *bytes.last_mut().unwrap() |= (((value >> shift) & 1) as u8) << (7 - position % 8);
+            *bytes.last_mut().expect("buffer is not empty") |=
+                (((value >> shift) & 1) as u8) << (7 - position % 8);
             position += 1;
         }
     }

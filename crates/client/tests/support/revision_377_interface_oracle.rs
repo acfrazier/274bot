@@ -78,15 +78,20 @@ fn fields(com: &IfType377) -> Value {
 
 pub fn assert_archive(archive: &InterfaceArchive377, data: &[u8]) {
     let fixture: Value =
-        serde_json::from_str(include_str!("../fixtures/revision_377/decoders.json")).unwrap();
+        serde_json::from_str(include_str!("../fixtures/revision_377/decoders.json"))
+            .expect("fixture json parses");
     let expected = &fixture["tables"]["interface"];
     assert_eq!(
         archive.declared_total() as u64,
-        expected["count"].as_u64().unwrap()
+        expected["count"]
+            .as_u64()
+            .expect("fixture field is an unsigned integer")
     );
     assert_eq!(
         archive.occupied_slots() as u64,
-        expected["present"].as_u64().unwrap()
+        expected["present"]
+            .as_u64()
+            .expect("fixture field is an unsigned integer")
     );
     let layers = archive.client_code_layers();
     assert_eq!(
@@ -101,8 +106,13 @@ pub fn assert_archive(archive: &InterfaceArchive377, data: &[u8]) {
                 .map_or(Value::Null, |com| fields(&com))
         })
         .collect();
-    let first = rows.iter().find_map(Value::as_object).unwrap();
-    let expected_fields = expected["fields"].as_object().unwrap();
+    let first = rows
+        .iter()
+        .find_map(Value::as_object)
+        .expect("rows contain an object");
+    let expected_fields = expected["fields"]
+        .as_object()
+        .expect("fixture field is an object");
     // Key iteration order follows serde_json's `preserve_order` feature, which
     // feature unification can enable downstream; coverage is a set check.
     let mut actual_keys = first.keys().collect::<Vec<_>>();
@@ -112,14 +122,20 @@ pub fn assert_archive(archive: &InterfaceArchive377, data: &[u8]) {
     assert_eq!(actual_keys, expected_keys, "interface Java field coverage");
     for (field, digest) in expected_fields {
         let values: Vec<&Value> = rows.iter().map(|row| &row[field]).collect();
-        let hash = format!("{:x}", Sha256::digest(serde_json::to_vec(&values).unwrap()));
+        let hash = format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&values).expect("values serialize to json"))
+        );
         assert_eq!(
             hash,
             digest.as_str().expect("fixture field is a string"),
             "interface.{field}, all populated and absent slots"
         );
     }
-    for (id, sample) in expected["samples"].as_object().unwrap() {
+    for (id, sample) in expected["samples"]
+        .as_object()
+        .expect("fixture field is an object")
+    {
         assert_eq!(
             &rows[id.parse::<usize>().expect("id parses as usize")],
             sample,
@@ -128,7 +144,10 @@ pub fn assert_archive(archive: &InterfaceArchive377, data: &[u8]) {
     }
 
     let mut reader = Reader377::new(data, "interface", 0);
-    assert_eq!(reader.g2().unwrap() as usize, archive.declared_total());
+    assert_eq!(
+        reader.g2().expect("record stream has a u16") as usize,
+        archive.declared_total()
+    );
     let mut layer = -1;
     let mut records = Vec::new();
     while reader.pos < reader.data.len() {
@@ -138,8 +157,10 @@ pub fn assert_archive(archive: &InterfaceArchive377, data: &[u8]) {
             id = reader.g2().expect("record stream has a u16");
         }
         let start = reader.pos;
-        IfType377::decode(id, layer, &mut reader).unwrap();
-        let saved = archive.saved_record(id).unwrap();
+        IfType377::decode(id, layer, &mut reader).expect("interface record decodes");
+        let saved = archive
+            .saved_record(id)
+            .expect("record is present in the archive");
         assert_eq!(saved.layer, layer);
         assert_eq!(saved.payload(), &data[start..reader.pos]);
         // The frozen digest covers serde_json's compact array of
@@ -154,12 +175,16 @@ pub fn assert_archive(archive: &InterfaceArchive377, data: &[u8]) {
     reader.finish().expect("encoder finishes");
     assert_eq!(
         records.len() as u64,
-        fixture["interface_records"]["count"].as_u64().unwrap()
+        fixture["interface_records"]["count"]
+            .as_u64()
+            .expect("fixture field is an unsigned integer")
     );
     let hash = format!("{:x}", Sha256::digest(format!("[{}]", records.join(","))));
     assert_eq!(
         hash,
-        fixture["interface_records"]["sha256"].as_str().unwrap(),
+        fixture["interface_records"]["sha256"]
+            .as_str()
+            .expect("fixture field is a string"),
         "all Java component record boundaries"
     );
     println!("377 interface: {} definitions, {} slots, {} deterministic Java fields and all record boundaries matched", archive.occupied_slots(), archive.declared_total(), expected_fields.len());

@@ -12,8 +12,16 @@ fn load_model(snapshot: &Path) -> (Cache, JagFile) {
     let bytes = std::fs::read(snapshot.join("models.bin")).expect("file is readable");
     let mut pos = 0;
     while pos + 8 <= bytes.len() {
-        let id = u32::from_le_bytes(bytes[pos..pos + 4].try_into().unwrap()) as i32;
-        let len = u32::from_le_bytes(bytes[pos + 4..pos + 8].try_into().unwrap()) as usize;
+        let id = u32::from_le_bytes(
+            bytes[pos..pos + 4]
+                .try_into()
+                .expect("slice has the expected fixed length"),
+        ) as i32;
+        let len = u32::from_le_bytes(
+            bytes[pos + 4..pos + 8]
+                .try_into()
+                .expect("slice has the expected fixed length"),
+        ) as usize;
         pos += 8;
         if id == 1497 {
             Model::unpack(id, Some(&bytes[pos..pos + len]));
@@ -23,7 +31,8 @@ fn load_model(snapshot: &Path) -> (Cache, JagFile) {
     let cache = Cache::unpack(&JagFile::new(
         std::fs::read(snapshot.join("config")).expect("file is readable"),
     ));
-    let textures = JagFile::new(std::fs::read(snapshot.join("textures")).unwrap());
+    let textures =
+        JagFile::new(std::fs::read(snapshot.join("textures")).expect("file is readable"));
     (cache, textures)
 }
 
@@ -219,7 +228,10 @@ fn triangle_pixels(
             )
             .expect("unscoped world_render stays within its render budget");
     }
-    (cpu, pix.capture.take().unwrap())
+    (
+        cpu,
+        pix.capture.take().expect("render pass captured a frame"),
+    )
 }
 
 fn solid_texture(low_mem: bool, colour: i32) -> Pix3DDraw {

@@ -98,14 +98,17 @@ fn capture(c: &mut Client, r: &mut Renderer, path: &Path) {
         .iter()
         .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
         .collect();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(std::fs::File::create(path).unwrap(), 95)
-        .encode(
-            &rgb,
-            map.width as u32,
-            map.height as u32,
-            image::ExtendedColorType::Rgb8,
-        )
-        .unwrap();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(
+        std::fs::File::create(path).expect("output file is creatable"),
+        95,
+    )
+    .encode(
+        &rgb,
+        map.width as u32,
+        map.height as u32,
+        image::ExtendedColorType::Rgb8,
+    )
+    .expect("JPEG encode succeeds");
 }
 fn height(c: &Client, x: i32, z: i32) -> i32 {
     let (x, z) = (x as usize, z as usize);

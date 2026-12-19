@@ -33,8 +33,12 @@ struct OutboundFile {
 
 impl Drop for OutboundFile {
     fn drop(&mut self) {
-        let packets = self.packets.0.lock().unwrap();
-        let bytes = serde_json::to_vec_pretty(&*packets).unwrap();
+        let packets = self
+            .packets
+            .0
+            .lock()
+            .expect("outbound packet mutex is not poisoned");
+        let bytes = serde_json::to_vec_pretty(&*packets).expect("stage report serializes to JSON");
         if let Err(error) = std::fs::write(&self.path, bytes) {
             eprintln!("cannot save mainland outbound receipt: {error}");
         }
@@ -173,10 +177,22 @@ fn loaded_location(
                 continue;
             }
             for code in [
-                c.world.as_deref().unwrap().wall_type(c.minusedlevel, x, z),
-                c.world.as_deref().unwrap().decor_type(c.minusedlevel, x, z),
-                c.world.as_deref().unwrap().scene_type(c.minusedlevel, x, z),
-                c.world.as_deref().unwrap().gd_type(c.minusedlevel, x, z),
+                c.world
+                    .as_deref()
+                    .expect("client has a loaded world")
+                    .wall_type(c.minusedlevel, x, z),
+                c.world
+                    .as_deref()
+                    .expect("client has a loaded world")
+                    .decor_type(c.minusedlevel, x, z),
+                c.world
+                    .as_deref()
+                    .expect("client has a loaded world")
+                    .scene_type(c.minusedlevel, x, z),
+                c.world
+                    .as_deref()
+                    .expect("client has a loaded world")
+                    .gd_type(c.minusedlevel, x, z),
             ] {
                 if code == 0 {
                     continue;
@@ -220,7 +236,9 @@ fn operate_loaded_location(c: &mut Client, location: LoadedLocation) -> Value {
         _ => panic!("fixture uses only the first two real location options"),
     };
     let loc = &c.cache.locs[location.id];
-    let option = loc.op[location.option_index].as_deref().unwrap();
+    let option = loc.op[location.option_index]
+        .as_deref()
+        .expect("location has the selected option");
     let expected_option = format!("{option} @cya@{}", loc.name);
     let receipt = json!({"location":location.id,"scene_location":(location.code >> 14) & 0x7fff,
         "typecode":location.code,"name":loc.name,"option":option,"option_index":location.option_index,
@@ -322,7 +340,9 @@ fn npc_slot(c: &Client, npc_type: usize) -> i32 {
 
 fn operate_npc(c: &mut Client, npc_type: usize, action: i32, option: &str) -> Value {
     let slot = npc_slot(c, npc_type);
-    let npc = c.npc[slot as usize].as_ref().unwrap();
+    let npc = c.npc[slot as usize]
+        .as_ref()
+        .expect("npc slot is populated");
     let receipt = json!({"slot":slot,"type":npc_type,"name":c.cache.npcs[npc_type].name,
         "option":option,"player":tile(c),
         "npc_tile":[npc.route_x[0]+c.map_build_base_x,npc.route_z[0]+c.map_build_base_z],
@@ -432,8 +452,14 @@ fn shop_inventory_component(c: &Client, side: bool) -> (i32, Vec<i32>, Vec<i32>)
         .map(|i| {
             (
                 i.id,
-                i.link_obj_type.as_ref().unwrap().to_vec(),
-                i.link_obj_number.as_ref().unwrap().to_vec(),
+                i.link_obj_type
+                    .as_ref()
+                    .expect("interface has link_obj_type")
+                    .to_vec(),
+                i.link_obj_number
+                    .as_ref()
+                    .expect("interface has link_obj_number")
+                    .to_vec(),
             )
         })
         .unwrap_or_else(|| {

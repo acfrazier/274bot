@@ -46,7 +46,11 @@ fn dialogue(c: &mut Client, r: &mut Renderer, root: &Path, name: &str, stages: &
 
 fn speak(c: &mut Client, r: &mut Renderer, root: &Path, name: &str, stages: &mut Vec<Value>) {
     assert_eq!(c.hint_type, 1, "server indicates the next instructor");
-    let kind = c.npc[c.hint_npc as usize].as_ref().unwrap().r#type.unwrap();
+    let kind = c.npc[c.hint_npc as usize]
+        .as_ref()
+        .expect("npc slot is populated")
+        .r#type
+        .expect("npc has a type");
     talk_to(c, kind);
     pump_until(c, r, 30, |c| {
         c.chat_modal_id >= 0 && !c.resumed_pause_button && !body(c).is_empty()
@@ -79,10 +83,22 @@ fn hint_location(c: &mut Client, option: usize) -> Value {
         })
         .flat_map(|(x, z)| {
             [
-                c.world.as_deref().unwrap().wall_type(c.minusedlevel, x, z),
-                c.world.as_deref().unwrap().decor_type(c.minusedlevel, x, z),
-                c.world.as_deref().unwrap().scene_type(c.minusedlevel, x, z),
-                c.world.as_deref().unwrap().gd_type(c.minusedlevel, x, z),
+                c.world
+                    .as_deref()
+                    .expect("client has a loaded world")
+                    .wall_type(c.minusedlevel, x, z),
+                c.world
+                    .as_deref()
+                    .expect("client has a loaded world")
+                    .decor_type(c.minusedlevel, x, z),
+                c.world
+                    .as_deref()
+                    .expect("client has a loaded world")
+                    .scene_type(c.minusedlevel, x, z),
+                c.world
+                    .as_deref()
+                    .expect("client has a loaded world")
+                    .gd_type(c.minusedlevel, x, z),
             ]
         })
         .filter(|code| {
@@ -124,7 +140,11 @@ fn object_count(c: &Client, component: usize, object: i32) -> i32 {
         .as_ref()
         .expect("interface has link_obj_type")
         .iter()
-        .zip(view.link_obj_number.as_ref().unwrap())
+        .zip(
+            view.link_obj_number
+                .as_ref()
+                .expect("interface has link_obj_number"),
+        )
         .filter(|(id, _)| **id == object + 1)
         .map(|(_, count)| *count)
         .sum()
@@ -422,7 +442,9 @@ fn combat_confirm(
                 .is_some_and(|n| n.r#type == Some(950))
         })
         .min_by_key(|slot| {
-            let n = c.npc[*slot as usize].as_ref().unwrap();
+            let n = c.npc[*slot as usize]
+                .as_ref()
+                .expect("npc slot is populated");
             (n.route_x[0] + c.map_build_base_x - tile(c).0).abs()
                 + (n.route_z[0] + c.map_build_base_z - tile(c).1).abs()
         })
@@ -688,7 +710,13 @@ fn cast_wind_strike(c: &mut Client, r: &mut Renderer) -> Value {
     assert_eq!(c.target_mode, 1);
     assert_eq!(c.hint_type, 1);
     let slot = c.hint_npc;
-    assert_eq!(c.npc[slot as usize].as_ref().unwrap().r#type, Some(951));
+    assert_eq!(
+        c.npc[slot as usize]
+            .as_ref()
+            .expect("npc slot is populated")
+            .r#type,
+        Some(951)
+    );
     let receipt = json!({"input":"rendered Wind Strike component then production targeted NPC action",
         "spell_component":spell,"npc_slot":slot,"npc_type":951,"air":inventory_count(c,556),"mind":inventory_count(c,558)});
     c.menu_action[0] = MiniMenuAction::TGT_NPC;
@@ -796,9 +824,17 @@ fn quest_run(
     // sending its instruction. The real controls still expose the run button.
     save_stage(c, r, root, "controls-tab", stages);
     let controls = c.side_icon[12];
-    let run = c.if_(controls as usize).unwrap().children.as_ref().unwrap()[5];
+    let run = c
+        .if_(controls as usize)
+        .expect("interface component exists")
+        .children
+        .as_ref()
+        .expect("interface has children")[5];
     assert_eq!(
-        c.if_(run as usize).unwrap().script_operand.as_deref(),
+        c.if_(run as usize)
+            .expect("interface component exists")
+            .script_operand
+            .as_deref(),
         Some(&[1][..])
     );
     click_component(c, r, controls, run, (553, 205));

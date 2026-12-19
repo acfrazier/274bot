@@ -28,7 +28,10 @@ impl PacketObserver for Outbound {
     }
 
     fn packet_committed(&self, opcode: u8, encoded_length: usize) {
-        self.0.lock().unwrap().push((opcode, encoded_length));
+        self.0
+            .lock()
+            .expect("mutex is not poisoned")
+            .push((opcode, encoded_length));
     }
 }
 
@@ -111,14 +114,17 @@ fn screenshot(path: &Path, frame: FrameOutput) {
         .iter()
         .flat_map(|&pixel| [(pixel >> 16) as u8, (pixel >> 8) as u8, pixel as u8])
         .collect();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(std::fs::File::create(path).unwrap(), 95)
-        .encode(
-            &pixels,
-            map.width as u32,
-            map.height as u32,
-            image::ExtendedColorType::Rgb8,
-        )
-        .unwrap();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(
+        std::fs::File::create(path).expect("output file is creatable"),
+        95,
+    )
+    .encode(
+        &pixels,
+        map.width as u32,
+        map.height as u32,
+        image::ExtendedColorType::Rgb8,
+    )
+    .expect("JPEG encode succeeds");
 }
 
 fn pump_pair(

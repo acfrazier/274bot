@@ -32,7 +32,10 @@ fn load_model_snapshot(cache: &str) {
 }
 
 fn unpack_root() -> String {
-    format!("{}/.274bot/unpack", std::env::var("HOME").unwrap())
+    format!(
+        "{}/.274bot/unpack",
+        std::env::var("HOME").expect("HOME is set")
+    )
 }
 
 fn model_snapshot_ready(cache: &str, context: &str) -> bool {

@@ -24,8 +24,14 @@ fn client() -> isolation::IsolatedClient {
     c.ingame = true;
     c.loop_cycle = 50;
     c.local_player = Some(ClientPlayer::at(10, 10));
-    c.local_player.as_mut().unwrap().name = Some("Bob".into());
-    c.local_player.as_mut().unwrap().ready = true;
+    c.local_player
+        .as_mut()
+        .expect("local player is present")
+        .name = Some("Bob".into());
+    c.local_player
+        .as_mut()
+        .expect("local player is present")
+        .ready = true;
     c.players[2047] = Some(Box::new(ClientPlayer::at(3, 4)));
     c
 }

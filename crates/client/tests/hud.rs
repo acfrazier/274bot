@@ -664,7 +664,11 @@ fn chat_line_pixels(cache: &str, r: &mut Renderer, r#type: i32, sender: &str) ->
     c.add_chat(r#type, "hello", sender);
     c.redraw_chat = true;
     r.game_draw(&mut c);
-    r.area_chat.as_ref().unwrap().pixels.clone()
+    r.area_chat
+        .as_ref()
+        .expect("chat area exists after game_draw")
+        .pixels
+        .clone()
 }
 
 #[test]

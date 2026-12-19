@@ -46,7 +46,10 @@ struct RecordingProvider {
 
 impl ModelProvider for RecordingProvider {
     fn request_model(&mut self, id: i32) {
-        self.requested.lock().unwrap().push(id);
+        self.requested
+            .lock()
+            .expect("mutex is not poisoned")
+            .push(id);
     }
 }
 

@@ -69,16 +69,20 @@ fn hex_bytes(hex: &str) -> Vec<u8> {
 
 /// Feed raw (no-ISAAC) game bytes into production `ClientStream` + `tcp_in`.
 fn feed_frames(c: &mut Client, frame: &[u8], max_polls: usize) -> usize {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+    let addr = listener
+        .local_addr()
+        .expect("bound listener has a local address");
     let frame = frame.to_vec();
     let written = Arc::new(Mutex::new(false));
     let written_s = Arc::clone(&written);
     let done = Arc::new(Barrier::new(2));
     let done_s = Arc::clone(&done);
     let handle = thread::spawn(move || {
-        let (mut sock, _) = listener.accept().unwrap();
-        sock.write_all(&frame).unwrap();
+        let (mut sock, _) = listener
+            .accept()
+            .expect("client connects to the loopback listener");
+        sock.write_all(&frame).expect("stream write succeeds");
         let _ = sock.flush();
         *written_s.lock().expect("mutex is not poisoned") = true;
         thread::sleep(Duration::from_millis(30));
@@ -86,7 +90,10 @@ fn feed_frames(c: &mut Client, frame: &[u8], max_polls: usize) -> usize {
         let _ = sock.shutdown(std::net::Shutdown::Both);
     });
 
-    c.stream = Some(ClientStream::connect(&addr.ip().to_string(), addr.port()).unwrap());
+    c.stream = Some(
+        ClientStream::connect(&addr.ip().to_string(), addr.port())
+            .expect("client connects to the loopback server"),
+    );
     c.random_in = None;
     c.ptype = -1;
 
@@ -106,7 +113,9 @@ fn feed_frames(c: &mut Client, frame: &[u8], max_polls: usize) -> usize {
         }
     }
     done.wait();
-    handle.join().unwrap();
+    handle
+        .join()
+        .expect("server thread joins without panicking");
     accepted
 }
 

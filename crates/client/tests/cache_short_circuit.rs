@@ -57,10 +57,15 @@ fn respond(s: &mut std::net::TcpStream, body: &[u8]) {
 /// One-shot HTTP/1.0 server: replies to the single `/crc` request and
 /// closes. All seeded jags are CRC hits, so nothing else is fetched.
 fn serve_once(body: Vec<u8>) -> (u16, thread::JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+    let port = listener
+        .local_addr()
+        .expect("bound listener has a local address")
+        .port();
     let h = thread::spawn(move || {
-        let (mut s, _) = listener.accept().unwrap();
+        let (mut s, _) = listener
+            .accept()
+            .expect("client connects to the loopback listener");
         drain_request(&mut s);
         respond(&mut s, &body);
     });

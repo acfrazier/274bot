@@ -71,7 +71,10 @@ static ALLOCATOR: Counting = Counting;
 fn net_bytes(f: impl FnOnce()) -> i64 {
     LIVE.with(|live| live.set(Some(0)));
     f();
-    LIVE.with(|live| live.replace(None).unwrap())
+    LIVE.with(|live| {
+        live.replace(None)
+            .expect("allocation counter was armed before the measured closure")
+    })
 }
 
 const LUMBRIDGE: (i32, i32) = (400, 402);
@@ -106,8 +109,11 @@ fn content() -> Option<&'static Content> {
 
 fn load_content(dir: &Path) -> Content {
     let parent = dir.parent().expect("snapshot dir has a parent");
-    client::unpack::load_snapshot_once(dir.to_str().unwrap(), parent.to_str().unwrap())
-        .expect("load the snapshot's models and anims");
+    client::unpack::load_snapshot_once(
+        dir.to_str().expect("path is valid UTF-8"),
+        parent.to_str().expect("path is valid UTF-8"),
+    )
+    .expect("load the snapshot's models and anims");
     client::graphics::Pix3D::init_colour_table(0.8);
     let loader = isolation::IsolatedClient::with_config_preserving_cache(
         ClientConfig {
@@ -121,7 +127,8 @@ fn load_content(dir: &Path) -> Content {
         None,
     );
     assert!(!loader.error_loading, "snapshot config must load");
-    let versionlist = JagFile::new(std::fs::read(dir.join("versionlist")).unwrap());
+    let versionlist =
+        JagFile::new(std::fs::read(dir.join("versionlist")).expect("file is readable"));
     let index = versionlist
         .read("map_index")
         .expect("versionlist map_index");
@@ -138,8 +145,16 @@ fn load_content(dir: &Path) -> Content {
     let mut maps = HashMap::new();
     let mut at = 0;
     while at < bytes.len() {
-        let id = i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
-        let len = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap()) as usize;
+        let id = i32::from_le_bytes(
+            bytes[at..at + 4]
+                .try_into()
+                .expect("slice has the expected fixed length"),
+        );
+        let len = u32::from_le_bytes(
+            bytes[at + 4..at + 8]
+                .try_into()
+                .expect("slice has the expected fixed length"),
+        ) as usize;
         maps.insert(id, bytes[at + 8..at + 8 + len].to_vec());
         at += 8 + len;
     }

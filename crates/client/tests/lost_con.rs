@@ -28,16 +28,19 @@ fn client() -> isolation::IsolatedClient {
 
 fn serve_login_success(s: &mut TcpStream) {
     let mut hdr = [0u8; 2];
-    s.read_exact(&mut hdr).unwrap();
+    s.read_exact(&mut hdr)
+        .expect("fixture socket read completes");
     for _ in 0..8 {
         let _ = s.write_all(&[0]);
     }
-    s.write_all(&[0]).unwrap();
-    s.write_all(&[0u8; 8]).unwrap();
+    s.write_all(&[0]).expect("fixture socket write completes");
+    s.write_all(&[0u8; 8])
+        .expect("fixture socket write completes");
     let mut buf = [0u8; 512];
     let n = s.read(&mut buf).expect("fixture socket read succeeds");
     assert!(n > 0);
-    s.write_all(&[2, 0, 0]).unwrap();
+    s.write_all(&[2, 0, 0])
+        .expect("fixture socket write completes");
 }
 
 fn serve_login_reject(s: &mut TcpStream) {
@@ -53,13 +56,15 @@ fn serve_login_reject(s: &mut TcpStream) {
 /// wrapper — the live reconnect success, not the cold-login response 2.
 fn serve_login_reconnect15(s: &mut TcpStream) {
     let mut hdr = [0u8; 2];
-    s.read_exact(&mut hdr).unwrap();
+    s.read_exact(&mut hdr)
+        .expect("fixture socket read completes");
     assert_eq!(hdr[0], 14);
     for _ in 0..8 {
         let _ = s.write_all(&[0]);
     }
-    s.write_all(&[0]).unwrap();
-    s.write_all(&[0u8; 8]).unwrap();
+    s.write_all(&[0]).expect("fixture socket write completes");
+    s.write_all(&[0u8; 8])
+        .expect("fixture socket write completes");
     let mut buf = [0u8; 512];
     let n = s.read(&mut buf).expect("fixture socket read succeeds");
     assert!(n > 0);
@@ -73,9 +78,13 @@ fn login_then_reject() -> (SocketAddr, thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
     let addr = listener.local_addr().expect("listener has a local address");
     let server = thread::spawn(move || {
-        let (mut s, _) = listener.accept().unwrap();
+        let (mut s, _) = listener
+            .accept()
+            .expect("fixture client connects to the listener");
         serve_login_success(&mut s);
-        let (mut s2, _) = listener.accept().unwrap();
+        let (mut s2, _) = listener
+            .accept()
+            .expect("fixture client connects to the listener");
         serve_login_reject(&mut s2);
         drop(s);
     });
@@ -200,7 +209,11 @@ fn silence_watchdog_reconnects_with_response_15() {
               // Age the watchdog past the fixed wall-clock bound, then one pass
               // fires it — a parked host slot runs one `gameLoop` pass per ~600 ms,
               // so 750 pass-counted frames would take ~450 s, not the ~15 s bound.
-    c.last_response = Some(Instant::now() - Duration::from_secs(16));
+    c.last_response = Some(
+        Instant::now()
+            .checked_sub(Duration::from_secs(16))
+            .expect("monotonic clock is at least 16 seconds past its origin"),
+    );
     c.game_loop();
     assert_eq!(c.last_login_reconnect, Some(true));
     assert!(c.ingame);
@@ -224,7 +237,11 @@ fn silence_watchdog_calls_lost_con_after_wall_clock_silence() {
     assert!(c.ingame);
     // Age the watchdog past the bound: one silent pass (the parked cadence)
     // trips it, where the old 750-pass count would have needed ~450 s.
-    c.last_response = Some(Instant::now() - Duration::from_secs(16));
+    c.last_response = Some(
+        Instant::now()
+            .checked_sub(Duration::from_secs(16))
+            .expect("monotonic clock is at least 16 seconds past its origin"),
+    );
     c.game_loop();
     assert_eq!(c.last_login_reconnect, Some(true));
     assert!(!c.ingame);
@@ -452,7 +469,11 @@ fn only_an_in_world_connection_loss_is_resumable() {
 
     let mut silent = hosted_r289(addr);
     silent.ingame = true;
-    silent.last_response = Some(Instant::now() - Duration::from_secs(16));
+    silent.last_response = Some(
+        Instant::now()
+            .checked_sub(Duration::from_secs(16))
+            .expect("monotonic clock is at least 16 seconds past its origin"),
+    );
     silent.game_loop();
     assert!(!silent.ingame);
     assert!(silent.session_resumable(), "dead-server deadline");
@@ -464,7 +485,11 @@ fn only_an_in_world_connection_loss_is_resumable() {
     let mut pending = hosted_r289(addr);
     pending.ingame = true;
     pending.logout_timer = 250;
-    pending.last_response = Some(Instant::now() - Duration::from_secs(16));
+    pending.last_response = Some(
+        Instant::now()
+            .checked_sub(Duration::from_secs(16))
+            .expect("monotonic clock is at least 16 seconds past its origin"),
+    );
     pending.game_loop();
     assert!(!pending.ingame);
     assert!(

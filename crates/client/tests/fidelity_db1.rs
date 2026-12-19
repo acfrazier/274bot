@@ -33,7 +33,10 @@ fn head_key(c: &mut Client, hair: u16, beard: u16) -> i32 {
     local.appearance[11] = beard;
     c.local_player = Some(local);
     send(c, ServerProt289::IF_SETPLAYERHEAD, &[0, 7]);
-    c.ifaces_mut[7].as_ref().unwrap().model1_id
+    c.ifaces_mut[7]
+        .as_ref()
+        .expect("interface slot 7 is populated")
+        .model1_id
 }
 
 #[test]

@@ -261,7 +261,12 @@ fn choose_attack_style(c: &mut Client, r: &mut Renderer, actions: &mut Vec<Value
         })
         .expect("actual weapon Accurate attack style")
         .id;
-    let varp = c.if_(accurate as usize).unwrap().scripts.as_ref().unwrap()[0][1] as usize;
+    let varp = c
+        .if_(accurate as usize)
+        .expect("interface exists")
+        .scripts
+        .as_ref()
+        .expect("Accurate attack style button carries a varp script")[0][1] as usize;
     for value in [1, 2, 3, 0] {
         let button = c
             .ifaces_merged()
@@ -307,7 +312,9 @@ fn nearest_goblin(c: &Client) -> i32 {
                 .is_some_and(|kind| c.cache.npcs[kind].name.eq_ignore_ascii_case("Goblin"))
         })
         .min_by_key(|slot| {
-            let npc = c.npc[*slot as usize].as_ref().unwrap();
+            let npc = c.npc[*slot as usize]
+                .as_ref()
+                .expect("npc slot is occupied");
             (npc.route_x[0] + c.map_build_base_x - player.0).abs()
                 + (npc.route_z[0] + c.map_build_base_z - player.1).abs()
         })
@@ -538,7 +545,11 @@ fn bank_count(c: &Client, component: i32, object: i32) -> i32 {
         .as_ref()
         .expect("interface has link object types")
         .iter()
-        .zip(view.link_obj_number.as_ref().unwrap())
+        .zip(
+            view.link_obj_number
+                .as_ref()
+                .expect("interface has link object numbers"),
+        )
         .filter(|(id, _)| **id == object + 1)
         .map(|(_, count)| *count)
         .sum()
@@ -755,7 +766,9 @@ fn walk_waypoint(
     c.mainloop();
     assert!(c.ingame, "waypoint release ended the live session");
     let (target, nearest) = selected.unwrap_or_else(|| {
-        let root = PathBuf::from(std::env::var("CLIENT_377_LIVE_DIR").unwrap());
+        let root = PathBuf::from(
+            std::env::var("CLIENT_377_LIVE_DIR").expect("CLIENT_377_LIVE_DIR is set"),
+        );
         std::fs::write(
             root.join("waypoint-no-path.json"),
             serde_json::to_vec_pretty(&json!({"from":before,"requested":requested,

@@ -242,6 +242,12 @@ fn decode_hex(hex: &str) -> Vec<u8> {
     assert!(remainder.is_empty());
     pairs
         .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .map(|pair| {
+            u8::from_str_radix(
+                std::str::from_utf8(pair).expect("bytes are valid UTF-8"),
+                16,
+            )
+            .expect("token is a valid hex byte")
+        })
         .collect()
 }

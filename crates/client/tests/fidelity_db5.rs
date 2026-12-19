@@ -51,7 +51,9 @@ fn update(c: &mut Client, code: i32) -> (String, i32) {
         },
     );
     c.client_component(99);
-    let com = c.ifaces_mut[99].as_ref().unwrap();
+    let com = c.ifaces_mut[99]
+        .as_ref()
+        .expect("interface slot 99 is populated");
     (com.text.clone(), com.colour)
 }
 

@@ -38,13 +38,15 @@ fn cfg() -> ClientConfig {
 /// mouse, or response 15 alone).
 fn serve_login(s: &mut std::net::TcpStream, opcode: u8, grant: &[u8]) {
     let mut hdr = [0u8; 2];
-    s.read_exact(&mut hdr).unwrap();
+    s.read_exact(&mut hdr)
+        .expect("stream yields the expected bytes");
     assert_eq!(hdr[0], 14, "login server probe");
     for _ in 0..8 {
         let _ = s.write_all(&[0]);
     }
-    s.write_all(&[0]).unwrap(); // response 0 → send seed
-    s.write_all(&[0, 0, 0, 0, 0, 0, 0, 1]).unwrap();
+    s.write_all(&[0]).expect("stream write succeeds"); // response 0 → send seed
+    s.write_all(&[0, 0, 0, 0, 0, 0, 0, 1])
+        .expect("stream write succeeds");
     let mut buf = [0u8; 512];
     let n = s.read(&mut buf).expect("stream read succeeds");
     assert!(n > 0);

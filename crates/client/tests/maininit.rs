@@ -166,10 +166,15 @@ fn respond(s: &mut std::net::TcpStream, body: &[u8]) {
 
 /// One-shot HTTP/1.0 server: replies to a single connection and closes.
 fn serve_once(body: Vec<u8>) -> (u16, thread::JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+    let port = listener
+        .local_addr()
+        .expect("bound listener has a local address")
+        .port();
     let h = thread::spawn(move || {
-        let (mut s, _) = listener.accept().unwrap();
+        let (mut s, _) = listener
+            .accept()
+            .expect("client connects to the loopback listener");
         drain_request(&mut s);
         respond(&mut s, &body);
     });
@@ -206,8 +211,11 @@ fn accept_timeout(
 /// `bodies` order (used for `/crc` then the jag GETs). Returns the port,
 /// the thread, and the request paths seen.
 fn serve_in_order(bodies: Vec<Vec<u8>>) -> (u16, thread::JoinHandle<()>, Arc<Mutex<Vec<String>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+    let port = listener
+        .local_addr()
+        .expect("bound listener has a local address")
+        .port();
     let seen = Arc::new(Mutex::new(Vec::<String>::new()));
     let t_seen = seen.clone();
     let h = thread::spawn(move || {
@@ -217,7 +225,10 @@ fn serve_in_order(bodies: Vec<Vec<u8>>) -> (u16, thread::JoinHandle<()>, Arc<Mut
             };
             let req = drain_request(&mut s);
             if let Some(path) = req.split_whitespace().nth(1) {
-                t_seen.lock().unwrap().push(path.to_string());
+                t_seen
+                    .lock()
+                    .expect("mutex is not poisoned")
+                    .push(path.to_string());
             }
             respond(&mut s, &body);
         }
@@ -472,8 +483,11 @@ fn maininit_retries_jag_get_after_crc_mismatch() {
 /// two seconds before it fails, which made the bounded-time checks below
 /// measure the TCP stack instead of the retry budget.
 fn dead_web_origin() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+    let port = listener
+        .local_addr()
+        .expect("bound listener has a local address")
+        .port();
     thread::spawn(move || {
         for stream in listener.incoming() {
             drop(stream);

@@ -36,8 +36,9 @@ fn tmp(name: &str) -> PathBuf {
 
 fn gz(data: &[u8]) -> Vec<u8> {
     let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    enc.write_all(data).unwrap();
-    enc.finish().unwrap()
+    enc.write_all(data).expect("encoder accepts the payload");
+    enc.finish()
+        .expect("encoder finishes the compressed stream")
 }
 
 fn g3(out: &mut Vec<u8>, value: i32) {
@@ -48,8 +49,10 @@ fn g3(out: &mut Vec<u8>, value: i32) {
 
 fn bz2(data: &[u8]) -> Vec<u8> {
     let mut enc = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
-    enc.write_all(data).unwrap();
-    let out = enc.finish().unwrap();
+    enc.write_all(data).expect("encoder accepts the payload");
+    let out = enc
+        .finish()
+        .expect("encoder finishes the compressed stream");
     assert!(out.starts_with(b"BZh"));
     out[4..].to_vec()
 }
@@ -122,24 +125,29 @@ fn write_map_store(dir: &Path, payload: &[u8]) {
 }
 
 fn handshake(sock: &mut TcpStream) {
-    sock.set_read_timeout(Some(Duration::from_secs(8))).unwrap();
+    sock.set_read_timeout(Some(Duration::from_secs(8)))
+        .expect("socket accepts a read timeout");
     sock.set_write_timeout(Some(Duration::from_secs(8)))
         .expect("socket accepts a write timeout");
     let mut b = [0u8; 1];
-    sock.read_exact(&mut b).unwrap();
+    sock.read_exact(&mut b)
+        .expect("fixture socket read completes");
     assert_eq!(b[0], 15, "ondemand handshake byte");
-    sock.write_all(&[0; 8]).unwrap();
+    sock.write_all(&[0; 8])
+        .expect("fixture socket write completes");
 }
 
 fn serve_map(sock: &mut TcpStream, body: &[u8]) {
     let mut req = [0u8; 4];
-    sock.read_exact(&mut req).unwrap();
+    sock.read_exact(&mut req)
+        .expect("fixture socket read completes");
     assert_eq!(req[0], 3, "map archive");
     assert_eq!(u16::from_be_bytes([req[1], req[2]]), 0, "map file");
     let len = body.len() as u16;
     let mut chunk = vec![3, 0, 0, (len >> 8) as u8, len as u8, 0];
     chunk.extend_from_slice(body);
-    sock.write_all(&chunk).unwrap();
+    sock.write_all(&chunk)
+        .expect("fixture socket write completes");
 }
 
 fn wait_map(od: &mut OnDemand, deadline: Duration) -> Option<Vec<u8>> {

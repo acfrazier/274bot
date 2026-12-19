@@ -620,7 +620,10 @@ fn side_inv_fixture(c: &mut Client) {
             .expect("cache Arc is uniquely owned")
             .objs
             .resize(2, ObjType::default());
-        Arc::get_mut(&mut c.cache).unwrap().objs[1].name = "Rune".into();
+        Arc::get_mut(&mut c.cache)
+            .expect("cache Arc is uniquely owned")
+            .objs[1]
+            .name = "Rune".into();
     }
     c.shell.mouse_x = 553 + 16;
     c.shell.mouse_y = 205 + 16;

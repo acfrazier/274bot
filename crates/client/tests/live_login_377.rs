@@ -40,14 +40,17 @@ fn save_frame(path: &Path, output: FrameOutput) {
         .iter()
         .flat_map(|&rgb| [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8])
         .collect();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(std::fs::File::create(path).unwrap(), 95)
-        .encode(
-            &rgb,
-            map.width as u32,
-            map.height as u32,
-            image::ExtendedColorType::Rgb8,
-        )
-        .unwrap();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(
+        std::fs::File::create(path).expect("output file is creatable"),
+        95,
+    )
+    .encode(
+        &rgb,
+        map.width as u32,
+        map.height as u32,
+        image::ExtendedColorType::Rgb8,
+    )
+    .expect("JPEG encode succeeds");
     eprintln!(
         "377 screenshot {} {}x{}",
         path.display(),
@@ -68,7 +71,10 @@ fn reach_scene(client: &mut Client, renderer: &mut Renderer, path: &Path) {
         );
         let output = renderer.mainredraw(client);
         if client.loop_cycle % 50 == 0 {
-            let local = client.local_player.as_ref().unwrap();
+            let local = client
+                .local_player
+                .as_ref()
+                .expect("local player is present");
             eprintln!(
                 "377 cycle={} scene={} tile={},{} ready={} players={} npcs={}",
                 client.loop_cycle,
@@ -84,7 +90,10 @@ fn reach_scene(client: &mut Client, renderer: &mut Renderer, path: &Path) {
             scene_ticks += 1;
             if scene_ticks == 75 {
                 assert!(client.npc_count > 0, "real tutorial NPCs must arrive");
-                let local = client.local_player.as_ref().unwrap();
+                let local = client
+                    .local_player
+                    .as_ref()
+                    .expect("local player is present");
                 eprintln!(
                     "377 scene2 tile={},{} local={:?} npcs={}",
                     client.map_build_base_x + local.route_x[0],
@@ -109,7 +118,13 @@ fn reach_scene(client: &mut Client, renderer: &mut Renderer, path: &Path) {
 
 fn server_logout(client: &mut Client, renderer: &mut Renderer) {
     // Feed the real interface action through the same `clientButton` gate as UI.
-    assert_eq!(client.if_(2458).unwrap().client_code, 205);
+    assert_eq!(
+        client
+            .if_(2458)
+            .expect("interface 2458 is loaded")
+            .client_code,
+        205
+    );
     client.menu_action[0] = MiniMenuAction::IF_BUTTON;
     client.menu_param_a[0] = 0;
     client.menu_param_b[0] = 0;
@@ -122,7 +137,9 @@ fn server_logout(client: &mut Client, renderer: &mut Renderer) {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!client.ingame, "377 engine must acknowledge logout");
-    let reason = client.take_session_exit_reason().unwrap();
+    let reason = client
+        .take_session_exit_reason()
+        .expect("logout recorded a session exit reason");
     eprintln!("377 logout receipt: {reason}");
     assert!(
         format!("{reason}").contains("server_logout"),

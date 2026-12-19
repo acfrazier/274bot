@@ -37,22 +37,27 @@ use client::render::Renderer;
 /// the client's in-game writes (`NO_TIMEOUT`, `MAP_BUILD_COMPLETE`, ...)
 /// until `close` fires, so `mainloop` sees a live connection.
 fn stub_server(listener: TcpListener, close: mpsc::Receiver<()>) {
-    let (mut s, _) = listener.accept().unwrap();
+    let (mut s, _) = listener
+        .accept()
+        .expect("client connects to the loopback listener");
     let mut hdr = [0u8; 2];
-    s.read_exact(&mut hdr).unwrap();
+    s.read_exact(&mut hdr)
+        .expect("stream yields the expected bytes");
     assert_eq!(hdr[0], 14); // login server probe
     for _ in 0..8 {
         let _ = s.write_all(&[0]);
     }
-    s.write_all(&[0]).unwrap(); // response 0 → send seed
-    s.write_all(&[0, 0, 0, 0, 0, 0, 0, 1]).unwrap(); // g8 seed
+    s.write_all(&[0]).expect("stream write succeeds"); // response 0 → send seed
+    s.write_all(&[0, 0, 0, 0, 0, 0, 0, 1])
+        .expect("stream write succeeds"); // g8 seed
     let mut buf = [0u8; 512];
     let n = s.read(&mut buf).expect("stream read succeeds");
     assert!(n > 0);
     assert_eq!(buf[0], 16); // cold login
     s.write_all(&[2, 0, 0]).expect("stream write succeeds"); // response 2, staff=0, mouseTrack=0
 
-    s.set_nonblocking(true).unwrap();
+    s.set_nonblocking(true)
+        .expect("socket accepts nonblocking mode");
     let mut junk = [0u8; 4096];
     loop {
         if close.try_recv().is_ok() {

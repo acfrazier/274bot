@@ -832,12 +832,20 @@ fn assert_published(root: &Path, retained: &Path, fixture: &support::PackSet) {
     {
         let bytes = std::fs::read(retained.join(bin)).expect("file is readable");
         assert_eq!(
-            u32::from_le_bytes(bytes[0..4].try_into().unwrap()),
+            u32::from_le_bytes(
+                bytes[0..4]
+                    .try_into()
+                    .expect("slice has the expected fixed length")
+            ),
             u32::from(entry.file),
             "{bin} record ID"
         );
         assert_eq!(
-            u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize,
+            u32::from_le_bytes(
+                bytes[4..8]
+                    .try_into()
+                    .expect("slice has the expected fixed length")
+            ) as usize,
             entry.payload.len(),
             "{bin} record length"
         );

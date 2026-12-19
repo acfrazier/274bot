@@ -12,18 +12,30 @@ fn relog(revision: ClientRevision, expected: &[u8]) {
     let address = listener.local_addr().expect("listener has a local address");
     let server = std::thread::spawn(move || {
         for _ in 0..2 {
-            let (mut stream, _) = listener.accept().unwrap();
+            let (mut stream, _) = listener
+                .accept()
+                .expect("fixture client connects to the listener");
             stream
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .expect("socket accepts a read timeout");
             let mut header = [0; 2];
-            stream.read_exact(&mut header).unwrap();
-            stream.write_all(&[0; 17]).unwrap();
-            stream.read_exact(&mut header).unwrap();
+            stream
+                .read_exact(&mut header)
+                .expect("fixture socket read completes");
+            stream
+                .write_all(&[0; 17])
+                .expect("fixture socket write completes");
+            stream
+                .read_exact(&mut header)
+                .expect("fixture socket read completes");
             assert_eq!(header[0], 16);
             let mut login = vec![0; header[1] as usize];
-            stream.read_exact(&mut login).unwrap();
-            stream.write_all(&[2, 0, 0]).unwrap();
+            stream
+                .read_exact(&mut login)
+                .expect("fixture socket read completes");
+            stream
+                .write_all(&[2, 0, 0])
+                .expect("fixture socket write completes");
         }
     });
     let mut c = isolation::IsolatedClient::with_config(
@@ -37,7 +49,8 @@ fn relog(revision: ClientRevision, expected: &[u8]) {
         revision,
         Some(address),
     );
-    c.login("fixture", "fixture", false).unwrap();
+    c.login("fixture", "fixture", false)
+        .expect("fixture login completes");
     c.in_multizone = 1;
     c.oplogic1 = 139;
     c.oplogic2 = 124;
@@ -50,8 +63,11 @@ fn relog(revision: ClientRevision, expected: &[u8]) {
     c.oplogic9 = 100;
     c.resumed_pause_button = true;
     c.logout();
-    c.login("fixture", "fixture", false).unwrap();
-    server.join().unwrap();
+    c.login("fixture", "fixture", false)
+        .expect("fixture login completes");
+    server
+        .join()
+        .expect("fixture server thread finishes without panicking");
     let counters = [
         c.oplogic1, c.oplogic2, c.oplogic3, c.oplogic4, c.oplogic5, c.oplogic6, c.oplogic7,
         c.oplogic8, c.oplogic9,

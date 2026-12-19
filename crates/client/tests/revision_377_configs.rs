@@ -215,8 +215,12 @@ fn jag(members: &[(String, Vec<u8>)]) -> JagFile {
         payload.extend_from_slice(bytes);
     }
     let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
-    encoder.write_all(&payload).unwrap();
-    let compressed = encoder.finish().unwrap();
+    encoder
+        .write_all(&payload)
+        .expect("encoder accepts the payload");
+    let compressed = encoder
+        .finish()
+        .expect("encoder finishes the compressed stream");
     let compressed = &compressed[4..];
     let mut bytes = Vec::new();
     bytes.extend_from_slice(&(payload.len() as u32).to_be_bytes()[1..]);
@@ -415,11 +419,18 @@ fn assert_java_table(name: &str, rows: Vec<Value>, fixture: &Value) {
     let expected = &fixture["tables"][name];
     assert_eq!(
         rows.len() as u64,
-        expected["count"].as_u64().unwrap(),
+        expected["count"]
+            .as_u64()
+            .expect("fixture count is an integer"),
         "{name} count"
     );
-    let first = rows.iter().find_map(Value::as_object).unwrap();
-    let fields = expected["fields"].as_object().unwrap();
+    let first = rows
+        .iter()
+        .find_map(Value::as_object)
+        .expect("table has an object row");
+    let fields = expected["fields"]
+        .as_object()
+        .expect("fixture fields are an object");
     // serde_json map order depends on the `preserve_order` feature, which
     // feature unification can enable downstream; coverage is a set check.
     let mut actual_keys = first.keys().collect::<Vec<_>>();
@@ -429,7 +440,10 @@ fn assert_java_table(name: &str, rows: Vec<Value>, fixture: &Value) {
     assert_eq!(actual_keys, expected_keys, "{name} Java field coverage");
     for (field, digest) in fields {
         let values: Vec<&Value> = rows.iter().map(|row| &row[field]).collect();
-        let hash = format!("{:x}", Sha256::digest(serde_json::to_vec(&values).unwrap()));
+        let hash = format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&values).expect("row values serialize to JSON"))
+        );
         assert_eq!(
             hash,
             digest.as_str().expect("fixture digest is a string"),
@@ -437,7 +451,10 @@ fn assert_java_table(name: &str, rows: Vec<Value>, fixture: &Value) {
             rows.len()
         );
     }
-    for (id, sample) in expected["samples"].as_object().unwrap() {
+    for (id, sample) in expected["samples"]
+        .as_object()
+        .expect("fixture samples are an object")
+    {
         assert_eq!(
             &rows[id.parse::<usize>().expect("sample id is a table index")],
             sample,
@@ -465,7 +482,9 @@ fn object_for_world(data: &[u8], index: &[u8], id: usize, members: bool) -> ObjT
     if object.certtemplate != -1 {
         let template = object_for_world(data, index, object.certtemplate as usize, members);
         let link = object_for_world(data, index, object.certlink as usize, members);
-        object.apply_certificate(&template, &link).unwrap();
+        object
+            .apply_certificate(&template, &link)
+            .expect("certificate template and link apply");
     }
     object.sanitize_membership(members);
     object

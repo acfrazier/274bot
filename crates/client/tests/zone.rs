@@ -330,7 +330,10 @@ fn seed_anim_loc(c: &mut Client, id: usize) {
             .locs
             .push(LocType::default());
     }
-    Arc::get_mut(&mut c.cache).unwrap().locs[id].anim = 0;
+    Arc::get_mut(&mut c.cache)
+        .expect("cache Arc is uniquely owned")
+        .locs[id]
+        .anim = 0;
     if c.cache.seqs.is_empty() {
         Arc::get_mut(&mut c.cache)
             .expect("cache Arc is uniquely owned")
@@ -832,8 +835,14 @@ fn seed_obj(c: &mut Client, id: usize, cost: i32) {
             .objs
             .push(client::config::ObjType::default());
     }
-    Arc::get_mut(&mut c.cache).unwrap().objs[id].id = id as i32;
-    Arc::get_mut(&mut c.cache).unwrap().objs[id].cost = cost;
+    Arc::get_mut(&mut c.cache)
+        .expect("cache Arc is uniquely owned")
+        .objs[id]
+        .id = id as i32;
+    Arc::get_mut(&mut c.cache)
+        .expect("cache Arc is uniquely owned")
+        .objs[id]
+        .cost = cost;
 }
 
 fn obj_add(c: &mut Client, pos: i32, id: i32, count: i32) {

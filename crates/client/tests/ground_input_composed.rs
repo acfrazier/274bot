@@ -53,31 +53,37 @@ fn fixture_revision(gpu: bool, revision: ClientRevision) -> (isolation::Isolated
         4,
         104,
     )));
-    c.world.as_deref_mut().unwrap().fill_base_level(0);
+    c.world
+        .as_deref_mut()
+        .expect("client has a loaded world")
+        .fill_base_level(0);
     for x in 49..=51 {
         for z in 49..=51 {
-            c.world.as_deref_mut().unwrap().set_ground(
-                0,
-                x,
-                z,
-                TerrainOverlayShape::PLAIN,
-                0,
-                -1,
-                2000,
-                2000,
-                2000,
-                2000,
-                25700,
-                25700,
-                25700,
-                25700,
-                25700,
-                25700,
-                25700,
-                25700,
-                0,
-                0,
-            );
+            c.world
+                .as_deref_mut()
+                .expect("client has a loaded world")
+                .set_ground(
+                    0,
+                    x,
+                    z,
+                    TerrainOverlayShape::PLAIN,
+                    0,
+                    -1,
+                    2000,
+                    2000,
+                    2000,
+                    2000,
+                    25700,
+                    25700,
+                    25700,
+                    25700,
+                    25700,
+                    25700,
+                    25700,
+                    25700,
+                    0,
+                    0,
+                );
         }
     }
     r.area_game = Some(PixMap::new(512, 334));
@@ -97,7 +103,10 @@ fn draw(c: &mut Client, r: &mut Renderer, gpu: bool) {
         );
     } else {
         assert_ne!(
-            r.area_game.as_ref().unwrap().pixels[134 * 512 + 256],
+            r.area_game
+                .as_ref()
+                .expect("area_game buffer exists")
+                .pixels[134 * 512 + 256],
             0,
             "real rendered terrain required"
         );
@@ -157,13 +166,22 @@ fn composed(gpu: bool, menu: bool, oblique: bool, blocked: bool) {
     );
     assert_eq!(
         (
-            c.world.as_deref().unwrap().click_x,
-            c.world.as_deref().unwrap().click_y
+            c.world
+                .as_deref()
+                .expect("client has a loaded world")
+                .click_x,
+            c.world
+                .as_deref()
+                .expect("client has a loaded world")
+                .click_y
         ),
         (256, 134)
     );
     assert_eq!(
-        c.world.as_deref().unwrap().ground_x,
+        c.world
+            .as_deref()
+            .expect("client has a loaded world")
+            .ground_x,
         -1,
         "no synthetic ground answer"
     );
@@ -171,8 +189,14 @@ fn composed(gpu: bool, menu: bool, oblique: bool, blocked: bool) {
     draw(&mut c, &mut r, gpu);
     assert_eq!(
         (
-            c.world.as_deref().unwrap().ground_x,
-            c.world.as_deref().unwrap().ground_z
+            c.world
+                .as_deref()
+                .expect("client has a loaded world")
+                .ground_x,
+            c.world
+                .as_deref()
+                .expect("client has a loaded world")
+                .ground_z
         ),
         (50, 51)
     );
@@ -208,7 +232,13 @@ fn composed(gpu: bool, menu: bool, oblique: bool, blocked: bool) {
         "gpu={gpu} menu={menu} oblique={oblique} blocked={blocked}: picked (50,51), emitted {:?}",
         &c.out.data()[before..c.out.pos]
     );
-    assert_eq!(c.world.as_deref().unwrap().ground_x, -1);
+    assert_eq!(
+        c.world
+            .as_deref()
+            .expect("client has a loaded world")
+            .ground_x,
+        -1
+    );
     assert_eq!(c.cross_mode, 1);
     let after_movement = c.out.pos;
     draw(&mut c, &mut r, gpu);

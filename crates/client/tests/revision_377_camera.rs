@@ -47,7 +47,11 @@ fn count() {
 fn allocations(f: impl FnOnce()) -> usize {
     COUNT.with(|count| count.set(Some(0)));
     f();
-    COUNT.with(|count| count.replace(None).unwrap())
+    COUNT.with(|count| {
+        count
+            .replace(None)
+            .expect("allocation counter was armed before the measured closure")
+    })
 }
 
 fn client() -> Client {
@@ -55,7 +59,10 @@ fn client() -> Client {
         ClientConfig {
             host: "127.0.0.1".into(),
             port: 43595,
-            cache_dir: std::env::temp_dir().to_str().unwrap().into(),
+            cache_dir: std::env::temp_dir()
+                .to_str()
+                .expect("path is valid UTF-8")
+                .into(),
             members: true,
             lowmem: true,
         },

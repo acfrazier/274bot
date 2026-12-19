@@ -45,14 +45,17 @@ fn screenshot(path: &Path, output: FrameOutput) {
         .iter()
         .flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8])
         .collect();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(std::fs::File::create(path).unwrap(), 95)
-        .encode(
-            &rgb,
-            map.width as u32,
-            map.height as u32,
-            image::ExtendedColorType::Rgb8,
-        )
-        .unwrap();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(
+        std::fs::File::create(path).expect("output file is created"),
+        95,
+    )
+    .encode(
+        &rgb,
+        map.width as u32,
+        map.height as u32,
+        image::ExtendedColorType::Rgb8,
+    )
+    .expect("jpeg screenshot encodes");
     eprintln!("377 interaction screenshot {}", path.display());
 }
 
@@ -411,10 +414,22 @@ fn location_typecode(c: &Client, x: i32, z: i32, first_option: &str) -> Option<i
         return None;
     }
     [
-        c.world.as_deref().unwrap().wall_type(c.minusedlevel, x, z),
-        c.world.as_deref().unwrap().decor_type(c.minusedlevel, x, z),
-        c.world.as_deref().unwrap().scene_type(c.minusedlevel, x, z),
-        c.world.as_deref().unwrap().gd_type(c.minusedlevel, x, z),
+        c.world
+            .as_deref()
+            .expect("world is loaded")
+            .wall_type(c.minusedlevel, x, z),
+        c.world
+            .as_deref()
+            .expect("world is loaded")
+            .decor_type(c.minusedlevel, x, z),
+        c.world
+            .as_deref()
+            .expect("world is loaded")
+            .scene_type(c.minusedlevel, x, z),
+        c.world
+            .as_deref()
+            .expect("world is loaded")
+            .gd_type(c.minusedlevel, x, z),
     ]
     .into_iter()
     .find(|code| {
@@ -432,12 +447,11 @@ fn location_typecode(c: &Client, x: i32, z: i32, first_option: &str) -> Option<i
             if anchor_x < 0 || anchor_z < 0 {
                 continue;
             }
-            let Some(scene) =
-                c.world
-                    .as_deref()
-                    .unwrap()
-                    .get_scene(c.minusedlevel, anchor_x, anchor_z)
-            else {
+            let Some(scene) = c.world.as_deref().expect("world is loaded").get_scene(
+                c.minusedlevel,
+                anchor_x,
+                anchor_z,
+            ) else {
                 continue;
             };
             if scene.max_tile_x >= x
@@ -512,10 +526,22 @@ fn scene_location(c: &Client, location: i32) -> Option<(i32, i32, i32)> {
         .flat_map(|x| (0..104).map(move |z| (x, z)))
         .filter_map(|(x, z)| {
             [
-                c.world.as_deref().unwrap().wall_type(c.minusedlevel, x, z),
-                c.world.as_deref().unwrap().decor_type(c.minusedlevel, x, z),
-                c.world.as_deref().unwrap().scene_type(c.minusedlevel, x, z),
-                c.world.as_deref().unwrap().gd_type(c.minusedlevel, x, z),
+                c.world
+                    .as_deref()
+                    .expect("world is loaded")
+                    .wall_type(c.minusedlevel, x, z),
+                c.world
+                    .as_deref()
+                    .expect("world is loaded")
+                    .decor_type(c.minusedlevel, x, z),
+                c.world
+                    .as_deref()
+                    .expect("world is loaded")
+                    .scene_type(c.minusedlevel, x, z),
+                c.world
+                    .as_deref()
+                    .expect("world is loaded")
+                    .gd_type(c.minusedlevel, x, z),
             ]
             .into_iter()
             .find(|code| *code != 0 && ((*code >> 14) & 0x7fff) == location)

@@ -242,7 +242,19 @@ fn assert_valid_records(path: &Path) {
     let bytes = std::fs::read(path).expect("file is readable");
     assert!(bytes.len() >= 8);
     assert_eq!(
-        u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize,
+        u32::from_le_bytes(
+            bytes[0..4]
+                .try_into()
+                .expect("slice has the expected fixed length")
+        ),
+        0
+    );
+    assert_eq!(
+        u32::from_le_bytes(
+            bytes[4..8]
+                .try_into()
+                .expect("slice has the expected fixed length")
+        ) as usize,
         bytes.len() - 8
     );
 }

@@ -32,7 +32,8 @@ fn client() -> Client {
 fn engine_fixture() -> Vec<u8> {
     // RebuildRegionEncoder.ts:9-46; Client.java:8087-8119.
     let corpus: serde_json::Value =
-        serde_json::from_str(include_str!("fixtures/revision_377/packets.json")).unwrap();
+        serde_json::from_str(include_str!("fixtures/revision_377/packets.json"))
+            .expect("packet fixture is valid JSON");
     let case = corpus["cases"]
         .as_array()
         .expect("corpus cases is an array")
@@ -47,7 +48,13 @@ fn engine_fixture() -> Vec<u8> {
         .as_chunks::<2>()
         .0
         .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .map(|pair| {
+            u8::from_str_radix(
+                std::str::from_utf8(pair).expect("bytes are valid UTF-8"),
+                16,
+            )
+            .expect("token is a valid hex byte")
+        })
         .collect()
 }
 

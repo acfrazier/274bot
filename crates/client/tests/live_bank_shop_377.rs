@@ -364,11 +364,18 @@ fn invoke_inventory_option(
 }
 
 fn packet_count(outbound: &Outbound) -> usize {
-    outbound.0.lock().unwrap().len()
+    outbound
+        .0
+        .lock()
+        .expect("outbound packet mutex is not poisoned")
+        .len()
 }
 
 fn assert_packet_since(outbound: &Outbound, start: usize, opcode: i32) {
-    let packets = outbound.0.lock().unwrap();
+    let packets = outbound
+        .0
+        .lock()
+        .expect("outbound packet mutex is not poisoned");
     assert!(
         packets[start..]
             .iter()
@@ -378,7 +385,11 @@ fn assert_packet_since(outbound: &Outbound, start: usize, opcode: i32) {
 }
 
 fn outbound_snapshot(outbound: &Outbound) -> Vec<Value> {
-    outbound.0.lock().unwrap().clone()
+    outbound
+        .0
+        .lock()
+        .expect("outbound packet mutex is not poisoned")
+        .clone()
 }
 
 fn click(c: &mut Client, r: &mut Renderer, x: i32, y: i32) {
@@ -498,7 +509,9 @@ fn npc_slot(c: &Client, name: &str, option: &str) -> i32 {
                 })
         })
         .min_by_key(|&slot| {
-            let npc = c.npc[slot as usize].as_ref().unwrap();
+            let npc = c.npc[slot as usize]
+                .as_ref()
+                .expect("npc slot is populated");
             let dx = (npc.route_x[0] + c.map_build_base_x - player.0).abs();
             let dz = (npc.route_z[0] + c.map_build_base_z - player.1).abs();
             (dx.max(dz), dx + dz)
@@ -581,14 +594,17 @@ fn capture_stage(
         .iter()
         .flat_map(|&pixel| [(pixel >> 16) as u8, (pixel >> 8) as u8, pixel as u8])
         .collect();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(std::fs::File::create(&path).unwrap(), 90)
-        .encode(
-            &rgb,
-            map.width as u32,
-            map.height as u32,
-            image::ExtendedColorType::Rgb8,
-        )
-        .unwrap();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(
+        std::fs::File::create(&path).expect("output file is created"),
+        90,
+    )
+    .encode(
+        &rgb,
+        map.width as u32,
+        map.height as u32,
+        image::ExtendedColorType::Rgb8,
+    )
+    .expect("jpeg encoder writes the frame");
     let record = json!({"stage":name,"screenshot":path,"state":state(c)});
     stages.push(record.clone());
     std::fs::write(

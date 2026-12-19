@@ -82,7 +82,11 @@ fn fixture(revision: ClientRevision) -> (isolation::IsolatedClient, Renderer) {
     let mut r = Renderer::new(false);
     r.area_chat = Some(PixMap::new(479, 96));
     r.area_game = Some(PixMap::new(512, 334));
-    r.area_game.as_mut().unwrap().pixels.fill(0x345678);
+    r.area_game
+        .as_mut()
+        .expect("game area exists after draw")
+        .pixels
+        .fill(0x345678);
     let mut media = client::render::Media::empty();
     media.b12 = Some(font());
     media.p12 = Some(font());

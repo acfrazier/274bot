@@ -177,10 +177,16 @@ fn ensure_inv_slots(c: &mut Client, com_id: usize, n: usize) {
 }
 
 fn inv_slot(c: &Client, com_id: usize, slot: usize) -> (i32, i32) {
-    let m = c.ifaces_mut[com_id].as_ref().unwrap();
+    let m = c.ifaces_mut[com_id]
+        .as_ref()
+        .expect("interface component is loaded");
     (
-        m.link_obj_type.as_ref().unwrap()[slot],
-        m.link_obj_number.as_ref().unwrap()[slot],
+        m.link_obj_type
+            .as_ref()
+            .expect("interface has link_obj_type")[slot],
+        m.link_obj_number
+            .as_ref()
+            .expect("interface has link_obj_number")[slot],
     )
 }
 
@@ -203,10 +209,15 @@ fn feed_frames(c: &mut Client, frame: &[u8], max_polls: usize) -> usize {
 /// chunk so incomplete headers/payloads exercise production `read_packet`
 /// pending paths (not only one-shot full-frame delivery).
 fn feed_chunks(c: &mut Client, chunks: &[Vec<u8>], polls_per_chunk: usize) -> usize {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    c.stream = Some(ClientStream::connect(&addr.ip().to_string(), addr.port()).unwrap());
-    let (mut sock, _) = listener.accept().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+    let addr = listener.local_addr().expect("listener has a local address");
+    c.stream = Some(
+        ClientStream::connect(&addr.ip().to_string(), addr.port())
+            .expect("client stream connects to the loopback listener"),
+    );
+    let (mut sock, _) = listener
+        .accept()
+        .expect("fixture client connects to the listener");
     sock.set_write_timeout(Some(Duration::from_secs(2)))
         .expect("socket accepts a write timeout");
     c.random_in = None;
@@ -214,7 +225,8 @@ fn feed_chunks(c: &mut Client, chunks: &[Vec<u8>], polls_per_chunk: usize) -> us
     let mut accepted = 0usize;
     let mut written = 0;
     for chunk in chunks {
-        sock.write_all(chunk).unwrap();
+        sock.write_all(chunk)
+            .expect("fixture socket write completes");
         written += chunk.len();
         // The next chunk cannot be written until the prescribed parser polls
         // finish. Count unread prior bytes, not a complete logical frame.

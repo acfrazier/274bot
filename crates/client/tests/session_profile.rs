@@ -82,18 +82,25 @@ fn crc_body(checksums: &[i32; 9]) -> Vec<u8> {
 }
 
 fn serve_http_once(body: Vec<u8>) -> (u16, thread::JoinHandle<String>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener binds");
+    let port = listener
+        .local_addr()
+        .expect("listener has a local address")
+        .port();
     let handle = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        let (mut stream, _) = listener
+            .accept()
+            .expect("fixture client connects to the listener");
         let request = drain_request(&mut stream);
         write!(
             stream,
             "HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n",
             body.len()
         )
-        .unwrap();
-        stream.write_all(&body).unwrap();
+        .expect("fixture response writes to the socket");
+        stream
+            .write_all(&body)
+            .expect("fixture socket write completes");
         request
     });
     (port, handle)
@@ -101,19 +108,33 @@ fn serve_http_once(body: Vec<u8>) -> (u16, thread::JoinHandle<String>) {
 
 fn read_login_packet(stream: &mut TcpStream, expected_wrapper: u8, grant: &[u8]) -> Vec<u8> {
     let mut probe = [0u8; 2];
-    stream.read_exact(&mut probe).unwrap();
+    stream
+        .read_exact(&mut probe)
+        .expect("fixture socket read completes");
     assert_eq!(probe[0], 14);
-    stream.write_all(&[0; 8]).unwrap();
-    stream.write_all(&[0]).unwrap();
-    stream.write_all(&[0, 0, 0, 0, 0, 0, 0, 1]).unwrap();
+    stream
+        .write_all(&[0; 8])
+        .expect("fixture socket write completes");
+    stream
+        .write_all(&[0])
+        .expect("fixture socket write completes");
+    stream
+        .write_all(&[0, 0, 0, 0, 0, 0, 0, 1])
+        .expect("fixture socket write completes");
     let mut prefix = [0u8; 2];
-    stream.read_exact(&mut prefix).unwrap();
+    stream
+        .read_exact(&mut prefix)
+        .expect("fixture socket read completes");
     assert_eq!(prefix[0], expected_wrapper);
     let mut rest = vec![0u8; prefix[1] as usize];
-    stream.read_exact(&mut rest).unwrap();
+    stream
+        .read_exact(&mut rest)
+        .expect("fixture socket read completes");
     let mut packet = prefix.to_vec();
     packet.extend(rest);
-    stream.write_all(grant).unwrap();
+    stream
+        .write_all(grant)
+        .expect("fixture socket write completes");
     packet
 }
 
@@ -411,8 +432,12 @@ fn jag(files: &[(&str, &[u8])]) -> Vec<u8> {
 
 fn bz2(data: &[u8]) -> Vec<u8> {
     let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
-    encoder.write_all(data).unwrap();
-    let output = encoder.finish().unwrap();
+    encoder
+        .write_all(data)
+        .expect("encoder accepts the payload");
+    let output = encoder
+        .finish()
+        .expect("encoder finishes the compressed stream");
     output[4..].to_vec()
 }
 
