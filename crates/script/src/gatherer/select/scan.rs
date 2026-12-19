@@ -5,7 +5,9 @@ use super::candidate::{consider_candidate, Pick};
 use super::catalog::{
     access_allowed, fishing_pass_spots, known_resource_target, make_plan, npc_type_id, respawn_max,
 };
-use super::classify::{classify_fishing_placement, classify_placement_indexed, SceneIndex};
+use super::classify::{
+    classify_fishing_placement, classify_placement_indexed, FishingClassifyCtx, SceneIndex,
+};
 use super::danger::DangerCheck;
 use super::region::{avoid_until, is_avoided, movement_bounds, region_contains};
 use super::survey::{next_fishing_stand, observation_goals};
@@ -349,11 +351,13 @@ impl<'a> Scan<'a> {
         let mut class = classify_fishing_placement(
             spot,
             method,
-            self.scene(),
-            &self.scene_index,
-            self.obs.here,
-            self.avoided,
-            self.obs.now,
+            FishingClassifyCtx {
+                scene: self.scene(),
+                index: &self.scene_index,
+                here: self.obs.here,
+                avoided: self.avoided,
+                now: self.obs.now,
+            },
         );
         let mut stand = spot.origin;
         if matches!(spot.entity, EntityId::Loc(_)) && !self.unloaded_admitted(spot, class) {

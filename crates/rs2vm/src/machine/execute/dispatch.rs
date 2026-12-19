@@ -75,31 +75,30 @@ impl<'a, 'b> Exec<'a, 'b> {
         Ok(Step::Next)
     }
     fn exec_control(&mut self, st: &mut State, op: OpCode, operand: i32) -> ExecResult<Step> {
+        if let Some(cmp) = branch_cmp_op(op) {
+            return self.branch_compare(st, cmp, operand);
+        }
         match op {
             OpCode::PopIntDiscard => {
                 pop(st)?;
+                Ok(Step::Next)
             }
             OpCode::PopStringDiscard => {
                 pop_text(st)?;
+                Ok(Step::Next)
             }
-            OpCode::Branch => jump(st, operand)?,
-            OpCode::BranchNot => return self.branch_compare(st, CmpOp::Ne, operand),
-            OpCode::BranchEquals => return self.branch_compare(st, CmpOp::Eq, operand),
-            OpCode::BranchLessThan => return self.branch_compare(st, CmpOp::Lt, operand),
-            OpCode::BranchGreaterThan => return self.branch_compare(st, CmpOp::Gt, operand),
-            OpCode::BranchLessThanOrEquals => return self.branch_compare(st, CmpOp::Le, operand),
-            OpCode::BranchGreaterThanOrEquals => {
-                return self.branch_compare(st, CmpOp::Ge, operand)
+            OpCode::Branch => {
+                jump(st, operand)?;
+                Ok(Step::Next)
             }
-            OpCode::Switch => return self.switch(st, operand),
-            OpCode::Return => return self.return_frame(st),
-            OpCode::GosubWithParams => self.jump_or_call(st, false, false, operand)?,
-            OpCode::JumpWithParams => self.jump_or_call(st, true, false, operand)?,
-            OpCode::Gosub => self.jump_or_call(st, false, true, operand)?,
-            OpCode::Jump => self.jump_or_call(st, true, true, operand)?,
-            _ => return self.exec_vars(st, op, operand),
+            OpCode::Switch => self.switch(st, operand),
+            OpCode::Return => self.return_frame(st),
+            OpCode::GosubWithParams | OpCode::JumpWithParams | OpCode::Gosub | OpCode::Jump => {
+                self.jump_or_call(st, op, operand)?;
+                Ok(Step::Next)
+            }
+            _ => self.exec_vars(st, op, operand),
         }
-        Ok(Step::Next)
     }
     fn return_frame(&mut self, st: &mut State) -> ExecResult<Step> {
         if st.frames.len() > 1 {
@@ -230,20 +229,15 @@ impl<'a, 'b> Exec<'a, 'b> {
         self.push_text(st, text)?;
         Ok(())
     }
-    fn jump_or_call(
-        &mut self,
-        st: &mut State,
-        is_jump: bool,
-        from_stack: bool,
-        operand: i32,
-    ) -> ExecResult<()> {
-        let target = if from_stack {
+    fn jump_or_call(&mut self, st: &mut State, op: OpCode, operand: i32) -> ExecResult<()> {
+        let target = if matches!(op, OpCode::Gosub | OpCode::Jump) {
             let v = pop(st)?;
             known(st, &self.arena, v)
                 .ok_or_else(|| unsupported(st.at, "unknown stack call target"))?
         } else {
             operand
         };
+        let is_jump = matches!(op, OpCode::Jump | OpCode::JumpWithParams);
         self.call(st, ScriptId(target as u32), is_jump)?;
         Ok(())
     }
@@ -407,6 +401,17 @@ impl<'a, 'b> Exec<'a, 'b> {
             children.push(child);
         }
         Ok(Step::Split(children))
+    }
+}
+fn branch_cmp_op(op: OpCode) -> Option<CmpOp> {
+    match op {
+        OpCode::BranchNot => Some(CmpOp::Ne),
+        OpCode::BranchEquals => Some(CmpOp::Eq),
+        OpCode::BranchLessThan => Some(CmpOp::Lt),
+        OpCode::BranchGreaterThan => Some(CmpOp::Gt),
+        OpCode::BranchLessThanOrEquals => Some(CmpOp::Le),
+        OpCode::BranchGreaterThanOrEquals => Some(CmpOp::Ge),
+        _ => None,
     }
 }
 fn take_int_args(st: &mut State, script: &Script) -> Vec<Value> {

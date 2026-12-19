@@ -86,15 +86,26 @@ pub(super) fn classify_placement_indexed(
     PlacementClass::Absent
 }
 
+pub(super) struct FishingClassifyCtx<'a> {
+    pub(super) scene: PlacementScene<'a>,
+    pub(super) index: &'a SceneIndex,
+    pub(super) here: WorldTile,
+    pub(super) avoided: &'a [AvoidedTile],
+    pub(super) now: u64,
+}
+
 pub(super) fn classify_fishing_placement(
     spot: &GatherSpot,
     method: &GatherMethod,
-    scene: PlacementScene<'_>,
-    index: &SceneIndex,
-    here: WorldTile,
-    avoided: &[AvoidedTile],
-    now: u64,
+    ctx: FishingClassifyCtx<'_>,
 ) -> PlacementClass {
+    let FishingClassifyCtx {
+        scene,
+        index,
+        here,
+        avoided,
+        now,
+    } = ctx;
     if matches!(spot.entity, EntityId::Loc(_)) {
         return classify_placement_indexed(spot, method, scene, index, avoided, now);
     }

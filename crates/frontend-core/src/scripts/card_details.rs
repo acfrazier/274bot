@@ -117,19 +117,19 @@ pub(super) fn matches_all_terms<'f>(
     query: &str,
     fields: impl Iterator<Item = &'f str> + Clone,
 ) -> bool {
-    query.split_whitespace().all(|term| {
-        if term.is_ascii() {
-            let needle = term.as_bytes();
-            fields
-                .clone()
-                .any(|field| contains_ascii_ignore_case(field, needle))
-        } else {
-            let term = term.to_lowercase();
-            fields
-                .clone()
-                .any(|field| field.to_lowercase().contains(&term))
-        }
-    })
+    query
+        .split_whitespace()
+        .all(|term| field_matches_term(fields.clone(), term))
+}
+
+fn field_matches_term<'f>(mut fields: impl Iterator<Item = &'f str>, term: &str) -> bool {
+    if term.is_ascii() {
+        let needle = term.as_bytes();
+        fields.any(|field| contains_ascii_ignore_case(field, needle))
+    } else {
+        let term = term.to_lowercase();
+        fields.any(|field| field.to_lowercase().contains(&term))
+    }
 }
 
 /// Zero-allocation ASCII case-insensitive substring check.

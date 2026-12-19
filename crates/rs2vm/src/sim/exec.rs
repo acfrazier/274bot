@@ -183,11 +183,33 @@ impl<'a> Runner<'a> {
         operand: i32,
         ins: &Instruction,
     ) -> Result<(), SimStop> {
+        if self.dispatch_stack(op, operand, ins)? {
+            return Ok(());
+        }
+        if self.dispatch_pops(op, operand)? {
+            return Ok(());
+        }
+        self.dispatch_flow(op, raw_opcode, operand)
+    }
+
+    fn dispatch_stack(
+        &mut self,
+        op: OpCode,
+        operand: i32,
+        ins: &Instruction,
+    ) -> Result<bool, SimStop> {
         match op {
             OpCode::PushConstantInt => self.push_int(operand),
             OpCode::PushConstantString => self.push_const_str(ins),
             OpCode::PushIntLocal => self.op_push_int_local(operand)?,
             OpCode::PushStringLocal => self.op_push_str_local(operand)?,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn dispatch_pops(&mut self, op: OpCode, operand: i32) -> Result<bool, SimStop> {
+        match op {
             OpCode::JoinString => self.op_join_string(operand)?,
             OpCode::PopIntLocal => self.op_pop_int_local(operand)?,
             OpCode::PopStringLocal => self.op_pop_str_local(operand)?,
@@ -197,26 +219,25 @@ impl<'a> Runner<'a> {
             OpCode::PopStringDiscard => {
                 self.pop_str()?;
             }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn dispatch_flow(&mut self, op: OpCode, raw_opcode: u16, operand: i32) -> Result<(), SimStop> {
+        if let Some(name) = branch_cmp_name(op) {
+            return self.op_branch_cmp(name, operand);
+        }
+        match op {
             OpCode::Branch => self.jump_rel(operand),
-            OpCode::BranchNot => self.op_branch_cmp("BRANCH_NOT", operand)?,
-            OpCode::BranchEquals => self.op_branch_cmp("BRANCH_EQUALS", operand)?,
-            OpCode::BranchLessThan => self.op_branch_cmp("BRANCH_LESS_THAN", operand)?,
-            OpCode::BranchGreaterThan => self.op_branch_cmp("BRANCH_GREATER_THAN", operand)?,
-            OpCode::BranchLessThanOrEquals => {
-                self.op_branch_cmp("BRANCH_LESS_THAN_OR_EQUALS", operand)?
-            }
-            OpCode::BranchGreaterThanOrEquals => {
-                self.op_branch_cmp("BRANCH_GREATER_THAN_OR_EQUALS", operand)?
-            }
             OpCode::Switch => self.op_switch(operand)?,
             OpCode::Return => {
                 self.frames.pop();
             }
-            OpCode::GosubWithParams => self.op_call(false, false, operand)?,
-            OpCode::JumpWithParams => self.op_call(true, false, operand)?,
-            OpCode::Gosub => self.op_call(false, true, operand)?,
-            OpCode::Jump => self.op_call(true, true, operand)?,
-            _ => self.dispatch_vars_or_cmd(op, raw_opcode, operand)?,
+            OpCode::GosubWithParams | OpCode::JumpWithParams | OpCode::Gosub | OpCode::Jump => {
+                self.op_call(op, operand)?;
+            }
+            _ => return self.dispatch_vars_or_cmd(op, raw_opcode, operand),
         }
         Ok(())
     }
@@ -387,8 +408,13 @@ impl<'a> Runner<'a> {
         Ok(())
     }
 
-    fn op_call(&mut self, is_jump: bool, from_stack: bool, operand: i32) -> Result<(), SimStop> {
-        let target = if from_stack { self.pop_int()? } else { operand };
+    fn op_call(&mut self, op: OpCode, operand: i32) -> Result<(), SimStop> {
+        let target = if matches!(op, OpCode::Gosub | OpCode::Jump) {
+            self.pop_int()?
+        } else {
+            operand
+        };
+        let is_jump = matches!(op, OpCode::Jump | OpCode::JumpWithParams);
         self.call_script(ScriptId(target as u32), is_jump)
     }
 
@@ -536,6 +562,18 @@ impl<'a> Runner<'a> {
             site: self.at,
             reason: msg.to_owned(),
         }
+    }
+}
+
+fn branch_cmp_name(op: OpCode) -> Option<&'static str> {
+    match op {
+        OpCode::BranchNot => Some("BRANCH_NOT"),
+        OpCode::BranchEquals => Some("BRANCH_EQUALS"),
+        OpCode::BranchLessThan => Some("BRANCH_LESS_THAN"),
+        OpCode::BranchGreaterThan => Some("BRANCH_GREATER_THAN"),
+        OpCode::BranchLessThanOrEquals => Some("BRANCH_LESS_THAN_OR_EQUALS"),
+        OpCode::BranchGreaterThanOrEquals => Some("BRANCH_GREATER_THAN_OR_EQUALS"),
+        _ => None,
     }
 }
 

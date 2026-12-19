@@ -465,47 +465,54 @@ pub enum OpCode {
     Other,
 }
 
+const BUILTIN_OPCODES: &[(&str, OpCode)] = &[
+    ("PUSH_CONSTANT_INT", OpCode::PushConstantInt),
+    ("PUSH_CONSTANT_STRING", OpCode::PushConstantString),
+    ("JOIN_STRING", OpCode::JoinString),
+    ("PUSH_INT_LOCAL", OpCode::PushIntLocal),
+    ("POP_INT_LOCAL", OpCode::PopIntLocal),
+    ("PUSH_STRING_LOCAL", OpCode::PushStringLocal),
+    ("POP_STRING_LOCAL", OpCode::PopStringLocal),
+    ("POP_INT_DISCARD", OpCode::PopIntDiscard),
+    ("POP_STRING_DISCARD", OpCode::PopStringDiscard),
+    ("BRANCH", OpCode::Branch),
+    ("BRANCH_NOT", OpCode::BranchNot),
+    ("BRANCH_EQUALS", OpCode::BranchEquals),
+    ("BRANCH_LESS_THAN", OpCode::BranchLessThan),
+    ("BRANCH_GREATER_THAN", OpCode::BranchGreaterThan),
+    ("BRANCH_LESS_THAN_OR_EQUALS", OpCode::BranchLessThanOrEquals),
+    (
+        "BRANCH_GREATER_THAN_OR_EQUALS",
+        OpCode::BranchGreaterThanOrEquals,
+    ),
+    ("SWITCH", OpCode::Switch),
+    ("RETURN", OpCode::Return),
+    ("GOSUB_WITH_PARAMS", OpCode::GosubWithParams),
+    ("JUMP_WITH_PARAMS", OpCode::JumpWithParams),
+    ("GOSUB", OpCode::Gosub),
+    ("JUMP", OpCode::Jump),
+    ("PUSH_VARP", OpCode::PushVarp),
+    ("POP_VARP", OpCode::PopVarp),
+    ("PUSH_VARBIT", OpCode::PushVarbit),
+    ("POP_VARBIT", OpCode::PopVarbit),
+    ("PUSH_VARN", OpCode::PushVarn),
+    ("POP_VARN", OpCode::PopVarn),
+    ("PUSH_VARS", OpCode::PushVars),
+    ("POP_VARS", OpCode::PopVars),
+    ("DEFINE_ARRAY", OpCode::DefineArray),
+    ("PUSH_ARRAY_INT", OpCode::PushArrayInt),
+    ("POP_ARRAY_INT", OpCode::PopArrayInt),
+];
+
 impl OpCode {
     /// Classify an engine opcode name once into a numeric dispatch tag.
     pub fn classify(name: &str) -> Self {
-        match name {
-            "PUSH_CONSTANT_INT" => Self::PushConstantInt,
-            "PUSH_CONSTANT_STRING" => Self::PushConstantString,
-            "JOIN_STRING" => Self::JoinString,
-            "PUSH_INT_LOCAL" => Self::PushIntLocal,
-            "POP_INT_LOCAL" => Self::PopIntLocal,
-            "PUSH_STRING_LOCAL" => Self::PushStringLocal,
-            "POP_STRING_LOCAL" => Self::PopStringLocal,
-            "POP_INT_DISCARD" => Self::PopIntDiscard,
-            "POP_STRING_DISCARD" => Self::PopStringDiscard,
-            "BRANCH" => Self::Branch,
-            "BRANCH_NOT" => Self::BranchNot,
-            "BRANCH_EQUALS" => Self::BranchEquals,
-            "BRANCH_LESS_THAN" => Self::BranchLessThan,
-            "BRANCH_GREATER_THAN" => Self::BranchGreaterThan,
-            "BRANCH_LESS_THAN_OR_EQUALS" => Self::BranchLessThanOrEquals,
-            "BRANCH_GREATER_THAN_OR_EQUALS" => Self::BranchGreaterThanOrEquals,
-            "SWITCH" => Self::Switch,
-            "RETURN" => Self::Return,
-            "GOSUB_WITH_PARAMS" => Self::GosubWithParams,
-            "JUMP_WITH_PARAMS" => Self::JumpWithParams,
-            "GOSUB" => Self::Gosub,
-            "JUMP" => Self::Jump,
-            "PUSH_VARP" => Self::PushVarp,
-            "POP_VARP" => Self::PopVarp,
-            "PUSH_VARBIT" => Self::PushVarbit,
-            "POP_VARBIT" => Self::PopVarbit,
-            "PUSH_VARN" => Self::PushVarn,
-            "POP_VARN" => Self::PopVarn,
-            "PUSH_VARS" => Self::PushVars,
-            "POP_VARS" => Self::PopVars,
-            "DEFINE_ARRAY" => Self::DefineArray,
-            "PUSH_ARRAY_INT" => Self::PushArrayInt,
-            "POP_ARRAY_INT" => Self::PopArrayInt,
-            other => match crate::commands::lookup(other) {
-                Some(row) => Self::Command(row.name),
-                None => Self::Other,
-            },
+        if let Some(&(_, op)) = BUILTIN_OPCODES.iter().find(|&&(key, _)| key == name) {
+            return op;
+        }
+        match crate::commands::lookup(name) {
+            Some(row) => Self::Command(row.name),
+            None => Self::Other,
         }
     }
 }

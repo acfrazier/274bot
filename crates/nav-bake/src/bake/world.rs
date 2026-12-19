@@ -60,13 +60,7 @@ pub fn bake_world(request: &BakeRequest<'_>) -> Result<BakedNav, crate::Generati
         request.game_data_dir,
         request.revision.unwrap_or(274),
     )?;
-    let SidecarBytes {
-        flags_bytes,
-        reach_bytes,
-        canlight_bytes,
-        atlas,
-        compact,
-    } = bake_sidecars(
+    let sidecars = bake_sidecars(
         request,
         content.content_root,
         &mut collision,
@@ -75,10 +69,10 @@ pub fn bake_world(request: &BakeRequest<'_>) -> Result<BakedNav, crate::Generati
     )?;
     notes.push(format!(
         "atlas: unmatched joins {}, exceptional landings {}, unmatched teleports {}, unmatched sessions {}",
-        atlas.unmatched_join_count(),
-        atlas.exceptional_landing_count(),
-        atlas.unmatched_teleport_count(),
-        atlas.unmatched_session_count(),
+        sidecars.atlas.unmatched_join_count(),
+        sidecars.atlas.exceptional_landing_count(),
+        sidecars.atlas.unmatched_teleport_count(),
+        sidecars.atlas.unmatched_session_count(),
     ));
     let pois = produce_pois(
         request,
@@ -89,19 +83,19 @@ pub fn bake_world(request: &BakeRequest<'_>) -> Result<BakedNav, crate::Generati
     let pack = encode_with_atlas_and_compact(
         &collision,
         &transport.graph,
-        Some(&compact),
+        Some(&sidecars.compact),
         &banks,
-        &atlas,
+        &sidecars.atlas,
         SidecarSections {
-            reach: Some(&reach_bytes),
-            canlight: Some(&canlight_bytes),
+            reach: Some(&sidecars.reach_bytes),
+            canlight: Some(&sidecars.canlight_bytes),
             pois: pois.as_deref(),
         },
     )
     .map_err(|source| crate::GenerationError::PackEncodeFailed { source })?;
     Ok(BakedNav {
         pack,
-        flags: flags_bytes,
+        flags: sidecars.flags_bytes,
         summary: BakeSummary {
             mapsquares: squares_baked(request.maps_dir),
             width: collision.width,

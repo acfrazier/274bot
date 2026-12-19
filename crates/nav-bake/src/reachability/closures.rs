@@ -80,6 +80,61 @@ fn fill_closure_bitsets(
     }
 }
 
+fn collect_sparse_reachable(
+    adj: &[BTreeSet<u32>],
+    seed: usize,
+    seen: &mut [u32],
+    stamp: u32,
+    stack: &mut Vec<u32>,
+    visited: &mut Vec<u32>,
+) {
+    visited.clear();
+    stack.clear();
+    seen[seed] = stamp;
+    let seed_u32 = seed as u32;
+    visited.push(seed_u32);
+    stack.push(seed_u32);
+    while let Some(node) = stack.pop() {
+        for &next in &adj[node as usize] {
+            let next_idx = next as usize;
+            if seen[next_idx] != stamp {
+                seen[next_idx] = stamp;
+                visited.push(next);
+                stack.push(next);
+            }
+        }
+    }
+    visited.sort_unstable();
+}
+
+fn push_sorted_runs(visited: &[u32], runs: &mut Vec<ClosureRun>) {
+    let mut first = None;
+    let mut count = 0u32;
+    for &id in visited {
+        match first {
+            Some(start) if start + count == id => count += 1,
+            Some(start) => {
+                runs.push(ClosureRun {
+                    first: start,
+                    count,
+                });
+                first = Some(id);
+                count = 1;
+            }
+            None => {
+                first = Some(id);
+                count = 1;
+            }
+        }
+    }
+    if let Some(start) = first {
+        runs.push(ClosureRun {
+            first: start,
+            count,
+        });
+    }
+}
+
 fn closures_from_adj_sparse(adj: &[BTreeSet<u32>]) -> Result<ClosureTables, PackError> {
     let n = adj.len();
     let mut offsets = Vec::with_capacity(n + 1);
@@ -95,48 +150,8 @@ fn closures_from_adj_sparse(adj: &[BTreeSet<u32>]) -> Result<ClosureTables, Pack
             seen.fill(0);
             stamp = 1;
         }
-        visited.clear();
-        stack.clear();
-        seen[seed] = stamp;
-        let seed_u32 = seed as u32;
-        visited.push(seed_u32);
-        stack.push(seed_u32);
-        while let Some(node) = stack.pop() {
-            for &next in &adj[node as usize] {
-                let next_idx = next as usize;
-                if seen[next_idx] != stamp {
-                    seen[next_idx] = stamp;
-                    visited.push(next);
-                    stack.push(next);
-                }
-            }
-        }
-        visited.sort_unstable();
-        let mut first = None;
-        let mut count = 0u32;
-        for &id in &visited {
-            match first {
-                Some(start) if start + count == id => count += 1,
-                Some(start) => {
-                    runs.push(ClosureRun {
-                        first: start,
-                        count,
-                    });
-                    first = Some(id);
-                    count = 1;
-                }
-                None => {
-                    first = Some(id);
-                    count = 1;
-                }
-            }
-        }
-        if let Some(start) = first {
-            runs.push(ClosureRun {
-                first: start,
-                count,
-            });
-        }
+        collect_sparse_reachable(adj, seed, &mut seen, stamp, &mut stack, &mut visited);
+        push_sorted_runs(&visited, &mut runs);
         offsets.push(
             u32::try_from(runs.len())
                 .map_err(|_| PackError::BadLength("atlas closure run count exceeds u32".into()))?,
