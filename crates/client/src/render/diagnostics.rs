@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::client::client::{APPLET_H, APPLET_W};
-use crate::dash3d::{BuildArea, Model};
+use crate::dash3d::{BuildArea, Model, Square};
 
 /// Cap unique shade identities so a wide region cannot grow a dump set.
 const MAX_SHADE_KEYS: usize = 4096;
@@ -637,25 +637,23 @@ fn accept_tile(local_x: i32, local_z: i32) -> Option<(i32, i32)> {
     Some((wx, wz))
 }
 
-/// Tile entered the fill queue / RING walk.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "records the tile visit fields without changing the render call"
-)]
-pub fn visit(
-    local_x: i32,
-    local_z: i32,
-    level: i32,
-    draw_front: bool,
-    draw_back: bool,
-    corner_sides: i32,
-    sides_before: i32,
-    sides_after: i32,
-    check_adjacent: bool,
-) {
+/// Tile entered the fill queue / RING walk. `tile` is the visited square;
+/// a missing square traces as neither drawn nor cornered.
+pub fn visit(local_x: i32, local_z: i32, level: i32, tile: Option<&Square>, check_adjacent: bool) {
     let Some((wx, wz)) = accept_tile(local_x, local_z) else {
         return;
     };
+    let (draw_front, draw_back, corner_sides, sides_before, sides_after) = tile
+        .map(|t| {
+            (
+                t.draw_front,
+                t.draw_back,
+                i32::from(t.corner_sides),
+                i32::from(t.sides_before_corner),
+                i32::from(t.sides_after_corner),
+            )
+        })
+        .unwrap_or((false, false, 0, 0, 0));
     let seq = next_seq();
     eprintln!(
         "{PREFIX} f={} seq={seq} visit tile={wx},{wz} local={local_x},{local_z} lvl={level} drawFront={} drawBack={} corner={corner_sides} sidesBefore={sides_before} sidesAfter={sides_after} adjacent={}",
@@ -688,23 +686,34 @@ pub fn wall(
     );
 }
 
+/// One wall-decoration front/back / offset-corner decision.
+pub struct DecorTrace {
+    pub local_x: i32,
+    pub local_z: i32,
+    pub typecode: i32,
+    pub wshape: i32,
+    pub angle: i32,
+    pub pass: &'static str,
+    pub occluded: bool,
+    pub branch: &'static str,
+    pub model: &'static str,
+    pub submitted: bool,
+}
+
 /// Wall-decoration front/back / offset-corner decision.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "records the decoration decision fields at the render call"
-)]
-pub fn decor(
-    local_x: i32,
-    local_z: i32,
-    typecode: i32,
-    wshape: i32,
-    angle: i32,
-    pass: &'static str,
-    occluded: bool,
-    branch: &'static str,
-    model: &'static str,
-    submitted: bool,
-) {
+pub fn decor(trace: DecorTrace) {
+    let DecorTrace {
+        local_x,
+        local_z,
+        typecode,
+        wshape,
+        angle,
+        pass,
+        occluded,
+        branch,
+        model,
+        submitted,
+    } = trace;
     let Some((wx, wz, id, kind)) = accept_tile_id(local_x, local_z, typecode) else {
         return;
     };
@@ -718,21 +727,31 @@ pub fn decor(
     );
 }
 
+/// One sprite buffer / occlusion / paint decision (locs, NPCs, players):
+/// the sprite's inclusive scene-tile bounds and what the fill did with it.
+pub struct SpriteTrace {
+    pub min_x: i32,
+    pub min_z: i32,
+    pub max_x: i32,
+    pub max_z: i32,
+    pub typecode: i32,
+    pub distance: i32,
+    pub action: &'static str,
+    pub occluded: bool,
+}
+
 /// Sprite buffer / occlusion / paint (locs, NPCs, players).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "records the sprite bounds and render decision together"
-)]
-pub fn sprite(
-    min_x: i32,
-    min_z: i32,
-    max_x: i32,
-    max_z: i32,
-    typecode: i32,
-    distance: i32,
-    action: &'static str,
-    occluded: bool,
-) {
+pub fn sprite(trace: SpriteTrace) {
+    let SpriteTrace {
+        min_x,
+        min_z,
+        max_x,
+        max_z,
+        typecode,
+        distance,
+        action,
+        occluded,
+    } = trace;
     if !tracing() {
         return;
     }
@@ -947,24 +966,48 @@ pub fn loc_shades(local_x: i32, local_z: i32, typecode: i32, layer: &'static str
     );
 }
 
+/// One tile's ground shade inputs: the ground source that drew it, the
+/// overlay stamp's shape and texture, and the face/corner colours.
+pub struct GroundShades<'a> {
+    pub src: &'static str,
+    pub shape: i32,
+    pub rotation: i32,
+    pub texture: i32,
+    pub overlay: i32,
+    pub underlay: i32,
+    pub face_colour_a: &'a [i32],
+    pub colours: [i32; 4],
+    pub colour2: [i32; 4],
+}
+
+impl GroundShades<'static> {
+    /// A tile with no overlay, quick ground or stamp.
+    pub const NONE: Self = Self {
+        src: "none",
+        shape: 0,
+        rotation: 0,
+        texture: -1,
+        overlay: 0,
+        underlay: 0,
+        face_colour_a: &[],
+        colours: [0; 4],
+        colour2: [0; 4],
+    };
+}
+
 /// Ground overlay / quick / stamp shades, once per tile for this armed run.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "records the ground source and all shade inputs together"
-)]
-pub fn ground_shades(
-    local_x: i32,
-    local_z: i32,
-    src: &'static str,
-    shape: i32,
-    rotation: i32,
-    texture: i32,
-    overlay: i32,
-    underlay: i32,
-    face_colour_a: &[i32],
-    colours: [i32; 4],
-    colour2: [i32; 4],
-) {
+pub fn ground_shades(local_x: i32, local_z: i32, shades: GroundShades<'_>) {
+    let GroundShades {
+        src,
+        shape,
+        rotation,
+        texture,
+        overlay,
+        underlay,
+        face_colour_a,
+        colours,
+        colour2,
+    } = shades;
     let Some((wx, wz)) = accept_tile(local_x, local_z) else {
         return;
     };
@@ -1313,62 +1356,6 @@ fn packed_u32_roi_fp(
     fp
 }
 
-#[allow(dead_code)]
-fn roi_samples(
-    pixels: &[i32],
-    width: i32,
-    height: i32,
-    x0: i32,
-    y0: i32,
-    x1: i32,
-    y1: i32,
-) -> String {
-    let Some((x0, y0, x1, y1)) = clamp_roi(width, height, x0, y0, x1, y1) else {
-        return String::new();
-    };
-    let mut out = Vec::new();
-    'walk: for y in y0..=y1 {
-        let row = (y * width) as usize;
-        for x in x0..=x1 {
-            if let Some(p) = pixels.get(row + x as usize) {
-                out.push(format!("{:06x}", *p as u32 & 0x00ff_ffff));
-                if out.len() == 8 {
-                    break 'walk;
-                }
-            }
-        }
-    }
-    out.join(",")
-}
-
-#[allow(dead_code)]
-fn roi_samples_u32(
-    pixels: &[u32],
-    width: i32,
-    height: i32,
-    x0: i32,
-    y0: i32,
-    x1: i32,
-    y1: i32,
-) -> String {
-    let Some((x0, y0, x1, y1)) = clamp_roi(width, height, x0, y0, x1, y1) else {
-        return String::new();
-    };
-    let mut out = Vec::new();
-    'walk: for y in y0..=y1 {
-        let row = (y * width) as usize;
-        for x in x0..=x1 {
-            if let Some(p) = pixels.get(row + x as usize) {
-                out.push(format!("{:06x}", *p & 0x00ff_ffff));
-                if out.len() == 8 {
-                    break 'walk;
-                }
-            }
-        }
-    }
-    out.join(",")
-}
-
 fn roi_samples_rgba(
     rgba: &[u8],
     width: i32,
@@ -1399,22 +1386,17 @@ fn roi_samples_rgba(
 }
 
 /// Map the inclusive applet slot through the Game Image rect into PNG
-/// framebuffer pixels. `size` is the ImGui Image size; `fb_*` is the
-/// window framebuffer scale (HiDPI).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "maps the image, framebuffer and applet coordinate pairs"
-)]
+/// framebuffer pixels: the image's logical min/size place the
+/// `applet_w`×`applet_h` applet, and its framebuffer scale (HiDPI) maps
+/// logical to physical pixels.
 pub fn cave_slot_png_roi(
-    min_x: f32,
-    min_y: f32,
-    size_x: f32,
-    size_y: f32,
-    fb_x: f32,
-    fb_y: f32,
+    image: &PixelRoiImage,
     applet_w: f32,
     applet_h: f32,
 ) -> (i32, i32, i32, i32) {
+    let [min_x, min_y] = image.logical_min;
+    let [size_x, size_y] = image.logical_size;
+    let [fb_x, fb_y] = image.fb_scale;
     let (ax0, ay0, ax1, ay1) = cave_slot_applet();
     let sx = if applet_w > 0.0 {
         size_x / applet_w
@@ -1433,25 +1415,28 @@ pub fn cave_slot_png_roi(
     (x0, y0, x1, y1)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "emits the existing histogram record without changing its schema"
-)]
-fn emit_hist_line(
-    stage: &str,
-    cam: PixelRoiCam,
-    frame_id: u64,
-    dim_w: i32,
-    dim_h: i32,
-    x0: i32,
-    y0: i32,
-    x1: i32,
-    y1: i32,
-    h: PackedHist,
+/// One `pixel-roi` histogram record of a bound frame: the stage's pixel
+/// dimensions, the inclusive ROI inside them and what the ROI held.
+struct HistLine<'a> {
+    stage: &'a str,
+    dim: (i32, i32),
+    roi: (i32, i32, i32, i32),
+    hist: PackedHist,
     fp: u64,
-    sample: &str,
-    extra: &str,
-) {
+    sample: &'a str,
+    extra: &'a str,
+}
+
+fn emit_hist_line(cam: PixelRoiCam, frame_id: u64, line: HistLine<'_>) {
+    let HistLine {
+        stage,
+        dim: (dim_w, dim_h),
+        roi: (x0, y0, x1, y1),
+        hist: h,
+        fp,
+        sample,
+        extra,
+    } = line;
     eprintln!(
         "{PREFIX} pixel-roi stage={stage} frame_id={frame_id} f={} cycle={} eye={},{},{} yaw={} pitch={} origin={},{} dim={dim_w}x{dim_h} roi={x0}..{x1},{y0}..{y1} n={} zero={} palette2={} rgb2={} other={} fp={fp:016x} sample={sample}{extra}",
         cam.trace_frame,
@@ -1598,82 +1583,65 @@ pub fn dump_png_slot(
                 }
             }
             let cam = bind.meta.cam;
-            let (sx0, sy0, sx1, sy1) = (CAVE_SLOT_SX0, CAVE_SLOT_SY0, CAVE_SLOT_SX1, CAVE_SLOT_SY1);
-            let (ax0, ay0, ax1, ay1) = cave_slot_applet();
+            let slot_roi = (CAVE_SLOT_SX0, CAVE_SLOT_SY0, CAVE_SLOT_SX1, CAVE_SLOT_SY1);
+            let applet_roi = cave_slot_applet();
             emit_hist_line(
-                "area_game",
                 cam,
                 frame_id,
-                512,
-                334,
-                sx0,
-                sy0,
-                sx1,
-                sy1,
-                bind.meta.area_game,
-                bind.meta.area_game_fp,
-                "",
-                "",
+                HistLine {
+                    stage: "area_game",
+                    dim: (512, 334),
+                    roi: slot_roi,
+                    hist: bind.meta.area_game,
+                    fp: bind.meta.area_game_fp,
+                    sample: "",
+                    extra: "",
+                },
             );
             emit_hist_line(
-                "draw_area",
                 cam,
                 frame_id,
-                765,
-                503,
-                ax0,
-                ay0,
-                ax1,
-                ay1,
-                bind.meta.draw_area,
-                bind.meta.draw_area_fp,
-                "",
-                "",
+                HistLine {
+                    stage: "draw_area",
+                    dim: (765, 503),
+                    roi: applet_roi,
+                    hist: bind.meta.draw_area,
+                    fp: bind.meta.draw_area_fp,
+                    sample: "",
+                    extra: "",
+                },
             );
             if let Some(upload) = bind.meta.upload.as_ref() {
                 let extra = format!(" slot={} gen={}", upload.slot, upload.generation);
                 emit_hist_line(
-                    "upload-packed",
                     cam,
                     frame_id,
-                    765,
-                    503,
-                    ax0,
-                    ay0,
-                    ax1,
-                    ay1,
-                    upload.packed,
-                    upload.packed_fp,
-                    "",
-                    &extra,
+                    HistLine {
+                        stage: "upload-packed",
+                        dim: (765, 503),
+                        roi: applet_roi,
+                        hist: upload.packed,
+                        fp: upload.packed_fp,
+                        sample: "",
+                        extra: &extra,
+                    },
                 );
                 emit_hist_line(
-                    "upload-rgba",
                     cam,
                     frame_id,
-                    765,
-                    503,
-                    ax0,
-                    ay0,
-                    ax1,
-                    ay1,
-                    upload.rgba,
-                    upload.packed_fp,
-                    "",
-                    &extra,
+                    HistLine {
+                        stage: "upload-rgba",
+                        dim: (765, 503),
+                        roi: applet_roi,
+                        hist: upload.rgba,
+                        fp: upload.packed_fp,
+                        sample: "",
+                        extra: &extra,
+                    },
                 );
             }
             let img = bind.image;
-            let (x0, y0, x1, y1) = cave_slot_png_roi(
-                img.logical_min[0],
-                img.logical_min[1],
-                img.logical_size[0],
-                img.logical_size[1],
-                img.fb_scale[0],
-                img.fb_scale[1],
-                APPLET_W as f32,
-                APPLET_H as f32,
-            );
+            let (x0, y0, x1, y1) = cave_slot_png_roi(&img, APPLET_W as f32, APPLET_H as f32);
             let hist = rgba_roi_hist(rgba, width, height, x0, y0, x1, y1);
             let sample = roi_samples_rgba(rgba, width, height, x0, y0, x1, y1);
             let extra = format!(
@@ -1686,7 +1654,17 @@ pub fn dump_png_slot(
                 img.fb_scale[1]
             );
             emit_hist_line(
-                "png", cam, frame_id, width, height, x0, y0, x1, y1, hist, 0, &sample, &extra,
+                cam,
+                frame_id,
+                HistLine {
+                    stage: "png",
+                    dim: (width, height),
+                    roi: (x0, y0, x1, y1),
+                    hist,
+                    fp: 0,
+                    sample: &sample,
+                    extra: &extra,
+                },
             );
         }
     }
@@ -2149,7 +2127,13 @@ mod tests {
 
     #[test]
     fn cave_slot_png_roi_is_logical_imgui_times_framebuffer_scale() {
-        let (x0, y0, x1, y1) = cave_slot_png_roi(16.0, 0.0, 765.0, 503.0, 2.0, 2.0, 765.0, 503.0);
+        let image = PixelRoiImage {
+            logical_min: [16.0, 0.0],
+            logical_size: [765.0, 503.0],
+            fb_scale: [2.0, 2.0],
+            domain: PixelRoiCoordDomain::LogicalImGui,
+        };
+        let (x0, y0, x1, y1) = cave_slot_png_roi(&image, 765.0, 503.0);
         let (ax0, ay0, ax1, ay1) = cave_slot_applet();
         assert_eq!(x0, ((16.0 + ax0 as f32) * 2.0) as i32);
         assert_eq!(y0, (ay0 as f32 * 2.0) as i32);

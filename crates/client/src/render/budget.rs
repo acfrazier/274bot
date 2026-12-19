@@ -707,7 +707,10 @@ impl Default for RenderBudgetLimits {
 }
 
 impl RenderBudgetLimits {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "positional constructor shared with tests and the host crate; one limit per resource"
+    )]
     pub const fn new(
         capture: usize,
         nav_vertices: usize,

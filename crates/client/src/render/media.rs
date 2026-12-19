@@ -304,7 +304,7 @@ impl Media {
     /// shared cell with the first dir's decode.
     pub fn process(cache_dir: &str, revision: ClientRevision) -> Arc<Media> {
         let cell = PROCESS_MEDIA.get_or_init(|| Mutex::new(None));
-        let mut guard = cell.lock().unwrap();
+        let mut guard = cell.lock().unwrap_or_else(|error| error.into_inner());
         if let Some((dir, loaded_revision, media)) = &*guard {
             if dir == cache_dir && *loaded_revision == revision {
                 return media.clone();

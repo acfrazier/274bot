@@ -1013,20 +1013,21 @@ pub mod test_hooks {
         #[test]
         #[cfg(not(feature = "render-diagnostics"))]
         fn production_retained_owner_keeps_the_frozen_layout() {
-            // This is the complete owner layout before lifetime observation.
-            #[expect(dead_code, reason = "layout-only pre-diagnostics regression witness")]
-            struct ProductionOwner {
-                device: wgpu::Device,
-                queue: wgpu::Queue,
-                geometry: CaptureGeometry,
-                texture: wgpu::Texture,
-                view: wgpu::TextureView,
-                state: Mutex<RetainedState>,
-                release_pending: AtomicBool,
-                storage: crate::profiling::Allocation,
-                permit: RetainedPresentPermit,
-                gate: Weak<PresentGate>,
-            }
+            // The complete owner field types before lifetime observation, in
+            // declaration order; a tuple gets the same field layout as a
+            // struct of these fields.
+            type ProductionOwner = (
+                wgpu::Device,
+                wgpu::Queue,
+                CaptureGeometry,
+                wgpu::Texture,
+                wgpu::TextureView,
+                Mutex<RetainedState>,
+                AtomicBool,
+                crate::profiling::Allocation,
+                RetainedPresentPermit,
+                Weak<PresentGate>,
+            );
             assert_eq!(
                 std::mem::size_of::<RetainedPresent>(),
                 std::mem::size_of::<ProductionOwner>(),

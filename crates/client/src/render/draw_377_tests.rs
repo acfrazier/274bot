@@ -390,7 +390,7 @@ fn player_dot_client(revision: ClientRevision) -> Client {
 fn minimap_377_uses_friend_then_team_then_ordinary_dots() {
     let media = dot_media();
     let mut renderer_377 = renderer();
-    renderer_377.media = media.clone();
+    renderer_377.media = media;
     let mut client_377 = player_dot_client(ClientRevision::R377);
     client_377.players[0].as_mut().unwrap().team = 7;
     // Production `prepare_game` sizes the scanline masks before this draw.

@@ -86,23 +86,31 @@ pub struct TextureHandle {
     render_fault: Option<RenderFault>,
 }
 
+/// The GPU resource a presentation hands its consumer: the device and queue,
+/// the display view with its geometry, and the gate that publishes it.
+struct PresentTarget {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    view: wgpu::TextureView,
+    geometry: capture::CaptureGeometry,
+    gate: std::sync::Arc<present::PresentGate>,
+}
+
 impl TextureHandle {
-    /// Construct a successfully submitted GPU presentation.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Sealed constructor transfers the GPU resource and all publication evidence together"
-    )]
+    /// Construct a successfully submitted, fresh GPU presentation.
     fn presented(
-        device: wgpu::Device,
-        queue: wgpu::Queue,
-        view: wgpu::TextureView,
-        geometry: capture::CaptureGeometry,
+        target: PresentTarget,
         token: present::PresentToken,
         has_valid_scene: bool,
-        gate: std::sync::Arc<present::PresentGate>,
-        fresh: bool,
         render_fault: Option<RenderFault>,
     ) -> Self {
+        let PresentTarget {
+            device,
+            queue,
+            view,
+            geometry,
+            gate,
+        } = target;
         Self {
             device,
             queue,
@@ -112,7 +120,7 @@ impl TextureHandle {
             token: Some(token),
             has_valid_scene,
             gate: Some(gate),
-            fresh,
+            fresh: true,
             render_fault,
         }
     }
@@ -142,20 +150,19 @@ impl TextureHandle {
 
     /// An output whose final present copy was refused. Its display view is
     /// the prior stable texture and it cannot publish a new consumer token.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Sealed constructor preserves the prior GPU resource and its refusal evidence together"
-    )]
     fn nonfresh(
-        device: wgpu::Device,
-        queue: wgpu::Queue,
-        view: wgpu::TextureView,
-        geometry: capture::CaptureGeometry,
+        target: PresentTarget,
         token: Option<present::PresentToken>,
         has_valid_scene: bool,
-        gate: std::sync::Arc<present::PresentGate>,
         render_fault: Option<RenderFault>,
     ) -> Self {
+        let PresentTarget {
+            device,
+            queue,
+            view,
+            geometry,
+            gate,
+        } = target;
         Self {
             device,
             queue,

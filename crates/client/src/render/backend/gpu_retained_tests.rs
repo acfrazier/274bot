@@ -3,7 +3,7 @@ use super::{context, GpuContext, PresentGate, PresentSubmit};
 use crate::render::backend::present;
 use crate::render::backend::{
     configure_retained_present_budget, CaptureGeometry, ConsumerFrame, PendingReadback,
-    PresentToken, ReadbackBudget, ReadbackError, ReadbackKind, TextureHandle,
+    PresentTarget, PresentToken, ReadbackBudget, ReadbackError, ReadbackKind, TextureHandle,
 };
 use std::num::NonZeroUsize;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
@@ -107,14 +107,15 @@ impl Producer {
             other => return Err(other),
         };
         Ok(TextureHandle::presented(
-            self.context.device.clone(),
-            self.context.queue.clone(),
-            self.present.create_view(&Default::default()),
-            PIXEL,
+            PresentTarget {
+                device: self.context.device.clone(),
+                queue: self.context.queue.clone(),
+                view: self.present.create_view(&Default::default()),
+                geometry: PIXEL,
+                gate: Arc::clone(&self.gate),
+            },
             token,
             valid_scene,
-            Arc::clone(&self.gate),
-            true,
             None,
         ))
     }

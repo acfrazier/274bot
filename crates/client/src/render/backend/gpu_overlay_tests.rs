@@ -721,7 +721,7 @@ fn two_heads_draw_in_turn_from_one_scene_buffer() {
         &a_clean,
         "A also uses the replacement scene binding",
     );
-    core_b.set_nav_debug_paint(Some(paint.clone()));
+    core_b.set_nav_debug_paint(Some(paint));
     let b_focused = render_live_scene(&mut backend_b, &mut core_b, &mut renderer_b);
     assert!(
         b_focused != b_clean,

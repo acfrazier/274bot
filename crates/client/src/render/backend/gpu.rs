@@ -39,13 +39,13 @@ use crate::render::backend::gpu_atlas::GpuAssets;
 use crate::render::backend::present::PresentToken;
 use crate::render::backend::present::{PresentGate, PresentSubmit};
 use crate::render::backend::{
-    BackendKind, CaptureGeometry, CpuBackend, FrameKind, FrameOutput, RenderBackend, RenderFault,
-    SceneProgress, TextureHandle,
+    BackendKind, CaptureGeometry, CpuBackend, FrameKind, FrameOutput, PresentTarget, RenderBackend,
+    RenderFault, SceneProgress, TextureHandle,
 };
 use crate::render::budget::{BudgetCharge, RenderBudget, RenderBytes, RenderLimit, RenderResource};
 use crate::render::draw::get_av_h;
 use crate::render::nav_debug::{NavMesh, NavVertex};
-use crate::render::world::{GpuVertex, SceneMesh};
+use crate::render::world::{GpuVertex, ModelContext, SceneEye, SceneMesh};
 use crate::render::Renderer;
 
 /// The wgpu scene texture size: `area_game` is 512×334, blitted at (4, 4).
@@ -1793,7 +1793,11 @@ impl GpuBackend {
         let sampled_texture_ids = mesh.sampled_texture_ids();
         let mut workspace = GPU_SCENE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         {
-            let mut assets = self.context.assets.lock().unwrap();
+            let mut assets = self
+                .context
+                .assets
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
             assets
                 .ensure_model_textures(pix)
                 .expect("test model textures fit their configured fixture");
@@ -1897,6 +1901,18 @@ impl GpuBackend {
         self.nav_target = None;
         self.nav_projection_key = None;
         self.nav_claim = None;
+    }
+
+    /// The stable present texture and its gate, as a frame output hands
+    /// them to the consumer.
+    fn present_target(&self) -> PresentTarget {
+        PresentTarget {
+            device: self.context.device.clone(),
+            queue: self.context.queue.clone(),
+            view: self.present_view.clone(),
+            geometry: CaptureGeometry::new(FRAME_W, FRAME_H),
+            gate: Arc::clone(&self.present_gate),
+        }
     }
 
     fn render_nav_overlay(&mut self, core: &mut Client, r: &mut Renderer) {
@@ -2361,7 +2377,7 @@ impl RenderBackend for GpuBackend {
                                 player.z,
                                 core.minusedlevel,
                             ) - 50;
-                            r.cam_follow(
+                            Renderer::cam_follow(
                                 core,
                                 pitch,
                                 yaw,
@@ -2442,15 +2458,19 @@ impl RenderBackend for GpuBackend {
                             .as_deref_mut()
                             .expect(crate::render::RENDER_WORLD),
                         &mut r.pix3d,
-                        cache,
-                        loop_cycle,
-                        &core.var,
-                        cam_x,
-                        cam_y,
-                        cam_z,
-                        level,
-                        cam_yaw,
-                        cam_pitch,
+                        ModelContext {
+                            cache,
+                            loop_cycle,
+                            varps: &core.var,
+                        },
+                        SceneEye {
+                            x: cam_x,
+                            y: cam_y,
+                            z: cam_z,
+                            max_level: level,
+                            yaw: cam_yaw,
+                            pitch: cam_pitch,
+                        },
                         &mut mesh,
                     )?;
                     sampled_texture_ids = mesh.sampled_texture_ids();
@@ -2703,13 +2723,9 @@ impl RenderBackend for GpuBackend {
     fn finish(&mut self, r: &mut Renderer) -> FrameOutput {
         if let Some(fault) = self.last_render_fault {
             return FrameOutput::Texture(TextureHandle::nonfresh(
-                self.context.device.clone(),
-                self.context.queue.clone(),
-                self.present_view.clone(),
-                CaptureGeometry::new(FRAME_W, FRAME_H),
+                self.present_target(),
                 self.last_present_token,
                 self.last_present_valid,
-                Arc::clone(&self.present_gate),
                 Some(fault),
             ));
         }
@@ -2905,53 +2921,36 @@ impl RenderBackend for GpuBackend {
                 self.last_present_token = Some(token);
                 self.last_present_valid = self.scene_ready;
                 FrameOutput::Texture(TextureHandle::presented(
-                    self.context.device.clone(),
-                    self.context.queue.clone(),
-                    self.present_view.clone(),
-                    CaptureGeometry::new(FRAME_W, FRAME_H),
+                    self.present_target(),
                     token,
                     self.scene_ready,
-                    Arc::clone(&self.present_gate),
-                    true,
                     self.last_render_fault,
                 ))
             }
             PresentSubmit::Busy => {
                 self.last_render_fault = Some(RenderFault::PresentContended);
                 FrameOutput::Texture(TextureHandle::nonfresh(
-                    self.context.device.clone(),
-                    self.context.queue.clone(),
-                    self.present_view.clone(),
-                    CaptureGeometry::new(FRAME_W, FRAME_H),
+                    self.present_target(),
                     self.last_present_token,
                     self.last_present_valid,
-                    Arc::clone(&self.present_gate),
                     self.last_render_fault,
                 ))
             }
             PresentSubmit::IdentityExhausted => {
                 self.last_render_fault = Some(RenderFault::PresentIdentityExhausted);
                 FrameOutput::Texture(TextureHandle::nonfresh(
-                    self.context.device.clone(),
-                    self.context.queue.clone(),
-                    self.present_view.clone(),
-                    CaptureGeometry::new(FRAME_W, FRAME_H),
+                    self.present_target(),
                     self.last_present_token,
                     self.last_present_valid,
-                    Arc::clone(&self.present_gate),
                     self.last_render_fault,
                 ))
             }
             PresentSubmit::Retired => {
                 self.last_render_fault = Some(RenderFault::PresentRetired);
                 FrameOutput::Texture(TextureHandle::nonfresh(
-                    self.context.device.clone(),
-                    self.context.queue.clone(),
-                    self.present_view.clone(),
-                    CaptureGeometry::new(FRAME_W, FRAME_H),
+                    self.present_target(),
                     self.last_present_token,
                     self.last_present_valid,
-                    Arc::clone(&self.present_gate),
                     self.last_render_fault,
                 ))
             }
@@ -3252,11 +3251,13 @@ fn fill_minimap_rgba(map: &PixMap, bytes_per_row: u32, bytes: &mut Vec<u8>) {
 #[path = "gpu_overlay_tests.rs"]
 mod overlay_tests;
 
-#[cfg(all(test, feature = "render-test-hooks"))]
+#[cfg(test)]
+#[cfg(feature = "render-test-hooks")]
 #[path = "gpu_retained_tests.rs"]
 mod retained_tests;
 
-#[cfg(all(test, feature = "render-test-hooks"))]
+#[cfg(test)]
+#[cfg(feature = "render-test-hooks")]
 #[path = "gpu_compact_vertex_tests.rs"]
 mod compact_vertex_tests;
 

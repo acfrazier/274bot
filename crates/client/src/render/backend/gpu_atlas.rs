@@ -488,7 +488,11 @@ impl LayerAtlas {
     /// with the last real layer's view (unused bindings sample nothing —
     /// no region references a non-existent layer).
     pub fn views_padded(&self) -> Vec<&wgpu::TextureView> {
-        let last = self.layers.last().map(|l| l.view()).unwrap();
+        let last = self
+            .layers
+            .last()
+            .map(|l| l.view())
+            .expect("the sprite atlas keeps its first layer for its lifetime");
         (0..MAX_SPRITE_LAYERS)
             .map(|i| self.layers.get(i).map(|l| l.view()).unwrap_or(last))
             .collect()
@@ -561,8 +565,12 @@ impl<K: Copy + Eq + std::hash::Hash> RegionCache<K> {
     fn get(&mut self, key: K, epoch: u64) -> Option<Region> {
         let entry = self.map.get_mut(&key)?;
         entry.last_epoch = epoch;
-        if let Some(pos) = self.order.iter().position(|&k| k == key) {
-            let k = self.order.remove(pos).unwrap();
+        if let Some(k) = self
+            .order
+            .iter()
+            .position(|&k| k == key)
+            .and_then(|pos| self.order.remove(pos))
+        {
             self.order.push_back(k);
         }
         Some(entry.region)

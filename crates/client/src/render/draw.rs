@@ -1214,10 +1214,9 @@ impl Renderer {
     }
 
     /// `camFollow` from client-ts (4432): position the eye at `distance`
-    /// along the inverse pitch/yaw from the target.
-    #[allow(clippy::too_many_arguments)]
+    /// along the inverse pitch/yaw from the target. Writes only the
+    /// client's camera; no renderer state is involved.
     pub(crate) fn cam_follow(
-        &mut self,
         client: &mut Client,
         pitch: i32,
         yaw: i32,
@@ -3025,7 +3024,10 @@ impl Renderer {
     /// and the grip with its highlight/lowlight edges. Missing cap sprites
     /// (`scrollbar1`/`scrollbar2` are `None` without the `media` pack) skip
     /// the two Pix8 plots; the track and grip always fill.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "positional form tests/hud.rs calls; its unused client parameter goes with it"
+    )]
     pub fn draw_scrollbar(
         &mut self,
         _client: &mut Client,
@@ -3997,50 +3999,51 @@ impl Renderer {
             else {
                 continue;
             };
-            if p.is_ready() && p.name.is_some() {
-                let dot_x = (p.x / 32) - (player_x / 32);
-                let dot_y = (p.z / 32) - (player_z / 32);
-                let mapdot = if client.revision().is_377() {
-                    let is_online_friend = p.name.as_deref().is_some_and(|name| {
-                        (0..client.friend_count.max(0) as usize).any(|friend| {
-                            client.friend_node_id[friend] != 0
-                                && client.friend_username[friend].eq_ignore_ascii_case(name)
-                        })
-                    });
-                    if is_online_friend {
-                        mapdots4
-                    } else if local_team != 0 && p.team == local_team {
-                        mapdots5
-                    } else {
-                        mapdots3
-                    }
-                } else {
-                    let userhash = JString::to_userhash(p.name.as_deref().unwrap()) as i64;
-                    let friend = (0..client.friend_count.max(0) as usize).any(|friend| {
-                        client.friend_node_id[friend] != 0
-                            && client.friend_userhash[friend] == userhash
-                    });
-                    let friend = if client.revision().is_289() && local_team != 0 && p.team != 0 {
-                        local_team == p.team
-                    } else {
-                        friend
-                    };
-                    if friend {
-                        mapdots4
-                    } else {
-                        mapdots3
-                    }
-                };
-                minimap_draw_dot(
-                    &mut surface,
-                    dot_y,
-                    mapdot,
-                    dot_x,
-                    mapback,
-                    dot_angle,
-                    dot_zoom,
-                );
+            if !p.is_ready() {
+                continue;
             }
+            let Some(name) = p.name.as_deref() else {
+                continue;
+            };
+            let dot_x = (p.x / 32) - (player_x / 32);
+            let dot_y = (p.z / 32) - (player_z / 32);
+            let mapdot = if client.revision().is_377() {
+                let is_online_friend = (0..client.friend_count.max(0) as usize).any(|friend| {
+                    client.friend_node_id[friend] != 0
+                        && client.friend_username[friend].eq_ignore_ascii_case(name)
+                });
+                if is_online_friend {
+                    mapdots4
+                } else if local_team != 0 && p.team == local_team {
+                    mapdots5
+                } else {
+                    mapdots3
+                }
+            } else {
+                let userhash = JString::to_userhash(name) as i64;
+                let friend = (0..client.friend_count.max(0) as usize).any(|friend| {
+                    client.friend_node_id[friend] != 0 && client.friend_userhash[friend] == userhash
+                });
+                let friend = if client.revision().is_289() && local_team != 0 && p.team != 0 {
+                    local_team == p.team
+                } else {
+                    friend
+                };
+                if friend {
+                    mapdots4
+                } else {
+                    mapdots3
+                }
+            };
+            minimap_draw_dot(
+                &mut surface,
+                dot_y,
+                mapdot,
+                dot_x,
+                mapback,
+                dot_angle,
+                dot_zoom,
+            );
         }
 
         // TS 11359-11382: the hint arrow (the branch is dead while
@@ -4055,11 +4058,10 @@ impl Renderer {
                     let arrow_y = (npc.z / 32) - (player_z / 32);
                     minimap_draw_arrow(
                         &mut surface,
+                        &self.media,
                         arrow_x,
                         arrow_y,
                         self.media.mapmarker2.as_ref(),
-                        mapback,
-                        self.media.mapedge.as_ref(),
                         dot_angle,
                         dot_zoom,
                     );
@@ -4071,11 +4073,10 @@ impl Renderer {
                     (client.hint_tile_z - client.map_build_base_z) * 4 + 2 - (player_z / 32);
                 minimap_draw_arrow(
                     &mut surface,
+                    &self.media,
                     arrow_x,
                     arrow_y,
                     self.media.mapmarker2.as_ref(),
-                    mapback,
-                    self.media.mapedge.as_ref(),
                     dot_angle,
                     dot_zoom,
                 );
@@ -4088,11 +4089,10 @@ impl Renderer {
                     let arrow_y = (player.z / 32) - (player_z / 32);
                     minimap_draw_arrow(
                         &mut surface,
+                        &self.media,
                         arrow_x,
                         arrow_y,
                         self.media.mapmarker2.as_ref(),
-                        mapback,
-                        self.media.mapedge.as_ref(),
                         dot_angle,
                         dot_zoom,
                     );
@@ -4165,16 +4165,15 @@ fn minimap_draw_dot(
 }
 
 /// `minimapDrawArrow` from client-ts (11396): a `mapedge` arrow rotated at
-/// the hint target, falling back to a dot when it is near or far. The TS
-/// `Math.atan2(x, y)` swapped-argument quirk is kept 1:1.
-#[allow(clippy::too_many_arguments)]
+/// the hint target, falling back to an `image` dot (masked by `mapback`)
+/// when it is near or far. The TS `Math.atan2(x, y)` swapped-argument quirk
+/// is kept 1:1.
 fn minimap_draw_arrow(
     surface: &mut Pix2D,
+    media: &Media,
     dx: i32,
     dy: i32,
     image: Option<&Pix32>,
-    mapback: Option<&Pix8>,
-    mapedge: Option<&Pix32>,
     angle: i32,
     zoom: i32,
 ) {
@@ -4183,7 +4182,15 @@ fn minimap_draw_arrow(
     };
     let distance = dx * dx + dy * dy;
     if distance <= 4225 || distance >= 90000 {
-        minimap_draw_dot(surface, dy, Some(image), dx, mapback, angle, zoom);
+        minimap_draw_dot(
+            surface,
+            dy,
+            Some(image),
+            dx,
+            media.mapback.as_ref(),
+            angle,
+            zoom,
+        );
         return;
     }
     let mut sin_angle = Pix3D::sin_table()[angle as usize];
@@ -4195,7 +4202,7 @@ fn minimap_draw_arrow(
     let var13 = f64::atan2(x as f64, y as f64);
     let var15 = (f64::sin(var13) * 63.0) as i32;
     let var16 = (f64::cos(var13) * 57.0) as i32;
-    if let Some(mapedge) = mapedge {
+    if let Some(mapedge) = media.mapedge.as_ref() {
         mapedge.rotate_plot_sprite(
             surface,
             var15 + 94 + 4 - 10,
@@ -4210,24 +4217,37 @@ fn minimap_draw_arrow(
     }
 }
 
+/// What `drawDetail` reads for one minimap build: the scene, the loc
+/// configs, the `mapscene` icons (entries that are `None` skip the plot)
+/// and the inactive/active wall line colours `minimapBuildBuffer` rolled.
+#[derive(Clone, Copy)]
+struct MinimapDetail<'a> {
+    world: &'a World,
+    cache: &'a Cache,
+    mapscene: &'a [Option<Pix8>],
+    inactive_rgb: i32,
+    active_rgb: i32,
+}
+
 /// `drawDetail(level, tileX, tileZ, inactiveRgb, activeRgb)` from client-ts
 /// (5389-5533): the minimap wall/scene lines and ground-decor icons plotted
 /// by `minimapBuildBuffer`. Wall/scene shapes write `dst` lines at the
-/// per-tile 4×4 offset; locs with a `mapscene` plot their sprite instead
-/// (`mapscene` entries that are `None` skip the plot). `surface` is bound
-/// to the minimap buffer.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn draw_detail(
-    world: &World,
-    cache: &Cache,
-    mapscene: &[Option<Pix8>],
+/// per-tile 4×4 offset; locs with a `mapscene` plot their sprite instead.
+/// `surface` is bound to the minimap buffer.
+fn draw_detail(
+    detail: MinimapDetail<'_>,
     surface: &mut Pix2D,
     level: i32,
     tile_x: i32,
     tile_z: i32,
-    inactive_rgb: i32,
-    active_rgb: i32,
 ) {
+    let MinimapDetail {
+        world,
+        cache,
+        mapscene,
+        inactive_rgb,
+        active_rgb,
+    } = detail;
     let wall_type = world.wall_type(level, tile_x, tile_z);
     if wall_type != 0 {
         let info = world.type_code2(level, tile_x, tile_z, wall_type);
@@ -4525,6 +4545,13 @@ impl Renderer {
                 sprites.mapscene.as_slice()
             });
         {
+            let detail = MinimapDetail {
+                world: client.world.as_deref().expect(crate::render::RENDER_WORLD),
+                cache: &client.cache,
+                mapscene,
+                inactive_rgb,
+                active_rgb,
+            };
             let mut surface = Pix2D::with_pixels(&mut mm.data, 512, 512);
             for z in 1..BuildArea::SIZE - 1 {
                 for x in 1..BuildArea::SIZE - 1 {
@@ -4532,17 +4559,7 @@ impl Renderer {
                         & (MapFlag::VIS_BELOW | MapFlag::FORCE_HIGH_DETAIL)
                         == 0
                     {
-                        draw_detail(
-                            client.world.as_deref().expect(crate::render::RENDER_WORLD),
-                            &client.cache,
-                            mapscene,
-                            &mut surface,
-                            level,
-                            x,
-                            z,
-                            inactive_rgb,
-                            active_rgb,
-                        );
+                        draw_detail(detail, &mut surface, level, x, z);
                     }
 
                     if level < 3
@@ -4550,17 +4567,7 @@ impl Renderer {
                             & MapFlag::VIS_BELOW
                             != 0
                     {
-                        draw_detail(
-                            client.world.as_deref().expect(crate::render::RENDER_WORLD),
-                            &client.cache,
-                            mapscene,
-                            &mut surface,
-                            level + 1,
-                            x,
-                            z,
-                            inactive_rgb,
-                            active_rgb,
-                        );
+                        draw_detail(detail, &mut surface, level + 1, x, z);
                     }
                 }
             }
@@ -4770,7 +4777,10 @@ impl Renderer {
         };
 
         for child_index in 0..child_count {
-            let child_id = client.if_(id as usize).unwrap().children.as_ref().unwrap()[child_index];
+            let child_id = client
+                .if_(id as usize)
+                .and_then(|com| com.children.as_ref().map(|children| children[child_index]))
+                .expect("the pass never unloads the parent or edits its decoded children");
             if child_id == -1 {
                 break;
             }

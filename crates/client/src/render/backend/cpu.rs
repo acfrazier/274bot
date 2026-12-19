@@ -15,6 +15,7 @@ use crate::graphics::{Colour, Pix2D, Pix3D};
 use crate::render::backend::{FrameKind, FrameOutput, RenderBackend, RenderFault, SceneProgress};
 use crate::render::budget::RenderLimit;
 use crate::render::draw::get_av_h;
+use crate::render::world::{ModelContext, SceneEye};
 use crate::render::Renderer;
 use crate::util::JString;
 
@@ -393,7 +394,7 @@ impl RenderBackend for CpuBackend {
                         player.z,
                         core.minusedlevel,
                     ) - 50;
-                    r.cam_follow(
+                    Renderer::cam_follow(
                         core,
                         pitch,
                         yaw,
@@ -487,15 +488,19 @@ impl RenderBackend for CpuBackend {
                         .expect(crate::render::RENDER_WORLD),
                     pix3d,
                     &mut surface,
-                    cache,
-                    loop_cycle,
-                    &core.var,
-                    cam_x,
-                    cam_y,
-                    cam_z,
-                    level,
-                    cam_yaw,
-                    cam_pitch,
+                    ModelContext {
+                        cache,
+                        loop_cycle,
+                        varps: &core.var,
+                    },
+                    SceneEye {
+                        x: cam_x,
+                        y: cam_y,
+                        z: cam_z,
+                        max_level: level,
+                        yaw: cam_yaw,
+                        pitch: cam_pitch,
+                    },
                 )?;
                 rendered = true;
             }

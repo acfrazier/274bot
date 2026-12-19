@@ -12,7 +12,6 @@ pub mod nav_debug;
 // production nav rendering; intentional behavior changes need independent
 // expected-output review.
 #[cfg(test)]
-#[allow(dead_code)]
 pub mod nav_debug_old;
 pub mod renderer;
 pub mod store;

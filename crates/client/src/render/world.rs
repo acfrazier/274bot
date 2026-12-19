@@ -15,13 +15,6 @@
 //! runs `share_light` inside the renderer-free sim loop, and `doAction`/
 //! `game_loop` arm and consume the ground pick across the render pass.
 
-// Ported verbatim from dash3d/world.rs (the TS port keeps these structures);
-// the dash3d module-level clippy allows follow the code to its new home.
-#![allow(clippy::if_same_then_else)]
-#![allow(clippy::manual_clamp)]
-#![allow(clippy::manual_range_contains)]
-#![allow(clippy::too_many_arguments)]
-
 use std::collections::VecDeque;
 
 use crate::config::Cache;
@@ -49,15 +42,36 @@ where
     }
 }
 
+/// Forward one fill decision to `render-diagnostics`. Wide events take a
+/// named-field record from that module: `decor(DecorTrace { .. })`.
 #[cfg(feature = "render-diagnostics")]
 macro_rules! render_trace {
-    ($($arg:tt)*) => {
-        crate::render::diagnostics::$($arg)*
+    ($event:ident($record:ident { $($field:ident $(: $value:expr)?),* $(,)? })) => {
+        crate::render::diagnostics::$event(crate::render::diagnostics::$record {
+            $($field $(: $value)?),*
+        })
+    };
+    ($event:ident($($arg:expr),* $(,)?)) => {
+        crate::render::diagnostics::$event($($arg),*)
     };
 }
+
+/// Without `render-diagnostics` a trace compiles to nothing: the closure is
+/// never called; it only marks the traced values as read.
 #[cfg(not(feature = "render-diagnostics"))]
 macro_rules! render_trace {
-    ($($arg:tt)*) => {};
+    ($event:ident($record:ident { $($field:ident $(: $value:expr)?),* $(,)? })) => {
+        let _ = || ($(render_trace!(@value $field $(: $value)?),)*);
+    };
+    ($event:ident($($arg:expr),* $(,)?)) => {
+        let _ = || ($($arg,)*);
+    };
+    (@value $field:ident) => {
+        $field
+    };
+    (@value $field:ident: $value:expr) => {
+        $value
+    };
 }
 
 #[cfg(not(feature = "render-diagnostics"))]
@@ -85,47 +99,39 @@ fn dump_loc_shades(
 
 #[cfg(feature = "render-diagnostics")]
 fn dump_ground_shades(world: &World, level: i32, tile_x: i32, tile_z: i32) {
+    use crate::render::diagnostics::{ground_shades, GroundShades};
+
     let Some(tile) = tile_at(&world.squares, level, tile_x, tile_z) else {
-        crate::render::diagnostics::ground_shades(
-            tile_x,
-            tile_z,
-            "none",
-            0,
-            0,
-            -1,
-            0,
-            0,
-            &[],
-            [0; 4],
-            [0; 4],
-        );
+        ground_shades(tile_x, tile_z, GroundShades::NONE);
         return;
     };
     if let Some(ground) = tile.ground.as_deref() {
         let stamp = tile.overlay_stamp.as_deref();
         let n = ground.faces();
-        crate::render::diagnostics::ground_shades(
+        ground_shades(
             tile_x,
             tile_z,
-            "overlay",
-            stamp.map(|s| s.shape).unwrap_or(ground.overlay_shape),
-            stamp.map(|s| s.rotation).unwrap_or(ground.overlay_rotation),
-            stamp.map(|s| s.texture).unwrap_or(-1),
-            stamp.map(|s| s.overlay).unwrap_or(ground.minimap_overlay),
-            stamp.map(|s| s.underlay).unwrap_or(ground.minimap_underlay),
-            &ground.face_colour_a[..n],
-            [
-                stamp.map(|s| s.colour_sw).unwrap_or(0),
-                stamp.map(|s| s.colour_se).unwrap_or(0),
-                stamp.map(|s| s.colour_ne).unwrap_or(0),
-                stamp.map(|s| s.colour_nw).unwrap_or(0),
-            ],
-            [
-                stamp.map(|s| s.colour2_sw).unwrap_or(0),
-                stamp.map(|s| s.colour2_se).unwrap_or(0),
-                stamp.map(|s| s.colour2_ne).unwrap_or(0),
-                stamp.map(|s| s.colour2_nw).unwrap_or(0),
-            ],
+            GroundShades {
+                src: "overlay",
+                shape: stamp.map(|s| s.shape).unwrap_or(ground.overlay_shape),
+                rotation: stamp.map(|s| s.rotation).unwrap_or(ground.overlay_rotation),
+                texture: stamp.map(|s| s.texture).unwrap_or(-1),
+                overlay: stamp.map(|s| s.overlay).unwrap_or(ground.minimap_overlay),
+                underlay: stamp.map(|s| s.underlay).unwrap_or(ground.minimap_underlay),
+                face_colour_a: &ground.face_colour_a[..n],
+                colours: [
+                    stamp.map(|s| s.colour_sw).unwrap_or(0),
+                    stamp.map(|s| s.colour_se).unwrap_or(0),
+                    stamp.map(|s| s.colour_ne).unwrap_or(0),
+                    stamp.map(|s| s.colour_nw).unwrap_or(0),
+                ],
+                colour2: [
+                    stamp.map(|s| s.colour2_sw).unwrap_or(0),
+                    stamp.map(|s| s.colour2_se).unwrap_or(0),
+                    stamp.map(|s| s.colour2_ne).unwrap_or(0),
+                    stamp.map(|s| s.colour2_nw).unwrap_or(0),
+                ],
+            },
         );
         return;
     }
@@ -137,24 +143,26 @@ fn dump_ground_shades(world: &World, level: i32, tile_x: i32, tile_z: i32) {
             quick.colour_ne,
             quick.colour_nw,
         ];
-        crate::render::diagnostics::ground_shades(
+        ground_shades(
             tile_x,
             tile_z,
-            "quick",
-            stamp.map(|s| s.shape).unwrap_or(0),
-            stamp.map(|s| s.rotation).unwrap_or(0),
-            if quick.texture != -1 {
-                quick.texture
-            } else {
-                stamp.map(|s| s.texture).unwrap_or(-1)
+            GroundShades {
+                src: "quick",
+                shape: stamp.map(|s| s.shape).unwrap_or(0),
+                rotation: stamp.map(|s| s.rotation).unwrap_or(0),
+                texture: if quick.texture != -1 {
+                    quick.texture
+                } else {
+                    stamp.map(|s| s.texture).unwrap_or(-1)
+                },
+                overlay: stamp.map(|s| s.overlay).unwrap_or(quick.minimap_rgb),
+                underlay: stamp.map(|s| s.underlay).unwrap_or(0),
+                face_colour_a: &colours,
+                colours,
+                colour2: stamp
+                    .map(|s| [s.colour2_sw, s.colour2_se, s.colour2_ne, s.colour2_nw])
+                    .unwrap_or([0; 4]),
             },
-            stamp.map(|s| s.overlay).unwrap_or(quick.minimap_rgb),
-            stamp.map(|s| s.underlay).unwrap_or(0),
-            &colours,
-            colours,
-            stamp
-                .map(|s| [s.colour2_sw, s.colour2_se, s.colour2_ne, s.colour2_nw])
-                .unwrap_or([0; 4]),
         );
         return;
     }
@@ -165,70 +173,66 @@ fn dump_ground_shades(world: &World, level: i32, tile_x: i32, tile_z: i32) {
             stamp.colour_ne,
             stamp.colour_nw,
         ];
-        crate::render::diagnostics::ground_shades(
+        ground_shades(
             tile_x,
             tile_z,
-            "stamp",
-            stamp.shape,
-            stamp.rotation,
-            stamp.texture,
-            stamp.overlay,
-            stamp.underlay,
-            &colours,
-            colours,
-            [
-                stamp.colour2_sw,
-                stamp.colour2_se,
-                stamp.colour2_ne,
-                stamp.colour2_nw,
-            ],
+            GroundShades {
+                src: "stamp",
+                shape: stamp.shape,
+                rotation: stamp.rotation,
+                texture: stamp.texture,
+                overlay: stamp.overlay,
+                underlay: stamp.underlay,
+                face_colour_a: &colours,
+                colours,
+                colour2: [
+                    stamp.colour2_sw,
+                    stamp.colour2_se,
+                    stamp.colour2_ne,
+                    stamp.colour2_nw,
+                ],
+            },
         );
         return;
     }
-    crate::render::diagnostics::ground_shades(
-        tile_x,
-        tile_z,
-        "none",
-        0,
-        0,
-        -1,
-        0,
-        0,
-        &[],
-        [0; 4],
-        [0; 4],
-    );
+    ground_shades(tile_x, tile_z, GroundShades::NONE);
 }
 
 const MAX_SPRITE_BUFFER: usize = 100;
+
+/// `calculateNormals` derives point normals from the vertex positions, so a
+/// model carrying normals keeps them.
+const NORMALS_HAVE_POINTS: &str = "a model with point normals keeps its vertex positions";
+/// Face render types index the face vertex arrays one-to-one.
+const FACES_HAVE_VERTICES: &str = "a model with face render types keeps its face vertices";
 
 /// The 3D viewport (`area_game`) the scene is projected into.
 const SCENE_VIEW_W: i32 = 512;
 const SCENE_VIEW_H: i32 = 334;
 
+/// A buffered sprite's `World.fill` draw rank: its tile-manhattan
+/// `distance` from the eye tile and its scene position (the tie-break).
+#[derive(Clone, Copy)]
+struct SpriteRank {
+    distance: i32,
+    x: i32,
+    z: i32,
+}
+
 /// Java `World.fill` sprite-buffer tie-break (`32f30626` World.java:1481-1488):
 /// equal tile-manhattan distance prefers the larger wrapping `dx*dx+dz*dz`
-/// from the camera, matching Java 32-bit `int` overflow.
-fn sprite_farther_than(
-    candidate_distance: i32,
-    candidate_x: i32,
-    candidate_z: i32,
-    best_distance: i32,
-    best_x: i32,
-    best_z: i32,
-    cx: i32,
-    cz: i32,
-) -> bool {
-    if candidate_distance > best_distance {
+/// from the camera (`cx`, `cz`), matching Java 32-bit `int` overflow.
+fn sprite_farther_than(candidate: SpriteRank, best: SpriteRank, cx: i32, cz: i32) -> bool {
+    if candidate.distance > best.distance {
         return true;
     }
-    if candidate_distance != best_distance {
+    if candidate.distance != best.distance {
         return false;
     }
-    let dx = candidate_x.wrapping_sub(cx);
-    let dz = candidate_z.wrapping_sub(cz);
-    let bx = best_x.wrapping_sub(cx);
-    let bz = best_z.wrapping_sub(cz);
+    let dx = candidate.x.wrapping_sub(cx);
+    let dz = candidate.z.wrapping_sub(cz);
+    let bx = best.x.wrapping_sub(cx);
+    let bz = best.z.wrapping_sub(cz);
     dx.wrapping_mul(dx).wrapping_add(dz.wrapping_mul(dz))
         > bx.wrapping_mul(bx).wrapping_add(bz.wrapping_mul(bz))
 }
@@ -398,6 +402,28 @@ struct WorldStorageCharges {
     dynamic_indices: Option<BudgetCharge>,
     dynamic_free: Option<BudgetCharge>,
     sprite_arena: Option<BudgetCharge>,
+}
+
+/// One frame's scene view: the eye position, the top level drawn and the
+/// camera angles (`renderAll(eyeX, eyeY, eyeZ, maxLevel, eyeYaw, eyePitch)`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SceneEye {
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    pub max_level: i32,
+    pub yaw: i32,
+    pub pitch: i32,
+}
+
+/// What lazy model decode and temp-model rendering read besides the sim
+/// world: the config cache, the client `loopCycle` (the animation phase)
+/// and the live varps that select multi-loc forms.
+#[derive(Clone, Copy)]
+pub struct ModelContext<'a> {
+    pub cache: &'a Cache,
+    pub loop_cycle: i32,
+    pub varps: &'a [i32],
 }
 
 /// The render-pass half of the scene world: per-frame camera/fill state,
@@ -761,6 +787,10 @@ impl RenderWorld {
     /// `minimap_rgb`; a `Ground` tile plots the overlay/underlay through
     /// the `MINIMAP_SHAPE`/`MINIMAP_ROTATE` masks. `offset` is the first
     /// pixel, `step` the row stride (512).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "positional TS-shaped form the integration tests call (tests/world.rs)"
+    )]
     pub fn render_2d_ground(
         &self,
         world: &World,
@@ -962,7 +992,7 @@ impl RenderWorld {
         let pz = (y * self.camera_sin_x + tmp * self.camera_cos_x) >> 16;
         let py = (y * self.camera_cos_x - tmp * self.camera_sin_x) >> 16;
 
-        if pz < 50 || pz > 3500 {
+        if !(50..=3500).contains(&pz) {
             return false;
         }
 
@@ -1251,22 +1281,19 @@ impl RenderWorld {
 
     /// Mirror of the `addLoc` model branches for one wall/decor/scenery
     /// slot: the base model, or a `ClientLocAnim` when the loc is
-    /// animated. `loc == None` (id outside the cache) decodes nothing.
-    #[allow(clippy::too_many_arguments)]
+    /// animated. `heights` are the `[sw, se, ne, nw]` corner heights. An id
+    /// outside the cache decodes nothing.
     fn decode_loc_model(
         loc_id: i32,
-        loc: Option<&crate::config::LocType>,
         cache: &Cache,
         shape: i32,
         angle: i32,
-        h_sw: i32,
-        h_se: i32,
-        h_ne: i32,
-        h_nw: i32,
+        heights: [i32; 4],
         loop_cycle: i32,
     ) -> Result<Option<SceneModel>, RenderLimit> {
+        let [h_sw, h_se, h_ne, h_nw] = heights;
         Ok({
-            let Some(loc) = loc else {
+            let Some(loc) = Self::loc_at(cache, loc_id) else {
                 return Ok(None);
             };
             if loc.anim == -1 && !cache.loc_has_morph(loc_id as usize) {
@@ -1315,52 +1342,10 @@ impl RenderWorld {
         x: i32,
         z: i32,
     ) -> Result<(), RenderLimit> {
-        for layer in [LocLayer::WALL, LocLayer::WALL_DECOR, LocLayer::GROUND_DECOR] {
-            self.ensure_loc_resolved(world, cache, loop_cycle, level, x, z, layer)?;
-        }
+        self.wall_models_mut(world, cache, loop_cycle, level, x, z)?;
+        self.decor_model_mut(world, cache, loop_cycle, level, x, z)?;
+        self.gd_model_mut(world, cache, loop_cycle, level, x, z)?;
         self.ensure_objs_resolved(world, level, x, z)?;
-        Ok(())
-    }
-
-    /// Refresh only the requested loc layer, retaining its neighbours' light.
-    fn ensure_loc_resolved(
-        &mut self,
-        world: &World,
-        cache: &Cache,
-        loop_cycle: i32,
-        level: i32,
-        x: i32,
-        z: i32,
-        layer: i32,
-    ) -> Result<(), RenderLimit> {
-        let stamp = world.loc_model_stamp(level, x, z, layer);
-        let slot = self.slot(world, level, x, z)?;
-        let old = match layer {
-            LocLayer::WALL => slot.wall_model_stamp,
-            LocLayer::WALL_DECOR => slot.decor_model_stamp,
-            LocLayer::GROUND_DECOR => slot.gd_model_stamp,
-            _ => unreachable!("scene sprites resolve separately"),
-        };
-        if old == stamp {
-            return Ok(());
-        }
-        match layer {
-            LocLayer::WALL => self.resolve_wall_models(world, cache, loop_cycle, level, x, z)?,
-            LocLayer::WALL_DECOR => {
-                self.resolve_decor_model(world, cache, loop_cycle, level, x, z)?
-            }
-            LocLayer::GROUND_DECOR => {
-                self.resolve_gd_model(world, cache, loop_cycle, level, x, z)?
-            }
-            _ => unreachable!("scene sprites resolve separately"),
-        }
-        let slot = self.slot(world, level, x, z)?;
-        match layer {
-            LocLayer::WALL => slot.wall_model_stamp = stamp,
-            LocLayer::WALL_DECOR => slot.decor_model_stamp = stamp,
-            LocLayer::GROUND_DECOR => slot.gd_model_stamp = stamp,
-            _ => unreachable!("scene sprites resolve separately"),
-        }
         Ok(())
     }
 
@@ -1468,27 +1453,19 @@ impl RenderWorld {
                             ))),
                             None => Self::decode_loc_model(
                                 loc_id,
-                                Self::loc_at(cache, loc_id),
                                 cache,
                                 2,
                                 state.angle,
-                                state.h_sw,
-                                state.h_se,
-                                state.h_ne,
-                                state.h_nw,
+                                [state.h_sw, state.h_se, state.h_ne, state.h_nw],
                                 loop_cycle,
                             )?,
                         },
                         None if shape == LocShape::WALL_L => Self::decode_loc_model(
                             loc_id,
-                            Self::loc_at(cache, loc_id),
                             cache,
                             2,
                             (angle + 1) & 0x3,
-                            h_sw,
-                            h_se,
-                            h_ne,
-                            h_nw,
+                            [h_sw, h_se, h_ne, h_nw],
                             loop_cycle,
                         )?,
                         None => None,
@@ -1512,34 +1489,19 @@ impl RenderWorld {
                 )
             }
         } else {
-            let loc = Self::loc_at(cache, loc_id);
+            let heights = [h_sw, h_se, h_ne, h_nw];
             match shape {
                 LocShape::WALL_L => {
                     let offset = (angle + 1) & 0x3;
                     (
-                        Self::decode_loc_model(
-                            loc_id,
-                            loc,
-                            cache,
-                            2,
-                            angle + 4,
-                            h_sw,
-                            h_se,
-                            h_ne,
-                            h_nw,
-                            loop_cycle,
-                        )?,
-                        Self::decode_loc_model(
-                            loc_id, loc, cache, 2, offset, h_sw, h_se, h_ne, h_nw, loop_cycle,
-                        )?,
+                        Self::decode_loc_model(loc_id, cache, 2, angle + 4, heights, loop_cycle)?,
+                        Self::decode_loc_model(loc_id, cache, 2, offset, heights, loop_cycle)?,
                     )
                 }
                 LocShape::WALL_STRAIGHT
                 | LocShape::WALL_DIAGONAL_CORNER
                 | LocShape::WALL_SQUARE_CORNER => (
-                    Self::decode_loc_model(
-                        loc_id, loc, cache, shape, angle, h_sw, h_se, h_ne, h_nw, loop_cycle,
-                    )?,
+                    Self::decode_loc_model(loc_id, cache, shape, angle, heights, loop_cycle)?,
                     None,
                 ),
                 _ => (None, None),
@@ -1585,9 +1547,12 @@ impl RenderWorld {
                 loop_cycle,
             )))
         } else {
-            let loc = Self::loc_at(cache, loc_id);
             Self::decode_loc_model(
-                loc_id, loc, cache, 4, 0, decor.h_sw, decor.h_se, decor.h_ne, decor.h_nw,
+                loc_id,
+                cache,
+                4,
+                0,
+                [decor.h_sw, decor.h_se, decor.h_ne, decor.h_nw],
                 loop_cycle,
             )?
         };
@@ -1630,14 +1595,10 @@ impl RenderWorld {
             if loc.anim == -1 && !cache.loc_has_morph(loc_id as usize) {
                 Self::decode_loc_model(
                     loc_id,
-                    Some(loc),
                     cache,
                     LocShape::GROUND_DECOR,
                     angle,
-                    gd.h_sw,
-                    gd.h_se,
-                    gd.h_ne,
-                    gd.h_nw,
+                    [gd.h_sw, gd.h_se, gd.h_ne, gd.h_nw],
                     loop_cycle,
                 )?
             } else {
@@ -1742,17 +1703,12 @@ impl RenderWorld {
                 loop_cycle,
             )))
         } else {
-            let loc = Self::loc_at(cache, loc_id);
             Self::decode_loc_model(
                 loc_id,
-                loc,
                 cache,
                 shape,
                 angle,
-                sprite.h_sw,
-                sprite.h_se,
-                sprite.h_ne,
-                sprite.h_nw,
+                [sprite.h_sw, sprite.h_se, sprite.h_ne, sprite.h_nw],
                 loop_cycle,
             )?
         };
@@ -1784,35 +1740,19 @@ impl RenderWorld {
         let info = wall.typecode2 & 0xff;
         let angle = info >> 6;
         let shape = info & 0x1f;
-        let (h_sw, h_se, h_ne, h_nw) = (wall.h_sw, wall.h_se, wall.h_ne, wall.h_nw);
-        let loc = Self::loc_at(cache, loc_id);
+        let heights = [wall.h_sw, wall.h_se, wall.h_ne, wall.h_nw];
         let (model1, model2) = match shape {
             LocShape::WALL_L => {
                 let offset = (angle + 1) & 0x3;
                 (
-                    Self::decode_loc_model(
-                        loc_id,
-                        loc,
-                        cache,
-                        2,
-                        angle + 4,
-                        h_sw,
-                        h_se,
-                        h_ne,
-                        h_nw,
-                        loop_cycle,
-                    )?,
-                    Self::decode_loc_model(
-                        loc_id, loc, cache, 2, offset, h_sw, h_se, h_ne, h_nw, loop_cycle,
-                    )?,
+                    Self::decode_loc_model(loc_id, cache, 2, angle + 4, heights, loop_cycle)?,
+                    Self::decode_loc_model(loc_id, cache, 2, offset, heights, loop_cycle)?,
                 )
             }
             LocShape::WALL_STRAIGHT
             | LocShape::WALL_DIAGONAL_CORNER
             | LocShape::WALL_SQUARE_CORNER => (
-                Self::decode_loc_model(
-                    loc_id, loc, cache, shape, angle, h_sw, h_se, h_ne, h_nw, loop_cycle,
-                )?,
+                Self::decode_loc_model(loc_id, cache, shape, angle, heights, loop_cycle)?,
                 None,
             ),
             _ => (None, None),
@@ -1828,6 +1768,7 @@ impl RenderWorld {
 
     /// The resolved wall models of a tile (resolving from the sim typecodes
     /// on first draw, re-resolving when the wall layer's stamp changes).
+    /// Each loc layer refreshes alone, retaining its neighbours' light.
     fn wall_models_mut(
         &mut self,
         world: &World,
@@ -1837,11 +1778,13 @@ impl RenderWorld {
         x: i32,
         z: i32,
     ) -> Result<(&mut Option<SceneModel>, &mut Option<SceneModel>), RenderLimit> {
-        Ok({
-            self.ensure_loc_resolved(world, cache, loop_cycle, level, x, z, LocLayer::WALL)?;
-            let slot = self.slot(world, level, x, z)?;
-            (&mut slot.wall_model1, &mut slot.wall_model2)
-        })
+        let stamp = world.loc_model_stamp(level, x, z, LocLayer::WALL);
+        if self.slot(world, level, x, z)?.wall_model_stamp != stamp {
+            self.resolve_wall_models(world, cache, loop_cycle, level, x, z)?;
+            self.slot(world, level, x, z)?.wall_model_stamp = stamp;
+        }
+        let slot = self.slot(world, level, x, z)?;
+        Ok((&mut slot.wall_model1, &mut slot.wall_model2))
     }
 
     fn decor_model_mut(
@@ -1853,10 +1796,12 @@ impl RenderWorld {
         x: i32,
         z: i32,
     ) -> Result<&mut Option<SceneModel>, RenderLimit> {
-        Ok({
-            self.ensure_loc_resolved(world, cache, loop_cycle, level, x, z, LocLayer::WALL_DECOR)?;
-            &mut self.slot(world, level, x, z)?.decor_model
-        })
+        let stamp = world.loc_model_stamp(level, x, z, LocLayer::WALL_DECOR);
+        if self.slot(world, level, x, z)?.decor_model_stamp != stamp {
+            self.resolve_decor_model(world, cache, loop_cycle, level, x, z)?;
+            self.slot(world, level, x, z)?.decor_model_stamp = stamp;
+        }
+        Ok(&mut self.slot(world, level, x, z)?.decor_model)
     }
 
     fn gd_model_mut(
@@ -1868,18 +1813,12 @@ impl RenderWorld {
         x: i32,
         z: i32,
     ) -> Result<&mut Option<SceneModel>, RenderLimit> {
-        Ok({
-            self.ensure_loc_resolved(
-                world,
-                cache,
-                loop_cycle,
-                level,
-                x,
-                z,
-                LocLayer::GROUND_DECOR,
-            )?;
-            &mut self.slot(world, level, x, z)?.gd_model
-        })
+        let stamp = world.loc_model_stamp(level, x, z, LocLayer::GROUND_DECOR);
+        if self.slot(world, level, x, z)?.gd_model_stamp != stamp {
+            self.resolve_gd_model(world, cache, loop_cycle, level, x, z)?;
+            self.slot(world, level, x, z)?.gd_model_stamp = stamp;
+        }
+        Ok(&mut self.slot(world, level, x, z)?.gd_model)
     }
 
     /// The live loc model at scene tile (`tile_x`, `tile_z`) whose loc id
@@ -1891,6 +1830,10 @@ impl RenderWorld {
     /// current temp model. Reads the AABB only; the loc's
     /// `use_aabb_mouse_check` flag is never touched, so hull paint cannot
     /// change loc picking.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "positional form the integration tests call (tests/gpu_mesh.rs)"
+    )]
     pub fn loc_model_at(
         &mut self,
         world: &World,
@@ -1905,6 +1848,10 @@ impl RenderWorld {
     }
 
     /// Resolve a live hull using this client's current location selectors.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "positional form the integration tests call (tests/revision_377_render.rs)"
+    )]
     pub fn loc_model_at_with_varps(
         &mut self,
         world: &World,
@@ -2173,10 +2120,8 @@ impl RenderWorld {
         x: i32,
         z: i32,
     ) -> Result<Option<&SceneModel>, RenderLimit> {
-        Ok({
-            self.ensure_loc_resolved(world, cache, loop_cycle, level, x, z, LocLayer::WALL)?;
-            self.slot(world, level, x, z)?.wall_model1.as_ref()
-        })
+        let (model1, _) = self.wall_models_mut(world, cache, loop_cycle, level, x, z)?;
+        Ok(model1.as_ref())
     }
 
     pub fn wall_model2(
@@ -2188,10 +2133,8 @@ impl RenderWorld {
         x: i32,
         z: i32,
     ) -> Result<Option<&SceneModel>, RenderLimit> {
-        Ok({
-            self.ensure_loc_resolved(world, cache, loop_cycle, level, x, z, LocLayer::WALL)?;
-            self.slot(world, level, x, z)?.wall_model2.as_ref()
-        })
+        let (_, model2) = self.wall_models_mut(world, cache, loop_cycle, level, x, z)?;
+        Ok(model2.as_ref())
     }
 
     pub fn gd_model(
@@ -2203,18 +2146,9 @@ impl RenderWorld {
         x: i32,
         z: i32,
     ) -> Result<Option<&SceneModel>, RenderLimit> {
-        Ok({
-            self.ensure_loc_resolved(
-                world,
-                cache,
-                loop_cycle,
-                level,
-                x,
-                z,
-                LocLayer::GROUND_DECOR,
-            )?;
-            self.slot(world, level, x, z)?.gd_model.as_ref()
-        })
+        Ok(self
+            .gd_model_mut(world, cache, loop_cycle, level, x, z)?
+            .as_ref())
     }
 
     pub fn decor_model(
@@ -2226,10 +2160,9 @@ impl RenderWorld {
         x: i32,
         z: i32,
     ) -> Result<Option<&SceneModel>, RenderLimit> {
-        Ok({
-            self.ensure_loc_resolved(world, cache, loop_cycle, level, x, z, LocLayer::WALL_DECOR)?;
-            self.slot(world, level, x, z)?.decor_model.as_ref()
-        })
+        Ok(self
+            .decor_model_mut(world, cache, loop_cycle, level, x, z)?
+            .as_ref())
     }
 
     pub fn sprite_model(
@@ -2382,7 +2315,7 @@ impl RenderWorld {
                             .flatten()
                         {
                             if model1.point_normal.is_some() {
-                                self.share_light_loc(world, level, tile_x, tile_z, 1, 1, model1)?;
+                                self.share_light_loc(world, level, tile_x, tile_z, (1, 1), model1)?;
                                 if let Some(model2) = tile
                                     .wall_model2
                                     .as_mut()
@@ -2392,7 +2325,12 @@ impl RenderWorld {
                                 {
                                     if model2.point_normal.is_some() {
                                         self.share_light_loc(
-                                            world, level, tile_x, tile_z, 1, 1, model2,
+                                            world,
+                                            level,
+                                            tile_x,
+                                            tile_z,
+                                            (1, 1),
+                                            model2,
                                         )?;
                                         self.model_share_light(model1, model2, 0, 0, 0, false)?;
                                         model2.light(
@@ -2434,33 +2372,29 @@ impl RenderWorld {
                         }
 
                         if crate::render_debug_enabled() {
-                            let (typecode, lit, hidden, unlit) = tile
+                            let (lit, hidden, unlit) = tile
                                 .wall_model1
                                 .as_ref()
-                                .map(|m| match m {
-                                    m if m.as_model().is_some() => {
-                                        let model = m.as_model().unwrap();
-                                        let lit = model
-                                            .face_colour_a
-                                            .as_ref()
-                                            .map(|f| f.iter().filter(|&&c| c != 0).count())
-                                            .unwrap_or(0);
-                                        let hidden = model
-                                            .face_render_type
-                                            .as_ref()
-                                            .map(|rt| rt.iter().filter(|&&t| t == -1).count())
-                                            .unwrap_or(0);
-                                        let unlit = model
-                                            .face_colour_a
-                                            .as_ref()
-                                            .map(|f| f.iter().filter(|&&c| c == 0).count())
-                                            .unwrap_or(0);
-                                        (0, lit, hidden, unlit)
-                                    }
-                                    _ => (-1, 0, 0, 0),
+                                .and_then(SceneModel::as_model)
+                                .map(|model| {
+                                    let lit = model
+                                        .face_colour_a
+                                        .as_ref()
+                                        .map(|f| f.iter().filter(|&&c| c != 0).count())
+                                        .unwrap_or(0);
+                                    let hidden = model
+                                        .face_render_type
+                                        .as_ref()
+                                        .map(|rt| rt.iter().filter(|&&t| t == -1).count())
+                                        .unwrap_or(0);
+                                    let unlit = model
+                                        .face_colour_a
+                                        .as_ref()
+                                        .map(|f| f.iter().filter(|&&c| c == 0).count())
+                                        .unwrap_or(0);
+                                    (lit, hidden, unlit)
                                 })
-                                .unwrap_or((-1, 0, 0, 0));
-                            let _ = typecode;
+                                .unwrap_or((0, 0, 0));
                             eprintln!(
                                 "[share-light] tile ({tile_x},{tile_z}) wall faces={} lit={lit} hidden={hidden} unlit={unlit}",
                                 lit + hidden + unlit
@@ -2494,7 +2428,12 @@ impl RenderWorld {
                                         let size_x = s.max_tile_x + 1 - s.min_tile_x;
                                         let size_z = s.max_tile_z + 1 - s.min_tile_z;
                                         self.share_light_loc(
-                                            world, level, tile_x, tile_z, size_x, size_z, model,
+                                            world,
+                                            level,
+                                            tile_x,
+                                            tile_z,
+                                            (size_x, size_z),
+                                            model,
                                         )?;
                                     }
                                     model.light(
@@ -2538,7 +2477,7 @@ impl RenderWorld {
                         .flatten()
                     {
                         if model1.point_normal.is_some() {
-                            self.share_light_loc(world, 0, tile_x, tile_z, 1, 1, model1)?;
+                            self.share_light_loc(world, 0, tile_x, tile_z, (1, 1), model1)?;
                             if let Some(model2) = tile
                                 .wall_model2
                                 .as_mut()
@@ -2547,7 +2486,7 @@ impl RenderWorld {
                                 .flatten()
                             {
                                 if model2.point_normal.is_some() {
-                                    self.share_light_loc(world, 0, tile_x, tile_z, 1, 1, model2)?;
+                                    self.share_light_loc(world, 0, tile_x, tile_z, (1, 1), model2)?;
                                     self.model_share_light(model1, model2, 0, 0, 0, false)?;
                                     model2.light(
                                         ambient,
@@ -2591,7 +2530,12 @@ impl RenderWorld {
                                 let size_x = s.max_tile_x + 1 - s.min_tile_x;
                                 let size_z = s.max_tile_z + 1 - s.min_tile_z;
                                 self.share_light_loc(
-                                    world, 0, tile_x, tile_z, size_x, size_z, model,
+                                    world,
+                                    0,
+                                    tile_x,
+                                    tile_z,
+                                    (size_x, size_z),
+                                    model,
                                 )?;
                             }
                             model.light(
@@ -2695,7 +2639,8 @@ impl RenderWorld {
     }
 
     /// `shareLightLoc(level, tileX, tileZ, tileSizeX, tileSizeZ, model)`
-    /// from World.ts 660-719: merge `model`'s normals with every wall and
+    /// from World.ts 660-719 (`tile_size` is the `(tileSizeX, tileSizeZ)`
+    /// footprint): merge `model`'s normals with every wall and
     /// sprite model in the 3×3(+1) neighbourhood (the current tile itself
     /// is always skipped by the `allowFaceRemoval` gate, and the second
     /// pass runs on `level + 1`). Candidate tiles and arena sprites are
@@ -2707,10 +2652,10 @@ impl RenderWorld {
         level: i32,
         tile_x: i32,
         tile_z: i32,
-        tile_size_x: i32,
-        tile_size_z: i32,
+        tile_size: (i32, i32),
         model_a: &mut Model,
     ) -> Result<(), RenderLimit> {
+        let (tile_size_x, tile_size_z) = tile_size;
         let mut allow_face_removal = true;
 
         let mut min_tile_x = tile_x;
@@ -2892,9 +2837,9 @@ impl RenderWorld {
             model_a.point_normal.as_mut(),
             model_a.shared_point_normal.as_ref(),
         ) {
-            let point_x_a = model_a.point_x.as_ref().unwrap();
-            let point_y_a = model_a.point_y.as_ref().unwrap();
-            let point_z_a = model_a.point_z.as_ref().unwrap();
+            let point_x_a = model_a.point_x.as_ref().expect(NORMALS_HAVE_POINTS);
+            let point_y_a = model_a.point_y.as_ref().expect(NORMALS_HAVE_POINTS);
+            let point_z_a = model_a.point_z.as_ref().expect(NORMALS_HAVE_POINTS);
             let max_y_b = model_b.max_y;
             let min_x_b = model_b.min_x;
             let max_x_b = model_b.max_x;
@@ -2926,9 +2871,9 @@ impl RenderWorld {
                         model_b.point_normal.as_mut(),
                         model_b.shared_point_normal.as_ref(),
                     ) {
-                        let point_x_b = model_b.point_x.as_ref().unwrap();
-                        let point_y_b = model_b.point_y.as_ref().unwrap();
-                        let point_z_b = model_b.point_z.as_ref().unwrap();
+                        let point_x_b = model_b.point_x.as_ref().expect(NORMALS_HAVE_POINTS);
+                        let point_y_b = model_b.point_y.as_ref().expect(NORMALS_HAVE_POINTS);
+                        let point_z_b = model_b.point_z.as_ref().expect(NORMALS_HAVE_POINTS);
 
                         for vertex_b in 0..vertex_count_b as usize {
                             let normal_b = point_normal_b[vertex_b].as_mut();
@@ -2968,9 +2913,9 @@ impl RenderWorld {
         }
 
         if let Some(face_render_type) = model_a.face_render_type.as_mut() {
-            let face_vertex_a = model_a.face_vertex_a.as_ref().unwrap();
-            let face_vertex_b = model_a.face_vertex_b.as_ref().unwrap();
-            let face_vertex_c = model_a.face_vertex_c.as_ref().unwrap();
+            let face_vertex_a = model_a.face_vertex_a.as_ref().expect(FACES_HAVE_VERTICES);
+            let face_vertex_b = model_a.face_vertex_b.as_ref().expect(FACES_HAVE_VERTICES);
+            let face_vertex_c = model_a.face_vertex_c.as_ref().expect(FACES_HAVE_VERTICES);
             for i in 0..model_a.num_faces as usize {
                 if self.share_map[face_vertex_a[i] as usize] == self.share_tic
                     && self.share_map[face_vertex_b[i] as usize] == self.share_tic
@@ -2982,9 +2927,9 @@ impl RenderWorld {
         }
 
         if let Some(face_render_type) = model_b.face_render_type.as_mut() {
-            let face_vertex_a = model_b.face_vertex_a.as_ref().unwrap();
-            let face_vertex_b = model_b.face_vertex_b.as_ref().unwrap();
-            let face_vertex_c = model_b.face_vertex_c.as_ref().unwrap();
+            let face_vertex_a = model_b.face_vertex_a.as_ref().expect(FACES_HAVE_VERTICES);
+            let face_vertex_b = model_b.face_vertex_b.as_ref().expect(FACES_HAVE_VERTICES);
+            let face_vertex_c = model_b.face_vertex_c.as_ref().expect(FACES_HAVE_VERTICES);
             for i in 0..model_b.num_faces as usize {
                 if self.share_map2[face_vertex_a[i] as usize] == self.share_tic
                     && self.share_map2[face_vertex_b[i] as usize] == self.share_tic
@@ -3006,19 +2951,21 @@ impl RenderWorld {
     /// backing, set the viewport bounds, run `calcOcclude`, and mark every
     /// tile in the camera's 51×51 window drawable this frame. `render_all`
     /// then runs the two fill passes over the marked tiles.
-    #[allow(clippy::too_many_arguments)]
     fn prepare_scene(
         &mut self,
         world: &mut World,
         cache: &Cache,
         loop_cycle: i32,
-        mut eye_x: i32,
-        eye_y: i32,
-        mut eye_z: i32,
-        max_level: i32,
-        eye_yaw: i32,
-        eye_pitch: i32,
+        eye: SceneEye,
     ) -> Result<(), RenderLimit> {
+        let SceneEye {
+            x: mut eye_x,
+            y: eye_y,
+            z: mut eye_z,
+            max_level,
+            yaw: eye_yaw,
+            pitch: eye_pitch,
+        } = eye;
         self.prepare_fixed_buffers()?;
         let corners =
             (world.max_tile_level * (world.max_tile_x + 1) * (world.max_tile_z + 1)) as usize;
@@ -3165,7 +3112,10 @@ impl RenderWorld {
     /// player/npc/loc-anim models from the config `Cache` and
     /// `Client.loopCycle` during the pass. `pix.hclip` is set per face as
     /// TS does (the Task 2 raster contract).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "positional form the integration tests call; in-crate passes take SceneEye"
+    )]
     pub fn render_all(
         &mut self,
         world: &mut World,
@@ -3184,15 +3134,19 @@ impl RenderWorld {
             world,
             pix,
             surface,
-            cache,
-            loop_cycle,
-            &[],
-            eye_x,
-            eye_y,
-            eye_z,
-            max_level,
-            eye_yaw,
-            eye_pitch,
+            ModelContext {
+                cache,
+                loop_cycle,
+                varps: &[],
+            },
+            SceneEye {
+                x: eye_x,
+                y: eye_y,
+                z: eye_z,
+                max_level,
+                yaw: eye_yaw,
+                pitch: eye_pitch,
+            },
         )
     }
 
@@ -3203,23 +3157,14 @@ impl RenderWorld {
         world: &mut World,
         pix: &mut Pix3DDraw,
         surface: &mut Pix2D,
-        cache: &Cache,
-        loop_cycle: i32,
-        varps: &[i32],
-        eye_x: i32,
-        eye_y: i32,
-        eye_z: i32,
-        max_level: i32,
-        eye_yaw: i32,
-        eye_pitch: i32,
+        models: ModelContext<'_>,
+        eye: SceneEye,
     ) -> Result<(), RenderLimit> {
         // The pre-fill state (task 7): the build/share-light check, camera
         // fields, viewport bounds and the per-tile draw-front marking. The
         // wgpu backend runs this alone and rasterizes the marked tiles
         // itself; the CPU path runs it here ahead of the fill passes.
-        self.prepare_scene(
-            world, cache, loop_cycle, eye_x, eye_y, eye_z, max_level, eye_yaw, eye_pitch,
-        )?;
+        self.prepare_scene(world, models.cache, models.loop_cycle, eye)?;
 
         // Two fill passes, nearest-to-farthest ring order (`true` then
         // `false` for `checkAdjacent`), aborting when every tile is drawn.
@@ -3240,13 +3185,11 @@ impl RenderWorld {
                         if forward_tile_z >= self.min_z {
                             let tile = tile_at(&world.squares, level, right_tile_x, forward_tile_z);
                             if tile.is_some_and(|t| t.draw_front) {
-                                self.fill_with_varps(
+                                self.fill(
                                     world,
                                     pix,
                                     surface,
-                                    cache,
-                                    loop_cycle,
-                                    varps,
+                                    models,
                                     (level, right_tile_x, forward_tile_z),
                                     true,
                                 )?;
@@ -3257,13 +3200,11 @@ impl RenderWorld {
                             let tile =
                                 tile_at(&world.squares, level, right_tile_x, backward_tile_z);
                             if tile.is_some_and(|t| t.draw_front) {
-                                self.fill_with_varps(
+                                self.fill(
                                     world,
                                     pix,
                                     surface,
-                                    cache,
-                                    loop_cycle,
-                                    varps,
+                                    models,
                                     (level, right_tile_x, backward_tile_z),
                                     true,
                                 )?;
@@ -3275,13 +3216,11 @@ impl RenderWorld {
                         if forward_tile_z >= self.min_z {
                             let tile = tile_at(&world.squares, level, left_tile_x, forward_tile_z);
                             if tile.is_some_and(|t| t.draw_front) {
-                                self.fill_with_varps(
+                                self.fill(
                                     world,
                                     pix,
                                     surface,
-                                    cache,
-                                    loop_cycle,
-                                    varps,
+                                    models,
                                     (level, left_tile_x, forward_tile_z),
                                     true,
                                 )?;
@@ -3291,13 +3230,11 @@ impl RenderWorld {
                         if backward_tile_z < self.max_z {
                             let tile = tile_at(&world.squares, level, left_tile_x, backward_tile_z);
                             if tile.is_some_and(|t| t.draw_front) {
-                                self.fill_with_varps(
+                                self.fill(
                                     world,
                                     pix,
                                     surface,
-                                    cache,
-                                    loop_cycle,
-                                    varps,
+                                    models,
                                     (level, left_tile_x, backward_tile_z),
                                     true,
                                 )?;
@@ -3330,13 +3267,11 @@ impl RenderWorld {
                         if forward_tile_z >= self.min_z {
                             let tile = tile_at(&world.squares, level, right_tile_x, forward_tile_z);
                             if tile.is_some_and(|t| t.draw_front) {
-                                self.fill_with_varps(
+                                self.fill(
                                     world,
                                     pix,
                                     surface,
-                                    cache,
-                                    loop_cycle,
-                                    varps,
+                                    models,
                                     (level, right_tile_x, forward_tile_z),
                                     false,
                                 )?;
@@ -3347,13 +3282,11 @@ impl RenderWorld {
                             let tile =
                                 tile_at(&world.squares, level, right_tile_x, backward_tile_z);
                             if tile.is_some_and(|t| t.draw_front) {
-                                self.fill_with_varps(
+                                self.fill(
                                     world,
                                     pix,
                                     surface,
-                                    cache,
-                                    loop_cycle,
-                                    varps,
+                                    models,
                                     (level, right_tile_x, backward_tile_z),
                                     false,
                                 )?;
@@ -3365,13 +3298,11 @@ impl RenderWorld {
                         if forward_tile_z >= self.min_z {
                             let tile = tile_at(&world.squares, level, left_tile_x, forward_tile_z);
                             if tile.is_some_and(|t| t.draw_front) {
-                                self.fill_with_varps(
+                                self.fill(
                                     world,
                                     pix,
                                     surface,
-                                    cache,
-                                    loop_cycle,
-                                    varps,
+                                    models,
                                     (level, left_tile_x, forward_tile_z),
                                     false,
                                 )?;
@@ -3381,13 +3312,11 @@ impl RenderWorld {
                         if backward_tile_z < self.max_z {
                             let tile = tile_at(&world.squares, level, left_tile_x, backward_tile_z);
                             if tile.is_some_and(|t| t.draw_front) {
-                                self.fill_with_varps(
+                                self.fill(
                                     world,
                                     pix,
                                     surface,
-                                    cache,
-                                    loop_cycle,
-                                    varps,
+                                    models,
                                     (level, left_tile_x, backward_tile_z),
                                     false,
                                 )?;
@@ -3422,7 +3351,10 @@ impl RenderWorld {
     /// later faces overwrite earlier ones exactly as the CPU raster does:
     /// a wall decoration always lands on its wall, priority-layered model
     /// faces keep Java's order, and translucent faces blend in sequence.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "positional form the integration tests call; in-crate passes take SceneEye"
+    )]
     pub fn capture_scene(
         &mut self,
         world: &mut World,
@@ -3440,15 +3372,19 @@ impl RenderWorld {
         self.capture_scene_with_varps(
             world,
             pix,
-            cache,
-            loop_cycle,
-            &[],
-            eye_x,
-            eye_y,
-            eye_z,
-            max_level,
-            eye_yaw,
-            eye_pitch,
+            ModelContext {
+                cache,
+                loop_cycle,
+                varps: &[],
+            },
+            SceneEye {
+                x: eye_x,
+                y: eye_y,
+                z: eye_z,
+                max_level,
+                yaw: eye_yaw,
+                pitch: eye_pitch,
+            },
             mesh,
         )
     }
@@ -3458,15 +3394,8 @@ impl RenderWorld {
         &mut self,
         world: &mut World,
         pix: &mut Pix3DDraw,
-        cache: &Cache,
-        loop_cycle: i32,
-        varps: &[i32],
-        eye_x: i32,
-        eye_y: i32,
-        eye_z: i32,
-        max_level: i32,
-        eye_yaw: i32,
-        eye_pitch: i32,
+        models: ModelContext<'_>,
+        eye: SceneEye,
         mesh: &mut SceneMesh,
     ) -> Result<(), RenderLimit> {
         let cleanup = CaptureWorldScope {
@@ -3483,15 +3412,8 @@ impl RenderWorld {
             cleanup.world,
             capture.pix(),
             &mut surface,
-            cache,
-            loop_cycle,
-            varps,
-            eye_x,
-            eye_y,
-            eye_z,
-            max_level,
-            eye_yaw,
-            eye_pitch,
+            models,
+            eye,
         )
     }
 
@@ -3553,7 +3475,7 @@ impl RenderWorld {
 
             if r#type == 1 {
                 let delta_max_y = min_tile_x + 25 - self.gx;
-                if delta_max_y >= 0 && delta_max_y <= 50 {
+                if (0..=50).contains(&delta_max_y) {
                     let mut delta_min_tile_z = min_tile_z + 25 - self.gz;
                     if delta_min_tile_z < 0 {
                         delta_min_tile_z = 0;
@@ -3600,7 +3522,7 @@ impl RenderWorld {
             } else if r#type == 2 {
                 let delta_max_y = min_tile_z + 25 - self.gz;
 
-                if delta_max_y >= 0 && delta_max_y <= 50 {
+                if (0..=50).contains(&delta_max_y) {
                     let mut delta_min_tile_z = min_tile_x + 25 - self.gx;
                     if delta_min_tile_z < 0 {
                         delta_min_tile_z = 0;
@@ -3762,41 +3684,20 @@ impl RenderWorld {
     /// `fill(next, checkAdjacent)` from client-ts 1389-1923. Queue entries
     /// are `(level, x, z, stamp)`; tiles are re-fetched by coordinate.
     /// Java/TS `LinkList.push` moves an already-queued Square to the tail.
-    #[cfg(test)]
     fn fill(
         &mut self,
         world: &mut World,
         pix: &mut Pix3DDraw,
         surface: &mut Pix2D,
-        cache: &Cache,
-        loop_cycle: i32,
-        next: (i32, i32, i32),
-        check_adjacent: bool,
-    ) -> Result<(), RenderLimit> {
-        self.fill_with_varps(
-            world,
-            pix,
-            surface,
-            cache,
-            loop_cycle,
-            &[],
-            next,
-            check_adjacent,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn fill_with_varps(
-        &mut self,
-        world: &mut World,
-        pix: &mut Pix3DDraw,
-        surface: &mut Pix2D,
-        cache: &Cache,
-        loop_cycle: i32,
-        varps: &[i32],
+        models: ModelContext<'_>,
         next: (i32, i32, i32),
         mut check_adjacent: bool,
     ) -> Result<(), RenderLimit> {
+        let ModelContext {
+            cache,
+            loop_cycle,
+            varps,
+        } = models;
         self.enqueue_fill(world, next.0, next.1, next.2)?;
 
         'fill: loop {
@@ -3841,26 +3742,11 @@ impl RenderWorld {
                 .unwrap_or(false);
             #[cfg(feature = "render-diagnostics")]
             {
-                let (draw_back, corner_sides, sides_before, sides_after) =
-                    tile_at(&world.squares, level, tile_x, tile_z)
-                        .map(|t| {
-                            (
-                                t.draw_back,
-                                i32::from(t.corner_sides),
-                                i32::from(t.sides_before_corner),
-                                i32::from(t.sides_after_corner),
-                            )
-                        })
-                        .unwrap_or((false, 0, 0, 0));
                 crate::render::diagnostics::visit(
                     tile_x,
                     tile_z,
                     level,
-                    draw_front,
-                    draw_back,
-                    corner_sides,
-                    sides_before,
-                    sides_after,
+                    tile_at(&world.squares, level, tile_x, tile_z),
                     check_adjacent,
                 );
                 dump_ground_shades(world, level, tile_x, tile_z);
@@ -3929,10 +3815,7 @@ impl RenderWorld {
                     .and_then(|ls| ls.quick_ground);
                 if let Some(quick) = linked_quick {
                     if !self.ground_occluded(world, 0, tile_x, tile_z) {
-                        self.render_quick_ground(
-                            world, pix, surface, quick, 0, tile_x, tile_z, sin_pitch, cos_pitch,
-                            sin_yaw, cos_yaw,
-                        )?;
+                        self.render_quick_ground(world, pix, surface, quick, (0, tile_x, tile_z))?;
                     }
                 } else {
                     let has_linked_ground = tile_at(&world.squares, level, tile_x, tile_z)
@@ -3959,10 +3842,7 @@ impl RenderWorld {
                             .and_then(|t| t.linked_square.as_ref())
                             .and_then(|ls| ls.ground.as_deref())
                         {
-                            self.render_ground(
-                                &mut pick, pix, surface, tile_x, tile_z, ground, sin_pitch,
-                                cos_pitch, sin_yaw, cos_yaw,
-                            )?;
+                            self.render_ground(&mut pick, pix, surface, tile_x, tile_z, ground)?;
                         }
                     }
                 }
@@ -4036,13 +3916,7 @@ impl RenderWorld {
                             pix,
                             surface,
                             quick,
-                            original_level,
-                            tile_x,
-                            tile_z,
-                            sin_pitch,
-                            cos_pitch,
-                            sin_yaw,
-                            cos_yaw,
+                            (original_level, tile_x, tile_z),
                         )?;
                     }
                 } else {
@@ -4069,10 +3943,7 @@ impl RenderWorld {
                         if let Some(ground) = tile_at(squares, level, tile_x, tile_z)
                             .and_then(|t| t.ground.as_deref())
                         {
-                            self.render_ground(
-                                &mut pick, pix, surface, tile_x, tile_z, ground, sin_pitch,
-                                cos_pitch, sin_yaw, cos_yaw,
-                            )?;
+                            self.render_ground(&mut pick, pix, surface, tile_x, tile_z, ground)?;
                         }
                     }
                 }
@@ -4146,7 +4017,6 @@ impl RenderWorld {
                     if (angle1 & front_wall_types) != 0 {
                         let occluded =
                             self.wall_occluded(world, original_level, tile_x, tile_z, angle1);
-                        #[cfg_attr(not(feature = "render-diagnostics"), allow(unused_variables))]
                         let mut submitted = false;
                         if !occluded {
                             if let Some(model) = self
@@ -4165,13 +4035,11 @@ impl RenderWorld {
                             }
                         }
                         render_trace!(wall(tile_x, tile_z, typecode, "front", occluded, submitted));
-                        let _ = submitted;
                     }
 
                     if (angle2 & front_wall_types) != 0 {
                         let occluded =
                             self.wall_occluded(world, original_level, tile_x, tile_z, angle2);
-                        #[cfg_attr(not(feature = "render-diagnostics"), allow(unused_variables))]
                         let mut submitted = false;
                         if !occluded {
                             if let Some(model) = self
@@ -4190,7 +4058,6 @@ impl RenderWorld {
                             }
                         }
                         render_trace!(wall(tile_x, tile_z, typecode, "front", occluded, submitted));
-                        let _ = submitted;
                     }
                 }
 
@@ -4207,12 +4074,19 @@ impl RenderWorld {
                     let decor_occluded =
                         self.sprite_occluded(world, original_level, tile_x, tile_z, min_y);
                     if decor_occluded {
-                        render_trace!(decor(
-                            tile_x, tile_z, typecode, wshape, angle, "front", true, "occluded",
-                            "n/a", false,
-                        ));
+                        render_trace!(decor(DecorTrace {
+                            local_x: tile_x,
+                            local_z: tile_z,
+                            typecode,
+                            wshape,
+                            angle,
+                            pass: "front",
+                            occluded: true,
+                            branch: "occluded",
+                            model: "n/a",
+                            submitted: false,
+                        }));
                     } else if (wshape & front_wall_types) != 0 {
-                        #[cfg_attr(not(feature = "render-diagnostics"), allow(unused_variables))]
                         let model = if let Some(decor) = self
                             .decor_model_mut(&*world, cache, loop_cycle, level, tile_x, tile_z)?
                             .as_mut()
@@ -4226,18 +4100,18 @@ impl RenderWorld {
                         } else {
                             "missing"
                         };
-                        render_trace!(decor(
-                            tile_x,
-                            tile_z,
+                        render_trace!(decor(DecorTrace {
+                            local_x: tile_x,
+                            local_z: tile_z,
                             typecode,
                             wshape,
                             angle,
-                            "front",
-                            false,
-                            "front-wall",
+                            pass: "front",
+                            occluded: false,
+                            branch: "front-wall",
                             model,
-                            model == "resolved",
-                        ));
+                            submitted: model == "resolved",
+                        }));
                     } else if (wshape & 0x300) != 0 {
                         let nearest_x = if angle == LocAngle::NORTH || angle == LocAngle::EAST {
                             -decor_x
@@ -4251,13 +4125,8 @@ impl RenderWorld {
                             decor_z
                         };
 
-                        #[cfg_attr(not(feature = "render-diagnostics"), allow(unused_variables))]
                         let offset_front = (wshape & 0x100) != 0 && nearest_z < nearest_x
                             || (wshape & 0x200) != 0 && nearest_z > nearest_x;
-                        #[cfg_attr(
-                            not(feature = "render-diagnostics"),
-                            allow(unused_assignments, unused_variables)
-                        )]
                         let mut offset_submitted = false;
                         if (wshape & 0x100) != 0 && nearest_z < nearest_x {
                             let draw_x =
@@ -4318,38 +4187,37 @@ impl RenderWorld {
                                 offset_submitted = true;
                             }
                         }
-                        render_trace!(decor(
-                            tile_x,
-                            tile_z,
+                        render_trace!(decor(DecorTrace {
+                            local_x: tile_x,
+                            local_z: tile_z,
                             typecode,
                             wshape,
                             angle,
-                            "front",
-                            false,
-                            "offset",
-                            if offset_submitted {
+                            pass: "front",
+                            occluded: false,
+                            branch: "offset",
+                            model: if offset_submitted {
                                 "resolved"
                             } else if offset_front {
                                 "missing"
                             } else {
                                 "n/a"
                             },
-                            offset_submitted,
-                        ));
-                        let _ = offset_submitted;
+                            submitted: offset_submitted,
+                        }));
                     } else {
-                        render_trace!(decor(
-                            tile_x,
-                            tile_z,
+                        render_trace!(decor(DecorTrace {
+                            local_x: tile_x,
+                            local_z: tile_z,
                             typecode,
                             wshape,
                             angle,
-                            "front",
-                            false,
-                            "wshape-miss",
-                            "n/a",
-                            false,
-                        ));
+                            pass: "front",
+                            occluded: false,
+                            branch: "wshape-miss",
+                            model: "n/a",
+                            submitted: false,
+                        }));
                     }
                 }
 
@@ -4539,7 +4407,6 @@ impl RenderWorld {
                     let max_x = sprite.max_tile_x;
                     let min_z = sprite.min_tile_z;
                     let max_z = sprite.max_tile_z;
-                    #[cfg_attr(not(feature = "render-diagnostics"), allow(unused_variables))]
                     let sprite_typecode = sprite.typecode;
 
                     let mut skip = false;
@@ -4598,16 +4465,16 @@ impl RenderWorld {
                     }
 
                     if skip {
-                        render_trace!(sprite(
+                        render_trace!(sprite(SpriteTrace {
                             min_x,
                             min_z,
                             max_x,
                             max_z,
-                            sprite_typecode,
-                            0,
-                            "deferred",
-                            false,
-                        ));
+                            typecode: sprite_typecode,
+                            distance: 0,
+                            action: "deferred",
+                            occluded: false,
+                        }));
                         continue 'iterate_sprites;
                     }
 
@@ -4617,16 +4484,16 @@ impl RenderWorld {
                     #[cfg(test)]
                     fill_trace::record(tile_x, tile_z, FillKind::Buffered, sprite.typecode);
                     sprite_buffer_size += 1;
-                    render_trace!(sprite(
+                    render_trace!(sprite(SpriteTrace {
                         min_x,
                         min_z,
                         max_x,
                         max_z,
-                        sprite_typecode,
-                        0,
-                        "buffered",
-                        false,
-                    ));
+                        typecode: sprite_typecode,
+                        distance: 0,
+                        action: "buffered",
+                        occluded: false,
+                    }));
 
                     let mut min_tile_distance_x = gx - sprite.min_tile_x;
                     let max_tile_distance_x = sprite.max_tile_x - gx;
@@ -4651,16 +4518,19 @@ impl RenderWorld {
                 // in the body, the loop exits when no farther sprite is
                 // left, so `loop` with the same break is equivalent.
                 loop {
-                    let mut farthest_distance = -50i32;
-                    let mut farthest_index = -1i32;
-                    let mut farthest_x = 0i32;
-                    let mut farthest_z = 0i32;
+                    let mut farthest_rank = SpriteRank {
+                        distance: -50,
+                        x: 0,
+                        z: 0,
+                    };
+                    let mut farthest = None;
 
                     for index in 0..sprite_buffer_size as usize {
-                        let Some(sprite) = self.sprite_buffer.get(index).copied().flatten() else {
+                        let Some(arena_index) = self.sprite_buffer.get(index).copied().flatten()
+                        else {
                             continue;
                         };
-                        let Some(sprite) = world.sprites.get(sprite).and_then(|s| s.as_ref())
+                        let Some(sprite) = world.sprites.get(arena_index).and_then(|s| s.as_ref())
                         else {
                             continue;
                         };
@@ -4668,33 +4538,24 @@ impl RenderWorld {
                         if sprite.cycle == cycle_no {
                             continue;
                         }
-                        if sprite_farther_than(
-                            sprite.distance,
-                            sprite.x,
-                            sprite.z,
-                            farthest_distance,
-                            farthest_x,
-                            farthest_z,
-                            cx,
-                            cz,
-                        ) {
-                            farthest_distance = sprite.distance;
-                            farthest_index = index as i32;
-                            farthest_x = sprite.x;
-                            farthest_z = sprite.z;
+                        let rank = SpriteRank {
+                            distance: sprite.distance,
+                            x: sprite.x,
+                            z: sprite.z,
+                        };
+                        if sprite_farther_than(rank, farthest_rank, cx, cz) {
+                            farthest_rank = rank;
+                            farthest = Some(arena_index);
                         }
                     }
 
-                    if farthest_index == -1 {
+                    let Some(farthest) = farthest else {
                         break;
-                    }
-
-                    let farthest = self.sprite_buffer[farthest_index as usize].unwrap();
+                    };
                     if let Some(sprite) = world.sprites.get_mut(farthest).and_then(|s| s.as_mut()) {
                         sprite.cycle = cycle_no;
                     }
 
-                    #[cfg_attr(not(feature = "render-diagnostics"), allow(unused_variables))]
                     let (min_x, max_x, min_z, max_z, yaw, typecode, sx, sy, sz, distance) = {
                         let Some(sprite) = world.sprites.get(farthest).and_then(|s| s.as_ref())
                         else {
@@ -4722,13 +4583,9 @@ impl RenderWorld {
                     let sprite_occluded = self.sprite_occluded2(
                         world,
                         original_level,
-                        min_x,
-                        max_x,
-                        min_z,
-                        max_z,
+                        (min_x, max_x, min_z, max_z),
                         model_min_y,
                     );
-                    #[cfg_attr(not(feature = "render-diagnostics"), allow(unused_variables))]
                     let mut sprite_submitted = false;
                     if !sprite_occluded {
                         if let Some(model) = self
@@ -4756,23 +4613,22 @@ impl RenderWorld {
                             sprite_submitted = true;
                         }
                     }
-                    render_trace!(sprite(
+                    render_trace!(sprite(SpriteTrace {
                         min_x,
                         min_z,
                         max_x,
                         max_z,
                         typecode,
                         distance,
-                        if sprite_occluded {
+                        action: if sprite_occluded {
                             "occluded"
                         } else if sprite_submitted {
                             "submitted"
                         } else {
                             "missing"
                         },
-                        sprite_occluded,
-                    ));
-                    let _ = sprite_submitted;
+                        occluded: sprite_occluded,
+                    }));
 
                     for x in min_x..=max_x {
                         for z in min_z..=max_z {
@@ -4782,9 +4638,7 @@ impl RenderWorld {
                             let corner_sides = occupied.corner_sides;
                             let draw_back = occupied.draw_back;
 
-                            if corner_sides != 0 {
-                                self.enqueue_fill(world, level, x, z)?;
-                            } else if (x != tile_x || z != tile_z) && draw_back {
+                            if corner_sides != 0 || ((x != tile_x || z != tile_z) && draw_back) {
                                 self.enqueue_fill(world, level, x, z)?;
                             }
                         }
@@ -4930,12 +4784,19 @@ impl RenderWorld {
                     let decor_occluded =
                         self.sprite_occluded(world, original_level, tile_x, tile_z, min_y);
                     if decor_occluded {
-                        render_trace!(decor(
-                            tile_x, tile_z, typecode, wshape, angle, "back", true, "occluded",
-                            "n/a", false,
-                        ));
+                        render_trace!(decor(DecorTrace {
+                            local_x: tile_x,
+                            local_z: tile_z,
+                            typecode,
+                            wshape,
+                            angle,
+                            pass: "back",
+                            occluded: true,
+                            branch: "occluded",
+                            model: "n/a",
+                            submitted: false,
+                        }));
                     } else if (wshape & back_wall_types) != 0 {
-                        #[cfg_attr(not(feature = "render-diagnostics"), allow(unused_variables))]
                         let model = if let Some(decor) = self
                             .decor_model_mut(&*world, cache, loop_cycle, level, tile_x, tile_z)?
                             .as_mut()
@@ -4949,18 +4810,18 @@ impl RenderWorld {
                         } else {
                             "missing"
                         };
-                        render_trace!(decor(
-                            tile_x,
-                            tile_z,
+                        render_trace!(decor(DecorTrace {
+                            local_x: tile_x,
+                            local_z: tile_z,
                             typecode,
                             wshape,
                             angle,
-                            "back",
-                            false,
-                            "back-wall",
+                            pass: "back",
+                            occluded: false,
+                            branch: "back-wall",
                             model,
-                            model == "resolved",
-                        ));
+                            submitted: model == "resolved",
+                        }));
                     } else if (wshape & 0x300) != 0 {
                         let nearest_x = if angle == LocAngle::NORTH || angle == LocAngle::EAST {
                             -decor_x
@@ -4974,13 +4835,8 @@ impl RenderWorld {
                             decor_z
                         };
 
-                        #[cfg_attr(not(feature = "render-diagnostics"), allow(unused_variables))]
                         let offset_back = (wshape & 0x100) != 0 && nearest_z >= nearest_x
                             || (wshape & 0x200) != 0 && nearest_z <= nearest_x;
-                        #[cfg_attr(
-                            not(feature = "render-diagnostics"),
-                            allow(unused_assignments, unused_variables)
-                        )]
                         let mut offset_submitted = false;
                         if (wshape & 0x100) != 0 && nearest_z >= nearest_x {
                             let draw_x =
@@ -5041,38 +4897,37 @@ impl RenderWorld {
                                 offset_submitted = true;
                             }
                         }
-                        render_trace!(decor(
-                            tile_x,
-                            tile_z,
+                        render_trace!(decor(DecorTrace {
+                            local_x: tile_x,
+                            local_z: tile_z,
                             typecode,
                             wshape,
                             angle,
-                            "back",
-                            false,
-                            "offset",
-                            if offset_submitted {
+                            pass: "back",
+                            occluded: false,
+                            branch: "offset",
+                            model: if offset_submitted {
                                 "resolved"
                             } else if offset_back {
                                 "missing"
                             } else {
                                 "n/a"
                             },
-                            offset_submitted,
-                        ));
-                        let _ = offset_submitted;
+                            submitted: offset_submitted,
+                        }));
                     } else {
-                        render_trace!(decor(
-                            tile_x,
-                            tile_z,
+                        render_trace!(decor(DecorTrace {
+                            local_x: tile_x,
+                            local_z: tile_z,
                             typecode,
                             wshape,
                             angle,
-                            "back",
-                            false,
-                            "wshape-miss",
-                            "n/a",
-                            false,
-                        ));
+                            pass: "back",
+                            occluded: false,
+                            branch: "wshape-miss",
+                            model: "n/a",
+                            submitted: false,
+                        }));
                     }
                 }
 
@@ -5083,7 +4938,6 @@ impl RenderWorld {
                     if (angle2 & back_wall_types) != 0 {
                         let occluded =
                             self.wall_occluded(world, original_level, tile_x, tile_z, angle2);
-                        #[cfg_attr(not(feature = "render-diagnostics"), allow(unused_variables))]
                         let mut submitted = false;
                         if !occluded {
                             if let Some(model) = self
@@ -5102,13 +4956,11 @@ impl RenderWorld {
                             }
                         }
                         render_trace!(wall(tile_x, tile_z, typecode, "back", occluded, submitted));
-                        let _ = submitted;
                     }
 
                     if (angle1 & back_wall_types) != 0 {
                         let occluded =
                             self.wall_occluded(world, original_level, tile_x, tile_z, angle1);
-                        #[cfg_attr(not(feature = "render-diagnostics"), allow(unused_variables))]
                         let mut submitted = false;
                         if !occluded {
                             if let Some(model) = self
@@ -5127,7 +4979,6 @@ impl RenderWorld {
                             }
                         }
                         render_trace!(wall(tile_x, tile_z, typecode, "back", occluded, submitted));
-                        let _ = submitted;
                     }
                 }
             }
@@ -5170,31 +5021,28 @@ impl RenderWorld {
         }
     }
 
-    /// `renderQuickGround(...)` from client-ts 1923-2088. The TS projection
-    /// names are scrambled (the `pz0`/`px1`/`py1`/`pz1` locals hold the
-    /// south-east corner's screen x/y and so on); they are kept verbatim for
-    /// 1:1 review.
-    #[allow(clippy::too_many_arguments)]
+    /// `renderQuickGround(...)` from client-ts 1923-2088 for the
+    /// `(level, tile_x, tile_z)` tile, projected with the camera trig
+    /// `prepare_scene` bound. The TS projection names are scrambled (the
+    /// `pz0`/`px1`/`py1`/`pz1` locals hold the south-east corner's screen
+    /// x/y and so on); they are kept verbatim for 1:1 review.
     fn render_quick_ground(
         &mut self,
         world: &mut World,
         pix: &mut Pix3DDraw,
         surface: &mut Pix2D,
         ground: QuickGround,
-        level: i32,
-        tile_x: i32,
-        tile_z: i32,
-        sin_eye_pitch: i32,
-        cos_eye_pitch: i32,
-        sin_eye_yaw: i32,
-        cos_eye_yaw: i32,
+        tile: (i32, i32, i32),
     ) -> Result<(), RenderLimit> {
         if pix.capture.is_some() {
             let cam = self.scene_cam();
             let mut capture = TakenCapture::new(pix);
             let (pix, mesh) = capture.parts();
-            return emit_quick_ground(world, pix, mesh, &cam, ground, level, tile_x, tile_z);
+            return emit_quick_ground(world, pix, mesh, &cam, ground, tile);
         }
+        let (level, tile_x, tile_z) = tile;
+        let (sin_eye_pitch, cos_eye_pitch) = (self.camera_sin_x, self.camera_cos_x);
+        let (sin_eye_yaw, cos_eye_yaw) = (self.camera_sin_y, self.camera_cos_y);
         let mut x0 = (tile_x << 7) - self.cx;
         let mut x1 = x0 + 128;
         let mut x2 = x1;
@@ -5331,7 +5179,12 @@ impl RenderWorld {
                 || pz0 > surface.size_x;
 
             if world.click
-                && inside_triangle(world.click_x, world.click_y, pz1, py3, px1, py1, px3, pz0)
+                && inside_triangle(
+                    world.click_x,
+                    world.click_y,
+                    [pz1, py3, px1],
+                    [py1, px3, pz0],
+                )
             {
                 world.ground_x = tile_x;
                 world.ground_z = tile_z;
@@ -5435,7 +5288,12 @@ impl RenderWorld {
                 || px3 > surface.size_x;
 
             if world.click
-                && inside_triangle(world.click_x, world.click_y, py0, px1, py3, px0, pz0, px3)
+                && inside_triangle(
+                    world.click_x,
+                    world.click_y,
+                    [py0, px1, py3],
+                    [px0, pz0, px3],
+                )
             {
                 world.ground_x = tile_x;
                 world.ground_z = tile_z;
@@ -5501,9 +5359,9 @@ impl RenderWorld {
         Ok(())
     }
 
-    /// `renderGround(tileX, tileZ, ground, ...)` from client-ts 2089-2188.
-    /// The `Ground.drawVertex*` TS statics are the `ground_draw_*` fields.
-    #[allow(clippy::too_many_arguments)]
+    /// `renderGround(tileX, tileZ, ground, ...)` from client-ts 2089-2188,
+    /// projected with the camera trig `prepare_scene` bound. The
+    /// `Ground.drawVertex*` TS statics are the `ground_draw_*` fields.
     fn render_ground(
         &mut self,
         pick: &mut GroundPick<'_>,
@@ -5512,28 +5370,15 @@ impl RenderWorld {
         tile_x: i32,
         tile_z: i32,
         ground: &Ground,
-        sin_eye_pitch: i32,
-        cos_eye_pitch: i32,
-        sin_eye_yaw: i32,
-        cos_eye_yaw: i32,
     ) -> Result<(), RenderLimit> {
         if pix.capture.is_some() {
             let cam = self.scene_cam();
             let mut capture = TakenCapture::new(pix);
             let (pix, mesh) = capture.parts();
-            return emit_ground(
-                pick,
-                pix,
-                mesh,
-                &cam,
-                ground,
-                tile_x,
-                tile_z,
-                &mut self.ground_draw_texture_vertex_x,
-                &mut self.ground_draw_texture_vertex_y,
-                &mut self.ground_draw_texture_vertex_z,
-            );
+            return emit_ground(pick, pix, mesh, &cam, ground, tile_x, tile_z);
         }
+        let (sin_eye_pitch, cos_eye_pitch) = (self.camera_sin_x, self.camera_cos_x);
+        let (sin_eye_yaw, cos_eye_yaw) = (self.camera_sin_y, self.camera_cos_y);
         let mut vertex_count = ground.vertices();
 
         for i in 0..vertex_count {
@@ -5622,7 +5467,8 @@ impl RenderWorld {
                     || x1 > surface.size_x
                     || x2 > surface.size_x;
 
-                if pick.click && inside_triangle(pick.click_x, pick.click_y, y0, y1, y2, x0, x1, x2)
+                if pick.click
+                    && inside_triangle(pick.click_x, pick.click_y, [y0, y1, y2], [x0, x1, x2])
                 {
                     *pick.ground_x = tile_x;
                     *pick.ground_z = tile_z;
@@ -5926,18 +5772,17 @@ impl RenderWorld {
     }
 
     /// `spriteOccluded2(level, minX, maxX, minZ, maxZ, y)` from client-ts
-    /// 2329-2373. The TS `z` local holds the min-x scene coordinate; kept
-    /// verbatim.
+    /// 2329-2373; `bounds` is the sprite's inclusive `(minX, maxX, minZ,
+    /// maxZ)` tile span. The TS `z` local holds the min-x scene coordinate;
+    /// kept verbatim.
     fn sprite_occluded2(
         &mut self,
         world: &mut World,
         level: i32,
-        min_x: i32,
-        max_x: i32,
-        min_z: i32,
-        max_z: i32,
+        bounds: (i32, i32, i32, i32),
         y: i32,
     ) -> bool {
+        let (min_x, max_x, min_z, max_z) = bounds;
         let x: i32;
         let z: i32;
         if min_x != max_x || min_z != max_z {
@@ -6094,17 +5939,18 @@ fn vis_backing_at(world: &RenderWorld, dx: i32, dz: i32) -> bool {
     world.vis_backing.get(index).copied().unwrap_or(false)
 }
 
-/// `World.insideTriangle(...)` from client-ts 2443-2461. i64 cross products
-/// (screen coordinates can reach ±335k, so the products overflow i32).
-#[allow(clippy::too_many_arguments)]
-fn inside_triangle(x: i32, y: i32, y0: i32, y1: i32, y2: i32, x0: i32, x1: i32, x2: i32) -> bool {
-    if y < y0 && y < y1 && y < y2 {
-        return false;
-    } else if y > y0 && y > y1 && y > y2 {
-        return false;
-    } else if x < x0 && x < x1 && x < x2 {
-        return false;
-    } else if x > x0 && x > x1 && x > x2 {
+/// `World.insideTriangle(x, y, y0, y1, y2, x0, x1, x2)` from client-ts
+/// 2443-2461, with the vertex coordinates grouped as `[y0, y1, y2]` and
+/// `[x0, x1, x2]`. i64 cross products (screen coordinates can reach ±335k,
+/// so the products overflow i32).
+fn inside_triangle(x: i32, y: i32, ys: [i32; 3], xs: [i32; 3]) -> bool {
+    let [y0, y1, y2] = ys;
+    let [x0, x1, x2] = xs;
+    if (y < y0 && y < y1 && y < y2)
+        || (y > y0 && y > y1 && y > y2)
+        || (x < x0 && x < x1 && x < x2)
+        || (x > x0 && x > x1 && x > x2)
+    {
         return false;
     }
 
@@ -6120,12 +5966,7 @@ fn inside_triangle(x: i32, y: i32, y0: i32, y1: i32, y2: i32, x0: i32, x1: i32, 
 /// `World.getTable(hsl, lightness)` from client-ts 2462-2474.
 fn get_table(hsl: i32, lightness: i32) -> i32 {
     let inv_lightness = 127 - lightness;
-    let mut lightness = (inv_lightness * (hsl & 0x7f)) / 160;
-    if lightness < 2 {
-        lightness = 2;
-    } else if lightness > 126 {
-        lightness = 126;
-    }
+    let lightness = ((inv_lightness * (hsl & 0x7f)) / 160).clamp(2, 126);
     (hsl & 0xff80) + lightness
 }
 
@@ -6209,22 +6050,21 @@ impl GpuVertex {
         shade: i32,
         alpha: u8,
     ) -> Result<GpuVertex, RenderLimit> {
-        Self::textured(x, y, z, 0, 0, shade, alpha, 0)
+        Self::textured([x, y, z], [0, 0], shade, alpha, 0)
     }
 
-    /// Texture coordinates retain their existing low-16-bit wrapping.
-    /// Camera-space positions must fit the compact signed-16-bit fields.
-    #[allow(clippy::too_many_arguments)]
+    /// A camera-space `[x, y, z]` position with its `[u, v]` texture
+    /// coordinates. Texture coordinates retain their existing low-16-bit
+    /// wrapping; positions must fit the compact signed-16-bit fields.
     fn textured(
-        x: i32,
-        y: i32,
-        z: i32,
-        u: u32,
-        v: u32,
+        position: [i32; 3],
+        uv: [u32; 2],
         shade: i32,
         alpha: u8,
         tex_id_plus_1: u32,
     ) -> Result<GpuVertex, RenderLimit> {
+        let [x, y, z] = position;
+        let [u, v] = uv;
         let xyz = [
             checked_vertex_coordinate(x)?,
             checked_vertex_coordinate(y)?,
@@ -6397,23 +6237,20 @@ impl Drop for TakenCapture<'_> {
 }
 
 /// RuneLite `computeFaceUvs` (model space): project the face's three actual
-/// vertices (`a`/`b`/`c`) onto the texture triangle's plane (`t_a`/`t_b`/`t_c`)
-/// and return each vertex's texture coordinate as signed fixed-point
-/// (texture units × 256; 0..256 spans the texture once).
-/// `point_x/y/z` are the model's local vertex positions, before any camera
-/// or entity transform.
-#[allow(clippy::too_many_arguments)]
+/// vertices (`face` = `[a, b, c]`) onto the texture triangle's plane
+/// (`texture` = `[t_a, t_b, t_c]`) and return each vertex's texture
+/// coordinate as signed fixed-point (texture units × 256; 0..256 spans the
+/// texture once). `point_x/y/z` are the model's local vertex positions,
+/// before any camera or entity transform.
 fn compute_face_uvs(
     point_x: &[i32],
     point_y: &[i32],
     point_z: &[i32],
-    a: usize,
-    b: usize,
-    c: usize,
-    t_a: usize,
-    t_b: usize,
-    t_c: usize,
+    face: [usize; 3],
+    texture: [usize; 3],
 ) -> ([u32; 3], [u32; 3]) {
+    let [a, b, c] = face;
+    let [t_a, t_b, t_c] = texture;
     let v1x = point_x[t_a] as f32;
     let v1y = point_y[t_a] as f32;
     let v1z = point_z[t_a] as f32;
@@ -6639,12 +6476,8 @@ pub(crate) fn capture_model_face(
                     px,
                     py,
                     pz,
-                    a,
-                    b,
-                    c,
-                    t_a as usize,
-                    t_b as usize,
-                    t_c as usize,
+                    [a, b, c],
+                    [t_a as usize, t_b as usize, t_c as usize],
                 ),
                 // An out-of-range texture vertex falls back to RuneLite
                 // `computeFaceUvs`'s no-texture-face basis rather than
@@ -6695,7 +6528,7 @@ pub(crate) fn capture_model_face(
     let vertex = |v: &ClipVertex| -> Result<GpuVertex, RenderLimit> {
         let mut vertex = match textured {
             Some((tex_id_plus_1, _, _)) => {
-                GpuVertex::textured(v.x, v.y, v.z, v.u, v.v, v.shade, alpha, tex_id_plus_1)?
+                GpuVertex::textured([v.x, v.y, v.z], [v.u, v.v], v.shade, alpha, tex_id_plus_1)?
             }
             None => GpuVertex::new(v.x, v.y, v.z, v.shade, alpha)?,
         };
@@ -6739,12 +6572,6 @@ fn projective_uv(
     (pack(u), pack(v))
 }
 
-/// `renderGround` for the wgpu capture: transform the ground's vertices
-/// to camera space, then mesh every face with its per-vertex colour-table
-/// shades (textured ground samples the model atlas with the quad-corner
-/// projective UV). Like the CPU pass, a ground with any vertex behind the
-/// near plane is skipped whole. The ground click raycast is kept: the
-/// sim's walk-dest pick reads `world.ground_x/z`.
 /// Mutable split-borrow of [`World`]'s ground-pick outputs so `render_ground`
 /// and `emit_ground` can borrow `&Ground` directly from `world.squares` without
 /// cloning the 260-byte `Ground` struct per visible tile every frame.
@@ -6756,7 +6583,12 @@ struct GroundPick<'a> {
     ground_z: &'a mut i32,
 }
 
-#[allow(clippy::too_many_arguments)]
+/// `renderGround` for the wgpu capture: transform the ground's vertices
+/// to camera space, then mesh every face with its per-vertex colour-table
+/// shades (textured ground samples the model atlas with the quad-corner
+/// projective UV). Like the CPU pass, a ground with any vertex behind the
+/// near plane is skipped whole. The ground click raycast is kept: the
+/// sim's walk-dest pick reads `world.ground_x/z`.
 fn emit_ground(
     pick: &mut GroundPick<'_>,
     pix: &mut Pix3DDraw,
@@ -6765,10 +6597,11 @@ fn emit_ground(
     ground: &Ground,
     tile_x: i32,
     tile_z: i32,
-    cam_x: &mut [i32; 6],
-    cam_y: &mut [i32; 6],
-    cam_z: &mut [i32; 6],
 ) -> Result<(), RenderLimit> {
+    // Camera-space vertices; a ground has at most six.
+    let mut cam_x = [0i32; 6];
+    let mut cam_y = [0i32; 6];
+    let mut cam_z = [0i32; 6];
     let vertex_count = ground.vertices();
     for i in 0..vertex_count {
         let mut x = ground.vertex_x[i] - cam.eye_x;
@@ -6818,7 +6651,9 @@ fn emit_ground(
             continue;
         }
 
-        if pick.click && inside_triangle(pick.click_x, pick.click_y, sy0, sy1, sy2, sx0, sx1, sx2) {
+        if pick.click
+            && inside_triangle(pick.click_x, pick.click_y, [sy0, sy1, sy2], [sx0, sx1, sx2])
+        {
             *pick.ground_x = tile_x;
             *pick.ground_z = tile_z;
         }
@@ -6883,9 +6718,9 @@ fn emit_ground(
             let (u1, v1) = uv(x1 as f32, y1 as f32, z1 as f32);
             let (u2, v2) = uv(x2 as f32, y2 as f32, z2 as f32);
             mesh.push(
-                GpuVertex::textured(x0, y0, z0, u0, v0, colour_a, 255, tex + 1)?,
-                GpuVertex::textured(x1, y1, z1, u1, v1, colour_b, 255, tex + 1)?,
-                GpuVertex::textured(x2, y2, z2, u2, v2, colour_c, 255, tex + 1)?,
+                GpuVertex::textured([x0, y0, z0], [u0, v0], colour_a, 255, tex + 1)?,
+                GpuVertex::textured([x1, y1, z1], [u1, v1], colour_b, 255, tex + 1)?,
+                GpuVertex::textured([x2, y2, z2], [u2, v2], colour_c, 255, tex + 1)?,
             )?;
         } else {
             let shade_of = |c: i32| match tex_average {
@@ -6902,18 +6737,17 @@ fn emit_ground(
     Ok(())
 }
 
-/// `renderQuickGround` for the GPU path: the 4-corner quad (two
-/// triangles) with the corner shade indices.
+/// `renderQuickGround` for the GPU path: the `(level, tile_x, tile_z)`
+/// tile's 4-corner quad (two triangles) with the corner shade indices.
 fn emit_quick_ground(
     world: &mut World,
     pix: &mut Pix3DDraw,
     mesh: &mut SceneMesh,
     cam: &SceneCam,
     ground: QuickGround,
-    level: i32,
-    tile_x: i32,
-    tile_z: i32,
+    tile: (i32, i32, i32),
 ) -> Result<(), RenderLimit> {
+    let (level, tile_x, tile_z) = tile;
     let mut x = [0i32; 4];
     let mut y = [0i32; 4];
     let mut z = [0i32; 4];
@@ -6986,12 +6820,8 @@ fn emit_quick_ground(
             && inside_triangle(
                 world.click_x,
                 world.click_y,
-                sy[2],
-                sy[3],
-                sy[1],
-                sx[2],
-                sx[3],
-                sx[1],
+                [sy[2], sy[3], sy[1]],
+                [sx[2], sx[3], sx[1]],
             )
         {
             world.ground_x = tile_x;
@@ -7004,9 +6834,27 @@ fn emit_quick_ground(
                 let (u3, v3) = projective_uv(corner(ba), corner(bb), corner(bc), corner(3));
                 let (u1, v1) = projective_uv(corner(ba), corner(bb), corner(bc), corner(1));
                 mesh.push(
-                    GpuVertex::textured(x[2], y[2], z[2], u2, v2, ground.colour_ne, 255, tex + 1)?,
-                    GpuVertex::textured(x[3], y[3], z[3], u3, v3, ground.colour_nw, 255, tex + 1)?,
-                    GpuVertex::textured(x[1], y[1], z[1], u1, v1, ground.colour_se, 255, tex + 1)?,
+                    GpuVertex::textured(
+                        [x[2], y[2], z[2]],
+                        [u2, v2],
+                        ground.colour_ne,
+                        255,
+                        tex + 1,
+                    )?,
+                    GpuVertex::textured(
+                        [x[3], y[3], z[3]],
+                        [u3, v3],
+                        ground.colour_nw,
+                        255,
+                        tex + 1,
+                    )?,
+                    GpuVertex::textured(
+                        [x[1], y[1], z[1]],
+                        [u1, v1],
+                        ground.colour_se,
+                        255,
+                        tex + 1,
+                    )?,
                 )?;
             } else {
                 mesh.push(
@@ -7024,12 +6872,8 @@ fn emit_quick_ground(
             && inside_triangle(
                 world.click_x,
                 world.click_y,
-                sy[0],
-                sy[1],
-                sy[3],
-                sx[0],
-                sx[1],
-                sx[3],
+                [sy[0], sy[1], sy[3]],
+                [sx[0], sx[1], sx[3]],
             )
         {
             world.ground_x = tile_x;
@@ -7041,9 +6885,27 @@ fn emit_quick_ground(
                 let (u1, v1) = projective_uv(corner(0), corner(1), corner(3), corner(1));
                 let (u3, v3) = projective_uv(corner(0), corner(1), corner(3), corner(3));
                 mesh.push(
-                    GpuVertex::textured(x[0], y[0], z[0], u0, v0, ground.colour_sw, 255, tex + 1)?,
-                    GpuVertex::textured(x[1], y[1], z[1], u1, v1, ground.colour_se, 255, tex + 1)?,
-                    GpuVertex::textured(x[3], y[3], z[3], u3, v3, ground.colour_nw, 255, tex + 1)?,
+                    GpuVertex::textured(
+                        [x[0], y[0], z[0]],
+                        [u0, v0],
+                        ground.colour_sw,
+                        255,
+                        tex + 1,
+                    )?,
+                    GpuVertex::textured(
+                        [x[1], y[1], z[1]],
+                        [u1, v1],
+                        ground.colour_se,
+                        255,
+                        tex + 1,
+                    )?,
+                    GpuVertex::textured(
+                        [x[3], y[3], z[3]],
+                        [u3, v3],
+                        ground.colour_nw,
+                        255,
+                        tex + 1,
+                    )?,
                 )?;
             } else {
                 mesh.push(
@@ -7070,11 +6932,11 @@ mod compact_vertex_tests {
             let signed = i32::from(bits as i16);
             let opposite = i32::from(!bits as i16);
             let vertex = GpuVertex::textured(
-                signed,
-                opposite,
-                signed,
-                u32::from(bits) | 0xabcd_0000,
-                u32::from(!bits) | 0x1234_0000,
+                [signed, opposite, signed],
+                [
+                    u32::from(bits) | 0xabcd_0000,
+                    u32::from(!bits) | 0x1234_0000,
+                ],
                 i32::from(bits) | 0x7654_0000,
                 0x95,
                 50,
@@ -7106,7 +6968,11 @@ mod compact_vertex_tests {
             for texture in 0..=50 {
                 for hclip in [false, true] {
                     let mut vertex = GpuVertex::textured(
-                        -32768, 32767, -1, 0x8000, 0x7fff, 0xbeef, alpha, texture,
+                        [-32768, 32767, -1],
+                        [0x8000, 0x7fff],
+                        0xbeef,
+                        alpha,
+                        texture,
                     )
                     .unwrap();
                     if hclip {
@@ -7144,8 +7010,7 @@ mod compact_vertex_tests {
             for value in values {
                 let mut position = [0, 0, 50];
                 position[axis] = value;
-                let result =
-                    GpuVertex::textured(position[0], position[1], position[2], 0, 0, 0, 255, 0);
+                let result = GpuVertex::textured(position, [0, 0], 0, 255, 0);
                 if i16::try_from(value).is_ok() {
                     assert_eq!(
                         result.unwrap().position(),
@@ -7227,7 +7092,8 @@ mod compact_vertex_tests {
     #[cfg(debug_assertions)]
     fn out_of_range_texture_ids_keep_the_existing_debug_assertion() {
         assert!(
-            std::panic::catch_unwind(|| GpuVertex::textured(0, 0, 50, 0, 0, 0, 255, 51)).is_err()
+            std::panic::catch_unwind(|| GpuVertex::textured([0, 0, 50], [0, 0], 0, 255, 51))
+                .is_err()
         );
     }
 }
@@ -7304,7 +7170,10 @@ mod near_plane_tests {
 
 #[cfg(test)]
 mod fill_java_order_tests {
-    use super::{fill_trace, sprite_farther_than, FillEvent, FillKind, RenderWorld};
+    use super::{
+        fill_trace, sprite_farther_than, FillEvent, FillKind, ModelContext, RenderWorld, SceneEye,
+        SpriteRank,
+    };
     use crate::config::Cache;
     use crate::core::World;
     use crate::dash3d::{Model, SceneModel, TerrainOverlayShape};
@@ -7314,31 +7183,34 @@ mod fill_java_order_tests {
     fn occlusion_cache_belongs_to_the_head_and_reuses_its_allocation() {
         let mut world = World::new(vec![vec![vec![0; 5]; 5]], 4, 1, 4);
         let cache = Cache::default();
+        let eye = SceneEye {
+            x: 64,
+            y: 0,
+            z: 64,
+            max_level: 0,
+            yaw: 0,
+            pitch: 128,
+        };
         let mut head = RenderWorld::new();
         assert!(head.occlusion_cycle.is_empty());
-        head.prepare_scene(&mut world, &cache, 0, 64, 0, 64, 0, 0, 128)
-            .unwrap();
+        head.prepare_scene(&mut world, &cache, 0, eye).unwrap();
         assert_eq!(head.occlusion_cycle.len(), 25);
         let allocation = head.occlusion_cycle.as_ptr();
         let capacity = head.occlusion_cycle.capacity();
         assert!(!head.ground_occluded(&mut world, 0, 0, 0));
         assert_eq!(head.occ_cycle(&world, 0, 0, 0), -head.cycle_no);
         let mut fresh = RenderWorld::new();
-        fresh
-            .prepare_scene(&mut world, &cache, 0, 64, 0, 64, 0, 0, 128)
-            .unwrap();
+        fresh.prepare_scene(&mut world, &cache, 0, eye).unwrap();
         assert_eq!(fresh.occ_cycle(&world, 0, 0, 0), 0);
         assert_ne!(fresh.occlusion_cycle.as_ptr(), allocation);
         world.reset_map();
-        head.prepare_scene(&mut world, &cache, 0, 64, 0, 64, 0, 0, 128)
-            .unwrap();
+        head.prepare_scene(&mut world, &cache, 0, eye).unwrap();
         assert_eq!(head.occlusion_cycle.as_ptr(), allocation);
         assert_eq!(head.occlusion_cycle.capacity(), capacity);
         assert!(!head.ground_occluded(&mut world, 0, 0, 0));
         assert_eq!(head.occ_cycle(&world, 0, 0, 0), -head.cycle_no);
         let mut larger = World::new(vec![vec![vec![0; 6]; 6]; 2], 5, 2, 5);
-        head.prepare_scene(&mut larger, &cache, 0, 64, 0, 64, 0, 0, 128)
-            .unwrap();
+        head.prepare_scene(&mut larger, &cache, 0, eye).unwrap();
         assert_eq!(head.occlusion_cycle.len(), 72);
         assert!(head.occlusion_cycle.iter().all(|&stamp| stamp == 0));
     }
@@ -7446,6 +7318,7 @@ mod fill_java_order_tests {
         world
     }
 
+    /// Place `model` as a `(width, length)`-tile scenery sprite at (`x`, `z`).
     fn place_scenery(
         rw: &mut RenderWorld,
         world: &mut World,
@@ -7453,8 +7326,7 @@ mod fill_java_order_tests {
         z: i32,
         model: Model,
         typecode: i32,
-        width: i32,
-        length: i32,
+        (width, length): (i32, i32),
     ) {
         world.add_scenery(0, x, z, 2000, typecode, 0, width, length, 0, 0, 0, 0, 0);
         let index = world.last_sprite_index().expect("sprite pushed");
@@ -7521,16 +7393,14 @@ mod fill_java_order_tests {
     /// (`drawFront` cleared). Full `render_all` on a 3-tile island lets
     /// checkAdjacent keep that closer tile waiting, so the Java body and
     /// the `drawFront` skip hide each other; this is the mid-frame state
-    /// fill actually reaches once the closer tile has been drawn.
+    /// fill actually reaches once the closer tile has been drawn. `eye` is
+    /// the scene `(x, z)` eye; `closer` and `wall` are `(x, z)` tiles.
     fn leftover_corner_wall_visit(
         world: &mut World,
         rw: &mut RenderWorld,
-        eye_x: i32,
-        eye_z: i32,
-        closer_x: i32,
-        closer_z: i32,
-        wall_x: i32,
-        wall_z: i32,
+        (eye_x, eye_z): (i32, i32),
+        (closer_x, closer_z): (i32, i32),
+        (wall_x, wall_z): (i32, i32),
     ) -> Vec<FillEvent> {
         Pix3D::init_colour_table(0.6);
         rw.reset_vis_calc(&game_distance_table(), 500, 800, 512, 334)
@@ -7543,8 +7413,20 @@ mod fill_java_order_tests {
             pix.set_render_clipping(&surface);
             pix.trans = 0;
             let cache = Cache::default();
-            rw.prepare_scene(world, &cache, 0, eye_x, 1950, eye_z, 3, 0, 128)
-                .unwrap();
+            rw.prepare_scene(
+                world,
+                &cache,
+                0,
+                SceneEye {
+                    x: eye_x,
+                    y: 1950,
+                    z: eye_z,
+                    max_level: 3,
+                    yaw: 0,
+                    pitch: 128,
+                },
+            )
+            .unwrap();
             if let Some(tile) = world
                 .squares
                 .slot_mut(0, closer_x as usize, closer_z as usize)
@@ -7556,8 +7438,11 @@ mod fill_java_order_tests {
                 world,
                 &mut pix,
                 &mut surface,
-                &cache,
-                0,
+                ModelContext {
+                    cache: &cache,
+                    loop_cycle: 0,
+                    varps: &[],
+                },
                 (0, wall_x, wall_z),
                 false,
             )
@@ -7568,11 +7453,22 @@ mod fill_java_order_tests {
 
     #[test]
     fn equal_tile_distance_prefers_larger_wrapping_xz() {
-        assert!(sprite_farther_than(2, 896, 1088, 2, 960, 1024, 1024, 1024));
-        assert!(!sprite_farther_than(2, 960, 1024, 2, 896, 1088, 1024, 1024));
-        assert!(sprite_farther_than(3, 0, 0, 2, 0, 0, 0, 0));
-        assert!(!sprite_farther_than(1, 0, 0, 2, 0, 0, 0, 0));
-        let wrapped = sprite_farther_than(1, 46341, 0, 1, 20000, 0, 0, 0);
+        let rank = |distance, x, z| SpriteRank { distance, x, z };
+        assert!(sprite_farther_than(
+            rank(2, 896, 1088),
+            rank(2, 960, 1024),
+            1024,
+            1024
+        ));
+        assert!(!sprite_farther_than(
+            rank(2, 960, 1024),
+            rank(2, 896, 1088),
+            1024,
+            1024
+        ));
+        assert!(sprite_farther_than(rank(3, 0, 0), rank(2, 0, 0), 0, 0));
+        assert!(!sprite_farther_than(rank(1, 0, 0), rank(2, 0, 0), 0, 0));
+        let wrapped = sprite_farther_than(rank(1, 46341, 0), rank(1, 20000, 0), 0, 0);
         let naive = (46341i64 * 46341) > (20000i64 * 20000);
         assert_ne!(
             wrapped, naive,
@@ -7596,11 +7492,11 @@ mod fill_java_order_tests {
     fn java_sides_after_corner_defers_buffer_until_later_visit() {
         let mut world = sparse_world(16, &[(6, 8), (7, 8), (7, 9)]);
         let mut rw = RenderWorld::new();
-        place_scenery(&mut rw, &mut world, 7, 8, ns_box_model(), 200, 1, 2);
-        place_scenery(&mut rw, &mut world, 6, 8, ns_box_model(), 300, 2, 1);
+        place_scenery(&mut rw, &mut world, 7, 8, ns_box_model(), 200, (1, 2));
+        place_scenery(&mut rw, &mut world, 6, 8, ns_box_model(), 300, (2, 1));
         place_wall(&mut rw, &mut world, 7, 8, 100, 16);
         let leftover =
-            leftover_corner_wall_visit(&mut world, &mut rw, 7 * 128, 10 * 128, 7, 9, 7, 8);
+            leftover_corner_wall_visit(&mut world, &mut rw, (7 * 128, 10 * 128), (7, 9), (7, 8));
         let wall_visit = leftover
             .iter()
             .find(|e| e.kind == FillKind::Visit && e.tile_x == 7 && e.tile_z == 8)
@@ -7617,8 +7513,8 @@ mod fill_java_order_tests {
 
         let mut world = sparse_world(16, &[(6, 8), (7, 8), (7, 9)]);
         let mut rw = RenderWorld::new();
-        place_scenery(&mut rw, &mut world, 7, 8, ns_box_model(), 200, 1, 2);
-        place_scenery(&mut rw, &mut world, 6, 8, ns_box_model(), 300, 2, 1);
+        place_scenery(&mut rw, &mut world, 7, 8, ns_box_model(), 200, (1, 2));
+        place_scenery(&mut rw, &mut world, 6, 8, ns_box_model(), 300, (2, 1));
         place_wall(&mut rw, &mut world, 7, 8, 100, 16);
         let full = render_traced(&mut world, &mut rw, 7 * 128, 10 * 128);
         assert!(
@@ -7672,8 +7568,8 @@ mod fill_java_order_tests {
     fn java_sprite_distance_tie_paints_farther_xz_first() {
         let mut world = flat_world(16);
         let mut rw = RenderWorld::new();
-        place_scenery(&mut rw, &mut world, 7, 7, ns_box_model(), 10, 1, 2);
-        place_scenery(&mut rw, &mut world, 6, 8, ns_box_model(), 20, 2, 1);
+        place_scenery(&mut rw, &mut world, 7, 7, ns_box_model(), 10, (1, 2));
+        place_scenery(&mut rw, &mut world, 6, 8, ns_box_model(), 20, (2, 1));
         let events = render_traced(&mut world, &mut rw, 8 * 128, 8 * 128);
         let order: Vec<i32> = events
             .iter()

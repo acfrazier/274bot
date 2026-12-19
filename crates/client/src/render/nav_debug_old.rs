@@ -13,10 +13,9 @@ use crate::graphics::{Pix2D, Pix3D};
 use crate::render::draw::get_av_h;
 use crate::render::Renderer;
 
-#[allow(unused_imports)]
 use crate::render::nav_debug::{
-    NavDebugCell, NavDebugColors, NavDebugHull, NavDebugPaint, CORNER_NE, CORNER_NW, CORNER_SE,
-    CORNER_SW, FACE_E, FACE_N, FACE_S, FACE_W,
+    NavDebugCell, NavDebugColors, NavDebugHull, CORNER_NE, CORNER_NW, CORNER_SE, CORNER_SW, FACE_E,
+    FACE_N, FACE_S, FACE_W,
 };
 
 /// rs2b0t `resolveNavPathPaintTheme` alphas (0..256; `Pix3D.trans` is the
