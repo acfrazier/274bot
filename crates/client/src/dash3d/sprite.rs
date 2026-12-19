@@ -41,6 +41,10 @@ pub struct Sprite {
 }
 
 impl Sprite {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors the TS Sprite constructor; core/world.rs passes the placement positionally"
+    )]
     pub fn new(
         level: i32,
         y: i32,

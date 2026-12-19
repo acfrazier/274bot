@@ -23,6 +23,10 @@ pub struct ClientLocAnim {
 }
 
 impl ClientLocAnim {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors the TS ClientLocAnim constructor; render/world.rs passes the loc inputs positionally"
+    )]
     pub fn new(
         cache: &Cache,
         index: i32,

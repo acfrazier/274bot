@@ -151,7 +151,7 @@ impl ClientEntity {
             let dx = x - self.route_x[0];
             let dz = z - self.route_z[0];
 
-            if dx >= -8 && dx <= 8 && dz >= -8 && dz <= 8 {
+            if (-8..=8).contains(&dx) && (-8..=8).contains(&dz) {
                 if self.route_length < 9 {
                     self.route_length += 1;
                 }
@@ -290,11 +290,11 @@ impl ClientEntity {
             delta_yaw -= 2048;
         }
         let mut seq_id = self.walkanim_b;
-        if delta_yaw >= -256 && delta_yaw <= 256 {
+        if (-256..=256).contains(&delta_yaw) {
             seq_id = self.walkanim;
-        } else if delta_yaw >= 256 && delta_yaw < 768 {
+        } else if (256..768).contains(&delta_yaw) {
             seq_id = self.walkanim_l;
-        } else if delta_yaw >= -768 && delta_yaw <= -256 {
+        } else if (-768..=-256).contains(&delta_yaw) {
             seq_id = self.walkanim_r;
         }
         if seq_id == -1 {

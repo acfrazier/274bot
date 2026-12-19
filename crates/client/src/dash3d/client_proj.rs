@@ -44,6 +44,10 @@ pub struct ClientProj {
 }
 
 impl ClientProj {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors the TS ClientProj constructor; the zone packet handlers pass the fields positionally"
+    )]
     pub fn new(
         spotanim: i32,
         level: i32,

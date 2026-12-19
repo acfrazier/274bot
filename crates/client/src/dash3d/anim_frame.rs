@@ -3,7 +3,7 @@
 // unpack share one private `AnimBase` allocation (matching TS object share).
 // `get` returns a fully owned public clone so the store lock and private
 // Arc never leak into callers.
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use crate::dash3d::anim_base::AnimBase;
 use crate::io::Packet;
@@ -48,15 +48,15 @@ struct PrivateStore {
 // Process-wide by design: the decoded frame tables are the TS `AnimFrame`
 // statics shared by every client; the data is immutable once `unpack`ed, so
 // the `Mutex` only serialises concurrent access (see `Model::STORE`).
-static STORE: OnceLock<Mutex<PrivateStore>> = OnceLock::new();
-
-fn store() -> &'static Mutex<PrivateStore> {
-    STORE.get_or_init(|| {
-        Mutex::new(PrivateStore {
-            list: Vec::new(),
-            opaque: Vec::new(),
-        })
+static STORE: LazyLock<Mutex<PrivateStore>> = LazyLock::new(|| {
+    Mutex::new(PrivateStore {
+        list: Vec::new(),
+        opaque: Vec::new(),
     })
+});
+
+fn store() -> MutexGuard<'static, PrivateStore> {
+    STORE.lock().expect("anim frame store lock poisoned")
 }
 
 impl PrivateFrame {
@@ -81,7 +81,7 @@ impl AnimFrame {
     /// Grow-only: a later client's `maininit` must not drop already-unpacked
     /// frames (the store is process-wide).
     pub fn init(total: i32) {
-        let mut s = store().lock().unwrap();
+        let mut s = store();
         let need = total as usize + 1;
         if s.list.len() < need {
             s.list.resize(need, None);
@@ -133,7 +133,7 @@ impl AnimFrame {
         let mut temp_ty = [0i32; 500];
         let mut temp_tz = [0i32; 500];
 
-        let mut s = store().lock().unwrap();
+        let mut s = store();
         // `total` is the number of frames in this archive entry, not the
         // global frame-id space. Cube seq 1133's first frame is 8483.
         // Grow to fit each `id` (and keep `opaque` in lockstep).
@@ -238,7 +238,7 @@ impl AnimFrame {
     /// frame (the store is process-wide, so callers cannot hold a borrow).
     /// The private Arc is not retained on the result.
     pub fn get(id: i32) -> Option<AnimFrame> {
-        let s = store().lock().unwrap();
+        let s = store();
         s.list
             .get(id as usize)
             .and_then(Option::as_ref)
@@ -248,7 +248,7 @@ impl AnimFrame {
     /// Read only the delay under the store lock, without cloning transforms.
     /// Look up each time so later archive publication remains visible.
     pub(crate) fn delay(id: i32) -> Option<i32> {
-        let s = store().lock().unwrap();
+        let s = store();
         s.list
             .get(id as usize)
             .and_then(Option::as_ref)
@@ -411,23 +411,25 @@ mod tests {
 
         // Transparency group marks the frame non-opaque.
         {
-            let s = store().lock().unwrap();
+            let s = store();
             assert_eq!(s.opaque.get(ID_A as usize).copied(), Some(false));
             // Frame B never hit the transparency group.
             assert_eq!(s.opaque.get(ID_B as usize).copied(), Some(true));
         }
 
         // Model vertex translate via frame A group 1 label 1.
-        let mut model = Model::default();
-        model.num_points = 2;
-        model.point_x = Some(vec![10, 100]);
-        model.point_y = Some(vec![20, 200]);
-        model.point_z = Some(vec![30, 300]);
-        model.label_vertices = Some(vec![
-            Some(vec![0]), // label 0
-            Some(vec![1]), // label 1 → point 1
-            Some(vec![0]),
-        ]);
+        let mut model = Model {
+            num_points: 2,
+            point_x: Some(vec![10, 100]),
+            point_y: Some(vec![20, 200]),
+            point_z: Some(vec![30, 300]),
+            label_vertices: Some(vec![
+                Some(vec![0]), // label 0
+                Some(vec![1]), // label 1 → point 1
+                Some(vec![0]),
+            ]),
+            ..Model::default()
+        };
         model.animate(ID_A as i32);
         // ORIGIN (label 0) updates origin only; TRANSLATE applies (1,-2,3) to label 1.
         // SCALE on label 0 with defaults 128 is identity relative to origin.
@@ -574,7 +576,7 @@ mod tests {
         };
         let frame = AnimFrame {
             delay: 1,
-            base: Some(base.clone()),
+            base: Some(base),
             size: 0,
             ti: Some(vec![]),
             tx: Some(vec![]),
@@ -598,7 +600,7 @@ mod tests {
     const OWN_E: u16 = 43014;
 
     fn private_base(id: i32) -> Option<Arc<AnimBase>> {
-        let s = store().lock().unwrap();
+        let s = store();
         s.list
             .get(id as usize)
             .and_then(Option::as_ref)
@@ -706,26 +708,28 @@ mod tests {
     /// group 2 / label 1 is secondary (walkmerge). Skeleton types
     /// ORIGIN, TRANSLATE, TRANSLATE.
     fn membership_model() -> Model {
-        let mut model = Model::default();
-        model.num_points = 2;
-        model.point_x = Some(vec![0, 0]);
-        model.point_y = Some(vec![0, 0]);
-        model.point_z = Some(vec![0, 0]);
-        model.label_vertices = Some(vec![Some(vec![0]), Some(vec![1])]);
-        model
+        Model {
+            num_points: 2,
+            point_x: Some(vec![0, 0]),
+            point_y: Some(vec![0, 0]),
+            point_z: Some(vec![0, 0]),
+            label_vertices: Some(vec![Some(vec![0]), Some(vec![1])]),
+            ..Model::default()
+        }
     }
 
     /// v0 origin source, v1 scaled walkmerge vertex, v2 primary-only
     /// translate target (not asserted: primary membership is the other
     /// fixture). Skeleton ORIGIN, TRANSLATE, SCALE.
     fn origin_model() -> Model {
-        let mut model = Model::default();
-        model.num_points = 3;
-        model.point_x = Some(vec![10, 50, 0]);
-        model.point_y = Some(vec![20, 20, 0]);
-        model.point_z = Some(vec![30, 30, 0]);
-        model.label_vertices = Some(vec![Some(vec![0]), Some(vec![1]), Some(vec![2])]);
-        model
+        Model {
+            num_points: 3,
+            point_x: Some(vec![10, 50, 0]),
+            point_y: Some(vec![20, 20, 0]),
+            point_z: Some(vec![30, 30, 0]),
+            label_vertices: Some(vec![Some(vec![0]), Some(vec![1]), Some(vec![2])]),
+            ..Model::default()
+        }
     }
 
     /// Primary walkmerge membership is Java `!=` (type 0 always).

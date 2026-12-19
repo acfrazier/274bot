@@ -1,7 +1,6 @@
 // Port of `~/experiments/Server/webclient/src/dash3d/CollisionFlag.ts`.
 // `WR_GRND` is the flag `CollisionMap.blockGround` sets; the `WALK_BLOCKED`
 // name from the task brief does not exist in the TS source.
-#![allow(dead_code)]
 
 pub struct CollisionFlag;
 

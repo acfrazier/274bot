@@ -12,7 +12,7 @@
 // singleton and shared-array `copyForAnim`/`set` aliasing are replaced with
 // owned copies: single-threaded behaviour is identical and the port stays
 // `Send`.
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use crate::render::budget::{BudgetCharge, ByteBudget, RenderBudget, RenderLimit, RenderResource};
 
@@ -105,6 +105,20 @@ fn store() -> &'static Mutex<ModelStore> {
         })
     })
 }
+
+/// The metadata store for callers that treat a poisoned lock as fatal.
+fn lock_store() -> MutexGuard<'static, ModelStore> {
+    store().lock().expect("model metadata store lock poisoned")
+}
+
+// `expect` messages for the TS non-null geometry reads: every constructor
+// allocates these arrays alongside the count that indexes them.
+const VERTICES: &str = "model has vertex arrays for num_points";
+const FACES: &str = "model has face vertex arrays for num_faces";
+const TEXTURES: &str = "model has texture axes for num_t";
+const UNLIT_COLOURS: &str = "unlit model keeps its face colours";
+const LIT_COLOURS: &str = "lit model has per-vertex face colours";
+const NORMALS: &str = "calculate_normals allocated point normals and face colours";
 
 pub struct Model {
     pub links: Links,
@@ -248,7 +262,10 @@ impl Clone for Model {
 
 /// A model container that allocates budget metadata only for charged geometry.
 /// The uncharged variant keeps the legacy inline layout in caches and scenes.
-#[allow(clippy::large_enum_variant)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "uncharged models stay inline in caches and scenes; the const assert below pins RenderModel to Model's size"
+)]
 pub enum RenderModel {
     Uncharged(Model),
     Charged {
@@ -412,7 +429,10 @@ impl RenderModel {
         self.resize_render_charge(budget, self.as_ref().retained_bytes())
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors calculate_normals plus the budget; config/*_type.rs pass the light positionally"
+    )]
     pub fn try_calculate_normals_for_render(
         &mut self,
         ambient: i32,
@@ -949,7 +969,7 @@ impl Model {
     /// snapshot inject is process-wide). The provider is replaced so a
     /// later OnDemand can still fetch misses.
     pub fn init(total: i32, provider: Box<dyn ModelProvider + Send>) {
-        let mut s = store().lock().unwrap();
+        let mut s = lock_store();
         if s.meta.len() < total as usize {
             s.meta.resize_with(total as usize, || None);
         }
@@ -963,19 +983,22 @@ impl Model {
     /// tests are a separate crate and see the lib's public API only.
     pub fn reset_for_tests() {
         {
-            let mut s = store().lock().unwrap();
+            let mut s = lock_store();
             s.meta.clear();
             s.provider = None;
             s.loaded = 0;
         }
-        GeometryStore::instance().lock().unwrap().clear();
+        GeometryStore::instance()
+            .lock()
+            .expect("geometry store lock poisoned")
+            .clear();
         crate::render::store::reset_render_model_index();
     }
 
     /// `Model.unpack(id, src)` from client-ts; parses the 18-byte trailer and
     /// stores the section offsets so `load` can decode lazily.
     pub fn unpack(id: i32, src: Option<&[u8]>) {
-        let mut s = store().lock().unwrap();
+        let mut s = lock_store();
         if id as usize >= s.meta.len() {
             s.meta.resize_with(id as usize + 1, || None);
         }
@@ -1112,12 +1135,14 @@ impl Model {
     /// provider instead of serving a stale decode (Task 5).
     pub fn unload(id: i32) {
         {
-            let mut s = store().lock().unwrap();
+            let mut s = lock_store();
             if (id as usize) < s.meta.len() {
                 s.meta[id as usize] = None;
             }
         }
-        let mut geometry = GeometryStore::instance().lock().unwrap();
+        let mut geometry = GeometryStore::instance()
+            .lock()
+            .expect("geometry store lock poisoned");
         geometry.remove_model(id);
     }
 
@@ -1137,7 +1162,9 @@ impl Model {
     /// renderers that resolve the same model id get the same `Arc` (the
     /// store's load-count stays 1).
     pub fn load_shared(id: i32) -> Option<Arc<RenderModel>> {
-        let mut store = GeometryStore::instance().lock().unwrap();
+        let mut store = GeometryStore::instance()
+            .lock()
+            .expect("geometry store lock poisoned");
         if let Some(shared) = store.find_model(id) {
             return Some(shared);
         }
@@ -1152,7 +1179,7 @@ impl Model {
     /// concurrent scene build would then skip that loc). `pub(super)` so the
     /// shared store can decode on a miss without routing back through `load`.
     pub(super) fn load_raw(id: i32) -> Option<Model> {
-        let mut s = store().lock().unwrap();
+        let mut s = lock_store();
         let meta = s.meta.get(id as usize)?.as_ref()?;
         meta.src.as_ref()?;
         let model = Self::decode(meta);
@@ -1162,7 +1189,7 @@ impl Model {
 
     /// `Model.requestDownload(id)` from client-ts.
     pub fn request_download(id: i32) -> bool {
-        let mut s = store().lock().unwrap();
+        let mut s = lock_store();
         if s.meta.get(id as usize).and_then(|m| m.as_ref()).is_none() {
             if let Some(provider) = s.provider.as_mut() {
                 provider.request_model(id);
@@ -1174,41 +1201,32 @@ impl Model {
 
     fn decode(meta: &ModelMeta) -> Model {
         let src = meta.src.as_deref().expect("model meta has data");
-        let mut model = Model::default();
-        model.num_points = meta.num_points;
-        model.num_faces = meta.num_faces;
-        model.num_t = meta.num_t;
+        let num_points = meta.num_points as usize;
+        let num_faces = meta.num_faces as usize;
+        let num_t = meta.num_t as usize;
 
-        model.point_x = Some(vec![0; meta.num_points as usize]);
-        model.point_y = Some(vec![0; meta.num_points as usize]);
-        model.point_z = Some(vec![0; meta.num_points as usize]);
+        let mut point_x = vec![0; num_points];
+        let mut point_y = vec![0; num_points];
+        let mut point_z = vec![0; num_points];
 
-        model.face_vertex_a = Some(vec![0; meta.num_faces as usize]);
-        model.face_vertex_b = Some(vec![0; meta.num_faces as usize]);
-        model.face_vertex_c = Some(vec![0; meta.num_faces as usize]);
+        let mut face_vertex_a = vec![0; num_faces];
+        let mut face_vertex_b = vec![0; num_faces];
+        let mut face_vertex_c = vec![0; num_faces];
 
-        model.face_texture_p = Some(vec![0; meta.num_t as usize]);
-        model.face_texture_m = Some(vec![0; meta.num_t as usize]);
-        model.face_texture_n = Some(vec![0; meta.num_t as usize]);
+        let mut face_texture_p = vec![0; num_t];
+        let mut face_texture_m = vec![0; num_t];
+        let mut face_texture_n = vec![0; num_t];
 
-        if meta.vertex_label_offset >= 0 {
-            model.vertex_label = Some(vec![0; meta.num_points as usize]);
-        }
-        if meta.face_render_type_offset >= 0 {
-            model.face_render_type = Some(vec![0; meta.num_faces as usize]);
-        }
-        if meta.face_priority_offset >= 0 {
-            model.face_priority = Some(vec![0; meta.num_faces as usize]);
+        let mut vertex_label = (meta.vertex_label_offset >= 0).then(|| vec![0; num_points]);
+        let mut face_render_type = (meta.face_render_type_offset >= 0).then(|| vec![0; num_faces]);
+        let (mut face_priority, priority) = if meta.face_priority_offset >= 0 {
+            (Some(vec![0; num_faces]), 0)
         } else {
-            model.priority = -meta.face_priority_offset - 1;
-        }
-        if meta.face_alpha_offset >= 0 {
-            model.face_alpha = Some(vec![0; meta.num_faces as usize]);
-        }
-        if meta.face_label_offset >= 0 {
-            model.face_label = Some(vec![0; meta.num_faces as usize]);
-        }
-        model.face_colour = Some(vec![0; meta.num_faces as usize]);
+            (None, -meta.face_priority_offset - 1)
+        };
+        let mut face_alpha = (meta.face_alpha_offset >= 0).then(|| vec![0; num_faces]);
+        let mut face_label = (meta.face_label_offset >= 0).then(|| vec![0; num_faces]);
+        let mut face_colour = vec![0; num_faces];
 
         let mut point1 = ModelCursor::at(src, meta.vertex_order_offset as usize);
         let mut point2 = ModelCursor::at(src, meta.vertex_x_offset as usize);
@@ -1219,7 +1237,7 @@ impl Model {
         let mut dx = 0;
         let mut dy = 0;
         let mut dz = 0;
-        for v in 0..meta.num_points as usize {
+        for v in 0..num_points {
             let order = point1.g1();
             let mut x = 0;
             if order & 0x1 != 0 {
@@ -1234,21 +1252,15 @@ impl Model {
                 z = point4.gsmarts();
             }
 
-            if let Some(px) = model.point_x.as_mut() {
-                px[v] = dx + x;
-            }
-            if let Some(py) = model.point_y.as_mut() {
-                py[v] = dy + y;
-            }
-            if let Some(pz) = model.point_z.as_mut() {
-                pz[v] = dz + z;
-            }
+            point_x[v] = dx + x;
+            point_y[v] = dy + y;
+            point_z[v] = dz + z;
 
-            dx = model.point_x.as_ref().unwrap()[v];
-            dy = model.point_y.as_ref().unwrap()[v];
-            dz = model.point_z.as_ref().unwrap()[v];
+            dx = point_x[v];
+            dy = point_y[v];
+            dz = point_z[v];
 
-            if let Some(vl) = model.vertex_label.as_mut() {
+            if let Some(vl) = vertex_label.as_mut() {
                 vl[v] = point5.g1();
             }
         }
@@ -1259,18 +1271,18 @@ impl Model {
         let mut face4 = ModelCursor::at(src, meta.face_alpha_offset.max(0) as usize);
         let mut face5 = ModelCursor::at(src, meta.face_label_offset.max(0) as usize);
 
-        for f in 0..meta.num_faces as usize {
-            model.face_colour.as_mut().unwrap()[f] = face1.g2();
-            if let Some(rt) = model.face_render_type.as_mut() {
+        for f in 0..num_faces {
+            face_colour[f] = face1.g2();
+            if let Some(rt) = face_render_type.as_mut() {
                 rt[f] = face2.g1();
             }
-            if let Some(fp) = model.face_priority.as_mut() {
+            if let Some(fp) = face_priority.as_mut() {
                 fp[f] = face3.g1();
             }
-            if let Some(fa) = model.face_alpha.as_mut() {
+            if let Some(fa) = face_alpha.as_mut() {
                 fa[f] = face4.g1();
             }
-            if let Some(fl) = model.face_label.as_mut() {
+            if let Some(fl) = face_label.as_mut() {
                 fl[f] = face5.g1();
             }
         }
@@ -1282,7 +1294,7 @@ impl Model {
         let mut b = 0;
         let mut c = 0;
         let mut last = 0;
-        for f in 0..meta.num_faces as usize {
+        for f in 0..num_faces {
             let order = vertex2.g1();
             if order == 1 {
                 a = vertex1.gsmarts() + last;
@@ -1298,35 +1310,54 @@ impl Model {
                 c = vertex1.gsmarts() + last;
                 last = c;
             } else if order == 4 {
-                let tmp = a;
-                a = b;
-                b = tmp;
+                std::mem::swap(&mut a, &mut b);
                 c = vertex1.gsmarts() + last;
                 last = c;
             }
 
-            model.face_vertex_a.as_mut().unwrap()[f] = a;
-            model.face_vertex_b.as_mut().unwrap()[f] = b;
-            model.face_vertex_c.as_mut().unwrap()[f] = c;
+            face_vertex_a[f] = a;
+            face_vertex_b[f] = b;
+            face_vertex_c[f] = c;
         }
 
         if meta.num_t > 0 {
             let mut axis = ModelCursor::at(src, meta.face_texture_axis_offset as usize);
-            for f in 0..meta.num_t as usize {
-                model.face_texture_p.as_mut().unwrap()[f] = axis.g2();
-                model.face_texture_m.as_mut().unwrap()[f] = axis.g2();
-                model.face_texture_n.as_mut().unwrap()[f] = axis.g2();
+            for f in 0..num_t {
+                face_texture_p[f] = axis.g2();
+                face_texture_m[f] = axis.g2();
+                face_texture_n[f] = axis.g2();
             }
         }
 
-        model
+        Model {
+            num_points: meta.num_points,
+            point_x: Some(point_x),
+            point_y: Some(point_y),
+            point_z: Some(point_z),
+            num_faces: meta.num_faces,
+            face_vertex_a: Some(face_vertex_a),
+            face_vertex_b: Some(face_vertex_b),
+            face_vertex_c: Some(face_vertex_c),
+            face_render_type,
+            face_priority,
+            face_alpha,
+            face_colour: Some(face_colour),
+            priority,
+            num_t: meta.num_t,
+            face_texture_p: Some(face_texture_p),
+            face_texture_m: Some(face_texture_m),
+            face_texture_n: Some(face_texture_n),
+            vertex_label,
+            face_label,
+            ..Model::default()
+        }
     }
 
     /// `Model.combineForAnim(models, count)` from client-ts; dedupes vertices
     /// through `addPoint` and copies render metadata.
     pub fn combine_for_anim<T: AsRef<Model>>(models: &[Option<T>], count: usize) -> Model {
         let mut combined = Model::default();
-        store().lock().unwrap().loaded += 1;
+        lock_store().loaded += 1;
 
         let mut copy_render_type = false;
         let mut copy_priority = false;
@@ -1362,29 +1393,25 @@ impl Model {
             }
         }
 
+        // `add_point` dedupes into the combined vertex arrays; the face
+        // arrays are filled here and attached once the merge is done.
+        let num_faces = combined.num_faces as usize;
+        let num_t = combined.num_t as usize;
         combined.point_x = Some(vec![0; combined.num_points as usize]);
         combined.point_y = Some(vec![0; combined.num_points as usize]);
         combined.point_z = Some(vec![0; combined.num_points as usize]);
         combined.vertex_label = Some(vec![0; combined.num_points as usize]);
-        combined.face_vertex_a = Some(vec![0; combined.num_faces as usize]);
-        combined.face_vertex_b = Some(vec![0; combined.num_faces as usize]);
-        combined.face_vertex_c = Some(vec![0; combined.num_faces as usize]);
-        combined.face_texture_p = Some(vec![0; combined.num_t as usize]);
-        combined.face_texture_m = Some(vec![0; combined.num_t as usize]);
-        combined.face_texture_n = Some(vec![0; combined.num_t as usize]);
-        if copy_render_type {
-            combined.face_render_type = Some(vec![0; combined.num_faces as usize]);
-        }
-        if copy_priority {
-            combined.face_priority = Some(vec![0; combined.num_faces as usize]);
-        }
-        if copy_alpha {
-            combined.face_alpha = Some(vec![0; combined.num_faces as usize]);
-        }
-        if copy_labels {
-            combined.face_label = Some(vec![0; combined.num_faces as usize]);
-        }
-        combined.face_colour = Some(vec![0; combined.num_faces as usize]);
+        let mut face_vertex_a = vec![0; num_faces];
+        let mut face_vertex_b = vec![0; num_faces];
+        let mut face_vertex_c = vec![0; num_faces];
+        let mut face_texture_p = vec![0; num_t];
+        let mut face_texture_m = vec![0; num_t];
+        let mut face_texture_n = vec![0; num_t];
+        let mut face_render_type = copy_render_type.then(|| vec![0; num_faces]);
+        let mut face_priority = copy_priority.then(|| vec![0; num_faces]);
+        let mut face_alpha = copy_alpha.then(|| vec![0; num_faces]);
+        let mut face_label = copy_labels.then(|| vec![0; num_faces]);
+        let mut face_colour = vec![0; num_faces];
 
         combined.num_points = 0;
         combined.num_faces = 0;
@@ -1393,61 +1420,56 @@ impl Model {
         for model in models.iter().take(count).flatten() {
             let model = model.as_ref();
             for f in 0..model.num_faces as usize {
-                if copy_render_type {
-                    if let Some(src) = &model.face_render_type {
-                        if let Some(dst) = combined.face_render_type.as_mut() {
-                            dst[combined.num_faces as usize] = src[f];
-                        }
-                    } else if let Some(dst) = combined.face_render_type.as_mut() {
-                        dst[combined.num_faces as usize] = 0;
-                    }
+                let face = combined.num_faces as usize;
+                if let Some(dst) = face_render_type.as_mut() {
+                    dst[face] = model.face_render_type.as_ref().map_or(0, |src| src[f]);
                 }
-                if copy_priority {
-                    if let Some(src) = &model.face_priority {
-                        if let Some(dst) = combined.face_priority.as_mut() {
-                            dst[combined.num_faces as usize] = src[f];
-                        }
-                    } else if let Some(dst) = combined.face_priority.as_mut() {
-                        dst[combined.num_faces as usize] = model.priority;
-                    }
+                if let Some(dst) = face_priority.as_mut() {
+                    dst[face] = model
+                        .face_priority
+                        .as_ref()
+                        .map_or(model.priority, |src| src[f]);
                 }
-                if copy_alpha {
-                    if let Some(src) = &model.face_alpha {
-                        if let Some(dst) = combined.face_alpha.as_mut() {
-                            dst[combined.num_faces as usize] = src[f];
-                        }
-                    } else if let Some(dst) = combined.face_alpha.as_mut() {
-                        dst[combined.num_faces as usize] = 0;
-                    }
+                if let Some(dst) = face_alpha.as_mut() {
+                    dst[face] = model.face_alpha.as_ref().map_or(0, |src| src[f]);
                 }
-                if copy_labels {
-                    if let Some(src) = &model.face_label {
-                        combined.face_label.as_mut().unwrap()[combined.num_faces as usize] = src[f];
-                    }
+                if let (Some(dst), Some(src)) = (face_label.as_mut(), &model.face_label) {
+                    dst[face] = src[f];
                 }
 
-                combined.face_colour.as_mut().unwrap()[combined.num_faces as usize] =
-                    model.face_colour.as_ref().unwrap()[f];
-                combined.face_vertex_a.as_mut().unwrap()[combined.num_faces as usize] =
-                    combined.add_point(model, model.face_vertex_a.as_ref().unwrap()[f]);
-                combined.face_vertex_b.as_mut().unwrap()[combined.num_faces as usize] =
-                    combined.add_point(model, model.face_vertex_b.as_ref().unwrap()[f]);
-                combined.face_vertex_c.as_mut().unwrap()[combined.num_faces as usize] =
-                    combined.add_point(model, model.face_vertex_c.as_ref().unwrap()[f]);
+                face_colour[face] = model.face_colour.as_ref().expect(UNLIT_COLOURS)[f];
+                face_vertex_a[face] =
+                    combined.add_point(model, model.face_vertex_a.as_ref().expect(FACES)[f]);
+                face_vertex_b[face] =
+                    combined.add_point(model, model.face_vertex_b.as_ref().expect(FACES)[f]);
+                face_vertex_c[face] =
+                    combined.add_point(model, model.face_vertex_c.as_ref().expect(FACES)[f]);
                 combined.num_faces += 1;
             }
 
             for f in 0..model.num_t as usize {
-                combined.face_texture_p.as_mut().unwrap()[combined.num_t as usize] =
-                    combined.add_point(model, model.face_texture_p.as_ref().unwrap()[f]);
-                combined.face_texture_m.as_mut().unwrap()[combined.num_t as usize] =
-                    combined.add_point(model, model.face_texture_m.as_ref().unwrap()[f]);
-                combined.face_texture_n.as_mut().unwrap()[combined.num_t as usize] =
-                    combined.add_point(model, model.face_texture_n.as_ref().unwrap()[f]);
+                let t = combined.num_t as usize;
+                face_texture_p[t] =
+                    combined.add_point(model, model.face_texture_p.as_ref().expect(TEXTURES)[f]);
+                face_texture_m[t] =
+                    combined.add_point(model, model.face_texture_m.as_ref().expect(TEXTURES)[f]);
+                face_texture_n[t] =
+                    combined.add_point(model, model.face_texture_n.as_ref().expect(TEXTURES)[f]);
                 combined.num_t += 1;
             }
         }
 
+        combined.face_vertex_a = Some(face_vertex_a);
+        combined.face_vertex_b = Some(face_vertex_b);
+        combined.face_vertex_c = Some(face_vertex_c);
+        combined.face_texture_p = Some(face_texture_p);
+        combined.face_texture_m = Some(face_texture_m);
+        combined.face_texture_n = Some(face_texture_n);
+        combined.face_render_type = face_render_type;
+        combined.face_priority = face_priority;
+        combined.face_alpha = face_alpha;
+        combined.face_label = face_label;
+        combined.face_colour = Some(face_colour);
         combined
     }
 
@@ -1455,7 +1477,7 @@ impl Model {
     /// with their precomputed vertex colours.
     pub fn combine<T: AsRef<Model>>(models: &[T], count: usize) -> Model {
         let mut combined = Model::default();
-        store().lock().unwrap().loaded += 1;
+        lock_store().loaded += 1;
 
         let mut copy_render_type = false;
         let mut copy_priority = false;
@@ -1491,30 +1513,25 @@ impl Model {
             }
         }
 
-        combined.point_x = Some(vec![0; combined.num_points as usize]);
-        combined.point_y = Some(vec![0; combined.num_points as usize]);
-        combined.point_z = Some(vec![0; combined.num_points as usize]);
-        combined.face_vertex_a = Some(vec![0; combined.num_faces as usize]);
-        combined.face_vertex_b = Some(vec![0; combined.num_faces as usize]);
-        combined.face_vertex_c = Some(vec![0; combined.num_faces as usize]);
-        combined.face_colour_a = Some(vec![0; combined.num_faces as usize]);
-        combined.face_colour_b = Some(vec![0; combined.num_faces as usize]);
-        combined.face_colour_c = Some(vec![0; combined.num_faces as usize]);
-        combined.face_texture_p = Some(vec![0; combined.num_t as usize]);
-        combined.face_texture_m = Some(vec![0; combined.num_t as usize]);
-        combined.face_texture_n = Some(vec![0; combined.num_t as usize]);
-        if copy_render_type {
-            combined.face_render_type = Some(vec![0; combined.num_faces as usize]);
-        }
-        if copy_priority {
-            combined.face_priority = Some(vec![0; combined.num_faces as usize]);
-        }
-        if copy_alpha {
-            combined.face_alpha = Some(vec![0; combined.num_faces as usize]);
-        }
-        if copy_colour {
-            combined.face_colour = Some(vec![0; combined.num_faces as usize]);
-        }
+        let num_points = combined.num_points as usize;
+        let num_faces = combined.num_faces as usize;
+        let num_t = combined.num_t as usize;
+        let mut point_x = vec![0; num_points];
+        let mut point_y = vec![0; num_points];
+        let mut point_z = vec![0; num_points];
+        let mut face_vertex_a = vec![0; num_faces];
+        let mut face_vertex_b = vec![0; num_faces];
+        let mut face_vertex_c = vec![0; num_faces];
+        let mut face_colour_a = vec![0; num_faces];
+        let mut face_colour_b = vec![0; num_faces];
+        let mut face_colour_c = vec![0; num_faces];
+        let mut face_texture_p = vec![0; num_t];
+        let mut face_texture_m = vec![0; num_t];
+        let mut face_texture_n = vec![0; num_t];
+        let mut face_render_type = copy_render_type.then(|| vec![0; num_faces]);
+        let mut face_priority = copy_priority.then(|| vec![0; num_faces]);
+        let mut face_alpha = copy_alpha.then(|| vec![0; num_faces]);
+        let mut face_colour = copy_colour.then(|| vec![0; num_faces]);
 
         combined.num_points = 0;
         combined.num_faces = 0;
@@ -1524,77 +1541,69 @@ impl Model {
             let model = model.as_ref();
             let vertex_count = combined.num_points;
             for v in 0..model.num_points as usize {
-                combined.point_x.as_mut().unwrap()[combined.num_points as usize] =
-                    model.point_x.as_ref().unwrap()[v];
-                combined.point_y.as_mut().unwrap()[combined.num_points as usize] =
-                    model.point_y.as_ref().unwrap()[v];
-                combined.point_z.as_mut().unwrap()[combined.num_points as usize] =
-                    model.point_z.as_ref().unwrap()[v];
+                let point = combined.num_points as usize;
+                point_x[point] = model.point_x.as_ref().expect(VERTICES)[v];
+                point_y[point] = model.point_y.as_ref().expect(VERTICES)[v];
+                point_z[point] = model.point_z.as_ref().expect(VERTICES)[v];
                 combined.num_points += 1;
             }
 
             for f in 0..model.num_faces as usize {
-                combined.face_vertex_a.as_mut().unwrap()[combined.num_faces as usize] =
-                    model.face_vertex_a.as_ref().unwrap()[f] + vertex_count;
-                combined.face_vertex_b.as_mut().unwrap()[combined.num_faces as usize] =
-                    model.face_vertex_b.as_ref().unwrap()[f] + vertex_count;
-                combined.face_vertex_c.as_mut().unwrap()[combined.num_faces as usize] =
-                    model.face_vertex_c.as_ref().unwrap()[f] + vertex_count;
+                let face = combined.num_faces as usize;
+                face_vertex_a[face] = model.face_vertex_a.as_ref().expect(FACES)[f] + vertex_count;
+                face_vertex_b[face] = model.face_vertex_b.as_ref().expect(FACES)[f] + vertex_count;
+                face_vertex_c[face] = model.face_vertex_c.as_ref().expect(FACES)[f] + vertex_count;
 
-                combined.face_colour_a.as_mut().unwrap()[combined.num_faces as usize] =
-                    model.face_colour_a.as_ref().unwrap()[f];
-                combined.face_colour_b.as_mut().unwrap()[combined.num_faces as usize] =
-                    model.face_colour_b.as_ref().unwrap()[f];
-                combined.face_colour_c.as_mut().unwrap()[combined.num_faces as usize] =
-                    model.face_colour_c.as_ref().unwrap()[f];
+                face_colour_a[face] = model.face_colour_a.as_ref().expect(LIT_COLOURS)[f];
+                face_colour_b[face] = model.face_colour_b.as_ref().expect(LIT_COLOURS)[f];
+                face_colour_c[face] = model.face_colour_c.as_ref().expect(LIT_COLOURS)[f];
 
-                if copy_render_type {
-                    if let Some(src) = &model.face_render_type {
-                        if let Some(dst) = combined.face_render_type.as_mut() {
-                            dst[combined.num_faces as usize] = src[f];
-                        }
-                    } else if let Some(dst) = combined.face_render_type.as_mut() {
-                        dst[combined.num_faces as usize] = 0;
-                    }
+                if let Some(dst) = face_render_type.as_mut() {
+                    dst[face] = model.face_render_type.as_ref().map_or(0, |src| src[f]);
                 }
-                if copy_priority {
-                    if let Some(src) = &model.face_priority {
-                        if let Some(dst) = combined.face_priority.as_mut() {
-                            dst[combined.num_faces as usize] = src[f];
-                        }
-                    } else if let Some(dst) = combined.face_priority.as_mut() {
-                        dst[combined.num_faces as usize] = model.priority;
-                    }
+                if let Some(dst) = face_priority.as_mut() {
+                    dst[face] = model
+                        .face_priority
+                        .as_ref()
+                        .map_or(model.priority, |src| src[f]);
                 }
-                if copy_alpha {
-                    if let Some(src) = &model.face_alpha {
-                        if let Some(dst) = combined.face_alpha.as_mut() {
-                            dst[combined.num_faces as usize] = src[f];
-                        }
-                    } else if let Some(dst) = combined.face_alpha.as_mut() {
-                        dst[combined.num_faces as usize] = 0;
-                    }
+                if let Some(dst) = face_alpha.as_mut() {
+                    dst[face] = model.face_alpha.as_ref().map_or(0, |src| src[f]);
                 }
-                if copy_colour {
-                    if let Some(src) = &model.face_colour {
-                        combined.face_colour.as_mut().unwrap()[combined.num_faces as usize] =
-                            src[f];
-                    }
+                if let (Some(dst), Some(src)) = (face_colour.as_mut(), &model.face_colour) {
+                    dst[face] = src[f];
                 }
                 combined.num_faces += 1;
             }
 
             for f in 0..model.num_t as usize {
-                combined.face_texture_p.as_mut().unwrap()[combined.num_t as usize] =
-                    model.face_texture_p.as_ref().unwrap()[f] + vertex_count;
-                combined.face_texture_m.as_mut().unwrap()[combined.num_t as usize] =
-                    model.face_texture_m.as_ref().unwrap()[f] + vertex_count;
-                combined.face_texture_n.as_mut().unwrap()[combined.num_t as usize] =
-                    model.face_texture_n.as_ref().unwrap()[f] + vertex_count;
+                let t = combined.num_t as usize;
+                face_texture_p[t] =
+                    model.face_texture_p.as_ref().expect(TEXTURES)[f] + vertex_count;
+                face_texture_m[t] =
+                    model.face_texture_m.as_ref().expect(TEXTURES)[f] + vertex_count;
+                face_texture_n[t] =
+                    model.face_texture_n.as_ref().expect(TEXTURES)[f] + vertex_count;
                 combined.num_t += 1;
             }
         }
 
+        combined.point_x = Some(point_x);
+        combined.point_y = Some(point_y);
+        combined.point_z = Some(point_z);
+        combined.face_vertex_a = Some(face_vertex_a);
+        combined.face_vertex_b = Some(face_vertex_b);
+        combined.face_vertex_c = Some(face_vertex_c);
+        combined.face_colour_a = Some(face_colour_a);
+        combined.face_colour_b = Some(face_colour_b);
+        combined.face_colour_c = Some(face_colour_c);
+        combined.face_texture_p = Some(face_texture_p);
+        combined.face_texture_m = Some(face_texture_m);
+        combined.face_texture_n = Some(face_texture_n);
+        combined.face_render_type = face_render_type;
+        combined.face_priority = face_priority;
+        combined.face_alpha = face_alpha;
+        combined.face_colour = face_colour;
         combined.calc_bounding_cylinder();
         combined
     }
@@ -1609,7 +1618,7 @@ impl Model {
         _share_vertices: bool,
     ) -> Model {
         let mut model = Model::default();
-        store().lock().unwrap().loaded += 1;
+        lock_store().loaded += 1;
 
         model.num_points = src.num_points;
         model.num_faces = src.num_faces;
@@ -1630,17 +1639,17 @@ impl Model {
             None => vec![0; src.num_faces as usize],
         });
 
-        model.vertex_label = src.vertex_label.clone();
-        model.face_label = src.face_label.clone();
-        model.face_render_type = src.face_render_type.clone();
-        model.face_vertex_a = src.face_vertex_a.clone();
-        model.face_vertex_b = src.face_vertex_b.clone();
-        model.face_vertex_c = src.face_vertex_c.clone();
-        model.face_priority = src.face_priority.clone();
+        model.vertex_label.clone_from(&src.vertex_label);
+        model.face_label.clone_from(&src.face_label);
+        model.face_render_type.clone_from(&src.face_render_type);
+        model.face_vertex_a.clone_from(&src.face_vertex_a);
+        model.face_vertex_b.clone_from(&src.face_vertex_b);
+        model.face_vertex_c.clone_from(&src.face_vertex_c);
+        model.face_priority.clone_from(&src.face_priority);
         model.priority = src.priority;
-        model.face_texture_p = src.face_texture_p.clone();
-        model.face_texture_m = src.face_texture_m.clone();
-        model.face_texture_n = src.face_texture_n.clone();
+        model.face_texture_p.clone_from(&src.face_texture_p);
+        model.face_texture_m.clone_from(&src.face_texture_m);
+        model.face_texture_n.clone_from(&src.face_texture_n);
 
         model
     }
@@ -1648,7 +1657,7 @@ impl Model {
     /// `Model.hillSkewCopy(src, copyVertexY, copyFaces)` from client-ts.
     pub fn hill_skew_copy(src: &Model, copy_vertex_y: bool, copy_faces: bool) -> Model {
         let mut model = Model::default();
-        store().lock().unwrap().loaded += 1;
+        lock_store().loaded += 1;
 
         model.num_points = src.num_points;
         model.num_faces = src.num_faces;
@@ -1657,7 +1666,7 @@ impl Model {
         if copy_vertex_y {
             model.point_y = Some(src.point_y.as_ref().map_or_else(Vec::new, |p| p.clone()));
         } else {
-            model.point_y = src.point_y.clone();
+            model.point_y.clone_from(&src.point_y);
         }
 
         if copy_faces {
@@ -1689,26 +1698,28 @@ impl Model {
                     .collect(),
             });
 
-            model.shared_point_normal = src.shared_point_normal.clone();
+            model
+                .shared_point_normal
+                .clone_from(&src.shared_point_normal);
         } else {
-            model.face_colour_a = src.face_colour_a.clone();
-            model.face_colour_b = src.face_colour_b.clone();
-            model.face_colour_c = src.face_colour_c.clone();
-            model.face_render_type = src.face_render_type.clone();
+            model.face_colour_a.clone_from(&src.face_colour_a);
+            model.face_colour_b.clone_from(&src.face_colour_b);
+            model.face_colour_c.clone_from(&src.face_colour_c);
+            model.face_render_type.clone_from(&src.face_render_type);
         }
 
-        model.point_x = src.point_x.clone();
-        model.point_z = src.point_z.clone();
-        model.face_colour = src.face_colour.clone();
-        model.face_alpha = src.face_alpha.clone();
-        model.face_priority = src.face_priority.clone();
+        model.point_x.clone_from(&src.point_x);
+        model.point_z.clone_from(&src.point_z);
+        model.face_colour.clone_from(&src.face_colour);
+        model.face_alpha.clone_from(&src.face_alpha);
+        model.face_priority.clone_from(&src.face_priority);
         model.priority = src.priority;
-        model.face_vertex_a = src.face_vertex_a.clone();
-        model.face_vertex_b = src.face_vertex_b.clone();
-        model.face_vertex_c = src.face_vertex_c.clone();
-        model.face_texture_p = src.face_texture_p.clone();
-        model.face_texture_m = src.face_texture_m.clone();
-        model.face_texture_n = src.face_texture_n.clone();
+        model.face_vertex_a.clone_from(&src.face_vertex_a);
+        model.face_vertex_b.clone_from(&src.face_vertex_b);
+        model.face_vertex_c.clone_from(&src.face_vertex_c);
+        model.face_texture_p.clone_from(&src.face_texture_p);
+        model.face_texture_m.clone_from(&src.face_texture_m);
+        model.face_texture_n.clone_from(&src.face_texture_n);
 
         model.min_y = src.min_y;
         model.max_y = src.max_y;
@@ -1744,44 +1755,47 @@ impl Model {
             None => vec![0; src.num_faces as usize],
         });
 
-        self.face_render_type = src.face_render_type.clone();
-        self.face_colour = src.face_colour.clone();
-        self.face_priority = src.face_priority.clone();
+        self.face_render_type.clone_from(&src.face_render_type);
+        self.face_colour.clone_from(&src.face_colour);
+        self.face_priority.clone_from(&src.face_priority);
         self.priority = src.priority;
-        self.label_faces = src.label_faces.clone();
-        self.label_vertices = src.label_vertices.clone();
-        self.face_vertex_a = src.face_vertex_a.clone();
-        self.face_vertex_b = src.face_vertex_b.clone();
-        self.face_vertex_c = src.face_vertex_c.clone();
-        self.face_colour_a = src.face_colour_a.clone();
-        self.face_colour_b = src.face_colour_b.clone();
-        self.face_colour_c = src.face_colour_c.clone();
-        self.face_texture_p = src.face_texture_p.clone();
-        self.face_texture_m = src.face_texture_m.clone();
-        self.face_texture_n = src.face_texture_n.clone();
+        self.label_faces.clone_from(&src.label_faces);
+        self.label_vertices.clone_from(&src.label_vertices);
+        self.face_vertex_a.clone_from(&src.face_vertex_a);
+        self.face_vertex_b.clone_from(&src.face_vertex_b);
+        self.face_vertex_c.clone_from(&src.face_vertex_c);
+        self.face_colour_a.clone_from(&src.face_colour_a);
+        self.face_colour_b.clone_from(&src.face_colour_b);
+        self.face_colour_c.clone_from(&src.face_colour_c);
+        self.face_texture_p.clone_from(&src.face_texture_p);
+        self.face_texture_m.clone_from(&src.face_texture_m);
+        self.face_texture_n.clone_from(&src.face_texture_n);
     }
 
     /// `addPoint(src, vertex)` from client-ts; returns a deduplicated index.
     pub fn add_point(&mut self, src: &Model, vertex: i32) -> i32 {
-        let x = src.point_x.as_ref().unwrap()[vertex as usize];
-        let y = src.point_y.as_ref().unwrap()[vertex as usize];
-        let z = src.point_z.as_ref().unwrap()[vertex as usize];
+        const TARGET: &str = "add_point target has room for every merged vertex";
+        let vertex = vertex as usize;
+        let x = src.point_x.as_ref().expect(VERTICES)[vertex];
+        let y = src.point_y.as_ref().expect(VERTICES)[vertex];
+        let z = src.point_z.as_ref().expect(VERTICES)[vertex];
 
-        for v in 0..self.num_points as usize {
-            if self.point_x.as_ref().unwrap()[v] == x
-                && self.point_y.as_ref().unwrap()[v] == y
-                && self.point_z.as_ref().unwrap()[v] == z
-            {
+        let count = self.num_points as usize;
+        let point_x = self.point_x.as_mut().expect(TARGET);
+        let point_y = self.point_y.as_mut().expect(TARGET);
+        let point_z = self.point_z.as_mut().expect(TARGET);
+        for v in 0..count {
+            if point_x[v] == x && point_y[v] == y && point_z[v] == z {
                 return v as i32;
             }
         }
 
-        self.point_x.as_mut().unwrap()[self.num_points as usize] = x;
-        self.point_y.as_mut().unwrap()[self.num_points as usize] = y;
-        self.point_z.as_mut().unwrap()[self.num_points as usize] = z;
+        point_x[count] = x;
+        point_y[count] = y;
+        point_z[count] = z;
 
         if let Some(vl) = &src.vertex_label {
-            self.vertex_label.as_mut().unwrap()[self.num_points as usize] = vl[vertex as usize];
+            self.vertex_label.as_mut().expect(TARGET)[count] = vl[vertex];
         }
 
         let index = self.num_points;
@@ -1796,9 +1810,9 @@ impl Model {
         self.max_y = 0;
 
         for i in 0..self.num_points as usize {
-            let x = self.point_x.as_ref().unwrap()[i];
-            let y = self.point_y.as_ref().unwrap()[i];
-            let z = self.point_z.as_ref().unwrap()[i];
+            let x = self.point_x.as_ref().expect(VERTICES)[i];
+            let y = self.point_y.as_ref().expect(VERTICES)[i];
+            let z = self.point_z.as_ref().expect(VERTICES)[i];
 
             if -y > self.min_y {
                 self.min_y = -y;
@@ -1826,7 +1840,7 @@ impl Model {
         self.max_y = 0;
 
         for i in 0..self.num_points as usize {
-            let y = self.point_y.as_ref().unwrap()[i];
+            let y = self.point_y.as_ref().expect(VERTICES)[i];
             if -y > self.min_y {
                 self.min_y = -y;
             }
@@ -1852,9 +1866,9 @@ impl Model {
         self.min_z = 99999;
 
         for v in 0..self.num_points as usize {
-            let x = self.point_x.as_ref().unwrap()[v];
-            let y = self.point_y.as_ref().unwrap()[v];
-            let z = self.point_z.as_ref().unwrap()[v];
+            let x = self.point_x.as_ref().expect(VERTICES)[v];
+            let y = self.point_y.as_ref().expect(VERTICES)[v];
+            let z = self.point_z.as_ref().expect(VERTICES)[v];
 
             if x < self.min_x {
                 self.min_x = x;
@@ -1927,13 +1941,11 @@ impl Model {
             let mut v = 0usize;
             while v < vl.len() {
                 let label = vl[v] as usize;
-                if let Some(verts) = label_vertices.get_mut(label) {
-                    if let Some(verts) = verts {
-                        verts[label_vertex_count[label] as usize] = v as i32;
-                        label_vertex_count[label] += 1;
-                        v += 1;
-                        continue;
-                    }
+                if let Some(Some(verts)) = label_vertices.get_mut(label) {
+                    verts[label_vertex_count[label] as usize] = v as i32;
+                    label_vertex_count[label] += 1;
+                    v += 1;
+                    continue;
                 }
                 v += 1;
             }
@@ -1961,13 +1973,11 @@ impl Model {
             let mut face = 0usize;
             while face < fl.len() {
                 let label = fl[face] as usize;
-                if let Some(faces) = label_faces.get_mut(label) {
-                    if let Some(faces) = faces {
-                        faces[label_face_count[label] as usize] = face as i32;
-                        label_face_count[label] += 1;
-                        face += 1;
-                        continue;
-                    }
+                if let Some(Some(faces)) = label_faces.get_mut(label) {
+                    faces[label_face_count[label] as usize] = face as i32;
+                    label_face_count[label] += 1;
+                    face += 1;
+                    continue;
                 }
                 face += 1;
             }
@@ -2117,7 +2127,6 @@ impl Model {
 
     /// `animate2(x, y, z, labels, type)` from client-ts; the anim origin is
     /// threaded through the call (the TS keeps it on `Model.oX/oY/oZ`).
-    #[allow(clippy::too_many_arguments)]
     fn animate2(
         &mut self,
         x: i32,
@@ -2141,9 +2150,9 @@ impl Model {
                     continue;
                 };
                 for &v in vertices {
-                    tx += self.point_x.as_ref().unwrap()[v as usize];
-                    ty += self.point_y.as_ref().unwrap()[v as usize];
-                    tz += self.point_z.as_ref().unwrap()[v as usize];
+                    tx += self.point_x.as_ref().expect(VERTICES)[v as usize];
+                    ty += self.point_y.as_ref().expect(VERTICES)[v as usize];
+                    tz += self.point_z.as_ref().expect(VERTICES)[v as usize];
                     count += 1;
                 }
             }
@@ -2162,9 +2171,9 @@ impl Model {
                     continue;
                 };
                 for &v in vertices {
-                    self.point_x.as_mut().unwrap()[v as usize] += x;
-                    self.point_y.as_mut().unwrap()[v as usize] += y;
-                    self.point_z.as_mut().unwrap()[v as usize] += z;
+                    self.point_x.as_mut().expect(VERTICES)[v as usize] += x;
+                    self.point_y.as_mut().expect(VERTICES)[v as usize] += y;
+                    self.point_z.as_mut().expect(VERTICES)[v as usize] += z;
                 }
             }
             (ox, oy, oz)
@@ -2178,9 +2187,12 @@ impl Model {
                 };
                 for &v in vertices {
                     let v = v as usize;
-                    self.point_x.as_mut().unwrap()[v] -= ox;
-                    self.point_y.as_mut().unwrap()[v] -= oy;
-                    self.point_z.as_mut().unwrap()[v] -= oz;
+                    let point_x = self.point_x.as_mut().expect(VERTICES);
+                    let point_y = self.point_y.as_mut().expect(VERTICES);
+                    let point_z = self.point_z.as_mut().expect(VERTICES);
+                    point_x[v] -= ox;
+                    point_y[v] -= oy;
+                    point_z[v] -= oz;
 
                     let pitch = ((x & 0xff) * 8) as usize;
                     let yaw = ((y & 0xff) * 8) as usize;
@@ -2191,45 +2203,30 @@ impl Model {
                     if roll != 0 {
                         let sin = sin_table[roll];
                         let cos = cos_table[roll];
-                        let x_ = (self.point_y.as_ref().unwrap()[v] * sin
-                            + self.point_x.as_ref().unwrap()[v] * cos)
-                            >> 16;
-                        self.point_y.as_mut().unwrap()[v] = (self.point_y.as_ref().unwrap()[v]
-                            * cos
-                            - self.point_x.as_ref().unwrap()[v] * sin)
-                            >> 16;
-                        self.point_x.as_mut().unwrap()[v] = x_;
+                        let x_ = (point_y[v] * sin + point_x[v] * cos) >> 16;
+                        point_y[v] = (point_y[v] * cos - point_x[v] * sin) >> 16;
+                        point_x[v] = x_;
                     }
 
                     if pitch != 0 {
                         let sin = sin_table[pitch];
                         let cos = cos_table[pitch];
-                        let y_ = (self.point_y.as_ref().unwrap()[v] * cos
-                            - self.point_z.as_ref().unwrap()[v] * sin)
-                            >> 16;
-                        self.point_z.as_mut().unwrap()[v] = (self.point_y.as_ref().unwrap()[v]
-                            * sin
-                            + self.point_z.as_ref().unwrap()[v] * cos)
-                            >> 16;
-                        self.point_y.as_mut().unwrap()[v] = y_;
+                        let y_ = (point_y[v] * cos - point_z[v] * sin) >> 16;
+                        point_z[v] = (point_y[v] * sin + point_z[v] * cos) >> 16;
+                        point_y[v] = y_;
                     }
 
                     if yaw != 0 {
                         let sin = sin_table[yaw];
                         let cos = cos_table[yaw];
-                        let x_ = (self.point_z.as_ref().unwrap()[v] * sin
-                            + self.point_x.as_ref().unwrap()[v] * cos)
-                            >> 16;
-                        self.point_z.as_mut().unwrap()[v] = (self.point_z.as_ref().unwrap()[v]
-                            * cos
-                            - self.point_x.as_ref().unwrap()[v] * sin)
-                            >> 16;
-                        self.point_x.as_mut().unwrap()[v] = x_;
+                        let x_ = (point_z[v] * sin + point_x[v] * cos) >> 16;
+                        point_z[v] = (point_z[v] * cos - point_x[v] * sin) >> 16;
+                        point_x[v] = x_;
                     }
 
-                    self.point_x.as_mut().unwrap()[v] += ox;
-                    self.point_y.as_mut().unwrap()[v] += oy;
-                    self.point_z.as_mut().unwrap()[v] += oz;
+                    point_x[v] += ox;
+                    point_y[v] += oy;
+                    point_z[v] += oz;
                 }
             }
             (ox, oy, oz)
@@ -2243,20 +2240,20 @@ impl Model {
                 };
                 for &v in vertices {
                     let v = v as usize;
-                    self.point_x.as_mut().unwrap()[v] -= ox;
-                    self.point_y.as_mut().unwrap()[v] -= oy;
-                    self.point_z.as_mut().unwrap()[v] -= oz;
+                    let point_x = self.point_x.as_mut().expect(VERTICES);
+                    let point_y = self.point_y.as_mut().expect(VERTICES);
+                    let point_z = self.point_z.as_mut().expect(VERTICES);
+                    point_x[v] -= ox;
+                    point_y[v] -= oy;
+                    point_z[v] -= oz;
 
-                    self.point_x.as_mut().unwrap()[v] =
-                        (self.point_x.as_ref().unwrap()[v] * x) / 128;
-                    self.point_y.as_mut().unwrap()[v] =
-                        (self.point_y.as_ref().unwrap()[v] * y) / 128;
-                    self.point_z.as_mut().unwrap()[v] =
-                        (self.point_z.as_ref().unwrap()[v] * z) / 128;
+                    point_x[v] = (point_x[v] * x) / 128;
+                    point_y[v] = (point_y[v] * y) / 128;
+                    point_z[v] = (point_z[v] * z) / 128;
 
-                    self.point_x.as_mut().unwrap()[v] += ox;
-                    self.point_y.as_mut().unwrap()[v] += oy;
-                    self.point_z.as_mut().unwrap()[v] += oz;
+                    point_x[v] += ox;
+                    point_y[v] += oy;
+                    point_z[v] += oz;
                 }
             }
             (ox, oy, oz)
@@ -2272,13 +2269,8 @@ impl Model {
                     continue;
                 };
                 for &t in faces {
-                    fa[t as usize] += x * 8;
-                    if fa[t as usize] < 0 {
-                        fa[t as usize] = 0;
-                    }
-                    if fa[t as usize] > 255 {
-                        fa[t as usize] = 255;
-                    }
+                    let alpha = &mut fa[t as usize];
+                    *alpha = (*alpha + x * 8).clamp(0, 255);
                 }
             }
             (ox, oy, oz)
@@ -2290,9 +2282,11 @@ impl Model {
     /// `rotate90()` from client-ts.
     pub fn rotate90(&mut self) {
         for v in 0..self.num_points as usize {
-            let tmp = self.point_x.as_ref().unwrap()[v];
-            self.point_x.as_mut().unwrap()[v] = self.point_z.as_ref().unwrap()[v];
-            self.point_z.as_mut().unwrap()[v] = -tmp;
+            let point_x = self.point_x.as_mut().expect(VERTICES);
+            let point_z = self.point_z.as_mut().expect(VERTICES);
+            let tmp = point_x[v];
+            point_x[v] = point_z[v];
+            point_z[v] = -tmp;
         }
     }
 
@@ -2302,22 +2296,20 @@ impl Model {
         let cos = Pix3D::cos_table()[angle as usize];
 
         for v in 0..self.num_points as usize {
-            let tmp = (self.point_y.as_ref().unwrap()[v] * cos
-                - self.point_z.as_ref().unwrap()[v] * sin)
-                >> 16;
-            self.point_z.as_mut().unwrap()[v] = (self.point_y.as_ref().unwrap()[v] * sin
-                + self.point_z.as_ref().unwrap()[v] * cos)
-                >> 16;
-            self.point_y.as_mut().unwrap()[v] = tmp;
+            let point_y = self.point_y.as_mut().expect(VERTICES);
+            let point_z = self.point_z.as_mut().expect(VERTICES);
+            let tmp = (point_y[v] * cos - point_z[v] * sin) >> 16;
+            point_z[v] = (point_y[v] * sin + point_z[v] * cos) >> 16;
+            point_y[v] = tmp;
         }
     }
 
     /// `translate(y, x, z)` from client-ts (y-first argument order).
     pub fn translate(&mut self, y: i32, x: i32, z: i32) {
         for v in 0..self.num_points as usize {
-            self.point_x.as_mut().unwrap()[v] += x;
-            self.point_y.as_mut().unwrap()[v] += y;
-            self.point_z.as_mut().unwrap()[v] += z;
+            self.point_x.as_mut().expect(VERTICES)[v] += x;
+            self.point_y.as_mut().expect(VERTICES)[v] += y;
+            self.point_z.as_mut().expect(VERTICES)[v] += z;
         }
     }
 
@@ -2336,21 +2328,25 @@ impl Model {
     /// `mirror()` from client-ts.
     pub fn mirror(&mut self) {
         for v in 0..self.num_points as usize {
-            self.point_z.as_mut().unwrap()[v] = -self.point_z.as_ref().unwrap()[v];
+            let point_z = self.point_z.as_mut().expect(VERTICES);
+            point_z[v] = -point_z[v];
         }
         for f in 0..self.num_faces as usize {
-            let tmp = self.face_vertex_a.as_ref().unwrap()[f];
-            self.face_vertex_a.as_mut().unwrap()[f] = self.face_vertex_c.as_ref().unwrap()[f];
-            self.face_vertex_c.as_mut().unwrap()[f] = tmp;
+            let face_vertex_a = self.face_vertex_a.as_mut().expect(FACES);
+            let face_vertex_c = self.face_vertex_c.as_mut().expect(FACES);
+            std::mem::swap(&mut face_vertex_a[f], &mut face_vertex_c[f]);
         }
     }
 
     /// `resize(x, y, z)` from client-ts.
     pub fn resize(&mut self, x: i32, y: i32, z: i32) {
         for v in 0..self.num_points as usize {
-            self.point_x.as_mut().unwrap()[v] = (self.point_x.as_ref().unwrap()[v] * x) / 128;
-            self.point_y.as_mut().unwrap()[v] = (self.point_y.as_ref().unwrap()[v] * y) / 128;
-            self.point_z.as_mut().unwrap()[v] = (self.point_z.as_ref().unwrap()[v] * z) / 128;
+            let point_x = self.point_x.as_mut().expect(VERTICES);
+            let point_y = self.point_y.as_mut().expect(VERTICES);
+            let point_z = self.point_z.as_mut().expect(VERTICES);
+            point_x[v] = (point_x[v] * x) / 128;
+            point_y[v] = (point_y[v] * y) / 128;
+            point_z[v] = (point_z[v] * z) / 128;
         }
     }
 
@@ -2425,26 +2421,29 @@ impl Model {
             self.face_colour_c = Some(vec![0; self.num_faces as usize]);
         }
 
-        if self.point_normal.is_none() {
-            self.point_normal = Some(
-                (0..self.num_points)
-                    .map(|_| Some(PointNormal::default()))
-                    .collect(),
-            );
-        }
+        let point_normal = self.point_normal.get_or_insert_with(|| {
+            (0..self.num_points)
+                .map(|_| Some(PointNormal::default()))
+                .collect()
+        });
+        let face_colour_a = self.face_colour_a.as_mut().expect(NORMALS);
 
         for f in 0..self.num_faces as usize {
-            let a = self.face_vertex_a.as_ref().unwrap()[f] as usize;
-            let b = self.face_vertex_b.as_ref().unwrap()[f] as usize;
-            let c = self.face_vertex_c.as_ref().unwrap()[f] as usize;
+            let a = self.face_vertex_a.as_ref().expect(FACES)[f] as usize;
+            let b = self.face_vertex_b.as_ref().expect(FACES)[f] as usize;
+            let c = self.face_vertex_c.as_ref().expect(FACES)[f] as usize;
 
-            let dx_ab = self.point_x.as_ref().unwrap()[b] - self.point_x.as_ref().unwrap()[a];
-            let dy_ab = self.point_y.as_ref().unwrap()[b] - self.point_y.as_ref().unwrap()[a];
-            let dz_ab = self.point_z.as_ref().unwrap()[b] - self.point_z.as_ref().unwrap()[a];
+            let point_x = self.point_x.as_deref().expect(VERTICES);
+            let point_y = self.point_y.as_deref().expect(VERTICES);
+            let point_z = self.point_z.as_deref().expect(VERTICES);
 
-            let dx_ac = self.point_x.as_ref().unwrap()[c] - self.point_x.as_ref().unwrap()[a];
-            let dy_ac = self.point_y.as_ref().unwrap()[c] - self.point_y.as_ref().unwrap()[a];
-            let dz_ac = self.point_z.as_ref().unwrap()[c] - self.point_z.as_ref().unwrap()[a];
+            let dx_ab = point_x[b] - point_x[a];
+            let dy_ab = point_y[b] - point_y[a];
+            let dz_ab = point_z[b] - point_z[a];
+
+            let dx_ac = point_x[c] - point_x[a];
+            let dy_ac = point_y[c] - point_y[a];
+            let dz_ac = point_z[c] - point_z[a];
 
             let mut nx = dy_ab * dz_ac - dy_ac * dz_ab;
             let mut ny = dz_ab * dx_ac - dz_ac * dx_ab;
@@ -2472,20 +2471,19 @@ impl Model {
                 .unwrap_or(true);
 
             if face_is_lit {
-                let pn = self.point_normal.as_mut().unwrap();
-                if let Some(n) = pn[a].as_mut() {
+                if let Some(n) = point_normal[a].as_mut() {
                     n.x += nx;
                     n.y += ny;
                     n.z += nz;
                     n.w += 1;
                 }
-                if let Some(n) = pn[b].as_mut() {
+                if let Some(n) = point_normal[b].as_mut() {
                     n.x += nx;
                     n.y += ny;
                     n.z += nz;
                     n.w += 1;
                 }
-                if let Some(n) = pn[c].as_mut() {
+                if let Some(n) = point_normal[c].as_mut() {
                     n.x += nx;
                     n.y += ny;
                     n.z += nz;
@@ -2493,12 +2491,12 @@ impl Model {
                 }
             } else {
                 let lightness = ambient + ((x * nx + y * ny + z * nz) / (scale + (scale / 2)));
-                if let Some(fc) = self.face_colour.as_ref() {
-                    self.face_colour_a.as_mut().unwrap()[f] = Model::get_colour(
-                        fc[f],
-                        lightness,
-                        self.face_render_type.as_ref().unwrap()[f],
-                    );
+                // Only a flat face (render type bit 0) reaches here, so the
+                // render types are present.
+                if let (Some(fc), Some(render_type)) =
+                    (self.face_colour.as_ref(), self.face_render_type.as_ref())
+                {
+                    face_colour_a[f] = Model::get_colour(fc[f], lightness, render_type[f]);
                 }
             }
         }
@@ -2523,9 +2521,9 @@ impl Model {
     /// `light(ambient, contrast, x, y, z)` from client-ts.
     pub fn light(&mut self, ambient: i32, contrast: i32, x: i32, y: i32, z: i32) {
         for f in 0..self.num_faces as usize {
-            let a = self.face_vertex_a.as_ref().unwrap()[f] as usize;
-            let b = self.face_vertex_b.as_ref().unwrap()[f] as usize;
-            let c = self.face_vertex_c.as_ref().unwrap()[f] as usize;
+            let a = self.face_vertex_a.as_ref().expect(FACES)[f] as usize;
+            let b = self.face_vertex_b.as_ref().expect(FACES)[f] as usize;
+            let c = self.face_vertex_c.as_ref().expect(FACES)[f] as usize;
 
             let face_unlit = self
                 .face_render_type
@@ -2533,38 +2531,13 @@ impl Model {
                 .map(|rt| (rt[f] & 0x1) == 0)
                 .unwrap_or(true);
 
-            if self.face_render_type.is_none() && face_unlit {
-                let colour = self.face_colour.as_ref().unwrap()[f];
-                let pn = self.point_normal.as_ref().unwrap();
-                let fca = self.face_colour_a.as_mut().unwrap();
-                if let Some(va) = pn[a].as_ref() {
-                    fca[f] = Model::get_colour(
-                        colour,
-                        ambient + ((x * va.x + y * va.y + z * va.z) / (contrast * va.w)),
-                        0,
-                    );
-                }
-                let fcb = self.face_colour_b.as_mut().unwrap();
-                if let Some(vb) = pn[b].as_ref() {
-                    fcb[f] = Model::get_colour(
-                        colour,
-                        ambient + ((x * vb.x + y * vb.y + z * vb.z) / (contrast * vb.w)),
-                        0,
-                    );
-                }
-                let fcc = self.face_colour_c.as_mut().unwrap();
-                if let Some(vc) = pn[c].as_ref() {
-                    fcc[f] = Model::get_colour(
-                        colour,
-                        ambient + ((x * vc.x + y * vc.y + z * vc.z) / (contrast * vc.w)),
-                        0,
-                    );
-                }
-            } else if self.face_render_type.is_some() && face_unlit {
-                let colour = self.face_colour.as_ref().unwrap()[f];
-                let info = self.face_render_type.as_ref().unwrap()[f];
-                let pn = self.point_normal.as_ref().unwrap();
-                let fca = self.face_colour_a.as_mut().unwrap();
+            if face_unlit {
+                // The TS splits on `faceRenderType` only to pick the shade
+                // info: 0 for a model without render types.
+                let info = self.face_render_type.as_ref().map_or(0, |rt| rt[f]);
+                let colour = self.face_colour.as_ref().expect(UNLIT_COLOURS)[f];
+                let pn = self.point_normal.as_ref().expect(NORMALS);
+                let fca = self.face_colour_a.as_mut().expect(NORMALS);
                 if let Some(va) = pn[a].as_ref() {
                     fca[f] = Model::get_colour(
                         colour,
@@ -2572,7 +2545,7 @@ impl Model {
                         info,
                     );
                 }
-                let fcb = self.face_colour_b.as_mut().unwrap();
+                let fcb = self.face_colour_b.as_mut().expect(NORMALS);
                 if let Some(vb) = pn[b].as_ref() {
                     fcb[f] = Model::get_colour(
                         colour,
@@ -2580,7 +2553,7 @@ impl Model {
                         info,
                     );
                 }
-                let fcc = self.face_colour_c.as_mut().unwrap();
+                let fcc = self.face_colour_c.as_mut().expect(NORMALS);
                 if let Some(vc) = pn[c].as_ref() {
                     fcc[f] = Model::get_colour(
                         colour,
@@ -2608,22 +2581,11 @@ impl Model {
     }
 
     /// `Model.getColour(hsl, scalar, faceRenderType)` from client-ts.
-    pub fn get_colour(hsl: i32, mut scalar: i32, face_render_type: i32) -> i32 {
+    pub fn get_colour(hsl: i32, scalar: i32, face_render_type: i32) -> i32 {
         if face_render_type & 0x2 == 0x2 {
-            if scalar < 0 {
-                scalar = 0;
-            } else if scalar > 127 {
-                scalar = 127;
-            }
-            127 - scalar
+            127 - scalar.clamp(0, 127)
         } else {
-            scalar = (scalar * (hsl & 0x7f)) >> 7;
-            if scalar < 2 {
-                scalar = 2;
-            } else if scalar > 126 {
-                scalar = 126;
-            }
-            (hsl & 0xff80) + scalar
+            (hsl & 0xff80) + ((scalar * (hsl & 0x7f)) >> 7).clamp(2, 126)
         }
     }
 
@@ -2692,7 +2654,10 @@ impl Model {
     /// overlays, entity decorations). Projection statics live on `pix`; the
     /// near plane is not guarded — TS relies on `render2`'s winding test
     /// dropping the garbage triangles.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors the TS Model.objRender; config/obj_type.rs and render/ pass the eye positionally"
+    )]
     pub fn obj_render(
         &self,
         pix: &mut Pix3DDraw,
@@ -2822,7 +2787,10 @@ impl Model {
     /// (`maxX`/`maxY`/`sizeX`) become the bound `surface`. The viewport
     /// frustum tests use TS wrap semantics (relative coordinates and the trig
     /// values overflow i32 in the products).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors the TS Model.worldRender; model_source.rs and tests pass the eye positionally"
+    )]
     pub fn world_render(
         &self,
         pix: &mut Pix3DDraw,
@@ -3106,15 +3074,11 @@ impl Model {
                 }
             } else {
                 if picking
-                    && self.is_mouse_roughly_inside_triangle(
+                    && Self::is_mouse_roughly_inside_triangle(
                         pix.mouse_x,
                         pix.mouse_y,
-                        y_a,
-                        y_b,
-                        y_c,
-                        x_a,
-                        x_b,
-                        x_c,
+                        [y_a, y_b, y_c],
+                        [x_a, x_b, x_c],
                     )
                 {
                     Self::pick(pix, typecode);
@@ -3361,50 +3325,19 @@ impl Model {
                 ((sum6 + sum8) as i64 / (count6 + count8) as i64) as i32;
         }
 
-        let mut priority_face = 0usize;
-        let mut priority_face_count = pix
-            .model_scratch
-            .tmp_priority_face_count
-            .get(10)
-            .copied()
-            .unwrap_or(0);
-        let mut on_11 = false;
-        let mut priority_depth;
-        (priority_face, priority_face_count, on_11, priority_depth) =
-            Self::advance_priority(pix, priority_face, priority_face_count, on_11);
+        let mut cursor = PriorityCursor::new(pix);
 
         for priority in 0..10 {
-            while priority == 0 && priority_depth > average_priority_depth_sum1_2 {
-                self.render_priority_face(
-                    pix,
-                    surface,
-                    &mut priority_face,
-                    &mut priority_face_count,
-                    &mut on_11,
-                    &mut priority_depth,
-                )?;
+            while priority == 0 && cursor.depth > average_priority_depth_sum1_2 {
+                self.render_priority_face(pix, surface, &mut cursor)?;
             }
 
-            while priority == 3 && priority_depth > average_priority_depth_sum3_4 {
-                self.render_priority_face(
-                    pix,
-                    surface,
-                    &mut priority_face,
-                    &mut priority_face_count,
-                    &mut on_11,
-                    &mut priority_depth,
-                )?;
+            while priority == 3 && cursor.depth > average_priority_depth_sum3_4 {
+                self.render_priority_face(pix, surface, &mut cursor)?;
             }
 
-            while priority == 5 && priority_depth > average_priority_depth_sum6_8 {
-                self.render_priority_face(
-                    pix,
-                    surface,
-                    &mut priority_face,
-                    &mut priority_face_count,
-                    &mut on_11,
-                    &mut priority_depth,
-                )?;
+            while priority == 5 && cursor.depth > average_priority_depth_sum6_8 {
+                self.render_priority_face(pix, surface, &mut cursor)?;
             }
 
             let count = pix
@@ -3427,37 +3360,24 @@ impl Model {
             }
         }
 
-        while priority_depth != -1000 {
-            self.render_priority_face(
-                pix,
-                surface,
-                &mut priority_face,
-                &mut priority_face_count,
-                &mut on_11,
-                &mut priority_depth,
-            )?;
+        while cursor.depth != -1000 {
+            self.render_priority_face(pix, surface, &mut cursor)?;
         }
         Ok(())
     }
 
     /// One `render3` step of the render2 priority merge: draw
-    /// `tmpPriorityFaces[10|11][priorityFace++]`, roll bucket 10 over to 11
-    /// when exhausted, and re-read `priorityDepth` (the TS inline block
-    /// repeated in every merge loop). The cursor state is threaded back
-    /// through the `&mut` arguments so the caller's merge loop sees the
-    /// bucket-11 rollover.
-    #[allow(clippy::too_many_arguments)]
+    /// `tmpPriorityFaces[10|11][priorityFace++]`, then advance the cursor
+    /// (the TS inline block repeated in every merge loop), so the caller's
+    /// merge loop sees the bucket-11 rollover.
     fn render_priority_face(
         &self,
         pix: &mut Pix3DDraw,
         surface: &mut Pix2D,
-        priority_face: &mut usize,
-        priority_face_count: &mut i32,
-        on_11: &mut bool,
-        priority_depth: &mut i32,
+        cursor: &mut PriorityCursor,
     ) -> Result<(), RenderLimit> {
-        let index = *priority_face;
-        *priority_face += 1;
+        let index = cursor.face;
+        cursor.face += 1;
         // Past the 2000-slot row the TS read is `undefined` and render3
         // throws (swallowed by the merge loop's try/catch): skip the face
         // instead of reading the next bucket's row.
@@ -3465,65 +3385,14 @@ impl Model {
             let face = pix
                 .model_scratch
                 .tmp_priority_faces
-                .get((if *on_11 { 11 } else { 10 }) * 2000 + index)
+                .get((if cursor.on_11 { 11 } else { 10 }) * 2000 + index)
                 .copied()
                 .unwrap_or(0) as usize;
             self.render3(pix, surface, face)?;
         }
 
-        let (new_face, new_count, new_on_11, new_depth) =
-            Self::advance_priority(pix, *priority_face, *priority_face_count, *on_11);
-        *priority_face = new_face;
-        *priority_face_count = new_count;
-        *on_11 = new_on_11;
-        *priority_depth = new_depth;
+        cursor.advance(pix);
         Ok(())
-    }
-
-    /// TS `Model.tmpPriorityFaceCount[10|11]` rollover + the
-    /// `priorityFaceDepths[priorityFace]` re-read that follows every merge
-    /// step in render2 (returns the new face/depth cursor state).
-    #[allow(clippy::type_complexity)]
-    fn advance_priority(
-        pix: &Pix3DDraw,
-        priority_face: usize,
-        priority_face_count: i32,
-        on_11: bool,
-    ) -> (usize, i32, bool, i32) {
-        let (priority_face, priority_face_count, on_11) =
-            if (priority_face as i32) == priority_face_count && !on_11 {
-                (
-                    0,
-                    pix.model_scratch
-                        .tmp_priority_face_count
-                        .get(11)
-                        .copied()
-                        .unwrap_or(0),
-                    true,
-                )
-            } else {
-                (priority_face, priority_face_count, on_11)
-            };
-
-        let priority_depth = if (priority_face as i32) < priority_face_count {
-            if on_11 {
-                pix.model_scratch
-                    .tmp_priority11_face_depth
-                    .get(priority_face)
-                    .copied()
-                    .unwrap_or(0)
-            } else {
-                pix.model_scratch
-                    .tmp_priority10_face_depth
-                    .get(priority_face)
-                    .copied()
-                    .unwrap_or(0)
-            }
-        } else {
-            -1000
-        };
-
-        (priority_face, priority_face_count, on_11, priority_depth)
     }
 
     /// `Model.render3(face)` from client-ts: draw one bucketed face, setting
@@ -3592,54 +3461,10 @@ impl Model {
         let (x_b, y_b, _) = Self::vertex_screen(pix, b);
         let (x_c, y_c, _) = Self::vertex_screen(pix, c);
 
-        if r#type == 0 {
-            let (Some(face_colour_a), Some(face_colour_b), Some(face_colour_c)) = (
-                &self.face_colour_a,
-                &self.face_colour_b,
-                &self.face_colour_c,
-            ) else {
-                return Ok(());
-            };
-            let (Some(&shade_a), Some(&shade_b), Some(&shade_c)) = (
-                face_colour_a.get(face),
-                face_colour_b.get(face),
-                face_colour_c.get(face),
-            ) else {
-                return Ok(());
-            };
-            self.render_triangle(
-                pix,
-                surface,
-                r#type,
-                render_type,
-                face,
-                x_a,
-                x_b,
-                x_c,
-                y_a,
-                y_b,
-                y_c,
-                shade_a,
-                shade_b,
-                shade_c,
-            );
-        } else if r#type == 1 {
-            self.render_triangle(
-                pix,
-                surface,
-                r#type,
-                render_type,
-                face,
-                x_a,
-                x_b,
-                x_c,
-                y_a,
-                y_b,
-                y_c,
-                0,
-                0,
-                0,
-            );
+        // Type 1 (flat) re-reads `faceColourA` in `render_triangle`; every
+        // other type shades from the face's per-vertex colours.
+        let shade = if r#type == 1 {
+            [0; 3]
         } else {
             let (Some(face_colour_a), Some(face_colour_b), Some(face_colour_c)) = (
                 &self.face_colour_a,
@@ -3655,23 +3480,14 @@ impl Model {
             ) else {
                 return Ok(());
             };
-            self.render_triangle(
-                pix,
-                surface,
-                r#type,
-                render_type,
-                face,
-                x_a,
-                x_b,
-                x_c,
-                y_a,
-                y_b,
-                y_c,
-                shade_a,
-                shade_b,
-                shade_c,
-            );
-        }
+            [shade_a, shade_b, shade_c]
+        };
+        let triangle = ScreenTriangle {
+            x: [x_a, x_b, x_c],
+            y: [y_a, y_b, y_c],
+            shade,
+        };
+        self.render_triangle(pix, surface, r#type, render_type, face, triangle);
         Ok(())
     }
 
@@ -3708,7 +3524,6 @@ impl Model {
     /// `faceRenderType & 0x3` to gouraud/flat/texture. Type 0 and 2 use the
     /// given per-vertex shades; type 1 and 3 re-read `faceColourA[face]`
     /// exactly as TS does in both call sites.
-    #[allow(clippy::too_many_arguments)]
     fn render_triangle(
         &self,
         pix: &mut Pix3DDraw,
@@ -3716,16 +3531,13 @@ impl Model {
         r#type: i32,
         render_type: i32,
         face: usize,
-        x_a: i32,
-        x_b: i32,
-        x_c: i32,
-        y_a: i32,
-        y_b: i32,
-        y_c: i32,
-        shade_a: i32,
-        shade_b: i32,
-        shade_c: i32,
+        triangle: ScreenTriangle,
     ) {
+        let ScreenTriangle {
+            x: [x_a, x_b, x_c],
+            y: [y_a, y_b, y_c],
+            shade: [shade_a, shade_b, shade_c],
+        } = triangle;
         if r#type == 0 {
             pix.gouraud_triangle(
                 surface, x_a, x_b, x_c, y_a, y_b, y_c, shade_a, shade_b, shade_c,
@@ -4083,22 +3895,12 @@ impl Model {
                 .get(2)
                 .copied()
                 .unwrap_or(0);
-            self.render_triangle(
-                pix,
-                surface,
-                r#type,
-                render_type,
-                face,
-                x0,
-                x1,
-                x2,
-                y0,
-                y1,
-                y2,
-                c0,
-                c1,
-                c2,
-            );
+            let triangle = ScreenTriangle {
+                x: [x0, x1, x2],
+                y: [y0, y1, y2],
+                shade: [c0, c1, c2],
+            };
+            self.render_triangle(pix, surface, r#type, render_type, face, triangle);
         } else if elements == 4 {
             if x0 < 0
                 || x1 < 0
@@ -4138,38 +3940,18 @@ impl Model {
                 .get(3)
                 .copied()
                 .unwrap_or(0);
-            self.render_triangle(
-                pix,
-                surface,
-                r#type,
-                render_type,
-                face,
-                x0,
-                x1,
-                x2,
-                y0,
-                y1,
-                y2,
-                c0,
-                c1,
-                c2,
-            );
-            self.render_triangle(
-                pix,
-                surface,
-                r#type,
-                render_type,
-                face,
-                x0,
-                x2,
-                x3,
-                y0,
-                y2,
-                y3,
-                c0,
-                c2,
-                c3,
-            );
+            let first = ScreenTriangle {
+                x: [x0, x1, x2],
+                y: [y0, y1, y2],
+                shade: [c0, c1, c2],
+            };
+            self.render_triangle(pix, surface, r#type, render_type, face, first);
+            let second = ScreenTriangle {
+                x: [x0, x2, x3],
+                y: [y0, y2, y3],
+                shade: [c0, c2, c3],
+            };
+            self.render_triangle(pix, surface, r#type, render_type, face, second);
         }
     }
 
@@ -4190,31 +3972,82 @@ impl Model {
 
     /// `Model.isMouseRoughlyInsideTriangle(...)` from client-ts: the mouse in
     /// the projected triangle's axis-aligned bounding box (the cheap
-    /// pre-test `render2` runs per picking face). The four-branch boolean
-    /// chain is kept 1:1 with the TS.
-    #[allow(clippy::needless_bool)]
+    /// pre-test `render2` runs per picking face). Each disjunct is one of
+    /// the TS early `return false` branches.
     pub(crate) fn is_mouse_roughly_inside_triangle(
-        &self,
         x: i32,
         y: i32,
-        y_a: i32,
-        y_b: i32,
-        y_c: i32,
-        x_a: i32,
-        x_b: i32,
-        x_c: i32,
+        [y_a, y_b, y_c]: [i32; 3],
+        [x_a, x_b, x_c]: [i32; 3],
     ) -> bool {
-        if y < y_a && y < y_b && y < y_c {
-            false
-        } else if y > y_a && y > y_b && y > y_c {
-            false
-        } else if x < x_a && x < x_b && x < x_c {
-            false
-        } else if x > x_a && x > x_b && x > x_c {
-            false
-        } else {
-            true
+        !((y < y_a && y < y_b && y < y_c)
+            || (y > y_a && y > y_b && y > y_c)
+            || (x < x_a && x < x_b && x < x_c)
+            || (x > x_a && x > x_b && x > x_c))
+    }
+}
+
+/// One projected triangle for `render_triangle`: screen x/y per vertex and
+/// the per-vertex shades (lightness or near-clipped colour).
+#[derive(Clone, Copy)]
+struct ScreenTriangle {
+    x: [i32; 3],
+    y: [i32; 3],
+    shade: [i32; 3],
+}
+
+/// The render2 merge cursor over priority buckets 10 and 11: the TS locals
+/// `priorityFace`, `priorityFaceCount` and `priorityDepth`, with `on_11`
+/// marking the rollover from bucket 10 to bucket 11.
+struct PriorityCursor {
+    face: usize,
+    face_count: i32,
+    on_11: bool,
+    depth: i32,
+}
+
+impl PriorityCursor {
+    fn new(pix: &Pix3DDraw) -> Self {
+        let mut cursor = Self {
+            face: 0,
+            face_count: pix
+                .model_scratch
+                .tmp_priority_face_count
+                .get(10)
+                .copied()
+                .unwrap_or(0),
+            on_11: false,
+            depth: 0,
+        };
+        cursor.advance(pix);
+        cursor
+    }
+
+    /// TS `Model.tmpPriorityFaceCount[10|11]` rollover + the
+    /// `priorityFaceDepths[priorityFace]` re-read that follows every merge
+    /// step in render2.
+    fn advance(&mut self, pix: &Pix3DDraw) {
+        if (self.face as i32) == self.face_count && !self.on_11 {
+            self.face = 0;
+            self.face_count = pix
+                .model_scratch
+                .tmp_priority_face_count
+                .get(11)
+                .copied()
+                .unwrap_or(0);
+            self.on_11 = true;
         }
+
+        self.depth = if (self.face as i32) < self.face_count {
+            let depths = if self.on_11 {
+                &pix.model_scratch.tmp_priority11_face_depth
+            } else {
+                &pix.model_scratch.tmp_priority10_face_depth
+            };
+            depths.get(self.face).copied().unwrap_or(0)
+        } else {
+            -1000
+        };
     }
 }
 #[cfg(test)]
@@ -4284,7 +4117,7 @@ mod render_budget_tests {
         assert_eq!(error.resource(), RenderResource::TempModels);
         assert_eq!(clone_budget.live(), 0);
 
-        let models = [Some(source.clone())];
+        let models = [Some(source)];
         let merge_budget = ByteBudget::new(RenderResource::TempModels, 0);
         let error = expect_limit(Model::try_combine_for_anim(&models, 1, &merge_budget));
         assert_eq!(error.resource(), RenderResource::TempModels);
@@ -4397,9 +4230,11 @@ mod render_budget_tests {
                 .flatten()
                 .map(|label| label.capacity() * std::mem::size_of::<i32>())
                 .sum::<usize>();
-        let mut model = Model::default();
-        model.label_vertices = Some(vertices);
-        model.label_faces = Some(faces);
+        let model = Model {
+            label_vertices: Some(vertices),
+            label_faces: Some(faces),
+            ..Model::default()
+        };
 
         let expected = std::mem::size_of::<Model>() + vertex_bytes + face_bytes;
         assert_eq!(model.retained_bytes(), expected);

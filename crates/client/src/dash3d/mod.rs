@@ -3,18 +3,6 @@
 //! (`World.renderAll`/`fill`, `Model.objRender`/`worldRender`, Pix3D draws)
 //! is deferred to the render task; everything needed to build the scene and
 //! answer collision queries is here.
-//!
-//! The port is a faithful transcription of the TS, so several clippy styles
-//! that would rewrite the structure (branch merging, tmp-swaps, argument
-//! counts, scalar clamps) are allowed for the whole module tree.
-#![allow(clippy::collapsible_match)]
-#![allow(clippy::field_reassign_with_default)]
-#![allow(clippy::if_same_then_else)]
-#![allow(clippy::manual_clamp)]
-#![allow(clippy::manual_range_contains)]
-#![allow(clippy::manual_swap)]
-#![allow(clippy::question_mark)]
-#![allow(clippy::too_many_arguments)]
 
 pub mod anim_base;
 pub mod anim_frame;

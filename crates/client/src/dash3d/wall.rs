@@ -66,6 +66,10 @@ impl Wall {
         })
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors the TS Wall constructor; core/world.rs passes the placement positionally"
+    )]
     pub fn new(
         y: i32,
         x: i32,

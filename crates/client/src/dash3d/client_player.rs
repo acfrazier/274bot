@@ -3,7 +3,7 @@
 // static move here: `modelCache` is a process-wide `Mutex<LruCache>` (the TS
 // static, kept `Send`), and the model methods take `cache` + `loop_cycle`
 // because the config tables and `loopCycle` live on the `Client`.
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
 
 use crate::config::Cache;
 use crate::dash3d::client_entity::ClientEntity;
@@ -18,9 +18,10 @@ use crate::util::JString;
 // by every client (the TS `ClientPlayer.modelCache` static). Cache
 // bookkeeping, not per-client draw state; eviction is LRU so clients only
 // contend on the lock.
-fn model_cache() -> &'static Mutex<LruCache<RenderModel>> {
-    static CACHE: OnceLock<Mutex<LruCache<RenderModel>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(200)))
+fn model_cache() -> MutexGuard<'static, LruCache<RenderModel>> {
+    static CACHE: LazyLock<Mutex<LruCache<RenderModel>>> =
+        LazyLock::new(|| Mutex::new(LruCache::new(200)));
+    CACHE.lock().expect("player model cache lock poisoned")
 }
 
 #[cfg(feature = "render-test-hooks")]
@@ -518,12 +519,9 @@ impl ClientPlayer {
             }
         }
 
-        let mut model = {
-            let mut model_cache = model_cache().lock().unwrap();
-            model_cache
-                .find(hash)
-                .map(|model| model.try_clone_for_render(budget))
-        };
+        let mut model = model_cache()
+            .find(hash)
+            .map(|model| model.try_clone_for_render(budget));
         if model.is_none() {
             let mut needs_model = false;
             for slot in 0..12 {
@@ -549,8 +547,7 @@ impl ClientPlayer {
             }
             if needs_model {
                 if self.model_cache_key != -1 {
-                    let mut model_cache = model_cache().lock().unwrap();
-                    model = model_cache
+                    model = model_cache()
                         .find(self.model_cache_key)
                         .map(|model| model.try_clone_for_render(budget));
                 }
@@ -610,7 +607,7 @@ impl ClientPlayer {
             combined.try_calculate_normals_for_render(64, 850, -30, -50, -30, true, budget)?;
             let cached = combined
                 .try_clone_for_render(&crate::dash3d::model_source::shared_model_budget(budget))?;
-            model_cache().lock().unwrap().put(cached, hash);
+            model_cache().put(cached, hash);
             self.model_cache_key = hash;
             model = Some(Ok(combined));
         }
@@ -693,10 +690,7 @@ impl ClientPlayer {
             }
         }
 
-        let mut model = {
-            let mut model_cache = model_cache().lock().unwrap();
-            model_cache.find(hash).map(|m| m.as_ref().clone())
-        };
+        let mut model = model_cache().find(hash).map(|m| m.as_ref().clone());
 
         if model.is_none() {
             let mut needs_model = false;
@@ -711,8 +705,7 @@ impl ClientPlayer {
                     value = left_hand_value;
                 }
 
-                if value >= 0x100
-                    && value < 0x200
+                if (0x100..0x200).contains(&value)
                     && !cache.idk((value - 0x100) as usize).check_model()
                 {
                     needs_model = true;
@@ -728,16 +721,16 @@ impl ClientPlayer {
             }
 
             if needs_model {
-                if self.model_cache_key != -1 {
-                    let mut model_cache = model_cache().lock().unwrap();
-                    model = model_cache
-                        .find(self.model_cache_key)
-                        .map(|m| m.as_ref().clone());
-                }
-
-                if model.is_none() {
+                // Parts still downloading: reuse the last complete
+                // appearance, or draw nothing until they arrive.
+                if self.model_cache_key == -1 {
                     return None;
                 }
+                model = Some(
+                    model_cache()
+                        .find(self.model_cache_key)
+                        .map(|m| m.as_ref().clone())?,
+                );
             }
         }
 
@@ -755,7 +748,7 @@ impl ClientPlayer {
                     value = left_hand_value;
                 }
 
-                if value >= 256 && value < 512 {
+                if (256..512).contains(&value) {
                     if let Some(idk_model) = cache.idk((value - 256) as usize).get_model_no_check()
                     {
                         models.push(Some(idk_model));
@@ -790,10 +783,7 @@ impl ClientPlayer {
 
             combined.prepare_anim();
             combined.calculate_normals(64, 850, -30, -50, -30, true);
-            {
-                let mut model_cache = model_cache().lock().unwrap();
-                model_cache.put(combined.clone().into(), hash);
-            }
+            model_cache().put(combined.clone().into(), hash);
             self.model_cache_key = hash;
             model = Some(combined);
         }
@@ -839,7 +829,7 @@ impl ClientPlayer {
         for i in 0..12 {
             let part = self.appearance[i] as i32;
 
-            if part >= 0x100 && part < 0x200 && !cache.idk((part - 0x100) as usize).check_head() {
+            if (0x100..0x200).contains(&part) && !cache.idk((part - 0x100) as usize).check_head() {
                 needs_model = true;
             }
 
@@ -861,7 +851,7 @@ impl ClientPlayer {
         for part in 0..12 {
             let value = self.appearance[part] as i32;
 
-            if value >= 256 && value < 512 {
+            if (256..512).contains(&value) {
                 if let Some(idk_model) = cache.idk((value - 256) as usize).get_head_no_check() {
                     models.push(Some(idk_model));
                     model_count += 1;

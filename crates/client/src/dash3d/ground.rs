@@ -84,7 +84,6 @@ pub struct Ground {
     pub overlay_rotation: i32,
 }
 
-#[allow(clippy::too_many_arguments)]
 impl Ground {
     pub fn vertices(&self) -> usize {
         self.vertex_count as usize
@@ -94,6 +93,10 @@ impl Ground {
         self.face_count as usize
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors the TS Ground constructor; tests/world.rs passes the corner inputs positionally"
+    )]
     pub fn new(
         x: i32,
         z: i32,
@@ -367,11 +370,13 @@ pub struct GroundStamp {
     pub underlay: i32,
 }
 
-#[allow(clippy::too_many_arguments)]
 impl GroundStamp {
     /// Mirror of `World::set_ground`'s arguments; `x`/`z` are omitted
     /// because the owning `Square` already carries them.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors World::set_ground; core/world.rs passes the overlay inputs positionally"
+    )]
     pub fn new(
         shape: i32,
         rotation: i32,

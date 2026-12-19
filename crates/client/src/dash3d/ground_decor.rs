@@ -22,6 +22,10 @@ pub struct GroundDecor {
 }
 
 impl GroundDecor {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors the TS GroundDecor constructor; core/world.rs passes the placement positionally"
+    )]
     pub fn new(
         y: i32,
         x: i32,

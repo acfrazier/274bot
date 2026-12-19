@@ -90,9 +90,7 @@ impl CollisionMap {
         let z = tile_z - self.start_z;
 
         if angle == LocAngle::NORTH || angle == LocAngle::SOUTH {
-            let tmp = size_x;
-            size_x = size_z;
-            size_z = tmp;
+            std::mem::swap(&mut size_x, &mut size_z);
         }
 
         for tx in x..x + size_x {
@@ -126,9 +124,7 @@ impl CollisionMap {
         let z = tile_z - self.start_z;
 
         if angle == LocAngle::NORTH || angle == LocAngle::SOUTH {
-            let tmp = size_x;
-            size_x = size_z;
-            size_z = tmp;
+            std::mem::swap(&mut size_x, &mut size_z);
         }
 
         for tx in x..x + size_x {
@@ -355,175 +351,63 @@ impl CollisionMap {
         let sz = src_z - self.start_z;
         let dx = dst_x - self.start_x;
         let dz = dst_z - self.start_z;
+        // Like the TS `&&` chains, the source flags are read only once the
+        // source is known to neighbour the destination.
+        let source_open =
+            |mask: i32| (self.flags[sx as usize][sz as usize] & mask) == CollisionFlag::_OPEN;
 
         if shape == LocShape::WALL_STRAIGHT {
             if angle == LocAngle::WEST {
-                if sx == dx - 1 && sz == dz {
-                    return true;
-                } else if sx == dx
-                    && sz == dz + 1
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_S)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                } else if sx == dx
-                    && sz == dz - 1
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_N)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                }
+                (sx == dx - 1 && sz == dz)
+                    || (sx == dx && sz == dz + 1 && source_open(CollisionFlag::PL_WALK_S))
+                    || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::PL_WALK_N))
             } else if angle == LocAngle::NORTH {
-                if sx == dx && sz == dz + 1 {
-                    return true;
-                } else if sx == dx - 1
-                    && sz == dz
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_E)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                } else if sx == dx + 1
-                    && sz == dz
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_W)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                }
+                (sx == dx && sz == dz + 1)
+                    || (sx == dx - 1 && sz == dz && source_open(CollisionFlag::PL_WALK_E))
+                    || (sx == dx + 1 && sz == dz && source_open(CollisionFlag::PL_WALK_W))
             } else if angle == LocAngle::EAST {
-                if sx == dx + 1 && sz == dz {
-                    return true;
-                } else if sx == dx
-                    && sz == dz + 1
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_S)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                } else if sx == dx
-                    && sz == dz - 1
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_N)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                }
+                (sx == dx + 1 && sz == dz)
+                    || (sx == dx && sz == dz + 1 && source_open(CollisionFlag::PL_WALK_S))
+                    || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::PL_WALK_N))
             } else if angle == LocAngle::SOUTH {
-                if sx == dx && sz == dz - 1 {
-                    return true;
-                } else if sx == dx - 1
-                    && sz == dz
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_E)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                } else if sx == dx + 1
-                    && sz == dz
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_W)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                }
+                (sx == dx && sz == dz - 1)
+                    || (sx == dx - 1 && sz == dz && source_open(CollisionFlag::PL_WALK_E))
+                    || (sx == dx + 1 && sz == dz && source_open(CollisionFlag::PL_WALK_W))
+            } else {
+                false
             }
         } else if shape == LocShape::WALL_L {
             if angle == LocAngle::WEST {
-                if sx == dx - 1 && sz == dz {
-                    return true;
-                } else if sx == dx && sz == dz + 1 {
-                    return true;
-                } else if sx == dx + 1
-                    && sz == dz
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_W)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                } else if sx == dx
-                    && sz == dz - 1
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_N)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                }
+                (sx == dx - 1 && sz == dz)
+                    || (sx == dx && sz == dz + 1)
+                    || (sx == dx + 1 && sz == dz && source_open(CollisionFlag::PL_WALK_W))
+                    || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::PL_WALK_N))
             } else if angle == LocAngle::NORTH {
-                if sx == dx - 1
-                    && sz == dz
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_E)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                } else if sx == dx && sz == dz + 1 {
-                    return true;
-                } else if sx == dx + 1 && sz == dz {
-                    return true;
-                } else if sx == dx
-                    && sz == dz - 1
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_N)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                }
+                (sx == dx - 1 && sz == dz && source_open(CollisionFlag::PL_WALK_E))
+                    || (sx == dx && sz == dz + 1)
+                    || (sx == dx + 1 && sz == dz)
+                    || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::PL_WALK_N))
             } else if angle == LocAngle::EAST {
-                if sx == dx - 1
-                    && sz == dz
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_E)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                } else if sx == dx
-                    && sz == dz + 1
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_S)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                } else if sx == dx + 1 && sz == dz {
-                    return true;
-                } else if sx == dx && sz == dz - 1 {
-                    return true;
-                }
+                (sx == dx - 1 && sz == dz && source_open(CollisionFlag::PL_WALK_E))
+                    || (sx == dx && sz == dz + 1 && source_open(CollisionFlag::PL_WALK_S))
+                    || (sx == dx + 1 && sz == dz)
+                    || (sx == dx && sz == dz - 1)
             } else if angle == LocAngle::SOUTH {
-                if sx == dx - 1 && sz == dz {
-                    return true;
-                } else if sx == dx
-                    && sz == dz + 1
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_S)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                } else if sx == dx + 1
-                    && sz == dz
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::PL_WALK_W)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                } else if sx == dx && sz == dz - 1 {
-                    return true;
-                }
+                (sx == dx - 1 && sz == dz)
+                    || (sx == dx && sz == dz + 1 && source_open(CollisionFlag::PL_WALK_S))
+                    || (sx == dx + 1 && sz == dz && source_open(CollisionFlag::PL_WALK_W))
+                    || (sx == dx && sz == dz - 1)
+            } else {
+                false
             }
         } else if shape == LocShape::WALL_DIAGONAL {
-            if sx == dx
-                && sz == dz + 1
-                && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_S)
-                    == CollisionFlag::_OPEN
-            {
-                return true;
-            } else if sx == dx
-                && sz == dz - 1
-                && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_N)
-                    == CollisionFlag::_OPEN
-            {
-                return true;
-            } else if sx == dx - 1
-                && sz == dz
-                && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_E)
-                    == CollisionFlag::_OPEN
-            {
-                return true;
-            } else if sx == dx + 1
-                && sz == dz
-                && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_W)
-                    == CollisionFlag::_OPEN
-            {
-                return true;
-            }
+            (sx == dx && sz == dz + 1 && source_open(CollisionFlag::W_S))
+                || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::W_N))
+                || (sx == dx - 1 && sz == dz && source_open(CollisionFlag::W_E))
+                || (sx == dx + 1 && sz == dz && source_open(CollisionFlag::W_W))
+        } else {
+            false
         }
-        false
     }
 
     pub fn test_w_decor(
@@ -544,6 +428,11 @@ impl CollisionMap {
         let dx = dst_x - self.start_x;
         let dz = dst_z - self.start_z;
 
+        // Like the TS `&&` chains, the source flags are read only once the
+        // source is known to neighbour the destination.
+        let source_open =
+            |mask: i32| (self.flags[sx as usize][sz as usize] & mask) == CollisionFlag::_OPEN;
+
         if shape == LocShape::WALLDECOR_DIAGONAL_OFFSET
             || shape == LocShape::WALLDECOR_DIAGONAL_NOOFFSET
         {
@@ -552,92 +441,34 @@ impl CollisionMap {
             }
 
             if angle == LocAngle::WEST {
-                if sx == dx + 1
-                    && sz == dz
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_W)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                } else if sx == dx
-                    && sz == dz - 1
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_N)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                }
+                (sx == dx + 1 && sz == dz && source_open(CollisionFlag::W_W))
+                    || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::W_N))
             } else if angle == LocAngle::NORTH {
-                if sx == dx - 1
-                    && sz == dz
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_E)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                } else if sx == dx
-                    && sz == dz - 1
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_N)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                }
+                (sx == dx - 1 && sz == dz && source_open(CollisionFlag::W_E))
+                    || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::W_N))
             } else if angle == LocAngle::EAST {
-                if sx == dx - 1
-                    && sz == dz
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_E)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                } else if sx == dx
-                    && sz == dz + 1
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_S)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                }
+                (sx == dx - 1 && sz == dz && source_open(CollisionFlag::W_E))
+                    || (sx == dx && sz == dz + 1 && source_open(CollisionFlag::W_S))
             } else if angle == LocAngle::SOUTH {
-                if sx == dx + 1
-                    && sz == dz
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_W)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                } else if sx == dx
-                    && sz == dz + 1
-                    && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_S)
-                        == CollisionFlag::_OPEN
-                {
-                    return true;
-                }
+                (sx == dx + 1 && sz == dz && source_open(CollisionFlag::W_W))
+                    || (sx == dx && sz == dz + 1 && source_open(CollisionFlag::W_S))
+            } else {
+                false
             }
         } else if shape == LocShape::WALLDECOR_DIAGONAL_BOTH {
-            if sx == dx
-                && sz == dz + 1
-                && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_S)
-                    == CollisionFlag::_OPEN
-            {
-                return true;
-            } else if sx == dx
-                && sz == dz - 1
-                && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_N)
-                    == CollisionFlag::_OPEN
-            {
-                return true;
-            } else if sx == dx - 1
-                && sz == dz
-                && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_E)
-                    == CollisionFlag::_OPEN
-            {
-                return true;
-            } else if sx == dx + 1
-                && sz == dz
-                && (self.flags[sx as usize][sz as usize] & CollisionFlag::W_W)
-                    == CollisionFlag::_OPEN
-            {
-                return true;
-            }
+            (sx == dx && sz == dz + 1 && source_open(CollisionFlag::W_S))
+                || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::W_N))
+                || (sx == dx - 1 && sz == dz && source_open(CollisionFlag::W_E))
+                || (sx == dx + 1 && sz == dz && source_open(CollisionFlag::W_W))
+        } else {
+            false
         }
-        false
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors the TS CollisionMap.testLoc; client.rs passes the approach inputs positionally"
+    )]
     pub fn test_loc(
         &self,
         src_x: i32,
@@ -652,38 +483,27 @@ impl CollisionMap {
         let max_z = dst_z + dst_size_z - 1;
         let flag = self.flags[(src_x - self.start_x) as usize][(src_z - self.start_z) as usize];
 
-        if src_x >= dst_x && src_x <= max_x && src_z >= dst_z && src_z <= max_z {
-            return true;
-        } else if src_x == dst_x - 1
-            && src_z >= dst_z
-            && src_z <= max_z
-            && flag & CollisionFlag::W_E == CollisionFlag::_OPEN
-            && forceapproach & DirectionFlag::WEST == CollisionFlag::_OPEN
-        {
-            return true;
-        } else if src_x == max_x + 1
-            && src_z >= dst_z
-            && src_z <= max_z
-            && flag & CollisionFlag::W_W == CollisionFlag::_OPEN
-            && forceapproach & DirectionFlag::EAST == CollisionFlag::_OPEN
-        {
-            return true;
-        } else if src_z == dst_z - 1
-            && src_x >= dst_x
-            && src_x <= max_x
-            && flag & CollisionFlag::W_N == CollisionFlag::_OPEN
-            && forceapproach & DirectionFlag::SOUTH == CollisionFlag::_OPEN
-        {
-            return true;
-        } else if src_z == max_z + 1
-            && src_x >= dst_x
-            && src_x <= max_x
-            && flag & CollisionFlag::W_S == CollisionFlag::_OPEN
-            && forceapproach & DirectionFlag::NORTH == CollisionFlag::_OPEN
-        {
-            return true;
-        }
-        false
+        (src_x >= dst_x && src_x <= max_x && src_z >= dst_z && src_z <= max_z)
+            || (src_x == dst_x - 1
+                && src_z >= dst_z
+                && src_z <= max_z
+                && flag & CollisionFlag::W_E == CollisionFlag::_OPEN
+                && forceapproach & DirectionFlag::WEST == CollisionFlag::_OPEN)
+            || (src_x == max_x + 1
+                && src_z >= dst_z
+                && src_z <= max_z
+                && flag & CollisionFlag::W_W == CollisionFlag::_OPEN
+                && forceapproach & DirectionFlag::EAST == CollisionFlag::_OPEN)
+            || (src_z == dst_z - 1
+                && src_x >= dst_x
+                && src_x <= max_x
+                && flag & CollisionFlag::W_N == CollisionFlag::_OPEN
+                && forceapproach & DirectionFlag::SOUTH == CollisionFlag::_OPEN)
+            || (src_z == max_z + 1
+                && src_x >= dst_x
+                && src_x <= max_x
+                && flag & CollisionFlag::W_S == CollisionFlag::_OPEN
+                && forceapproach & DirectionFlag::NORTH == CollisionFlag::_OPEN)
     }
 
     fn add_cmap(&mut self, x: i32, z: i32, flags: i32) {

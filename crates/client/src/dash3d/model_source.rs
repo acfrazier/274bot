@@ -47,7 +47,6 @@ pub(crate) fn shared_model_budget(fallback: &ByteBudget) -> ByteBudget {
 /// variant carries the full geometry, so variants differ widely in size (the
 /// TS heap-allocates subclasses). `Shared` is the headed loc cache: one
 /// `Arc` from the loc LRU / GeometryStore, not a per-tile owned clone.
-#[allow(clippy::large_enum_variant)]
 pub enum SceneModel {
     Model(RenderModel),
     Shared(Arc<RenderModel>),
@@ -224,7 +223,10 @@ impl SceneModel {
     /// `ModelSource.worldRender(...)` from client-ts: fetch the temp model,
     /// record its `minY`, then render. The `Model` variant renders its
     /// geometry directly (TS `Model` overrides `worldRender`).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors the TS ModelSource.worldRender; render/world.rs passes the eye state positionally"
+    )]
     pub fn try_world_render(
         &mut self,
         cache: &Cache,

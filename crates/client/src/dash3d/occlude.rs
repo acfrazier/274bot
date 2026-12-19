@@ -21,7 +21,10 @@ pub struct Occlude {
 }
 
 impl Occlude {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors the TS Occlude constructor; core/world.rs passes the bounds positionally"
+    )]
     pub fn new(
         min_tile_x: i32,
         max_tile_x: i32,
