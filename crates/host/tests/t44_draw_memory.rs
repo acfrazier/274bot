@@ -2587,7 +2587,7 @@ struct RegionRun {
     route_has_displacing_transport: bool,
     source_route_confirmed: bool,
     walk_arms: WalkArms,
-    route_arm: Option<Arc<Mutex<WalkArm>>>,
+    route_arm: Option<Arc<host::SharedMutex<WalkArm>>>,
     last_walk_tick: Option<u32>,
     movement_ticks: u32,
     scene_loading_ticks: u32,
