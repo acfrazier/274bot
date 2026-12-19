@@ -493,10 +493,12 @@ impl Client {
                                 &self.cache,
                                 *shape,
                                 *angle,
-                                self.groundh[level][x as usize][z as usize],
-                                self.groundh[level][x as usize + 1][z as usize],
-                                self.groundh[level][x as usize + 1][z as usize + 1],
-                                self.groundh[level][x as usize][z as usize + 1],
+                                CornerHeights {
+                                    sw: self.groundh[level][x as usize][z as usize],
+                                    se: self.groundh[level][x as usize + 1][z as usize],
+                                    ne: self.groundh[level][x as usize + 1][z as usize + 1],
+                                    nw: self.groundh[level][x as usize][z as usize + 1],
+                                },
                                 -1,
                             ) else {
                                 continue;

@@ -5150,47 +5150,27 @@ impl RenderWorld {
                     if ground.flat {
                         pix.texture_triangle(
                             surface,
-                            py1,
-                            px3,
-                            pz0,
-                            pz1,
-                            py3,
-                            px1,
-                            ground.colour_ne,
-                            ground.colour_nw,
-                            ground.colour_se,
-                            x0,
-                            y0,
-                            z0,
-                            x1,
-                            x3,
-                            y1,
-                            y3,
-                            z1,
-                            z3,
+                            [py1, px3, pz0],
+                            [pz1, py3, px1],
+                            [ground.colour_ne, ground.colour_nw, ground.colour_se],
+                            TextureSpace {
+                                x: [x0, x1, x3],
+                                y: [y0, y1, y3],
+                                z: [z0, z1, z3],
+                            },
                             ground.texture,
                         );
                     } else {
                         pix.texture_triangle(
                             surface,
-                            py1,
-                            px3,
-                            pz0,
-                            pz1,
-                            py3,
-                            px1,
-                            ground.colour_ne,
-                            ground.colour_nw,
-                            ground.colour_se,
-                            x2,
-                            y2,
-                            z2,
-                            x3,
-                            x1,
-                            y3,
-                            y1,
-                            z3,
-                            z1,
+                            [py1, px3, pz0],
+                            [pz1, py3, px1],
+                            [ground.colour_ne, ground.colour_nw, ground.colour_se],
+                            TextureSpace {
+                                x: [x2, x3, x1],
+                                y: [y2, y3, y1],
+                                z: [z2, z3, z1],
+                            },
                             ground.texture,
                         );
                     }
@@ -5201,29 +5181,21 @@ impl RenderWorld {
                         .unwrap_or(41);
                     pix.gouraud_triangle(
                         surface,
-                        py1,
-                        px3,
-                        pz0,
-                        pz1,
-                        py3,
-                        px1,
-                        get_table(texture_average, ground.colour_ne),
-                        get_table(texture_average, ground.colour_nw),
-                        get_table(texture_average, ground.colour_se),
+                        [py1, px3, pz0],
+                        [pz1, py3, px1],
+                        [
+                            get_table(texture_average, ground.colour_ne),
+                            get_table(texture_average, ground.colour_nw),
+                            get_table(texture_average, ground.colour_se),
+                        ],
                     );
                 }
             } else if ground.colour_ne != 12345678 {
                 pix.gouraud_triangle(
                     surface,
-                    py1,
-                    px3,
-                    pz0,
-                    pz1,
-                    py3,
-                    px1,
-                    ground.colour_ne,
-                    ground.colour_nw,
-                    ground.colour_se,
+                    [py1, px3, pz0],
+                    [pz1, py3, px1],
+                    [ground.colour_ne, ground.colour_nw, ground.colour_se],
                 );
             }
         }
@@ -5258,24 +5230,14 @@ impl RenderWorld {
                 if !pix.low_mem {
                     pix.texture_triangle(
                         surface,
-                        px0,
-                        pz0,
-                        px3,
-                        py0,
-                        px1,
-                        py3,
-                        ground.colour_sw,
-                        ground.colour_se,
-                        ground.colour_nw,
-                        x0,
-                        y0,
-                        z0,
-                        x1,
-                        x3,
-                        y1,
-                        y3,
-                        z1,
-                        z3,
+                        [px0, pz0, px3],
+                        [py0, px1, py3],
+                        [ground.colour_sw, ground.colour_se, ground.colour_nw],
+                        TextureSpace {
+                            x: [x0, x1, x3],
+                            y: [y0, y1, y3],
+                            z: [z0, z1, z3],
+                        },
                         ground.texture,
                     );
                 } else {
@@ -5285,29 +5247,21 @@ impl RenderWorld {
                         .unwrap_or(41);
                     pix.gouraud_triangle(
                         surface,
-                        px0,
-                        pz0,
-                        px3,
-                        py0,
-                        px1,
-                        py3,
-                        get_table(texture_average, ground.colour_sw),
-                        get_table(texture_average, ground.colour_se),
-                        get_table(texture_average, ground.colour_nw),
+                        [px0, pz0, px3],
+                        [py0, px1, py3],
+                        [
+                            get_table(texture_average, ground.colour_sw),
+                            get_table(texture_average, ground.colour_se),
+                            get_table(texture_average, ground.colour_nw),
+                        ],
                     );
                 }
             } else if ground.colour_sw != 12345678 {
                 pix.gouraud_triangle(
                     surface,
-                    px0,
-                    pz0,
-                    px3,
-                    py0,
-                    px1,
-                    py3,
-                    ground.colour_sw,
-                    ground.colour_se,
-                    ground.colour_nw,
+                    [px0, pz0, px3],
+                    [py0, px1, py3],
+                    [ground.colour_sw, ground.colour_se, ground.colour_nw],
                 );
             }
         }
@@ -5443,47 +5397,51 @@ impl RenderWorld {
                         if ground.flat {
                             pix.texture_triangle(
                                 surface,
-                                x0,
-                                x1,
-                                x2,
-                                y0,
-                                y1,
-                                y2,
-                                colour_a,
-                                colour_b,
-                                colour_c,
-                                self.ground_draw_texture_vertex_x[0],
-                                self.ground_draw_texture_vertex_y[0],
-                                self.ground_draw_texture_vertex_z[0],
-                                self.ground_draw_texture_vertex_x[1],
-                                self.ground_draw_texture_vertex_x[3],
-                                self.ground_draw_texture_vertex_y[1],
-                                self.ground_draw_texture_vertex_y[3],
-                                self.ground_draw_texture_vertex_z[1],
-                                self.ground_draw_texture_vertex_z[3],
+                                [x0, x1, x2],
+                                [y0, y1, y2],
+                                [colour_a, colour_b, colour_c],
+                                TextureSpace {
+                                    x: [
+                                        self.ground_draw_texture_vertex_x[0],
+                                        self.ground_draw_texture_vertex_x[1],
+                                        self.ground_draw_texture_vertex_x[3],
+                                    ],
+                                    y: [
+                                        self.ground_draw_texture_vertex_y[0],
+                                        self.ground_draw_texture_vertex_y[1],
+                                        self.ground_draw_texture_vertex_y[3],
+                                    ],
+                                    z: [
+                                        self.ground_draw_texture_vertex_z[0],
+                                        self.ground_draw_texture_vertex_z[1],
+                                        self.ground_draw_texture_vertex_z[3],
+                                    ],
+                                },
                                 tex,
                             );
                         } else {
                             pix.texture_triangle(
                                 surface,
-                                x0,
-                                x1,
-                                x2,
-                                y0,
-                                y1,
-                                y2,
-                                colour_a,
-                                colour_b,
-                                colour_c,
-                                self.ground_draw_texture_vertex_x[a],
-                                self.ground_draw_texture_vertex_y[a],
-                                self.ground_draw_texture_vertex_z[a],
-                                self.ground_draw_texture_vertex_x[b],
-                                self.ground_draw_texture_vertex_x[c],
-                                self.ground_draw_texture_vertex_y[b],
-                                self.ground_draw_texture_vertex_y[c],
-                                self.ground_draw_texture_vertex_z[b],
-                                self.ground_draw_texture_vertex_z[c],
+                                [x0, x1, x2],
+                                [y0, y1, y2],
+                                [colour_a, colour_b, colour_c],
+                                TextureSpace {
+                                    x: [
+                                        self.ground_draw_texture_vertex_x[a],
+                                        self.ground_draw_texture_vertex_x[b],
+                                        self.ground_draw_texture_vertex_x[c],
+                                    ],
+                                    y: [
+                                        self.ground_draw_texture_vertex_y[a],
+                                        self.ground_draw_texture_vertex_y[b],
+                                        self.ground_draw_texture_vertex_y[c],
+                                    ],
+                                    z: [
+                                        self.ground_draw_texture_vertex_z[a],
+                                        self.ground_draw_texture_vertex_z[b],
+                                        self.ground_draw_texture_vertex_z[c],
+                                    ],
+                                },
                                 tex,
                             );
                         }
@@ -5492,20 +5450,21 @@ impl RenderWorld {
                             TEXTURE_AVERAGE.get(tex as usize).copied().unwrap_or(41);
                         pix.gouraud_triangle(
                             surface,
-                            x0,
-                            x1,
-                            x2,
-                            y0,
-                            y1,
-                            y2,
-                            get_table(texture_average, colour_a),
-                            get_table(texture_average, colour_b),
-                            get_table(texture_average, colour_c),
+                            [x0, x1, x2],
+                            [y0, y1, y2],
+                            [
+                                get_table(texture_average, colour_a),
+                                get_table(texture_average, colour_b),
+                                get_table(texture_average, colour_c),
+                            ],
                         );
                     }
                 } else if colour_a != 12345678 {
                     pix.gouraud_triangle(
-                        surface, x0, x1, x2, y0, y1, y2, colour_a, colour_b, colour_c,
+                        surface,
+                        [x0, x1, x2],
+                        [y0, y1, y2],
+                        [colour_a, colour_b, colour_c],
                     );
                 }
             }
