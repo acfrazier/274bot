@@ -20,7 +20,7 @@ use crate::client::client::AssetFetchError;
 use crate::client::http_reply::BodyProof;
 use crate::client::Client;
 use crate::content_identity::{compute_decoded_content_identity, DecodedContentIdentity};
-use crate::io::{ClientRevision, JagFile, OnDemand};
+use crate::io::{ClientRevision, JagFile, OnDemand, OnDemandBinding};
 use crate::Transport;
 
 pub struct RuntimeCacheRequest<'a> {
@@ -984,14 +984,16 @@ impl RuntimeCacheFill {
                 let transfer_id = format!("{:x}", Sha256::digest(&held.files().versionlist));
                 let worker = OnDemand::new_cold_fill(
                     &jag,
-                    request.transport,
-                    request.revision,
-                    &request.game_host,
-                    request.game_port,
+                    OnDemandBinding {
+                        transport: request.transport,
+                        revision: request.revision,
+                        host: &request.game_host,
+                        port: request.game_port,
+                        cache_dir: &cache,
+                        content_id: &transfer_id,
+                        file_store_dir: super::file_store_dir(&store).as_deref(),
+                    },
                     addrs,
-                    &cache,
-                    &transfer_id,
-                    super::file_store_dir(&store).as_deref(),
                 )
                 .map_err(RuntimeCacheError::Other)?;
                 held.worker = Some(worker);

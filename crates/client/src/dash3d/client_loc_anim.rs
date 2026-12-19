@@ -1,7 +1,7 @@
 // Port of `~/experiments/Server/webclient/src/dash3d/ClientLocAnim.ts`.
 // `Client.loopCycle` moves in as a parameter; `SeqType.list[seq]` is looked
 // up through the `Cache`.
-use crate::config::Cache;
+use crate::config::{Cache, CornerHeights};
 use crate::dash3d::model::RenderModel;
 use crate::dash3d::Model;
 
@@ -132,10 +132,12 @@ impl ClientLocAnim {
             cache,
             self.shape,
             self.angle,
-            self.height_sw,
-            self.height_se,
-            self.height_ne,
-            self.height_nw,
+            CornerHeights {
+                sw: self.height_sw,
+                se: self.height_se,
+                ne: self.height_ne,
+                nw: self.height_nw,
+            },
             frame,
         )?;
 
@@ -204,10 +206,12 @@ impl ClientLocAnim {
             cache,
             self.shape,
             self.angle,
-            self.height_sw,
-            self.height_se,
-            self.height_ne,
-            self.height_nw,
+            CornerHeights {
+                sw: self.height_sw,
+                se: self.height_se,
+                ne: self.height_ne,
+                nw: self.height_nw,
+            },
             frame,
             budget,
         )?;

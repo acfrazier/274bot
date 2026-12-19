@@ -36,7 +36,7 @@ use crate::core::world::LevelHeightmaps;
 use crate::core::World;
 use crate::dash3d::client_entity::ClientEntity;
 use crate::dash3d::{BuildArea, CollisionFlag, LocAngle, LocShape, MapFlag, SceneModel};
-use crate::graphics::{Colour, Pix2D, Pix32, Pix3D, Pix8, PixMap};
+use crate::graphics::{Colour, Pix2D, Pix32, Pix3D, Pix8, PixMap, RotateBlit};
 use crate::io::{ClientProt, JagFile};
 use crate::render::backend::{FrameKind, FrameOutput};
 use crate::render::budget::{RenderBudget, RenderLimit, RenderResource};
@@ -833,7 +833,6 @@ impl Renderer {
                 4,
                 15,
                 Colour::WHITE,
-                true,
                 client.loop_cycle / 1000,
             );
         }
@@ -2477,7 +2476,6 @@ impl Renderer {
                         .unwrap_or((0, 0, 0));
                     if child_sh > child_h {
                         self.draw_scrollbar(
-                            client,
                             surface,
                             child_x + child_w,
                             child_y,
@@ -3024,13 +3022,8 @@ impl Renderer {
     /// and the grip with its highlight/lowlight edges. Missing cap sprites
     /// (`scrollbar1`/`scrollbar2` are `None` without the `media` pack) skip
     /// the two Pix8 plots; the track and grip always fill.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "positional form tests/hud.rs calls; its unused client parameter goes with it"
-    )]
     pub fn draw_scrollbar(
         &mut self,
-        _client: &mut Client,
         surface: &mut Pix2D,
         x: i32,
         y: i32,
@@ -3648,7 +3641,6 @@ impl Renderer {
                 // drawScrollbar (TS 11252): the chat scrollbar, scrolled
                 // from the bottom (scroll_y is 77 at scroll_pos 0).
                 self.draw_scrollbar(
-                    client,
                     &mut surface,
                     463,
                     0,
@@ -3863,14 +3855,16 @@ impl Renderer {
             if let Some(compass) = &self.media.compass {
                 compass.scanline_rotate_plot_sprite(
                     &mut surface,
-                    0,
-                    0,
-                    33,
-                    33,
-                    25,
-                    25,
-                    client.orbit_camera_yaw as f64,
-                    256,
+                    RotateBlit {
+                        x: 0,
+                        y: 0,
+                        w: 33,
+                        h: 33,
+                        anchor_x: 25,
+                        anchor_y: 25,
+                        theta: client.orbit_camera_yaw as f64,
+                        zoom: 256,
+                    },
                     &self.compass_mask_line_offsets,
                     &self.compass_mask_line_lengths,
                 );
@@ -3885,14 +3879,16 @@ impl Renderer {
         if let Some(minimap) = &self.minimap {
             minimap.scanline_rotate_plot_sprite(
                 &mut surface,
-                25,
-                5,
-                146,
-                151,
-                anchor_x,
-                anchor_y,
-                angle as f64,
-                client.macro_minimap_zoom + 256,
+                RotateBlit {
+                    x: 25,
+                    y: 5,
+                    w: 146,
+                    h: 151,
+                    anchor_x,
+                    anchor_y,
+                    theta: angle as f64,
+                    zoom: client.macro_minimap_zoom + 256,
+                },
                 &self.minimap_mask_line_offsets,
                 &self.minimap_mask_line_lengths,
             );
@@ -3900,14 +3896,16 @@ impl Renderer {
         if let Some(compass) = &self.media.compass {
             compass.scanline_rotate_plot_sprite(
                 &mut surface,
-                0,
-                0,
-                33,
-                33,
-                25,
-                25,
-                client.orbit_camera_yaw as f64,
-                256,
+                RotateBlit {
+                    x: 0,
+                    y: 0,
+                    w: 33,
+                    h: 33,
+                    anchor_x: 25,
+                    anchor_y: 25,
+                    theta: client.orbit_camera_yaw as f64,
+                    zoom: 256,
+                },
                 &self.compass_mask_line_offsets,
                 &self.compass_mask_line_lengths,
             );
@@ -4205,14 +4203,16 @@ fn minimap_draw_arrow(
     if let Some(mapedge) = media.mapedge.as_ref() {
         mapedge.rotate_plot_sprite(
             surface,
-            var15 + 94 + 4 - 10,
-            83 - var16 - 20,
-            20,
-            20,
-            15,
-            15,
-            var13,
-            256,
+            RotateBlit {
+                x: var15 + 94 + 4 - 10,
+                y: 83 - var16 - 20,
+                w: 20,
+                h: 20,
+                anchor_x: 15,
+                anchor_y: 15,
+                theta: var13,
+                zoom: 256,
+            },
         );
     }
 }
@@ -4503,7 +4503,6 @@ impl Renderer {
                         z,
                         &mut mm.data,
                         offset,
-                        512,
                     );
                 }
 
@@ -4519,7 +4518,6 @@ impl Renderer {
                         z,
                         &mut mm.data,
                         offset,
-                        512,
                     );
                 }
 

@@ -172,6 +172,21 @@ struct HubIdentity {
     cold_fill: bool,
 }
 
+/// The hub a bound ([`OnDemand::new_bound`]) or cold-fill
+/// ([`OnDemand::new_cold_fill`]) handle serves: the paired transport and
+/// protocol revision, the update server at `host`:`port`, and the frozen
+/// resource identity (`cache_dir`, `content_id`, `file_store_dir`).
+#[derive(Clone, Copy, Debug)]
+pub struct OnDemandBinding<'a> {
+    pub transport: Transport,
+    pub revision: ClientRevision,
+    pub host: &'a str,
+    pub port: u16,
+    pub cache_dir: &'a str,
+    pub content_id: &'a str,
+    pub file_store_dir: Option<&'a str>,
+}
+
 struct BoundHubIdentity<'a> {
     transport: Transport,
     revision: ClientRevision,
@@ -440,22 +455,21 @@ impl OnDemand {
 
     /// Bind the worker to one frozen resource identity. `map_archive` must
     /// originate from the matching actual-byte-verified runtime preparation.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "public constructor whose callers (client.rs, the integration tests) pass the hub binding field by field"
-    )]
     pub fn new_bound(
         versionlist: &JagFile,
-        transport: Transport,
-        revision: ClientRevision,
-        host: &str,
-        port: u16,
-        cache_dir: &str,
-        content_id: &str,
-        file_store_dir: Option<&str>,
+        binding: OnDemandBinding<'_>,
         persist_dir: Option<&str>,
         map_archive: Option<Arc<PreparedMapArchive>>,
     ) -> Result<Self, String> {
+        let OnDemandBinding {
+            transport,
+            revision,
+            host,
+            port,
+            cache_dir,
+            content_id,
+            file_store_dir,
+        } = binding;
         if map_archive
             .as_ref()
             .is_some_and(|maps| !maps.matches_binding(revision, content_id, Path::new(cache_dir)))
@@ -490,25 +504,24 @@ impl OnDemand {
     /// cycles, not wake-ups.
     /// The identity differs from every [`Self::new_bound`] hub, so in-game
     /// handles never share this worker or its pacing.
-    /// `addrs` are the addresses of `host` at `port`, looked up by the
-    /// caller: the worker connects to them and never calls the resolver,
-    /// so a cancel never waits for a name lookup. `host` keys the hub and
-    /// names the server for the TLS and WebSocket setup.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "public constructor whose callers (unpack/runtime.rs, the integration tests) pass the hub binding field by field"
-    )]
+    /// `addrs` are the addresses of `binding.host` at `binding.port`, looked
+    /// up by the caller: the worker connects to them and never calls the
+    /// resolver, so a cancel never waits for a name lookup. `binding.host`
+    /// keys the hub and names the server for the TLS and WebSocket setup.
     pub fn new_cold_fill(
         versionlist: &JagFile,
-        transport: Transport,
-        revision: ClientRevision,
-        host: &str,
-        port: u16,
+        binding: OnDemandBinding<'_>,
         addrs: &[SocketAddr],
-        cache_dir: &str,
-        content_id: &str,
-        file_store_dir: Option<&str>,
     ) -> Result<Self, String> {
+        let OnDemandBinding {
+            transport,
+            revision,
+            host,
+            port,
+            cache_dir,
+            content_id,
+            file_store_dir,
+        } = binding;
         Self::new_inner(
             versionlist,
             host,

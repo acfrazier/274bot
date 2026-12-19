@@ -19,7 +19,7 @@ use crate::render::budget::{BudgetCharge, ByteBudget, RenderBudget, RenderLimit,
 use crate::dash3d::store::ModelStore as GeometryStore;
 use crate::dash3d::{AnimFrame, PointNormal};
 use crate::datastruct::linkable::{LinkableTrait, Links};
-use crate::graphics::{Pix2D, Pix3D, Pix3DDraw};
+use crate::graphics::{Pix2D, Pix3D, Pix3DDraw, TextureSpace};
 use crate::io::Packet;
 
 /// OnDemand hook the loader calls when a model id has no unpacked metadata.
@@ -3533,15 +3533,9 @@ impl Model {
         face: usize,
         triangle: ScreenTriangle,
     ) {
-        let ScreenTriangle {
-            x: [x_a, x_b, x_c],
-            y: [y_a, y_b, y_c],
-            shade: [shade_a, shade_b, shade_c],
-        } = triangle;
+        let ScreenTriangle { x, y, shade } = triangle;
         if r#type == 0 {
-            pix.gouraud_triangle(
-                surface, x_a, x_b, x_c, y_a, y_b, y_c, shade_a, shade_b, shade_c,
-            );
+            pix.gouraud_triangle(surface, x, y, shade);
         } else if r#type == 1 {
             let Some(face_colour_a) = &self.face_colour_a else {
                 return;
@@ -3553,7 +3547,7 @@ impl Model {
                 .get(shade as usize)
                 .copied()
                 .unwrap_or(0);
-            pix.flat_triangle(surface, x_a, x_b, x_c, y_a, y_b, y_c, colour);
+            pix.flat_triangle(surface, x, y, colour);
         } else {
             let textured_face = (render_type >> 2) as usize;
             let (Some(texture_p), Some(texture_m), Some(texture_n)) = (
@@ -3581,21 +3575,29 @@ impl Model {
             let (tx_b, ty_b, tz_b) = Self::vertex_view_space(pix, t_b as usize);
             let (tx_c, ty_c, tz_c) = Self::vertex_view_space(pix, t_c as usize);
 
-            let (shade_a, shade_b, shade_c) = if r#type == 3 {
+            let shade = if r#type == 3 {
                 let Some(face_colour_a) = &self.face_colour_a else {
                     return;
                 };
                 let Some(&shade) = face_colour_a.get(face) else {
                     return;
                 };
-                (shade, shade, shade)
+                [shade; 3]
             } else {
-                (shade_a, shade_b, shade_c)
+                shade
             };
 
             pix.texture_triangle(
-                surface, x_a, x_b, x_c, y_a, y_b, y_c, shade_a, shade_b, shade_c, origin_x,
-                origin_y, origin_z, tx_b, tx_c, ty_b, ty_c, tz_b, tz_c, texture,
+                surface,
+                x,
+                y,
+                shade,
+                TextureSpace {
+                    x: [origin_x, tx_b, tx_c],
+                    y: [origin_y, ty_b, ty_c],
+                    z: [origin_z, tz_b, tz_c],
+                },
+                texture,
             );
         }
     }

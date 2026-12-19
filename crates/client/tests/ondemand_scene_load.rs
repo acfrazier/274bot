@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use client::client::{Client, ClientConfig};
 use client::config::Cache;
-use client::io::{ClientRevision, JagFile, OnDemand, Packet};
+use client::io::{ClientRevision, JagFile, OnDemand, OnDemandBinding, Packet};
 use client::render::Renderer;
 use client::Transport;
 
@@ -247,13 +247,15 @@ fn bound_file_store_used_when_jag_dir_has_no_store() {
     let persist = tmp("bound-persist");
     let mut od = OnDemand::new_bound(
         &versionlist,
-        Transport::Tcp,
-        ClientRevision::R289,
-        "127.0.0.1",
-        port,
-        jag_dir.to_str().unwrap(),
-        "scene-load-bound",
-        Some(store.to_str().unwrap()),
+        OnDemandBinding {
+            transport: Transport::Tcp,
+            revision: ClientRevision::R289,
+            host: "127.0.0.1",
+            port,
+            cache_dir: jag_dir.to_str().unwrap(),
+            content_id: "scene-load-bound",
+            file_store_dir: Some(store.to_str().unwrap()),
+        },
         Some(persist.to_str().unwrap()),
         None,
     )
@@ -298,13 +300,15 @@ fn completed_ondemand_maps_are_retained() {
 
     let mut od = OnDemand::new_bound(
         &versionlist,
-        Transport::Tcp,
-        ClientRevision::R289,
-        "127.0.0.1",
-        port,
-        cache.to_str().unwrap(),
-        "scene-load-retain",
-        None,
+        OnDemandBinding {
+            transport: Transport::Tcp,
+            revision: ClientRevision::R289,
+            host: "127.0.0.1",
+            port,
+            cache_dir: cache.to_str().unwrap(),
+            content_id: "scene-load-retain",
+            file_store_dir: None,
+        },
         Some(persist.to_str().unwrap()),
         None,
     )
@@ -332,13 +336,15 @@ fn completed_ondemand_maps_are_retained() {
 
     let mut od = OnDemand::new_bound(
         &versionlist,
-        Transport::Tcp,
-        ClientRevision::R289,
-        "127.0.0.1",
-        port,
-        cache.to_str().unwrap(),
-        "scene-load-retain-2",
-        None,
+        OnDemandBinding {
+            transport: Transport::Tcp,
+            revision: ClientRevision::R289,
+            host: "127.0.0.1",
+            port,
+            cache_dir: cache.to_str().unwrap(),
+            content_id: "scene-load-retain-2",
+            file_store_dir: None,
+        },
         Some(persist.to_str().unwrap()),
         None,
     )
@@ -446,13 +452,15 @@ fn bound_ondemand(
     let (_payload, crc) = map_payload();
     OnDemand::new_bound(
         &map_versionlist(crc),
-        Transport::Tcp,
-        revision,
-        "127.0.0.1",
-        port,
-        cache.to_str().expect("cache path is valid UTF-8"),
-        content_id,
-        None,
+        OnDemandBinding {
+            transport: Transport::Tcp,
+            revision,
+            host: "127.0.0.1",
+            port,
+            cache_dir: cache.to_str().expect("cache path is valid UTF-8"),
+            content_id,
+            file_store_dir: None,
+        },
         persist.and_then(|p| p.to_str()),
         None,
     )

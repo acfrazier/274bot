@@ -326,10 +326,9 @@ impl PixFont {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `drawStringAntiMacro(str, x, y, rgb, shadowed, seed)` signature; public draw call used by render/draw.rs and the tests"
-    )]
+    /// TS `drawStringAntiMacro(str, x, y, rgb, shadowed, seed)` with
+    /// `shadowed` always set: its only caller (the tooltip) draws the black
+    /// drop shadow.
     pub fn draw_string_anti_macro(
         &self,
         surface: &mut Pix2D,
@@ -337,7 +336,6 @@ impl PixFont {
         mut x: i32,
         y: i32,
         mut rgb: i32,
-        shadowed: bool,
         seed: i32,
     ) {
         // `self.rand` is reseeded at every call, so a local instance
@@ -363,16 +361,7 @@ impl PixFont {
                 let code = chars[i] as u32;
                 if code != 32 {
                     let glyph = self.glyph(code);
-                    if shadowed {
-                        self.plot_letter_trans(
-                            surface,
-                            &glyph,
-                            x + 1,
-                            off_y + 1,
-                            Colour::BLACK,
-                            192,
-                        );
-                    }
+                    self.plot_letter_trans(surface, &glyph, x + 1, off_y + 1, Colour::BLACK, 192);
                     self.plot_letter_trans(surface, &glyph, x, off_y, rgb, rand_alpha);
                 }
                 x += self.char_advance.get(code as usize).copied().unwrap_or(0);

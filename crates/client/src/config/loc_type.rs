@@ -81,6 +81,17 @@ pub struct LocMorph {
     pub targets: Vec<i32>,
 }
 
+/// The ground heights at a loc tile's four corners (TS `heightSW`,
+/// `heightSE`, `heightNE`, `heightNW`): the terrain a `hillskew` loc model
+/// is skewed onto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CornerHeights {
+    pub sw: i32,
+    pub se: i32,
+    pub ne: i32,
+    pub nw: i32,
+}
+
 impl Cache {
     /// Resolve the current location form selected by its varbit or varp.
     pub fn resolve_loc(&self, id: usize, varps: &[i32]) -> Option<&LocType> {
@@ -480,50 +491,28 @@ impl LocType {
     }
 
     /// `getModel(shape, angle, heightSW, heightSE, heightNE, heightNW,
-    /// transformId)` from client-ts.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "client-ts `getModel` signature; public API called from client, dash3d, render, client-adapter and the tests"
-    )]
+    /// transformId)` from client-ts; `heights` carries the four corner
+    /// heights.
     pub fn get_model(
         &self,
         _cache: &Cache,
         shape: i32,
         angle: i32,
-        height_sw: i32,
-        height_se: i32,
-        height_ne: i32,
-        height_nw: i32,
+        heights: CornerHeights,
         transform_id: i32,
     ) -> Option<Model> {
-        self.get_model_shared(
-            _cache,
-            shape,
-            angle,
-            height_sw,
-            height_se,
-            height_ne,
-            height_nw,
-            transform_id,
-        )
-        .map(|shared| shared.as_ref().as_ref().clone())
+        self.get_model_shared(_cache, shape, angle, heights, transform_id)
+            .map(|shared| shared.as_ref().as_ref().clone())
     }
 
     /// Shared form of `get_model`: hill-skew/sharelight still copy, but a
     /// plain loc hits the process LRU as an `Arc` so two heads share it.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "client-ts `getModel` signature; public API called from render and client-adapter"
-    )]
     pub fn get_model_shared(
         &self,
         _cache: &Cache,
         shape: i32,
         angle: i32,
-        height_sw: i32,
-        height_se: i32,
-        height_ne: i32,
-        height_nw: i32,
+        heights: CornerHeights,
         transform_id: i32,
     ) -> Option<Arc<RenderModel>> {
         let mut modified = self.build_model(shape, angle, transform_id)?;
@@ -534,6 +523,12 @@ impl LocType {
         }
 
         if self.hillskew {
+            let CornerHeights {
+                sw: height_sw,
+                se: height_se,
+                ne: height_ne,
+                nw: height_nw,
+            } = heights;
             let ground_y = (height_sw + height_se + height_ne + height_nw) / 4;
             let m = Arc::make_mut(&mut modified);
             let points = m.point_y.as_ref()?;
@@ -556,19 +551,12 @@ impl LocType {
         Some(modified)
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "client-ts `getModel` signature plus the render budget; public API called from dash3d"
-    )]
     pub fn try_get_model_for_render(
         &self,
         _cache: &Cache,
         shape: i32,
         angle: i32,
-        height_sw: i32,
-        height_se: i32,
-        height_ne: i32,
-        height_nw: i32,
+        heights: CornerHeights,
         transform_id: i32,
         budget: &ByteBudget,
     ) -> Result<Option<RenderModel>, RenderLimit> {
@@ -662,6 +650,12 @@ impl LocType {
         }
         if self.hillskew {
             let model: &mut Model = &mut model;
+            let CornerHeights {
+                sw: height_sw,
+                se: height_se,
+                ne: height_ne,
+                nw: height_nw,
+            } = heights;
             let ground_y = (height_sw + height_se + height_ne + height_nw) / 4;
             let num_points = model.num_points as usize;
             let x = model
@@ -687,33 +681,17 @@ impl LocType {
         Ok(Some(model))
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "client-ts `getModel` signature plus the render budget; public API called from render"
-    )]
     pub fn try_get_model_shared_for_render(
         &self,
         cache: &Cache,
         shape: i32,
         angle: i32,
-        height_sw: i32,
-        height_se: i32,
-        height_ne: i32,
-        height_nw: i32,
+        heights: CornerHeights,
         transform_id: i32,
         budget: &ByteBudget,
     ) -> Result<Option<Arc<RenderModel>>, RenderLimit> {
-        let Some(model) = self.try_get_model_for_render(
-            cache,
-            shape,
-            angle,
-            height_sw,
-            height_se,
-            height_ne,
-            height_nw,
-            transform_id,
-            budget,
-        )?
+        let Some(model) =
+            self.try_get_model_for_render(cache, shape, angle, heights, transform_id, budget)?
         else {
             return Ok(None);
         };

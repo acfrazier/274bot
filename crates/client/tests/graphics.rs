@@ -1,4 +1,4 @@
-use client::graphics::{Colour, Pix2D, Pix32, Pix3D, Pix3DDraw, Pix8, PixFont, PixMap};
+use client::graphics::{Colour, Pix2D, Pix32, Pix3D, Pix3DDraw, Pix8, PixFont, PixMap, RotateBlit};
 use client::io::JagFile;
 use client::util::JavaRandom;
 use std::io::Write;
@@ -413,7 +413,19 @@ fn pix32_rotate_plot_sprite_identity() {
     {
         let mut surface = Pix2D::with_pixels(&mut map.pixels, map.width, map.height);
         // anchor (1,1) centres the 2x2 sprite at (0,0) for zoom 256
-        sprite.rotate_plot_sprite(&mut surface, 0, 0, 2, 2, 1, 1, 0.0, 256);
+        sprite.rotate_plot_sprite(
+            &mut surface,
+            RotateBlit {
+                x: 0,
+                y: 0,
+                w: 2,
+                h: 2,
+                anchor_x: 1,
+                anchor_y: 1,
+                theta: 0.0,
+                zoom: 256,
+            },
+        );
     }
     assert_eq!(map.pixels[0], 0xff0000);
     assert_eq!(map.pixels[1], 0x00ff00);
@@ -541,7 +553,7 @@ fn pixfont_anti_macro_plot_trans_blends() {
         // from the TS PixFont.plotTrans expression with int32 wrapping
         // (per-term masks, separate shifts, then add — unlike Pix32.tranSprite,
         // whose mask-after-sum grouping genuinely differs in the TS source).
-        font.draw_string_anti_macro(&mut surface, "h", 0, 0, 0xff0000, true, 42);
+        font.draw_string_anti_macro(&mut surface, "h", 0, 0, 0xff0000, 42);
     }
     assert_eq!(map.pixels[0], 0xfffe_2a2au32 as i32); // main glyph blend
     assert_eq!(map.pixels[5], 0x3f3f3f); // shadow at (1,1)
@@ -632,7 +644,7 @@ fn pix3d_flat_triangle_fills_pixmap() {
     {
         let mut surface = Pix2D::with_pixels(&mut map.pixels, map.width, map.height);
         d.set_render_clipping(&surface);
-        d.flat_triangle(&mut surface, 0, 4, 0, 0, 0, 4, 0xff0000);
+        d.flat_triangle(&mut surface, [0, 4, 0], [0, 0, 4], 0xff0000);
     }
     let expected = [
         0xff0000, 0xff0000, 0xff0000, 0xff0000, 0, //
@@ -652,7 +664,7 @@ fn pix3d_gouraud_triangle_constant_shade() {
     {
         let mut surface = Pix2D::with_pixels(&mut map.pixels, map.width, map.height);
         d.set_render_clipping(&surface);
-        d.gouraud_triangle(&mut surface, 0, 4, 0, 0, 0, 4, 256, 256, 256);
+        d.gouraud_triangle(&mut surface, [0, 4, 0], [0, 0, 4], [256, 256, 256]);
     }
     let rgb = Pix3D::colour_table()[256];
     // (0,0)-(4,0)-(0,4) upper-left triangle, constant shade → table[256]
@@ -679,7 +691,7 @@ fn pix3d_raster_marks_gpu_overlay_coverage() {
         let _g = client::graphics::pix2d::coverage_guard(&mut coverage, 5, 5);
         let mut surface = Pix2D::with_pixels(&mut map.pixels, map.width, map.height);
         d.set_render_clipping(&surface);
-        d.gouraud_triangle(&mut surface, 0, 4, 0, 0, 0, 4, 256, 256, 256);
+        d.gouraud_triangle(&mut surface, [0, 4, 0], [0, 0, 4], [256, 256, 256]);
     }
     assert_eq!(
         coverage[0], 255,
@@ -698,8 +710,8 @@ fn pix3d_flat_triangle_off_screen_writes_are_noops() {
         // hclip=false and every vertex past an edge: the spans get negative
         // `off` (left) or past-the-buffer `off` (right). TS typed-array
         // writes are ignored there; the guarded write must not panic.
-        d.flat_triangle(&mut surface, -40, -36, -40, 0, 0, 4, 0xff0000);
-        d.flat_triangle(&mut surface, 30, 34, 30, 0, 0, 4, 0x00ff00);
+        d.flat_triangle(&mut surface, [-40, -36, -40], [0, 0, 4], 0xff0000);
+        d.flat_triangle(&mut surface, [30, 34, 30], [0, 0, 4], 0x00ff00);
     }
     assert!(map.pixels.iter().all(|&p| p == 0));
 }
@@ -712,7 +724,7 @@ fn pix3d_gouraud_triangle_off_screen_writes_are_noops() {
     {
         let mut surface = Pix2D::with_pixels(&mut map.pixels, map.width, map.height);
         d.set_render_clipping(&surface);
-        d.gouraud_triangle(&mut surface, -40, -36, -40, 0, 0, 4, 256, 256, 256);
+        d.gouraud_triangle(&mut surface, [-40, -36, -40], [0, 0, 4], [256, 256, 256]);
     }
     assert!(map.pixels.iter().all(|&p| p == 0));
 }

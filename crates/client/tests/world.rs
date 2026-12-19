@@ -8,13 +8,14 @@
 #[path = "common/isolation.rs"]
 mod isolation;
 use client::client::ClientConfig;
-use client::config::{Cache, LocType};
+use client::config::{Cache, CornerHeights, LocType};
 use client::core::World;
 use client::dash3d::ground::Ground;
 use client::dash3d::LocAngle;
 use client::dash3d::{LocShape, Model, SceneModel, TerrainOverlayShape};
 use client::graphics::{Pix2D, Pix3D, Pix3DDraw, PixMap};
 use client::io::JagFile;
+use client::render::world::SceneEye;
 use client::render::RenderWorld;
 
 /// Shade whose colour-table entry is non-zero (same constant as the model
@@ -386,12 +387,14 @@ fn render_all_lights_pending_sharelight_scene_sprites() {
             &mut surface,
             &cache,
             0,
-            192,
-            1950,
-            192,
-            3,
-            0,
-            128,
+            SceneEye {
+                x: 192,
+                y: 1950,
+                z: 192,
+                max_level: 3,
+                yaw: 0,
+                pitch: 128,
+            },
         )
         .unwrap();
     }
@@ -524,12 +527,14 @@ fn render_all_lights_animated_sharelight_loc_frames() {
             &mut surface,
             &cache,
             0,
-            192,
-            1950,
-            192,
-            3,
-            0,
-            128,
+            SceneEye {
+                x: 192,
+                y: 1950,
+                z: 192,
+                max_level: 3,
+                yaw: 0,
+                pitch: 128,
+            },
         )
         .unwrap();
     }
@@ -615,12 +620,14 @@ fn wall_pixel_count(winding_ccw_from_south: bool) -> usize {
             &mut surface,
             &Cache::default(),
             0,
-            192,
-            1950,
-            192,
-            3,
-            0,
-            128,
+            SceneEye {
+                x: 192,
+                y: 1950,
+                z: 192,
+                max_level: 3,
+                yaw: 0,
+                pitch: 128,
+            },
         )
         .expect("fixture scene renders within its render budget");
     }
@@ -670,12 +677,14 @@ fn wall_pixel_count_at(winding_ccw_from_south: bool, eye_x: i32, eye_y: i32, eye
             &mut surface,
             &Cache::default(),
             0,
-            eye_x,
-            eye_y,
-            eye_z,
-            3,
-            0,
-            128,
+            SceneEye {
+                x: eye_x,
+                y: eye_y,
+                z: eye_z,
+                max_level: 3,
+                yaw: 0,
+                pitch: 128,
+            },
         )
         .expect("fixture scene renders within its render budget");
     }
@@ -731,12 +740,14 @@ fn south_wall_not_swallowed_by_its_own_occluder() {
             &mut surface,
             &Cache::default(),
             0,
-            192,
-            1950,
-            192,
-            3,
-            0,
-            128,
+            SceneEye {
+                x: 192,
+                y: 1950,
+                z: 192,
+                max_level: 3,
+                yaw: 0,
+                pitch: 128,
+            },
         )
         .unwrap();
     }
@@ -857,12 +868,14 @@ fn count_non_ground_at(
             &mut surface,
             &Cache::default(),
             0,
-            eye_x,
-            eye_y,
-            eye_z,
-            3,
-            yaw,
-            pitch,
+            SceneEye {
+                x: eye_x,
+                y: eye_y,
+                z: eye_z,
+                max_level: 3,
+                yaw,
+                pitch,
+            },
         )
         .expect("fixture scene renders within its render budget");
     }
@@ -928,10 +941,12 @@ fn painted_house_wall_covers_from_outside_after_share_light() {
             &Cache::default(),
             0,
             LocAngle::SOUTH,
-            2000,
-            2000,
-            2000,
-            2000,
+            CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
             -1,
         )
         .expect("painted1wall get_model");
@@ -1031,10 +1046,12 @@ fn eight_tile_south_occluder_does_not_eat_outside_walls() {
                 &Cache::default(),
                 0,
                 LocAngle::SOUTH,
-                groundh,
-                groundh,
-                groundh,
-                groundh,
+                CornerHeights {
+                    sw: groundh,
+                    se: groundh,
+                    ne: groundh,
+                    nw: groundh,
+                },
                 -1,
             )
             .expect("wall");
@@ -1079,12 +1096,14 @@ fn eight_tile_south_occluder_does_not_eat_outside_walls() {
             &mut surface,
             &Cache::default(),
             0,
-            8 * 128,
-            groundh - 50,
-            6 * 128,
-            3,
-            0,
-            128,
+            SceneEye {
+                x: 8 * 128,
+                y: groundh - 50,
+                z: 6 * 128,
+                max_level: 3,
+                yaw: 0,
+                pitch: 128,
+            },
         )
         .unwrap();
     }
@@ -1192,12 +1211,14 @@ fn count_wall_shade(
             &mut surface,
             &Cache::default(),
             0,
-            eye_x,
-            eye_y,
-            eye_z,
-            3,
-            0,
-            128,
+            SceneEye {
+                x: eye_x,
+                y: eye_y,
+                z: eye_z,
+                max_level: 3,
+                yaw: 0,
+                pitch: 128,
+            },
         )
         .expect("fixture scene renders within its render budget");
     }
@@ -1359,12 +1380,14 @@ fn render_all_writes_pixels_and_picks_ground_tile() {
             &mut surface,
             &Cache::default(),
             0,
-            192,
-            0,
-            192,
-            0,
-            0,
-            512,
+            SceneEye {
+                x: 192,
+                y: 0,
+                z: 192,
+                max_level: 0,
+                yaw: 0,
+                pitch: 512,
+            },
         )
         .unwrap();
     }
@@ -1392,12 +1415,14 @@ fn render_all_writes_pixels_and_picks_ground_tile() {
             &mut surface,
             &Cache::default(),
             0,
-            192,
-            0,
-            192,
-            0,
-            0,
-            512,
+            SceneEye {
+                x: 192,
+                y: 0,
+                z: 192,
+                max_level: 0,
+                yaw: 0,
+                pitch: 512,
+            },
         )
         .unwrap();
     }
@@ -1437,12 +1462,14 @@ fn render_all_renders_scenery_sprites() {
             &mut surface,
             &Cache::default(),
             0,
-            192,
-            0,
-            192,
-            0,
-            0,
-            512,
+            SceneEye {
+                x: 192,
+                y: 0,
+                z: 192,
+                max_level: 0,
+                yaw: 0,
+                pitch: 512,
+            },
         )
         .unwrap();
     }
@@ -1491,12 +1518,14 @@ fn reset_vis_calc_marks_near_tiles_visible() {
             &mut surface,
             &Cache::default(),
             0,
-            192,
-            1950,
-            192,
-            3,
-            0,
-            128,
+            SceneEye {
+                x: 192,
+                y: 1950,
+                z: 192,
+                max_level: 3,
+                yaw: 0,
+                pitch: 128,
+            },
         )
         .unwrap();
     }
@@ -1588,12 +1617,14 @@ fn render_all_non_flat_diagonal_quick_ground_uses_own_corners() {
                 &mut surface,
                 &Cache::default(),
                 0,
-                192,
-                0,
-                192,
-                0,
-                0,
-                512,
+                SceneEye {
+                    x: 192,
+                    y: 0,
+                    z: 192,
+                    max_level: 0,
+                    yaw: 0,
+                    pitch: 512,
+                },
             )
             .expect("unscoped flat quick-ground render stays within its render budget");
     }
@@ -1617,12 +1648,14 @@ fn render_all_non_flat_diagonal_quick_ground_uses_own_corners() {
                 &mut surface,
                 &Cache::default(),
                 0,
-                192,
-                0,
-                192,
-                0,
-                0,
-                512,
+                SceneEye {
+                    x: 192,
+                    y: 0,
+                    z: 192,
+                    max_level: 0,
+                    yaw: 0,
+                    pitch: 512,
+                },
             )
             .expect("unscoped non-flat quick-ground render stays within its render budget");
     }
@@ -1684,7 +1717,7 @@ fn render_2d_ground_plain_quick_fills_4x4() {
 
     let mut dst = vec![0i32; 512 * 512];
     let rw = RenderWorld::new();
-    rw.render_2d_ground(&world, 0, 1, 1, &mut dst, 0, 512);
+    rw.render_2d_ground(&world, 0, 1, 1, &mut dst, 0);
     assert_ne!(dst[0], 0);
     assert_eq!(dst[0], 0x00aabb);
     // a full 4×4 block, one pixel outside stays untouched
@@ -1823,12 +1856,14 @@ fn render_box_in_world(sharelight_cube: bool, yaw: i32, pitch: i32) -> (usize, u
             &mut surface,
             &Cache::default(),
             0,
-            eye_x,
-            eye_y,
-            eye_z,
-            3,
-            yaw,
-            pitch,
+            SceneEye {
+                x: eye_x,
+                y: eye_y,
+                z: eye_z,
+                max_level: 3,
+                yaw,
+                pitch,
+            },
         )
         .expect("fixture scene renders within its render budget");
     }
@@ -1907,10 +1942,12 @@ fn varrock_fountain_facing_side_covers() {
             &Cache::default(),
             10,
             LocAngle::WEST,
-            groundh,
-            groundh,
-            groundh,
-            groundh,
+            CornerHeights {
+                sw: groundh,
+                se: groundh,
+                ne: groundh,
+                nw: groundh,
+            },
             -1,
         )
         .expect("fountain get_model");
@@ -2006,12 +2043,14 @@ fn varrock_fountain_facing_side_covers() {
                 &mut surface,
                 &Cache::default(),
                 0,
-                eye_x,
-                eye_y,
-                eye_z,
-                3,
-                yaw,
-                128,
+                SceneEye {
+                    x: eye_x,
+                    y: eye_y,
+                    z: eye_z,
+                    max_level: 3,
+                    yaw,
+                    pitch: 128,
+                },
             )
             .unwrap();
         }
@@ -2072,10 +2111,12 @@ fn fountain_facing_side_survives_dense_neighbours() {
             &Cache::default(),
             10,
             LocAngle::WEST,
-            groundh,
-            groundh,
-            groundh,
-            groundh,
+            CornerHeights {
+                sw: groundh,
+                se: groundh,
+                ne: groundh,
+                nw: groundh,
+            },
             -1,
         )
         .expect("fountain get_model");
@@ -2174,12 +2215,14 @@ fn fountain_facing_side_survives_dense_neighbours() {
             &mut surface,
             &Cache::default(),
             0,
-            ex,
-            ey,
-            ez,
-            3,
-            0,
-            pitch,
+            SceneEye {
+                x: ex,
+                y: ey,
+                z: ez,
+                max_level: 3,
+                yaw: 0,
+                pitch,
+            },
         )
         .unwrap();
     }
@@ -2292,12 +2335,14 @@ fn camera_facing_box_survives_full_vis_window() {
             &mut surface,
             &Cache::default(),
             0,
-            ex,
-            ey,
-            ez,
-            3,
-            0,
-            pitch,
+            SceneEye {
+                x: ex,
+                y: ey,
+                z: ez,
+                max_level: 3,
+                yaw: 0,
+                pitch,
+            },
         )
         .unwrap();
     }

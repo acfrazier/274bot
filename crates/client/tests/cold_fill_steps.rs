@@ -6,7 +6,7 @@
 #[path = "support/startup_snapshot.rs"]
 mod support;
 
-use client::io::{ClientRevision, JagFile, OnDemand};
+use client::io::{ClientRevision, JagFile, OnDemand, OnDemandBinding};
 use client::unpack::{
     prepare_runtime_cache, RuntimeCacheFill, RuntimeCacheRequest, RuntimeCacheStep, FILL_WINDOW,
 };
@@ -472,13 +472,15 @@ fn in_game_requests_keep_the_java_twenty_ms_cycle() {
         );
         let od = OnDemand::new_bound(
             &jag,
-            Transport::Tcp,
-            ClientRevision::R289,
-            "127.0.0.1",
-            server.port(),
-            cache.path().to_str().unwrap(),
-            "cycle-in-game",
-            None,
+            OnDemandBinding {
+                transport: Transport::Tcp,
+                revision: ClientRevision::R289,
+                host: "127.0.0.1",
+                port: server.port(),
+                cache_dir: cache.path().to_str().unwrap(),
+                content_id: "cycle-in-game",
+                file_store_dir: None,
+            },
             None,
             None,
         )
@@ -495,14 +497,16 @@ fn in_game_requests_keep_the_java_twenty_ms_cycle() {
         );
         let od = OnDemand::new_cold_fill(
             &jag,
-            Transport::Tcp,
-            ClientRevision::R289,
-            "127.0.0.1",
-            server.port(),
+            OnDemandBinding {
+                transport: Transport::Tcp,
+                revision: ClientRevision::R289,
+                host: "127.0.0.1",
+                port: server.port(),
+                cache_dir: cache.path().to_str().unwrap(),
+                content_id: "cycle-cold-fill",
+                file_store_dir: None,
+            },
             &loopback(server.port()),
-            cache.path().to_str().unwrap(),
-            "cycle-cold-fill",
-            None,
         )
         .unwrap();
         let elapsed = drain_all(od, &packs);
@@ -537,14 +541,16 @@ fn cold_fill_worker_resends_a_stuck_request_at_the_java_pace() {
     );
     let mut od = OnDemand::new_cold_fill(
         &jag,
-        Transport::Tcp,
-        ClientRevision::R289,
-        "127.0.0.1",
-        server.port(),
+        OnDemandBinding {
+            transport: Transport::Tcp,
+            revision: ClientRevision::R289,
+            host: "127.0.0.1",
+            port: server.port(),
+            cache_dir: cache.path().to_str().unwrap(),
+            content_id: "resend-cold-fill",
+            file_store_dir: None,
+        },
         &loopback(server.port()),
-        cache.path().to_str().unwrap(),
-        "resend-cold-fill",
-        None,
     )
     .unwrap();
     let started = Instant::now();
@@ -936,14 +942,16 @@ fn paced_responses_keep_the_java_resend_interval() {
     );
     let mut od = OnDemand::new_cold_fill(
         &jag,
-        Transport::Tcp,
-        ClientRevision::R289,
-        "127.0.0.1",
-        server.port(),
+        OnDemandBinding {
+            transport: Transport::Tcp,
+            revision: ClientRevision::R289,
+            host: "127.0.0.1",
+            port: server.port(),
+            cache_dir: cache.path().to_str().unwrap(),
+            content_id: "resend-cadence",
+            file_store_dir: None,
+        },
         &loopback(server.port()),
-        cache.path().to_str().unwrap(),
-        "resend-cadence",
-        None,
     )
     .unwrap();
     let started = Instant::now();

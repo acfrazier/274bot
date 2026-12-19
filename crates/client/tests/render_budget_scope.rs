@@ -4,9 +4,7 @@
 use client::render::budget::{RenderBudget, RenderBudgetLimits, RenderResource};
 
 fn budget(limit: usize) -> RenderBudget {
-    RenderBudget::new(RenderBudgetLimits::new(
-        limit, limit, limit, limit, limit, limit, limit, limit, limit, limit, limit, limit, limit,
-    ))
+    RenderBudget::new(RenderBudgetLimits::uniform(limit))
 }
 
 #[test]

@@ -39,7 +39,7 @@ use crate::config::if_type::{
     default_mut, ButtonType, ComponentType, IfType, IfTypeMut, IfTypeOwned, IfTypeView,
 };
 use crate::config::seq_type::{RESTART_RESET, RESTART_RESETLOOP};
-use crate::config::{Cache, ObjType};
+use crate::config::{Cache, CornerHeights, ObjType};
 use crate::core::region_cache::{LocOverlay, MapFlags, SharedRegionBase};
 use crate::core::world::LevelHeightmaps;
 use crate::core::World;
@@ -54,8 +54,8 @@ use crate::datastruct::LinkList;
 use crate::graphics::Pix3D;
 use crate::io::client_stream::{LoginCancel, StreamExitReason};
 use crate::io::{
-    ClientProt, ClientProt377, ClientRevision, ClientStream, Isaac, JagFile, OnDemand, Packet,
-    ServerProt, ServerProt289,
+    ClientProt, ClientProt377, ClientRevision, ClientStream, Isaac, JagFile, OnDemand,
+    OnDemandBinding, Packet, ServerProt, ServerProt289,
 };
 use crate::login_rsa;
 use crate::render::nav_debug::NavDebugPaint;
@@ -3125,13 +3125,15 @@ impl Client {
             match profile {
                 Some(profile) => OnDemand::new_bound(
                     &versionlist,
-                    profile.transport(),
-                    profile.revision(),
-                    profile.game_host(),
-                    profile.game_port(),
-                    &cache_dir,
-                    profile.content_id(),
-                    profile.file_store_dir().and_then(|path| path.to_str()),
+                    OnDemandBinding {
+                        transport: profile.transport(),
+                        revision: profile.revision(),
+                        host: profile.game_host(),
+                        port: profile.game_port(),
+                        cache_dir: &cache_dir,
+                        content_id: profile.content_id(),
+                        file_store_dir: profile.file_store_dir().and_then(|path| path.to_str()),
+                    },
                     profile
                         .ondemand_persist_dir()
                         .and_then(|path| path.to_str()),
@@ -11396,10 +11398,12 @@ impl Client {
                             &self.cache,
                             shape,
                             rotate,
-                            height_sw,
-                            height_se,
-                            height_ne,
-                            height_nw,
+                            CornerHeights {
+                                sw: height_sw,
+                                se: height_se,
+                                ne: height_ne,
+                                nw: height_nw,
+                            },
                             -1,
                         ) {
                             let slot = LocSlot {

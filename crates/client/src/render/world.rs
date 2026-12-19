@@ -17,7 +17,7 @@
 
 use std::collections::VecDeque;
 
-use crate::config::Cache;
+use crate::config::{Cache, CornerHeights};
 use crate::core::world::{
     ground_h, tile_at, tile_at_mut, World, MAX_ACTIVE_OCCLUDERS, MAX_OCCLUDERS, OCCLUDER_LEVELS,
 };
@@ -25,7 +25,7 @@ use crate::dash3d::{
     model::RenderModel, wrapping_cross, ClientLocAnim, ClientObj, Ground, LocAngle, LocLayer,
     LocShape, Model, QuickGround, SceneModel,
 };
-use crate::graphics::{Pix2D, Pix3D, Pix3DDraw};
+use crate::graphics::{Pix2D, Pix3D, Pix3DDraw, TextureSpace};
 use crate::render::budget::{
     reserve_deque, reserve_vec, BudgetCharge, ByteBudget, RenderBudget, RenderLimit, RenderResource,
 };
@@ -384,6 +384,10 @@ const MINIMAP_ROTATE: [[usize; 16]; 4] = [
     [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
     [3, 7, 11, 15, 2, 6, 10, 14, 1, 5, 9, 13, 0, 4, 8, 12],
 ];
+
+/// Width of the 512×512 minimap buffer: the row stride `render_2d_ground`
+/// plots with (`minimapBuildBuffer` passes it as the TS `step`).
+const MINIMAP_BUFFER_WIDTH: i32 = 512;
 
 #[derive(Default)]
 struct WorldStorageCharges {
@@ -786,11 +790,8 @@ impl RenderWorld {
     /// minimap buffer). A `QuickGround` tile fills a solid 4×4 block with
     /// `minimap_rgb`; a `Ground` tile plots the overlay/underlay through
     /// the `MINIMAP_SHAPE`/`MINIMAP_ROTATE` masks. `offset` is the first
-    /// pixel, `step` the row stride (512).
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "positional TS-shaped form the integration tests call (tests/world.rs)"
-    )]
+    /// pixel; rows advance by the buffer width (the TS `step`, which every
+    /// `minimapBuildBuffer` call passes as 512).
     pub fn render_2d_ground(
         &self,
         world: &World,
@@ -799,8 +800,8 @@ impl RenderWorld {
         z: i32,
         dst: &mut [i32],
         mut offset: i32,
-        step: i32,
     ) {
+        let step = MINIMAP_BUFFER_WIDTH;
         let Some(tile) = world
             .squares
             .slot(level as usize, x as usize, z as usize)
@@ -1297,14 +1298,18 @@ impl RenderWorld {
                 return Ok(None);
             };
             if loc.anim == -1 && !cache.loc_has_morph(loc_id as usize) {
+                let corners = CornerHeights {
+                    sw: h_sw,
+                    se: h_se,
+                    ne: h_ne,
+                    nw: h_nw,
+                };
                 let model = if let Some(budget) =
                     RenderBudget::current_resource(RenderResource::HeadModels)
                 {
-                    loc.try_get_model_shared_for_render(
-                        cache, shape, angle, h_sw, h_se, h_ne, h_nw, -1, &budget,
-                    )?
+                    loc.try_get_model_shared_for_render(cache, shape, angle, corners, -1, &budget)?
                 } else {
-                    loc.get_model_shared(cache, shape, angle, h_sw, h_se, h_ne, h_nw, -1)
+                    loc.get_model_shared(cache, shape, angle, corners, -1)
                 };
                 if crate::render_debug_enabled() {
                     if let Some(m) = &model {
@@ -1829,40 +1834,22 @@ impl RenderWorld {
     /// placement scene position, the render yaw index and a copy of the
     /// current temp model. Reads the AABB only; the loc's
     /// `use_aabb_mouse_check` flag is never touched, so hull paint cannot
-    /// change loc picking.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "positional form the integration tests call (tests/gpu_mesh.rs)"
-    )]
+    /// change loc picking. `models.varps` are the live location selectors
+    /// (empty for a client without varps).
     pub fn loc_model_at(
         &mut self,
         world: &World,
-        cache: &Cache,
-        loop_cycle: i32,
+        models: ModelContext<'_>,
         level: i32,
         tile_x: i32,
         tile_z: i32,
         loc_id: i32,
     ) -> Result<Option<PlacedLocModel>, RenderLimit> {
-        self.loc_model_at_with_varps(world, cache, loop_cycle, &[], level, tile_x, tile_z, loc_id)
-    }
-
-    /// Resolve a live hull using this client's current location selectors.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "positional form the integration tests call (tests/revision_377_render.rs)"
-    )]
-    pub fn loc_model_at_with_varps(
-        &mut self,
-        world: &World,
-        cache: &Cache,
-        loop_cycle: i32,
-        varps: &[i32],
-        level: i32,
-        tile_x: i32,
-        tile_z: i32,
-        loc_id: i32,
-    ) -> Result<Option<PlacedLocModel>, RenderLimit> {
+        let ModelContext {
+            cache,
+            loop_cycle,
+            varps,
+        } = models;
         let Some(tile) = tile_at(&world.squares, level, tile_x, tile_z) else {
             return Ok(None);
         };
@@ -3112,10 +3099,6 @@ impl RenderWorld {
     /// player/npc/loc-anim models from the config `Cache` and
     /// `Client.loopCycle` during the pass. `pix.hclip` is set per face as
     /// TS does (the Task 2 raster contract).
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "positional form the integration tests call; in-crate passes take SceneEye"
-    )]
     pub fn render_all(
         &mut self,
         world: &mut World,
@@ -3123,12 +3106,7 @@ impl RenderWorld {
         surface: &mut Pix2D,
         cache: &Cache,
         loop_cycle: i32,
-        eye_x: i32,
-        eye_y: i32,
-        eye_z: i32,
-        max_level: i32,
-        eye_yaw: i32,
-        eye_pitch: i32,
+        eye: SceneEye,
     ) -> Result<(), RenderLimit> {
         self.render_all_with_varps(
             world,
@@ -3139,14 +3117,7 @@ impl RenderWorld {
                 loop_cycle,
                 varps: &[],
             },
-            SceneEye {
-                x: eye_x,
-                y: eye_y,
-                z: eye_z,
-                max_level,
-                yaw: eye_yaw,
-                pitch: eye_pitch,
-            },
+            eye,
         )
     }
 
@@ -3351,22 +3322,13 @@ impl RenderWorld {
     /// later faces overwrite earlier ones exactly as the CPU raster does:
     /// a wall decoration always lands on its wall, priority-layered model
     /// faces keep Java's order, and translucent faces blend in sequence.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "positional form the integration tests call; in-crate passes take SceneEye"
-    )]
     pub fn capture_scene(
         &mut self,
         world: &mut World,
         pix: &mut Pix3DDraw,
         cache: &Cache,
         loop_cycle: i32,
-        eye_x: i32,
-        eye_y: i32,
-        eye_z: i32,
-        max_level: i32,
-        eye_yaw: i32,
-        eye_pitch: i32,
+        eye: SceneEye,
         mesh: &mut SceneMesh,
     ) -> Result<(), RenderLimit> {
         self.capture_scene_with_varps(
@@ -3377,14 +3339,7 @@ impl RenderWorld {
                 loop_cycle,
                 varps: &[],
             },
-            SceneEye {
-                x: eye_x,
-                y: eye_y,
-                z: eye_z,
-                max_level,
-                yaw: eye_yaw,
-                pitch: eye_pitch,
-            },
+            eye,
             mesh,
         )
     }
@@ -7376,12 +7331,14 @@ mod fill_java_order_tests {
                 &mut surface,
                 &Cache::default(),
                 0,
-                eye_x,
-                1950,
-                eye_z,
-                3,
-                0,
-                128,
+                SceneEye {
+                    x: eye_x,
+                    y: 1950,
+                    z: eye_z,
+                    max_level: 3,
+                    yaw: 0,
+                    pitch: 128,
+                },
             )
             .unwrap();
         }
@@ -7833,9 +7790,11 @@ mod budget_capture_tests {
     use std::panic::{catch_unwind, AssertUnwindSafe};
 
     fn fixture(capture: usize, misc: usize) -> RenderBudget {
-        RenderBudget::new(RenderBudgetLimits::new(
-            capture, 0, 0, 0, 0, 0, misc, 0, 0, 0, 0, 0, 0,
-        ))
+        RenderBudget::new(RenderBudgetLimits {
+            capture,
+            head_misc: misc,
+            ..RenderBudgetLimits::uniform(0)
+        })
     }
 
     fn triangle(mesh: &mut SceneMesh) -> Result<(), RenderLimit> {
@@ -7954,12 +7913,14 @@ mod budget_capture_tests {
                 &mut pix,
                 &Cache::default(),
                 0,
-                64,
-                0,
-                64,
-                0,
-                0,
-                128,
+                SceneEye {
+                    x: 64,
+                    y: 0,
+                    z: 64,
+                    max_level: 0,
+                    yaw: 0,
+                    pitch: 128,
+                },
                 &mut target,
             )
             .unwrap_err();
@@ -7997,12 +7958,14 @@ mod budget_capture_tests {
                     &mut pix,
                     &Cache::default(),
                     0,
-                    64,
-                    0,
-                    64,
-                    0,
-                    0,
-                    128,
+                    SceneEye {
+                        x: 64,
+                        y: 0,
+                        z: 64,
+                        max_level: 0,
+                        yaw: 0,
+                        pitch: 128,
+                    },
                     &mut target,
                 )
                 .unwrap();

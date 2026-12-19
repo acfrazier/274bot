@@ -12,7 +12,7 @@
 //! and so do the `shadow`/`mapo` scratch grids (`finishBuild` reads them).
 use std::sync::Arc;
 
-use crate::config::Cache;
+use crate::config::{Cache, CornerHeights};
 use crate::core::region_cache::LocWord;
 use crate::core::world::LevelHeightmaps;
 use crate::core::World;
@@ -855,7 +855,16 @@ impl ClientBuild {
                 // it only runs for shadow-casting centrepieces.
                 let radius = loc
                     .get_model(
-                        cache, 10, angle, height_sw, height_se, height_ne, height_nw, -1,
+                        cache,
+                        10,
+                        angle,
+                        CornerHeights {
+                            sw: height_sw,
+                            se: height_se,
+                            ne: height_ne,
+                            nw: height_nw,
+                        },
+                        -1,
                     )
                     .map(|m| m.radius);
 

@@ -438,6 +438,17 @@ struct TextureSpan {
     shade_b: i32,
 }
 
+/// The texture-space triangle [`Pix3DDraw::texture_triangle`] maps onto a
+/// face: the view-space positions of its texture vertices, per axis. Index 0
+/// is the origin (TS `originX`/`originY`/`originZ`), index 1 the TS
+/// `txB`/`tyB`/`tzB` vertex and index 2 the `txC`/`tyC`/`tzC` vertex.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextureSpace {
+    pub x: [i32; 3],
+    pub y: [i32; 3],
+    pub z: [i32; 3],
+}
+
 impl Pix3DDraw {
     /// Heap capacities retained by the CPU rasterizer, excluding a temporarily
     /// lent scene capture (the capture owner is counted separately).
@@ -792,33 +803,25 @@ impl Pix3DDraw {
         }
     }
 
-    /// TS `gouraudTriangle`: shaded triangle into `surface`, clipping against
-    /// `surface.clip_max_y` and (with `hclip`) `surface.size_x`. Colours are
-    /// 16-bit shade indices into the colour table.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `gouraudTriangle(xA, xB, xC, yA, yB, yC, colourA, colourB, colourC)`; public rasterizer entry called from dash3d, render and the tests"
-    )]
+    /// TS `gouraudTriangle(xA, xB, xC, yA, yB, yC, colourA, colourB,
+    /// colourC)`: shaded triangle into `surface`, clipping against
+    /// `surface.clip_max_y` and (with `hclip`) `surface.size_x`. `x`, `y` and
+    /// `colour` hold vertices A, B and C in order. Colours are 16-bit shade
+    /// indices into the colour table.
     pub fn gouraud_triangle(
         &mut self,
         surface: &mut Pix2D,
-        x_a: i32,
-        x_b: i32,
-        x_c: i32,
-        y_a: i32,
-        y_b: i32,
-        y_c: i32,
-        colour_a: i32,
-        colour_b: i32,
-        colour_c: i32,
+        x: [i32; 3],
+        y: [i32; 3],
+        colour: [i32; 3],
     ) {
         debug_assert!(
             !self.scanline.is_empty(),
             "set_clipping/set_render_clipping must be called before rasterising"
         );
-        let (mut x_a, mut x_b, mut x_c) = (x_a, x_b, x_c);
-        let (mut y_a, mut y_b, mut y_c) = (y_a, y_b, y_c);
-        let (mut colour_a, mut colour_b, mut colour_c) = (colour_a, colour_b, colour_c);
+        let [mut x_a, mut x_b, mut x_c] = x;
+        let [mut y_a, mut y_b, mut y_c] = y;
+        let [mut colour_a, mut colour_b, mut colour_c] = colour;
 
         let mut x_step_ab = 0;
         let mut colour_step_ab = 0;
@@ -1814,28 +1817,15 @@ impl Pix3DDraw {
         }
     }
 
-    /// TS `flatTriangle`: flat-coloured triangle into `surface`.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `flatTriangle(xA, xB, xC, yA, yB, yC, colour)`; public rasterizer entry called from dash3d and the tests"
-    )]
-    pub fn flat_triangle(
-        &mut self,
-        surface: &mut Pix2D,
-        x_a: i32,
-        x_b: i32,
-        x_c: i32,
-        y_a: i32,
-        y_b: i32,
-        y_c: i32,
-        colour: i32,
-    ) {
+    /// TS `flatTriangle(xA, xB, xC, yA, yB, yC, colour)`: flat-coloured
+    /// triangle into `surface`. `x` and `y` hold vertices A, B and C in order.
+    pub fn flat_triangle(&mut self, surface: &mut Pix2D, x: [i32; 3], y: [i32; 3], colour: i32) {
         debug_assert!(
             !self.scanline.is_empty(),
             "set_clipping/set_render_clipping must be called before rasterising"
         );
-        let (mut x_a, mut x_b, mut x_c) = (x_a, x_b, x_c);
-        let (mut y_a, mut y_b, mut y_c) = (y_a, y_b, y_c);
+        let [mut x_a, mut x_b, mut x_c] = x;
+        let [mut y_a, mut y_b, mut y_c] = y;
 
         let mut x_step_ab = 0;
         if y_b != y_a {
@@ -2353,35 +2343,19 @@ impl Pix3DDraw {
         }
     }
 
-    /// TS `textureTriangle`: texture-mapped triangle into `surface`. The
-    /// `originX/Y/Z` parameters are the first texture-space vertex (they
-    /// shadow the TS `originX`/`originY` statics exactly like the TS
-    /// parameter names do); `self.origin_y` below is the screen origin.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `textureTriangle` per-vertex screen, shade and texture-space arguments; public rasterizer entry called from dash3d and render"
-    )]
+    /// TS `textureTriangle`: texture-mapped triangle into `surface`. `x`, `y`
+    /// and `shade` hold screen vertices A, B and C in order; `texture_space`
+    /// is the texture-space triangle. Its origin unpacks to the TS
+    /// `originX/Y/Z` parameter names (they shadow the TS `originX`/`originY`
+    /// statics exactly like the TS parameters do); `self.origin_y` below is
+    /// the screen origin.
     pub fn texture_triangle(
         &mut self,
         surface: &mut Pix2D,
-        x_a: i32,
-        x_b: i32,
-        x_c: i32,
-        y_a: i32,
-        y_b: i32,
-        y_c: i32,
-        shade_a: i32,
-        shade_b: i32,
-        shade_c: i32,
-        origin_x: i32,
-        origin_y: i32,
-        origin_z: i32,
-        tx_b: i32,
-        tx_c: i32,
-        ty_b: i32,
-        ty_c: i32,
-        tz_b: i32,
-        tz_c: i32,
+        x: [i32; 3],
+        y: [i32; 3],
+        shade: [i32; 3],
+        texture_space: TextureSpace,
         texture: i32,
     ) {
         debug_assert!(
@@ -2392,9 +2366,14 @@ impl Pix3DDraw {
             Some(t) => t,
             None => return,
         };
-        let (mut x_a, mut x_b, mut x_c) = (x_a, x_b, x_c);
-        let (mut y_a, mut y_b, mut y_c) = (y_a, y_b, y_c);
-        let (mut shade_a, mut shade_b, mut shade_c) = (shade_a, shade_b, shade_c);
+        let [mut x_a, mut x_b, mut x_c] = x;
+        let [mut y_a, mut y_b, mut y_c] = y;
+        let [mut shade_a, mut shade_b, mut shade_c] = shade;
+        let TextureSpace {
+            x: [origin_x, tx_b, tx_c],
+            y: [origin_y, ty_b, ty_c],
+            z: [origin_z, tz_b, tz_c],
+        } = texture_space;
 
         let vertical_x = origin_x - tx_b;
         let vertical_y = origin_y - ty_b;

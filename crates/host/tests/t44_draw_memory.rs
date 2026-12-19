@@ -354,21 +354,21 @@ fn configure_drawing_fixture() {
         serde_json::from_str(&required("T44_RENDER_BUDGET_LIMITS_JSON"))
             .expect("all thirteen explicit fixture byte ceilings are required");
     render_head::test_hooks::configure_render_budgets(
-        client_adapter::render::budget::RenderBudgetLimits::new(
-            budgets.capture,
-            budgets.nav_vertices,
-            budgets.nav_quads,
-            budgets.nav_edges,
-            budgets.nav_input,
-            budgets.head_models,
-            budgets.head_misc,
-            budgets.temp_models,
-            budgets.shared_models,
-            budgets.shared_sprites,
-            budgets.vertex,
-            budgets.context_cpu,
-            budgets.context_gpu,
-        ),
+        client_adapter::render::budget::RenderBudgetLimits {
+            capture: budgets.capture,
+            nav_vertices: budgets.nav_vertices,
+            nav_quads: budgets.nav_quads,
+            nav_edges: budgets.nav_edges,
+            nav_input: budgets.nav_input,
+            head_models: budgets.head_models,
+            head_misc: budgets.head_misc,
+            temp_models: budgets.temp_models,
+            shared_models: budgets.shared_models,
+            shared_sprites: budgets.shared_sprites,
+            vertex: budgets.vertex,
+            context_cpu: budgets.context_cpu,
+            context_gpu: budgets.context_gpu,
+        },
     )
     .expect("configure census-derived fixture budgets before the first head");
 }

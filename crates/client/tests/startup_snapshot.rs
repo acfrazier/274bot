@@ -4,7 +4,7 @@
 mod support;
 
 use client::content_identity::compute_decoded_content_identity;
-use client::io::{ClientRevision, JagFile, OnDemand};
+use client::io::{ClientRevision, JagFile, OnDemand, OnDemandBinding};
 use client::Transport;
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -202,13 +202,15 @@ fn process_worker() {
     let jag = JagFile::new(std::fs::read(prepared.jag_dir.join("versionlist")).unwrap());
     let mut maps = OnDemand::new_bound(
         &jag,
-        Transport::Tcp,
-        revision,
-        "127.0.0.1",
-        game_port,
-        prepared.jag_dir.to_str().unwrap(),
-        &identity,
-        None,
+        OnDemandBinding {
+            transport: Transport::Tcp,
+            revision,
+            host: "127.0.0.1",
+            port: game_port,
+            cache_dir: prepared.jag_dir.to_str().unwrap(),
+            content_id: &identity,
+            file_store_dir: None,
+        },
         None,
         Some(Arc::clone(&prepared.map_archive)),
     )

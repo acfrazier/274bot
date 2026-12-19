@@ -671,75 +671,59 @@ pub(crate) fn reserve_deque<T>(
 /// not a per-head budget. Its separate retained-buffer cap is 128 MiB:
 /// admitting the largest replacement needs 64 + 128 = 192 MiB once.
 pub struct RenderBudgetLimits {
-    capture: usize,
-    nav_vertices: usize,
-    nav_quads: usize,
-    nav_edges: usize,
-    nav_input: usize,
-    head_models: usize,
-    head_misc: usize,
-    temp_models: usize,
-    shared_models: usize,
-    shared_sprites: usize,
-    vertex: usize,
-    context_cpu: usize,
-    context_gpu: usize,
+    pub capture: usize,
+    pub nav_vertices: usize,
+    pub nav_quads: usize,
+    pub nav_edges: usize,
+    pub nav_input: usize,
+    pub head_models: usize,
+    pub head_misc: usize,
+    pub temp_models: usize,
+    pub shared_models: usize,
+    pub shared_sprites: usize,
+    pub vertex: usize,
+    pub context_cpu: usize,
+    pub context_gpu: usize,
 }
 
 impl Default for RenderBudgetLimits {
     fn default() -> Self {
-        Self::new(
-            76_300_612_864,
-            20_792_847_043_780_096,
-            1_347_661_312,
-            2_076_672,
-            536_523_776,
-            3_373_670_400,
-            513_295_872,
-            3_866_880,
-            423_304_448,
-            17_781_248,
-            201_326_592,
-            2_284_924_672,
-            306_359_040,
-        )
+        Self {
+            capture: 76_300_612_864,
+            nav_vertices: 20_792_847_043_780_096,
+            nav_quads: 1_347_661_312,
+            nav_edges: 2_076_672,
+            nav_input: 536_523_776,
+            head_models: 3_373_670_400,
+            head_misc: 513_295_872,
+            temp_models: 3_866_880,
+            shared_models: 423_304_448,
+            shared_sprites: 17_781_248,
+            vertex: 201_326_592,
+            context_cpu: 2_284_924_672,
+            context_gpu: 306_359_040,
+        }
     }
 }
 
 impl RenderBudgetLimits {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "positional constructor shared with tests and the host crate; one limit per resource"
-    )]
-    pub const fn new(
-        capture: usize,
-        nav_vertices: usize,
-        nav_quads: usize,
-        nav_edges: usize,
-        nav_input: usize,
-        head_models: usize,
-        head_misc: usize,
-        temp_models: usize,
-        shared_models: usize,
-        shared_sprites: usize,
-        vertex: usize,
-        context_cpu: usize,
-        context_gpu: usize,
-    ) -> Self {
+    /// The same `limit` for every resource: the base a struct update
+    /// (`..RenderBudgetLimits::uniform(0)`) overrides per resource.
+    pub const fn uniform(limit: usize) -> Self {
         Self {
-            capture,
-            nav_vertices,
-            nav_quads,
-            nav_edges,
-            nav_input,
-            head_models,
-            head_misc,
-            temp_models,
-            shared_models,
-            shared_sprites,
-            vertex,
-            context_cpu,
-            context_gpu,
+            capture: limit,
+            nav_vertices: limit,
+            nav_quads: limit,
+            nav_edges: limit,
+            nav_input: limit,
+            head_models: limit,
+            head_misc: limit,
+            temp_models: limit,
+            shared_models: limit,
+            shared_sprites: limit,
+            vertex: limit,
+            context_cpu: limit,
+            context_gpu: limit,
         }
     }
 }
@@ -1127,21 +1111,21 @@ mod tests {
     use super::*;
 
     fn fixture(base: usize) -> RenderBudget {
-        RenderBudget::new(RenderBudgetLimits::new(
-            base,
-            base + 1,
-            base + 2,
-            base + 3,
-            base + 4,
-            base + 5,
-            base + 6,
-            base + 7,
-            base + 8,
-            base + 9,
-            base + 10,
-            base + 11,
-            base + 12,
-        ))
+        RenderBudget::new(RenderBudgetLimits {
+            capture: base,
+            nav_vertices: base + 1,
+            nav_quads: base + 2,
+            nav_edges: base + 3,
+            nav_input: base + 4,
+            head_models: base + 5,
+            head_misc: base + 6,
+            temp_models: base + 7,
+            shared_models: base + 8,
+            shared_sprites: base + 9,
+            vertex: base + 10,
+            context_cpu: base + 11,
+            context_gpu: base + 12,
+        })
     }
 
     #[cfg(feature = "render-diagnostics")]

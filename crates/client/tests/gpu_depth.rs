@@ -15,13 +15,13 @@
 
 use std::path::Path;
 
-use client::config::Cache;
+use client::config::{Cache, CornerHeights};
 use client::core::World;
 use client::dash3d::{LocAngle, LocShape, Model, SceneModel, TerrainOverlayShape};
 use client::graphics::{Pix2D, Pix3D, Pix3DDraw, PixMap};
 use client::io::JagFile;
 use client::render::backend::GpuBackend;
-use client::render::world::SceneMesh;
+use client::render::world::{SceneEye, SceneMesh};
 use client::render::RenderWorld;
 use client::unpack::version_hash;
 
@@ -413,12 +413,14 @@ fn capture(scene: &mut Scene, pix: &mut Pix3DDraw, cache: &Cache, eye: Eye, mesh
             pix,
             cache,
             0,
-            eye.x,
-            eye.y,
-            eye.z,
-            3,
-            eye.yaw,
-            eye.pitch,
+            SceneEye {
+                x: eye.x,
+                y: eye.y,
+                z: eye.z,
+                max_level: 3,
+                yaw: eye.yaw,
+                pitch: eye.pitch,
+            },
             mesh,
         )
         .expect("fixture scene captures within its render budget");
@@ -798,12 +800,14 @@ fn cpu_render(
                 &mut surface,
                 cache,
                 0,
-                eye.x,
-                eye.y,
-                eye.z,
-                3,
-                eye.yaw,
-                eye.pitch,
+                SceneEye {
+                    x: eye.x,
+                    y: eye.y,
+                    z: eye.z,
+                    max_level: 3,
+                    yaw: eye.yaw,
+                    pitch: eye.pitch,
+                },
             )
             .expect("fixture scene renders within its render budget");
     }
@@ -1114,10 +1118,12 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
             &cache,
             LocShape::WALL_STRAIGHT,
             LocAngle::SOUTH,
-            2000,
-            2000,
-            2000,
-            2000,
+            CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
             -1,
         )
         .expect("south wall model");
@@ -1127,10 +1133,12 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
             &cache,
             LocShape::CENTREPIECE_STRAIGHT,
             LocAngle::EAST,
-            2000,
-            2000,
-            2000,
-            2000,
+            CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
             -1,
         )
         .expect("booth model");
@@ -1309,10 +1317,12 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
             &cache,
             LocShape::WALL_STRAIGHT,
             LocAngle::SOUTH,
-            2000,
-            2000,
-            2000,
-            2000,
+            CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
             -1,
         )
         .expect("wall");
@@ -1322,10 +1332,12 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
             &cache,
             LocShape::CENTREPIECE_STRAIGHT,
             LocAngle::EAST,
-            2000,
-            2000,
-            2000,
-            2000,
+            CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
             -1,
         )
         .expect("booth");
@@ -1345,12 +1357,14 @@ fn sharelight_wall_run_cpu_vs_gpu_diagnostic() {
         &mut pix,
         &Cache::default(),
         0,
-        320,
-        1850,
-        192,
-        3,
-        0,
-        160,
+        SceneEye {
+            x: 320,
+            y: 1850,
+            z: 192,
+            max_level: 3,
+            yaw: 0,
+            pitch: 160,
+        },
         &mut mesh,
     )
     .unwrap();

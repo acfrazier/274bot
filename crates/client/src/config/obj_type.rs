@@ -1265,21 +1265,10 @@ mod tests {
 
         let sprite_bytes = pix32_bytes_for_pixels(32 * 32).expect("fixture sprite bytes");
         let other_budget = 1 << 20;
-        let budget = RenderBudget::new(RenderBudgetLimits::new(
-            other_budget,
-            other_budget,
-            other_budget,
-            other_budget,
-            other_budget,
-            other_budget,
-            sprite_bytes,
-            other_budget,
-            other_budget,
-            other_budget,
-            other_budget,
-            other_budget,
-            other_budget,
-        ));
+        let budget = RenderBudget::new(RenderBudgetLimits {
+            head_misc: sprite_bytes,
+            ..RenderBudgetLimits::uniform(other_budget)
+        });
         let scope = budget.scope();
         let mut pix = pix3d();
         pix.origin_x = 19;

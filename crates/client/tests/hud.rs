@@ -1464,10 +1464,9 @@ fn iftype_unpack_keeps_inv_background_names() {
 fn draw_scrollbar_fills_track() {
     let _r = Renderer::new(false);
     let mut r = Renderer::new(false);
-    let mut c = client();
     let mut pixels = vec![0i32; 16 * 77];
     let mut surface = Pix2D::with_pixels(&mut pixels, 16, 77);
-    r.draw_scrollbar(&mut c, &mut surface, 0, 0, 0, 200, 77);
+    r.draw_scrollbar(&mut surface, 0, 0, 0, 200, 77);
     // track is fill_rect(x, y+16, 16, height-32, 0x23201b); the grip (rows
     // 16..33 at scroll_y 0) and its lowlight hlines stay above row 50.
     let idx = (16 * 50) as usize; // a pixel inside the track

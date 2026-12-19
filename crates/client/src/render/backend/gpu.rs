@@ -3299,21 +3299,10 @@ mod tests {
         let second = super::GpuBackend::try_new().expect("GPU required for second head");
         assert!(std::sync::Arc::ptr_eq(&first.context, &second.context));
         let buffers_before_workspace = crate::profiling::gpu_bytes().buffers;
-        let budget = RenderBudget::new(RenderBudgetLimits::new(
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            3 << 20,
-            0,
-            0,
-        ));
+        let budget = RenderBudget::new(RenderBudgetLimits {
+            vertex: 3 << 20,
+            ..RenderBudgetLimits::uniform(0)
+        });
         let vertex_budget = budget.for_resource(RenderResource::Vertex).unwrap();
         {
             let _scope = budget.scope();

@@ -1,6 +1,6 @@
 use super::super::*;
 use super::{LocExtent, LocWord, ScenePos};
-use client::config::LocType;
+use client::config::{CornerHeights, LocType};
 use client::dash3d::LocShape;
 use std::sync::Arc;
 
@@ -212,10 +212,12 @@ fn projected_model(
         source.cache,
         projected_model_shape(source.layer, shape),
         projected_model_angle(source.layer, shape, angle),
-        source.extent.heights[0],
-        source.extent.heights[1],
-        source.extent.heights[2],
-        source.extent.heights[3],
+        CornerHeights {
+            sw: source.extent.heights[0],
+            se: source.extent.heights[1],
+            ne: source.extent.heights[2],
+            nw: source.extent.heights[3],
+        },
         -1,
     );
     if model.is_some() || !(source.layer == LocLayer::Wall && shape == LocShape::WALL_L) {
@@ -225,10 +227,12 @@ fn projected_model(
         source.cache,
         LocShape::WALL_L,
         (angle + 1) & 0x3,
-        source.extent.heights[0],
-        source.extent.heights[1],
-        source.extent.heights[2],
-        source.extent.heights[3],
+        CornerHeights {
+            sw: source.extent.heights[0],
+            se: source.extent.heights[1],
+            ne: source.extent.heights[2],
+            nw: source.extent.heights[3],
+        },
         -1,
     )
 }

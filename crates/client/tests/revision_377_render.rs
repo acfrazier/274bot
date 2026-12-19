@@ -17,6 +17,7 @@ use client::dash3d::{
 };
 use client::graphics::{Pix2D, Pix32, PixMap};
 use client::io::Packet;
+use client::render::world::ModelContext;
 use client::render::{media::Media, RenderWorld, Renderer};
 
 static MODEL_FIXTURE_LOCK: Mutex<()> = Mutex::new(());
@@ -791,11 +792,33 @@ fn location_morph_models_are_dynamic_without_an_animation() {
     };
     assert!(anim.anim.is_none());
     let (_, _, _, _, empty) = render
-        .loc_model_at_with_varps(&world, &cache, 0, &[0], 0, 1, 1, 0)
+        .loc_model_at(
+            &world,
+            ModelContext {
+                cache: &cache,
+                loop_cycle: 0,
+                varps: &[0],
+            },
+            0,
+            1,
+            1,
+            0,
+        )
         .unwrap()
         .unwrap();
     let (_, _, _, _, full) = render
-        .loc_model_at_with_varps(&world, &cache, 1, &[1], 0, 1, 1, 0)
+        .loc_model_at(
+            &world,
+            ModelContext {
+                cache: &cache,
+                loop_cycle: 1,
+                varps: &[1],
+            },
+            0,
+            1,
+            1,
+            0,
+        )
         .unwrap()
         .unwrap();
     let expected_full: Vec<_> = vertices(&empty)
@@ -808,7 +831,18 @@ fn location_morph_models_are_dynamic_without_an_animation() {
         "the cached scene slot follows live selectors"
     );
     assert!(render
-        .loc_model_at_with_varps(&world, &cache, 2, &[2], 0, 1, 1, 0)
+        .loc_model_at(
+            &world,
+            ModelContext {
+                cache: &cache,
+                loop_cycle: 2,
+                varps: &[2],
+            },
+            0,
+            1,
+            1,
+            0
+        )
         .unwrap()
         .is_none());
 

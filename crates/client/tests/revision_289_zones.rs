@@ -5,6 +5,7 @@
 mod isolation;
 
 use client::client::{Client, ClientConfig, ClientPlayer, ClientRevision};
+use client::config::CornerHeights;
 use client::io::Packet;
 
 fn zone(c: &mut Client, enclosed: bool, id: u8, bytes: &[u8]) {
@@ -327,7 +328,18 @@ fn merge_direct_and_enclosed_attaches_local_and_remote_and_schedules() {
             assert!(
                 c.cache
                     .loc(0)
-                    .get_model(&c.cache, 10, 1, 0, 0, 0, 0, -1)
+                    .get_model(
+                        &c.cache,
+                        10,
+                        1,
+                        CornerHeights {
+                            sw: 0,
+                            se: 0,
+                            ne: 0,
+                            nw: 0
+                        },
+                        -1
+                    )
                     .is_some(),
                 "fixture model"
             );

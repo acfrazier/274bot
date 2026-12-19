@@ -1,6 +1,6 @@
 //! Offline fountain differential: the actual cache model is opt-in; the
 //! self-contained scanline-lighting regression runs without game assets.
-use client::config::Cache;
+use client::config::{Cache, CornerHeights};
 use client::dash3d::Model;
 use client::graphics::{Pix2D, Pix3D, Pix3DDraw};
 use client::io::JagFile;
@@ -122,7 +122,18 @@ fn offline_fountain_views() {
     let (cache, textures) = load_model(Path::new(&snapshot));
     Pix3D::init_colour_table(0.8);
     let model = cache.locs[879]
-        .get_model(&cache, 10, 0, 0, 0, 0, 0, -1)
+        .get_model(
+            &cache,
+            10,
+            0,
+            CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+            -1,
+        )
         .unwrap();
     assert_eq!(model.num_faces, 302);
     let mut backend = GpuBackend::try_new().expect("actual GPU is required for the offline proof");

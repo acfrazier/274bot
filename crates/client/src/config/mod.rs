@@ -24,7 +24,7 @@ pub use flo_type::FloType;
 pub use idk_type::IdkType;
 pub use if_type::{IfType, IfTypeMut};
 pub use if_type_377::{IfType377, InterfaceArchive377};
-pub use loc_type::{LocMorph, LocType};
+pub use loc_type::{CornerHeights, LocMorph, LocType};
 pub use npc_type::NpcType;
 pub use obj_type::ObjType;
 pub use seq_type::SeqType;

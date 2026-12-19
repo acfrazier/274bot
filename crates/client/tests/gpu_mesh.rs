@@ -15,7 +15,7 @@ use client::core::World;
 use client::dash3d::{SceneModel, TerrainOverlayShape};
 use client::graphics::{Pix3D, Pix3DDraw};
 use client::render::nav_debug::{NavDebugHull, NavDebugPaint};
-use client::render::world::SceneMesh;
+use client::render::world::{ModelContext, SceneEye, SceneMesh};
 use client::render::RenderWorld;
 
 const SHADE: i32 = 200 * 128 + 100;
@@ -127,12 +127,14 @@ fn scene_mesh_builds_ground_and_wall_triangles() {
         &mut pix,
         &Cache::default(),
         0,
-        192,
-        1950,
-        192,
-        3,
-        0,
-        128,
+        SceneEye {
+            x: 192,
+            y: 1950,
+            z: 192,
+            max_level: 3,
+            yaw: 0,
+            pitch: 128,
+        },
         &mut mesh,
     )
     .unwrap();
@@ -219,12 +221,14 @@ fn textured_face_with_out_of_range_tex_id_still_emits() {
         &mut pix,
         &Cache::default(),
         0,
-        192,
-        1950,
-        192,
-        3,
-        0,
-        128,
+        SceneEye {
+            x: 192,
+            y: 1950,
+            z: 192,
+            max_level: 3,
+            yaw: 0,
+            pitch: 128,
+        },
         &mut mesh,
     )
     .unwrap();
@@ -324,12 +328,14 @@ fn lowmem_textured_quick_ground_shades_with_the_texture_average() {
         &mut pix,
         &Cache::default(),
         0,
-        192,
-        1950,
-        192,
-        3,
-        0,
-        128,
+        SceneEye {
+            x: 192,
+            y: 1950,
+            z: 192,
+            max_level: 3,
+            yaw: 0,
+            pitch: 128,
+        },
         &mut mesh,
     )
     .unwrap();
@@ -412,12 +418,14 @@ fn highmem_textured_quick_ground_samples_the_atlas() {
         &mut pix,
         &Cache::default(),
         0,
-        192,
-        1950,
-        192,
-        3,
-        0,
-        128,
+        SceneEye {
+            x: 192,
+            y: 1950,
+            z: 192,
+            max_level: 3,
+            yaw: 0,
+            pitch: 128,
+        },
         &mut mesh,
     )
     .unwrap();
@@ -488,12 +496,14 @@ fn lowmem_textured_ground_face_shades_with_the_texture_average() {
         &mut pix,
         &Cache::default(),
         0,
-        192,
-        1950,
-        192,
-        3,
-        0,
-        128,
+        SceneEye {
+            x: 192,
+            y: 1950,
+            z: 192,
+            max_level: 3,
+            yaw: 0,
+            pitch: 128,
+        },
         &mut mesh,
     )
     .unwrap();
@@ -769,12 +779,14 @@ fn gpu_loc_pick_is_per_face_not_aabb() {
         &mut gpu_pix,
         &Cache::default(),
         0,
-        192,
-        1950,
-        192,
-        3,
-        0,
-        128,
+        SceneEye {
+            x: 192,
+            y: 1950,
+            z: 192,
+            max_level: 3,
+            yaw: 0,
+            pitch: 128,
+        },
         &mut mesh,
     )
     .unwrap();
@@ -833,7 +845,18 @@ fn nav_debug_paint_does_not_enable_aabb_loc_pick() {
     // The hull paint's model resolution (the draw's hull path) must not
     // set the AABB pick flag on the loc.
     let (x, y, z, _yaw, model) = rw
-        .loc_model_at(&world, &Cache::default(), 0, 0, 1, 2, 1530)
+        .loc_model_at(
+            &world,
+            ModelContext {
+                cache: &Cache::default(),
+                loop_cycle: 0,
+                varps: &[],
+            },
+            0,
+            1,
+            2,
+            1530,
+        )
         .expect("fixture loc lookup stays within its render budget")
         .expect("the door hull must resolve to the live loc model");
     assert!(
@@ -891,12 +914,14 @@ fn nav_debug_paint_does_not_enable_aabb_loc_pick() {
         &mut gpu_pix,
         &Cache::default(),
         0,
-        192,
-        1950,
-        192,
-        3,
-        0,
-        128,
+        SceneEye {
+            x: 192,
+            y: 1950,
+            z: 192,
+            max_level: 3,
+            yaw: 0,
+            pitch: 128,
+        },
         &mut mesh,
     )
     .unwrap();
@@ -931,7 +956,18 @@ fn loc_model_at_resolves_grounded_scenery_loc() {
     .expect("unscoped hull scenery sprite stays within its render budget");
 
     let (x, y, z, _yaw, resolved) = rw
-        .loc_model_at(&world, &Cache::default(), 0, 0, 1, 2, 1531)
+        .loc_model_at(
+            &world,
+            ModelContext {
+                cache: &Cache::default(),
+                loop_cycle: 0,
+                varps: &[],
+            },
+            0,
+            1,
+            2,
+            1531,
+        )
         .expect("fixture loc lookup stays within its render budget")
         .expect("a grounded scenery loc must resolve for the hull paint");
     assert!(

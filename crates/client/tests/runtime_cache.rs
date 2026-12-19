@@ -2,7 +2,7 @@
 #[path = "support/startup_snapshot.rs"]
 mod support;
 
-use client::io::{ClientRevision, JagFile, OnDemand};
+use client::io::{ClientRevision, JagFile, OnDemand, OnDemandBinding};
 use client::{ClientSessionConfig, ClientSessionProfile, Transport};
 use std::path::Path;
 use std::sync::Arc;
@@ -191,13 +191,15 @@ fn prepared_maps_reject_a_different_identity_revision_or_resource_path() {
         assert!(
             OnDemand::new_bound(
                 &jag,
-                Transport::Tcp,
-                revision,
-                "127.0.0.1",
-                entries.port(),
-                cache.to_str().unwrap(),
-                id,
-                None,
+                OnDemandBinding {
+                    transport: Transport::Tcp,
+                    revision,
+                    host: "127.0.0.1",
+                    port: entries.port(),
+                    cache_dir: cache.to_str().unwrap(),
+                    content_id: id,
+                    file_store_dir: None,
+                },
                 None,
                 Some(Arc::clone(&prepared.map_archive)),
             )

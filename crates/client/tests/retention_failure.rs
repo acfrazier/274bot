@@ -11,7 +11,7 @@
 mod support;
 
 use client::content_identity::DecodedContentIdentity;
-use client::io::{ClientRevision, JagFile, OnDemand};
+use client::io::{ClientRevision, JagFile, OnDemand, OnDemandBinding};
 use client::unpack::PreparedRuntimeCache;
 use client::Transport;
 use std::os::unix::fs::PermissionsExt;
@@ -169,13 +169,15 @@ fn assert_serves_fixture_map(
     );
     let mut maps = OnDemand::new_bound(
         &jag,
-        Transport::Tcp,
-        ClientRevision::R289,
-        "127.0.0.1",
-        game_port,
-        prepared.jag_dir.to_str().expect("path is valid UTF-8"),
-        &prepared.identity.content_id_hex(),
-        None,
+        OnDemandBinding {
+            transport: Transport::Tcp,
+            revision: ClientRevision::R289,
+            host: "127.0.0.1",
+            port: game_port,
+            cache_dir: prepared.jag_dir.to_str().expect("path is valid UTF-8"),
+            content_id: &prepared.identity.content_id_hex(),
+            file_store_dir: None,
+        },
         None,
         Some(Arc::clone(&prepared.map_archive)),
     )

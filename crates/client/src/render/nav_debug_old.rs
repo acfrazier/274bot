@@ -11,6 +11,7 @@
 use crate::client::client::Client;
 use crate::graphics::{Pix2D, Pix3D};
 use crate::render::draw::get_av_h;
+use crate::render::world::ModelContext;
 use crate::render::Renderer;
 
 use crate::render::nav_debug::{
@@ -503,11 +504,13 @@ fn draw_hull(
 ) {
     let Some((pos_x, pos_y, pos_z, yaw, model)) = r
         .world
-        .loc_model_at_with_varps(
+        .loc_model_at(
             client.world.as_deref().expect(crate::render::RENDER_WORLD),
-            &client.cache,
-            client.loop_cycle,
-            &client.var,
+            ModelContext {
+                cache: &client.cache,
+                loop_cycle: client.loop_cycle,
+                varps: &client.var,
+            },
             client.minusedlevel,
             hull.scene_x,
             hull.scene_z,

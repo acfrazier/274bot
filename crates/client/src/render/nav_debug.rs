@@ -14,6 +14,7 @@ use crate::render::budget::{
     reserve_vec, BudgetCharge, ByteBudget, RenderBudget, RenderLimit, RenderResource,
 };
 use crate::render::draw::get_av_h;
+use crate::render::world::ModelContext;
 use crate::render::Renderer;
 
 /// Packed face-block bits of a `NavDebugCell` (the NSEW letters).
@@ -378,9 +379,10 @@ mod nav_input_builder_tests {
     use super::*;
 
     fn fixture(nav_input: usize) -> RenderBudget {
-        RenderBudget::new(crate::render::budget::RenderBudgetLimits::new(
-            0, 0, 0, 0, nav_input, 0, 0, 0, 0, 0, 0, 0, 0,
-        ))
+        RenderBudget::new(crate::render::budget::RenderBudgetLimits {
+            nav_input,
+            ..crate::render::budget::RenderBudgetLimits::uniform(0)
+        })
     }
 
     #[test]
@@ -1342,11 +1344,13 @@ fn append_hull(
     hull: &NavDebugHull,
     colour: i32,
 ) -> Result<(), RenderLimit> {
-    let Some((pos_x, pos_y, pos_z, yaw, model)) = r.world.loc_model_at_with_varps(
+    let Some((pos_x, pos_y, pos_z, yaw, model)) = r.world.loc_model_at(
         client.world.as_deref().expect(crate::render::RENDER_WORLD),
-        &client.cache,
-        client.loop_cycle,
-        &client.var,
+        ModelContext {
+            cache: &client.cache,
+            loop_cycle: client.loop_cycle,
+            varps: &client.var,
+        },
         client.minusedlevel,
         hull.scene_x,
         hull.scene_z,

@@ -1,5 +1,5 @@
 use super::{GpuBackend, GpuContext, SceneVertices, GPU_SCENE_LOCK, SCENE_H, SCENE_W};
-use crate::config::Cache;
+use crate::config::{Cache, CornerHeights};
 use crate::dash3d::Model;
 use crate::graphics::{Pix2D, Pix3D, Pix3DDraw};
 use crate::io::JagFile;
@@ -269,21 +269,10 @@ fn real_cache_source_model_coordinate_census() {
 
 fn fixture_budget(vertex_peak: usize) -> RenderBudget {
     let finite = 256 * MIB;
-    RenderBudget::new(RenderBudgetLimits::new(
-        finite,
-        finite,
-        finite,
-        finite,
-        finite,
-        finite,
-        finite,
-        finite,
-        finite,
-        finite,
-        vertex_peak,
-        finite,
-        finite,
-    ))
+    RenderBudget::new(RenderBudgetLimits {
+        vertex: vertex_peak,
+        ..RenderBudgetLimits::uniform(finite)
+    })
 }
 
 fn run_proof(mode: &str) -> Result<(), ProofFailure> {
@@ -313,7 +302,18 @@ fn run_proof(mode: &str) -> Result<(), ProofFailure> {
         return Err(ProofFailure::MissingLocationModel);
     }
     let fountain_model = cache.locs[879]
-        .get_model(&cache, 10, 0, 0, 0, 0, 0, -1)
+        .get_model(
+            &cache,
+            10,
+            0,
+            CornerHeights {
+                sw: 0,
+                se: 0,
+                ne: 0,
+                nw: 0,
+            },
+            -1,
+        )
         .ok_or(ProofFailure::MissingLocationModel)?;
     if fountain_model.num_faces != 302 {
         return Err(ProofFailure::BudgetMode(format!(

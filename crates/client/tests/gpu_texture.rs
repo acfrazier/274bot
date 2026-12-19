@@ -17,7 +17,7 @@ use client::core::World;
 use client::dash3d::{SceneModel, TerrainOverlayShape};
 use client::graphics::{Pix3D, Pix3DDraw, Pix8};
 use client::render::backend::{FrameOutput, GpuBackend};
-use client::render::world::{GpuVertex, SceneMesh};
+use client::render::world::{GpuVertex, SceneEye, SceneMesh};
 use client::render::{RenderWorld, Renderer};
 
 const SHADE: i32 = 200 * 128 + 100;
@@ -260,12 +260,14 @@ fn probe_mesh(
         pix,
         &Cache::default(),
         0,
-        192,
-        1950,
-        192,
-        3,
-        0,
-        128,
+        SceneEye {
+            x: 192,
+            y: 1950,
+            z: 192,
+            max_level: 3,
+            yaw: 0,
+            pitch: 128,
+        },
         &mut mesh,
     )
     .expect("scene capture succeeds");
@@ -334,12 +336,14 @@ fn filter_probe_mesh(
         pix,
         &Cache::default(),
         0,
-        192,
-        1950,
-        192,
-        3,
-        0,
-        128,
+        SceneEye {
+            x: 192,
+            y: 1950,
+            z: 192,
+            max_level: 3,
+            yaw: 0,
+            pitch: 128,
+        },
         &mut mesh,
     )
     .expect("scene capture succeeds");
@@ -449,12 +453,14 @@ fn textured_wall_mesh(
         pix,
         &Cache::default(),
         0,
-        192,
-        1950,
-        192,
-        3,
-        0,
-        128,
+        SceneEye {
+            x: 192,
+            y: 1950,
+            z: 192,
+            max_level: 3,
+            yaw: 0,
+            pitch: 128,
+        },
         &mut mesh,
     )
     .expect("scene capture succeeds");
@@ -551,12 +557,14 @@ fn textured_type3_face_carries_tex_id_and_uv() {
         &mut pix,
         &Cache::default(),
         0,
-        192,
-        1950,
-        192,
-        3,
-        0,
-        128,
+        SceneEye {
+            x: 192,
+            y: 1950,
+            z: 192,
+            max_level: 3,
+            yaw: 0,
+            pitch: 128,
+        },
         &mut mesh,
     )
     .unwrap();
@@ -618,12 +626,14 @@ fn wall_face_crossing_the_near_plane_still_emits() {
         &mut pix,
         &Cache::default(),
         0,
-        192,
-        1950,
-        280,
-        3,
-        0,
-        128,
+        SceneEye {
+            x: 192,
+            y: 1950,
+            z: 280,
+            max_level: 3,
+            yaw: 0,
+            pitch: 128,
+        },
         &mut mesh,
     )
     .unwrap();
@@ -686,12 +696,14 @@ fn gpu_gouraud_face_shades_like_the_colour_table() {
         &mut pix,
         &Cache::default(),
         0,
-        192,
-        1950,
-        192,
-        3,
-        0,
-        128,
+        SceneEye {
+            x: 192,
+            y: 1950,
+            z: 192,
+            max_level: 3,
+            yaw: 0,
+            pitch: 128,
+        },
         &mut mesh,
     )
     .unwrap();
@@ -811,12 +823,14 @@ fn gpu_textured_shade_scales_texel_brightness() {
             &mut pix,
             &Cache::default(),
             0,
-            192,
-            1950,
-            192,
-            3,
-            0,
-            128,
+            SceneEye {
+                x: 192,
+                y: 1950,
+                z: 192,
+                max_level: 3,
+                yaw: 0,
+                pitch: 128,
+            },
             &mut mesh,
         )
         .unwrap();
@@ -868,12 +882,14 @@ fn gpu_render_clamps_out_of_range_tex_id() {
         &mut pix,
         &Cache::default(),
         0,
-        192,
-        1950,
-        192,
-        3,
-        0,
-        128,
+        SceneEye {
+            x: 192,
+            y: 1950,
+            z: 192,
+            max_level: 3,
+            yaw: 0,
+            pitch: 128,
+        },
         &mut mesh,
     )
     .unwrap();
@@ -930,12 +946,14 @@ fn gpu_lowmem_texture_samples_the_full_128px_layer() {
         &mut pix,
         &Cache::default(),
         0,
-        192,
-        1950,
-        192,
-        3,
-        0,
-        128,
+        SceneEye {
+            x: 192,
+            y: 1950,
+            z: 192,
+            max_level: 3,
+            yaw: 0,
+            pitch: 128,
+        },
         &mut mesh,
     )
     .unwrap();

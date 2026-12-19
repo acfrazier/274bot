@@ -4,12 +4,13 @@
 
 use std::path::Path;
 
-use client::config::Cache;
+use client::config::{Cache, CornerHeights};
 use client::core::World;
 use client::dash3d::Model;
 use client::dash3d::{LocAngle, SceneModel, TerrainOverlayShape};
 use client::graphics::{Pix2D, Pix3D, Pix3DDraw, PixMap};
 use client::io::JagFile;
+use client::render::world::SceneEye;
 use client::render::RenderWorld;
 use client::unpack::{unpack_cache, version_hash};
 
@@ -216,7 +217,18 @@ fn cpu_renders_maze_wall_and_textured_door() {
         ("textured door", 3, 8, LocAngle::SOUTH),
     ] {
         let loc = &cache.locs[loc_id];
-        let Some(model) = loc.get_model(&cache, 0, angle, 2000, 2000, 2000, 2000, -1) else {
+        let Some(model) = loc.get_model(
+            &cache,
+            0,
+            angle,
+            CornerHeights {
+                sw: 2000,
+                se: 2000,
+                ne: 2000,
+                nw: 2000,
+            },
+            -1,
+        ) else {
             panic!("loc {loc_id} shape 0 model must decode");
         };
         let mut world = flat_world();
@@ -238,12 +250,14 @@ fn cpu_renders_maze_wall_and_textured_door() {
                 &mut surface,
                 &cache,
                 0,
-                192,
-                1950,
-                192,
-                3,
-                0,
-                128,
+                SceneEye {
+                    x: 192,
+                    y: 1950,
+                    z: 192,
+                    max_level: 3,
+                    yaw: 0,
+                    pitch: 128,
+                },
             )
             .unwrap();
         }

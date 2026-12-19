@@ -1610,9 +1610,7 @@ mod overlay_scope_tests {
 
     #[test]
     fn set_ground_under_scope_records_inputs_without_materializing_mesh() {
-        let budget = RenderBudget::new(RenderBudgetLimits::new(
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        ));
+        let budget = RenderBudget::new(RenderBudgetLimits::uniform(0));
         let _scope = budget.scope();
         let mut world = ground_world();
         stamp_plain(&mut world);

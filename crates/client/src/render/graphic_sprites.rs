@@ -226,9 +226,8 @@ pub fn render_test_scoped_content_layout(
     keys: &[(String, i32)],
 ) -> Option<RenderTestGraphicSpriteLayout> {
     let unlimited = usize::MAX;
-    let budget = RenderBudget::new(crate::render::budget::RenderBudgetLimits::new(
-        unlimited, unlimited, unlimited, unlimited, unlimited, unlimited, unlimited, unlimited,
-        unlimited, unlimited, unlimited, unlimited, unlimited,
+    let budget = RenderBudget::new(crate::render::budget::RenderBudgetLimits::uniform(
+        unlimited,
     ));
     let _scope = budget.scope();
     let mut cache = GraphicSpriteCache::new();
@@ -353,21 +352,11 @@ mod tests {
     }
 
     fn budget(head_misc: usize, temp_models: usize) -> RenderBudget {
-        RenderBudget::new(super::super::budget::RenderBudgetLimits::new(
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
+        RenderBudget::new(super::super::budget::RenderBudgetLimits {
             head_misc,
             temp_models,
-            0,
-            0,
-            0,
-            0,
-            0,
-        ))
+            ..super::super::budget::RenderBudgetLimits::uniform(0)
+        })
     }
 
     #[test]

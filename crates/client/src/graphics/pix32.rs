@@ -12,6 +12,24 @@ use crate::datastruct::{LinkableTrait, Links};
 use crate::io::{JagFile, Packet};
 use crate::render::budget::{BudgetCharge, ByteBudget, RenderLimit};
 
+/// One rotated, zoomed sprite plot ([`Pix32::rotate_plot_sprite`],
+/// [`Pix32::scanline_rotate_plot_sprite`]): the `w`×`h` destination box at
+/// (`x`, `y`), the sprite point (`anchor_x`, `anchor_y`) drawn at the box
+/// centre, the angle `theta` (radians for `rotate_plot_sprite`, 2048ths of
+/// a turn for `scanline_rotate_plot_sprite`, as in TS) and the `zoom` (256
+/// is 1:1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RotateBlit {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub anchor_x: i32,
+    pub anchor_y: i32,
+    pub theta: f64,
+    pub zoom: i32,
+}
+
 #[derive(Clone)]
 pub struct Pix32 {
     pub data: Vec<i32>,
@@ -641,24 +659,25 @@ impl Pix32 {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `scanlineRotatePlotSprite` signature; public draw call used by render/draw.rs (compass, minimap)"
-    )]
+    /// TS `scanlineRotatePlotSprite(x, y, w, h, anchorX, anchorY, theta,
+    /// zoom, lineStart, lineWidth)`; `blit` carries the first eight.
     pub fn scanline_rotate_plot_sprite(
         &self,
         surface: &mut Pix2D,
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
-        anchor_x: i32,
-        anchor_y: i32,
-        theta: f64,
-        zoom: i32,
+        blit: RotateBlit,
         line_start: &[i32],
         line_width: &[i32],
     ) {
+        let RotateBlit {
+            x,
+            y,
+            w,
+            h,
+            anchor_x,
+            anchor_y,
+            theta,
+            zoom,
+        } = blit;
         let center_x = -w / 2;
         let center_y = -h / 2;
 
@@ -703,22 +722,19 @@ impl Pix32 {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "TS `rotatePlotSprite` signature; public draw call used by render/draw.rs and the tests"
-    )]
-    pub fn rotate_plot_sprite(
-        &self,
-        surface: &mut Pix2D,
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
-        anchor_x: i32,
-        anchor_y: i32,
-        theta: f64,
-        zoom: i32,
-    ) {
+    /// TS `rotatePlotSprite(x, y, w, h, anchorX, anchorY, theta, zoom)`,
+    /// carried by `blit`.
+    pub fn rotate_plot_sprite(&self, surface: &mut Pix2D, blit: RotateBlit) {
+        let RotateBlit {
+            x,
+            y,
+            w,
+            h,
+            anchor_x,
+            anchor_y,
+            theta,
+            zoom,
+        } = blit;
         let center_x = -w / 2;
         let center_y = -h / 2;
 
