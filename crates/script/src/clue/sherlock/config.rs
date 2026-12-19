@@ -74,7 +74,7 @@ pub(super) fn prepare(
         ),
     )
     .map_err(|e| StartError::Config(ConfigError::new("", "invalid-settings", e.to_string())))?;
-    let tables = CombatTables::build(Arc::clone(&cx.selected))
+    let tables = CombatTables::shared_or_build(Arc::clone(&cx.selected))
         .map_err(|_| StartError::Unavailable("Sherlock combat tables unavailable".into()))?;
     Ok(PreparedConfig::new(
         CARD.id,

@@ -139,7 +139,7 @@ impl FrameContext<'_> {
     }
 
     /// The slot's armed walk route and the tile it currently aims at.
-    pub fn walk_route(&self) -> (Option<Route>, Option<WorldTile>) {
+    pub fn walk_route(&self) -> (Option<Arc<Route>>, Option<WorldTile>) {
         let arm = self
             .shared
             .walk_arms
@@ -150,7 +150,7 @@ impl FrameContext<'_> {
         match arm {
             Some(arm) => {
                 let arm = arm.lock().expect("arm lock poisoned");
-                (arm.route.as_deref().cloned(), arm.current_aim())
+                (arm.route.as_ref().map(Arc::clone), arm.current_aim())
             }
             None => (None, None),
         }

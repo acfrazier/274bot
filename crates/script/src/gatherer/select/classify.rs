@@ -9,47 +9,78 @@ use super::{AvoidedTile, PlacementClass, PlacementScene};
 use api::gather_methods::{GatherMethod, GatherSpot, GatherTarget, SceneRegionInput, TargetClass};
 use api::selected::{EntityId, Knowledge};
 use api::snapshot::{NpcView, WorldTile};
+use std::collections::{HashMap, HashSet};
 
-/// Classify one fixed loc placement against the scene and its content-derived
-/// replacement ids. Placements outside the observed rectangle are approached,
-/// not treated as absent or depleted.
-pub(super) fn classify_placement(
+/// One-pass scene index built once per `Scan` so each fixed placement lookup
+/// is O(1) instead of rescanning all `locs` and `npcs` per spot.
+pub(super) struct SceneIndex {
+    locs_by_tile: HashMap<WorldTile, Vec<i32>>,
+    hazard_tiles: HashSet<WorldTile>,
+}
+
+impl SceneIndex {
+    pub(super) fn build(scene: PlacementScene<'_>) -> Self {
+        let mut locs_by_tile: HashMap<WorldTile, Vec<i32>> = HashMap::new();
+        for loc in scene.locs {
+            locs_by_tile.entry(loc.tile).or_default().push(loc.id);
+        }
+        let mut hazard_tiles = HashSet::new();
+        if !scene.hazard_npcs.is_empty() {
+            for npc in scene.npcs {
+                if is_hazard_npc(npc, scene.hazard_npcs) {
+                    hazard_tiles.insert(npc.network);
+                }
+            }
+        }
+        Self {
+            locs_by_tile,
+            hazard_tiles,
+        }
+    }
+}
+
+fn classify_loc_ids(loc_ids: &[i32], targets: &[GatherTarget]) -> Option<PlacementClass> {
+    for &loc_id in loc_ids {
+        let Some(target) = targets.iter().find(|target| {
+            matches!(target.respawn, Knowledge::Known(_))
+                && matches!(target.entity, EntityId::Loc(id) if id == loc_id)
+        }) else {
+            continue;
+        };
+        return Some(match target.class {
+            TargetClass::Resource => PlacementClass::Live,
+            TargetClass::Depleted => PlacementClass::Depleted,
+            TargetClass::Hazard => PlacementClass::Hazard,
+            TargetClass::Unclassified => PlacementClass::Absent,
+        });
+    }
+    None
+}
+
+/// Classify one fixed loc placement against a pre-indexed scene.
+pub(super) fn classify_placement_indexed(
     spot: &GatherSpot,
     method: &GatherMethod,
     scene: PlacementScene<'_>,
+    index: &SceneIndex,
     avoided: &[AvoidedTile],
     now: u64,
 ) -> PlacementClass {
-    let PlacementScene {
-        world,
-        locs,
-        npcs,
-        hazard_npcs,
-    } = scene;
     if is_avoided(spot.origin, avoided, now) {
         return PlacementClass::Avoided;
     }
-    if !tile_loaded(spot.origin, world) {
+    if !tile_loaded(spot.origin, scene.world) {
         return PlacementClass::Unloaded;
     }
     let Some(targets) = known_targets(method) else {
         return PlacementClass::Absent;
     };
-    for loc in locs.iter().filter(|loc| loc.tile == spot.origin) {
-        let Some(target) = targets.iter().find(|target| {
-            matches!(target.respawn, Knowledge::Known(_))
-                && matches!(target.entity, EntityId::Loc(id) if id == loc.id)
-        }) else {
-            continue;
-        };
-        return match target.class {
-            TargetClass::Resource => PlacementClass::Live,
-            TargetClass::Depleted => PlacementClass::Depleted,
-            TargetClass::Hazard => PlacementClass::Hazard,
-            TargetClass::Unclassified => PlacementClass::Absent,
-        };
+    if let Some(loc_ids) = index.locs_by_tile.get(&spot.origin) {
+        if let Some(class) = classify_loc_ids(loc_ids, targets) {
+            return class;
+        }
     }
-    if has_hazard_npc(npcs, hazard_npcs, spot.origin) {
+    if index.hazard_tiles.contains(&spot.origin) {
         return PlacementClass::Hazard;
     }
     PlacementClass::Absent
@@ -59,12 +90,13 @@ pub(super) fn classify_fishing_placement(
     spot: &GatherSpot,
     method: &GatherMethod,
     scene: PlacementScene<'_>,
+    index: &SceneIndex,
     here: WorldTile,
     avoided: &[AvoidedTile],
     now: u64,
 ) -> PlacementClass {
     if matches!(spot.entity, EntityId::Loc(_)) {
-        return classify_placement(spot, method, scene, avoided, now);
+        return classify_placement_indexed(spot, method, scene, index, avoided, now);
     }
     let PlacementScene {
         world,
@@ -157,11 +189,6 @@ pub(super) fn npc_resource_live(
                 && target.class == TargetClass::Resource
                 && matches!(target.respawn, Knowledge::Known(_))
         })
-}
-
-pub(super) fn has_hazard_npc(npcs: &[NpcView], hazard_npcs: &[i32], tile: WorldTile) -> bool {
-    npcs.iter()
-        .any(|npc| npc.network == tile && is_hazard_npc(npc, hazard_npcs))
 }
 
 pub(super) fn is_hazard_npc(npc: &NpcView, hazard_npcs: &[i32]) -> bool {

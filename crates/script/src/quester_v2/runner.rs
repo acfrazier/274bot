@@ -23,11 +23,23 @@ use api::snapshot::SnapshotView;
 use std::sync::Arc;
 use std::task::Poll;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct UiFlags {
     running: bool,
     in_combat: bool,
     neural: bool,
+}
+
+#[derive(PartialEq, Eq)]
+struct PublishedUiKey {
+    account: String,
+    quest_index: usize,
+    seq_index: usize,
+    last_stage: Option<i32>,
+    step_index: usize,
+    shortages_len: usize,
+    task: String,
+    flags: UiFlags,
 }
 
 const UI_RUNNING: UiFlags = UiFlags {
@@ -66,6 +78,7 @@ pub struct QuesterV2 {
     active_step: Option<StepExec>,
     shortages: Vec<String>,
     passive_eat: PassiveEat,
+    last_ui: Option<PublishedUiKey>,
 }
 
 impl QuesterV2 {
@@ -95,6 +108,7 @@ impl QuesterV2 {
             active_step: None,
             shortages: Vec::new(),
             passive_eat: PassiveEat::new(),
+            last_ui: None,
         }
     }
 
@@ -126,9 +140,48 @@ impl QuesterV2 {
         runner_progress::read_varp_progress(doc, row.varp_id, snapshot)
     }
 
-    fn publish_ui(&self, task: &str, flags: UiFlags) {
+    fn publish_ui(&mut self, task: &str, flags: UiFlags) {
         if self.account.is_empty() {
             return;
+        }
+        if let Some(prev) = &self.last_ui {
+            if prev.account == self.account
+                && prev.quest_index == self.quest_index
+                && prev.seq_index == self.seq_index
+                && prev.last_stage == self.last_stage
+                && prev.step_index == self.step_index
+                && prev.shortages_len == self.shortages.len()
+                && prev.flags == flags
+                && prev.task == task
+            {
+                return;
+            }
+        }
+        match &mut self.last_ui {
+            Some(prev) => {
+                if prev.account != self.account {
+                    self.account.clone_into(&mut prev.account);
+                }
+                prev.quest_index = self.quest_index;
+                prev.seq_index = self.seq_index;
+                prev.last_stage = self.last_stage;
+                prev.step_index = self.step_index;
+                prev.shortages_len = self.shortages.len();
+                prev.flags = flags;
+                task.clone_into(&mut prev.task);
+            }
+            None => {
+                self.last_ui = Some(PublishedUiKey {
+                    account: self.account.clone(),
+                    quest_index: self.quest_index,
+                    seq_index: self.seq_index,
+                    last_stage: self.last_stage,
+                    step_index: self.step_index,
+                    shortages_len: self.shortages.len(),
+                    task: task.to_owned(),
+                    flags,
+                });
+            }
         }
         let doc = self.current_doc();
         let (step_total, comment, remaining) = self.stage_ui_fields(doc);
@@ -225,6 +278,7 @@ impl QuesterV2 {
             }
             PreflightVerdict::Blocked { shortages } => {
                 self.shortages = shortages.iter().map(ToString::to_string).collect();
+                self.last_ui = None;
                 let joined = self.shortages.join("; ");
                 self.publish_ui(&format!("Preflight blocked: {joined}"), UI_STOPPED);
                 Ok(Some(ScriptFlow::Blocked(ScriptFailure {
@@ -580,6 +634,7 @@ impl Script for QuesterV2 {
     fn on_stop(&mut self, reason: StopReason) {
         match reason {
             StopReason::Operator | StopReason::Replaced | StopReason::Removed => {
+                self.last_ui = None;
                 ui_state::clear_ui_state(&self.account);
             }
             StopReason::Completed | StopReason::Error => {

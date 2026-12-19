@@ -771,7 +771,11 @@ impl RenderWorld {
         mut offset: i32,
         step: i32,
     ) {
-        let Some(tile) = world.squares[level as usize][x as usize][z as usize].as_ref() else {
+        let Some(tile) = world
+            .squares
+            .slot(level as usize, x as usize, z as usize)
+            .as_ref()
+        else {
             return;
         };
 
@@ -7541,8 +7545,10 @@ mod fill_java_order_tests {
             let cache = Cache::default();
             rw.prepare_scene(world, &cache, 0, eye_x, 1950, eye_z, 3, 0, 128)
                 .unwrap();
-            if let Some(tile) =
-                world.squares[0][closer_x as usize][closer_z as usize].as_deref_mut()
+            if let Some(tile) = world
+                .squares
+                .slot_mut(0, closer_x as usize, closer_z as usize)
+                .as_deref_mut()
             {
                 tile.draw_front = false;
             }

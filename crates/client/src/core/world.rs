@@ -38,6 +38,97 @@ pub const MAX_ACTIVE_OCCLUDERS: usize = 500;
 /// `[maxLevel][maxTileX + 1][maxTileZ + 1]` (one extra row/column of corners).
 pub type LevelHeightmaps = Vec<Vec<Vec<i32>>>;
 
+/// Flat 3D tile grid `[level][x][z]` backed by a single contiguous allocation.
+pub(crate) struct FlatSquares {
+    levels: usize,
+    width: usize,
+    depth: usize,
+    data: Box<[Option<Box<Square>>]>,
+}
+
+impl FlatSquares {
+    fn new(levels: usize, width: usize, depth: usize) -> Self {
+        let len = levels * width * depth;
+        let mut data = Vec::with_capacity(len);
+        data.resize_with(len, || None);
+        Self {
+            levels,
+            width,
+            depth,
+            data: data.into_boxed_slice(),
+        }
+    }
+
+    #[inline]
+    fn idx(&self, level: usize, x: usize, z: usize) -> usize {
+        debug_assert!(level < self.levels && x < self.width && z < self.depth);
+        (level * self.width + x) * self.depth + z
+    }
+
+    #[inline]
+    pub(crate) fn slot(&self, level: usize, x: usize, z: usize) -> &Option<Box<Square>> {
+        &self.data[self.idx(level, x, z)]
+    }
+
+    #[inline]
+    pub(crate) fn slot_mut(
+        &mut self,
+        level: usize,
+        x: usize,
+        z: usize,
+    ) -> &mut Option<Box<Square>> {
+        let idx = self.idx(level, x, z);
+        &mut self.data[idx]
+    }
+
+    #[inline]
+    pub(crate) fn get(&self, level: i32, x: i32, z: i32) -> Option<&Square> {
+        if level < 0 || x < 0 || z < 0 {
+            return None;
+        }
+        let (l, ux, uz) = (level as usize, x as usize, z as usize);
+        if l >= self.levels || ux >= self.width || uz >= self.depth {
+            return None;
+        }
+        self.data[(l * self.width + ux) * self.depth + uz].as_deref()
+    }
+
+    #[inline]
+    pub(crate) fn get_mut(&mut self, level: i32, x: i32, z: i32) -> Option<&mut Square> {
+        if level < 0 || x < 0 || z < 0 {
+            return None;
+        }
+        let (l, ux, uz) = (level as usize, x as usize, z as usize);
+        if l >= self.levels || ux >= self.width || uz >= self.depth {
+            return None;
+        }
+        self.data[(l * self.width + ux) * self.depth + uz].as_deref_mut()
+    }
+
+    #[inline]
+    fn clear(&mut self) {
+        for slot in &mut self.data {
+            *slot = None;
+        }
+    }
+
+    #[inline]
+    fn iter(&self) -> std::slice::Iter<'_, Option<Box<Square>>> {
+        self.data.iter()
+    }
+
+    #[inline]
+    fn iter_mut(&mut self) -> std::slice::IterMut<'_, Option<Box<Square>>> {
+        self.data.iter_mut()
+    }
+
+    #[cfg(test)]
+    fn level_slice(&self, level: usize) -> &[Option<Box<Square>>] {
+        let plane = self.width * self.depth;
+        &self.data[level * plane..(level + 1) * plane]
+    }
+}
+
 /// The sim half of the scene world. See the module docs for what stays
 /// here versus `render::world::RenderWorld`.
 pub struct World {
@@ -51,7 +142,7 @@ pub struct World {
     pub(crate) groundh: LevelHeightmaps,
     /// Boxed so an empty tile is 8 bytes, not a 680-byte `Square`. Fifty
     /// skip-paint clients otherwise keep ~29 MB of unused tile structs each.
-    pub(crate) squares: Vec<Vec<Vec<Option<Box<Square>>>>>,
+    pub(crate) squares: FlatSquares,
     /// The sprite arena: tiles hold arena indices, matching the TS sharing
     /// of one sprite object across every tile it spans. The render pass
     /// (`fill`) reads the same arena for the scene sprites.
@@ -109,14 +200,8 @@ pub struct World {
 
 impl World {
     pub fn new(groundh: LevelHeightmaps, max_tile_z: i32, max_level: i32, max_tile_x: i32) -> Self {
-        let mut squares = Vec::with_capacity(max_level as usize);
-        for _ in 0..max_level {
-            let mut level = Vec::with_capacity(max_tile_x as usize);
-            for _ in 0..max_tile_x {
-                level.push((0..max_tile_z).map(|_| None).collect::<Vec<_>>());
-            }
-            squares.push(level);
-        }
+        let squares =
+            FlatSquares::new(max_level as usize, max_tile_x as usize, max_tile_z as usize);
         World {
             min_level: 0,
             max_tile_level: max_level,
@@ -158,13 +243,7 @@ impl World {
             NEXT_BUILD_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.bump_static_loc_generation();
 
-        for level in 0..self.max_tile_level {
-            for x in 0..self.max_tile_x {
-                for z in 0..self.max_tile_z {
-                    self.squares[level as usize][x as usize][z as usize] = None;
-                }
-            }
-        }
+        self.squares.clear();
 
         for l in 0..OCCLUDER_LEVELS {
             for o in 0..self.num_occluders[l] as usize {
@@ -189,20 +268,21 @@ impl World {
         // has been added.
         for x in 0..self.max_tile_x {
             for z in 0..self.max_tile_z {
-                self.squares[level as usize][x as usize][z as usize]
+                self.squares
+                    .slot_mut(level as usize, x as usize, z as usize)
                     .get_or_insert_with(|| Box::new(Square::new(level, x, z)));
             }
         }
     }
 
     pub fn push_down(&mut self, stx: i32, stz: i32) {
-        let below = self.squares[0][stx as usize][stz as usize].take();
+        let (ux, uz) = (stx as usize, stz as usize);
+        let below = self.squares.slot_mut(0, ux, uz).take();
 
-        for level in 0..3 {
-            self.squares[level as usize][stx as usize][stz as usize] =
-                self.squares[level as usize + 1][stx as usize][stz as usize].take();
-
-            let tile = &mut self.squares[level as usize][stx as usize][stz as usize];
+        for level in 0..3usize {
+            let above = self.squares.slot_mut(level + 1, ux, uz).take();
+            let tile = self.squares.slot_mut(level, ux, uz);
+            *tile = above;
             if let Some(tile) = tile {
                 tile.level -= 1;
 
@@ -221,16 +301,13 @@ impl World {
             }
         }
 
-        if self.squares[0][stx as usize][stz as usize].is_none() {
-            self.squares[0][stx as usize][stz as usize] = Some(Box::new(Square::new(0, stx, stz)));
-        }
+        let tile = self
+            .squares
+            .slot_mut(0, ux, uz)
+            .get_or_insert_with(|| Box::new(Square::new(0, stx, stz)));
+        tile.linked_square = below;
 
-        let tile = &mut self.squares[0][stx as usize][stz as usize];
-        if let Some(tile) = tile {
-            tile.linked_square = below;
-        }
-
-        self.squares[3][stx as usize][stz as usize] = None;
+        *self.squares.slot_mut(3, ux, uz) = None;
     }
 
     pub fn set_occlude(
@@ -265,8 +342,10 @@ impl World {
     }
 
     pub fn set_layer(&mut self, level: i32, stx: i32, stz: i32, draw_level: i32) {
-        let tile = &mut self.squares[level as usize][stx as usize][stz as usize];
-        if let Some(tile) = tile {
+        if let Some(tile) = self
+            .squares
+            .slot_mut(level as usize, stx as usize, stz as usize)
+        {
             tile.draw_level = draw_level;
         }
     }
@@ -296,13 +375,15 @@ impl World {
         underlay: i32,
     ) {
         for l in (0..=level).rev() {
-            if self.squares[l as usize][x as usize][z as usize].is_none() {
-                self.squares[l as usize][x as usize][z as usize] =
-                    Some(Box::new(Square::new(l, x, z)));
+            let slot = self.squares.slot_mut(l as usize, x as usize, z as usize);
+            if slot.is_none() {
+                *slot = Some(Box::new(Square::new(l, x, z)));
             }
         }
 
-        let tile = &mut self.squares[level as usize][x as usize][z as usize];
+        let tile = self
+            .squares
+            .slot_mut(level as usize, x as usize, z as usize);
         let Some(tile) = tile else { return };
 
         // Rule 6 of the head design: the sim always records the overlay
@@ -336,12 +417,12 @@ impl World {
         h_ne: i32,
         h_nw: i32,
     ) {
-        if self.squares[tile_level as usize][tile_x as usize][tile_z as usize].is_none() {
-            self.squares[tile_level as usize][tile_x as usize][tile_z as usize] =
-                Some(Box::new(Square::new(tile_level, tile_x, tile_z)));
+        let tile = self
+            .squares
+            .slot_mut(tile_level as usize, tile_x as usize, tile_z as usize);
+        if tile.is_none() {
+            *tile = Some(Box::new(Square::new(tile_level, tile_x, tile_z)));
         }
-
-        let tile = &mut self.squares[tile_level as usize][tile_x as usize][tile_z as usize];
         if let Some(tile) = tile {
             tile.ground_decor = Some(Box::new(GroundDecor::new(
                 y,
@@ -359,8 +440,12 @@ impl World {
     }
 
     pub fn del_ground_decor(&mut self, level: i32, x: i32, z: i32) {
-        let tile = &mut self.squares[level as usize][x as usize][z as usize];
-        let Some(tile) = tile else { return };
+        let Some(tile) = self
+            .squares
+            .slot_mut(level as usize, x as usize, z as usize)
+        else {
+            return;
+        };
         tile.ground_decor = None;
         tile.gd_model_stamp = tile.gd_model_stamp.wrapping_add(1);
     }
@@ -377,12 +462,12 @@ impl World {
         middle: Option<(i32, i32)>,
         bottom: Option<(i32, i32)>,
     ) {
-        if self.squares[level as usize][stx as usize][stz as usize].is_none() {
-            self.squares[level as usize][stx as usize][stz as usize] =
-                Some(Box::new(Square::new(level, stx, stz)));
+        let tile = self
+            .squares
+            .slot_mut(level as usize, stx as usize, stz as usize);
+        if tile.is_none() {
+            *tile = Some(Box::new(Square::new(level, stx, stz)));
         }
-
-        let tile = &mut self.squares[level as usize][stx as usize][stz as usize];
         if let Some(tile) = tile {
             tile.ground_object = Some(Box::new(GroundObject::new(
                 y,
@@ -398,8 +483,12 @@ impl World {
     }
 
     pub fn del_obj(&mut self, level: i32, x: i32, z: i32) {
-        let tile = &mut self.squares[level as usize][x as usize][z as usize];
-        let Some(tile) = tile else { return };
+        let Some(tile) = self
+            .squares
+            .slot_mut(level as usize, x as usize, z as usize)
+        else {
+            return;
+        };
         tile.ground_object = None;
         tile.obj_model_stamp = tile.obj_model_stamp.wrapping_add(1);
     }
@@ -421,13 +510,17 @@ impl World {
         h_nw: i32,
     ) {
         for l in (0..=level).rev() {
-            if self.squares[l as usize][tile_x as usize][tile_z as usize].is_none() {
-                self.squares[l as usize][tile_x as usize][tile_z as usize] =
-                    Some(Box::new(Square::new(l, tile_x, tile_z)));
+            let slot = self
+                .squares
+                .slot_mut(l as usize, tile_x as usize, tile_z as usize);
+            if slot.is_none() {
+                *slot = Some(Box::new(Square::new(l, tile_x, tile_z)));
             }
         }
 
-        let tile = &mut self.squares[level as usize][tile_x as usize][tile_z as usize];
+        let tile = self
+            .squares
+            .slot_mut(level as usize, tile_x as usize, tile_z as usize);
         if let Some(tile) = tile {
             tile.wall = Some(Box::new(Wall::new(
                 y,
@@ -447,8 +540,12 @@ impl World {
     }
 
     pub fn del_wall(&mut self, level: i32, x: i32, z: i32) {
-        let tile = &mut self.squares[level as usize][x as usize][z as usize];
-        let Some(tile) = tile else { return };
+        let Some(tile) = self
+            .squares
+            .slot_mut(level as usize, x as usize, z as usize)
+        else {
+            return;
+        };
         tile.wall = None;
         tile.wall_model_stamp = tile.wall_model_stamp.wrapping_add(1);
     }
@@ -472,13 +569,17 @@ impl World {
         h_nw: i32,
     ) {
         for l in (0..=level).rev() {
-            if self.squares[l as usize][tile_x as usize][tile_z as usize].is_none() {
-                self.squares[l as usize][tile_x as usize][tile_z as usize] =
-                    Some(Box::new(Square::new(l, tile_x, tile_z)));
+            let slot = self
+                .squares
+                .slot_mut(l as usize, tile_x as usize, tile_z as usize);
+            if slot.is_none() {
+                *slot = Some(Box::new(Square::new(l, tile_x, tile_z)));
             }
         }
 
-        let tile = &mut self.squares[level as usize][tile_x as usize][tile_z as usize];
+        let tile = self
+            .squares
+            .slot_mut(level as usize, tile_x as usize, tile_z as usize);
         if let Some(tile) = tile {
             tile.decor = Some(Box::new(Decor::new(
                 y,
@@ -498,15 +599,23 @@ impl World {
     }
 
     pub fn del_decor(&mut self, level: i32, x: i32, z: i32) {
-        let tile = &mut self.squares[level as usize][x as usize][z as usize];
-        let Some(tile) = tile else { return };
+        let Some(tile) = self
+            .squares
+            .slot_mut(level as usize, x as usize, z as usize)
+        else {
+            return;
+        };
         tile.decor = None;
         tile.decor_model_stamp = tile.decor_model_stamp.wrapping_add(1);
     }
 
     pub fn move_decor(&mut self, level: i32, x: i32, z: i32, offset: i32) {
-        let tile = &mut self.squares[level as usize][x as usize][z as usize];
-        let Some(tile) = tile else { return };
+        let Some(tile) = self
+            .squares
+            .slot_mut(level as usize, x as usize, z as usize)
+        else {
+            return;
+        };
         let Some(decor) = tile.decor.as_deref_mut() else {
             return;
         };
@@ -645,7 +754,10 @@ impl World {
 
     pub fn del_loc(&mut self, level: i32, x: i32, z: i32) {
         let index = {
-            let tile = self.squares[level as usize][x as usize][z as usize].as_ref();
+            let tile = self
+                .squares
+                .slot(level as usize, x as usize, z as usize)
+                .as_ref();
             let Some(tile) = tile else { return };
             let mut found = None;
             for l in 0..tile.sprite_count as usize {
@@ -681,8 +793,11 @@ impl World {
 
     /// Read access to one tile (`squares` is private; the scene tests and
     /// `mapBuild`-adjacent queries read through this).
+    #[inline]
     pub fn square(&self, level: i32, x: i32, z: i32) -> Option<&Square> {
-        self.squares[level as usize][x as usize][z as usize].as_deref()
+        self.squares
+            .slot(level as usize, x as usize, z as usize)
+            .as_deref()
     }
 
     /// `groundh[level][x][z]` read (guarded like `ground_h`; the field is
@@ -704,31 +819,38 @@ impl World {
     }
 
     pub fn get_wall(&self, level: i32, x: i32, z: i32) -> Option<&Wall> {
-        self.squares[level as usize][x as usize][z as usize]
+        self.squares
+            .slot(level as usize, x as usize, z as usize)
             .as_ref()
             .and_then(|tile| tile.wall.as_deref())
     }
 
     pub fn get_wall_mut(&mut self, level: i32, x: i32, z: i32) -> Option<&mut Wall> {
-        self.squares[level as usize][x as usize][z as usize]
+        self.squares
+            .slot_mut(level as usize, x as usize, z as usize)
             .as_mut()
             .and_then(|tile| tile.wall.as_deref_mut())
     }
 
     pub fn get_decor(&self, level: i32, x: i32, z: i32) -> Option<&Decor> {
-        self.squares[level as usize][x as usize][z as usize]
+        self.squares
+            .slot(level as usize, x as usize, z as usize)
             .as_ref()
             .and_then(|tile| tile.decor.as_deref())
     }
 
     pub fn get_decor_mut(&mut self, level: i32, x: i32, z: i32) -> Option<&mut Decor> {
-        self.squares[level as usize][x as usize][z as usize]
+        self.squares
+            .slot_mut(level as usize, x as usize, z as usize)
             .as_mut()
             .and_then(|tile| tile.decor.as_deref_mut())
     }
 
     pub fn get_scene(&self, level: i32, x: i32, z: i32) -> Option<&Sprite> {
-        let tile = self.squares[level as usize][x as usize][z as usize].as_ref()?;
+        let tile = self
+            .squares
+            .slot(level as usize, x as usize, z as usize)
+            .as_ref()?;
         for l in 0..tile.sprite_count as usize {
             if let Some(idx) = tile.sprite(l) {
                 if let Some(sprite) = &self.sprites[idx] {
@@ -745,7 +867,10 @@ impl World {
     }
 
     pub fn get_scene_mut(&mut self, level: i32, x: i32, z: i32) -> Option<&mut Sprite> {
-        let tile = self.squares[level as usize][x as usize][z as usize].as_ref()?;
+        let tile = self
+            .squares
+            .slot(level as usize, x as usize, z as usize)
+            .as_ref()?;
         let mut found = None;
         for l in 0..tile.sprite_count as usize {
             if let Some(idx) = tile.sprite(l) {
@@ -764,26 +889,30 @@ impl World {
     }
 
     pub fn get_gd(&self, level: i32, x: i32, z: i32) -> Option<&GroundDecor> {
-        self.squares[level as usize][x as usize][z as usize]
+        self.squares
+            .slot(level as usize, x as usize, z as usize)
             .as_ref()
             .and_then(|tile| tile.ground_decor.as_deref())
     }
 
     pub fn get_gd_mut(&mut self, level: i32, x: i32, z: i32) -> Option<&mut GroundDecor> {
-        self.squares[level as usize][x as usize][z as usize]
+        self.squares
+            .slot_mut(level as usize, x as usize, z as usize)
             .as_mut()
             .and_then(|tile| tile.ground_decor.as_deref_mut())
     }
 
     pub fn wall_type(&self, level: i32, x: i32, z: i32) -> i32 {
-        self.squares[level as usize][x as usize][z as usize]
+        self.squares
+            .slot(level as usize, x as usize, z as usize)
             .as_ref()
             .and_then(|tile| tile.wall.as_deref())
             .map_or(0, |wall| wall.typecode)
     }
 
     pub fn decor_type(&self, level: i32, x: i32, z: i32) -> i32 {
-        self.squares[level as usize][x as usize][z as usize]
+        self.squares
+            .slot(level as usize, x as usize, z as usize)
             .as_ref()
             .and_then(|tile| tile.decor.as_deref())
             .map_or(0, |decor| decor.typecode)
@@ -796,7 +925,11 @@ impl World {
     }
 
     pub fn scene_type(&self, level: i32, x: i32, z: i32) -> i32 {
-        let Some(tile) = self.squares[level as usize][x as usize][z as usize].as_ref() else {
+        let Some(tile) = self
+            .squares
+            .slot(level as usize, x as usize, z as usize)
+            .as_ref()
+        else {
             return 0;
         };
         for l in 0..tile.sprite_count as usize {
@@ -815,14 +948,19 @@ impl World {
     }
 
     pub fn gd_type(&self, level: i32, x: i32, z: i32) -> i32 {
-        self.squares[level as usize][x as usize][z as usize]
+        self.squares
+            .slot(level as usize, x as usize, z as usize)
             .as_ref()
             .and_then(|tile| tile.ground_decor.as_deref())
             .map_or(0, |gd| gd.typecode)
     }
 
     pub fn type_code2(&self, level: i32, x: i32, z: i32, typecode: i32) -> i32 {
-        let Some(tile) = self.squares[level as usize][x as usize][z as usize].as_ref() else {
+        let Some(tile) = self
+            .squares
+            .slot(level as usize, x as usize, z as usize)
+            .as_ref()
+        else {
             return -1;
         };
         if let Some(wall) = &tile.wall {
@@ -856,7 +994,10 @@ impl World {
     /// match), for the render side / tests to attach the sprite's model to
     /// the parallel `sprite_models` arena.
     pub fn scene_sprite_index(&self, level: i32, x: i32, z: i32) -> Option<usize> {
-        let tile = self.squares[level as usize][x as usize][z as usize].as_ref()?;
+        let tile = self
+            .squares
+            .slot(level as usize, x as usize, z as usize)
+            .as_ref()?;
         for l in 0..tile.sprite_count as usize {
             if let Some(idx) = tile.sprite(l) {
                 if let Some(sprite) = &self.sprites[idx] {
@@ -915,7 +1056,7 @@ impl World {
                 if tx < 0 || tz < 0 || tx >= self.max_tile_x || tz >= self.max_tile_z {
                     return None;
                 }
-                if let Some(tile) = &self.squares[level as usize][tx as usize][tz as usize] {
+                if let Some(tile) = self.squares.slot(level as usize, tx as usize, tz as usize) {
                     if tile.sprite_count >= 5 {
                         return None;
                     }
@@ -969,13 +1110,15 @@ impl World {
                 }
 
                 for l in (0..=level).rev() {
-                    if self.squares[l as usize][tx as usize][tz as usize].is_none() {
-                        self.squares[l as usize][tx as usize][tz as usize] =
-                            Some(Box::new(Square::new(l, tx, tz)));
+                    let slot = self.squares.slot_mut(l as usize, tx as usize, tz as usize);
+                    if slot.is_none() {
+                        *slot = Some(Box::new(Square::new(l, tx, tz)));
                     }
                 }
 
-                let tile = &mut self.squares[level as usize][tx as usize][tz as usize];
+                let tile = self
+                    .squares
+                    .slot_mut(level as usize, tx as usize, tz as usize);
                 if let Some(tile) = tile {
                     tile.set_sprite(tile.sprite_count as usize, Some(index));
                     tile.sprite_span[tile.sprite_count as usize] = spans;
@@ -1036,25 +1179,20 @@ impl World {
 
     pub(crate) fn overlay_heap_allocations(&self, include_pending: bool) -> usize {
         let mut allocations = 0usize;
-        for level in &self.squares {
-            for row in level {
-                for square in row {
-                    let mut cursor = square.as_deref();
-                    while let Some(tile) = cursor {
-                        if tile.ground.is_some()
-                            || (include_pending
-                                && tile.quick_ground.is_none()
-                                && tile.overlay_stamp.as_ref().is_some_and(|stamp| {
-                                    stamp.shape != crate::dash3d::TerrainOverlayShape::PLAIN
-                                        && stamp.shape
-                                            != crate::dash3d::TerrainOverlayShape::DIAGONAL
-                                }))
-                        {
-                            allocations = allocations.saturating_add(1);
-                        }
-                        cursor = tile.linked_square.as_deref();
-                    }
+        for square in self.squares.iter() {
+            let mut cursor = square.as_deref();
+            while let Some(tile) = cursor {
+                if tile.ground.is_some()
+                    || (include_pending
+                        && tile.quick_ground.is_none()
+                        && tile.overlay_stamp.as_ref().is_some_and(|stamp| {
+                            stamp.shape != crate::dash3d::TerrainOverlayShape::PLAIN
+                                && stamp.shape != crate::dash3d::TerrainOverlayShape::DIAGONAL
+                        }))
+                {
+                    allocations = allocations.saturating_add(1);
                 }
+                cursor = tile.linked_square.as_deref();
             }
         }
         allocations
@@ -1076,17 +1214,13 @@ impl World {
     /// earlier attach) are left alone, as are their pushed-down linked
     /// squares (a `push_down` moves the old level-0 tile off the grid).
     pub fn materialize_overlay(&mut self) {
-        for level in 0..self.max_tile_level {
-            for x in 0..self.max_tile_x {
-                for z in 0..self.max_tile_z {
-                    let mut cursor = self.squares[level as usize][x as usize][z as usize].as_mut();
-                    while let Some(tile) = cursor {
-                        if let Some(stamp) = tile.overlay_stamp.as_deref().copied() {
-                            stamp.apply_to(tile);
-                        }
-                        cursor = tile.linked_square.as_mut();
-                    }
+        for slot in self.squares.iter_mut() {
+            let mut cursor = slot.as_mut();
+            while let Some(tile) = cursor {
+                if let Some(stamp) = tile.overlay_stamp.as_deref().copied() {
+                    stamp.apply_to(tile);
                 }
+                cursor = tile.linked_square.as_mut();
             }
         }
     }
@@ -1100,18 +1234,14 @@ impl World {
     /// because loc models died with the renderer. Also removes any transient
     /// draw sprites and releases their index storage. Repeated calls are harmless.
     pub fn dematerialize_overlay(&mut self) {
-        for level in 0..self.max_tile_level {
-            for x in 0..self.max_tile_x {
-                for z in 0..self.max_tile_z {
-                    let mut cursor = self.squares[level as usize][x as usize][z as usize].as_mut();
-                    while let Some(tile) = cursor {
-                        if tile.overlay_stamp.is_some() {
-                            tile.ground = None;
-                            tile.quick_ground = None;
-                        }
-                        cursor = tile.linked_square.as_mut();
-                    }
+        for slot in self.squares.iter_mut() {
+            let mut cursor = slot.as_mut();
+            while let Some(tile) = cursor {
+                if tile.overlay_stamp.is_some() {
+                    tile.ground = None;
+                    tile.quick_ground = None;
                 }
+                cursor = tile.linked_square.as_mut();
             }
         }
         // A draw-off edge ends the lifetime of the transient render list.
@@ -1158,7 +1288,10 @@ impl World {
 
         for tx in min_x..=max_x {
             for tz in min_z..=max_z {
-                let Some(tile) = &mut self.squares[level as usize][tx as usize][tz as usize] else {
+                let Some(tile) = self
+                    .squares
+                    .slot_mut(level as usize, tx as usize, tz as usize)
+                else {
                     continue;
                 };
 
@@ -1200,36 +1333,19 @@ impl World {
 /// Guarded tile lookup; the free function keeps the borrow scoped to the
 /// `squares` field so the fill loop can touch other `World` fields between
 /// tile accesses (a `&mut self` helper would hold the whole struct).
-pub(crate) fn tile_at(
-    squares: &[Vec<Vec<Option<Box<Square>>>>],
-    level: i32,
-    x: i32,
-    z: i32,
-) -> Option<&Square> {
-    if level < 0 || x < 0 || z < 0 {
-        return None;
-    }
-    squares
-        .get(level as usize)?
-        .get(x as usize)?
-        .get(z as usize)?
-        .as_deref()
+#[inline]
+pub(crate) fn tile_at(squares: &FlatSquares, level: i32, x: i32, z: i32) -> Option<&Square> {
+    squares.get(level, x, z)
 }
 
+#[inline]
 pub(crate) fn tile_at_mut(
-    squares: &mut [Vec<Vec<Option<Box<Square>>>>],
+    squares: &mut FlatSquares,
     level: i32,
     x: i32,
     z: i32,
 ) -> Option<&mut Square> {
-    if level < 0 || x < 0 || z < 0 {
-        return None;
-    }
-    squares
-        .get_mut(level as usize)?
-        .get_mut(x as usize)?
-        .get_mut(z as usize)?
-        .as_deref_mut()
+    squares.get_mut(level, x, z)
 }
 
 /// `groundh[level][x][z]` read (guarded; TS typed-array OOB is undefined).
@@ -1303,19 +1419,19 @@ mod size_tests {
         let mut world = World::new(vec![vec![vec![0; 4]; 5]; 2], 3, 2, 4);
         let mut occupied = Square::new(1, 1, 2);
         occupied.draw_level = 7;
-        world.squares[1][1][2] = Some(Box::new(occupied));
+        *world.squares.slot_mut(1, 1, 2) = Some(Box::new(occupied));
 
         world.fill_base_level(1);
         assert_eq!(world.min_level, 1);
-        assert!(world.squares[1].iter().flatten().all(Option::is_some));
-        assert!(world.squares[0].iter().flatten().all(Option::is_none));
+        assert!(world.squares.level_slice(1).iter().all(Option::is_some));
+        assert!(world.squares.level_slice(0).iter().all(Option::is_none));
         assert_eq!(world.square(1, 1, 2).unwrap().draw_level, 7);
 
         world.fill_base_level(1);
         assert_eq!(world.square(1, 1, 2).unwrap().draw_level, 7);
         world.reset_map();
         world.fill_base_level(1);
-        assert!(world.squares[1].iter().flatten().all(Option::is_some));
+        assert!(world.squares.level_slice(1).iter().all(Option::is_some));
     }
 }
 

@@ -28,7 +28,7 @@ struct SlotNavPaintFrame<'a> {
     client: &'a mut Client,
     name: &'a str,
     frame: &'a frontend_core::frames::FrameContext<'a>,
-    walk: (Option<Route>, Option<WorldTile>),
+    walk: (Option<Arc<Route>>, Option<WorldTile>),
     focused: &'a Option<String>,
     draw: bool,
     layers: &'a NavSettings,
@@ -336,7 +336,7 @@ impl PanelFrameHook {
         let (route, click) = live_or_walk_paint(
             driven,
             (live_route, live_aim),
-            (paint.walk.0.as_ref(), paint.walk.1),
+            (paint.walk.0.as_deref(), paint.walk.1),
             script_route,
         );
         let facts = crate::nav_paint_cache::Facts {

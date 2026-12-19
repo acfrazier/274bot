@@ -118,13 +118,29 @@ pub(super) fn matches_all_terms<'f>(
     fields: impl Iterator<Item = &'f str> + Clone,
 ) -> bool {
     query.split_whitespace().all(|term| {
-        let term = term.to_lowercase();
-        field_contains_term(fields.clone(), &term)
+        if term.is_ascii() {
+            let needle = term.as_bytes();
+            fields
+                .clone()
+                .any(|field| contains_ascii_ignore_case(field, needle))
+        } else {
+            let term = term.to_lowercase();
+            fields
+                .clone()
+                .any(|field| field.to_lowercase().contains(&term))
+        }
     })
 }
 
-/// Whether any of `fields` contains `term`, ASCII or Unicode
-/// case-insensitively.
-fn field_contains_term<'f>(mut fields: impl Iterator<Item = &'f str>, term: &str) -> bool {
-    fields.any(|field| field.to_lowercase().contains(term))
+/// Zero-allocation ASCII case-insensitive substring check.
+fn contains_ascii_ignore_case(haystack: &str, needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    let hay = haystack.as_bytes();
+    if needle.len() > hay.len() {
+        return false;
+    }
+    hay.windows(needle.len())
+        .any(|window| window.eq_ignore_ascii_case(needle))
 }

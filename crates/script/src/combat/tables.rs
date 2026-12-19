@@ -302,6 +302,20 @@ pub struct CombatTables {
 }
 
 impl CombatTables {
+    /// Return the shared cached `CombatTables` when `selected` is the exact
+    /// built-in `SelectedGameData` `Arc` for its revision, otherwise build a
+    /// fresh instance (e.g. for custom test fixtures).
+    pub fn shared_or_build(selected: Arc<SelectedGameData>) -> Result<Arc<Self>, ActionError> {
+        if let Ok(revision) = crate::slot::compiled::selected_revision(&selected) {
+            if let Some(cached) = super::guard::shared_tables_for(revision) {
+                if Arc::ptr_eq(cached.selected(), &selected) {
+                    return Ok(cached);
+                }
+            }
+        }
+        Self::build(selected)
+    }
+
     pub fn build(selected: Arc<SelectedGameData>) -> Result<Arc<Self>, ActionError> {
         let prayers = selected.prayers();
         let prayer_names = [

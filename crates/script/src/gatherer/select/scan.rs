@@ -5,7 +5,7 @@ use super::candidate::{consider_candidate, Pick};
 use super::catalog::{
     access_allowed, fishing_pass_spots, known_resource_target, make_plan, npc_type_id, respawn_max,
 };
-use super::classify::{classify_fishing_placement, classify_placement};
+use super::classify::{classify_fishing_placement, classify_placement_indexed, SceneIndex};
 use super::danger::DangerCheck;
 use super::region::{avoid_until, is_avoided, movement_bounds, region_contains};
 use super::survey::{next_fishing_stand, observation_goals};
@@ -82,6 +82,7 @@ struct Scan<'a> {
     preference: TargetPreference,
     access: AccessPolicy,
     obs: SelectionObservation<'a>,
+    scene_index: SceneIndex,
     quest: Option<SnapshotView<'a>>,
     danger: DangerCheck<'a>,
     wait: WaitRecord,
@@ -118,6 +119,12 @@ impl<'a> Scan<'a> {
         } else {
             AccessPolicy::Usable
         };
+        let scene_index = SceneIndex::build(PlacementScene {
+            world: observation.world,
+            locs: observation.locs,
+            npcs: observation.npcs,
+            hazard_npcs: query.catalog.hazard_npcs(),
+        });
         Self {
             catalog: query.catalog,
             area: query.area,
@@ -127,6 +134,7 @@ impl<'a> Scan<'a> {
             danger: DangerCheck::new(observation.walk_danger),
             wait: WaitRecord::new(observation.now),
             obs: observation,
+            scene_index,
             quest,
             absent: 0,
             zone_gated: 0,
@@ -146,7 +154,14 @@ impl<'a> Scan<'a> {
     }
 
     fn classify(&self, spot: &GatherSpot, method: &GatherMethod) -> PlacementClass {
-        classify_placement(spot, method, self.scene(), self.avoided, self.obs.now)
+        classify_placement_indexed(
+            spot,
+            method,
+            self.scene(),
+            &self.scene_index,
+            self.avoided,
+            self.obs.now,
+        )
     }
 
     /// The method at `index` when the pass may use it: it exists, its id fits
@@ -335,6 +350,7 @@ impl<'a> Scan<'a> {
             spot,
             method,
             self.scene(),
+            &self.scene_index,
             self.obs.here,
             self.avoided,
             self.obs.now,

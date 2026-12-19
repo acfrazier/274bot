@@ -323,7 +323,7 @@ impl CombatStepRunner {
             self.phase = Some(CombatPhase::OfferNeural { token, npc_id });
             return Ok(POLL_NEURAL);
         }
-        let tables = CombatTables::build(Arc::clone(selected))
+        let tables = CombatTables::shared_or_build(Arc::clone(selected))
             .map_err(|_| ActionError::Blocked("combat tables unavailable".into()))?;
         let req = Arc::new(self.build_legacy_request(npc_id, &cx.snapshot()));
         let handle = actions.begin::<Combat>((req, tables, PvpGlobals::fail_closed()), cx)?;

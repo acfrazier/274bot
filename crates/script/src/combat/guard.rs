@@ -212,6 +212,11 @@ pub(crate) fn shared_tables_ref_for(revision: ClientRevision) -> Option<&'static
     cached_tables(revision).map(Arc::as_ref)
 }
 
+/// Clone the cached `Arc<CombatTables>` for `revision` without rebuilding.
+pub(crate) fn shared_tables_for(revision: ClientRevision) -> Option<Arc<CombatTables>> {
+    cached_tables(revision).cloned()
+}
+
 fn prayer_base(snapshot: &SnapshotView<'_>) -> Option<i32> {
     snapshot
         .stats()?

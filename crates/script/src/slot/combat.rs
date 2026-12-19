@@ -136,7 +136,7 @@ fn build_combat_card(
     request: &CombatSessionRequest,
     card_cell: SettleCell,
 ) -> Result<(Box<dyn Script>, Arc<PreparedConfig>), StartError> {
-    let tables = CombatTables::build(Arc::clone(data))
+    let tables = CombatTables::shared_or_build(Arc::clone(data))
         .map_err(|_| StartError::Unavailable("combat tables unavailable".into()))?;
     let native = request.resolve(&tables).map_err(StartError::Config)?;
     let config = PreparedConfig::new(

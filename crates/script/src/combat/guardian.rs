@@ -207,8 +207,8 @@ impl GuardianChild {
         if FightEvent::of_npc_type(usize::from(offer.actor.npc_type)) != Some(offer.event) {
             return Err(FightReason::NotEligible);
         }
-        let tables =
-            CombatTables::build(Arc::clone(selected)).map_err(|_| FightReason::UnknownFacts)?;
+        let tables = CombatTables::shared_or_build(Arc::clone(selected))
+            .map_err(|_| FightReason::UnknownFacts)?;
         escape_reserve(&tables, i32::from(offer.actor.npc_type))
             .ok_or(FightReason::UnknownFacts)?;
         let revision = crate::slot::compiled::selected_revision(selected)
