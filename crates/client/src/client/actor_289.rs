@@ -315,7 +315,7 @@ impl ActorFrame {
         // Exact Java loop thresholds, including no-new-record endings. Do
         // not reinterpret potential masks as new records using mask heuristics.
         let threshold = if npc { 21 } else { 10 };
-        while p.bit_pos + threshold < p.frame_end().unwrap() * 8 {
+        while p.bit_pos + threshold < p.frame_end().expect("bounded actor frame") * 8 {
             let id = bit(p, if npc { 14 } else { 11 });
             if id == if npc { 16383 } else { 2047 } {
                 break;
@@ -467,12 +467,16 @@ impl ActorFrame {
                     npc_type,
                     appearance,
                 } => {
-                    let local = c.local_player.as_ref().unwrap();
+                    let local = c
+                        .local_player
+                        .as_ref()
+                        .expect("decode checked the local origin of every new actor");
                     let (x, z) = (local.route_x[0] + dx, local.route_z[0] + dz);
                     if self.npc {
                         let npc =
                             c.npc[index].get_or_insert_with(|| Box::new(ClientNpc::default()));
-                        bind_type(npc, npc_type.unwrap(), &c.cache);
+                        let npc_type = npc_type.expect("decode reads a type for every new NPC");
+                        bind_type(npc, npc_type, &c.cache);
                         npc.teleport(&c.cache, jump, x, z);
                     } else {
                         let player = c.players[index]
@@ -544,20 +548,24 @@ impl ActorFrame {
     }
 }
 
+/// `decode` asserts every retained actor and the local player exist, and
+/// `apply` inserts each new actor before it is moved, retained or updated.
+const ACTOR_PRESENT: &str = "actor frame addresses only present actors";
+
 fn actor(c: &mut Client, npc: bool, index: usize) -> &mut ClientEntity {
     if npc {
-        &mut c.npc[index].as_mut().unwrap().entity
+        &mut c.npc[index].as_mut().expect(ACTOR_PRESENT).entity
     } else if index == LOCAL_PLAYER_INDEX as usize {
-        &mut c.local_player.as_mut().unwrap().entity
+        &mut c.local_player.as_mut().expect(ACTOR_PRESENT).entity
     } else {
-        &mut c.players[index].as_mut().unwrap().entity
+        &mut c.players[index].as_mut().expect(ACTOR_PRESENT).entity
     }
 }
 fn player(c: &mut Client, index: usize) -> &mut ClientPlayer {
     if index == LOCAL_PLAYER_INDEX as usize {
-        c.local_player.as_mut().unwrap()
+        c.local_player.as_mut().expect(ACTOR_PRESENT)
     } else {
-        c.players[index].as_deref_mut().unwrap()
+        c.players[index].as_deref_mut().expect(ACTOR_PRESENT)
     }
 }
 fn bind_type(npc: &mut ClientNpc, id: usize, cache: &Cache) {
@@ -719,7 +727,7 @@ fn apply_mask(c: &mut Client, npc: bool, index: usize, mask: Mask) -> bool {
             entity.exact_move_facing = facing;
             entity.abort_route();
         }
-        Mask::Type(id) => bind_type(c.npc[index].as_mut().unwrap(), id, &c.cache),
+        Mask::Type(id) => bind_type(c.npc[index].as_mut().expect(ACTOR_PRESENT), id, &c.cache),
     }
     false
 }

@@ -1,4 +1,7 @@
-#[allow(clippy::module_inception)]
+#[expect(
+    clippy::module_inception,
+    reason = "public module path `client::client::Client` is used across the workspace"
+)]
 pub mod client;
 #[cfg(feature = "scenario-observe")]
 mod scenario_observe;

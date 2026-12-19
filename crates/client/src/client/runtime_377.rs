@@ -8,11 +8,17 @@ use crate::client::packet_377::{
     interface_packet_377::InterfaceOperation377 as I,
     npc_info_377::{NpcInfo377, NpcUpdateBlock377 as N},
     player_info_377::{PlayerAppearance377, PlayerInfo377, PlayerUpdateBlock377 as P},
-    rebuild_377::Rebuild377,
+    rebuild_377::{MapRegionTileTemplate377, Rebuild377},
     zone_377::ZoneOperation377 as Z,
     HintArrow377, Operation377 as O, PacketContext377, ReferenceKind377 as R,
 };
+use crate::core::build::{LocScene, RegionChunk};
 use crate::dash3d::client_player::recol1d;
+
+/// Apply-time actor lookups: `preflight_377` checked the local player and
+/// every old visible actor, and additions are inserted before they move or
+/// receive update blocks.
+const VISIBLE_ACTOR_377: &str = "377 actor frame addresses only visible actors";
 
 impl PacketContext377 for Client {
     fn contains(&self, kind: R, id: i32) -> bool {
@@ -418,30 +424,22 @@ impl Client {
                             location,
                             ..
                         } => {
-                            self.loc_change_create(
-                                self.minusedlevel,
+                            let slot = LocSlot {
+                                level: self.minusedlevel,
+                                layer: LOC_SHAPE_TO_LAYER[*shape as usize],
                                 x,
                                 z,
-                                LOC_SHAPE_TO_LAYER[*shape as usize],
-                                *location,
-                                *shape,
-                                *angle,
-                                0,
-                                -1,
-                            );
+                            };
+                            self.loc_change_create(slot, *location, *shape, *angle, 0, -1);
                         }
                         Z::LocDel { shape, angle, .. } => {
-                            self.loc_change_create(
-                                self.minusedlevel,
+                            let slot = LocSlot {
+                                level: self.minusedlevel,
+                                layer: LOC_SHAPE_TO_LAYER[*shape as usize],
                                 x,
                                 z,
-                                LOC_SHAPE_TO_LAYER[*shape as usize],
-                                -1,
-                                *shape,
-                                *angle,
-                                0,
-                                -1,
-                            );
+                            };
+                            self.loc_change_create(slot, -1, *shape, *angle, 0, -1);
                         }
                         Z::SoundArea {
                             sound,
@@ -508,17 +506,13 @@ impl Client {
                             } else {
                                 (loc.width, loc.length)
                             };
-                            self.loc_change_create(
-                                self.minusedlevel,
+                            let slot = LocSlot {
+                                level: self.minusedlevel,
+                                layer: LOC_SHAPE_TO_LAYER[*shape as usize],
                                 x,
                                 z,
-                                LOC_SHAPE_TO_LAYER[*shape as usize],
-                                -1,
-                                0,
-                                0,
-                                start_cycle + 1,
-                                end_cycle + 1,
-                            );
+                            };
+                            self.loc_change_create(slot, -1, 0, 0, start_cycle + 1, end_cycle + 1);
                             let offset_x = x * 128 + width * 64;
                             let offset_z = z * 128 + length * 64;
                             let offset_y = get_av_h(
@@ -574,7 +568,9 @@ impl Client {
                         self.resumed_pause_button = false;
                     }
                     I::SetPosition { component, x, y } => {
-                        let com = self.iface_mut(component as usize).unwrap();
+                        let com = self
+                            .iface_mut(component as usize)
+                            .expect("validated component");
                         com.x = x;
                         com.y = y;
                     }
@@ -595,7 +591,10 @@ impl Client {
                     I::SetPlayerHead { component } => {
                         // Java Client.java:7905-7915 uses Java int arithmetic
                         // for the appearance-based component model-cache key.
-                        let player = self.local_player.as_ref().unwrap();
+                        let player = self
+                            .local_player
+                            .as_ref()
+                            .expect("preflight checked the local player");
                         let head = if let Some(npc) = player.transmog {
                             (npc as i32).wrapping_add(305419896)
                         } else {
@@ -606,13 +605,17 @@ impl Client {
                                 .wrapping_add(i32::from(player.colour[4]) << 20)
                                 .wrapping_add(i32::from(player.appearance[1]))
                         };
-                        let com = self.iface_mut(component as usize).unwrap();
+                        let com = self
+                            .iface_mut(component as usize)
+                            .expect("validated component");
                         com.model1_type = 3;
                         com.model1_id = head;
                     }
                     I::SetColour { component, rgb555 } => {
                         // Java Client.java:7450-7458 expands five bits per channel.
-                        self.iface_mut(component as usize).unwrap().colour = ((rgb555 & 31) << 3)
+                        self.iface_mut(component as usize)
+                            .expect("validated component")
+                            .colour = ((rgb555 & 31) << 3)
                             + (((rgb555 >> 10) & 31) << 19)
                             + (((rgb555 >> 5) & 31) << 11);
                     }
@@ -622,12 +625,16 @@ impl Client {
                         divisor,
                     } => {
                         if object == 65535 {
-                            self.iface_mut(component as usize).unwrap().model1_type = 0;
+                            self.iface_mut(component as usize)
+                                .expect("validated component")
+                                .model1_type = 0;
                         } else {
                             let obj = &self.cache.objs[object as usize];
                             let (xan, yan, zoom) =
                                 (obj.xan2d, obj.yan2d, obj.zoom2d.wrapping_mul(100) / divisor);
-                            let com = self.iface_mut(component as usize).unwrap();
+                            let com = self
+                                .iface_mut(component as usize)
+                                .expect("validated component");
                             com.model1_type = 4;
                             com.model1_id = object;
                             com.model_xan = xan;
@@ -641,13 +648,17 @@ impl Client {
                         yan,
                         zoom,
                     } => {
-                        let com = self.iface_mut(component as usize).unwrap();
+                        let com = self
+                            .iface_mut(component as usize)
+                            .expect("validated component");
                         com.model_xan = xan;
                         com.model_yan = yan;
                         com.model_zoom = zoom;
                     }
                     I::SetRotation { component, packed } => {
-                        self.iface_mut(component as usize).unwrap().model_rotation = packed;
+                        self.iface_mut(component as usize)
+                            .expect("validated component")
+                            .model_rotation = packed;
                     }
                     I::SetAnim {
                         component,
@@ -747,15 +758,22 @@ impl Client {
                         position,
                     } => {
                         // Preserve Java's clamp order, including short layers.
-                        let view = self.if_(component as usize).unwrap();
+                        let view = self.if_(component as usize).expect("validated component");
                         if view.r#type == ComponentType::TYPE_LAYER {
                             let position = position.max(0).min(view.scroll_height - view.height);
-                            self.iface_mut(component as usize).unwrap().scroll_pos = position;
+                            self.iface_mut(component as usize)
+                                .expect("validated component")
+                                .scroll_pos = position;
                         }
                     }
                     I::SetText { component, text } => {
-                        let layer = self.if_(component as usize).unwrap().layer_id;
-                        self.iface_mut(component as usize).unwrap().text = text_377(text);
+                        let layer = self
+                            .if_(component as usize)
+                            .expect("validated component")
+                            .layer_id;
+                        self.iface_mut(component as usize)
+                            .expect("validated component")
+                            .text = text_377(text);
                         if layer == self.side_icon[self.active_icon as usize] {
                             self.redraw_side = true;
                         }
@@ -836,9 +854,17 @@ impl Client {
                 p.iface = true;
             }
             O::InventoryFull { component, entries } => {
-                let inv = self.iface_mut(component as usize).unwrap();
-                let types = inv.link_obj_type.as_mut().unwrap();
-                let numbers = inv.link_obj_number.as_mut().unwrap();
+                let inv = self
+                    .iface_mut(component as usize)
+                    .expect("validated component");
+                let types = inv
+                    .link_obj_type
+                    .as_mut()
+                    .expect("preflight checked the object array");
+                let numbers = inv
+                    .link_obj_number
+                    .as_mut()
+                    .expect("preflight checked the count array");
                 let count = entries.len();
                 for (slot, entry) in entries.into_iter().enumerate() {
                     types[slot] = entry.object_plus_one;
@@ -851,9 +877,17 @@ impl Client {
                 p.inv = true;
             }
             O::InventoryPartial { component, entries } => {
-                let inv = self.iface_mut(component as usize).unwrap();
-                let types = inv.link_obj_type.as_mut().unwrap();
-                let numbers = inv.link_obj_number.as_mut().unwrap();
+                let inv = self
+                    .iface_mut(component as usize)
+                    .expect("validated component");
+                let types = inv
+                    .link_obj_type
+                    .as_mut()
+                    .expect("preflight checked the object array");
+                let numbers = inv
+                    .link_obj_number
+                    .as_mut()
+                    .expect("preflight checked the count array");
                 for entry in &entries {
                     let slot = entry.slot as usize;
                     if slot < types.len() {
@@ -875,10 +909,10 @@ impl Client {
             O::InventoryStopTransmit { component } => {
                 // Java Client.java:8414-8424 clears IDs, not quantities.
                 self.iface_mut(component as usize)
-                    .unwrap()
+                    .expect("validated component")
                     .link_obj_type
                     .as_mut()
-                    .unwrap()
+                    .expect("preflight checked the object array")
                     .fill(0);
                 #[cfg(feature = "scenario-observe")]
                 self.observe_decoded_inventory_stop(component);
@@ -1189,12 +1223,19 @@ impl Client {
                 if !self.begin_rebuild_zones(zone_x, zone_z) {
                     return;
                 }
-                let region = self.map_build_region_377.as_ref().unwrap();
+                let region = self
+                    .map_build_region_377
+                    .as_ref()
+                    .expect("instance grid stored above");
                 self.map_build_index.clear();
                 // Java's bounded scratch is one entry per destination slot.
                 // Reuse its capacity across instance rebuilds.
-                self.map_build_index
-                    .reserve(region.template_slots().unwrap().len());
+                self.map_build_index.reserve(
+                    region
+                        .template_slots()
+                        .expect("an instance rebuild carries its template grid")
+                        .len(),
+                );
                 self.map_build_index.extend(region.unique_map_squares());
                 let count = self.map_build_index.len();
                 self.map_build_ground_data.clear();
@@ -1240,7 +1281,10 @@ impl Client {
     ) {
         // Java Client.java:3556-3620. Keep missing-slot clearing interleaved
         // with loaded chunks: its left/bottom seams read preceding chunks.
-        let region = self.map_build_region_377.as_ref().unwrap();
+        let region = self
+            .map_build_region_377
+            .as_ref()
+            .expect("region ground loads only for an instance rebuild");
         let mut tiles = region.region_tiles().peekable();
         for (plane, collision) in collisions.iter_mut().enumerate() {
             for x in 0..13 {
@@ -1264,13 +1308,7 @@ impl Client {
                                     mapl,
                                     Arc::make_mut(collision),
                                     data,
-                                    plane,
-                                    destination_x,
-                                    destination_z,
-                                    tile.source_level,
-                                    (tile.source_zone_x & 7) * 8,
-                                    (tile.source_zone_z & 7) * 8,
-                                    tile.rotation,
+                                    region_chunk_377(&tile, destination_x, destination_z),
                                 );
                                 loaded = true;
                             }
@@ -1287,7 +1325,9 @@ impl Client {
                 }
             }
         }
-        let slots = region.template_slots().unwrap();
+        let slots = region
+            .template_slots()
+            .expect("an instance rebuild carries its template grid");
         for x in 0..13 {
             for z in 0..13 {
                 if slots[x * 13 + z] == -1 {
@@ -1307,27 +1347,26 @@ impl Client {
         mapl: &MapFlags,
     ) {
         // Java Client.java:3571-3596 selects only the source chunk/plane.
-        let region = self.map_build_region_377.as_ref().unwrap();
+        let region = self
+            .map_build_region_377
+            .as_ref()
+            .expect("region locations load only for an instance rebuild");
+        let mut scene = LocScene {
+            cache: &self.cache,
+            world,
+            groundh,
+            mapl,
+        };
         for tile in region.region_tiles() {
             let square = ((tile.source_zone_x / 8) << 8) + tile.source_zone_z / 8;
             if let Some(index) = self.map_build_index.iter().position(|&id| id == square) {
                 if let Some(data) = &location[index] {
-                    build.load_locations_region(
-                        &self.cache,
-                        world,
-                        collision,
-                        groundh,
-                        mapl,
-                        data,
-                        tile.plane,
+                    let chunk = region_chunk_377(
+                        &tile,
                         tile.destination_tile_x - self.map_build_base_x,
                         tile.destination_tile_z - self.map_build_base_z,
-                        tile.source_level,
-                        (tile.source_zone_x & 7) * 8,
-                        (tile.source_zone_z & 7) * 8,
-                        tile.rotation,
-                        self.loop_cycle,
                     );
+                    build.load_locations_region(&mut scene, collision, data, chunk);
                 }
             }
         }
@@ -1493,14 +1532,17 @@ impl Client {
             }
             self.player_ids[count] = id as i32;
             count += 1;
-            self.players[id].as_mut().unwrap().cycle = cycle;
+            self.players[id]
+                .as_mut()
+                .expect("preflight checked every old visible player")
+                .cycle = cycle;
             if let Some(movement) = &update.movement {
                 self.move_actor_377(false, id, movement);
             }
         }
         for addition in &info.additions {
             let id = addition.index as usize;
-            if self.players[id].is_none() {
+            let player = self.players[id].get_or_insert_with(|| {
                 let mut player = Box::<ClientPlayer>::default();
                 if let Some(raw) = &self.player_appearance_buffer[id] {
                     let appearance =
@@ -1510,9 +1552,9 @@ impl Client {
                         .expect("previously validated 377 appearance");
                     apply_appearance_377(&mut player, &appearance, &self.cache);
                 }
-                self.players[id] = Some(player);
-            }
-            self.players[id].as_mut().unwrap().cycle = cycle;
+                player
+            });
+            player.cycle = cycle;
             self.player_ids[count] = id as i32;
             count += 1;
             self.move_actor_377(false, id, &addition.movement);
@@ -1564,7 +1606,10 @@ impl Client {
             }
             self.npc_ids[count] = id as i32;
             count += 1;
-            self.npc[id].as_mut().unwrap().cycle = cycle;
+            self.npc[id]
+                .as_mut()
+                .expect("preflight checked every old visible NPC")
+                .cycle = cycle;
             if let Some(movement) = &update.movement {
                 self.move_actor_377(true, id, movement);
             }
@@ -1612,14 +1657,14 @@ impl Client {
             .local_player
             .as_ref()
             .map(|p| (p.route_x[0], p.route_z[0]))
-            .unwrap();
+            .expect("preflight checked the local player");
         let cache = &self.cache;
         let entity = if npc {
-            &mut self.npc[id].as_mut().unwrap().entity
+            &mut self.npc[id].as_mut().expect(VISIBLE_ACTOR_377).entity
         } else if id == LOCAL_PLAYER_INDEX as usize {
-            &mut self.local_player.as_mut().unwrap().entity
+            &mut self.local_player.as_mut().expect(VISIBLE_ACTOR_377).entity
         } else {
-            &mut self.players[id].as_mut().unwrap().entity
+            &mut self.players[id].as_mut().expect(VISIBLE_ACTOR_377).entity
         };
         match *movement {
             ActorMovement377::Step {
@@ -1644,9 +1689,9 @@ impl Client {
 
     fn player_377(&mut self, id: usize) -> &mut ClientPlayer {
         if id == LOCAL_PLAYER_INDEX as usize {
-            self.local_player.as_mut().unwrap()
+            self.local_player.as_mut().expect(VISIBLE_ACTOR_377)
         } else {
-            self.players[id].as_deref_mut().unwrap()
+            self.players[id].as_deref_mut().expect(VISIBLE_ACTOR_377)
         }
     }
 
@@ -1787,7 +1832,7 @@ impl Client {
 
     fn npc_block_377(&mut self, id: usize, block: &N<'_>) {
         let cycle = self.loop_cycle;
-        let npc = self.npc[id].as_mut().unwrap();
+        let npc = self.npc[id].as_mut().expect(VISIBLE_ACTOR_377);
         match block {
             N::ChangeType { definition_id } => {
                 bind_npc_377(npc, *definition_id as usize, &self.cache)
@@ -1857,6 +1902,24 @@ fn unique_visible_377<const WORDS: usize>(
         seen[id / 64] |= 1 << (id % 64);
     }
     Ok(())
+}
+
+/// The chunk copy one instance template tile describes, landing on the
+/// given build-area destination tile.
+fn region_chunk_377(
+    tile: &MapRegionTileTemplate377,
+    destination_x: i32,
+    destination_z: i32,
+) -> RegionChunk {
+    RegionChunk {
+        level: tile.plane,
+        destination_x,
+        destination_z,
+        source_level: tile.source_level,
+        source_x: (tile.source_zone_x & 7) * 8,
+        source_z: (tile.source_zone_z & 7) * 8,
+        rotation: tile.rotation,
+    }
 }
 
 fn resolve_actor_377(actor: ActorReference377) -> usize {

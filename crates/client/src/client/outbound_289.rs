@@ -25,7 +25,11 @@ impl Client {
         self.shell.focused = true;
         self.shell.idle_cycles = 0;
         if let Some(shared) = &self.shell.mouse_samples {
-            shared.lock().unwrap().samples.clear();
+            shared
+                .lock()
+                .expect("mouse samples lock poisoned")
+                .samples
+                .clear();
         }
     }
 
@@ -34,7 +38,7 @@ impl Client {
         let Some(shared) = &self.shell.mouse_samples else {
             return;
         };
-        let mut recorder = shared.lock().unwrap();
+        let mut recorder = shared.lock().expect("mouse samples lock poisoned");
         if !self.mouse_tracked {
             recorder.samples.clear();
             return;

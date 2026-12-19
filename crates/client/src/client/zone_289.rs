@@ -333,23 +333,19 @@ impl ZoneOperation {
                 } else {
                     (loc.width, loc.length)
                 };
-                c.loc_change_create(
+                let slot = LocSlot {
                     level,
+                    layer: LOC_SHAPE_TO_LAYER[shape as usize],
                     x,
                     z,
-                    LOC_SHAPE_TO_LAYER[shape as usize],
-                    -1,
-                    0,
-                    0,
-                    t1 + 1,
-                    t2 + 1,
-                );
+                };
+                c.loc_change_create(slot, -1, 0, 0, t1 + 1, t2 + 1);
                 let player = if pid == c.self_slot {
                     c.local_player.as_mut()
                 } else {
                     c.players[pid as usize].as_deref_mut()
                 }
-                .unwrap();
+                .expect("merge target player was checked present above");
                 player.loc_start_cycle = t1 + c.loop_cycle;
                 player.loc_stop_cycle = t2 + c.loop_cycle;
                 player.loc_model = Some(Box::new(model.into()));
@@ -518,17 +514,13 @@ impl ZoneOperation {
             } => {
                 publication.scene = true;
                 if tile(x, z) {
-                    c.loc_change_create(
-                        c.minusedlevel,
+                    let slot = LocSlot {
+                        level: c.minusedlevel,
+                        layer: LOC_SHAPE_TO_LAYER[shape as usize],
                         x,
                         z,
-                        LOC_SHAPE_TO_LAYER[shape as usize],
-                        id,
-                        shape,
-                        angle,
-                        0,
-                        -1,
-                    );
+                    };
+                    c.loc_change_create(slot, id, shape, angle, 0, -1);
                 }
             }
             Self::ObjectAdd {

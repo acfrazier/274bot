@@ -21,7 +21,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use crate::config::Cache;
-use crate::core::build::{LocPlacer, Placement};
+use crate::core::build::{DecorGeometry, LocPlacer, Placement, SceneryFootprint};
 use crate::core::world::LevelHeightmaps;
 use crate::core::World;
 use crate::dash3d::{BuildArea, CollisionMap};
@@ -803,16 +803,7 @@ impl LocPlacer for OverlaySink<'_> {
         self.edit(level, x, z, |tile| tile.wall = Some(word));
     }
 
-    fn place_decor(
-        &mut self,
-        level: i32,
-        x: i32,
-        z: i32,
-        _: (i32, i32),
-        _: i32,
-        _: i32,
-        p: &Placement,
-    ) {
+    fn place_decor(&mut self, level: i32, x: i32, z: i32, _: DecorGeometry, p: &Placement) {
         let word = p.word();
         self.edit(level, x, z, |tile| tile.decor = Some(word));
     }
@@ -827,11 +818,10 @@ impl LocPlacer for OverlaySink<'_> {
         level: i32,
         x: i32,
         z: i32,
-        width: i32,
-        length: i32,
-        _: i32,
+        footprint: SceneryFootprint,
         p: &Placement,
     ) -> bool {
+        let SceneryFootprint { width, length, .. } = footprint;
         for tx in x..x + width {
             for tz in z..z + length {
                 if tx < 0 || tz < 0 || tx >= SIZE as i32 || tz >= SIZE as i32 {

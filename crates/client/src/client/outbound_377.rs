@@ -280,7 +280,8 @@ impl Client {
     /// Java: `Client.java:4903-4923`.
     pub(crate) fn consume_name_dialog_key_377(&mut self, key: i32) {
         if (32..=122).contains(&key) && self.dialog_input.len() < 12 {
-            self.dialog_input.push(char::from_u32(key as u32).unwrap());
+            self.dialog_input
+                .push(char::from_u32(key as u32).expect("key range-checked to ASCII"));
             self.redraw_chat = true;
         }
 
@@ -309,7 +310,11 @@ impl Client {
         self.shell.focused = true;
         self.shell.idle_cycles = 0;
         if let Some(shared) = &self.shell.mouse_samples {
-            shared.lock().unwrap().samples.clear();
+            shared
+                .lock()
+                .expect("mouse samples lock poisoned")
+                .samples
+                .clear();
         }
     }
 
@@ -317,7 +322,7 @@ impl Client {
         let tracked = self.mouse_tracked;
         let click_button = self.shell.mouse_click_button;
         if let Some(shared) = &self.shell.mouse_samples {
-            let mut recorder = shared.lock().unwrap();
+            let mut recorder = shared.lock().expect("mouse samples lock poisoned");
             mouse_move_377(
                 &mut self.out,
                 self.outbound.r377_mut(),

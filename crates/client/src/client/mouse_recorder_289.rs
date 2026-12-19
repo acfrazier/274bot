@@ -36,7 +36,10 @@ impl Recorder {
     pub fn start(samples: Arc<Mutex<MouseSamples>>) -> Self {
         let (stop, receive) = mpsc::channel();
         let thread = thread::spawn(move || loop {
-            samples.lock().unwrap().sample();
+            samples
+                .lock()
+                .expect("mouse samples lock poisoned")
+                .sample();
             match receive.recv_timeout(Duration::from_millis(50)) {
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 _ => break,

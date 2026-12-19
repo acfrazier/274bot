@@ -2,8 +2,10 @@
 
 pub struct Skill;
 
-// Names stay TS (`Skill.count` / `Skill.used`) for the 1:1 port.
-#[allow(non_upper_case_globals)]
+#[expect(
+    non_upper_case_globals,
+    reason = "1:1 with TS `Skill.count`/`Skill.names`/`Skill.used`; the renderer, scenario observer and the api crate's mirror use these names"
+)]
 impl Skill {
     pub const count: usize = 25;
     pub const names: [&str; 25] = [

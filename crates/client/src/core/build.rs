@@ -65,6 +65,33 @@ impl Placement {
     }
 }
 
+/// How `World::set_decor` hangs a wall decoration: its offset from the
+/// tile centre, its angle and the wall-shape mask it sits on.
+#[derive(Clone, Copy, Debug)]
+pub struct DecorGeometry {
+    pub offset: (i32, i32),
+    pub angle: i32,
+    pub wshape: i32,
+}
+
+/// The tiles `World::add_scenery` spans from its origin tile, and its yaw.
+#[derive(Clone, Copy, Debug)]
+pub struct SceneryFootprint {
+    pub width: i32,
+    pub length: i32,
+    pub yaw: i32,
+}
+
+impl SceneryFootprint {
+    /// One tile, unrotated: roofs, ground-level scenery shapes and
+    /// diagonal walls.
+    pub const SINGLE_TILE: Self = Self {
+        width: 1,
+        length: 1,
+        yaw: 0,
+    };
+}
+
 /// Where `changeLocUnchecked` places a loc: the 3D [`World`], or a headless
 /// bot's loc overlay over its shared region base.
 pub trait LocPlacer {
@@ -73,30 +100,17 @@ pub trait LocPlacer {
     /// `World::set_wall`.
     fn place_wall(&mut self, level: i32, x: i32, z: i32, angle1: i32, angle2: i32, p: &Placement);
     /// `World::set_decor`.
-    #[allow(clippy::too_many_arguments)]
-    fn place_decor(
-        &mut self,
-        level: i32,
-        x: i32,
-        z: i32,
-        offset: (i32, i32),
-        angle: i32,
-        wshape: i32,
-        p: &Placement,
-    );
+    fn place_decor(&mut self, level: i32, x: i32, z: i32, decor: DecorGeometry, p: &Placement);
     /// `World::set_ground_decor`.
     fn place_ground_decor(&mut self, level: i32, x: i32, z: i32, p: &Placement);
     /// `World::add_scenery`; false when the footprint is out of the area or
     /// a tile already holds five sprites.
-    #[allow(clippy::too_many_arguments)]
     fn place_scenery(
         &mut self,
         level: i32,
         x: i32,
         z: i32,
-        width: i32,
-        length: i32,
-        yaw: i32,
+        footprint: SceneryFootprint,
         p: &Placement,
     ) -> bool;
 }
@@ -123,27 +137,18 @@ impl LocPlacer for World {
         );
     }
 
-    fn place_decor(
-        &mut self,
-        level: i32,
-        x: i32,
-        z: i32,
-        offset: (i32, i32),
-        angle: i32,
-        wshape: i32,
-        p: &Placement,
-    ) {
+    fn place_decor(&mut self, level: i32, x: i32, z: i32, decor: DecorGeometry, p: &Placement) {
         self.set_decor(
             level,
             x,
             z,
             p.y,
-            offset.0,
-            offset.1,
+            decor.offset.0,
+            decor.offset.1,
             p.typecode,
             p.typecode2,
-            angle,
-            wshape,
+            decor.angle,
+            decor.wshape,
             p.h_sw,
             p.h_se,
             p.h_ne,
@@ -171,9 +176,7 @@ impl LocPlacer for World {
         level: i32,
         x: i32,
         z: i32,
-        width: i32,
-        length: i32,
-        yaw: i32,
+        footprint: SceneryFootprint,
         p: &Placement,
     ) -> bool {
         self.add_scenery(
@@ -183,9 +186,9 @@ impl LocPlacer for World {
             p.y,
             p.typecode,
             p.typecode2,
-            width,
-            length,
-            yaw,
+            footprint.width,
+            footprint.length,
+            footprint.yaw,
             p.h_sw,
             p.h_se,
             p.h_ne,
@@ -244,6 +247,42 @@ impl<T: Copy + Default, const SIDE: usize> std::ops::IndexMut<usize> for FlatGri
     fn index_mut(&mut self, level: usize) -> &mut Self::Output {
         self.plane_mut(level)
     }
+}
+
+/// One rotated 8x8 chunk copy of a Java 377 instance rebuild: the source
+/// plane and chunk origin inside its map square, the destination plane and
+/// build-area tile, and the quarter-turn rotation.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RegionChunk {
+    pub(crate) level: usize,
+    pub(crate) destination_x: i32,
+    pub(crate) destination_z: i32,
+    pub(crate) source_level: i32,
+    pub(crate) source_x: i32,
+    pub(crate) source_z: i32,
+    pub(crate) rotation: i32,
+}
+
+/// The scene `addLoc` places locs into: the loc table, the 3D world, and the
+/// client's heights and map flags (the TS reads the last two through the
+/// `ClientBuild` constructor references).
+pub(crate) struct LocScene<'a> {
+    pub(crate) cache: &'a Cache,
+    pub(crate) world: &'a mut World,
+    pub(crate) groundh: &'a LevelHeightmaps,
+    pub(crate) mapl: &'a [Vec<Vec<u8>>],
+}
+
+/// One decoded loc for `addLoc`: its level and build-area tile, loc id,
+/// shape and angle.
+#[derive(Clone, Copy)]
+struct LocInstance {
+    level: i32,
+    x: i32,
+    z: i32,
+    id: i32,
+    shape: i32,
+    angle: i32,
 }
 
 pub struct ClientBuild {
@@ -308,7 +347,10 @@ impl ClientBuild {
     /// the build base (`(centreZone - 6) * 8`); `xOffset`/`zOffset` are the
     /// square's local tiles. Out-of-area tiles still consume the packet
     /// bytes.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `loadGround` argument list plus the client grids; called by map_cache and the integration tests"
+    )]
     pub fn load_ground(
         &mut self,
         groundh: &mut LevelHeightmaps,
@@ -353,21 +395,23 @@ impl ClientBuild {
     /// Java 377 `World.method16` / `method31`: copy one rotated 8x8 source
     /// chunk onto the destination plane. Implicit heights use destination
     /// coordinates with noise origin (0,0), not the source map's world origin.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn load_ground_region(
         &mut self,
         groundh: &mut LevelHeightmaps,
         mapl: &mut [Vec<Vec<u8>>],
         collision: &mut CollisionMap,
         src: &[u8],
-        level: usize,
-        destination_x: i32,
-        destination_z: i32,
-        source_level: i32,
-        source_x: i32,
-        source_z: i32,
-        rotation: i32,
+        chunk: RegionChunk,
     ) {
+        let RegionChunk {
+            level,
+            destination_x,
+            destination_z,
+            source_level,
+            source_x,
+            source_z,
+            rotation,
+        } = chunk;
         for x in destination_x..destination_x + 8 {
             for z in destination_z..destination_z + 8 {
                 if (1..BuildArea::SIZE - 1).contains(&x) && (1..BuildArea::SIZE - 1).contains(&z) {
@@ -566,10 +610,14 @@ impl ClientBuild {
     /// client-ts (ClientBuild.ts 718-763): decode the gsmart loc-id/pos
     /// delta stream and place each in-area loc via `addLoc`. `groundh` and
     /// `mapl` are the `Client`'s scene grids the TS reads through its
-    /// constructor references; `loop_cycle` stands in for the TS
-    /// `Client.loopCycle` read by `ClientLocAnim`. Out-of-area tiles still
-    /// consume the packet bytes.
-    #[allow(clippy::too_many_arguments)]
+    /// constructor references. `_loop_cycle` is the TS `Client.loopCycle`
+    /// read by `ClientLocAnim`; loc animations start on the render side, so
+    /// the build does not read it. Out-of-area tiles still consume the
+    /// packet bytes.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `loadLocations` argument list plus the client grids; called by map_cache and the integration tests"
+    )]
     pub fn load_locations(
         &mut self,
         cache: &Cache,
@@ -580,8 +628,14 @@ impl ClientBuild {
         src: &[u8],
         x_offset: i32,
         z_offset: i32,
-        loop_cycle: i32,
+        _loop_cycle: i32,
     ) {
+        let mut scene = LocScene {
+            cache,
+            world,
+            groundh,
+            mapl,
+        };
         let decoded = visit_locations(src, |placement| {
             let x = i32::from(placement.x);
             let z = i32::from(placement.z);
@@ -612,20 +666,15 @@ impl ClientBuild {
                 } else {
                     None
                 };
-                self.add_loc(
-                    cache,
-                    world,
-                    collision,
-                    groundh,
-                    mapl,
+                let placed = LocInstance {
                     level,
-                    stx,
-                    stz,
-                    loc_id,
-                    i32::from(placement.shape),
-                    i32::from(placement.rotation),
-                    loop_cycle,
-                );
+                    x: stx,
+                    z: stz,
+                    id: loc_id,
+                    shape: i32::from(placement.shape),
+                    angle: i32::from(placement.rotation),
+                };
+                self.add_loc(&mut scene, collision, placed);
             }
         });
         debug_assert!(decoded.is_ok(), "prepared location record must be valid");
@@ -634,24 +683,22 @@ impl ClientBuild {
     /// Java 377 `World.method20` and `WorldRegion.method463/464`: filter
     /// the source chunk/plane, rotate the footprint, then apply destination
     /// bridge collision and the location's combined orientation.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn load_locations_region(
         &mut self,
-        cache: &Cache,
-        world: &mut World,
+        scene: &mut LocScene<'_>,
         collisions: &mut [Arc<CollisionMap>; 4],
-        groundh: &LevelHeightmaps,
-        mapl: &[Vec<Vec<u8>>],
         src: &[u8],
-        level: usize,
-        destination_x: i32,
-        destination_z: i32,
-        source_level: i32,
-        source_x: i32,
-        source_z: i32,
-        rotation: i32,
-        loop_cycle: i32,
+        chunk: RegionChunk,
     ) {
+        let RegionChunk {
+            level,
+            destination_x,
+            destination_z,
+            source_level,
+            source_x,
+            source_z,
+            rotation,
+        } = chunk;
         let decoded = visit_locations(src, |placement| {
             let source_tile_x = i32::from(placement.x);
             let source_tile_z = i32::from(placement.z);
@@ -664,7 +711,7 @@ impl ClientBuild {
             let Ok(id) = i32::try_from(placement.id) else {
                 return;
             };
-            let loc = cache.loc(id as usize);
+            let loc = scene.cache.loc(id as usize);
             let (width, length) = if placement.rotation & 1 == 0 {
                 (loc.width, loc.length)
             } else {
@@ -687,7 +734,7 @@ impl ClientBuild {
                 return;
             }
             let collision_level =
-                if mapl[1][x as usize][z as usize] as i32 & MapFlag::LINK_BELOW != 0 {
+                if scene.mapl[1][x as usize][z as usize] as i32 & MapFlag::LINK_BELOW != 0 {
                     level as i32 - 1
                 } else {
                     level as i32
@@ -697,20 +744,15 @@ impl ClientBuild {
             } else {
                 None
             };
-            self.add_loc(
-                cache,
-                world,
-                collision,
-                groundh,
-                mapl,
-                level as i32,
+            let placed = LocInstance {
+                level: level as i32,
                 x,
                 z,
                 id,
-                i32::from(placement.shape),
-                (i32::from(placement.rotation) + rotation) & 3,
-                loop_cycle,
-            );
+                shape: i32::from(placement.shape),
+                angle: (i32::from(placement.rotation) + rotation) & 3,
+            };
+            self.add_loc(scene, collision, placed);
         });
         debug_assert!(decoded.is_ok(), "prepared location record must be valid");
     }
@@ -720,22 +762,22 @@ impl ClientBuild {
     /// collision map and the `shadow`/`mapo` scratch grids. A missing model
     /// skips the visual placement exactly as the TS null-model paths do (the
     /// collision side-effects still run); never panics.
-    #[allow(clippy::too_many_arguments)]
     fn add_loc(
         &mut self,
-        cache: &Cache,
-        world: &mut World,
+        scene: &mut LocScene<'_>,
         mut collision: Option<&mut CollisionMap>,
-        groundh: &LevelHeightmaps,
-        mapl: &[Vec<Vec<u8>>],
-        level: i32,
-        x: i32,
-        z: i32,
-        loc_id: i32,
-        shape: i32,
-        angle: i32,
-        _loop_cycle: i32,
+        placed: LocInstance,
     ) {
+        let LocInstance {
+            level,
+            x,
+            z,
+            id: loc_id,
+            shape,
+            angle,
+        } = placed;
+        let (cache, groundh, mapl) = (scene.cache, scene.groundh, scene.mapl);
+        let world = &mut *scene.world;
         if self.low_mem {
             if mapl[level as usize][x as usize][z as usize] as i32 & MapFlag::FORCE_HIGH_DETAIL != 0
             {
@@ -1168,7 +1210,10 @@ impl ClientBuild {
     /// `[x+1][z+1]`, `heightNE` is `[x][z+1]`, the reverse of `addLoc`).
     /// `loop_cycle` stands in for the TS `Client.loopCycle`. `world` is the
     /// 3D `World` or a bot's headless loc overlay ([`LocPlacer`]).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `changeLocUnchecked` argument list plus the client grids; called by the integration tests"
+    )]
     pub fn change_loc_unchecked<W: LocPlacer + ?Sized>(
         cache: &Cache,
         world: &mut W,
@@ -1235,7 +1280,12 @@ impl ClientBuild {
             };
 
             if morph || loc.get_model_available(10, angle) {
-                world.place_scenery(level, x, z, width, height, yaw, &placement);
+                let footprint = SceneryFootprint {
+                    width,
+                    length: height,
+                    yaw,
+                };
+                world.place_scenery(level, x, z, footprint, &placement);
             }
 
             if loc.blockwalk {
@@ -1245,7 +1295,7 @@ impl ClientBuild {
             }
         } else if shape >= LocShape::ROOF_STRAIGHT {
             if morph || loc.get_model_available(shape, angle) {
-                world.place_scenery(level, x, z, 1, 1, 0, &placement);
+                world.place_scenery(level, x, z, SceneryFootprint::SINGLE_TILE, &placement);
             }
 
             if loc.blockwalk {
@@ -1306,7 +1356,7 @@ impl ClientBuild {
             }
         } else if shape == LocShape::WALL_DIAGONAL {
             if morph || loc.get_model_available(LocShape::WALL_DIAGONAL, angle) {
-                world.place_scenery(level, x, z, 1, 1, 0, &placement);
+                world.place_scenery(level, x, z, SceneryFootprint::SINGLE_TILE, &placement);
             }
 
             if loc.blockwalk {
@@ -1342,17 +1392,19 @@ impl ClientBuild {
             // `setDecor` no-ops on a missing model; only the visual
             // placement is gated.
             let decor_available = morph || loc.get_model_available(4, 0);
+            let diagonal = |wshape| DecorGeometry {
+                offset: (0, 0),
+                angle,
+                wshape,
+            };
             if shape == LocShape::WALLDECOR_STRAIGHT_NOOFFSET {
                 if decor_available {
-                    world.place_decor(
-                        level,
-                        x,
-                        z,
-                        (0, 0),
-                        angle * 512,
-                        WSHAPE0[angle as usize],
-                        &placement,
-                    );
+                    let decor = DecorGeometry {
+                        offset: (0, 0),
+                        angle: angle * 512,
+                        wshape: WSHAPE0[angle as usize],
+                    };
+                    world.place_decor(level, x, z, decor, &placement);
                 }
             } else if shape == LocShape::WALLDECOR_STRAIGHT_OFFSET {
                 let mut wallwidth = 16;
@@ -1364,25 +1416,22 @@ impl ClientBuild {
                 }
 
                 if decor_available {
-                    world.place_decor(
-                        level,
-                        x,
-                        z,
-                        (
+                    let decor = DecorGeometry {
+                        offset: (
                             DECORXOF[angle as usize] * wallwidth,
                             DECORZOF[angle as usize] * wallwidth,
                         ),
-                        angle * 512,
-                        WSHAPE0[angle as usize],
-                        &placement,
-                    );
+                        angle: angle * 512,
+                        wshape: WSHAPE0[angle as usize],
+                    };
+                    world.place_decor(level, x, z, decor, &placement);
                 }
             } else if shape == LocShape::WALLDECOR_DIAGONAL_OFFSET && decor_available {
-                world.place_decor(level, x, z, (0, 0), angle, 256, &placement);
+                world.place_decor(level, x, z, diagonal(256), &placement);
             } else if shape == LocShape::WALLDECOR_DIAGONAL_NOOFFSET && decor_available {
-                world.place_decor(level, x, z, (0, 0), angle, 512, &placement);
+                world.place_decor(level, x, z, diagonal(512), &placement);
             } else if shape == LocShape::WALLDECOR_DIAGONAL_BOTH && decor_available {
-                world.place_decor(level, x, z, (0, 0), angle, 768, &placement);
+                world.place_decor(level, x, z, diagonal(768), &placement);
             }
         }
     }
@@ -1396,7 +1445,6 @@ impl ClientBuild {
     /// `groundh`/`mapl` are the `Client`'s scene grids read through the TS
     /// constructor references. Ends with the `World.shareLight` call (TS
     /// 331) so loc/wall/decor models are lit as the TS `finishBuild` does.
-    #[allow(clippy::too_many_arguments)]
     pub fn finish_build(
         &mut self,
         cache: &Cache,
@@ -2194,13 +2242,15 @@ mod region_tests {
                 &mut mapl,
                 &mut collision,
                 &land,
-                0,
-                16 + rotation as i32 * 8,
-                24,
-                2,
-                0,
-                0,
-                rotation as i32,
+                RegionChunk {
+                    level: 0,
+                    destination_x: 16 + rotation as i32 * 8,
+                    destination_z: 24,
+                    source_level: 2,
+                    source_x: 0,
+                    source_z: 0,
+                    rotation: rotation as i32,
+                },
             );
             assert_eq!(groundh[0][x][z], -56);
             assert_eq!(mapl[0][x][z], 1);
@@ -2212,18 +2262,21 @@ mod region_tests {
         }
         assert_eq!(collision.flags[8][8] & 0x1000000, 0x1000000);
         let implicit = vec![0; 4 * 64 * 64];
+        let implicit_chunk = |level| RegionChunk {
+            level,
+            destination_x: 64,
+            destination_z: 64,
+            source_level: 2,
+            source_x: 0,
+            source_z: 0,
+            rotation: 0,
+        };
         build.load_ground_region(
             &mut groundh,
             &mut mapl,
             &mut collision,
             &implicit,
-            0,
-            64,
-            64,
-            2,
-            0,
-            0,
-            0,
+            implicit_chunk(0),
         );
         assert_eq!(groundh[0][66][69], -296);
         build.load_ground_region(
@@ -2231,13 +2284,7 @@ mod region_tests {
             &mut mapl,
             &mut collision,
             &implicit,
-            1,
-            64,
-            64,
-            2,
-            0,
-            0,
-            0,
+            implicit_chunk(1),
         );
         assert_eq!(groundh[1][66][69], -536);
     }
@@ -2260,13 +2307,15 @@ mod region_tests {
             &mut mapl,
             &mut CollisionMap::new(),
             &land,
-            0,
-            16,
-            24,
-            2,
-            16,
-            24,
-            0,
+            RegionChunk {
+                level: 0,
+                destination_x: 16,
+                destination_z: 24,
+                source_level: 2,
+                source_x: 16,
+                source_z: 24,
+                rotation: 0,
+            },
         );
         assert_eq!(groundh[0][18][29], -72);
         assert_eq!(groundh[0][19][29], -80);

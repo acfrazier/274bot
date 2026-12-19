@@ -20,11 +20,6 @@
 //! sets `share_light_pending`; the renderer runs the pass on its first
 //! frame after a build (a headless client leaves it pending forever).
 
-// Ported verbatim from dash3d/world.rs (the TS port keeps these structures);
-// the dash3d module-level clippy allows follow the code to its new home.
-#![allow(clippy::manual_range_contains)]
-#![allow(clippy::too_many_arguments)]
-
 use crate::dash3d::{
     Decor, GroundDecor, GroundObject, GroundStamp, LocLayer, Occlude, Sprite, Square, Wall,
 };
@@ -310,6 +305,10 @@ impl World {
         *self.squares.slot_mut(3, ux, uz) = None;
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `World.setOcclude` argument list; also called by the world integration tests"
+    )]
     pub fn set_occlude(
         &mut self,
         level: i32,
@@ -350,7 +349,10 @@ impl World {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `World.setGround` argument list; also called by the renderer and the integration tests"
+    )]
     pub fn set_ground(
         &mut self,
         level: i32,
@@ -404,6 +406,10 @@ impl World {
         }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `World.setGroundDecor` argument list; also called by the renderer and the integration tests"
+    )]
     pub fn set_ground_decor(
         &mut self,
         tile_level: i32,
@@ -450,7 +456,10 @@ impl World {
         tile.gd_model_stamp = tile.gd_model_stamp.wrapping_add(1);
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `World.setObj` argument list; also called by the world integration tests"
+    )]
     pub fn set_obj(
         &mut self,
         stx: i32,
@@ -493,7 +502,10 @@ impl World {
         tile.obj_model_stamp = tile.obj_model_stamp.wrapping_add(1);
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `World.setWall` argument list; also called by the renderer and the integration tests"
+    )]
     pub fn set_wall(
         &mut self,
         level: i32,
@@ -550,7 +562,10 @@ impl World {
         tile.wall_model_stamp = tile.wall_model_stamp.wrapping_add(1);
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `World.setDecor` argument list; also called by the renderer and the integration tests"
+    )]
     pub fn set_decor(
         &mut self,
         level: i32,
@@ -626,7 +641,10 @@ impl World {
         decor.z = sz + (((decor.z - sz) * offset) / 16);
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `World.addScenery` argument list; also called by the renderer and the integration tests"
+    )]
     pub fn add_scenery(
         &mut self,
         level: i32,
@@ -645,12 +663,24 @@ impl World {
     ) -> bool {
         let scene_x = tile_x * 128 + width * 64;
         let scene_z = tile_z * 128 + length * 64;
-        let added = self
-            .set_sprite(
-                scene_x, scene_z, y, level, tile_x, tile_z, width, length, typecode, info, yaw,
-                false, h_sw, h_se, h_ne, h_nw,
-            )
-            .is_some();
+        let sprite = Sprite::new(
+            level,
+            y,
+            scene_x,
+            scene_z,
+            yaw,
+            tile_x,
+            tile_x + width - 1,
+            tile_z,
+            tile_z + length - 1,
+            typecode,
+            info,
+            h_sw,
+            h_se,
+            h_ne,
+            h_nw,
+        );
+        let added = self.set_sprite(sprite, false).is_some();
         if added {
             self.bump_static_loc_generation();
         }
@@ -661,7 +691,10 @@ impl World {
     /// projectiles/spot-anims) and return its arena index so the render
     /// side can attach the (already-built, entity-state) `SceneModel` to
     /// its parallel `sprite_models` arena.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `World.addDynamic` argument list; called by the renderer and the integration tests"
+    )]
     pub fn add_dynamic(
         &mut self,
         level: i32,
@@ -685,7 +718,7 @@ impl World {
             if yaw > 1152 && yaw < 1920 {
                 x1 += 128;
             }
-            if yaw > 1664 || yaw < 384 {
+            if !(384..=1664).contains(&yaw) {
                 z0 -= 128;
             }
             if yaw > 128 && yaw < 896 {
@@ -698,27 +731,14 @@ impl World {
         x1 /= 128;
         z1 /= 128;
 
-        self.set_sprite(
-            x,
-            z,
-            y,
-            level,
-            x0,
-            z0,
-            x1 + 1 - x0,
-            z1 - z0 + 1,
-            typecode,
-            0,
-            yaw,
-            true,
-            0,
-            0,
-            0,
-            0,
-        )
+        let sprite = Sprite::new(level, y, x, z, yaw, x0, x1, z0, z1, typecode, 0, 0, 0, 0, 0);
+        self.set_sprite(sprite, true)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `World.addDynamic2` argument list; called by the renderer's entity pass"
+    )]
     pub fn add_dynamic2(
         &mut self,
         level: i32,
@@ -732,24 +752,11 @@ impl World {
         typecode: i32,
         yaw: i32,
     ) -> Option<usize> {
-        self.set_sprite(
-            x,
-            z,
-            y,
-            level,
-            min_tile_x,
-            min_tile_z,
-            max_tile_x + 1 - min_tile_x,
-            max_tile_z - min_tile_z + 1,
-            typecode,
-            0,
-            yaw,
-            true,
-            0,
-            0,
-            0,
-            0,
-        )
+        let sprite = Sprite::new(
+            level, y, x, z, yaw, min_tile_x, max_tile_x, min_tile_z, max_tile_z, typecode, 0, 0, 0,
+            0, 0,
+        );
+        self.set_sprite(sprite, true)
     }
 
     pub fn del_loc(&mut self, level: i32, x: i32, z: i32) {
@@ -1031,28 +1038,15 @@ impl World {
             })
             .unwrap_or(i32::MIN)
     }
-    #[allow(clippy::too_many_arguments)]
-    fn set_sprite(
-        &mut self,
-        x: i32,
-        z: i32,
-        y: i32,
-        level: i32,
-        tile_x: i32,
-        tile_z: i32,
-        tile_size_x: i32,
-        tile_size_z: i32,
-        typecode: i32,
-        info: i32,
-        yaw: i32,
-        dynamic: bool,
-        h_sw: i32,
-        h_se: i32,
-        h_ne: i32,
-        h_nw: i32,
-    ) -> Option<usize> {
-        for tx in tile_x..tile_x + tile_size_x {
-            for tz in tile_z..tile_z + tile_size_z {
+    /// `World.setSprite` from client-ts: link `sprite` into every tile of its
+    /// `min_tile`..=`max_tile` footprint, or place nothing when the footprint
+    /// leaves the map or a tile already holds five sprites.
+    fn set_sprite(&mut self, sprite: Sprite, dynamic: bool) -> Option<usize> {
+        let level = sprite.level;
+        let (min_tile_x, max_tile_x) = (sprite.min_tile_x, sprite.max_tile_x);
+        let (min_tile_z, max_tile_z) = (sprite.min_tile_z, sprite.max_tile_z);
+        for tx in min_tile_x..=max_tile_x {
+            for tz in min_tile_z..=max_tile_z {
                 if tx < 0 || tz < 0 || tx >= self.max_tile_x || tz >= self.max_tile_z {
                     return None;
                 }
@@ -1075,37 +1069,21 @@ impl World {
             index
         });
         self.last_sprite = Some(index);
-        self.sprites[index] = Some(Sprite::new(
-            level,
-            y,
-            x,
-            z,
-            yaw,
-            tile_x,
-            tile_x + tile_size_x - 1,
-            tile_z,
-            tile_z + tile_size_z - 1,
-            typecode,
-            info,
-            h_sw,
-            h_se,
-            h_ne,
-            h_nw,
-        ));
+        self.sprites[index] = Some(sprite);
 
-        for tx in tile_x..tile_x + tile_size_x {
-            for tz in tile_z..tile_z + tile_size_z {
+        for tx in min_tile_x..=max_tile_x {
+            for tz in min_tile_z..=max_tile_z {
                 let mut spans = 0i32;
-                if tx > tile_x {
+                if tx > min_tile_x {
                     spans |= 0x1;
                 }
-                if tx < tile_x + tile_size_x - 1 {
+                if tx < max_tile_x {
                     spans += 0x4;
                 }
-                if tz > tile_z {
+                if tz > min_tile_z {
                     spans += 0x8;
                 }
-                if tz < tile_z + tile_size_z - 1 {
+                if tz < max_tile_z {
                     spans += 0x2;
                 }
 
@@ -1438,19 +1416,25 @@ mod size_tests {
 #[cfg(test)]
 mod sprite_reuse_tests {
     use super::*;
+
+    /// A level-0 sprite covering the single tile `(tile, tile)`, centred on
+    /// it, with `typecode`.
+    fn tile_sprite(tile: i32, typecode: i32) -> Sprite {
+        let centre = tile * 128 + 64;
+        Sprite::new(
+            0, 0, centre, centre, 0, tile, tile, tile, tile, typecode, 0, 0, 0, 0, 0,
+        )
+    }
+
     #[test]
     fn dynamic_sprite_slots_stay_bounded_across_frames() {
         let mut world = World::new(vec![vec![vec![0; 5]; 5]], 4, 1, 4);
         assert_eq!(world.dynamic_sprite_storage_bytes(), 0);
         let mut render = crate::render::world::RenderWorld::new();
-        let static_index = world
-            .set_sprite(64, 64, 0, 0, 0, 0, 1, 1, 1, 0, 0, false, 0, 0, 0, 0)
-            .unwrap();
+        let static_index = world.set_sprite(tile_sprite(0, 1), false).unwrap();
         assert_eq!(world.dynamic_sprite_storage_bytes(), 0);
         for _ in 0..1000 {
-            let index = world
-                .set_sprite(192, 192, 0, 0, 1, 1, 1, 1, 2, 0, 0, true, 0, 0, 0, 0)
-                .unwrap();
+            let index = world.set_sprite(tile_sprite(1, 2), true).unwrap();
             render
                 .set_sprite_model(&world, index, None)
                 .expect("unscoped sprite clear stays within its render budget");
@@ -1475,10 +1459,7 @@ mod sprite_reuse_tests {
         world.reset_map();
         assert!(world.free_dynamic_sprites.is_empty());
         assert_eq!(world.last_sprite_index(), None);
-        assert_eq!(
-            world.set_sprite(64, 64, 0, 0, 0, 0, 1, 1, 3, 0, 0, true, 0, 0, 0, 0),
-            Some(0)
-        );
+        assert_eq!(world.set_sprite(tile_sprite(0, 3), true), Some(0));
         let independent = World::new(vec![vec![vec![0; 5]; 5]], 4, 1, 4);
         assert!(independent.sprites.is_empty());
         assert!(independent.free_dynamic_sprites.is_empty());
@@ -1487,12 +1468,8 @@ mod sprite_reuse_tests {
     #[test]
     fn detach_releases_draw_storage_and_keeps_static_scene_for_reattach() {
         let mut world = World::new(vec![vec![vec![0; 5]; 5]], 4, 1, 4);
-        let static_index = world
-            .set_sprite(64, 64, 0, 0, 0, 0, 1, 1, 1, 0, 0, false, 0, 0, 0, 0)
-            .unwrap();
-        let dynamic = world
-            .set_sprite(192, 192, 0, 0, 1, 1, 1, 1, 2, 0, 0, true, 0, 0, 0, 0)
-            .unwrap();
+        let static_index = world.set_sprite(tile_sprite(0, 1), false).unwrap();
+        let dynamic = world.set_sprite(tile_sprite(1, 2), true).unwrap();
         let generation = world.static_loc_generation();
         assert_eq!(world.dynamic_count(), 1);
         assert!(world.dynamic_sprite_storage_bytes() > 0);
@@ -1505,16 +1482,12 @@ mod sprite_reuse_tests {
         assert!(world.sprites[dynamic].is_none());
         assert_eq!(world.square(0, 1, 1).unwrap().sprite_count, 0);
         assert_eq!(world.free_dynamic_sprites, [dynamic]);
-        let reattached = world
-            .set_sprite(192, 192, 0, 0, 1, 1, 1, 1, 2, 0, 0, true, 0, 0, 0, 0)
-            .unwrap();
+        let reattached = world.set_sprite(tile_sprite(1, 2), true).unwrap();
         assert_eq!(reattached, dynamic);
         // A map reset discards old render indices before arena indices can
         // be reused by the replacement scene.
         world.reset_map();
-        let replacement = world
-            .set_sprite(64, 64, 0, 0, 0, 0, 1, 1, 3, 0, 0, false, 0, 0, 0, 0)
-            .unwrap();
+        let replacement = world.set_sprite(tile_sprite(0, 3), false).unwrap();
         world.dematerialize_overlay();
         assert_eq!(world.dynamic_sprite_storage_bytes(), 0);
         assert!(world.sprites[replacement].is_some());

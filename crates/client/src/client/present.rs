@@ -188,8 +188,7 @@ mod window {
         event_loop: EventLoop<()>,
         /// `Surface` borrows the display through `&Context`; keep it alive for
         /// the surface's lifetime even though nothing reads it after open.
-        #[allow(dead_code)]
-        context: softbuffer::Context<Arc<Window>>,
+        _context: softbuffer::Context<Arc<Window>>,
         surface: softbuffer::Surface<Arc<Window>, Arc<Window>>,
         window: Arc<Window>,
         /// `WindowEvent::MouseInput` carries no position; the last
@@ -221,7 +220,10 @@ mod window {
             let event_loop = EventLoop::builder().with_any_thread(true).build()?;
             #[cfg(not(all(windows, feature = "headed-fixture")))]
             let event_loop = EventLoop::new()?;
-            #[allow(deprecated)] // pump-based driver creates the window outside run_app
+            #[expect(
+                deprecated,
+                reason = "winit 0.30 pump driver creates the window before pumping, outside ApplicationHandler::resumed"
+            )]
             let window = Arc::new(
                 event_loop.create_window(
                     Window::default_attributes()
@@ -239,7 +241,7 @@ mod window {
             surface.resize(w, h)?;
             Ok(WinitWindow {
                 event_loop,
-                context,
+                _context: context,
                 surface,
                 window,
                 cursor: (-1, -1),

@@ -708,6 +708,7 @@ mod runtime_377;
 mod scene_residency;
 #[path = "zone_289.rs"]
 mod zone_289;
+use scene_residency::LocSlot;
 pub use scene_residency::{DerivedSlot, GroundObjects};
 
 /// Validated meaning, never a raw 274/289 opcode alias.
@@ -3170,6 +3171,15 @@ impl Client {
         }
     }
 
+    /// The OnDemand fetcher for the `maininit` prefetch passes. They run
+    /// only once `load_on_demand` returned one, and nothing on that path
+    /// clears `on_demand` again.
+    fn prefetch_on_demand(&mut self) -> &mut OnDemand {
+        self.on_demand
+            .as_mut()
+            .expect("maininit prefetch runs only with a loaded OnDemand")
+    }
+
     /// TS `Client.maininit` (819-1178): the one-shot loading screen — fetch
     /// the 8 JAG archives over HTTP (CRC-hit on the local cache), unpack
     /// config/interface, start OnDemand from the versionlist, and prefetch
@@ -3405,12 +3415,13 @@ impl Client {
         if self.on_demand.is_some() {
             if !snapshot_loaded {
                 self.report_progress(&mut progress, "Requesting animations", 65);
-                let anim_count = self.on_demand.as_ref().unwrap().get_file_count(1);
+                let on_demand = self.prefetch_on_demand();
+                let anim_count = on_demand.get_file_count(1);
                 for i in 0..anim_count {
-                    self.on_demand.as_mut().unwrap().request(1, i);
+                    on_demand.request(1, i);
                 }
-                while self.on_demand.as_ref().unwrap().remaining() > 0 {
-                    let done = anim_count - self.on_demand.as_ref().unwrap().remaining() as i32;
+                while self.prefetch_on_demand().remaining() > 0 {
+                    let done = anim_count - self.prefetch_on_demand().remaining() as i32;
                     // Report every pass (not only on progress): the callback
                     // pumps the window/audio, so a prefetch stall cannot
                     // beachball the headed client.
@@ -3432,10 +3443,11 @@ impl Client {
                 // 7711145). Live-verify used to urgent-request every
                 // `priority != 0` model on the bar; that skipped the title
                 // extra-files pass and made startup slower than Java.
-                self.on_demand.as_mut().unwrap().request_all_models();
-                let model_total = self.on_demand.as_ref().unwrap().remaining() as i32;
-                while self.on_demand.as_ref().unwrap().remaining() > 0 {
-                    let done = model_total - self.on_demand.as_ref().unwrap().remaining() as i32;
+                let on_demand = self.prefetch_on_demand();
+                on_demand.request_all_models();
+                let model_total = on_demand.remaining() as i32;
+                while self.prefetch_on_demand().remaining() > 0 {
+                    let done = model_total - self.prefetch_on_demand().remaining() as i32;
                     self.report_progress(
                         &mut progress,
                         &format!("Loading models - {}%", (done * 100) / model_total.max(1)),
@@ -3451,17 +3463,18 @@ impl Client {
             self.report_progress(&mut progress, "Requesting maps", 75);
             const LUMBRIDGE_SQUARES: [(i32, i32); 6] =
                 [(47, 48), (48, 48), (49, 48), (47, 47), (48, 47), (48, 148)];
+            let on_demand = self.prefetch_on_demand();
             for (x, z) in LUMBRIDGE_SQUARES {
                 for ty in [0, 1] {
-                    let file = self.on_demand.as_ref().unwrap().get_map_file(x, z, ty);
+                    let file = on_demand.get_map_file(x, z, ty);
                     if file != -1 {
-                        self.on_demand.as_mut().unwrap().request(3, file);
+                        on_demand.request(3, file);
                     }
                 }
             }
-            let map_total = self.on_demand.as_ref().unwrap().remaining() as i32;
-            while self.on_demand.as_ref().unwrap().remaining() > 0 {
-                let done = map_total - self.on_demand.as_ref().unwrap().remaining() as i32;
+            let map_total = on_demand.remaining() as i32;
+            while self.prefetch_on_demand().remaining() > 0 {
+                let done = map_total - self.prefetch_on_demand().remaining() as i32;
                 self.report_progress(
                     &mut progress,
                     &format!("Loading maps - {}%", (done * 100) / map_total.max(1)),
@@ -3478,9 +3491,7 @@ impl Client {
             if !snapshot_loaded {
                 let members = self.config.members;
                 let lowmem = self.config.lowmem;
-                self.on_demand
-                    .as_mut()
-                    .unwrap()
+                self.prefetch_on_demand()
                     .prefetch_extra_files(members, lowmem);
                 // Prefetch is not in remaining(). Cache-hit extra models post
                 // Completed on the worker; drain them so CLI login (no title
@@ -4198,8 +4209,8 @@ impl Client {
     /// the messages. Reconnect is `lost_con`'s problem.
     fn fail_title_login(&mut self, e: LoginError, reconnect: bool) -> LoginError {
         if !reconnect {
-            self.login_mes1 = e.mes1.clone();
-            self.login_mes2 = e.mes2.clone();
+            self.login_mes1.clone_from(&e.mes1);
+            self.login_mes2.clone_from(&e.mes2);
             self.loginscreen = 2;
         }
         e
@@ -4288,7 +4299,10 @@ impl Client {
     /// slice 5; the anticheat oplogic counters are `Client` fields (the TS
     /// statics). The `USEHELD_START`/`TGT_BUTTON` arms return before the
     /// trailing `use_mode`/`target_mode` wipe so Use/Target stays armed.
-    #[allow(non_snake_case)] // Java name kept for the RawClient mapping
+    #[expect(
+        non_snake_case,
+        reason = "Java/TS `doAction` name kept for the RawClient mapping; called by client-adapter and the integration tests"
+    )]
     pub fn doAction(&mut self, option_id: i32) {
         if option_id < 0 {
             return;
@@ -5373,7 +5387,6 @@ impl Client {
     /// p2(z + base) p2(locId)`. The `ANTICHEAT_CYCLELOGIC2` blob's
     /// `Math.random` payload is written with fixed values (deterministic;
     /// the threshold is far beyond any test run).
-    #[allow(non_snake_case)] // Java name kept for the RawClient mapping
     fn interact_with_loc(&mut self, x: i32, z: i32, typecode: i32, opcode: i32) -> bool {
         let Some((px, pz)) = self
             .local_player
@@ -5482,8 +5495,14 @@ impl Client {
     /// MOVE_GAMECLICK / MOVE_MINIMAPCLICK / MOVE_OPCLICK packet as the
     /// original. `r#type` matches the TS `type` parameter (0 walk, 1 minimap,
     /// 2 op).
-    #[allow(non_snake_case)] // Java name kept for the RawClient mapping
-    #[allow(clippy::too_many_arguments)] // Java/TS tryMove signature is fixed
+    #[expect(
+        non_snake_case,
+        reason = "Java/TS `tryMove` name kept for the RawClient mapping; called by client-adapter and the integration tests"
+    )]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Java/TS `tryMove` parameter list is fixed; called by client-adapter and the integration tests"
+    )]
     pub fn tryMove(
         &mut self,
         src_x: i32,
@@ -7227,21 +7246,13 @@ impl Client {
 
     /// `addFriend` from client-ts (11492): check the free/member cap, the
     /// friend and ignore lists, then add locally and send `FRIENDLIST_ADD`
-    /// with the p8 userhash. A hash of 0 is ignored (TS). The two identical
-    /// cap messages are kept as TS branches them.
-    #[allow(clippy::if_same_then_else)]
+    /// with the p8 userhash. A hash of 0 is ignored (TS). TS branches the
+    /// free (100) and member (200) caps separately with the same message.
     pub fn add_friend(&mut self, userhash: i64) {
         if userhash == 0 {
             return;
         }
-        if self.friend_count >= 100 && self.members_account != 1 {
-            self.add_chat(
-                0,
-                "Your friendlist is full. Max of 100 for free users, and 200 for members",
-                "",
-            );
-            return;
-        } else if self.friend_count >= 200 {
+        if (self.friend_count >= 100 && self.members_account != 1) || self.friend_count >= 200 {
             self.add_chat(
                 0,
                 "Your friendlist is full. Max of 100 for free users, and 200 for members",
@@ -7448,15 +7459,12 @@ impl Client {
     /// (`world > 0`) / logout (`world === 0`) type-5 chat and a side redraw;
     /// a new friend is appended (200 cap). Then the bubble sort moves
     /// same-world friends to the front, with offline (world 0) friends last.
-    /// The row swap needs temps: two runtime-indexed array elements cannot
-    /// be mutably borrowed at once.
     pub fn apply_update_friendlist(&mut self, payload: &mut Packet) {
         let username = payload.g8();
         let world = payload.g1();
         self.update_friend_377_289(username, world);
     }
 
-    #[allow(clippy::manual_swap)]
     pub(super) fn update_friend_377_289(&mut self, username: i64, world: i32) {
         let mut display_name = Some(JString::to_screen_name(&JString::to_raw_username(username)));
         for i in 0..self.friend_count {
@@ -7497,18 +7505,10 @@ impl Client {
                     || (self.friend_node_id[i as usize] == 0
                         && self.friend_node_id[(i + 1) as usize] != 0)
                 {
-                    let old_world = self.friend_node_id[i as usize];
-                    self.friend_node_id[i as usize] = self.friend_node_id[(i + 1) as usize];
-                    self.friend_node_id[(i + 1) as usize] = old_world;
-
-                    let old_name = std::mem::take(&mut self.friend_username[i as usize]);
-                    self.friend_username[i as usize] =
-                        std::mem::take(&mut self.friend_username[(i + 1) as usize]);
-                    self.friend_username[(i + 1) as usize] = old_name;
-
-                    let old_userhash = self.friend_userhash[i as usize];
-                    self.friend_userhash[i as usize] = self.friend_userhash[(i + 1) as usize];
-                    self.friend_userhash[(i + 1) as usize] = old_userhash;
+                    let (row, next) = (i as usize, (i + 1) as usize);
+                    self.friend_node_id.swap(row, next);
+                    self.friend_username.swap(row, next);
+                    self.friend_userhash.swap(row, next);
 
                     self.redraw_side = true;
                     sorted = false;
@@ -8065,7 +8065,8 @@ impl Client {
                     com.text = String::new();
                     com.button_type = 0;
                 } else {
-                    com.text = self.friend_username[client_code as usize].clone();
+                    com.text
+                        .clone_from(&self.friend_username[client_code as usize]);
                     com.button_type = 1;
                 }
             }
@@ -8147,7 +8148,7 @@ impl Client {
             // then show the one for the gender being switched to.
             if self.idk_design_button1.is_none() {
                 self.idk_design_button1 = Some(com.graphic_name.clone());
-                self.idk_design_button2 = Some(graphic2_name.clone());
+                self.idk_design_button2 = Some(graphic2_name);
             }
             if self.idk_design_gender {
                 com.graphic_name = self.idk_design_button2.clone().unwrap_or_default();
@@ -8158,7 +8159,7 @@ impl Client {
             // TS 10832-10842.
             if self.idk_design_button1.is_none() {
                 self.idk_design_button1 = Some(com.graphic_name.clone());
-                self.idk_design_button2 = Some(graphic2_name.clone());
+                self.idk_design_button2 = Some(graphic2_name);
             }
             if self.idk_design_gender {
                 com.graphic_name = self.idk_design_button1.clone().unwrap_or_default();
@@ -8189,7 +8190,7 @@ impl Client {
                         match self.days_since_login {
                             0 => com.text.push_str("earlier today"),
                             1 => com.text.push_str("yesterday"),
-                            days => write!(com.text, "{days} days ago").unwrap(),
+                            days => write!(com.text, "{days} days ago").expect("writing to String"),
                         }
                         com.text.push_str(" from: ");
                         if let Some(dns) = &self.last_login_dns_display {
@@ -8200,7 +8201,7 @@ impl Client {
                                 "{}",
                                 std::net::Ipv4Addr::from(self.last_login_ip as u32)
                             )
-                            .unwrap();
+                            .expect("writing to String");
                         }
                     }
                 }
@@ -8215,7 +8216,7 @@ impl Client {
                     }
                     count if count > 1 => {
                         com.text.clear();
-                        write!(com.text, "{count} unread messages").unwrap();
+                        write!(com.text, "{count} unread messages").expect("writing to String");
                         com.colour = 65280;
                     }
                     _ => {}
@@ -8238,7 +8239,7 @@ impl Client {
                         match days {
                             0 => com.text.push_str("Earlier today"),
                             1 => com.text.push_str("Yesterday"),
-                            _ => write!(com.text, "{days} days ago").unwrap(),
+                            _ => write!(com.text, "{days} days ago").expect("writing to String"),
                         }
                         com.text.push_str(" you changed your recovery questions");
                     }
@@ -10488,13 +10489,12 @@ impl Client {
             let mut data = vec![0u8; length];
             buf.gdata(length, 0, &mut data);
 
-            self.player_appearance_buffer[index] = Some(Box::new(Packet::new(data)));
+            let mut appearance = Box::new(Packet::new(data));
             if let Some(player) = player.as_mut() {
-                let mut appearance = self.player_appearance_buffer[index].take().unwrap();
                 appearance.pos = 0;
                 player.set_appearance(&mut appearance, &self.cache);
-                self.player_appearance_buffer[index] = Some(appearance);
             }
+            self.player_appearance_buffer[index] = Some(appearance);
         }
 
         if mask & player_update::ANIM != 0 {
@@ -10617,14 +10617,15 @@ impl Client {
                 }
                 if !ignored && self.chat_disabled == 0 {
                     let uncompressed = WordPack::unpack(buf, length as usize);
-                    filtered = Some(WordFilter::filter(&uncompressed));
+                    let text = WordFilter::filter(&uncompressed);
                     if chat_type == 2 || chat_type == 3 {
-                        self.add_chat(1, filtered.as_deref().unwrap(), &format!("@cr2@{name}"));
+                        self.add_chat(1, &text, &format!("@cr2@{name}"));
                     } else if chat_type == 1 {
-                        self.add_chat(1, filtered.as_deref().unwrap(), &format!("@cr1@{name}"));
+                        self.add_chat(1, &text, &format!("@cr1@{name}"));
                     } else {
-                        self.add_chat(2, filtered.as_deref().unwrap(), &name);
+                        self.add_chat(2, &text, &name);
                     }
+                    filtered = Some(text);
                 }
             }
             // Ignored/disabled chat still skips the payload (unpack stops
@@ -10640,7 +10641,7 @@ impl Client {
             };
             if let Some(filtered) = filtered {
                 if let Some(player) = player {
-                    player.chat_message = Some(filtered.clone());
+                    player.chat_message = Some(filtered);
                     player.chat_colour = colour_effect >> 8;
                     player.chat_effect = colour_effect & 0xff;
                     player.chat_timer = 150;
@@ -10850,11 +10851,7 @@ impl Client {
             }
             let index = index as usize;
 
-            if self.npc[index].is_none() {
-                self.npc[index] = Some(Box::new(ClientNpc::default()));
-            }
-
-            let npc = self.npc[index].as_mut().unwrap();
+            let npc = self.npc[index].get_or_insert_with(|| Box::new(ClientNpc::default()));
             self.npc_ids[self.npc_count as usize] = index as i32;
             self.npc_count += 1;
             npc.cycle = self.loop_cycle;
@@ -11074,18 +11071,13 @@ impl Client {
                     && x < BuildArea::SIZE
                     && z < BuildArea::SIZE
                 {
-                    let layer = LOC_SHAPE_TO_LAYER[shape as usize];
-                    self.loc_change_create(
-                        self.minusedlevel,
+                    let slot = LocSlot {
+                        level: self.minusedlevel,
+                        layer: LOC_SHAPE_TO_LAYER[shape as usize],
                         x,
                         z,
-                        layer,
-                        id,
-                        shape,
-                        rotate,
-                        0,
-                        -1,
-                    );
+                    };
+                    self.loc_change_create(slot, id, shape, rotate, 0, -1);
                 }
             }
             ServerProt::LOC_DEL => {
@@ -11102,18 +11094,13 @@ impl Client {
                     && x < BuildArea::SIZE
                     && z < BuildArea::SIZE
                 {
-                    let layer = LOC_SHAPE_TO_LAYER[shape as usize];
-                    self.loc_change_create(
-                        self.minusedlevel,
+                    let slot = LocSlot {
+                        level: self.minusedlevel,
+                        layer: LOC_SHAPE_TO_LAYER[shape as usize],
                         x,
                         z,
-                        layer,
-                        -1,
-                        shape,
-                        rotate,
-                        0,
-                        -1,
-                    );
+                    };
+                    self.loc_change_create(slot, -1, shape, rotate, 0, -1);
                 }
             }
             ServerProt::LOC_ANIM => {
@@ -11415,17 +11402,13 @@ impl Client {
                             height_nw,
                             -1,
                         ) {
-                            self.loc_change_create(
-                                self.minusedlevel,
+                            let slot = LocSlot {
+                                level: self.minusedlevel,
+                                layer,
                                 x,
                                 z,
-                                layer,
-                                -1,
-                                0,
-                                0,
-                                t1 + 1,
-                                t2 + 1,
-                            );
+                            };
+                            self.loc_change_create(slot, -1, 0, 0, t1 + 1, t2 + 1);
 
                             let loc = self.cache.loc(id as usize);
                             let mut width = loc.width;
@@ -11518,7 +11501,10 @@ impl Client {
     /// Stays on `Client` (task 2b): the sim's menu walk
     /// (`add_component_options`) applies the scrollbar input each frame;
     /// the renderer's `draw_side` calls it for the chat scrollbar.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "TS `doScrollbar` parameter list; also called by the CPU renderer and the hud integration test"
+    )]
     pub fn do_scrollbar(
         &mut self,
         x: i32,
@@ -11984,7 +11970,7 @@ impl Client {
                 if key == -1 {
                     break;
                 }
-                let valid = char::from_u32(key as u32).is_some_and(|c| TITLE_CHARSET.contains(c));
+                let typed = char::from_u32(key as u32).filter(|&c| TITLE_CHARSET.contains(c));
 
                 if self.login_select == 0 {
                     if key == 8 && !self.login_user.is_empty() {
@@ -11995,8 +11981,8 @@ impl Client {
                         self.login_select = 1;
                     }
 
-                    if valid {
-                        self.login_user.push(char::from_u32(key as u32).unwrap());
+                    if let Some(c) = typed {
+                        self.login_user.push(c);
                     }
 
                     if self.login_user.len() > 12 {
@@ -12011,8 +11997,8 @@ impl Client {
                         self.login_select = 0;
                     }
 
-                    if valid {
-                        self.login_pass.push(char::from_u32(key as u32).unwrap());
+                    if let Some(c) = typed {
+                        self.login_pass.push(c);
                     }
 
                     if self.login_pass.len() > 20 {
@@ -12167,13 +12153,14 @@ impl Client {
                 && self.report_abuse_input.encode_utf16().count() < 12
             {
                 self.report_abuse_input
-                    .push(char::from_u32(key as u32).unwrap());
+                    .push(char::from_u32(key as u32).expect("key range-checked to ASCII"));
             }
             return;
         }
         if self.social_input_open {
             if (32..=122).contains(&key) && self.social_input.len() < 80 {
-                self.social_input.push(char::from_u32(key as u32).unwrap());
+                self.social_input
+                    .push(char::from_u32(key as u32).expect("key range-checked to ASCII"));
                 self.redraw_chat = true;
             }
             if key == 8 && !self.social_input.is_empty() {
@@ -12248,7 +12235,8 @@ impl Client {
         // RESUME_P_COUNTDIALOG.
         if self.dialog_input_open {
             if (48..=57).contains(&key) && self.dialog_input.len() < 10 {
-                self.dialog_input.push(char::from_u32(key as u32).unwrap());
+                self.dialog_input
+                    .push(char::from_u32(key as u32).expect("key range-checked to ASCII"));
                 self.redraw_chat = true;
             }
 
@@ -12280,7 +12268,8 @@ impl Client {
             && (key <= 122 || (self.chat_input.starts_with("::") && key <= 126))
             && self.chat_input.len() < 80
         {
-            self.chat_input.push(char::from_u32(key as u32).unwrap());
+            self.chat_input
+                .push(char::from_u32(key as u32).expect("key range-checked to ASCII"));
             self.redraw_chat = true;
         }
 
@@ -13311,10 +13300,7 @@ impl Client {
                             loc.new_shape,
                         ))
                 {
-                    let level = loc.level;
-                    let layer = loc.layer;
-                    let x = loc.x;
-                    let z = loc.z;
+                    let slot = LocSlot::of(loc);
                     let new_type = loc.new_type;
                     let new_shape = loc.new_shape;
                     let new_angle = loc.new_angle;
@@ -13323,7 +13309,7 @@ impl Client {
                             && loc.old_angle == loc.new_angle
                             && loc.old_shape == loc.new_shape);
                     loc.start_time = -1;
-                    self.loc_change_unchecked(level, layer, x, z, new_type, new_shape, new_angle);
+                    self.loc_change_unchecked(slot, new_type, new_shape, new_angle);
                     if unlink {
                         self.loc_changes.unlink_last();
                     }
@@ -13331,14 +13317,11 @@ impl Client {
             } else if loc.old_type < 0
                 || ClientBuild::change_loc_available(&self.cache, loc.old_type, loc.old_shape)
             {
-                let level = loc.level;
-                let layer = loc.layer;
-                let x = loc.x;
-                let z = loc.z;
+                let slot = LocSlot::of(loc);
                 let old_type = loc.old_type;
                 let old_shape = loc.old_shape;
                 let old_angle = loc.old_angle;
-                self.loc_change_unchecked(level, layer, x, z, old_type, old_shape, old_angle);
+                self.loc_change_unchecked(slot, old_type, old_shape, old_angle);
                 self.loc_changes.unlink_last();
             }
 
@@ -14270,7 +14253,10 @@ impl Client {
             self.midi_song = -1;
             self.next_music_delay = 0;
             self.wave_count = 0;
-            self.waves.lock().unwrap().stop();
+            self.waves
+                .lock()
+                .expect("wave playback lock poisoned")
+                .stop();
         } else {
             self.jagfx = Self::unpack_jagfx(&self.session_cache_dir(), false, self.revision);
         }
@@ -14349,19 +14335,31 @@ impl Client {
     /// current song out, swapping in `music_tick` once the ramp hits the
     /// floor.
     pub fn save_midi(&mut self, data: &[u8], fading: bool) {
-        let play_now = !fading || !self.midi_playing || !self.midi.lock().unwrap().is_playing();
+        let play_now = !fading
+            || !self.midi_playing
+            || !self.midi.lock().expect("midi lock poisoned").is_playing();
         if play_now {
             if self.play_midi(data, self.midi_volume, fading) {
-                self.fade.lock().unwrap().finish_fade(self.midi_volume);
+                self.fade
+                    .lock()
+                    .expect("midi fade lock poisoned")
+                    .finish_fade(self.midi_volume);
                 self.midi_playing = true;
                 self.midi_pending = None;
-                self.midi_deferred = self.midi.lock().unwrap().awaiting_sound_font();
+                self.midi_deferred = self
+                    .midi
+                    .lock()
+                    .expect("midi lock poisoned")
+                    .awaiting_sound_font();
             }
             // A rejected play keeps the old state: no gain restore, no
             // `midi_playing`, and any held pending swap survives.
         } else {
             self.midi_pending = Some((data.to_vec(), self.midi_volume));
-            self.fade.lock().unwrap().fade_out();
+            self.fade
+                .lock()
+                .expect("midi fade lock poisoned")
+                .fade_out();
         }
     }
 
@@ -14373,16 +14371,20 @@ impl Client {
     /// another short lock. Backends without a preparer just `play` under
     /// the lock.
     fn play_midi(&self, data: &[u8], volume: i32, fading: bool) -> bool {
-        let preparer = self.midi.lock().unwrap().preparer();
+        let preparer = self.midi.lock().expect("midi lock poisoned").preparer();
         match preparer {
             Some(prepare) => {
                 let song = prepare(data);
                 self.midi
                     .lock()
-                    .unwrap()
+                    .expect("midi lock poisoned")
                     .play_prepared(song, volume, fading)
             }
-            None => self.midi.lock().unwrap().play(data, volume, fading),
+            None => self
+                .midi
+                .lock()
+                .expect("midi lock poisoned")
+                .play(data, volume, fading),
         }
     }
 
@@ -14394,12 +14396,20 @@ impl Client {
         if self.midi_deferred {
             self.start_deferred_midi();
         }
-        if !self.fade.lock().unwrap().swap_due() {
+        if !self
+            .fade
+            .lock()
+            .expect("midi fade lock poisoned")
+            .swap_due()
+        {
             return;
         }
         if let Some((data, volume)) = self.midi_pending.take() {
             if self.play_midi(&data, volume, false) {
-                self.fade.lock().unwrap().finish_fade(volume);
+                self.fade
+                    .lock()
+                    .expect("midi fade lock poisoned")
+                    .finish_fade(volume);
             }
             // A rejected swap-in leaves the fade at the floor: the new song
             // never started, so the old song must not come back at volume.
@@ -14413,13 +14423,13 @@ impl Client {
     /// accepted, so only a failed start needs undoing.
     fn start_deferred_midi(&mut self) {
         let (start, still_held) = {
-            let mut midi = self.midi.lock().unwrap();
+            let mut midi = self.midi.lock().expect("midi lock poisoned");
             (midi.take_deferred_start(), midi.awaiting_sound_font())
         };
         self.midi_deferred = still_held;
         if let Some(start) = start {
             let song = start();
-            let mut midi = self.midi.lock().unwrap();
+            let mut midi = self.midi.lock().expect("midi lock poisoned");
             if !midi.play_prepared(song, self.midi_volume, false) {
                 self.midi_playing = false;
             }
@@ -14432,8 +14442,11 @@ impl Client {
     /// any pending zone-song swap is dropped.
     pub fn stop_midi(&mut self) {
         self.midi_fading = false;
-        self.fade.lock().unwrap().stop_hard();
-        self.midi.lock().unwrap().stop();
+        self.fade
+            .lock()
+            .expect("midi fade lock poisoned")
+            .stop_hard();
+        self.midi.lock().expect("midi lock poisoned").stop();
         self.midi_pending = None;
         self.midi_playing = false;
         self.midi_deferred = false;
@@ -14446,7 +14459,10 @@ impl Client {
     pub fn set_midi_volume(&mut self, active: bool, volume: i32) {
         self.midi_volume = volume;
         if active {
-            self.fade.lock().unwrap().set_target_vol(volume);
+            self.fade
+                .lock()
+                .expect("midi fade lock poisoned")
+                .set_target_vol(volume);
         }
     }
 
@@ -14549,7 +14565,10 @@ impl Client {
                 _ => {}
             }
             if self.wave_enabled {
-                self.waves.lock().unwrap().set_volume(self.wave_volume);
+                self.waves
+                    .lock()
+                    .expect("wave playback lock poisoned")
+                    .set_volume(self.wave_volume);
             }
             return;
         }
@@ -14605,7 +14624,10 @@ impl Client {
                 let id = self.wave_ids[wave];
                 let loops = self.wave_loops[wave];
                 if id == self.last_wave_id && loops == self.last_wave_loops {
-                    self.waves.lock().unwrap().replay();
+                    self.waves
+                        .lock()
+                        .expect("wave playback lock poisoned")
+                        .replay();
                 } else {
                     let last_start = self.last_wave_start;
                     let last_len = self.last_wave_len;
@@ -14622,7 +14644,8 @@ impl Client {
                                 samples.push(((b as i16) - 128) << 8);
                             }
                             let old_samples = {
-                                let mut playback = self.waves.lock().unwrap();
+                                let mut playback =
+                                    self.waves.lock().expect("wave playback lock poisoned");
                                 playback.replace(samples)
                             };
                             // A previous wave can be 882 KiB. Free it only
@@ -15229,7 +15252,11 @@ mod dead_server_watchdog {
     fn stale_last_response_fires_lost_con_in_one_game_loop_pass() {
         let (mut c, _environment) = client_at_dead_port();
         c.ingame = true;
-        c.last_response = Some(Instant::now() - Duration::from_secs(16));
+        c.last_response = Some(
+            Instant::now()
+                .checked_sub(Duration::from_secs(16))
+                .expect("monotonic clock is past sixteen seconds"),
+        );
         // One pass (the cadence of a parked host slot) must fire the
         // watchdog — the wall-clock fix: 750 pass-counted frames at one
         // pass per ~600 ms would have taken ~450 s instead.
@@ -15253,7 +15280,11 @@ mod dead_server_watchdog {
     fn watchdog_stays_quiet_until_the_bound_elapses() {
         let (mut c, _environment) = client_at_dead_port();
         c.ingame = true;
-        c.last_response = Some(Instant::now() - Duration::from_secs(14));
+        c.last_response = Some(
+            Instant::now()
+                .checked_sub(Duration::from_secs(14))
+                .expect("monotonic clock is past fourteen seconds"),
+        );
         c.game_loop();
         assert!(c.ingame, "14 s (< 15 s bound) must not trip the watchdog");
     }
@@ -15269,7 +15300,11 @@ mod dead_server_watchdog {
         c.stream = Some(stream);
         c.ptype = -1;
         c.ingame = true;
-        c.last_response = Some(Instant::now() - Duration::from_secs(30));
+        c.last_response = Some(
+            Instant::now()
+                .checked_sub(Duration::from_secs(30))
+                .expect("monotonic clock is past thirty seconds"),
+        );
         let (mut server, _) = listener.accept().unwrap();
         // UPDATE_REBOOT_TIMER: one header byte + two payload bytes.
         server.write_all(&[89, 0, 10]).unwrap();

@@ -233,7 +233,11 @@ mod tests {
     fn late_render_event_cannot_escape_deadline() {
         let mut t = GroundTrace::new();
         t.tick(1, 260, 138);
-        t.attempt = Some(Instant::now() - Duration::from_secs(11));
+        t.attempt = Some(
+            Instant::now()
+                .checked_sub(Duration::from_secs(11))
+                .expect("monotonic clock is past eleven seconds"),
+        );
         t.event("post_render", &[("x", 50)]);
         assert!(t.done);
         assert_eq!(t.seen, 0);

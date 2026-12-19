@@ -23,7 +23,7 @@ static GPU: Mutex<GpuBytes> = Mutex::new(GpuBytes {
     peak: 0,
 });
 pub fn gpu_bytes() -> GpuBytes {
-    *GPU.lock().unwrap()
+    *GPU.lock().expect("GPU byte ledger lock poisoned")
 }
 pub struct Allocation {
     buffers: u64,
@@ -37,7 +37,7 @@ impl Allocation {
             (0, 0)
         };
         if buffers + textures > 0 {
-            let mut g = GPU.lock().unwrap();
+            let mut g = GPU.lock().expect("GPU byte ledger lock poisoned");
             g.buffers += buffers;
             g.textures += textures;
             g.peak = g.peak.max(g.buffers + g.textures);
@@ -48,7 +48,7 @@ impl Allocation {
 impl Drop for Allocation {
     fn drop(&mut self) {
         if self.buffers + self.textures > 0 {
-            let mut g = GPU.lock().unwrap();
+            let mut g = GPU.lock().expect("GPU byte ledger lock poisoned");
             g.buffers -= self.buffers;
             g.textures -= self.textures;
         }

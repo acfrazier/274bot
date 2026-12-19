@@ -174,6 +174,28 @@ impl Drop for TryMoveLease {
     }
 }
 
+/// The tile and layer a loc change addresses: the `level`/`layer`/`x`/`z`
+/// arguments of client-ts `locChangeCreate` and `locChangeUnchecked`.
+#[derive(Clone, Copy)]
+pub(super) struct LocSlot {
+    pub(super) level: i32,
+    pub(super) layer: i32,
+    pub(super) x: i32,
+    pub(super) z: i32,
+}
+
+impl LocSlot {
+    /// The slot a queued loc change addresses.
+    pub(super) fn of(loc: &LocChange) -> Self {
+        Self {
+            level: loc.level,
+            layer: loc.layer,
+            x: loc.x,
+            z: loc.z,
+        }
+    }
+}
+
 /// The owned output of one scene build.
 struct SceneBuild {
     world: Box<World>,
@@ -1095,13 +1117,11 @@ impl Client {
     /// `locChangeCreate(level, x, z, layer, type, shape, angle, startTime,
     /// endTime)` from client-ts (7396): reuse the tile's queued node when
     /// one exists, otherwise snapshot the old appearance and push a new one.
-    #[allow(clippy::field_reassign_with_default, clippy::too_many_arguments)]
+    /// The queued-node match compares `minusedlevel`, not `slot.level`, as
+    /// TS does.
     pub(super) fn loc_change_create(
         &mut self,
-        level: i32,
-        x: i32,
-        z: i32,
-        layer: i32,
+        slot: LocSlot,
         r#type: i32,
         shape: i32,
         angle: i32,
@@ -1110,7 +1130,11 @@ impl Client {
     ) {
         let mut next = self.loc_changes.head();
         while let Some(loc) = next {
-            if loc.level == self.minusedlevel && loc.x == x && loc.z == z && loc.layer == layer {
+            if loc.level == self.minusedlevel
+                && loc.x == slot.x
+                && loc.z == slot.z
+                && loc.layer == slot.layer
+            {
                 loc.new_type = r#type;
                 loc.new_shape = shape;
                 loc.new_angle = angle;
@@ -1121,17 +1145,19 @@ impl Client {
             next = self.loc_changes.next_node();
         }
 
-        let mut loc = LocChange::default();
-        loc.level = level;
-        loc.layer = layer;
-        loc.x = x;
-        loc.z = z;
+        let mut loc = LocChange {
+            level: slot.level,
+            layer: slot.layer,
+            x: slot.x,
+            z: slot.z,
+            new_type: r#type,
+            new_shape: shape,
+            new_angle: angle,
+            start_time,
+            end_time,
+            ..LocChange::default()
+        };
         self.loc_change_set_old(&mut loc);
-        loc.new_type = r#type;
-        loc.new_shape = shape;
-        loc.new_angle = angle;
-        loc.start_time = start_time;
-        loc.end_time = end_time;
         self.loc_changes.push(loc);
     }
 
@@ -1176,17 +1202,8 @@ impl Client {
     /// overflow check returns after the delete, before any collision or
     /// placement work. The change lands in the loc overlay (and the 3D
     /// world when one is resident); a collision edit copies only its plane.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn loc_change_unchecked(
-        &mut self,
-        level: i32,
-        layer: i32,
-        x: i32,
-        z: i32,
-        id: i32,
-        shape: i32,
-        angle: i32,
-    ) {
+    pub(super) fn loc_change_unchecked(&mut self, slot: LocSlot, id: i32, shape: i32, angle: i32) {
+        let LocSlot { level, layer, x, z } = slot;
         if x < 1 || z < 1 || x > 102 || z > 102 {
             return;
         }

@@ -1,5 +1,4 @@
 // Shared by unit and integration test targets, which use different subsets.
-#![allow(dead_code)]
 
 use std::fs;
 use std::net::{SocketAddr, TcpListener, TcpStream};

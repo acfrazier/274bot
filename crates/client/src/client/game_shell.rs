@@ -160,14 +160,14 @@ impl GameShell {
 
     fn publish_mouse(&mut self) {
         let shared = self.mouse_samples.get_or_insert_with(Default::default);
-        shared.lock().unwrap().position = (self.mouse_x, self.mouse_y);
+        shared.lock().expect("mouse samples lock poisoned").position = (self.mouse_x, self.mouse_y);
     }
 
     /// One recorder observation. Window drivers normally use the scoped timer.
     pub fn sample_mouse(&mut self) {
         self.publish_mouse();
         if let Some(shared) = &self.mouse_samples {
-            shared.lock().unwrap().sample();
+            shared.lock().expect("mouse samples lock poisoned").sample();
         }
     }
 

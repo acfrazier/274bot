@@ -4,10 +4,6 @@
 // Each private method is ported 1:1, including the TS control flow that is
 // unreachable (the webclient reimplementation kept the Java structure with
 // mangled state); those branches are marked so they are not "fixed" later.
-// Keep the TS comparison/branch text, so the port-fidelity lints are allowed
-// at module level (same as dash3d/mod.rs).
-#![allow(clippy::if_same_then_else)]
-#![allow(clippy::manual_range_contains)]
 use std::sync::OnceLock;
 
 use crate::io::{JagFile, Packet};
@@ -186,9 +182,8 @@ impl WordFilter {
 
     // TS quirk: `startIndex` is recomputed every iteration (the Java `var3`
     // run counter was lost in the reimplementation), so this never masks and
-    // only advances `currentIndex` past the number runs. Ported as-is,
-    // including the dead `startIndex = 0` write TS keeps after the no-op if.
-    #[allow(unused_assignments)]
+    // only advances `currentIndex` past the number runs. Ported as-is, apart
+    // from TS's dead `startIndex = 0` reset after the mask.
     fn filter_fragments(chars: &mut [char]) {
         let mut current_index: i32 = 0;
         while (current_index as usize) < chars.len() {
@@ -224,7 +219,6 @@ impl WordFilter {
             }
             if start_index == 4 {
                 Self::mask_chars(number_index, current_index, chars);
-                start_index = 0;
             }
             current_index = Self::index_of_non_number(current_index, chars);
         }
@@ -300,22 +294,19 @@ impl WordFilter {
         chars.len() as i32
     }
 
+    // TS tests these pairs as separate `else if` arms in this order;
+    // consecutive arms with the same result are joined with `||`.
     fn get_emulated_domain_char_len(next_char: char, domain_char: char, current_char: char) -> i32 {
-        if domain_char == current_char {
-            return 1;
-        } else if domain_char == 'o' && current_char == '0' {
+        if domain_char == current_char || (domain_char == 'o' && current_char == '0') {
             return 1;
         } else if domain_char == 'o' && current_char == '(' && next_char == ')' {
             return 2;
-        } else if domain_char == 'c'
-            && (current_char == '(' || current_char == '<' || current_char == '[')
+        } else if (domain_char == 'c'
+            && (current_char == '(' || current_char == '<' || current_char == '['))
+            || (domain_char == 'e' && current_char == '€')
+            || (domain_char == 's' && current_char == '$')
+            || (domain_char == 'l' && current_char == 'i')
         {
-            return 1;
-        } else if domain_char == 'e' && current_char == '€' {
-            return 1;
-        } else if domain_char == 's' && current_char == '$' {
-            return 1;
-        } else if domain_char == 'l' && current_char == 'i' {
             return 1;
         }
         0
@@ -583,7 +574,7 @@ impl WordFilter {
         if bad_char == current_char {
             return 1;
         }
-        if bad_char >= 'a' && bad_char <= 'm' {
+        if ('a'..='m').contains(&bad_char) {
             if bad_char == 'a' {
                 if current_char != '4' && current_char != '@' && current_char != '^' {
                     if current_char == '/' && next_char == '\\' {
@@ -675,7 +666,7 @@ impl WordFilter {
                 return 0;
             }
         }
-        if bad_char >= 'n' && bad_char <= 'z' {
+        if ('n'..='z').contains(&bad_char) {
             if bad_char == 'n' {
                 return 0;
             }
@@ -761,7 +752,7 @@ impl WordFilter {
                 return 0;
             }
         }
-        if bad_char >= '0' && bad_char <= '9' {
+        if bad_char.is_ascii_digit() {
             if bad_char == '0' {
                 if current_char == 'o' || current_char == 'O' {
                     return 1;
@@ -818,9 +809,9 @@ impl WordFilter {
         27
     }
 
-    // TS re-declares `foundPeriod = false` between the two extension scans;
-    // the write is dead (kept for 1:1 structure).
-    #[allow(unused_assignments)]
+    // TS declares `foundPeriod = false` up front and resets it before every
+    // extension scan. Only the resets are ever read, so the declaration here
+    // leaves it unassigned.
     fn filter_tld(slash: &[char], tld_type: i32, chars: &mut [char], tld: &[i32], period: &[char]) {
         if tld.len() > chars.len() {
             return;
@@ -852,7 +843,7 @@ impl WordFilter {
             if should_filter {
                 let mut start_filter_index: i32 = index;
                 let mut end_filter_index: i32 = current_index - 1;
-                let mut found_period: bool = false;
+                let mut found_period: bool;
                 if period_filter_status > 2 {
                     if period_filter_status == 4 {
                         found_period = false;
@@ -979,15 +970,15 @@ impl WordFilter {
     }
 
     fn is_numerical(char: char) -> bool {
-        char >= '0' && char <= '9'
+        char.is_ascii_digit()
     }
 
     fn is_lowercase_alpha(char: char) -> bool {
-        char >= 'a' && char <= 'z'
+        char.is_ascii_lowercase()
     }
 
     fn is_uppercase_alpha(char: char) -> bool {
-        char >= 'A' && char <= 'Z'
+        char.is_ascii_uppercase()
     }
 
     fn is_numerical_chars(chars: &[char]) -> bool {
@@ -1109,7 +1100,7 @@ impl WordFilter {
     }
 
     fn is_character_allowed(char: char) -> bool {
-        (char >= ' ' && char <= '\u{7f}')
+        (' '..='\u{7f}').contains(&char)
             || char == ' '
             || char == '\n'
             || char == '\t'
@@ -1136,7 +1127,8 @@ impl WordFilter {
                     flagged = false;
                 }
             } else if Self::is_uppercase_alpha(value) {
-                *char = char::from_u32(value as u32 + 'a' as u32 - 65).unwrap();
+                // TS `value + 'a' - 'A'` on an ASCII capital.
+                *char = value.to_ascii_lowercase();
             }
         }
     }
