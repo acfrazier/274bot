@@ -3,6 +3,8 @@
 use std::io;
 #[cfg(unix)]
 use std::os::fd::RawFd;
+#[cfg(windows)]
+use std::os::windows::io::RawSocket;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -57,6 +59,12 @@ impl Client {
     #[cfg(unix)]
     pub fn stream_fd(&self) -> Option<RawFd> {
         self.0.stream.as_ref().map(|stream| stream.fd())
+    }
+
+    /// The stream's reader socket for readability polls, `None` when disconnected.
+    #[cfg(windows)]
+    pub fn stream_raw_socket(&self) -> Option<RawSocket> {
+        self.0.stream.as_ref().map(|stream| stream.raw_socket())
     }
 
     /// Whether a game stream is connected.

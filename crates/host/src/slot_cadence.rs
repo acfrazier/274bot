@@ -287,9 +287,9 @@ pub(crate) fn build_poll_fds(
     }
     let mut socket = None;
     if poll_socket {
-        if let Some(stream) = client.stream.as_ref() {
+        if let Some(raw) = client.stream_raw_socket() {
             fds[n] = WSAPOLLFD {
-                fd: stream.raw_socket() as SOCKET,
+                fd: raw as SOCKET,
                 events: POLLIN,
                 revents: 0,
             };
