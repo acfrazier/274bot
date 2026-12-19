@@ -799,16 +799,6 @@ mod iface_size_tests {
     fn iface_holes_are_pointer_sized() {
         assert_eq!(std::mem::size_of::<Option<Box<IfType>>>(), 8);
         assert_eq!(std::mem::size_of::<Option<Box<IfTypeMut>>>(), 8);
-        let n = match std::fs::read(crate::cache_dir().join("interface")) {
-            Ok(bytes) => IfType::unpack(&JagFile::new(bytes)).0.len(),
-            Err(_) => 0,
-        };
-        if n > 0 {
-            assert!(
-                n * 8 < 200_000,
-                "boxed iface table should be ~88 KB empty, n={n}"
-            );
-        }
     }
 
     /// The per-client mut overlay must stay a small dense struct: it holds

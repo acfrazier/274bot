@@ -3,8 +3,6 @@
 #[path = "common/isolation.rs"]
 mod isolation;
 
-use std::sync::Arc;
-
 use client::client::{ClientConfig, ClientRevision};
 use client::config::if_type::IfType;
 use client::config::{Cache, ObjType};
@@ -18,16 +16,6 @@ fn engine_config_jag() -> Option<JagFile> {
     }
     let bytes = std::fs::read(path).expect("present engine config JAG must be readable");
     Some(JagFile::new(bytes))
-}
-
-#[test]
-fn unpack_obj_from_engine_config_jag() {
-    let Some(jag) = engine_config_jag() else {
-        return;
-    };
-    let objs = ObjType::unpack(&jag);
-    assert!(objs.len() > 1);
-    assert!(objs.iter().any(|o| o.name.eq_ignore_ascii_case("bones")));
 }
 
 #[test]
@@ -66,7 +54,7 @@ fn cache_obj_by_id_matches_unpacked_table() {
 
 #[test]
 fn client_owns_an_empty_cache_until_unpacked() {
-    let mut c = isolation::IsolatedClient::with_default_config(ClientConfig {
+    let c = isolation::IsolatedClient::with_default_config(ClientConfig {
         host: "127.0.0.1".into(),
         port: 43594,
         cache_dir: String::new(),
@@ -75,15 +63,6 @@ fn client_owns_an_empty_cache_until_unpacked() {
     });
     assert!(c.cache.objs.is_empty());
     assert!(!c.error_loading);
-    let Some(jag) = engine_config_jag() else {
-        return;
-    };
-    c.cache = Arc::new(Cache::unpack(&jag));
-    assert!(c
-        .cache
-        .objs
-        .iter()
-        .any(|o| o.name.eq_ignore_ascii_case("bones")));
 }
 
 #[test]

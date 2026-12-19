@@ -40,14 +40,6 @@ fn viewport(pix: &mut Pix3DDraw, surface: &mut Pix2D) {
 }
 
 #[test]
-fn mouse_check_defaults_false_and_picked_count_starts_zero() {
-    let d = Pix3DDraw::default();
-    assert!(!d.mouse_check);
-    assert_eq!(d.picked_count, 0);
-    assert_eq!(d.picked_entity_typecode.len(), 1000);
-}
-
-#[test]
 fn world_render_with_mouse_check_picks_the_face_in_front_of_camera() {
     Pix3D::init_colour_table(0.6);
     let model = one_face_model();

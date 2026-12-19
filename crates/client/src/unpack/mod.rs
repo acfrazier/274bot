@@ -3025,7 +3025,6 @@ mod tests {
 
     #[test]
     fn version_hash_is_stable_and_short() {
-        assert_eq!(version_hash(b"same"), version_hash(b"same"));
         assert_ne!(version_hash(b"same"), version_hash(b"diff"));
         assert_eq!(version_hash(b"x").len(), 16);
     }

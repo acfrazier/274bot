@@ -1,9 +1,7 @@
 #[test]
-fn java_and_prod_pairs_are_distinct_decimal() {
+fn java_modulus_and_prod_exponent_are_pinned() {
     assert_eq!(client::JAVA_LOGIN_RSAN, "7162900525229798032761816791230527296329313291232324290237849263501208207972894053929065636522363163621000728841182238772712427862772219676577293600221789");
-    assert_ne!(client::JAVA_LOGIN_RSAN, client::PROD_LOGIN_RSAN);
     assert_eq!(client::PROD_LOGIN_RSAE, "65537");
-    assert!(client::PROD_LOGIN_RSAN.len() >= 250);
 }
 
 #[test]

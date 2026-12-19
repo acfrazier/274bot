@@ -14,14 +14,12 @@ pub use scenario_observe::{
 #[cfg(all(test, feature = "scenario-observe"))]
 #[path = "scenario_observe_tests.rs"]
 mod scenario_observe_tests;
-pub use crate::core::build as client_build;
+pub use crate::core::build::ClientBuild;
 pub use crate::io::{ClientRevision, ServerProt289, SERVER_PROT_SIZES_289};
-pub use crate::render::draw as client_draw;
 pub use client::{
     CheatAdmission, CheatRefusal, CheatSend, Client, ClientAdoptionError, ClientGens, ClientNpc,
     ClientPlayer, DerivedSlot, GroundObjects, Scrollbar, APPLET_H, APPLET_W,
 };
-pub use client_build::ClientBuild;
 pub mod config;
 pub use config::ClientConfig;
 pub mod game_shell;

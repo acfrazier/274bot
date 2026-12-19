@@ -28,7 +28,7 @@ fn wordpack_truncates_to_80() {
     let len = p.pos;
     p.pos = 0;
     let out = WordPack::unpack(&mut p, len);
-    assert!(out.len() <= 80);
+    assert_eq!(out.len(), 80);
 }
 
 /// 80 `a`s (TABLE index 3) pack to exactly 40 bytes with no trailing

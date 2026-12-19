@@ -209,56 +209,6 @@ impl GraphicSpriteCache {
     }
 }
 
-#[cfg(feature = "render-test-hooks")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RenderTestGraphicSpriteLayout {
-    pub unique_keys: usize,
-    pub entry_bytes: usize,
-    pub key_bytes: usize,
-    pub sprite_pixel_bytes: usize,
-    pub retained_bytes: usize,
-    pub temp_models_peak_bytes: usize,
-}
-
-#[cfg(feature = "render-test-hooks")]
-pub fn render_test_scoped_content_layout(
-    cache_dir: &str,
-    keys: &[(String, i32)],
-) -> Option<RenderTestGraphicSpriteLayout> {
-    let unlimited = usize::MAX;
-    let budget = RenderBudget::new(crate::render::budget::RenderBudgetLimits::uniform(
-        unlimited,
-    ));
-    let _scope = budget.scope();
-    let mut cache = GraphicSpriteCache::new();
-    for (name, index) in keys {
-        cache.get(cache_dir, name, *index).ok()?;
-    }
-    let entry_bytes = cache.entries.capacity().checked_mul(size_of::<Entry>())?;
-    let key_bytes = cache.entries.iter().try_fold(0usize, |total, entry| {
-        total.checked_add(entry.name.capacity())
-    })?;
-    let sprite_pixel_bytes = cache.entries.iter().try_fold(0usize, |total, entry| {
-        total.checked_add(
-            entry
-                .sprite
-                .as_ref()
-                .map_or(0, |sprite| vec_capacity_bytes(&sprite.data)),
-        )
-    })?;
-    Some(RenderTestGraphicSpriteLayout {
-        unique_keys: cache.entries.len(),
-        entry_bytes,
-        key_bytes,
-        sprite_pixel_bytes,
-        retained_bytes: cache.retained_bytes(),
-        temp_models_peak_bytes: budget
-            .for_resource(RenderResource::TempModels)
-            .expect("TempModels is a byte-budget resource")
-            .peak(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use std::io::Write;

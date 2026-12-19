@@ -327,11 +327,8 @@ impl Pix8 {
         mut arg3: i32,
     ) {
         let local2 = self.wi;
-        let local5 = self.hi;
         let mut local7: i32 = 0;
         let mut local9: i32 = 0;
-        let _local15 = local2.wrapping_shl(16).checked_div(arg2).unwrap_or(0);
-        let _local21 = local5.wrapping_shl(16).checked_div(arg3).unwrap_or(0);
         let local24 = self.owi;
         let local27 = self.ohi;
         let local33 = local24.wrapping_shl(16).checked_div(arg2).unwrap_or(0);

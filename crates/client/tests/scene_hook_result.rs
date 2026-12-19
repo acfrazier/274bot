@@ -999,11 +999,8 @@ fn scoped_hook_guards_unwind_without_gpu() {
         panic!("exercise scoped hook destructors without initializing wgpu");
     }));
     assert!(unwind.is_err());
-
-    // A later scope can still be installed on this thread after the unwind.
-    let _hook = test_hooks::install_for_thread(count_outer_hook);
-    let _failure = test_hooks::resource_failure_at(SceneTestPoint::BeforeTerminal);
 }
+
 fn prepare_cpu_scene(client: &mut Client) {
     prepare_cpu_scene_with_colour(client, 25700);
 }

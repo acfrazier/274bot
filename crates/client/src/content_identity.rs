@@ -1216,15 +1216,6 @@ mod tests {
     }
 
     #[test]
-    fn crc_member_ids_are_hashed_unsigned_not_names() {
-        let ids = versionlist_crc_member_ids();
-        for (i, name) in VERSIONLIST_CRC_NAMES.iter().enumerate() {
-            assert_eq!(ids[i], JagFile::gen_hash(name) as u32);
-        }
-        assert_ne!(ids[0], ids[1]);
-    }
-
-    #[test]
     #[ignore]
     fn real_retained_unpack_289_snapshots_have_equal_decoded_identity() {
         let home = std::env::var("HOME").unwrap();

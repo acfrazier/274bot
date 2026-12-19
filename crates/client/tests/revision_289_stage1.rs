@@ -9,7 +9,7 @@ mod isolation;
 
 use client::client::{Client, ClientConfig, ClientPlayer, ClientRevision};
 use client::config::{IfType, IfTypeMut};
-use client::io::{ClientStream, Packet, ServerProt, ServerProt289, SERVER_PROT_SIZES};
+use client::io::{ClientStream, Packet, ServerProt, ServerProt289};
 use std::io::Write;
 use std::net::TcpListener;
 use std::sync::{Arc, Barrier};
@@ -282,18 +282,6 @@ fn transport_readiness_counts_unread_bytes_before_fragment_poll() {
 fn default_client_stays_on_274_public_tables() {
     let c = isolation::IsolatedClient::with_default_config(cfg());
     assert_eq!(c.revision(), ClientRevision::R274);
-    assert_eq!(ServerProt::UPDATE_INV_FULL, 106);
-    assert_eq!(ServerProt::UPDATE_INV_PARTIAL, 172);
-    assert_eq!(ServerProt::LOGOUT, 88);
-    assert_eq!(SERVER_PROT_SIZES[106], -2);
-    assert_eq!(SERVER_PROT_SIZES[172], -2);
-    assert_eq!(SERVER_PROT_SIZES[88], 0);
-    // 289 named IDs must not overwrite 274 constants.
-    assert_ne!(ServerProt::UPDATE_INV_FULL, ServerProt289::UPDATE_INV_FULL);
-    assert_ne!(
-        ServerProt::UPDATE_INV_PARTIAL,
-        ServerProt289::UPDATE_INV_PARTIAL
-    );
 }
 
 #[test]

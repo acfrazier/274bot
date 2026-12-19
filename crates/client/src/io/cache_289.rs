@@ -120,10 +120,6 @@ impl CacheManifest289 {
         }
     }
 
-    pub fn jag_names(&self) -> &'static [&'static str; 8] {
-        &CACHE_JAG_NAMES_289
-    }
-
     /// Discover named JAG files under `dir` without unpacking. Does not mark
     /// the result authentic.
     pub fn discover_offline(dir: &Path, provenance: impl Into<String>) -> Self {

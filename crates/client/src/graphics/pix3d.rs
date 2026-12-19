@@ -510,12 +510,6 @@ impl Pix3DDraw {
         self.origin_y = height / 2;
     }
 
-    /// TS `clearTexels`: drop the texel pool and every active row.
-    pub fn clear_texels(&mut self) {
-        self.texel_pool = None;
-        self.active_texels.fill(None);
-    }
-
     /// TS `initPool(size)`: reserve `size` texel-pool slots whose 16384/65536
     /// backing rows materialize lazily on first CPU `get_texels` pop. GPU
     /// renderers never call `get_texels`, saving 5.24 MiB/bot RSS.

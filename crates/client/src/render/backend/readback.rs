@@ -675,9 +675,5 @@ mod diagnostic_tests {
         }
         assert_eq!(counters.completed.load(Ordering::Acquire), 3);
         assert_eq!(counters.max_completion_ns.load(Ordering::Acquire), 30);
-        assert_eq!(
-            diagnostic_storage_bytes(),
-            3 * std::mem::size_of::<AtomicU64>()
-        );
     }
 }

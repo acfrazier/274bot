@@ -741,19 +741,6 @@ fn login_two_stage_response_6_keeps_java_strings_without_transport_error_r289() 
     assert!(!c.ingame);
 }
 
-#[test]
-fn login_wrapper_p2_revision_274_default() {
-    let c = isolation::IsolatedClient::with_default_config(cfg());
-    assert_eq!(c.revision(), ClientRevision::R274);
-    let mut loginout = Packet::alloc(1);
-    loginout.p1(16);
-    loginout.p1(0);
-    loginout.p1(255);
-    loginout.p2(c.revision().as_i32());
-    let data = loginout.data()[..loginout.pos].to_vec();
-    assert_eq!(&data[3..5], &[0x01, 0x12], "p2 274 big-endian");
-}
-
 // --- lifecycle: attached ≠ ingame ≠ scene_ready -----------------------------
 
 #[test]
@@ -1743,22 +1730,6 @@ fn untraced_opcode_still_fail_closed() {
     c.handle_packet(236, &mut p);
     assert!(!c.ingame);
     assert_eq!(c.players[0].as_ref().unwrap().primary_anim, 99);
-}
-
-#[test]
-fn r274_path_untouched_by_289_opcodes() {
-    // Default 274 client must still use ServerProt tables, not 289 ids.
-    let mut c = isolation::IsolatedClient::with_default_config(cfg());
-    c.ingame = true;
-    c.ptype = -1;
-    // 289 LOGOUT id 121 is not 274 LOGOUT (88) — must T1 on 274.
-    let mut p = Packet::new(vec![]);
-    c.psize = 0;
-    c.handle_packet(121, &mut p);
-    assert!(
-        !c.ingame,
-        "274 must not treat 121 as logout handler success path without matching arm"
-    );
 }
 
 #[test]

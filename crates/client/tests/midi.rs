@@ -1,16 +1,6 @@
 #[path = "common/isolation.rs"]
 mod isolation;
 
-use client::sound::{Midi, NullMidi};
-
-#[test]
-fn null_midi_swallows_play() {
-    let mut m = NullMidi;
-    m.play(&[0, 1, 2], 0, true);
-    m.set_volume(-400);
-    m.stop();
-}
-
 fn client() -> isolation::IsolatedClient {
     isolation::IsolatedClient::with_default_config(client::client::ClientConfig {
         host: "127.0.0.1".into(),

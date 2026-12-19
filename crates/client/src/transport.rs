@@ -16,13 +16,6 @@ impl Transport {
     pub const fn uses_tls(self) -> bool {
         matches!(self, Self::Wss)
     }
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Tcp => "tcp",
-            Self::Wss => "wss",
-        }
-    }
 }
 
 /// Operator home for path defaults (`~/.274bot`, engine under `$HOME/...`).
@@ -94,18 +87,5 @@ pub fn content_dir() -> PathBuf {
     match engine_dir().parent() {
         Some(root) => root.join("content"),
         None => PathBuf::from("content"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn transports_name_the_actual_wire() {
-        assert_eq!(Transport::Tcp.as_str(), "tcp");
-        assert!(!Transport::Tcp.uses_tls());
-        assert_eq!(Transport::Wss.as_str(), "wss");
-        assert!(Transport::Wss.uses_tls());
     }
 }

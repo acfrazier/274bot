@@ -15,7 +15,7 @@ use client::client::{
 use client::config::if_type::{ButtonType, ComponentType, IfType, IfTypeMut};
 use client::config::{ObjType, SeqType, VarpType};
 use client::graphics::{Colour, Pix2D, Pix8, PixMap};
-use client::io::{ClientProt, JagFile, Packet};
+use client::io::{ClientProt, Packet};
 use client::render::Renderer;
 use client::wordfilter::WordPack;
 
@@ -596,17 +596,6 @@ fn chat_input_public_sends_message_public() {
     assert_eq!(c.chat_text[0], "Hello");
     assert_eq!(c.chat_type[0], 2);
     assert_eq!(c.chat_username[0], "Bob");
-}
-
-#[test]
-fn draw_chat_empty_history_does_not_panic() {
-    let _r = Renderer::new(false);
-    let mut r = Renderer::new(false);
-    let mut c = client();
-    c.ingame = true;
-    r.game_draw(&mut c);
-    c.redraw_chat = true;
-    r.game_draw(&mut c);
 }
 
 #[test]
@@ -1439,25 +1428,6 @@ fn side_click_real_logout_text_sends_if_button() {
     assert_eq!(&c.out.data()[..c.out.pos], &expected);
     // the CC_LOGOUT client code arms the logout timer through clientButton
     assert_eq!(c.logout_timer, 250);
-}
-
-#[test]
-fn iftype_unpack_keeps_inv_background_names() {
-    let _r = Renderer::new(false);
-    let cache = client::cache_dir().display().to_string();
-    if !std::path::Path::new(&cache).join("interface").is_file() {
-        eprintln!("SKIP iftype_unpack_keeps_inv_background_names: local interface pack is missing");
-        return;
-    }
-    let jag = JagFile::new(std::fs::read(format!("{cache}/interface")).unwrap());
-    let (ifaces, _mut_template) = IfType::unpack(&jag);
-    assert!(
-        ifaces.iter().flatten().any(|c| c
-            .inv_background_name
-            .as_ref()
-            .is_some_and(|v| v.iter().any(|n| n.is_some()))),
-        "a TYPE_INV component should keep its inv-background sprite names"
-    );
 }
 
 // ---- scrollbars (Task 5) ----

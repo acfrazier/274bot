@@ -119,14 +119,6 @@ impl SceneModel {
         }
     }
 
-    pub fn as_model_mut(&mut self) -> Option<&mut Model> {
-        match self {
-            SceneModel::Model(model) => Some(model),
-            SceneModel::Shared(model) => Some(&mut **Arc::make_mut(model)),
-            _ => None,
-        }
-    }
-
     /// Obtain mutable geometry for a render-time lighting pass. In an
     /// explicit render scope, copy shared models into the head-owned budget
     /// before changing their variant; standalone rendering keeps Arc's

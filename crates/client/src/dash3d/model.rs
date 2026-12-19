@@ -2415,7 +2415,7 @@ impl Model {
                 cloned_normal_count.checked_mul(std::mem::size_of::<Option<PointNormal>>())?;
             let allocated = running.checked_add(cloned_normal_bytes)?;
             peak = peak.max(allocated);
-            let _final_running = allocated.checked_sub(old_shared_bytes)?;
+            allocated.checked_sub(old_shared_bytes)?;
         }
         Some(peak)
     }

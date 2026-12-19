@@ -25,11 +25,6 @@ pub fn login_rsan() -> String {
     active_pair().0
 }
 
-/// Active exponent for an unbound standalone local client.
-pub fn login_rsae() -> String {
-    active_pair().1
-}
-
 /// `(n, e)` used only when a client has no bound session profile.
 pub fn active_pair() -> (String, String) {
     local_pair()
@@ -225,13 +220,6 @@ fn der_len(rest: &[u8]) -> Result<(usize, usize), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn prod_modulus_is_decimal_and_long() {
-        assert!(PROD_LOGIN_RSAN.chars().all(|c| c.is_ascii_digit()));
-        assert!(PROD_LOGIN_RSAN.len() >= 250);
-        assert_eq!(PROD_LOGIN_RSAE, "65537");
-    }
 
     #[test]
     fn java_defaults_are_the_lost_city_pair() {

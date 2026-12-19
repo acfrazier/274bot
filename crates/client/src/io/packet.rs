@@ -140,10 +140,7 @@ impl Packet {
             }
             (PacketRole::OutboundObserved(_), None) => PacketRole::Outbound,
             (role, None) => role,
-            (role, Some(_)) => {
-                self.role = role;
-                unreachable!("inbound observer attachment was rejected above")
-            }
+            (_, Some(_)) => unreachable!("inbound observer attachment was rejected above"),
         };
     }
 
@@ -325,10 +322,6 @@ impl Packet {
             crc = (crc >> 8) ^ CRC_TABLE[((crc ^ src[i] as u32) & 0xff) as usize];
         }
         (!crc) as i32
-    }
-
-    pub fn checkcrc(src: &[u8], offset: usize, length: usize, expected: i32) -> bool {
-        Self::getcrc(src, offset, length) == expected
     }
 
     fn allocation_capacity(kind: i32) -> usize {

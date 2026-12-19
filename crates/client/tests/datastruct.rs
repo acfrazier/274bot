@@ -57,16 +57,13 @@ fn link_list_for_each_leaves_mutable_cursor_untouched() {
     let mut list = LinkList::new();
     list.push(Linkable::new(10));
     list.push(Linkable::new(20));
+    assert_eq!(list.head().unwrap().key, 10);
+    // the immutable walk must not disturb the head/next cursor mid-iteration
     let mut seen = Vec::new();
     list.for_each(|n| seen.push(n.key));
     assert_eq!(seen, [10, 20]);
-    // the immutable walk must not disturb head/next cursor state
-    let mut keys = Vec::new();
-    keys.push(list.head().unwrap().key);
-    while let Some(n) = list.next_node() {
-        keys.push(n.key);
-    }
-    assert_eq!(keys, [10, 20]);
+    assert_eq!(list.next_node().unwrap().key, 20);
+    assert!(list.next_node().is_none());
 }
 
 #[test]
@@ -111,6 +108,10 @@ fn arena_unlink_splices_and_is_idempotent() {
     let a = arena.alloc(Linkable::new(1));
     let b = arena.alloc(Linkable::new(2));
     let c = arena.alloc(Linkable::new(3));
+    let never_linked = arena.alloc(Linkable::new(5));
+    arena.unlink(never_linked);
+    arena.unlink2(never_linked); // never-linked node: no-op
+    assert_eq!(arena.get(never_linked).key, 5);
     list.push(&mut arena, a);
     list.push(&mut arena, b);
     list.push(&mut arena, c);
@@ -124,15 +125,6 @@ fn arena_unlink_splices_and_is_idempotent() {
     let id = list.pop_front(&mut arena).unwrap();
     assert_eq!(arena.get(id).key, 3);
     assert!(list.pop_front(&mut arena).is_none());
-}
-
-#[test]
-fn arena_unlink_on_unlinked_node_is_noop() {
-    let mut arena = Arena::new();
-    let a = arena.alloc(Linkable::new(5));
-    arena.unlink(a);
-    arena.unlink2(a);
-    assert_eq!(arena.get(a).key, 5);
 }
 
 #[test]

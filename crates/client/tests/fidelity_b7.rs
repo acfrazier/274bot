@@ -1,7 +1,7 @@
 #[path = "common/isolation.rs"]
 mod isolation;
 
-use client::client::{Client, ClientConfig, ClientPlayer, ClientRevision, MiniMenuAction};
+use client::client::{ClientConfig, ClientPlayer, ClientRevision, MiniMenuAction};
 use client::io::Packet;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -93,7 +93,6 @@ fn relog(revision: ClientRevision, expected: &[u8]) {
     c.doAction(0);
     assert_eq!(c.out.pos, 3, "{revision:?} the next session can Continue");
     assert!(c.resumed_pause_button);
-    println!("Client inline bytes: {}", std::mem::size_of::<Client>());
 }
 
 #[test]

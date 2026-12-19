@@ -127,12 +127,6 @@ mod tests {
         assert!(media.mapfunction[70].is_none());
     }
 
-    #[test]
-    fn hint_icons_keep_java_377_array_capacity() {
-        let media = crate::render::media::Media::empty();
-        assert_eq!(media.headicons_hint.len(), 32);
-    }
-
     fn append_sprite_group_header(index: &mut Vec<u8>) -> usize {
         let offset = index.len();
         index.extend_from_slice(&[0, 1, 0, 1, 2, 0x12, 0x34, 0x56]);

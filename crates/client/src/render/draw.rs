@@ -27,14 +27,13 @@
 //! (`TYPE_LAYER`/`TYPE_RECT`/`TYPE_TEXT`/`TYPE_GRAPHIC`).
 
 use crate::client::client::{level_experience, Client};
-use crate::client::client_build::random_float;
 use crate::client::skill::Skill;
 use crate::client::title_flames::TitleFlames;
 use crate::config::if_type::{default_mut, ButtonType, ComponentType, IfTypeMut, IfTypeView};
 use crate::config::{Cache, ObjType};
+use crate::core::build::random_float;
 use crate::core::world::LevelHeightmaps;
 use crate::core::World;
-use crate::dash3d::client_entity::ClientEntity;
 use crate::dash3d::{BuildArea, CollisionFlag, LocAngle, LocShape, MapFlag, SceneModel, TileSpan};
 use crate::graphics::{Colour, Pix2D, Pix32, Pix3D, Pix8, PixMap, RotateBlit};
 use crate::io::{ClientProt, JagFile};
@@ -1555,17 +1554,6 @@ impl Renderer {
             return false;
         }
         (client.mapl[level as usize][x as usize][z as usize] & MapFlag::REMOVE_ROOF as u8) != 0
-    }
-
-    /// `getOverlayPosEntity` from Java (2026-2027): project an entity at a
-    /// height (the scene coord `entity.x`/`entity.z` in 128ths of a tile).
-    pub fn get_overlay_pos_entity(
-        &mut self,
-        client: &mut Client,
-        entity: &ClientEntity,
-        height: i32,
-    ) {
-        self.get_overlay_pos(client, entity.x, entity.z, height);
     }
 
     /// `getOverlayPos` from Java (2031-2056): project a scene point onto the

@@ -287,7 +287,7 @@ fn message_game_trade_skips_ignored() {
     p.pjstr("eve:tradereq:");
     p.pos = 0;
     c.apply_message_game(&mut p);
-    assert!(c.chat_text[0].is_empty() || !c.chat_text[0].contains("wishes to trade"));
+    assert!(c.chat_text[0].is_empty());
 }
 
 #[test]

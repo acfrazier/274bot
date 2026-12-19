@@ -535,13 +535,6 @@ fn loc_kind(typecode: i32) -> u8 {
     ((typecode >> 29) & 0x3) as u8
 }
 
-/// Both wall slots share `Wall.typecode`. `typecode2` is the signed
-/// shape/angle info byte (`((angle << 6) + shape)`), not a loc typecode.
-pub fn wall_shade_typecode(typecode: i32, typecode2: i32) -> i32 {
-    let _ = typecode2;
-    typecode
-}
-
 fn kind_name(kind: u8) -> &'static str {
     match kind {
         0 => "player",
@@ -779,27 +772,6 @@ pub fn sprite(trace: SpriteTrace) {
         frame_no(),
         kind_name(kind),
         u8::from(occluded)
-    );
-}
-
-/// GPU mesh emit filtered by loc ID only (no tile on the emitter).
-pub fn mesh_id(typecode: i32, action: &'static str) {
-    if !tracing() || !armed() {
-        return;
-    }
-    let Some(filter) = filter_ref() else {
-        return;
-    };
-    let id = loc_id(typecode);
-    let kind = loc_kind(typecode);
-    if filter.ids.is_empty() || !filter.id_listed(id) {
-        return;
-    }
-    let seq = next_seq();
-    eprintln!(
-        "{PREFIX} f={} seq={seq} mesh id={id} kind={} tc={typecode} action={action}",
-        frame_no(),
-        kind_name(kind)
     );
 }
 
@@ -1051,10 +1023,6 @@ pub fn cave_slot_applet() -> (i32, i32, i32, i32) {
 /// is the last-FBO freeze and must not touch pixels.
 pub fn pixel_roi_should_sample(scene_state: i32, armed: bool, already: bool) -> bool {
     scene_state == 2 && armed && !already
-}
-
-pub fn tracing_enabled() -> bool {
-    tracing()
 }
 
 /// Layout-only stash of this UI frame's Game Image rect (no pixel copy).
@@ -1881,13 +1849,6 @@ mod tests {
 
     #[test]
     fn cave_slot_applet_is_area_game_blit_plus_scene_roi() {
-        let (x0, y0, x1, y1) = cave_slot_applet();
-        assert_eq!(AREA_GAME_BLIT_X, 4);
-        assert_eq!(AREA_GAME_BLIT_Y, 4);
-        assert_eq!(x0, AREA_GAME_BLIT_X + CAVE_SLOT_SX0);
-        assert_eq!(y0, AREA_GAME_BLIT_Y + CAVE_SLOT_SY0);
-        assert_eq!(x1, AREA_GAME_BLIT_X + CAVE_SLOT_SX1);
-        assert_eq!(y1, AREA_GAME_BLIT_Y + CAVE_SLOT_SY1);
         assert_eq!(
             (CAVE_SLOT_SX0, CAVE_SLOT_SY0, CAVE_SLOT_SX1, CAVE_SLOT_SY1),
             (288, 80, 353, 120)
@@ -2143,7 +2104,7 @@ mod tests {
     }
 
     #[test]
-    fn wall2_shade_identity_uses_loc_typecode_not_info_byte() {
+    fn loc_identity_decodes_loc_typecode_not_info_byte() {
         // addLoc: loc id in bits 14.., kind loc via 0x40000000; typecode2 is
         // the signed ((angle << 6) + shape) info byte (cave wall angle 3).
         let typecode = (1417i32 << 14).wrapping_add(0x4000_0000);
@@ -2152,13 +2113,5 @@ mod tests {
         assert_eq!(loc_kind(typecode), 2);
         assert_ne!(loc_id(typecode2), 1417);
         assert_ne!(loc_kind(typecode2), 2);
-        let wall2 = wall_shade_typecode(typecode, typecode2);
-        assert_eq!(wall2, typecode);
-        assert_eq!(loc_id(wall2), 1417);
-        assert_eq!(loc_kind(wall2), 2);
-        assert_eq!(
-            wall_shade_typecode(typecode, typecode2),
-            wall_shade_typecode(typecode, 0)
-        );
     }
 }

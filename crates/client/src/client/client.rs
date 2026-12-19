@@ -22,8 +22,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::client::client_build::ClientBuild;
-use crate::client::client_draw::get_av_h;
 use crate::client::config::ClientConfig;
 use crate::client::game_shell::GameShell;
 use crate::client::http_reply::{
@@ -40,6 +38,7 @@ use crate::config::if_type::{
 };
 use crate::config::seq_type::{RESTART_RESET, RESTART_RESETLOOP};
 use crate::config::{Cache, CornerHeights, ObjType};
+use crate::core::build::ClientBuild;
 use crate::core::region_cache::{LocOverlay, MapFlags, SharedRegionBase};
 use crate::core::world::LevelHeightmaps;
 use crate::core::World;
@@ -58,6 +57,7 @@ use crate::io::{
     OnDemandBinding, Packet, ServerProt, ServerProt289,
 };
 use crate::login_rsa;
+use crate::render::draw::get_av_h;
 use crate::render::nav_debug::NavDebugPaint;
 use crate::render::Renderer;
 use crate::session::ClientSessionProfile;
@@ -2120,12 +2120,6 @@ impl Client {
         self.session_profile.as_ref()
     }
 
-    pub fn session_transport(&self) -> crate::Transport {
-        self.session_profile
-            .as_ref()
-            .map_or(self.transport, |profile| profile.transport())
-    }
-
     /// Set the explicit transport for an unbound standalone/direct client.
     pub fn set_transport(&mut self, transport: crate::Transport) {
         self.transport = transport;
@@ -2677,14 +2671,6 @@ impl Client {
             slots.resize(id + 1, None);
         }
         slots[id] = Some(Arc::new(m));
-    }
-
-    /// Seed/test helper: append the decode part of `com` (and a default
-    /// overlay) at the next free id.
-    pub fn push_iface(&mut self, com: IfType) -> usize {
-        let id = self.ifaces_mut.len();
-        self.set_iface(id, com);
-        id
     }
 
     /// The id of the first component satisfying `pred` in the combined
@@ -16082,16 +16068,6 @@ mod main_modal_packet_tests {
         handle_r289_packet(&mut client, ServerProt289::REBUILD_NORMAL, vec![0, 0, 0, 0]);
         assert_eq!(client.gens.npc_info, npc_info + 1);
         assert_eq!(client.gens.player_info, player_info + 1);
-    }
-
-    #[test]
-    fn client_player_info_counter_unchanged() {
-        let mut client = r289_client();
-        let player_info = client.gens.player_info;
-
-        handle_r289_packet(&mut client, ServerProt289::NPC_INFO, vec![0]);
-
-        assert_eq!(client.gens.player_info, player_info);
     }
 }
 

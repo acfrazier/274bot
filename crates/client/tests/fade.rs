@@ -16,21 +16,6 @@ fn fade_out_ramps_down_not_up() {
     assert!(g1 < g0); // moving, and only downwards
 }
 
-#[test]
-fn finish_fade_jumps_to_target() {
-    let mut f = Fade::new();
-    f.finish_fade(0);
-    assert!((f.gain() - 1.0).abs() < 1e-4);
-}
-
-#[test]
-fn stop_hard_is_silence() {
-    let mut f = Fade::new();
-    f.finish_fade(0);
-    f.stop_hard();
-    assert_eq!(f.gain(), 0.0);
-}
-
 /// The full fade-out lands on the floor, latches `swap_due` once, and the
 /// swap-in jumps straight to the ladder value and holds (144 fade-out steps
 /// to -36 dB, then `finish_fade` to -4 dB — no fade-in).
@@ -73,20 +58,25 @@ fn set_target_vol_jumps_when_not_fading() {
     assert!((f.gain() - 0.6310).abs() < 1e-3);
 }
 
+/// While a fade-out is running, `set_target_vol` only retargets the ramp's
+/// endpoint: the gain does not jump, and the ramp still lands on the floor
+/// (-36 dB) at `swap_due`, not on the new target.
 #[test]
-fn set_target_vol_retargets_mid_ramp() {
+fn set_target_vol_does_not_jump_mid_ramp() {
     let mut f = Fade::new();
     f.fade_out();
-    f.set_target_vol(-400); // retargets only while fading
+    f.step_ms(50);
+    let ramping = f.gain();
+    f.set_target_vol(-400);
+    assert_eq!(f.gain(), ramping);
     for _ in 0..200 {
         f.step_ms(50);
         if f.swap_due() {
             break;
         }
     }
-    f.finish_fade(-400);
-    let expected = 10f32.powf(-400.0 / 2000.0);
-    assert!((f.gain() - expected).abs() < 1e-3);
+    let floor = 10f32.powf(-36.0 / 20.0);
+    assert!((f.gain() - floor).abs() < 1e-4);
 }
 
 #[test]

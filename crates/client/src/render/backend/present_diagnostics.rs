@@ -127,17 +127,3 @@ pub(super) fn released(state: &super::RetainedState) {
         Some(state.registered),
     );
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lifetime_storage_is_fixed_and_only_contains_identity() {
-        assert_eq!(std::mem::size_of::<Lifetime>(), std::mem::size_of::<u64>());
-        assert_eq!(
-            static_storage_bytes(),
-            std::mem::size_of_val(&CLOCK) + std::mem::size_of_val(&ORDER)
-        );
-    }
-}

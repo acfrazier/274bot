@@ -19,15 +19,6 @@ fn loc_change_defaults_end_time_minus_one() {
     assert_eq!(loc.new_type, 0);
 }
 
-#[test]
-fn client_obj_roundtrips_in_link_list() {
-    let _r = Renderer::new(false);
-    let mut list = LinkList::new();
-    list.push(ClientObj::new(42, 5));
-    assert_eq!(list.head().unwrap().id, 42);
-    assert_eq!(list.head().unwrap().count, 5);
-}
-
 use client::core::world::LevelHeightmaps;
 use client::core::World;
 use client::dash3d::{
@@ -257,11 +248,6 @@ fn client_proj_bind_seq_resolves_zero_delays_via_animframe_fallback() {
     assert_eq!(q.anim_cycle, 0);
 }
 
-fn empty_world() -> World {
-    let groundh: LevelHeightmaps = vec![vec![vec![0i32; 105]; 105]; BuildArea::LEVELS as usize];
-    World::new(groundh, BuildArea::SIZE, BuildArea::LEVELS, BuildArea::SIZE)
-}
-
 #[test]
 fn scene_model_proj_min_y_defaults_1000() {
     let _r = Renderer::new(false);
@@ -282,20 +268,6 @@ fn scene_model_proj_min_y_defaults_1000() {
     );
     let sm = SceneModel::Proj(p);
     assert_eq!(sm.min_y(), 1000);
-}
-
-#[test]
-fn world_dynamic_count_starts_zero() {
-    let _r = Renderer::new(false);
-    let w = empty_world();
-    assert_eq!(w.dynamic_count(), 0);
-}
-
-#[test]
-fn get_wall_mut_none_on_empty_tile() {
-    let _r = Renderer::new(false);
-    let mut w = empty_world();
-    assert!(w.get_wall_mut(0, 1, 1).is_none());
 }
 
 fn client() -> isolation::IsolatedClient {

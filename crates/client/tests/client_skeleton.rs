@@ -5,32 +5,8 @@ use std::io::Read;
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
-use client::client::{ClientConfig, LoginError, LoginStage};
+use client::client::{ClientConfig, LoginStage};
 use client::render::Renderer;
-
-#[test]
-fn config_has_no_rsa_fields() {
-    let _r = Renderer::new(false);
-    let cfg = ClientConfig {
-        host: "127.0.0.1".into(),
-        port: 43594,
-        cache_dir: String::new(),
-        members: true,
-        lowmem: false,
-    };
-    let _ = cfg.host;
-}
-
-#[test]
-fn login_error_carries_code_and_messages() {
-    let _r = Renderer::new(false);
-    let e = LoginError::response(6, "invalid", "rsa");
-    assert_eq!(e.code, 6);
-    assert!(
-        e.transport.is_none(),
-        "a server answer is not a socket failure"
-    );
-}
 
 fn client_for(port: u16) -> isolation::IsolatedClient {
     isolation::IsolatedClient::with_config(

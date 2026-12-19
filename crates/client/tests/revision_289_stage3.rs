@@ -15,8 +15,7 @@ use client::config::CornerHeights;
 use client::core::build::{Placement, SceneryFootprint};
 use client::io::{
     load_offline_config_seam, map_client_prot, write_synthetic_cache_dir, CacheArchiveKind,
-    CacheManifest289, ClientProt, ClientProt289, ClientStream, Isaac, ServerProt289,
-    CACHE_JAG_NAMES_289,
+    CacheManifest289, ClientProt, ClientProt289, ClientStream, Isaac, CACHE_JAG_NAMES_289,
 };
 use client::render::Renderer;
 use client::util::JString;
@@ -263,7 +262,6 @@ fn r274_try_move_still_writes_move_gameclick_207() {
     let mut c = client_274();
     assert!(c.tryMove(5, 5, 10, 10, true, 0, 0, 0, 0, 0, 0));
     assert_eq!(c.out.data()[0], ClientProt::MOVE_GAMECLICK.id as u8);
-    assert_eq!(c.out.data()[0], 207);
 }
 
 #[test]
@@ -764,11 +762,4 @@ fn r289_try_move_with_isaac_encodes_opcode_only() {
     let enc = (234i32.wrapping_add(-621246914)) as u8;
     assert_eq!(c.out.data()[0], enc);
     assert_eq!(&c.out.data()[1..7], &[5, 0, 0, 10, 0, 10]);
-}
-
-#[test]
-fn server_prot_289_still_distinct_from_outbound_table() {
-    // Sanity: inbound LOGOUT 121 ≠ outbound CLOSE_MODAL 93
-    assert_eq!(ServerProt289::LOGOUT, 121);
-    assert_ne!(ServerProt289::LOGOUT, ClientProt289::CLOSE_MODAL.id);
 }

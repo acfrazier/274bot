@@ -323,11 +323,6 @@ impl SharedRegionBase {
         self.key.as_ref()
     }
 
-    /// Number of static loc slots (walls, decor, ground decor, sprite refs).
-    pub fn static_loc_count(&self) -> usize {
-        self.static_locs.len()
-    }
-
     /// Heap bytes this base owns, excluding allocator overhead.
     pub fn heap_bytes(&self) -> usize {
         let heights = (self.groundh.len() + self.groundh.iter().map(Vec::len).sum::<usize>())
@@ -456,15 +451,6 @@ pub(crate) fn publish_region(base: &Arc<SharedRegionBase>) {
     table.active.retain(|_, weak| weak.strong_count() > 0);
     table.active.insert(key, Arc::downgrade(base));
     table.touch(base);
-}
-
-/// Shared regions currently alive (tests and diagnostics).
-pub fn live_region_count() -> usize {
-    regions()
-        .active
-        .values()
-        .filter(|weak| weak.strong_count() > 0)
-        .count()
 }
 
 /// Per-bot tile states that differ from the shared base. Empty (and

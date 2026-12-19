@@ -336,34 +336,6 @@ pub fn render_test_content_layout(
     })
 }
 
-#[cfg(feature = "render-test-hooks")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RenderTestGraphicSpriteLayout {
-    pub unique_keys: usize,
-    pub entry_bytes: usize,
-    pub key_bytes: usize,
-    pub sprite_pixel_bytes: usize,
-    pub retained_bytes: usize,
-    pub temp_models_peak_bytes: usize,
-}
-
-#[cfg(feature = "render-test-hooks")]
-pub fn render_test_graphic_sprite_layout(
-    cache_dir: &str,
-    keys: &[(String, i32)],
-) -> Option<RenderTestGraphicSpriteLayout> {
-    let layout =
-        crate::render::graphic_sprites::render_test_scoped_content_layout(cache_dir, keys)?;
-    Some(RenderTestGraphicSpriteLayout {
-        unique_keys: layout.unique_keys,
-        entry_bytes: layout.entry_bytes,
-        key_bytes: layout.key_bytes,
-        sprite_pixel_bytes: layout.sprite_pixel_bytes,
-        retained_bytes: layout.retained_bytes,
-        temp_models_peak_bytes: layout.temp_models_peak_bytes,
-    })
-}
-
 /// Takes `Renderer::backend` out of the struct for the duration of a frame
 /// and holds the renderer so the stage methods can borrow it; re-installs
 /// the backend on drop. If a stage panics, the unwind runs this `Drop`

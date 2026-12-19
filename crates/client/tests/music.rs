@@ -4,31 +4,7 @@ mod isolation;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use client::sound::{Fade, Midi};
-
-#[test]
-fn fade_out_reaches_floor_then_signals_swap() {
-    let mut f = Fade::new();
-    f.fade_out();
-    let mut due = false;
-    for _ in 0..200 {
-        f.step_ms(50);
-        if f.swap_due() {
-            due = true;
-            break;
-        }
-    }
-    assert!(due); // 144 × 50 ms = 7.2 s → −36 dB
-    f.finish_fade(0);
-    assert!((f.gain() - 1.0).abs() < 1e-6);
-}
-
-#[test]
-fn set_target_vol_jumps_when_not_fading() {
-    let mut f = Fade::new();
-    f.set_target_vol(-400); // −4 dB
-    assert!((f.gain() - 0.6310).abs() < 1e-3);
-}
+use client::sound::Midi;
 
 fn client() -> isolation::IsolatedClient {
     let mut c = isolation::IsolatedClient::with_default_config(client::client::ClientConfig {

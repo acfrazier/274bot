@@ -182,23 +182,6 @@ fn normals_model() -> Model {
 // --- World.shareLight (World.ts 589-796) ---
 
 #[test]
-fn share_light_empty_world_is_noop() {
-    // No base level filled: every tile is None, so the whole scan must be a
-    // no-op without panicking (the brief's empty-world requirement).
-    let max_level: i32 = 1;
-    let max_tile_x: i32 = 3;
-    let max_tile_z: i32 = 3;
-    let groundh = vec![
-        vec![vec![2000i32; max_tile_z as usize + 1]; max_tile_x as usize + 1];
-        max_level as usize
-    ];
-    let mut world = World::new(groundh, max_tile_z, max_level, max_tile_x);
-    RenderWorld::new()
-        .share_light(&mut world, 64, 768, -50, -10, -50)
-        .unwrap();
-}
-
-#[test]
 fn share_light_lights_wall_models_and_consumes_normals() {
     let mut world = flat_world();
     let mut rw = RenderWorld::new();

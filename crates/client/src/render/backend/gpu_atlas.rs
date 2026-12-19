@@ -27,7 +27,7 @@
 //! epoch: a region evicted during a frame is only reused from the next
 //! frame on, so no recorded quad can sample an overwritten region.
 
-use crate::graphics::{Pix32, Pix3DDraw, Pix8, PixMap};
+use crate::graphics::{Pix3DDraw, Pix8};
 use crate::render::budget::{BudgetCharge, ByteBudget, RenderBudget, RenderLimit, RenderResource};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -249,11 +249,6 @@ impl GpuAtlas {
     /// when this changes — the texture object changed).
     pub fn generation(&self) -> u64 {
         self.generation
-    }
-
-    /// The layer index this atlas is bound as (the sprite layer).
-    pub fn layer_index(&self) -> u32 {
-        self.layer
     }
 
     /// Allocate a `w×h` region, growing the texture (copying the old
@@ -516,10 +511,6 @@ impl LayerAtlas {
         self.layers.len()
     }
 
-    /// The free-list length (tests).
-    pub fn free_len(&self) -> usize {
-        self.free.len()
-    }
     fn retained_cpu_bytes(&self) -> usize {
         self.layers
             .capacity()
@@ -1213,182 +1204,6 @@ impl GpuAssets {
         self.upload_sprite(key, w, h, &rgba.bytes, epoch)
     }
 
-    /// The sprite-atlas region for a `Pix32` sprite (direct RGBA, 0
-    /// transparent), uploading it on first use.
-    pub fn sprite_region_pix32(
-        &mut self,
-        sprite: &Pix32,
-        epoch: u64,
-    ) -> Result<Option<Region>, RenderLimit> {
-        let key = sprite.data.as_ptr() as usize;
-        if let Some(region) = self.sprite_regions.get(key, epoch) {
-            return Ok(Some(region));
-        }
-        let (w, h) = (sprite.wi as u32, sprite.hi as u32);
-        let (pixel_count, rgba_len) = self.rgba_len(w, h)?;
-        let mut rgba = self.rgba_scratch(rgba_len)?;
-        for i in 0..pixel_count {
-            let rgb = sprite.data.get(i).copied().unwrap_or(0);
-            let offset = i * 4;
-            rgba.bytes[offset..offset + 4].copy_from_slice(&[
-                ((rgb >> 16) & 0xff) as u8,
-                ((rgb >> 8) & 0xff) as u8,
-                (rgb & 0xff) as u8,
-                if rgb != 0 { 255 } else { 0 },
-            ]);
-        }
-        self.upload_sprite(key, w, h, &rgba.bytes, epoch)
-    }
-
-    /// A map region for a static `PixMap` (the chrome strips, the title
-    /// JPEG regions): upload once, blit as an opaque quad.
-    pub fn map_region(&mut self, map: &PixMap, epoch: u64) -> Result<Option<Region>, RenderLimit> {
-        let key = map.pixels.as_ptr() as usize;
-        if let Some(region) = self.map_regions.get(key, epoch) {
-            return Ok(Some(region));
-        }
-        let (w, h) = (map.width as u32, map.height as u32);
-        let (pixel_count, expected_len) = self.rgba_len(w, h)?;
-        if let Some(budget) = &self.context_cpu_budget {
-            if map.pixels.len() != pixel_count {
-                return Err(budget_error(budget));
-            }
-        }
-        let rgba_len = map
-            .pixels
-            .len()
-            .checked_mul(4)
-            .filter(|&bytes| self.context_cpu_budget.is_none() || bytes == expected_len)
-            .ok_or_else(|| {
-                self.context_cpu_budget
-                    .as_ref()
-                    .map(budget_error)
-                    .unwrap_or(RenderLimit::new(RenderResource::ContextCpu, usize::MAX, 0))
-            })?;
-        let mut rgba = self.rgba_scratch(rgba_len)?;
-        for (i, &rgb) in map.pixels.iter().enumerate() {
-            let offset = i * 4;
-            rgba.bytes[offset..offset + 4].copy_from_slice(&[
-                ((rgb >> 16) & 0xff) as u8,
-                ((rgb >> 8) & 0xff) as u8,
-                (rgb & 0xff) as u8,
-                255,
-            ]);
-        }
-        self.upload_sprite(key, w, h, &rgba.bytes, epoch)
-    }
-
-    /// A font-atlas region for a glyph mask (white RGB, alpha = mask),
-    /// uploading the mask on first use (keyed by the mask pointer + size).
-    pub fn glyph_region(
-        &mut self,
-        mask: &[i8],
-        w: u32,
-        h: u32,
-        epoch: u64,
-    ) -> Result<Option<Region>, RenderLimit> {
-        let key = (mask.as_ptr() as usize, w, h);
-        if let Some(region) = self.glyph_regions.get(key, epoch) {
-            return Ok(Some(region));
-        }
-        let (pixel_count, rgba_len) = self.rgba_len(w, h)?;
-        let mut rgba = self.rgba_scratch(rgba_len)?;
-        for i in 0..pixel_count {
-            let on = mask.get(i).copied().unwrap_or(0) != 0;
-            let offset = i * 4;
-            rgba.bytes[offset..offset + 4].copy_from_slice(&[
-                255,
-                255,
-                255,
-                if on { 255 } else { 0 },
-            ]);
-        }
-        let Some(region) = self.alloc_font(w, h, epoch)? else {
-            return Ok(None);
-        };
-        self.write_atlas(self.font_atlas.texture(), region, &rgba.bytes);
-        self.refresh_chrome_bind_group();
-        if let Some((freed, _)) = self.glyph_regions.insert(key, region, epoch) {
-            self.font_free.push((freed, epoch));
-        }
-        Ok(Some(region))
-    }
-
-    /// Upload the current pixels of a staged map into its region and return it.
-    pub fn staged_upload(
-        &mut self,
-        tag: usize,
-        map: &PixMap,
-        epoch: u64,
-    ) -> Result<Option<Region>, RenderLimit> {
-        let (w, h) = (map.width as u32, map.height as u32);
-        let (pixel_count, expected_len) = self.rgba_len(w, h)?;
-        if let Some(budget) = &self.context_cpu_budget {
-            if map.pixels.len() != pixel_count {
-                return Err(budget_error(budget));
-            }
-        }
-        let rgba_len = map
-            .pixels
-            .len()
-            .checked_mul(4)
-            .filter(|&bytes| self.context_cpu_budget.is_none() || bytes == expected_len)
-            .ok_or_else(|| {
-                self.context_cpu_budget
-                    .as_ref()
-                    .map(budget_error)
-                    .unwrap_or(RenderLimit::new(RenderResource::ContextCpu, usize::MAX, 0))
-            })?;
-        let region = match self.staged_regions.get(tag, epoch) {
-            Some(region) => region,
-            None => {
-                let Some(region) =
-                    self.sprite_atlas
-                        .alloc(&self.device, &self.queue, w, h, epoch)?
-                else {
-                    return Ok(None);
-                };
-                if let Some((freed, _)) = self.staged_regions.insert(tag, region, epoch) {
-                    self.sprite_atlas.free_region(freed, epoch);
-                }
-                region
-            }
-        };
-        let mut rgba = self.rgba_scratch(rgba_len)?;
-        for (i, &rgb) in map.pixels.iter().enumerate() {
-            let offset = i * 4;
-            rgba.bytes[offset..offset + 4].copy_from_slice(&[
-                ((rgb >> 16) & 0xff) as u8,
-                ((rgb >> 8) & 0xff) as u8,
-                (rgb & 0xff) as u8,
-                255,
-            ]);
-        }
-        self.write_atlas(
-            self.sprite_atlas.layer_texture(region.layer),
-            region,
-            &rgba.bytes,
-        );
-        self.refresh_chrome_bind_group();
-        Ok(Some(region))
-    }
-
-    /// The current size of one sprite layer (the quad flush resolves
-    /// region UVs against it — layers may have grown).
-    pub fn sprite_layer_size(&self, layer: u32) -> (u32, u32) {
-        self.sprite_atlas.layer_size(layer)
-    }
-
-    /// The current size of every sprite layer (the quad flush).
-    pub fn sprite_layer_sizes(&self) -> Vec<(u32, u32)> {
-        self.sprite_atlas.layer_sizes()
-    }
-
-    /// The current font-atlas size.
-    pub fn font_atlas_size(&self) -> (u32, u32) {
-        self.font_atlas.size()
-    }
-
     /// The sprite layer count (tests).
     pub fn sprite_layer_count(&self) -> usize {
         self.sprite_atlas.layer_count()
@@ -1417,19 +1232,6 @@ impl GpuAssets {
             self.sprite_atlas.free_region(freed, epoch);
         }
         Ok(Some(region))
-    }
-
-    /// Allocate a font-atlas region, reusing an exact-size evicted region
-    /// from a previous epoch first.
-    fn alloc_font(&mut self, w: u32, h: u32, epoch: u64) -> Result<Option<Region>, RenderLimit> {
-        if let Some(i) = self
-            .font_free
-            .iter()
-            .position(|(r, e)| *e < epoch && r.w == w && r.h == h)
-        {
-            return Ok(Some(self.font_free.remove(i).0));
-        }
-        self.font_atlas.alloc(&self.device, &self.queue, w, h)
     }
 
     /// Write `rgba` into an atlas layer at `region` (the caller refreshes
@@ -1684,18 +1486,6 @@ impl GpuAssets {
             }
         }
         Ok(())
-    }
-}
-
-impl GpuAtlas {
-    /// The atlas texture (for queue writes).
-    fn texture(&self) -> &wgpu::Texture {
-        &self.texture
-    }
-
-    /// The current atlas size.
-    fn size(&self) -> (u32, u32) {
-        self.size
     }
 }
 

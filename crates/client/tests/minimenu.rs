@@ -126,49 +126,32 @@ fn left_click_off_menu_rows_dismisses_without_selecting_an_action() {
     assert!(!c.world.as_deref().unwrap().click);
 }
 
+/// A right-click opens the menu in the area (viewport 0, side 1, chat 2) it
+/// landed in; the viewport menu also sizes itself from its entries.
 #[test]
-fn open_menu_in_viewport_sets_area_0_and_geometry() {
+fn open_menu_sets_area_from_click_position() {
     let _r = Renderer::new(false);
-    let mut c = client();
-    c.menu_num_entries = 3;
-    c.menu_option[0] = "Cancel".into();
-    c.menu_option[1] = "Walk here".into();
-    c.menu_option[2] = "Examine @cya@Tree".into();
-    c.shell.mouse_click_x = 100;
-    c.shell.mouse_click_y = 100;
-    c.open_menu();
-    assert!(c.is_menu_open);
-    assert_eq!(c.menu_area, 0);
-    assert!(c.menu_width >= 8);
-    assert_eq!(c.menu_height, 3 * 15 + 22);
-}
-
-#[test]
-fn open_menu_in_side_sets_area_1() {
-    let _r = Renderer::new(false);
-    let mut c = client();
-    c.menu_num_entries = 2;
-    c.menu_option[0] = "Cancel".into();
-    c.menu_option[1] = "Wear".into();
-    c.shell.mouse_click_x = 600;
-    c.shell.mouse_click_y = 300;
-    c.open_menu();
-    assert!(c.is_menu_open);
-    assert_eq!(c.menu_area, 1);
-}
-
-#[test]
-fn open_menu_in_chat_sets_area_2() {
-    let _r = Renderer::new(false);
-    let mut c = client();
-    c.menu_num_entries = 2;
-    c.menu_option[0] = "Cancel".into();
-    c.menu_option[1] = "Report abuse".into();
-    c.shell.mouse_click_x = 100;
-    c.shell.mouse_click_y = 400;
-    c.open_menu();
-    assert!(c.is_menu_open);
-    assert_eq!(c.menu_area, 2);
+    let cases: [(&[&str], i32, i32, i32); 3] = [
+        (&["Cancel", "Walk here", "Examine @cya@Tree"], 100, 100, 0),
+        (&["Cancel", "Wear"], 600, 300, 1),
+        (&["Cancel", "Report abuse"], 100, 400, 2),
+    ];
+    for (options, x, y, area) in cases {
+        let mut c = client();
+        c.menu_num_entries = options.len() as i32;
+        for (i, option) in options.iter().enumerate() {
+            c.menu_option[i] = (*option).into();
+        }
+        c.shell.mouse_click_x = x;
+        c.shell.mouse_click_y = y;
+        c.open_menu();
+        assert!(c.is_menu_open, "click ({x},{y})");
+        assert_eq!(c.menu_area, area, "click ({x},{y})");
+        if area == 0 {
+            assert!(c.menu_width >= 8);
+            assert_eq!(c.menu_height, 3 * 15 + 22);
+        }
+    }
 }
 
 #[test]

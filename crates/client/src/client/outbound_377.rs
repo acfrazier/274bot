@@ -142,10 +142,10 @@ impl Client {
         self.outbound.r377_mut().cyclelogic1 += 1;
         if self.outbound.r377_mut().cyclelogic1 > 1457 {
             self.outbound.r377_mut().cyclelogic1 = 0;
-            let random_word = (super::client_build::random_float() * 65536.0) as u16;
-            let random_byte1 = (super::client_build::random_float() * 256.0) as u8;
-            let include_optional_word = (super::client_build::random_float() * 2.0) as i32 == 0;
-            let random_byte2 = (super::client_build::random_float() * 256.0) as u8;
+            let random_word = (crate::core::build::random_float() * 65536.0) as u16;
+            let random_byte1 = (crate::core::build::random_float() * 256.0) as u8;
+            let include_optional_word = (crate::core::build::random_float() * 2.0) as i32 == 0;
+            let random_byte2 = (crate::core::build::random_float() * 256.0) as u8;
             anticheat_cyclelogic1_377(
                 &mut self.out,
                 random_word,

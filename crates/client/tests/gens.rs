@@ -287,94 +287,35 @@ fn world_packets_bump_world_gen() {
     assert_eq!(c.gens.map_flag, before.map_flag);
 }
 
-/// `REBUILD_NORMAL` swaps the whole scene, so every family is stale.
+/// Every way the client drops the session (the `LOGOUT` packet, a direct
+/// `logout()` as called by lost_con/tcp_in T2/in-band T2, and a T1 unknown
+/// opcode that has no `bump_gens` arm) goes through `logout()`, which resets
+/// the whole world: every family advances exactly once, and the
+/// `PLAYER_INFO`/session counters stay untouched.
 #[test]
-fn rebuild_bumps_all_gens() {
-    let mut c = IsolatedClient::new(ClientRevision::R274, None);
-    c.bump_gens(ServerProt::REBUILD_NORMAL);
-    assert!(c.gens.npc >= 1 && c.gens.player >= 1 && c.gens.inv >= 1);
-    assert!(c.gens.varp >= 1 && c.gens.stat >= 1 && c.gens.chat >= 1 && c.gens.scene >= 1);
-    assert!(c.gens.iface >= 1 && c.gens.camera >= 1 && c.gens.map_flag >= 1 && c.gens.world >= 1);
-    assert_eq!(
-        c.gens.player_info, 0,
-        "a rebuild invalidates player state but is not PLAYER_INFO"
-    );
-}
-
-/// `LOGOUT` resets the whole world, so the `handle_packet` path bumps every
-/// family generation (once — `logout()` is the bump, not a second `bump_gens`).
-#[test]
-fn logout_bumps_all_gens() {
-    let mut c = IsolatedClient::new(ClientRevision::R274, None);
-    let mut p = Packet::alloc(0);
-    c.handle_packet(ServerProt::LOGOUT, &mut p);
-    assert_eq!(c.gens.npc, 1);
-    assert_eq!(c.gens.player, 1);
-    assert_eq!(c.gens.inv, 1);
-    assert_eq!(c.gens.varp, 1);
-    assert_eq!(c.gens.stat, 1);
-    assert_eq!(c.gens.chat, 1);
-    assert_eq!(c.gens.scene, 1);
-    assert_eq!(c.gens.iface, 1);
-    assert_eq!(c.gens.camera, 1);
-    assert_eq!(c.gens.map_flag, 1);
-    assert_eq!(c.gens.world, 1);
-}
-
-/// Direct `logout()` (lost_con, tcp_in T2, in-band PLAYER/NPC T2) also
-/// invalidates every family, matching spec `REBUILD/logout → all`.
-#[test]
-fn logout_method_bumps_all_gens() {
-    let mut c = IsolatedClient::new(ClientRevision::R274, None);
-    c.logout();
-    assert_eq!(c.gens.npc, 1);
-    assert_eq!(c.gens.player, 1);
-    assert_eq!(c.gens.inv, 1);
-    assert_eq!(c.gens.varp, 1);
-    assert_eq!(c.gens.stat, 1);
-    assert_eq!(c.gens.chat, 1);
-    assert_eq!(c.gens.scene, 1);
-    assert_eq!(c.gens.iface, 1);
-    assert_eq!(c.gens.camera, 1);
-    assert_eq!(c.gens.map_flag, 1);
-    assert_eq!(c.gens.world, 1);
-    assert_eq!(c.gens.player_info, 0);
-    assert_eq!(c.gens.session, 0);
-}
-
-/// T1 unknown opcode logs out without a mapped `bump_gens` arm; `logout()`
-/// still moves every family so the host snapshot is not left live.
-#[test]
-fn t1_unknown_opcode_bumps_all_gens() {
-    let mut c = IsolatedClient::new(ClientRevision::R274, None);
-    let mut p = Packet::alloc(0);
-    c.handle_packet(1, &mut p);
-    assert!(!c.ingame);
-    assert_eq!(c.gens.npc, 1);
-    assert_eq!(c.gens.player, 1);
-    assert_eq!(c.gens.inv, 1);
-    assert_eq!(c.gens.varp, 1);
-    assert_eq!(c.gens.stat, 1);
-    assert_eq!(c.gens.chat, 1);
-    assert_eq!(c.gens.scene, 1);
-    assert_eq!(c.gens.iface, 1);
-    assert_eq!(c.gens.camera, 1);
-    assert_eq!(c.gens.map_flag, 1);
-    assert_eq!(c.gens.world, 1);
-}
-
-/// The generation bookkeeping derives the Java-visible shape the host reads:
-/// `Default` (zeroed) and every counter a plain `u64`.
-#[test]
-fn gens_defaults_to_zero() {
-    let c = IsolatedClient::new(ClientRevision::R274, None);
-    let g: ClientGens = Default::default();
-    assert_eq!(c.gens.npc, g.npc);
-    assert_eq!(c.gens.scene, g.scene);
-    assert_eq!(c.gens.iface, g.iface);
-    assert_eq!(c.gens.camera, g.camera);
-    assert_eq!(c.gens.map_flag, g.map_flag);
-    assert_eq!(c.gens.world, g.world);
+fn logout_paths_bump_every_family_once() {
+    type DropSession = fn(&mut IsolatedClient);
+    let paths: [(&str, DropSession); 3] = [
+        ("LOGOUT packet", |c| {
+            let mut p = Packet::alloc(0);
+            c.handle_packet(ServerProt::LOGOUT, &mut p);
+        }),
+        ("logout()", |c| c.logout()),
+        ("T1 unknown opcode", |c| {
+            let mut p = Packet::alloc(0);
+            c.handle_packet(1, &mut p);
+            assert!(!c.ingame);
+        }),
+    ];
+    for (name, drop_session) in paths {
+        let mut c = IsolatedClient::new(ClientRevision::R274, None);
+        drop_session(&mut c);
+        for f in GensField::ALL {
+            assert_eq!(f.get(&c.gens), 1, "{name}: family {f:?}");
+        }
+        assert_eq!(c.gens.player_info, 0, "{name}");
+        assert_eq!(c.gens.session, 0, "{name}");
+    }
 }
 
 /// One of the eleven `ClientGens` families, in struct field order.
@@ -517,4 +458,8 @@ fn packet_to_family_mapping_is_exact() {
     for f in GensField::ALL {
         assert_eq!(f.get(&c.gens), 1, "REBUILD_NORMAL missed family {f:?}");
     }
+    assert_eq!(
+        c.gens.player_info, 0,
+        "a rebuild invalidates player state but is not PLAYER_INFO"
+    );
 }

@@ -164,17 +164,6 @@ fn rebuild_level_change_and_logout_clear_replay_marks() {
 }
 
 #[test]
-fn unsupported_revision_hooks_never_claim_replay_completion() {
-    for revision in [ClientRevision::R274, ClientRevision::R377] {
-        let client = client(revision);
-        assert!(!client
-            .zone_replay_complete_zones()
-            .iter()
-            .any(|word| *word != 0));
-    }
-}
-
-#[test]
 fn hook_reads_leave_client_state_and_link_list_cursor_untouched() {
     let mut client = client(ClientRevision::R289);
     client.loc_changes.push(LocChange {

@@ -61,19 +61,6 @@ fn title_draw_writes_pixels() {
     assert!(r.draw_area.pixels.iter().any(|&p| p != 0));
 }
 
-/// `Client::new` must not start scape_main: the midi request is deferred
-/// until the title screen is prepared (Client.ts maininit loads title/jags
-/// first, then midiSong = 0 + onDemand.request(2, 0)).
-#[test]
-fn title_requests_scape_main() {
-    let _r = Renderer::new(false);
-    let Some(cache) = cache_dir() else {
-        return;
-    };
-    let c = client(cache);
-    assert_eq!(c.midi_song, -1);
-}
-
 /// Java `prepareTitle` does not request scape_main. Song 0 is requested
 /// from `maininit` after OnDemand.init (`Client.java` 5164-5182). A
 /// title draw before that must leave `midi_song == -1`.

@@ -1056,8 +1056,7 @@ impl RenderWorld {
         };
         if let Some(tile) = tile_at(&world.squares, level, tile_x, tile_z) {
             if let Some(wall) = tile.wall.as_deref() {
-                let typecode =
-                    crate::render::diagnostics::wall_shade_typecode(wall.typecode, wall.typecode2);
+                let typecode = wall.typecode;
                 if let Some(model) = slot.wall_model1.as_ref() {
                     dump_loc_shades(tile_x, tile_z, typecode, "wall", model);
                 }

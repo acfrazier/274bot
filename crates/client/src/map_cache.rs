@@ -187,7 +187,7 @@ pub fn visit_locations(
                 .checked_add(delta_position - 1)
                 .ok_or(MapCacheError::Limit("location position"))?;
             let plane = position >> 12;
-            if plane >= u32::from(MAP_PLANES) || position >= 1 << 14 {
+            if plane >= u32::from(MAP_PLANES) {
                 return Err(MapCacheError::Invalid("location position"));
             }
             let info = input.u8("location shape")?;

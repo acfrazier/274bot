@@ -28,15 +28,6 @@ fn lock_model_store() -> std::sync::MutexGuard<'static, ()> {
 }
 
 #[test]
-fn request_increments_remaining() {
-    let _r = Renderer::new(false);
-    let mut od = OnDemand::new_unconnected();
-    assert_eq!(od.remaining(), 0);
-    od.request(2, 0);
-    assert_eq!(od.remaining(), 1);
-}
-
-#[test]
 fn duplicate_request_is_deduplicated() {
     let _r = Renderer::new(false);
     let mut od = OnDemand::new_unconnected();

@@ -313,67 +313,6 @@ pub(crate) fn shared_render_bytes() -> (usize, usize) {
     (model_bytes, sprite_bytes)
 }
 
-/// Shared raw-model and sprite owner-index limits for the ignored full-content
-/// census. Capacity simulation mirrors the production reserve-before-push
-/// growth path without initializing or mutating either process index.
-#[cfg(feature = "render-test-hooks")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RenderTestSharedIndexLayout {
-    pub model_index_mutex_bytes: usize,
-    pub sprite_index_mutex_bytes: usize,
-    pub model_index_entry_bytes: usize,
-    pub sprite_index_entry_bytes: usize,
-    pub model_index_capacity_bytes: usize,
-    pub sprite_index_capacity_bytes: usize,
-    pub model_orphan_bytes_per_dead_arc: usize,
-    pub sprite_orphan_bytes_per_dead_arc: usize,
-}
-
-#[cfg(feature = "render-test-hooks")]
-pub fn render_test_shared_index_layout(
-    model_entries: usize,
-    sprite_entries: usize,
-) -> Option<RenderTestSharedIndexLayout> {
-    Some(RenderTestSharedIndexLayout {
-        model_index_mutex_bytes: std::mem::size_of::<Mutex<RenderModelIndex>>(),
-        sprite_index_mutex_bytes: std::mem::size_of::<Mutex<RenderSpriteIndex>>(),
-        model_index_entry_bytes: std::mem::size_of::<TrackedModel>(),
-        sprite_index_entry_bytes: std::mem::size_of::<TrackedSprite>(),
-        model_index_capacity_bytes: simulated_index_capacity_bytes::<TrackedModel>(model_entries)?,
-        sprite_index_capacity_bytes: simulated_index_capacity_bytes::<TrackedSprite>(
-            sprite_entries,
-        )?,
-        model_orphan_bytes_per_dead_arc: std::mem::size_of::<Model>()
-            .checked_add(2 * std::mem::size_of::<usize>())?,
-        sprite_orphan_bytes_per_dead_arc: std::mem::size_of::<Pix32>()
-            .checked_add(2 * std::mem::size_of::<usize>())?,
-    })
-}
-
-#[cfg(feature = "render-test-hooks")]
-fn simulated_index_capacity_bytes<T>(entries: usize) -> Option<usize> {
-    let mut values = VecDeque::<std::mem::MaybeUninit<T>>::new();
-    for _ in 0..entries {
-        if values.len() == values.capacity() {
-            let minimum_capacity = values.len().checked_add(1)?;
-            let new_capacity = values
-                .capacity()
-                .max(1)
-                .checked_mul(2)?
-                .max(minimum_capacity);
-            let mut replacement = VecDeque::new();
-            replacement.try_reserve_exact(new_capacity).ok()?;
-            if replacement.capacity() < new_capacity {
-                return None;
-            }
-            replacement.append(&mut values);
-            values = replacement;
-        }
-        values.push_back(std::mem::MaybeUninit::uninit());
-    }
-    values.capacity().checked_mul(std::mem::size_of::<T>())
-}
-
 fn has_earlier_model_arc(store: &ModelStore, id: usize, model: &Arc<RenderModel>) -> bool {
     let mut duplicate = false;
     store.for_each_model_node(|prior_id, prior, sentinel| {

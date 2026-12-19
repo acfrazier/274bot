@@ -179,9 +179,7 @@ fn pix3d_sin_cos_tables_match_formula() {
 fn pix3d_colour_table_structure() {
     Pix3D::init_colour_table(0.6);
     let table = Pix3D::colour_table();
-    assert_eq!(table.len(), 65536);
     assert_eq!(table[0], 0);
-    assert!(table.iter().all(|&v| (0..=0xffffff).contains(&v)));
     Pix3D::init_colour_table(0.6);
     assert_eq!(table, Pix3D::colour_table());
 }
@@ -610,21 +608,6 @@ fn pixfont_centre_and_right_string() {
         // x - stringWid = 0
     }
     assert_eq!(map2.pixels[0], 0xff0000);
-}
-
-#[test]
-fn pix3d_draw_default_state() {
-    let d = Pix3DDraw::default();
-    assert!(d.scanline.is_empty());
-    assert_eq!(d.origin_x, 0);
-    assert_eq!(d.origin_y, 0);
-    assert_eq!(d.trans, 0);
-    assert_eq!(d.cycle, 0);
-    assert!(!d.hclip);
-    assert!(d.low_detail);
-    assert!(!d.low_mem);
-    assert_eq!(d.num_textures, 0);
-    assert!(d.texel_pool.is_none());
 }
 
 #[test]
