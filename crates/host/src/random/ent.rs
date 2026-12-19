@@ -262,21 +262,22 @@ fn detect_ent(snap: &GameSnapshot, game_data: Option<&SelectedGameData>) -> Opti
         let Some(type_id) = npc.r#type else {
             continue;
         };
-        if !is_ent_slot(Some(type_id), game_data) || another_player_targets_ent(snap, npc.index) {
+        if !is_ent_slot(Some(type_id), game_data) {
             continue;
         }
         let dist = api::query::chebyshev_to(player, npc.network);
-        if dist > ENT_OWNERSHIP_RADIUS {
+        if dist > ENT_OWNERSHIP_RADIUS || dist >= best_dist {
             continue;
         }
-        if dist < best_dist {
-            best_dist = dist;
-            best = Some(EntSight {
-                index: npc.index,
-                npc_type: type_id,
-                tile: (npc.network.x, npc.network.z),
-            });
+        if another_player_targets_ent(snap, npc.index) {
+            continue;
         }
+        best_dist = dist;
+        best = Some(EntSight {
+            index: npc.index,
+            npc_type: type_id,
+            tile: (npc.network.x, npc.network.z),
+        });
     }
     best
 }

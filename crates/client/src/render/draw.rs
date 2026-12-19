@@ -2418,12 +2418,6 @@ impl Renderer {
         {
             return Ok(());
         }
-        let children = match &com.children {
-            Some(c) => c.clone(),
-            None => return Ok(()),
-        };
-        let child_x = com.child_x.clone().unwrap_or_default();
-        let child_y = com.child_y.clone().unwrap_or_default();
         let (width, height) = client.interface_layer_size(com_id, com.width, com.height);
         // The dragged icon autoscrolls the layer holding the TYPE_INV
         // (TS 9990-10017); track the live scroll here and write it back
@@ -2431,6 +2425,15 @@ impl Renderer {
         let base_scroll = com.scroll_pos;
         let mut layer_scroll = base_scroll;
         let layer_sh = com.scroll_height;
+        let ifaces = std::sync::Arc::clone(&client.ifaces);
+        let Some(base_com) = ifaces.get(com_id as usize).and_then(|o| o.as_deref()) else {
+            return Ok(());
+        };
+        let Some(children) = base_com.children.as_deref() else {
+            return Ok(());
+        };
+        let child_x = base_com.child_x.as_deref().unwrap_or(&[]);
+        let child_y = base_com.child_y.as_deref().unwrap_or(&[]);
 
         let left = surface.clip_min_x;
         let top = surface.clip_min_y;
@@ -2614,15 +2617,16 @@ impl Renderer {
                         continue;
                     };
                     let mut line_y = child_y + font.height;
-                    while !text.is_empty() {
-                        let (split, rest) = match text.find("\\n") {
-                            Some(nl) => (text[..nl].to_string(), text[nl + 2..].to_string()),
-                            None => (text.clone(), String::new()),
+                    let mut rem = text.as_str();
+                    while !rem.is_empty() {
+                        let (split, rest) = match rem.find("\\n") {
+                            Some(nl) => (&rem[..nl], &rem[nl + 2..]),
+                            None => (rem, ""),
                         };
                         if child.centre {
                             font.centre_string_tag(
                                 surface,
-                                &split,
+                                split,
                                 child_x + child.width / 2,
                                 line_y,
                                 colour,
@@ -2631,7 +2635,7 @@ impl Renderer {
                         } else {
                             font.draw_string_tag(
                                 surface,
-                                &split,
+                                split,
                                 child_x,
                                 line_y,
                                 colour,
@@ -2639,7 +2643,7 @@ impl Renderer {
                             );
                         }
                         line_y += font.height;
-                        text = rest;
+                        rem = rest;
                     }
                 }
                 ComponentType::TYPE_GRAPHIC => {

@@ -195,10 +195,11 @@ pub fn poll_client_until_synced(
             }
             return Err(sync_timeout_err(username, client, target));
         }
-        if Instant::now() >= deadline {
+        let now = Instant::now();
+        if now >= deadline {
             return Err(sync_timeout_err(username, client, target));
         }
-        std::thread::yield_now();
+        park_lockstep_socket(client, deadline.saturating_duration_since(now));
     }
     advance_client_tick_and_publish(client, pump, snapshot);
     Ok(())
@@ -228,11 +229,17 @@ pub fn poll_client_until_logged_out(
             advance_client_tick_and_publish(client, pump, snapshot);
             return Ok(true);
         }
-        if Instant::now() >= deadline {
+        let now = Instant::now();
+        if now >= deadline {
             return Ok(false);
         }
-        std::thread::yield_now();
+        park_lockstep_socket(client, deadline.saturating_duration_since(now));
     }
+}
+
+fn park_lockstep_socket(client: &mut Client, remaining: Duration) {
+    let wait = remaining.min(Duration::from_millis(5));
+    let _ = crate::slot_cadence::park(client, None, true, wait);
 }
 
 fn advance_client_tick_and_publish(

@@ -8471,7 +8471,10 @@ impl Client {
             return;
         }
 
-        self.menu_option[0] = "Cancel".into();
+        if self.menu_option[0] != "Cancel" {
+            self.menu_option[0].clear();
+            self.menu_option[0].push_str("Cancel");
+        }
         self.menu_action[0] = MiniMenuAction::CANCEL;
         self.menu_num_entries = 1;
 
@@ -8807,18 +8810,18 @@ impl Client {
         {
             return;
         }
-        let children = match &com.children {
-            Some(c) => c.clone(),
-            None => return,
+        let ifaces = Arc::clone(&self.ifaces);
+        let Some(base_com) = ifaces.get(com_id as usize).and_then(|o| o.as_deref()) else {
+            return;
         };
-        let child_x = match &com.child_x {
-            Some(c) => c.clone(),
-            None => return,
+        let (Some(children), Some(child_x), Some(child_y)) = (
+            base_com.children.as_deref(),
+            base_com.child_x.as_deref(),
+            base_com.child_y.as_deref(),
+        ) else {
+            return;
         };
-        let child_y = match &com.child_y {
-            Some(c) => c.clone(),
-            None => return,
-        };
+
         for i in 0..children.len() {
             let child_id = children[i];
             // An owned merged snapshot: the option pushes below call

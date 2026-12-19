@@ -6,9 +6,8 @@ impl SelectedGameData {
     }
 
     pub fn item_by_alias(&self, alias: &str) -> Option<&GameItem> {
-        self.items
-            .iter()
-            .find(|item| item.alias.as_deref() == Some(alias))
+        let index = *self.item_alias_index.get(alias)?;
+        self.items.get(index)
     }
 
     /// Resolve an item key by exact alias, then by case-insensitive display
@@ -20,9 +19,23 @@ impl SelectedGameData {
         if let Some(item) = self.item_by_alias(value) {
             return Some(item);
         }
-        self.items
-            .iter()
-            .find(|item| item_name_matches(item, value))
+        self.items_by_name(value).next()
+    }
+
+    /// Iterate all items whose display name matches `value` (ASCII case-insensitive),
+    /// preserving selected content order.
+    pub fn items_by_name<'a, 'b>(
+        &'a self,
+        value: &'b str,
+    ) -> impl Iterator<Item = &'a GameItem> + use<'a, 'b> {
+        self.item_name_index
+            .get(&ascii_fold_hash(value))
+            .into_iter()
+            .flat_map(|indices| indices.iter())
+            .filter_map(move |&index| {
+                let item = self.items.get(index)?;
+                item_name_matches(item, value).then_some(item)
+            })
     }
 
     /// Generated consumption rows, including source effect and next item stage.
@@ -31,9 +44,13 @@ impl SelectedGameData {
     }
 
     pub fn consumable(&self, alias: &str) -> Option<&ConsumptionFact> {
-        self.consumption
-            .iter()
-            .find(|fact| fact.item.alias == alias)
+        let index = *self.consumption_alias_index.get(alias)?;
+        self.consumption.get(index)
+    }
+
+    pub fn consumable_by_id(&self, id: i32) -> Option<&ConsumptionFact> {
+        let index = *self.consumption_id_index.get(&id)?;
+        self.consumption.get(index)
     }
 
     pub fn consume_next_stage(&self, alias: &str) -> Option<&str> {

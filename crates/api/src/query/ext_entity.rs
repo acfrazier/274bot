@@ -1,5 +1,9 @@
 use super::view_entity::{EntityQueryView, WorldQueryView};
-use super::{chebyshev_to, normalized, wildcard_match, NameOrId, Query, WorldArea};
+use super::{
+    actions_match_any, chebyshev_to, contains_normalized_any, matches_normalized_any, normalized,
+    wildcard_match, NameOrId, Query, WorldArea,
+};
+
 use crate::snapshot::WorldTile;
 
 /// Entity filters: name/id/index/action matching (the m8aq `EntityQuery`).
@@ -20,7 +24,7 @@ impl<'a, T: EntityQueryView> EntityQueryExt<'a, T> for Query<'a, T> {
     fn with_name(&mut self, names: &[&str]) -> &mut Self {
         let wanted: Vec<String> = names.iter().map(|n| normalized(n)).collect();
         self.where_(move |v: &T| match v.view_name() {
-            Some(name) => wanted.contains(&normalized(name)),
+            Some(name) => matches_normalized_any(name, &wanted),
             None => false,
         })
     }
@@ -43,31 +47,14 @@ impl<'a, T: EntityQueryView> EntityQueryExt<'a, T> for Query<'a, T> {
 
     fn with_action(&mut self, actions: &[&str]) -> &mut Self {
         let wanted: Vec<String> = actions.iter().map(|a| normalized(a)).collect();
-        self.where_(move |v: &T| {
-            for action in v.view_actions() {
-                if let Some(action) = action.as_deref() {
-                    if wanted.contains(&normalized(action)) {
-                        return true;
-                    }
-                }
-            }
-            false
-        })
+        self.where_(move |v: &T| actions_match_any(v.view_actions(), &wanted))
     }
 
     fn name_contains(&mut self, terms: &[&str]) -> &mut Self {
         let wanted: Vec<String> = terms.iter().map(|t| normalized(t)).collect();
-        self.where_(move |v: &T| {
-            let Some(name) = v.view_name() else {
-                return false;
-            };
-            let name = normalized(name);
-            for term in &wanted {
-                if name.contains(term.as_str()) {
-                    return true;
-                }
-            }
-            false
+        self.where_(move |v: &T| match v.view_name() {
+            Some(name) => contains_normalized_any(name, &wanted),
+            None => false,
         })
     }
 
@@ -110,15 +97,15 @@ impl<'a, T: EntityQueryView> EntityQueryExt<'a, T> for Query<'a, T> {
             })
             .collect();
         self.where_(move |v: &T| {
-            let name_match = match v.view_name() {
-                Some(name) => names.contains(&normalized(name)),
-                None => false,
-            };
-            let id_match = match v.view_id() {
-                Some(id) => ids.contains(&id),
-                None => false,
-            };
-            name_match || id_match
+            if let Some(id) = v.view_id() {
+                if ids.contains(&id) {
+                    return true;
+                }
+            }
+            match v.view_name() {
+                Some(name) if !names.is_empty() => matches_normalized_any(name, &names),
+                _ => false,
+            }
         })
     }
 }

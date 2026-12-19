@@ -249,9 +249,20 @@ pub struct SelectedGameData {
     #[serde(skip)]
     item_id_index: Vec<Option<usize>>,
     #[serde(skip)]
+    item_alias_index: HashMap<String, usize>,
+    #[serde(skip)]
+    item_name_index: HashMap<u64, Vec<usize>>,
+    #[serde(skip)]
+    consumption_alias_index: HashMap<String, usize>,
+    #[serde(skip)]
+    consumption_id_index: HashMap<i32, usize>,
+    #[serde(skip)]
+    npc_config_index: HashMap<String, usize>,
+    #[serde(skip)]
     fixed_food_heals_index: Vec<(i32, String, i32)>,
     #[serde(skip)]
     fixed_food_heal_index: HashMap<u64, Vec<usize>>,
+
     #[serde(skip)]
     selected_revision: Option<ClientRevision>,
     #[cfg(any(test, feature = "test-hooks"))]

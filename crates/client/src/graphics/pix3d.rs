@@ -479,15 +479,15 @@ impl Pix3DDraw {
         self.active_texels.fill(None);
     }
 
-    /// TS `initPool(size)`: allocate `size` texel rows (16384 in lowMem,
-    /// 65536 otherwise). A no-op once the pool exists.
+    /// TS `initPool(size)`: reserve `size` texel-pool slots whose 16384/65536
+    /// backing rows materialize lazily on first CPU `get_texels` pop. GPU
+    /// renderers never call `get_texels`, saving 5.24 MiB/bot RSS.
     pub fn init_pool(&mut self, size: i32) {
         if self.texel_pool.is_some() {
             return;
         }
         self.pool_size = size;
-        let row_len = if self.low_mem { 16384 } else { 65536 };
-        self.texel_pool = Some(vec![vec![0; row_len]; size as usize]);
+        self.texel_pool = Some(vec![Vec::new(); size as usize]);
         self.active_texels.fill(None);
     }
 
@@ -651,10 +651,17 @@ impl Pix3DDraw {
             if let Some(pool) = self.texel_pool.as_mut() {
                 self.pool_size -= 1;
                 // `take` leaves an empty Vec in the slot; the row is
-                // returned to the same slot by `push_texture`.
-                texels = Some(std::mem::take(&mut pool[self.pool_size as usize]));
+                // returned to the same slot by `push_texture`. Unmaterialized
+                // slots start empty and grow once on first CPU texture draw.
+                let mut row = std::mem::take(&mut pool[self.pool_size as usize]);
+                let row_len = if self.low_mem { 16384 } else { 65536 };
+                if row.len() != row_len {
+                    row.resize(row_len, 0);
+                }
+                texels = Some(row);
             }
         }
+
         if texels.is_none() {
             // Pool empty (or not initialised): evict the least-recently-used
             // active texture.

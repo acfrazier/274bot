@@ -3931,14 +3931,33 @@ impl RenderWorld {
                         )?;
                     }
                 } else {
-                    let linked_ground = tile_at(&world.squares, level, tile_x, tile_z)
+                    let has_linked_ground = tile_at(&world.squares, level, tile_x, tile_z)
                         .and_then(|t| t.linked_square.as_ref())
-                        .and_then(|ls| ls.ground.as_deref().cloned());
-                    if let Some(ground) = linked_ground {
-                        if !self.ground_occluded(world, 0, tile_x, tile_z) {
+                        .is_some_and(|ls| ls.ground.is_some());
+                    if has_linked_ground && !self.ground_occluded(world, 0, tile_x, tile_z) {
+                        let World {
+                            squares,
+                            click,
+                            click_x,
+                            click_y,
+                            ground_x,
+                            ground_z,
+                            ..
+                        } = &mut *world;
+                        let mut pick = GroundPick {
+                            click: *click,
+                            click_x: *click_x,
+                            click_y: *click_y,
+                            ground_x,
+                            ground_z,
+                        };
+                        if let Some(ground) = tile_at(squares, level, tile_x, tile_z)
+                            .and_then(|t| t.linked_square.as_ref())
+                            .and_then(|ls| ls.ground.as_deref())
+                        {
                             self.render_ground(
-                                world, pix, surface, tile_x, tile_z, ground, sin_pitch, cos_pitch,
-                                sin_yaw, cos_yaw,
+                                &mut pick, pix, surface, tile_x, tile_z, ground, sin_pitch,
+                                cos_pitch, sin_yaw, cos_yaw,
                             )?;
                         }
                     }
@@ -4023,14 +4042,32 @@ impl RenderWorld {
                         )?;
                     }
                 } else {
-                    let ground = tile_at(&world.squares, level, tile_x, tile_z)
-                        .and_then(|t| t.ground.as_deref().cloned());
-                    if let Some(ground) = ground {
-                        if !self.ground_occluded(world, original_level, tile_x, tile_z) {
-                            tile_drawn = true;
+                    let has_ground = tile_at(&world.squares, level, tile_x, tile_z)
+                        .is_some_and(|t| t.ground.is_some());
+                    if has_ground && !self.ground_occluded(world, original_level, tile_x, tile_z) {
+                        tile_drawn = true;
+                        let World {
+                            squares,
+                            click,
+                            click_x,
+                            click_y,
+                            ground_x,
+                            ground_z,
+                            ..
+                        } = &mut *world;
+                        let mut pick = GroundPick {
+                            click: *click,
+                            click_x: *click_x,
+                            click_y: *click_y,
+                            ground_x,
+                            ground_z,
+                        };
+                        if let Some(ground) = tile_at(squares, level, tile_x, tile_z)
+                            .and_then(|t| t.ground.as_deref())
+                        {
                             self.render_ground(
-                                world, pix, surface, tile_x, tile_z, ground, sin_pitch, cos_pitch,
-                                sin_yaw, cos_yaw,
+                                &mut pick, pix, surface, tile_x, tile_z, ground, sin_pitch,
+                                cos_pitch, sin_yaw, cos_yaw,
                             )?;
                         }
                     }
@@ -5465,12 +5502,12 @@ impl RenderWorld {
     #[allow(clippy::too_many_arguments)]
     fn render_ground(
         &mut self,
-        world: &mut World,
+        pick: &mut GroundPick<'_>,
         pix: &mut Pix3DDraw,
         surface: &mut Pix2D,
         tile_x: i32,
         tile_z: i32,
-        ground: Ground,
+        ground: &Ground,
         sin_eye_pitch: i32,
         cos_eye_pitch: i32,
         sin_eye_yaw: i32,
@@ -5481,7 +5518,7 @@ impl RenderWorld {
             let mut capture = TakenCapture::new(pix);
             let (pix, mesh) = capture.parts();
             return emit_ground(
-                world,
+                pick,
                 pix,
                 mesh,
                 &cam,
@@ -5581,11 +5618,10 @@ impl RenderWorld {
                     || x1 > surface.size_x
                     || x2 > surface.size_x;
 
-                if world.click
-                    && inside_triangle(world.click_x, world.click_y, y0, y1, y2, x0, x1, x2)
+                if pick.click && inside_triangle(pick.click_x, pick.click_y, y0, y1, y2, x0, x1, x2)
                 {
-                    world.ground_x = tile_x;
-                    world.ground_z = tile_z;
+                    *pick.ground_x = tile_x;
+                    *pick.ground_z = tile_z;
                 }
 
                 let face_texture = ground.face_texture.as_ref().and_then(|t| t.get(v)).copied();
@@ -6705,13 +6741,24 @@ fn projective_uv(
 /// projective UV). Like the CPU pass, a ground with any vertex behind the
 /// near plane is skipped whole. The ground click raycast is kept: the
 /// sim's walk-dest pick reads `world.ground_x/z`.
+/// Mutable split-borrow of [`World`]'s ground-pick outputs so `render_ground`
+/// and `emit_ground` can borrow `&Ground` directly from `world.squares` without
+/// cloning the 260-byte `Ground` struct per visible tile every frame.
+struct GroundPick<'a> {
+    click: bool,
+    click_x: i32,
+    click_y: i32,
+    ground_x: &'a mut i32,
+    ground_z: &'a mut i32,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn emit_ground(
-    world: &mut World,
+    pick: &mut GroundPick<'_>,
     pix: &mut Pix3DDraw,
     mesh: &mut SceneMesh,
     cam: &SceneCam,
-    ground: Ground,
+    ground: &Ground,
     tile_x: i32,
     tile_z: i32,
     cam_x: &mut [i32; 6],
@@ -6767,11 +6814,9 @@ fn emit_ground(
             continue;
         }
 
-        if world.click
-            && inside_triangle(world.click_x, world.click_y, sy0, sy1, sy2, sx0, sx1, sx2)
-        {
-            world.ground_x = tile_x;
-            world.ground_z = tile_z;
+        if pick.click && inside_triangle(pick.click_x, pick.click_y, sy0, sy1, sy2, sx0, sx1, sx2) {
+            *pick.ground_x = tile_x;
+            *pick.ground_z = tile_z;
         }
 
         let colour_a = ground.face_colour_a.get(f).copied().unwrap_or(0);

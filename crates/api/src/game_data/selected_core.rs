@@ -122,6 +122,7 @@ impl SelectedGameData {
                 data.schema_version
             ));
         }
+        data.build_indexes();
         data.validate_karamja()?;
         data.validate_crossing_dialogues()?;
         data.validate_bank_placements()?;
@@ -137,7 +138,6 @@ impl SelectedGameData {
         }
         data.revision = selected_revision.as_i32();
         data.selected_revision = Some(selected_revision);
-        data.build_indexes();
         data.bind_server_ordered(selected_revision);
         Ok(Arc::new(data))
     }

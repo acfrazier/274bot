@@ -45,6 +45,7 @@ pub(super) struct SlotFrameRunner<'a> {
     pump: Pump,
     pub(super) nav_snapshot: GameSnapshot,
     pub(super) welcome: login_readiness::LoginReadiness,
+    pub(super) status_row_hint: std::cell::Cell<usize>,
     title_park_reason: &'a mut Option<RelogParkReason>,
 }
 
@@ -142,6 +143,7 @@ impl<'a> SlotFrameRunner<'a> {
             pump: Pump::new(),
             nav_snapshot: GameSnapshot::new(),
             welcome: login_readiness::LoginReadiness::default(),
+            status_row_hint: std::cell::Cell::new(0),
             title_park_reason,
         }
     }

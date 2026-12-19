@@ -3139,6 +3139,16 @@ fn draw_area_rgba(
 /// matches `fill_draw_area_rgba`: coverage while `scene_ready`, else opaque
 /// sealed chrome. RGB under zero coverage is immaterial; coverage / sealed
 /// RGB changes still invalidate.
+#[inline(always)]
+fn pack_rgb_alpha(rgb: i32, alpha: u8) -> [u8; 4] {
+    [
+        ((rgb >> 16) & 0xff) as u8,
+        ((rgb >> 8) & 0xff) as u8,
+        (rgb & 0xff) as u8,
+        alpha,
+    ]
+}
+
 fn scene_overlay_changed(
     draw: &PixMap,
     coverage: &[u8],
@@ -3146,23 +3156,27 @@ fn scene_overlay_changed(
     stride: u32,
     scene_ready: bool,
 ) -> bool {
-    for y in 0..SCENE_H {
-        for x in 0..SCENE_W {
-            let alpha = if scene_ready {
-                coverage[(y * SCENE_W + x) as usize]
-            } else {
-                255
-            };
-            let offset = ((y + 4) * stride + (x + 4) * 4) as usize;
-            if uploaded[offset + 3] != alpha {
-                return true;
+    let scene_w = SCENE_W as usize;
+    let frame_w = FRAME_W as usize;
+    let stride = stride as usize;
+    for y in 0..SCENE_H as usize {
+        let up_start = (y + 4) * stride + 16;
+        let (up_px, _) = uploaded[up_start..up_start + scene_w * 4].as_chunks::<4>();
+        let pix_start = (y + 4) * frame_w + 4;
+        let pix_row = &draw.pixels[pix_start..pix_start + scene_w];
+        if scene_ready {
+            let cov_row = &coverage[y * scene_w..(y + 1) * scene_w];
+            for ((up, &alpha), &rgb) in up_px.iter().zip(cov_row).zip(pix_row) {
+                if up[3] != alpha {
+                    return true;
+                }
+                if alpha != 0 && *up != pack_rgb_alpha(rgb, alpha) {
+                    return true;
+                }
             }
-            if alpha != 0 {
-                let rgb = draw.pixels[((y + 4) * FRAME_W + x + 4) as usize];
-                if uploaded[offset] != ((rgb >> 16) & 255) as u8
-                    || uploaded[offset + 1] != ((rgb >> 8) & 255) as u8
-                    || uploaded[offset + 2] != (rgb & 255) as u8
-                {
+        } else {
+            for (up, &rgb) in up_px.iter().zip(pix_row) {
+                if *up != pack_rgb_alpha(rgb, 255) {
                     return true;
                 }
             }
@@ -3183,29 +3197,30 @@ fn fill_draw_area_rgba(
     if bytes.len() < need {
         bytes.resize(need, 0);
     }
-    for y in 0..FRAME_H {
-        for x in 0..FRAME_W {
-            let rgb = draw_area.pixels[(y * FRAME_W + x) as usize];
-            let o = (y * bytes_per_row + x * 4) as usize;
-            let alpha = if punch_minimap
-                && (MINIMAP_X..MINIMAP_X + MINIMAP_W).contains(&x)
-                && (MINIMAP_Y..MINIMAP_Y + MINIMAP_H).contains(&y)
-            {
-                0
-            } else if scene_ready
-                && (4..516).contains(&(x as i32))
-                && (4..338).contains(&(y as i32))
-            {
-                coverage[((y - 4) * SCENE_W + (x - 4)) as usize]
-            } else {
-                255
-            };
-            bytes[o] = ((rgb >> 16) & 0xff) as u8;
-            bytes[o + 1] = ((rgb >> 8) & 0xff) as u8;
-            bytes[o + 2] = (rgb & 0xff) as u8;
-            bytes[o + 3] = alpha;
+    let frame_w = FRAME_W as usize;
+    let scene_w = SCENE_W as usize;
+    let stride = bytes_per_row as usize;
+    let mm_x0 = MINIMAP_X as usize;
+    let mm_x1 = (MINIMAP_X + MINIMAP_W) as usize;
+    let mm_y0 = MINIMAP_Y as usize;
+    let mm_y1 = (MINIMAP_Y + MINIMAP_H) as usize;
+    for y in 0..FRAME_H as usize {
+        let pix_row = &draw_area.pixels[y * frame_w..(y + 1) * frame_w];
+        let (out_px, _) = bytes[y * stride..y * stride + frame_w * 4].as_chunks_mut::<4>();
+        for (dst, &rgb) in out_px.iter_mut().zip(pix_row) {
+            *dst = pack_rgb_alpha(rgb, 255);
         }
-        // padding already zero from resize/init
+        if scene_ready && (4..338).contains(&y) {
+            let cov_row = &coverage[(y - 4) * scene_w..(y - 3) * scene_w];
+            for (dst, &alpha) in out_px[4..516].iter_mut().zip(cov_row) {
+                dst[3] = alpha;
+            }
+        }
+        if punch_minimap && (mm_y0..mm_y1).contains(&y) {
+            for dst in &mut out_px[mm_x0..mm_x1] {
+                dst[3] = 0;
+            }
+        }
     }
 }
 

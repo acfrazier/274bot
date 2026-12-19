@@ -16,7 +16,9 @@ pub(crate) fn set_key(
     key: &str,
     value: v8::Local<v8::Value>,
 ) {
-    if let Some(key) = v8::String::new(scope, key) {
+    if let Some(key) =
+        v8::String::new_from_utf8(scope, key.as_bytes(), v8::NewStringType::Internalized)
+    {
         let _ = obj.set(scope, key.into(), value);
     }
 }

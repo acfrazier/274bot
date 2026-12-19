@@ -395,13 +395,14 @@ impl FrameShared {
             hold,
             host_move_owned,
         } = facts;
-        let Some(arm) = self
-            .walk_arms
-            .lock()
-            .expect("walk_arms lock poisoned")
-            .get(name)
-            .cloned()
-        else {
+        let gate = crate::walk_permissions::WalkFollowGate {
+            hold,
+            host_move_owned,
+        };
+        if self.step_latched(name, tick, here) {
+            return;
+        }
+        let Some(arm) = self.walk_arm_for(name) else {
             return;
         };
         let map_members = self.map_members.load(Ordering::Relaxed);
@@ -425,28 +426,46 @@ impl FrameShared {
                     Some(name),
                 )
             });
-            let gate = crate::walk_permissions::WalkFollowGate {
-                hold,
-                host_move_owned,
-            };
             if refused || !crate::walk_permissions::manual_walk_may_follow(gate) {
                 if refused {
                     self.mark_walk_clear();
                 }
                 return;
             }
-            {
-                let mut latch = self.step_latch.lock().expect("step_latch lock poisoned");
-                if latch.get(name) == Some(&(tick, here)) {
-                    return;
-                }
-                latch.insert(name.to_string(), (tick, here));
+            if !self.claim_step_latch(name, tick, here) {
+                return;
             }
             step(&slot.snapshot, &mut arm, world.as_deref(), map_members)
         };
+
         if finished {
             self.mark_walk_clear();
         }
+    }
+
+    fn step_latched(&self, name: &str, tick: u64, here: (i32, i32, i32)) -> bool {
+        self.step_latch
+            .lock()
+            .expect("step_latch lock poisoned")
+            .get(name)
+            == Some(&(tick, here))
+    }
+
+    fn claim_step_latch(&self, name: &str, tick: u64, here: (i32, i32, i32)) -> bool {
+        let mut latch = self.step_latch.lock().expect("step_latch lock poisoned");
+        if latch.get(name) == Some(&(tick, here)) {
+            return false;
+        }
+        latch.insert(name.to_string(), (tick, here));
+        true
+    }
+
+    fn walk_arm_for(&self, name: &str) -> Option<Arc<host::SharedMutex<host::WalkArm>>> {
+        self.walk_arms
+            .lock()
+            .expect("walk_arms lock poisoned")
+            .get(name)
+            .cloned()
     }
 
     /// End `name`'s session: its armed walk is cancelled and its step latch

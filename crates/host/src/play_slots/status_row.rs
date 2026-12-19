@@ -125,14 +125,22 @@ impl<'a> SlotFrameRunner<'a> {
         let mut here = None;
         #[cfg(feature = "js")]
         let mut active_world = None;
-        for s in all.iter_mut() {
-            if s.username == name {
-                up = self.update_status_row(s, &row);
-                here = self.nav_snapshot.tile();
-                #[cfg(feature = "js")]
-                {
-                    active_world = s.world;
-                }
+        let hint = self.status_row_hint.get();
+        let idx = if all.get(hint).is_some_and(|s| s.username == name) {
+            Some(hint)
+        } else {
+            let found = all.iter().position(|s| s.username == name);
+            if let Some(i) = found {
+                self.status_row_hint.set(i);
+            }
+            found
+        };
+        if let Some(s) = idx.and_then(|i| all.get_mut(i)) {
+            up = self.update_status_row(s, &row);
+            here = self.nav_snapshot.tile();
+            #[cfg(feature = "js")]
+            {
+                active_world = s.world;
             }
         }
         PublishedFrameStatus {
@@ -201,11 +209,15 @@ impl<'a> SlotFrameRunner<'a> {
         s.tile_x = tx;
         s.tile_z = tz;
         s.tile_level = level;
-        s.player = self
+        let next_player = self
             .nav_snapshot
             .local_player()
-            .and_then(|p| p.player.actor.name.clone())
-            .unwrap_or_default();
+            .and_then(|p| p.player.actor.name.as_deref())
+            .unwrap_or("");
+        if s.player != next_player {
+            s.player.clear();
+            s.player.push_str(next_player);
+        }
     }
 }
 
@@ -213,10 +225,24 @@ impl<'a> SlotFrameRunner<'a> {
 /// the chat head (gated on readiness) and the chat sequence.
 fn apply_status_stream_facts(c: &Client, s: &mut crate::play_status::SlotStatus, ready: bool) {
     copy_stream_bytes(c, s);
-    s.chat_head = if ready {
-        c.latest_chat_text().to_owned()
+    let next_seq = if ready { c.chat_seq() } else { 0 };
+    if !ready {
+        s.chat_head.clear();
+        s.chat_seq = 0;
+        return;
+    }
+    if s.chat_seq != next_seq {
+        let latest = c.latest_chat_text();
+        if s.chat_head != latest {
+            s.chat_head.clear();
+            s.chat_head.push_str(latest);
+        }
+        s.chat_seq = next_seq;
     } else {
-        String::new()
-    };
-    s.chat_seq = if ready { c.chat_seq() } else { 0 };
+        let latest = c.latest_chat_text();
+        if s.chat_head != latest {
+            s.chat_head.clear();
+            s.chat_head.push_str(latest);
+        }
+    }
 }

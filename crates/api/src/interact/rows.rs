@@ -2,13 +2,13 @@ use super::identity::held_row_matches;
 use super::wire::{PackCandidate, PackNameError, PackRow, ShopCandidate, ShopNameError, ShopRow};
 use crate::snapshot::{GameSnapshot, ItemContainer, ItemView};
 
-/// Whether a posted row's display name equals the trimmed, case-folded
-/// wanted name.
+/// Whether a posted row's display name equals the trimmed, ASCII case-folded
+/// wanted name without allocating.
 fn shop_name_matches(item: &ItemView, wanted: &str) -> bool {
     item.def
         .name
         .as_deref()
-        .is_some_and(|n| n.trim().to_lowercase() == wanted)
+        .is_some_and(|n| n.trim().eq_ignore_ascii_case(wanted))
 }
 
 /// Resolve `name` in the selected posted shop container to exactly one row.
@@ -26,26 +26,43 @@ pub fn shop_row_by_name(
         ItemContainer::ShopPlayer => &snapshot.shop().player,
         _ => &snapshot.shop().stock,
     };
-    let wanted = name.trim().to_lowercase();
-    let candidates: Vec<ShopCandidate> = rows
-        .iter()
-        .filter(|it| shop_name_matches(it, &wanted))
-        .map(|it| ShopCandidate {
-            id: it.def.id,
-            name: it.def.name.clone().unwrap_or_default(),
-            slot: it.slot,
-            component: it.component_id,
-        })
-        .collect();
-    match candidates.as_slice() {
-        [] => Err(ShopNameError::NoMatch),
-        [only] => Ok(ShopRow {
-            id: only.id,
-            slot: only.slot,
-            component: only.component,
-        }),
-        many => Err(ShopNameError::Ambiguous(many.into())),
+    let wanted = name.trim();
+    let mut first: Option<&ItemView> = None;
+    let mut ambiguous: Vec<ShopCandidate> = Vec::new();
+    for it in rows {
+        if !shop_name_matches(it, wanted) {
+            continue;
+        }
+        match first {
+            None => first = Some(it),
+            Some(prev) => {
+                if ambiguous.is_empty() {
+                    ambiguous.push(ShopCandidate {
+                        id: prev.def.id,
+                        name: prev.def.name.clone().unwrap_or_default(),
+                        slot: prev.slot,
+                        component: prev.component_id,
+                    });
+                }
+                ambiguous.push(ShopCandidate {
+                    id: it.def.id,
+                    name: it.def.name.clone().unwrap_or_default(),
+                    slot: it.slot,
+                    component: it.component_id,
+                });
+            }
+        }
     }
+    if !ambiguous.is_empty() {
+        return Err(ShopNameError::Ambiguous(ambiguous.into()));
+    }
+    first
+        .map(|only| ShopRow {
+            id: only.def.id,
+            slot: only.slot,
+            component: only.component_id,
+        })
+        .ok_or(ShopNameError::NoMatch)
 }
 
 /// Resolve one held pack row by exact obj id. `slot` selects one row when
@@ -76,28 +93,41 @@ pub fn pack_row_by_id(
 /// named; a name none has is [`PackNameError::NoMatch`]. Several rows of
 /// the same obj id are one candidate, and its first row names the slot.
 pub fn pack_row_by_name(snapshot: &GameSnapshot, name: &str) -> Result<PackRow, PackNameError> {
-    let wanted = name.trim().to_lowercase();
-    let mut candidates: Vec<PackCandidate> = Vec::new();
+    let wanted = name.trim();
+    let mut first: Option<&ItemView> = None;
+    let mut ambiguous: Vec<PackCandidate> = Vec::new();
     for item in snapshot.inventory().iter() {
-        let named = shop_name_matches(item, &wanted);
-        if named
-            && !candidates
-                .iter()
-                .any(|candidate| candidate.id == item.def.id)
-        {
-            candidates.push(PackCandidate {
-                id: item.def.id,
-                name: item.def.name.clone().unwrap_or_default(),
-                slot: item.slot,
-            });
+        if !shop_name_matches(item, wanted) {
+            continue;
+        }
+        match first {
+            None => first = Some(item),
+            Some(prev) if prev.def.id == item.def.id => {}
+            Some(prev) => {
+                if ambiguous.is_empty() {
+                    ambiguous.push(PackCandidate {
+                        id: prev.def.id,
+                        name: prev.def.name.clone().unwrap_or_default(),
+                        slot: prev.slot,
+                    });
+                }
+                if !ambiguous.iter().any(|c| c.id == item.def.id) {
+                    ambiguous.push(PackCandidate {
+                        id: item.def.id,
+                        name: item.def.name.clone().unwrap_or_default(),
+                        slot: item.slot,
+                    });
+                }
+            }
         }
     }
-    match candidates.as_slice() {
-        [] => Err(PackNameError::NoMatch),
-        [only] => Ok(PackRow {
-            id: only.id,
-            slot: only.slot,
-        }),
-        many => Err(PackNameError::Ambiguous(many.into())),
+    if !ambiguous.is_empty() {
+        return Err(PackNameError::Ambiguous(ambiguous.into()));
     }
+    first
+        .map(|only| PackRow {
+            id: only.def.id,
+            slot: only.slot,
+        })
+        .ok_or(PackNameError::NoMatch)
 }

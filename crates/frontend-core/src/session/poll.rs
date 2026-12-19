@@ -174,18 +174,20 @@ impl<Io> OperatorSession<Io> {
                     assignment.display_name.as_str()
                 }
             });
-        let walks = Some(
-            self.frames
+        let walks = {
+            let guard = self
+                .frames
                 .walk_arms()
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        );
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.clone()
+        };
         let input = Inputs {
             members: self.fleet.members(),
             selected,
             statuses: &self.statuses,
             play: self.play.as_ref(),
-            walks: walks.as_deref(),
+            walks: Some(&walks),
             card,
             start_places: &self.start_places,
             now,

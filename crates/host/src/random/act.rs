@@ -3,7 +3,7 @@
 //! handle and the wrong-talk cooldown bin (guardian spec
 //! `2026-09-01-random-event-guardian-design.md`).
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
 use super::{CooldownMap, PICK_NAME};
 use api::query::SceneQuery;
@@ -237,12 +237,18 @@ fn is_sacrificial_name(name: Option<&str>) -> bool {
     SACRIFICIAL_DROP.iter().any(|j| l.contains(j))
 }
 
+fn fishing_gear_index(name: &str) -> Option<usize> {
+    FISHING_GEAR
+        .iter()
+        .position(|&gear| name.eq_ignore_ascii_case(gear))
+}
+
 /// Per-slot fishing-gear ownership and recent-loss history. Stateless
 /// public detect has none of this, so unowned ground gear fails closed.
 #[derive(Clone, Debug)]
 pub struct GearLoss {
-    held: HashSet<String>,
-    lost: HashMap<String, u64>,
+    held_mask: u8,
+    lost_at: [Option<u64>; 7],
     was_suppressed: bool,
     last_fishing_tick: Option<u32>,
     can_recover: bool,
@@ -250,9 +256,10 @@ pub struct GearLoss {
 
 impl GearLoss {
     pub fn new() -> Self {
+        debug_assert_eq!(FISHING_GEAR.len(), 7);
         Self {
-            held: HashSet::new(),
-            lost: HashMap::new(),
+            held_mask: 0,
+            lost_at: [None; 7],
             was_suppressed: false,
             last_fishing_tick: None,
             can_recover: false,
@@ -271,33 +278,34 @@ impl GearLoss {
             .is_some_and(|seen| tick >= seen && tick - seen <= 1)
             && !suppressed
             && !self.was_suppressed;
-        let now: HashSet<String> = snap
-            .inventory()
-            .iter()
-            .filter_map(|item| {
-                let name = item.def.name.as_deref()?.to_ascii_lowercase();
-                FISHING_GEAR.contains(&name.as_str()).then_some(name)
-            })
-            .collect();
-        for gear in &now {
-            self.lost.remove(gear);
-        }
-        if self.can_recover {
-            for gear in &self.held {
-                if !now.contains(gear) {
-                    self.lost.insert(gear.clone(), now_ms);
+        let mut now_mask = 0u8;
+        for item in snap.inventory() {
+            if let Some(name) = item.def.name.as_deref() {
+                if let Some(idx) = fishing_gear_index(name) {
+                    now_mask |= 1u8 << idx;
                 }
             }
         }
-        self.held = now;
+        for (idx, lost_slot) in self.lost_at.iter_mut().enumerate() {
+            let bit = 1u8 << idx;
+            if now_mask & bit != 0 {
+                *lost_slot = None;
+            } else if self.can_recover && (self.held_mask & bit != 0) {
+                *lost_slot = Some(now_ms);
+            }
+        }
+        self.held_mask = now_mask;
         self.was_suppressed = suppressed;
     }
 
     pub fn recently_lost(&self, gear: &str, now_ms: u64) -> bool {
-        let Some(at) = self.lost.get(&gear.to_ascii_lowercase()) else {
+        let Some(idx) = fishing_gear_index(gear) else {
             return false;
         };
-        self.can_recover && now_ms.saturating_sub(*at) <= GEAR_LOSS_WINDOW_MS
+        let Some(at) = self.lost_at[idx] else {
+            return false;
+        };
+        self.can_recover && now_ms.saturating_sub(at) <= GEAR_LOSS_WINDOW_MS
     }
 }
 

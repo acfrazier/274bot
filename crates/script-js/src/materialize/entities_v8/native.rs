@@ -392,11 +392,34 @@ pub(super) fn native_name_matches<'s>(
     let Some(name) = facts.name() else {
         return Ok(boolean(scope, false));
     };
+    let wanted = cb::get(scope, filter, "wanted")?;
+    if let Ok(arr) = v8::Local::<v8::Array>::try_from(wanted) {
+        let trimmed = name.trim();
+        let len = arr.length();
+        let mut all_strings = true;
+        for i in 0..len {
+            let Some(item) = arr.get_index(scope, i) else {
+                all_strings = false;
+                break;
+            };
+            if let Ok(s) = v8::Local::<v8::String>::try_from(item) {
+                let candidate = s.to_rust_string_lossy(scope);
+                if trimmed.eq_ignore_ascii_case(&candidate) {
+                    return Ok(boolean(scope, true));
+                }
+            } else {
+                all_strings = false;
+                break;
+            }
+        }
+        if all_strings {
+            return Ok(boolean(scope, false));
+        }
+    }
     let name = cb::string(scope, name);
     let name = string_call(scope, name)?;
     let name = cb::call_method(scope, name, "trim", &[], "name.trim")?;
     let name = lower_case(scope, name)?;
-    let wanted = cb::get(scope, filter, "wanted")?;
     cb::call_method(scope, wanted, "includes", &[name], "wanted.includes")
 }
 
@@ -406,6 +429,14 @@ pub(super) fn native_action_matches<'s>(
     facts: EntityFacts<'_>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let wanted = cb::get(scope, filter, "wanted")?;
+    if let Ok(wanted_str) = v8::Local::<v8::String>::try_from(wanted) {
+        let wanted_rust = wanted_str.to_rust_string_lossy(scope);
+        let matched = facts
+            .actions()
+            .iter()
+            .any(|action| &**action != "hidden" && action.eq_ignore_ascii_case(&wanted_rust));
+        return Ok(boolean(scope, matched));
+    }
     for action in facts.actions() {
         if &**action == "hidden" {
             continue;
@@ -426,11 +457,15 @@ pub(super) fn native_distance_matches<'s>(
     facts: EntityFacts<'_>,
     origin: Option<crate::scene::observed::Tile>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let distance = match facts.native_distance(origin) {
-        Some(distance) => cb::num(scope, f64::from(distance)),
-        None => cb::num(scope, f64::INFINITY),
-    };
     let limit = cb::get(scope, filter, "distance")?;
+    let dist_f = match facts.native_distance(origin) {
+        Some(distance) => f64::from(distance),
+        None => f64::INFINITY,
+    };
+    if let Ok(limit_num) = v8::Local::<v8::Number>::try_from(limit) {
+        return Ok(boolean(scope, dist_f <= limit_num.value()));
+    }
+    let distance = cb::num(scope, dist_f);
     let within = cb::le(scope, distance, limit)?;
     Ok(boolean(scope, within))
 }
@@ -448,6 +483,12 @@ pub(super) fn native_planar_matches<'s>(
         }
         _ => cb::num(scope, f64::INFINITY),
     };
+    if let (Ok(d_num), Ok(r_num)) = (
+        v8::Local::<v8::Number>::try_from(distance),
+        v8::Local::<v8::Number>::try_from(radius),
+    ) {
+        return Ok(boolean(scope, d_num.value() <= r_num.value()));
+    }
     let within = cb::le(scope, distance, radius)?;
     Ok(boolean(scope, within))
 }
@@ -461,22 +502,45 @@ pub(super) fn native_area_matches<'s>(
         return Ok(boolean(scope, false));
     };
     let area = cb::get(scope, filter, "area")?;
-    let x = cb::num(scope, f64::from(tile.x));
+    let x_f = f64::from(tile.x);
     let min_x = cb::get(scope, area, "minX")?;
-    if !cb::ge(scope, x, min_x)? {
+    let ge_min_x = if let Ok(n) = v8::Local::<v8::Number>::try_from(min_x) {
+        x_f >= n.value()
+    } else {
+        let x = cb::num(scope, x_f);
+        cb::ge(scope, x, min_x)?
+    };
+    if !ge_min_x {
         return Ok(boolean(scope, false));
     }
     let max_x = cb::get(scope, area, "maxX")?;
-    if !cb::le(scope, x, max_x)? {
+    let le_max_x = if let Ok(n) = v8::Local::<v8::Number>::try_from(max_x) {
+        x_f <= n.value()
+    } else {
+        let x = cb::num(scope, x_f);
+        cb::le(scope, x, max_x)?
+    };
+    if !le_max_x {
         return Ok(boolean(scope, false));
     }
-    let z = cb::num(scope, f64::from(tile.z));
+    let z_f = f64::from(tile.z);
     let min_z = cb::get(scope, area, "minZ")?;
-    if !cb::ge(scope, z, min_z)? {
+    let ge_min_z = if let Ok(n) = v8::Local::<v8::Number>::try_from(min_z) {
+        z_f >= n.value()
+    } else {
+        let z = cb::num(scope, z_f);
+        cb::ge(scope, z, min_z)?
+    };
+    if !ge_min_z {
         return Ok(boolean(scope, false));
     }
     let max_z = cb::get(scope, area, "maxZ")?;
-    let inside = cb::le(scope, z, max_z)?;
+    let inside = if let Ok(n) = v8::Local::<v8::Number>::try_from(max_z) {
+        z_f <= n.value()
+    } else {
+        let z = cb::num(scope, z_f);
+        cb::le(scope, z, max_z)?
+    };
     Ok(boolean(scope, inside))
 }
 

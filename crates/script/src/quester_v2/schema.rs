@@ -601,18 +601,9 @@ pub fn resolve_item_id(data: &SelectedGameData, name_or_alias: &str) -> Option<i
     if let Some(row) = data.item_by_alias(trimmed) {
         return Some(row.id);
     }
-    for item in data.items() {
-        if item.certificate_template == -1
-            && !item.stack_variant
-            && item
-                .name
-                .as_deref()
-                .is_some_and(|n| n.eq_ignore_ascii_case(trimmed))
-        {
-            return Some(item.id);
-        }
-    }
-    None
+    data.items_by_name(trimmed)
+        .find(|item| item.certificate_template == -1 && !item.stack_variant)
+        .map(|item| item.id)
 }
 
 pub fn build_gear_request(

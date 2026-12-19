@@ -608,6 +608,7 @@ impl Client {
         let mut build = ClientBuild::new();
         build.low_mem = effective_lowmem;
         build.minusedlevel = build_level;
+        build.compute_shadows = self.world_resident();
 
         if self.map_build_region_377.is_some() {
             self.load_region_ground_377(
@@ -688,14 +689,18 @@ impl Client {
             }
         }
 
-        build.finish_build(
-            &self.cache,
-            &self.tex_average,
-            &mut world,
-            &mut collision,
-            terrain_h,
-            terrain_m,
-        );
+        if self.world_resident() {
+            build.finish_build(
+                &self.cache,
+                &self.tex_average,
+                &mut world,
+                &mut collision,
+                terrain_h,
+                terrain_m,
+            );
+        } else {
+            ClientBuild::finish_build_headless(&mut world, &mut collision, terrain_m);
+        }
         SceneBuild {
             world,
             collision,

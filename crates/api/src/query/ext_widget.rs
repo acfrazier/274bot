@@ -1,5 +1,7 @@
 use super::view_widget::WidgetQueryView;
-use super::{normalized, Query};
+use super::{
+    actions_match_any, contains_normalized_any, matches_normalized_any, normalized, Query,
+};
 use crate::snapshot::{ItemView, WidgetRoot};
 
 /// Widget filters (the m8aq `WidgetQuery`). Item-bearing accessors live in
@@ -80,7 +82,7 @@ impl<'a, T: WidgetQueryView> WidgetQueryExt<'a, T> for Query<'a, T> {
     fn with_button_text(&mut self, texts: &[&str]) -> &mut Self {
         let wanted: Vec<String> = texts.iter().map(|t| normalized(t)).collect();
         self.where_(move |v: &T| match v.view_button_text() {
-            Some(t) => wanted.contains(&normalized(t)),
+            Some(t) => matches_normalized_any(t, &wanted),
             None => false,
         })
     }
@@ -88,7 +90,7 @@ impl<'a, T: WidgetQueryView> WidgetQueryExt<'a, T> for Query<'a, T> {
     fn with_target_base(&mut self, targets: &[&str]) -> &mut Self {
         let wanted: Vec<String> = targets.iter().map(|t| normalized(t)).collect();
         self.where_(move |v: &T| match v.view_target_base() {
-            Some(t) => wanted.contains(&normalized(t)),
+            Some(t) => matches_normalized_any(t, &wanted),
             None => false,
         })
     }
@@ -120,31 +122,14 @@ impl<'a, T: WidgetQueryView> WidgetQueryExt<'a, T> for Query<'a, T> {
     fn with_text(&mut self, texts: &[&str]) -> &mut Self {
         let wanted: Vec<String> = texts.iter().map(|t| normalized(t)).collect();
         self.where_(move |v: &T| {
-            for text in v.view_text().into_iter().chain(v.view_alternate_text()) {
-                if wanted.contains(&normalized(text)) {
-                    return true;
-                }
-            }
-            false
+            widget_text_matches(v.view_text(), v.view_alternate_text(), &wanted)
         })
     }
 
     fn text_contains(&mut self, terms: &[&str]) -> &mut Self {
         let wanted: Vec<String> = terms.iter().map(|t| normalized(t)).collect();
         self.where_(move |v: &T| {
-            let texts: Vec<&str> = v
-                .view_text()
-                .into_iter()
-                .chain(v.view_alternate_text())
-                .collect();
-            for t in &texts {
-                for term in &wanted {
-                    if normalized(t).contains(term.as_str()) {
-                        return true;
-                    }
-                }
-            }
-            false
+            widget_text_contains(v.view_text(), v.view_alternate_text(), &wanted)
         })
     }
 
@@ -159,17 +144,18 @@ impl<'a, T: WidgetQueryView> WidgetQueryExt<'a, T> for Query<'a, T> {
 
     fn with_action(&mut self, actions: &[&str]) -> &mut Self {
         let wanted: Vec<String> = actions.iter().map(|a| normalized(a)).collect();
-        self.where_(move |v: &T| {
-            for a in v.view_actions() {
-                if let Some(a) = a.as_deref() {
-                    if wanted.contains(&normalized(a)) {
-                        return true;
-                    }
-                }
-            }
-            false
-        })
+        self.where_(move |v: &T| actions_match_any(v.view_actions(), &wanted))
     }
+}
+
+fn widget_text_matches(primary: Option<&str>, alt: Option<&str>, wanted: &[String]) -> bool {
+    primary.is_some_and(|t| matches_normalized_any(t, wanted))
+        || alt.is_some_and(|t| matches_normalized_any(t, wanted))
+}
+
+fn widget_text_contains(primary: Option<&str>, alt: Option<&str>, wanted: &[String]) -> bool {
+    primary.is_some_and(|t| contains_normalized_any(t, wanted))
+        || alt.is_some_and(|t| contains_normalized_any(t, wanted))
 }
 
 impl<'a, T: WidgetQueryView> WidgetItemQueryExt<'a, T> for Query<'a, T> {

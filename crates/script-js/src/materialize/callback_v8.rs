@@ -427,8 +427,9 @@ pub(crate) fn object<'s>(
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let obj = v8::Object::new(scope);
     for (key, value) in fields {
-        let key = string(scope, key);
-        catching(scope, |s| obj.create_data_property(s, key.cast(), *value))?;
+        let key = v8::String::new_from_utf8(scope, key.as_bytes(), v8::NewStringType::Internalized)
+            .unwrap_or_else(|| v8::String::empty(scope));
+        catching(scope, |s| obj.create_data_property(s, key.into(), *value))?;
     }
     Ok(obj.into())
 }

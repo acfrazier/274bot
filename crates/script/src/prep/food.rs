@@ -76,10 +76,7 @@ pub fn food_hp_per_slot(data: &SelectedGameData, obj_id: i32, members: bool) -> 
     let mut current_id = obj_id;
     let mut total = 0_i32;
     for _ in 0..6 {
-        let fact = data
-            .consumption_facts()
-            .iter()
-            .find(|row| row.item.id == current_id)?;
+        let fact = data.consumable_by_id(current_id)?;
         let bite = fact.fixed_hp_heal()?;
         total = total.saturating_add(bite);
         let Some(next_id) = next_healing_stage(data, fact.next_stage.as_deref()) else {
@@ -93,9 +90,7 @@ pub fn food_hp_per_slot(data: &SelectedGameData, obj_id: i32, members: bool) -> 
 fn next_healing_stage(data: &SelectedGameData, next_alias: Option<&str>) -> Option<i32> {
     let next_item = data.item_by_alias(next_alias?)?;
     let heals = data
-        .consumption_facts()
-        .iter()
-        .find(|row| row.item.id == next_item.id)
+        .consumable_by_id(next_item.id)
         .and_then(|row| row.fixed_hp_heal())
         .is_some();
     heals.then_some(next_item.id)

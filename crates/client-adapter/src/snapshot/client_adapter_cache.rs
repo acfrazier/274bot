@@ -1,5 +1,6 @@
 #[cfg(feature = "test-support")]
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use client::config::{Cache, ObjType};
@@ -8,6 +9,7 @@ use client::graphics::{Pix32, Pix3DDraw};
 use parking_lot::RwLock;
 
 static CLIENT_CACHE: LazyLock<RwLock<Option<Weak<Cache>>>> = LazyLock::new(|| RwLock::new(None));
+static CLIENT_CACHE_PTR: AtomicUsize = AtomicUsize::new(0);
 static ITEM_ICON_PIX3D: LazyLock<Mutex<Pix3DDraw>> =
     LazyLock::new(|| Mutex::new(Pix3DDraw::default()));
 #[cfg(feature = "test-support")]
@@ -75,13 +77,21 @@ fn publish_to(current: &mut Option<Weak<Cache>>, cache: &Arc<Cache>) {
 }
 
 pub(super) fn publish(cache: &Arc<Cache>) {
-    api::snapshot::register_item_icon_resolver(resolve_item_icon_pixels);
     #[cfg(feature = "test-support")]
-    if with_test_cache(|current| publish_to(current, cache)).is_some() {
+    {
+        api::snapshot::register_item_icon_resolver(resolve_item_icon_pixels);
+        if with_test_cache(|current| publish_to(current, cache)).is_some() {
+            return;
+        }
+    }
+    let ptr = Arc::as_ptr(cache) as usize;
+    if CLIENT_CACHE_PTR.load(Ordering::Acquire) == ptr {
         return;
     }
+    api::snapshot::register_item_icon_resolver(resolve_item_icon_pixels);
     let mut current = CLIENT_CACHE.write();
     publish_to(&mut current, cache);
+    CLIENT_CACHE_PTR.store(ptr, Ordering::Release);
 }
 
 fn resolve_item_icon_pixels(id: i32) -> Option<api::snapshot::ItemIconPixels> {
@@ -189,5 +199,6 @@ pub fn clear_client_adapter_cache_for_tests(cache: &Arc<Cache>) {
     let mut current = CLIENT_CACHE.write();
     if is_same_cache(current.as_ref(), cache) {
         *current = None;
+        CLIENT_CACHE_PTR.store(0, Ordering::Release);
     }
 }

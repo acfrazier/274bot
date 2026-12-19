@@ -194,6 +194,58 @@ impl LocPlacer for World {
     }
 }
 
+const BUILD_LEVELS: usize = BuildArea::LEVELS as usize;
+const BUILD_SIZE: usize = BuildArea::SIZE as usize;
+const BUILD_SIZE_PLUS: usize = (BuildArea::SIZE + 1) as usize;
+
+/// Contiguous 3D scratch grid `[LEVELS][SIDE][SIDE]` backed by a single heap
+/// allocation instead of `LEVELS * SIDE * SIDE` nested `Vec`s.
+pub struct FlatGrid<T, const SIDE: usize> {
+    data: Box<[T]>,
+}
+
+impl<T: Copy + Default, const SIDE: usize> FlatGrid<T, SIDE> {
+    fn new() -> Self {
+        Self {
+            data: vec![T::default(); BUILD_LEVELS * SIDE * SIDE].into_boxed_slice(),
+        }
+    }
+
+    #[inline(always)]
+    fn plane(&self, level: usize) -> &[[T; SIDE]; SIDE] {
+        let start = level * SIDE * SIDE;
+        let slice = &self.data[start..start + SIDE * SIDE];
+        let (chunks, remainder) = slice.as_chunks::<SIDE>();
+        debug_assert!(remainder.is_empty());
+        chunks.try_into().expect("plane matches SIDE x SIDE")
+    }
+
+    #[inline(always)]
+    fn plane_mut(&mut self, level: usize) -> &mut [[T; SIDE]; SIDE] {
+        let start = level * SIDE * SIDE;
+        let slice = &mut self.data[start..start + SIDE * SIDE];
+        let (chunks, remainder) = slice.as_chunks_mut::<SIDE>();
+        debug_assert!(remainder.is_empty());
+        chunks.try_into().expect("plane matches SIDE x SIDE")
+    }
+}
+
+impl<T: Copy + Default, const SIDE: usize> std::ops::Index<usize> for FlatGrid<T, SIDE> {
+    type Output = [[T; SIDE]; SIDE];
+
+    #[inline(always)]
+    fn index(&self, level: usize) -> &Self::Output {
+        self.plane(level)
+    }
+}
+
+impl<T: Copy + Default, const SIDE: usize> std::ops::IndexMut<usize> for FlatGrid<T, SIDE> {
+    #[inline(always)]
+    fn index_mut(&mut self, level: usize) -> &mut Self::Output {
+        self.plane_mut(level)
+    }
+}
+
 pub struct ClientBuild {
     /// `ClientBuild.lowMem` Java/TS static default is `true` until
     /// `setHighMem`/`setLowMem`. Live `client-play` is highmem
@@ -202,24 +254,28 @@ pub struct ClientBuild {
     pub low_mem: bool,
     /// `ClientBuild.minusedlevel` from client-ts; consumed by `addLoc`.
     pub minusedlevel: i32,
+    /// Whether `add_loc` should decode centrepiece models to stamp shadow
+    /// radii into `self.shadow`. Only consumed by `finish_build` (headed);
+    /// headless builds set this to `false` and skip the model decode.
+    pub compute_shadows: bool,
     /// `ClientBuild.hueOff` from client-ts (a TS static, instance here);
     /// `finishBuild` random-walks and clamps it to the TS bounds.
     pub hue_off: i32,
     /// `ClientBuild.ligOff` from client-ts (a TS static, instance here).
     pub lig_off: i32,
     /// `floort1[level][x][z]` / `floort2[level][x][z]` floor type ids.
-    floort1: Vec<Vec<Vec<u8>>>,
-    floort2: Vec<Vec<Vec<u8>>>,
+    floort1: FlatGrid<u8, BUILD_SIZE>,
+    floort2: FlatGrid<u8, BUILD_SIZE>,
     /// `floors[level][x][z]` overlay shape, `floorr[level][x][z]` rotation.
-    floors: Vec<Vec<Vec<u8>>>,
-    floorr: Vec<Vec<Vec<u8>>>,
+    floors: FlatGrid<u8, BUILD_SIZE>,
+    floorr: FlatGrid<u8, BUILD_SIZE>,
     /// `this.shadow[level][x][z]` shade values written by `addLoc`, sized
     /// `[LEVELS][SIZE + 1][SIZE + 1]`; `finishBuild` reads them and
     /// `fadeAdjacent` pins the level-0 seam.
-    pub shadow: Vec<Vec<Vec<u8>>>,
+    pub shadow: FlatGrid<u8, BUILD_SIZE_PLUS>,
     /// `this.mapo[level][x][z]` map-occlusion bits written by `addLoc`;
     /// `finishBuild` consumes them in the occluder pass.
-    pub mapo: Vec<Vec<Vec<i32>>>,
+    pub mapo: FlatGrid<i32, BUILD_SIZE_PLUS>,
 }
 
 impl Default for ClientBuild {
@@ -232,36 +288,18 @@ impl ClientBuild {
     /// One build-area (`BuildArea.SIZE` tiles square) of scratch arrays, as
     /// `new ClientBuild(BuildArea.SIZE, BuildArea.SIZE, ...)` in client-ts.
     pub fn new() -> Self {
-        let grid = || {
-            vec![
-                vec![vec![0u8; BuildArea::SIZE as usize]; BuildArea::SIZE as usize];
-                BuildArea::LEVELS as usize
-            ]
-        };
-        // TS allocates shadow/mapo at maxTile + 1 (ClientBuild.ts 63-64)
-        let grid_plus_u8 = || {
-            vec![
-                vec![vec![0u8; (BuildArea::SIZE + 1) as usize]; (BuildArea::SIZE + 1) as usize];
-                BuildArea::LEVELS as usize
-            ]
-        };
-        let grid_plus_i32 = || {
-            vec![
-                vec![vec![0i32; (BuildArea::SIZE + 1) as usize]; (BuildArea::SIZE + 1) as usize];
-                BuildArea::LEVELS as usize
-            ]
-        };
         ClientBuild {
             low_mem: true,
             minusedlevel: 0,
+            compute_shadows: true,
             hue_off: ((random_float() * 17.0) as i32) - 8,
             lig_off: ((random_float() * 33.0) as i32) - 16,
-            floort1: grid(),
-            floort2: grid(),
-            floors: grid(),
-            floorr: grid(),
-            shadow: grid_plus_u8(),
-            mapo: grid_plus_i32(),
+            floort1: FlatGrid::new(),
+            floort2: FlatGrid::new(),
+            floors: FlatGrid::new(),
+            floorr: FlatGrid::new(),
+            shadow: FlatGrid::new(),
+            mapo: FlatGrid::new(),
         }
     }
 
@@ -765,6 +803,7 @@ impl ClientBuild {
                     level, x, z, y, typecode, typecode2, width, height, yaw, height_sw, height_se,
                     height_ne, height_nw,
                 )
+                && self.compute_shadows
                 && loc.shadow
             {
                 // Task 3b: the placement model is decoded lazily by the
@@ -1367,23 +1406,7 @@ impl ClientBuild {
         groundh: &LevelHeightmaps,
         mapl: &[Vec<Vec<u8>>],
     ) {
-        // TS 76-90: `MapFlag.Block` tiles block their LinkBelow-corrected
-        // level's collision grid.
-        for level in 0..BuildArea::LEVELS {
-            for x in 0..BuildArea::SIZE {
-                for z in 0..BuildArea::SIZE {
-                    if mapl[level as usize][x as usize][z as usize] as i32 & MapFlag::BLOCK != 0 {
-                        let mut true_level = level;
-                        if mapl[1][x as usize][z as usize] as i32 & MapFlag::LINK_BELOW != 0 {
-                            true_level -= 1;
-                        }
-                        if true_level >= 0 {
-                            Arc::make_mut(&mut collisions[true_level as usize]).block_ground(x, z);
-                        }
-                    }
-                }
-            }
-        }
+        Self::apply_collision_and_push_down(world, collisions, mapl, false);
 
         // TS 92-104: hue/lighting jitter, clamped to the TS bounds.
         self.hue_off += ((random_float() * 5.0) as i32) - 2;
@@ -1392,11 +1415,12 @@ impl ClientBuild {
         self.lig_off = self.lig_off.clamp(-16, 16);
 
         // TS scratch totals (ClientBuild.ts 65-71), one per finishBuild.
-        let mut huetot = vec![0i32; BuildArea::SIZE as usize];
-        let mut sattot = vec![0i32; BuildArea::SIZE as usize];
-        let mut ligtot = vec![0i32; BuildArea::SIZE as usize];
-        let mut comtot = vec![0i32; BuildArea::SIZE as usize];
-        let mut tot = vec![0i32; BuildArea::SIZE as usize];
+        let mut huetot = [0i32; BUILD_SIZE];
+        let mut sattot = [0i32; BUILD_SIZE];
+        let mut ligtot = [0i32; BUILD_SIZE];
+        let mut comtot = [0i32; BUILD_SIZE];
+        let mut tot = [0i32; BUILD_SIZE];
+        let mut lightmap = vec![[0i32; BUILD_SIZE_PLUS]; BUILD_SIZE_PLUS];
 
         for level in 0..BuildArea::LEVELS {
             // TS 108-132: shadow -> lightmap.
@@ -1410,8 +1434,9 @@ impl ClientBuild {
                 (f64::sqrt((LIGHT_X * LIGHT_X + LIGHT_Y * LIGHT_Y + LIGHT_Z * LIGHT_Z) as f64))
                     as i32;
             let light_magnitude = (LIGHT_ATTENUATION * light_mag) >> 8;
-            let mut lightmap =
-                vec![vec![0i32; (BuildArea::SIZE + 1) as usize]; (BuildArea::SIZE + 1) as usize];
+            for row in &mut lightmap {
+                row.fill(0);
+            }
 
             for z in 1..BuildArea::SIZE - 1 {
                 for x in 1..BuildArea::SIZE - 1 {
@@ -1677,14 +1702,7 @@ impl ClientBuild {
         // client leaves the flag pending and never pays the mesh.
         world.overlay_pending = true;
 
-        // TS 333-339: `LinkBelow` tiles are pushed down a level.
-        for x in 0..BuildArea::SIZE {
-            for z in 0..BuildArea::SIZE {
-                if mapl[1][x as usize][z as usize] as i32 & MapFlag::LINK_BELOW != 0 {
-                    world.push_down(x, z);
-                }
-            }
-        }
+        Self::push_down_link_below(world, mapl);
 
         // TS 341-497: the occluder pass. `wall0`/`wall1`/`floor` are the
         // per-top-level occlusion bits (shifted 3 per level); runs of >= 8
@@ -1966,6 +1984,57 @@ impl ClientBuild {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /// Headless finish path: applies `MapFlag::BLOCK` collision bits and
+    /// `LinkBelow` `push_down` (everything `SharedRegionBase::extract` and
+    /// headless gameplay consume), skipping the lightmap, 10x10 ground-colour
+    /// blend, and occluder passes for a `World` that will be discarded.
+    pub fn finish_build_headless(
+        world: &mut World,
+        collisions: &mut [Arc<CollisionMap>; 4],
+        mapl: &[Vec<Vec<u8>>],
+    ) {
+        Self::apply_collision_and_push_down(world, collisions, mapl, true);
+    }
+
+    fn apply_collision_and_push_down(
+        world: &mut World,
+        collisions: &mut [Arc<CollisionMap>; 4],
+        mapl: &[Vec<Vec<u8>>],
+        push_down_now: bool,
+    ) {
+        // TS 76-90: `MapFlag.Block` tiles block their LinkBelow-corrected
+        // level's collision grid.
+        for level in 0..BuildArea::LEVELS {
+            for x in 0..BuildArea::SIZE {
+                for z in 0..BuildArea::SIZE {
+                    if mapl[level as usize][x as usize][z as usize] as i32 & MapFlag::BLOCK != 0 {
+                        let mut true_level = level;
+                        if mapl[1][x as usize][z as usize] as i32 & MapFlag::LINK_BELOW != 0 {
+                            true_level -= 1;
+                        }
+                        if true_level >= 0 {
+                            Arc::make_mut(&mut collisions[true_level as usize]).block_ground(x, z);
+                        }
+                    }
+                }
+            }
+        }
+        if push_down_now {
+            Self::push_down_link_below(world, mapl);
+        }
+    }
+
+    fn push_down_link_below(world: &mut World, mapl: &[Vec<Vec<u8>>]) {
+        // TS 333-339: `LinkBelow` tiles are pushed down a level.
+        for x in 0..BuildArea::SIZE {
+            for z in 0..BuildArea::SIZE {
+                if mapl[1][x as usize][z as usize] as i32 & MapFlag::LINK_BELOW != 0 {
+                    world.push_down(x, z);
                 }
             }
         }

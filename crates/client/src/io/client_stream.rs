@@ -93,6 +93,64 @@ struct TcpInner {
     /// the caller's thread, each socket call armed with the time left
     /// ([`tcp_write_until`]).
     deadline: Option<Instant>,
+    /// Read buffer filled by nonblocking `available()` drains so steady-state
+    /// TCP polling avoids toggling `set_nonblocking` twice and re-reading via
+    /// `peek` on every packet attempt.
+    read_buf: VecDeque<u8>,
+    read_eof: bool,
+    reader_nonblocking: bool,
+}
+
+impl TcpInner {
+    fn set_reader_nonblocking(&mut self, nonblocking: bool) -> io::Result<()> {
+        if self.reader_nonblocking != nonblocking {
+            self.reader.set_nonblocking(nonblocking)?;
+            self.reader_nonblocking = nonblocking;
+        }
+        Ok(())
+    }
+
+    fn drain_nonblocking(&mut self) -> io::Result<()> {
+        if self.read_eof || self.read_buf.len() >= AVAILABLE_BUF {
+            return Ok(());
+        }
+        self.set_reader_nonblocking(true)?;
+        let mut scratch = [0u8; AVAILABLE_BUF];
+        while self.read_buf.len() < AVAILABLE_BUF {
+            let cap = (AVAILABLE_BUF - self.read_buf.len()).min(scratch.len());
+            match (&self.reader).read(&mut scratch[..cap]) {
+                Ok(0) => {
+                    self.read_eof = true;
+                    break;
+                }
+                Ok(n) => {
+                    self.read_buf.extend(&scratch[..n]);
+                    if n < cap {
+                        break;
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    fn drain_buffered(&mut self, dst: &mut [u8]) -> usize {
+        let n = self.read_buf.len().min(dst.len());
+        if n == 0 {
+            return 0;
+        }
+        let (head, tail) = self.read_buf.as_slices();
+        let first = head.len().min(n);
+        dst[..first].copy_from_slice(&head[..first]);
+        if first < n {
+            dst[first..n].copy_from_slice(&tail[..n - first]);
+        }
+        self.read_buf.drain(..n);
+        n
+    }
 }
 
 /// Error for socket I/O attempted at or after a login deadline.
@@ -891,6 +949,9 @@ impl ClientStream {
                 condvar: Arc::new(Condvar::new()),
                 writer_thread: None,
                 deadline,
+                read_buf: VecDeque::new(),
+                read_eof: false,
+                reader_nonblocking: false,
             }),
             bytes_in: AtomicU64::new(0),
             bytes_out: AtomicU64::new(0),
@@ -1031,6 +1092,18 @@ impl ClientStream {
                 if t.shared.lock().unwrap().dummy {
                     return Ok(0);
                 }
+                if !t.read_buf.is_empty() {
+                    if let Some(deadline) = t.deadline {
+                        time_left(deadline)?;
+                    }
+                    let n = t.drain_buffered(dst);
+                    self.bytes_in.fetch_add(n as u64, Ordering::Relaxed);
+                    return Ok(n as i32);
+                }
+                if t.read_eof {
+                    return Ok(-1);
+                }
+                t.set_reader_nonblocking(false)?;
                 let deadline = t.deadline;
                 let reader = &t.reader;
                 let read = transport_wait(|| {
@@ -1113,23 +1186,17 @@ impl ClientStream {
                 if t.shared.lock().unwrap().dummy {
                     return Ok(0);
                 }
-                t.reader.set_nonblocking(true)?;
-                let mut b = [0u8; AVAILABLE_BUF];
-                let n = match t.reader.peek(&mut b) {
-                    Ok(0) => {
-                        t.reader.set_nonblocking(false)?;
-                        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "EOF"));
-                    }
-                    Ok(n) => n as i32,
-                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => 0,
-                    Err(e) => {
-                        t.reader.set_nonblocking(false)?;
+                if let Err(e) = t.drain_nonblocking() {
+                    if t.read_buf.is_empty() {
                         return Err(e);
                     }
-                };
-                t.reader.set_nonblocking(false)?;
-                Ok(n)
+                }
+                if t.read_buf.is_empty() && t.read_eof {
+                    return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "EOF"));
+                }
+                Ok(t.read_buf.len().min(AVAILABLE_BUF) as i32)
             }
+
             Inner::Ws(w) => {
                 if *w.dummy.lock().unwrap() {
                     return Ok(0);

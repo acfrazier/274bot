@@ -740,7 +740,8 @@ fn pix3d_texture_pool_unpack_and_average() {
     d.init_pool(2);
     assert_eq!(d.pool_size, 2);
     assert_eq!(d.texel_pool.as_ref().unwrap().len(), 2);
-    assert_eq!(d.texel_pool.as_ref().unwrap()[0].len(), 65536);
+    // Rows materialize lazily on first CPU texture draw (0 bytes until popped).
+    assert_eq!(d.texel_pool.as_ref().unwrap()[0].len(), 0);
 
     d.unpack_textures(&JagFile::new(pix8_texture_archive()));
     assert_eq!(d.num_textures, 1);
