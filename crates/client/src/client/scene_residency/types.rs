@@ -116,20 +116,11 @@ impl DerivedSlot {
 
 /// Synchronous `tryMove` BFS scratch (`dirMap`, `distMap`, `routeX`,
 /// `routeZ`), lent from a small process-wide pool so idle bots own none.
-const TRY_MOVE_DIR_MASK: i32 = 0xFF;
-const TRY_MOVE_STAMP_STEP: i32 = 1 << 8;
-const TRY_MOVE_STAMP_MASK: i32 = !TRY_MOVE_DIR_MASK;
-
-/// Scratch buffers for `tryMove` BFS. The upper 24 bits of each `dir_map`
-/// cell carry the active search's `stamp_hi` while the low 8 bits carry
-/// the direction (`1/2/4/8/99`), so a new search advances `stamp_hi` in
-/// O(1) without clearing `dir_map` or keeping a separate visited array.
 pub(in crate::client::client) struct TryMoveScratch {
     pub(in crate::client::client) dir_map: Vec<i32>,
     pub(in crate::client::client) dist_map: Vec<i32>,
     pub(in crate::client::client) route_x: Vec<i32>,
     pub(in crate::client::client) route_z: Vec<i32>,
-    stamp_hi: i32,
 }
 
 /// Scratch buffers kept for reuse; more concurrent callers allocate and
@@ -150,34 +141,7 @@ impl TryMoveScratch {
             dist_map: vec![0; BUILD_AREA_TILES],
             route_x: vec![0; ROUTE_BUFFER],
             route_z: vec![0; ROUTE_BUFFER],
-            stamp_hi: 0,
         })))
-    }
-
-    /// Starts a new BFS generation. Tiles whose upper 24 `dir_map` bits
-    /// equal `stamp_hi` were visited this search; every other tile reads as
-    /// unvisited (`dir == 0`, `dist == 99_999_999`).
-    pub(in crate::client::client) fn begin_search(&mut self) {
-        self.stamp_hi = self.stamp_hi.wrapping_add(TRY_MOVE_STAMP_STEP);
-        if self.stamp_hi == 0 {
-            self.dir_map.fill(0);
-            self.stamp_hi = TRY_MOVE_STAMP_STEP;
-        }
-    }
-
-    #[inline]
-    pub(in crate::client::client) fn is_visited(&self, index: usize) -> bool {
-        (self.dir_map[index] & TRY_MOVE_STAMP_MASK) == self.stamp_hi
-    }
-
-    #[inline]
-    pub(in crate::client::client) fn set_dir(&mut self, index: usize, dir: i32) {
-        self.dir_map[index] = self.stamp_hi | (dir & TRY_MOVE_DIR_MASK);
-    }
-
-    #[inline]
-    pub(in crate::client::client) fn dir_at(&self, index: usize) -> i32 {
-        self.dir_map[index] & TRY_MOVE_DIR_MASK
     }
 }
 

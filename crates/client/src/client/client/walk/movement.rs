@@ -209,9 +209,13 @@ impl<'a> RouteSearch<'a> {
         scratch: &'a mut scene_residency::TryMoveScratch,
         collision_map: &'a CollisionMap,
     ) -> Self {
-        scratch.begin_search();
+        // Only `dir_map` marks visited tiles (`0` = unvisited); `dist_map` is
+        // only read after checking `dir_map[index] != 0`, so skipping its
+        // 43 KiB fill cuts initialization in half while keeping the inner
+        // BFS loop to a single zero-check.
+        scratch.dir_map.fill(0);
         let source = Client::collision_index(target.src_x, target.src_z);
-        scratch.set_dir(source, 99);
+        scratch.dir_map[source] = 99;
         scratch.dist_map[source] = 0;
         scratch.route_x[0] = target.src_x;
         scratch.route_z[0] = target.src_z;
@@ -333,7 +337,7 @@ impl<'a> RouteSearch<'a> {
         }
         let index = Client::collision_index(x, z);
         let cost = self.scratch.dist_map[Client::collision_index(self.x, self.z)] + 1;
-        if !self.scratch.is_visited(index)
+        if self.scratch.dir_map[index] == 0
             && (self.collision_map.flags[flag_x as usize][flag_z as usize] & flag)
                 == CollisionFlag::_OPEN
         {
@@ -378,7 +382,7 @@ impl<'a> RouteSearch<'a> {
             return;
         }
         let cost = self.scratch.dist_map[Client::collision_index(self.x, self.z)] + 1;
-        if !self.scratch.is_visited(Client::collision_index(x, z))
+        if self.scratch.dir_map[Client::collision_index(x, z)] == 0
             && (self.collision_map.flags[x as usize][z as usize] & diagonal_flag) == 0
             && (self.collision_map.flags[horizontal_x as usize][self.z as usize] & horizontal_flag)
                 == CollisionFlag::_OPEN
@@ -394,7 +398,7 @@ impl<'a> RouteSearch<'a> {
         self.scratch.route_x[self.steps] = x;
         self.scratch.route_z[self.steps] = z;
         self.steps = (self.steps + 1) % self.scratch.route_x.len();
-        self.scratch.set_dir(index, direction);
+        self.scratch.dir_map[index] = direction;
         self.scratch.dist_map[index] = cost;
     }
 
@@ -434,7 +438,7 @@ impl<'a> RouteSearch<'a> {
                     continue;
                 }
                 let index = Client::collision_index(px, pz);
-                if !self.scratch.is_visited(index) {
+                if self.scratch.dir_map[index] == 0 {
                     continue;
                 }
                 let distance = self.scratch.dist_map[index];
@@ -467,7 +471,7 @@ impl<'a> WaypointBuilder<'a> {
         route: &TryMoveRoute,
         target: &'a TryMoveTarget,
     ) -> Self {
-        let direction = scratch.dir_at(Client::collision_index(route.x, route.z));
+        let direction = scratch.dir_map[Client::collision_index(route.x, route.z)];
         Self {
             scratch,
             target,
@@ -489,7 +493,7 @@ impl<'a> WaypointBuilder<'a> {
         while self.x != self.target.src_x || self.z != self.target.src_z {
             self.record_turn();
             self.advance();
-            self.next = self.scratch.dir_at(Client::collision_index(self.x, self.z));
+            self.next = self.scratch.dir_map[Client::collision_index(self.x, self.z)];
         }
         self.turns = self.length.min(25);
         self.start = self.length - 1;

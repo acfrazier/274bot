@@ -44,7 +44,7 @@ impl Client {
         tiles.push((x, z));
         while (x != src_x || z != src_z) && tiles.len() < cap {
             let prev = (x, z);
-            let next = dir_map[Self::collision_index(x, z)] & 0xFF;
+            let next = dir_map[Self::collision_index(x, z)];
             if next & DirectionFlag::EAST != 0 {
                 x += 1;
             } else if next & DirectionFlag::WEST != 0 {
