@@ -5,9 +5,9 @@ use crate::snapshot::{
 };
 
 /// Whether two optional names match after trimming, case-insensitively.
-/// `None` matches only `None`. The ASCII fast path covers ordinary
-/// names; the fallback compares expanded `to_lowercase` iterators, so
-/// neither path allocates.
+/// `None` matches only `None`. The ASCII fast path avoids allocating;
+/// non-ASCII names use full `str::to_lowercase` to preserve contextual
+/// Unicode case-folding (e.g. final sigma).
 fn names_equal(a: Option<&str>, b: Option<&str>) -> bool {
     match (a, b) {
         (None, None) => true,
@@ -16,9 +16,7 @@ fn names_equal(a: Option<&str>, b: Option<&str>) -> bool {
             if a.is_ascii() && b.is_ascii() {
                 a.eq_ignore_ascii_case(b)
             } else {
-                a.chars()
-                    .flat_map(char::to_lowercase)
-                    .eq(b.chars().flat_map(char::to_lowercase))
+                a.to_lowercase() == b.to_lowercase()
             }
         }
         _ => false,

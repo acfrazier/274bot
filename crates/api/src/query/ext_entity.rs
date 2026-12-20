@@ -64,9 +64,8 @@ impl<'a, T: EntityQueryView> EntityQueryExt<'a, T> for Query<'a, T> {
             let Some(name) = v.view_name() else {
                 return false;
             };
-            let name = name.to_ascii_lowercase();
             for p in &patterns {
-                if wildcard_match(p, &name) {
+                if wildcard_match(p, name) {
                     return true;
                 }
             }

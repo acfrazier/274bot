@@ -10,10 +10,7 @@ fn shop_name_matches(item: &ItemView, wanted: &str) -> bool {
         if trimmed.is_ascii() && wanted.is_ascii() {
             trimmed.eq_ignore_ascii_case(wanted)
         } else {
-            trimmed
-                .chars()
-                .flat_map(char::to_lowercase)
-                .eq(wanted.chars().flat_map(char::to_lowercase))
+            trimmed.to_lowercase() == wanted.to_lowercase()
         }
     })
 }

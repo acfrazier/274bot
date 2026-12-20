@@ -130,7 +130,7 @@ pub(in crate::client::client) struct TryMoveScratch {
 
 /// Scratch buffers kept for reuse; more concurrent callers allocate and
 /// free their own.
-const TRY_MOVE_POOL: usize = 16;
+const TRY_MOVE_POOL: usize = 8;
 static TRY_MOVE_SCRATCH: Mutex<Vec<TryMoveScratch>> = Mutex::new(Vec::new());
 
 pub(in crate::client::client) struct TryMoveLease(Option<TryMoveScratch>);

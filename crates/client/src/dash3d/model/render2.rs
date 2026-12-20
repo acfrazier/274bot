@@ -229,7 +229,7 @@ impl Model {
             projection.screen[2].2,
         ];
         let depth = self.face_depth(z);
-        Self::push_depth_face(pix, face, depth, range);
+        self.push_depth_face(pix, face, depth, range);
     }
 
     fn bucket_visible_face(
@@ -275,14 +275,23 @@ impl Model {
             *slot = face_clipped_x;
         }
         let depth = self.face_depth([z_a, z_b, z_c]);
-        Self::push_depth_face(pix, face, depth, ctx.range);
+        self.push_depth_face(pix, face, depth, ctx.range);
     }
 
     fn face_depth(&self, z: [i32; 3]) -> i32 {
         ((z[0] as i64 + z[1] as i64 + z[2] as i64) / 3) as i32 + self.min_depth
     }
 
-    fn push_depth_face(pix: &mut Pix3DDraw, face: usize, depth: i32, range: &mut DepthRange) {
+    fn push_depth_face(
+        &self,
+        pix: &mut Pix3DDraw,
+        face: usize,
+        depth: i32,
+        range: &mut DepthRange,
+    ) {
+        if depth < 0 || depth >= self.max_depth {
+            return;
+        }
         if let Some(count) = pix
             .model_scratch
             .tmp_depth_face_count

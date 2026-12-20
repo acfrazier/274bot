@@ -1,5 +1,5 @@
 use super::model::{MODEL_CELL, MODEL_LAYERS, MODEL_MIP_LEVELS};
-use super::shelf::{CachedRegion, FreeRegion, GpuAtlas, Region, MAX_SPRITE_LAYERS};
+use super::shelf::{CachedRegion, FreeRegion, GpuAtlas, LruNode, Region, MAX_SPRITE_LAYERS};
 use super::{
     rgba_texture_bytes, GpuAssets, FONT_ATLAS, GLYPH_REGION_BOUND, MAP_REGION_BOUND, SPRITE_ATLAS,
     SPRITE_REGION_BOUND, STAGED_REGION_BOUND,
@@ -112,8 +112,10 @@ fn region_cache_capacity_bytes<K>(bound: usize) -> Option<usize> {
         .checked_mul(std::mem::size_of::<(K, CachedRegion)>())?
         .checked_add(buckets)?
         .checked_add(16)?;
-    let order_capacity = bound.checked_next_power_of_two()?;
-    table.checked_add(order_capacity.checked_mul(std::mem::size_of::<K>())?)
+    let slot_capacity = bound.checked_next_power_of_two()?;
+    let slots = slot_capacity.checked_mul(std::mem::size_of::<Option<LruNode<K>>>())?;
+    let free = slot_capacity.checked_mul(std::mem::size_of::<usize>())?;
+    table.checked_add(slots)?.checked_add(free)
 }
 
 fn compute_gpu_layout(max_dim: u32) -> Option<GpuLayoutBytes> {

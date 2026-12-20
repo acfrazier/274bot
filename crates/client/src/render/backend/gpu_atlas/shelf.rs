@@ -401,7 +401,7 @@ pub(super) struct CachedRegion {
     slot: usize,
 }
 
-struct LruNode<K> {
+pub(super) struct LruNode<K> {
     key: K,
     prev: Option<usize>,
     next: Option<usize>,

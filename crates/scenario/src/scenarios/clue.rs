@@ -220,6 +220,7 @@ pub(crate) fn sherlock_guardian_scenario() -> Scenario {
         kind: StepKind::Perform {
             send: Box::new(|c, _| {
                 cheat(c, "~clearinv");
+                cheat(c, "setvar trail_status 0");
                 cheat(c, &format!("give {GUARDIAN_CLUE_ALIAS} 1"));
                 cheat(c, "give spade 1");
                 cheat(c, "give trail_sextant 1");
