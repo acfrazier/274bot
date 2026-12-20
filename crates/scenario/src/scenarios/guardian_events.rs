@@ -96,14 +96,13 @@ const FISHING_INJECT: &[ScriptSettingInject] = &[
     },
 ];
 
-/// Normal trees west of Lumbridge castle, for the tree spirit and lost axe
-/// cells. The Draynor stand of the `gatherer` cell lies beside the Draynor
-/// jail, whose Jail guards (`area_draynor/configs/draynor.npc:152-182`,
-/// `huntmode=aggressive_melee`, `huntrange=5`) attacked the combat-level-3
-/// account in live round 3 and a diagnostic run, whatever the event.
+/// Normal trees west of the Lumbridge sheep pen, for the tree spirit and lost
+/// axe cells. Avoids both Draynor Jail guards (`area_draynor/configs/draynor.npc`)
+/// and the two aggressive Brown Bears (`m49_50.jm2:5450,5465` at `(3159,3233)`
+/// and `(3176,3223)`) beside the old `(3168,3226)` grove.
 pub(crate) const LUMBRIDGE_TREES_START: WorldTile = WorldTile {
-    x: 3168,
-    z: 3226,
+    x: 3196,
+    z: 3252,
     level: 0,
 };
 

@@ -145,6 +145,7 @@ pub(crate) fn jive_kbd_scenario() -> Scenario {
 
 const JIVE_KBD_INJECT: &[ScriptSettingInject] = &[
     inj_str("loadout", JIVE_FOOD_LOADOUT),
+    inj_str("combatStyle", "mage"),
     inj_str("staff", "Staff of fire"),
     inj_str("spell", "Fire Blast"),
     inj_num("runesWithdraw", 150.0),

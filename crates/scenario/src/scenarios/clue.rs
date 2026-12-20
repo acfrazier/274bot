@@ -71,6 +71,7 @@ fn seed_pack(
         kind: StepKind::Perform {
             send: Box::new(move |c, _| {
                 cheat(c, "~clearinv");
+                cheat(c, "setvar trail_status 0");
                 cheat(c, &format!("give {clue_alias} 1"));
                 for (alias, qty) in tools {
                     cheat(c, &format!("give {alias} {qty}"));
