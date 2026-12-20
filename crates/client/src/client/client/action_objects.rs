@@ -61,65 +61,45 @@ impl Client {
         self.add_chat(0, &examine, "");
     }
 
-    fn do_action_object_target(&mut self, a: i32, b: i32, c: i32) {
-        // TS 8638-8654: walk, crosshair, then OPOBJT.
-        let local_route = self
+    fn approach_object(&mut self, b: i32, c: i32) -> bool {
+        let Some((px, pz)) = self
             .local_player
             .as_ref()
-            .map(|p| (p.route_x[0], p.route_z[0]));
-        if let Some((px, pz)) = local_route {
-            let args = TryMoveArgs {
-                src_x: px,
-                src_z: pz,
-                dx: b,
-                dz: c,
-                move_type: 2,
-                ..TryMoveArgs::default()
-            };
-            if !self.tryMove(args) {
-                self.tryMove(TryMoveArgs {
-                    loc_width: 1,
-                    loc_length: 1,
-                    ..args
-                });
-            }
+            .map(|p| (p.route_x[0], p.route_z[0]))
+        else {
+            return false;
+        };
+        let args = TryMoveArgs {
+            src_x: px,
+            src_z: pz,
+            dx: b,
+            dz: c,
+            move_type: 2,
+            ..TryMoveArgs::default()
+        };
+        if !self.tryMove(args) {
+            self.tryMove(TryMoveArgs {
+                loc_width: 1,
+                loc_length: 1,
+                ..args
+            });
+        }
+        self.cross_x = self.shell.mouse_click_x;
+        self.cross_y = self.shell.mouse_click_y;
+        self.cross_mode = 2;
+        self.cross_cycle = 0;
+        true
+    }
 
-            self.cross_x = self.shell.mouse_click_x;
-            self.cross_y = self.shell.mouse_click_y;
-            self.cross_mode = 2;
-            self.cross_cycle = 0;
-
+    fn do_action_object_target(&mut self, a: i32, b: i32, c: i32) {
+        // TS 8638-8654: walk, crosshair, then OPOBJT.
+        if self.approach_object(b, c) {
             self.emit_object_target(a, b, c);
         }
     }
 
     fn do_action_object_use(&mut self, a: i32, b: i32, c: i32) {
-        let local_route = self
-            .local_player
-            .as_ref()
-            .map(|p| (p.route_x[0], p.route_z[0]));
-        if let Some((px, pz)) = local_route {
-            let args = TryMoveArgs {
-                src_x: px,
-                src_z: pz,
-                dx: b,
-                dz: c,
-                move_type: 2,
-                ..TryMoveArgs::default()
-            };
-            if !self.tryMove(args) {
-                self.tryMove(TryMoveArgs {
-                    loc_width: 1,
-                    loc_length: 1,
-                    ..args
-                });
-            }
-
-            self.cross_x = self.shell.mouse_click_x;
-            self.cross_y = self.shell.mouse_click_y;
-            self.cross_mode = 2;
-            self.cross_cycle = 0;
-
+        if self.approach_object(b, c) {
             self.emit_object_use(a, b, c);
         }
     }

@@ -283,11 +283,7 @@ fn workspace_crate_names(root: &Path) -> Result<Vec<String>, String> {
 
 fn crate_targets(root: &Path) -> Result<Vec<KissTarget>, String> {
     let names = workspace_crate_names(root)?;
-    Ok(names
-        .iter()
-        .filter(|name| name.as_str() != "client")
-        .map(|name| crate_target(name))
-        .collect())
+    Ok(names.iter().map(|name| crate_target(name)).collect())
 }
 
 /// `script-js` keeps its flatc output and upstream fixtures out of the graph by listing only its source and examples.

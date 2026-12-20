@@ -22,77 +22,8 @@ impl Client {
         }
     }
 
-    /// Complete revision-377 `LAST_LOGIN_INFO` metadata, or `None` on other revisions.
-    pub fn last_login_377(&self) -> Option<&crate::client::packet_377::LastLogin377> {
-        self.revision_state
-            .r377()
-            .and_then(|state| state.last_login.as_ref())
-    }
-
-    pub(crate) fn set_last_login_377(
-        &mut self,
-        info: Option<crate::client::packet_377::LastLogin377>,
-    ) {
-        if let Some(state) = self.revision_state.r377_mut() {
-            state.last_login = info;
-        }
-    }
-
-    pub(crate) fn has_instance_region_377(&self) -> bool {
-        self.revision_state
-            .r377()
-            .is_some_and(|state| state.map_build_region.is_some())
-    }
-
-    pub(crate) fn instance_region_377(
-        &self,
-    ) -> Option<&crate::client::packet_377::rebuild_377::Rebuild377> {
-        self.revision_state
-            .r377()
-            .and_then(|state| state.map_build_region.as_ref())
-    }
-
-    pub(crate) fn set_instance_region_377(
-        &mut self,
-        region: Option<crate::client::packet_377::rebuild_377::Rebuild377>,
-    ) {
-        if let Some(state) = self.revision_state.r377_mut() {
-            state.map_build_region = region;
-        }
-    }
-
     pub fn session_start_gens(&self) -> ClientGens {
         self.session_start_gens
-    }
-
-    pub fn zone_replay_complete_zones(&self) -> [u64; REPLAY_ZONE_WORDS] {
-        self.revision_state
-            .r289()
-            .map_or([0; REPLAY_ZONE_WORDS], |state| {
-                state.zone_replay_marks.complete
-            })
-    }
-
-    pub(super) fn record_zone_replay_reset(&mut self, tile_x: i32, tile_z: i32) {
-        if let Some(state) = self.revision_state.r289_mut() {
-            state.zone_replay_marks.reset(tile_x, tile_z);
-        }
-    }
-
-    pub(super) fn complete_zone_replay_after_player_info(&mut self) {
-        let player_tile = self
-            .local_player
-            .as_ref()
-            .map(|player| (player.route_x[0], player.route_z[0]));
-        if let Some(state) = self.revision_state.r289_mut() {
-            state.zone_replay_marks.player_info(player_tile);
-        }
-    }
-
-    pub(super) fn clear_zone_replay_marks(&mut self) {
-        if let Some(state) = self.revision_state.r289_mut() {
-            state.zone_replay_marks.clear();
-        }
     }
 
     pub fn inventory_packet_state(&self, component: i32) -> Option<InventoryPacketState> {

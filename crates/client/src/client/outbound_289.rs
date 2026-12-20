@@ -103,44 +103,49 @@ fn write_mouse_sample(
 impl Client {
     pub(crate) fn input_packets_289(&mut self) {
         self.mouse_packet_289();
+        self.mouse_click_packet_289();
+        self.camera_packet_289();
+        self.focus_packet_289();
+    }
+
+    fn mouse_click_packet_289(&mut self) {
         // J:5882-5907: snapshot before drag/tutorial/menu consume the click.
-        if self.shell.mouse_click_button != 0 {
-            let Some(state) = self.revision_state.legacy_outbound_mut() else {
-                return;
-            };
-            let elapsed =
-                ((self.shell.mouse_click_time - state.last_click_time) / 50).min(4095) as i32;
-            state.last_click_time = self.shell.mouse_click_time;
-            let coordinate = self.shell.mouse_click_y.clamp(0, 502) * 765
-                + self.shell.mouse_click_x.clamp(0, 764);
-            let button = i32::from(self.shell.mouse_click_button == 2);
-            self.out
-                .p1_enc(self.client_opcode(ClientProt::EVENT_MOUSE_CLICK));
-            self.out.p4((elapsed << 20) + (button << 19) + coordinate);
+        if self.shell.mouse_click_button == 0 {
+            return;
         }
-        let send_camera = {
-            let Some(state) = self.revision_state.legacy_outbound_mut() else {
-                return;
-            };
-            state.camera_delay = state.camera_delay.saturating_sub(1);
-            if self.shell.key_held[1..=4].contains(&1) {
-                state.camera_pending = true;
-            }
-            if state.camera_pending && state.camera_delay == 0 {
-                state.camera_delay = 20;
-                state.camera_pending = false;
-                true
-            } else {
-                false
-            }
+        let Some(state) = self.revision_state.legacy_outbound_mut() else {
+            return;
         };
+        let elapsed = ((self.shell.mouse_click_time - state.last_click_time) / 50).min(4095) as i32;
+        state.last_click_time = self.shell.mouse_click_time;
+        let coordinate =
+            self.shell.mouse_click_y.clamp(0, 502) * 765 + self.shell.mouse_click_x.clamp(0, 764);
+        let button = i32::from(self.shell.mouse_click_button == 2);
+        self.out
+            .p1_enc(self.client_opcode(ClientProt::EVENT_MOUSE_CLICK));
+        self.out.p4((elapsed << 20) + (button << 19) + coordinate);
+    }
+
+    fn camera_packet_289(&mut self) {
+        let Some(state) = self.revision_state.legacy_outbound_mut() else {
+            return;
+        };
+        state.camera_delay = state.camera_delay.saturating_sub(1);
+        if self.shell.key_held[1..=4].contains(&1) {
+            state.camera_pending = true;
+        }
         // J:5909-5920: input is latched while rate-limited; pitch then yaw.
-        if send_camera {
+        if state.camera_pending && state.camera_delay == 0 {
+            state.camera_delay = 20;
+            state.camera_pending = false;
             self.out
                 .p1_enc(self.client_opcode(ClientProt::EVENT_CAMERA_POSITION));
             self.out.p2(self.orbit_camera_pitch);
             self.out.p2(self.orbit_camera_yaw);
         }
+    }
+
+    fn focus_packet_289(&mut self) {
         let send_focus = self
             .revision_state
             .legacy_outbound_mut()

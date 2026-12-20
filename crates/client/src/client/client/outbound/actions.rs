@@ -244,24 +244,32 @@ impl Client {
 
     pub(crate) fn emit_npc_operation(&mut self, action: i32, a: i32) {
         if self.revision.spec().uses_legacy_wire {
-            let opcode = match action {
-                MiniMenuAction::OP_NPC1 => self.client_opcode(ClientProt::OPNPC1),
-                MiniMenuAction::OP_NPC2 => self.client_opcode(ClientProt::OPNPC2),
-                MiniMenuAction::OP_NPC3 => self.client_opcode(ClientProt::OPNPC3),
-                MiniMenuAction::OP_NPC4 => self.client_opcode(ClientProt::OPNPC4),
-                _ => self.client_opcode(ClientProt::OPNPC5),
-            };
-            self.out.p1_enc(opcode);
-            self.out.p2(a);
+            self.emit_npc_operation_legacy(action, a);
         } else {
-            match action {
-                MiniMenuAction::OP_NPC1 => outbound_377::opnpc1_377(&mut self.out, a),
-                MiniMenuAction::OP_NPC2 => outbound_377::opnpc2_377(&mut self.out, a),
-                MiniMenuAction::OP_NPC3 => self.opnpc3_packet_377(a),
-                MiniMenuAction::OP_NPC4 => outbound_377::opnpc4_377(&mut self.out, a),
-                MiniMenuAction::OP_NPC5 => outbound_377::opnpc5_377(&mut self.out, a),
-                _ => {}
-            }
+            self.emit_npc_operation_377(action, a);
+        }
+    }
+
+    fn emit_npc_operation_legacy(&mut self, action: i32, a: i32) {
+        let opcode = match action {
+            MiniMenuAction::OP_NPC1 => self.client_opcode(ClientProt::OPNPC1),
+            MiniMenuAction::OP_NPC2 => self.client_opcode(ClientProt::OPNPC2),
+            MiniMenuAction::OP_NPC3 => self.client_opcode(ClientProt::OPNPC3),
+            MiniMenuAction::OP_NPC4 => self.client_opcode(ClientProt::OPNPC4),
+            _ => self.client_opcode(ClientProt::OPNPC5),
+        };
+        self.out.p1_enc(opcode);
+        self.out.p2(a);
+    }
+
+    fn emit_npc_operation_377(&mut self, action: i32, a: i32) {
+        match action {
+            MiniMenuAction::OP_NPC1 => outbound_377::opnpc1_377(&mut self.out, a),
+            MiniMenuAction::OP_NPC2 => outbound_377::opnpc2_377(&mut self.out, a),
+            MiniMenuAction::OP_NPC3 => self.opnpc3_packet_377(a),
+            MiniMenuAction::OP_NPC4 => outbound_377::opnpc4_377(&mut self.out, a),
+            MiniMenuAction::OP_NPC5 => outbound_377::opnpc5_377(&mut self.out, a),
+            _ => {}
         }
     }
 

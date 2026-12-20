@@ -151,21 +151,28 @@ impl Client {
         client_code: i32,
         graphic2_name: String,
     ) {
-        let current = self
-            .if_(com_id as usize)
-            .map(|com| com.graphic_name.to_string())
-            .unwrap_or_default();
         if self.idk_design_button1.is_none() {
+            let current = self
+                .if_(com_id as usize)
+                .map(|com| com.graphic_name.to_string())
+                .unwrap_or_default();
             self.idk_design_button1 = Some(current);
             self.idk_design_button2 = Some(graphic2_name);
         }
-        let graphic_name = if (client_code == CC_SWITCH_TO_MALE) == self.idk_design_gender {
-            self.idk_design_button2.clone().unwrap_or_default()
-        } else {
-            self.idk_design_button1.clone().unwrap_or_default()
+        let Some(mut text) = self
+            .overlay_mut(com_id as usize)
+            .map(|com| std::mem::take(&mut com.graphic_name))
+        else {
+            return;
         };
+        let source = if (client_code == CC_SWITCH_TO_MALE) == self.idk_design_gender {
+            self.idk_design_button2.as_deref()
+        } else {
+            self.idk_design_button1.as_deref()
+        };
+        source.unwrap_or_default().clone_into(&mut text);
         if let Some(com) = self.overlay_mut(com_id as usize) {
-            com.graphic_name = graphic_name;
+            com.graphic_name = text;
         }
     }
 

@@ -110,7 +110,7 @@ impl Client {
         self.emit_player_request(action, a, index);
     }
 
-    fn do_action_player_target(&mut self, a: i32) {
+    fn approach_player(&mut self, a: i32) -> bool {
         let player_route = self
             .players
             .get(a as usize)
@@ -120,54 +120,34 @@ impl Client {
             .local_player
             .as_ref()
             .map(|p| (p.route_x[0], p.route_z[0]));
-        if let (Some((tx, tz)), Some((px, pz))) = (player_route, local_route) {
-            self.tryMove(TryMoveArgs {
-                src_x: px,
-                src_z: pz,
-                dx: tx,
-                dz: tz,
-                loc_width: 1,
-                loc_length: 1,
-                move_type: 2,
-                ..TryMoveArgs::default()
-            });
+        let Some(((tx, tz), (px, pz))) = player_route.zip(local_route) else {
+            return false;
+        };
+        self.tryMove(TryMoveArgs {
+            src_x: px,
+            src_z: pz,
+            dx: tx,
+            dz: tz,
+            loc_width: 1,
+            loc_length: 1,
+            move_type: 2,
+            ..TryMoveArgs::default()
+        });
+        self.cross_x = self.shell.mouse_click_x;
+        self.cross_y = self.shell.mouse_click_y;
+        self.cross_mode = 2;
+        self.cross_cycle = 0;
+        true
+    }
 
-            self.cross_x = self.shell.mouse_click_x;
-            self.cross_y = self.shell.mouse_click_y;
-            self.cross_mode = 2;
-            self.cross_cycle = 0;
-
+    fn do_action_player_target(&mut self, a: i32) {
+        if self.approach_player(a) {
             self.emit_player_target(a);
         }
     }
 
     fn do_action_player_use(&mut self, a: i32) {
-        let player_route = self
-            .players
-            .get(a as usize)
-            .and_then(|p| p.as_ref())
-            .map(|p| (p.route_x[0], p.route_z[0]));
-        let local_route = self
-            .local_player
-            .as_ref()
-            .map(|p| (p.route_x[0], p.route_z[0]));
-        if let (Some((tx, tz)), Some((px, pz))) = (player_route, local_route) {
-            self.tryMove(TryMoveArgs {
-                src_x: px,
-                src_z: pz,
-                dx: tx,
-                dz: tz,
-                loc_width: 1,
-                loc_length: 1,
-                move_type: 2,
-                ..TryMoveArgs::default()
-            });
-
-            self.cross_x = self.shell.mouse_click_x;
-            self.cross_y = self.shell.mouse_click_y;
-            self.cross_mode = 2;
-            self.cross_cycle = 0;
-
+        if self.approach_player(a) {
             self.emit_player_use(a);
         }
     }

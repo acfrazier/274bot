@@ -1,4 +1,4 @@
-use super::{ChildFrame, ChildLocator, LayerState};
+use super::{ChildFrame, LayerState};
 use crate::client::client::Client;
 use crate::config::if_type::{ButtonType, ComponentType, IfTypeView};
 use crate::graphics::Pix2D;
@@ -9,16 +9,12 @@ impl Renderer {
     pub(super) fn draw_interface_child(
         &mut self,
         client: &mut Client,
-        locator: ChildLocator,
         child: &IfTypeView<'_>,
         frame: ChildFrame,
         surface: &mut Pix2D,
         layer: LayerState<'_>,
     ) -> Result<(), RenderLimit> {
         match child.r#type {
-            ComponentType::TYPE_LAYER => {
-                self.draw_layer_child(client, locator, child, frame, surface, layer)
-            }
             ComponentType::TYPE_RECT => {
                 Self::draw_rect_child(child, frame.x, frame.y, client, surface);
                 Ok(())

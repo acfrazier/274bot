@@ -68,7 +68,7 @@ impl Client {
         }
     }
 
-    fn do_action_npc_target(&mut self, a: i32) {
+    fn approach_npc(&mut self, a: i32) -> bool {
         let npc_route = self
             .npc
             .get(a as usize)
@@ -78,54 +78,34 @@ impl Client {
             .local_player
             .as_ref()
             .map(|p| (p.route_x[0], p.route_z[0]));
-        if let (Some((npc_x, npc_z)), Some((px, pz))) = (npc_route, local_route) {
-            self.tryMove(TryMoveArgs {
-                src_x: px,
-                src_z: pz,
-                dx: npc_x,
-                dz: npc_z,
-                loc_width: 1,
-                loc_length: 1,
-                move_type: 2,
-                ..TryMoveArgs::default()
-            });
+        let Some(((npc_x, npc_z), (px, pz))) = npc_route.zip(local_route) else {
+            return false;
+        };
+        self.tryMove(TryMoveArgs {
+            src_x: px,
+            src_z: pz,
+            dx: npc_x,
+            dz: npc_z,
+            loc_width: 1,
+            loc_length: 1,
+            move_type: 2,
+            ..TryMoveArgs::default()
+        });
+        self.cross_x = self.shell.mouse_click_x;
+        self.cross_y = self.shell.mouse_click_y;
+        self.cross_mode = 2;
+        self.cross_cycle = 0;
+        true
+    }
 
-            self.cross_x = self.shell.mouse_click_x;
-            self.cross_y = self.shell.mouse_click_y;
-            self.cross_mode = 2;
-            self.cross_cycle = 0;
-
+    fn do_action_npc_target(&mut self, a: i32) {
+        if self.approach_npc(a) {
             self.emit_npc_target(a);
         }
     }
 
     fn do_action_npc_use(&mut self, a: i32) {
-        let npc_route = self
-            .npc
-            .get(a as usize)
-            .and_then(|n| n.as_ref())
-            .map(|n| (n.route_x[0], n.route_z[0]));
-        let local_route = self
-            .local_player
-            .as_ref()
-            .map(|p| (p.route_x[0], p.route_z[0]));
-        if let (Some((npc_x, npc_z)), Some((px, pz))) = (npc_route, local_route) {
-            self.tryMove(TryMoveArgs {
-                src_x: px,
-                src_z: pz,
-                dx: npc_x,
-                dz: npc_z,
-                loc_width: 1,
-                loc_length: 1,
-                move_type: 2,
-                ..TryMoveArgs::default()
-            });
-
-            self.cross_x = self.shell.mouse_click_x;
-            self.cross_y = self.shell.mouse_click_y;
-            self.cross_mode = 2;
-            self.cross_cycle = 0;
-
+        if self.approach_npc(a) {
             self.emit_npc_use(a);
         }
     }

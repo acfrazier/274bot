@@ -71,6 +71,40 @@ impl InterfaceLayer {
         };
         let child_index = child_id as usize;
         client.client_component(child_id);
+        let Some(child_header) = client.if_(child_index).map(|child| {
+            (
+                child.r#type,
+                child.x,
+                child.y,
+                child.scroll_pos,
+                child.scroll_height,
+                child.height,
+            )
+        }) else {
+            return Ok(());
+        };
+        let frame = ChildFrame {
+            x: child_x + self.x + child_header.1,
+            y: child_y + self.y - self.scroll_y + child_header.2,
+            clip: self.clip,
+        };
+        let locator = ChildLocator {
+            id: child_id,
+            index: child_index,
+        };
+        // Recurse into nested layers without holding an `Arc` clone of
+        // `client.ifaces_mut`, so child `client_component` / `overlay_mut`
+        // calls keep unique `Arc` ownership instead of copy-on-write cloning
+        // the entire overlay table.
+        if child_header.0 == ComponentType::TYPE_LAYER {
+            return renderer.draw_layer_child(
+                client,
+                locator,
+                (child_header.3, child_header.4, child_header.5),
+                frame,
+                surface,
+            );
+        }
         let ifaces = client.ifaces.clone();
         let ifaces_mut = client.ifaces_mut.clone();
         let base = ifaces.get(child_index).and_then(|o| o.as_deref());
@@ -81,18 +115,8 @@ impl InterfaceLayer {
         let Some(child) = base.map(|base| IfTypeView::new(base, ov)) else {
             return Ok(());
         };
-        let frame = ChildFrame {
-            x: child_x + self.x + child.x,
-            y: child_y + self.y - self.scroll_y + child.y,
-            clip: self.clip,
-        };
-        let locator = ChildLocator {
-            id: child_id,
-            index: child_index,
-        };
         renderer.draw_interface_child(
             client,
-            locator,
             &child,
             frame,
             surface,
@@ -199,24 +223,24 @@ impl Renderer {
         &mut self,
         client: &mut Client,
         locator: ChildLocator,
-        child: &IfTypeView<'_>,
+        scroll_bounds: (i32, i32, i32),
         frame: ChildFrame,
         surface: &mut Pix2D,
-        mut layer: LayerState<'_>,
     ) -> Result<(), RenderLimit> {
         let child_id = locator.id;
         let child_index = locator.index;
         let child_x = frame.x;
         let child_y = frame.y;
         let clip = frame.clip;
-        let mut scroll_pos = child.scroll_pos;
-        if scroll_pos > child.scroll_height - child.height {
-            scroll_pos = child.scroll_height - child.height;
+        let (initial_scroll_pos, scroll_height, height) = scroll_bounds;
+        let mut scroll_pos = initial_scroll_pos;
+        if scroll_pos > scroll_height - height {
+            scroll_pos = scroll_height - height;
         }
         if scroll_pos < 0 {
             scroll_pos = 0;
         }
-        if scroll_pos != child.scroll_pos {
+        if scroll_pos != initial_scroll_pos {
             if let Some(c) = client.overlay_mut(child_index) {
                 c.scroll_pos = scroll_pos;
             }
@@ -241,11 +265,6 @@ impl Renderer {
                 child_h,
             );
         }
-        let _ = (
-            &mut layer.scroll,
-            layer.scroll_height,
-            layer.viewport_height,
-        );
         Ok(())
     }
 

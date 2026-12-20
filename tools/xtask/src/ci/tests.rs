@@ -179,9 +179,6 @@ fn kiss_targets_check_each_crate_and_tool_package_on_its_own() {
             .file_name()
             .to_string_lossy()
             .into_owned();
-        if name == "client" {
-            continue;
-        }
         let target = format!("crates/{name}");
         assert!(names.contains(&target.as_str()), "missing crate {target}");
     }
