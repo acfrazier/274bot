@@ -13,12 +13,13 @@ use super::config::{
     bind_pack_ids, integer_constants, pack_ids, resolve_integer_constant, NamedConfig,
 };
 use super::hunter_loc_collision;
-use super::maps::{scan_maps, NpcHit};
+use super::maps::{scan_maps_parsed, NpcHit};
 use super::pois::entity_npc;
 use super::scripts::{
     load_script_tree, load_unpacked_zone_configs, ScriptBlock, ScriptBlockIndex, ScriptFile,
     ScriptTree,
 };
+use crate::pack::ParsedMapSquare;
 
 /// Engine `MoveRestrict`, by its `.npc` config name (`NpcConfig.ts`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,8 +124,9 @@ pub(crate) struct HunterBakeInputs {
     pub total_npc_spawns: usize,
 }
 
-pub(crate) fn collect_hunter_inputs(
+pub(crate) fn collect_hunter_inputs_parsed(
     content_root: &Path,
+    squares: &[ParsedMapSquare],
     npc_types: &[NpcType],
     door_ids: &HashSet<i32>,
     opened_door_ids: &HashSet<i32>,
@@ -154,7 +156,7 @@ pub(crate) fn collect_hunter_inputs(
         hunter_loc_collision::movable_locs(&tree, content_root, door_ids, opened_door_ids);
     let hunter_ids: HashSet<i32> = seen_ids.into_iter().collect();
     let (.., total_npc_spawns, npc_hits, loc_hits) =
-        scan_maps(content_root, &hunter_ids, &movable.scanned_ids())?;
+        scan_maps_parsed(squares, &hunter_ids, &movable.scanned_ids())?;
     let spawns = hunter_spawns(npc_hits);
     let (openable_doors, opened_doors) = collect_door_placements(loc_hits, &movable)?;
     Ok(HunterBakeInputs {

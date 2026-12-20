@@ -12,6 +12,7 @@ use nav_planner::zones::{
     ZoneTable, ZoneTableParts, NO_GROUP, NO_SHAPE,
 };
 
+use crate::pack::ParsedMapSquare;
 use crate::services::StepStrategy;
 
 use super::doors::{openable_door_faces, openable_door_within};
@@ -628,19 +629,29 @@ fn append_hazards(
     Ok(())
 }
 
+pub(super) struct ParsedZoneSources<'a> {
+    pub(super) content_root: &'a Path,
+    pub(super) squares: &'a [ParsedMapSquare],
+    pub(super) npc_types: &'a [client_adapter::config::NpcType],
+    pub(super) door_ids: &'a HashSet<i32>,
+    pub(super) opened_door_ids: &'a HashSet<i32>,
+}
+
 /// Derive the whole-world hunter zone table from the content tree and the
 /// baked collision, resolving every spawn into a zone, shape, carve or threat.
-pub(super) fn derive_zone_table(
-    content_root: &Path,
+pub(super) fn derive_zone_table_parsed(
+    sources: ParsedZoneSources<'_>,
     collision: &WorldCollision,
     graph: &nav_planner::transport::TransportGraphBuilder,
-    npc_types: &[client_adapter::config::NpcType],
-    door_ids: &HashSet<i32>,
-    opened_door_ids: &HashSet<i32>,
 ) -> Result<DerivedZones, crate::GenerationError> {
-    let inputs =
-        crate::services::collect_hunter_inputs(content_root, npc_types, door_ids, opened_door_ids)
-            .map_err(|detail| crate::GenerationError::HunterInputInvalid { detail })?;
+    let inputs = crate::services::collect_hunter_inputs_parsed(
+        sources.content_root,
+        sources.squares,
+        sources.npc_types,
+        sources.door_ids,
+        sources.opened_door_ids,
+    )
+    .map_err(|detail| crate::GenerationError::HunterInputInvalid { detail })?;
     let used_ids = collect_used_ids(&inputs);
     let (mut kinds, kind_indices) = build_zone_kinds(&inputs, &used_ids)?;
     let (movable_door_faces, door_masks) = build_door_masks(&inputs)?;

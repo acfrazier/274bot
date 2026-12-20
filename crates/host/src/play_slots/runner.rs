@@ -45,6 +45,7 @@ pub(super) struct SlotFrameRunner<'a> {
     pub(super) nav_snapshot: GameSnapshot,
     pub(super) welcome: login_readiness::LoginReadiness,
     pub(super) status_row_hint: std::cell::Cell<usize>,
+    pub(super) status_cache: std::cell::RefCell<Option<super::status_row::FrameStatusCache>>,
     title_park_reason: &'a mut Option<RelogParkReason>,
 }
 
@@ -142,6 +143,7 @@ impl<'a> SlotFrameRunner<'a> {
             nav_snapshot: GameSnapshot::new(),
             welcome: login_readiness::LoginReadiness::default(),
             status_row_hint: std::cell::Cell::new(0),
+            status_cache: std::cell::RefCell::new(None),
             title_park_reason,
         }
     }
@@ -267,6 +269,8 @@ impl<'a> SlotFrameRunner<'a> {
                 session_boundary: setup.1,
                 condition: gathered.condition,
                 welcome_step: &gathered.welcome_step,
+                dirty: setup.0.dirty,
+                packet_delta: setup.0.packet_delta,
             },
             &gathered.facts,
         );
@@ -385,7 +389,7 @@ impl<'a> SlotFrameRunner<'a> {
         }
         let session_boundary = self.observe_boundary(c, drain, snapshot_was_ingame);
         if session_boundary && c.ingame() {
-            self.start_session_condition(c, self.ctx.username);
+            self.start_session_condition(c);
         }
         self.ctx.args.slot_bank.observe_frame(&self.nav_snapshot);
         (drain, session_boundary)
@@ -436,14 +440,12 @@ impl<'a> SlotFrameRunner<'a> {
         session_boundary
     }
 
-    fn start_session_condition(&mut self, c: &mut Client, name: &str) {
+    fn start_session_condition(&mut self, c: &mut Client) {
         self.ctx
             .args
-            .slot_navs
+            .slot_nav
             .lock()
-            .expect("slot_navs mutex poisoned")
-            .entry(name.to_owned())
-            .or_default()
+            .expect("slot_nav mutex poisoned")
             .guard
             .condition
             .session_started(
@@ -472,12 +474,7 @@ impl<'a> SlotFrameRunner<'a> {
     ) -> Option<bool> {
         use crate::scenario_luau::{OwnerInputs, WalkObservation};
         let args = self.ctx.args;
-        let nav = args
-            .slot_navs
-            .lock()
-            .expect("slot navs lock poisoned")
-            .get(name)
-            .and_then(WalkObservation::capture);
+        let nav = WalkObservation::capture(&args.slot_nav.lock().expect("slot nav lock poisoned"));
         let slot = crate::script_runtime::script_slot_or_insert(&args.slot_scripts, name);
         let mut slot = slot.lock().expect("slot script lock poisoned");
         file.role.owner_frame(
@@ -496,7 +493,7 @@ impl<'a> SlotFrameRunner<'a> {
             },
         );
         if file.role.fenced() {
-            reset_script_nav(&args.slot_navs, name, None);
+            reset_script_nav(&args.slot_nav, None);
             return Some(self.ctx.slot_requires_tick(SlotTickBusy {
                 script_running: true,
                 frame_delivered: false,
@@ -652,16 +649,10 @@ impl<'a> SlotFrameRunner<'a> {
             };
             let started = script.begin();
             if self.ctx.neural_combat_running() {
-                if let Some(bot) = args
-                    .slot_navs
-                    .lock()
-                    .expect("slot_navs mutex poisoned")
-                    .get_mut(self.ctx.username)
-                {
-                    if bot.has_route() || bot.guard.walk_guard.is_some() {
-                        bot.clear_route();
-                        bot.guard.walk_guard = None;
-                    }
+                let mut bot = args.slot_nav.lock().expect("slot_nav mutex poisoned");
+                if bot.has_route() || bot.guard.walk_guard.is_some() {
+                    bot.clear_route();
+                    bot.guard.walk_guard = None;
                 }
             }
             let stepped = self.step_neural_hub(c, flags, tick_edge);

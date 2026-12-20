@@ -75,7 +75,63 @@ impl Pix3DDraw {
             colour: colour_a,
             step: colour_step.wrapping_shl(2),
         };
-        self.low_span(surface, span);
+        if Self::span_in_bounds(surface, off, x_b - x_a) {
+            self.low_span_fast(surface, span);
+            surface.mark_row(off, x_b - x_a);
+        } else {
+            self.low_span(surface, span);
+        }
+    }
+
+    fn low_span_fast(&self, surface: &mut Pix2D, span: LowSpan) {
+        if self.trans == 0 {
+            Self::low_opaque_fast(surface, span);
+        } else {
+            Self::low_blend_fast(surface, span, self.trans);
+        }
+    }
+
+    fn low_opaque_fast(surface: &mut Pix2D, span: LowSpan) {
+        let mut idx = span.off as usize;
+        let mut colour = span.colour;
+        for _ in 0..span.quads {
+            let rgb = lookup_rgb(colour);
+            colour = colour.wrapping_add(span.step);
+            for _ in 0..4 {
+                surface.pixels[idx] = rgb;
+                idx += 1;
+            }
+        }
+        if span.tail > 0 {
+            let rgb = lookup_rgb(colour);
+            for _ in 0..span.tail {
+                surface.pixels[idx] = rgb;
+                idx += 1;
+            }
+        }
+    }
+
+    fn low_blend_fast(surface: &mut Pix2D, span: LowSpan, alpha: i32) {
+        let mut idx = span.off as usize;
+        let mut colour = span.colour;
+        let inv_alpha = 256 - alpha;
+        for _ in 0..span.quads {
+            let src = scaled_src(lookup_rgb(colour), inv_alpha);
+            colour = colour.wrapping_add(span.step);
+            for _ in 0..4 {
+                let d = surface.pixels[idx];
+                surface.pixels[idx] = src + scale(d, 0xff00ff, alpha) + scale(d, 0xff00, alpha);
+                idx += 1;
+            }
+        }
+        if span.tail > 0 {
+            let src = scaled_src(lookup_rgb(colour), inv_alpha);
+            for _ in 0..span.tail {
+                let d = surface.pixels[idx];
+                surface.pixels[idx] = src + scale(d, 0xff00ff, alpha) + scale(d, 0xff00, alpha);
+                idx += 1;
+            }
+        }
     }
 
     fn raster_low_open(
@@ -198,10 +254,44 @@ impl Pix3DDraw {
         }
         off += x_a;
         let len = x_b - x_a;
+        if self.hclip && Self::span_in_bounds(surface, off, len) {
+            if self.trans == 0 {
+                Self::full_opaque_fast(surface, off, len, colour_a, colour_step);
+            } else {
+                Self::full_blend_fast(surface, off, len, colour_a, colour_step, self.trans);
+            }
+            surface.mark_row(off, len);
+            return;
+        }
         if self.trans == 0 {
             Self::full_opaque(surface, off, len, colour_a, colour_step);
         } else {
             Self::full_blend(surface, off, len, colour_a, colour_step, self.trans);
+        }
+    }
+
+    fn full_opaque_fast(surface: &mut Pix2D, off: i32, len: i32, mut colour: i32, step: i32) {
+        for idx in (off as usize..).take(len as usize) {
+            surface.pixels[idx] = lookup_rgb(colour);
+            colour = colour.wrapping_add(step);
+        }
+    }
+
+    fn full_blend_fast(
+        surface: &mut Pix2D,
+        off: i32,
+        len: i32,
+        mut colour: i32,
+        step: i32,
+        alpha: i32,
+    ) {
+        let inv_alpha = 256 - alpha;
+        for idx in (off as usize..).take(len as usize) {
+            let rgb = lookup_rgb(colour);
+            colour = colour.wrapping_add(step);
+            let d = surface.pixels[idx];
+            surface.pixels[idx] =
+                scaled_src(rgb, inv_alpha) + scale(d, 0xff00ff, alpha) + scale(d, 0xff00, alpha);
         }
     }
 

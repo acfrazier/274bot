@@ -2,7 +2,7 @@ use super::super::super::*;
 use super::ComponentContext;
 
 struct InventoryCell<'a> {
-    child: &'a IfTypeOwned,
+    child: &'a IfTypeView<'a>,
     child_x: i32,
     child_y: i32,
     row: i32,
@@ -12,7 +12,7 @@ struct InventoryCell<'a> {
 }
 
 struct InventorySlot<'a> {
-    child: &'a IfTypeOwned,
+    child: &'a IfTypeView<'a>,
     obj_id: i32,
     slot: i32,
     obj_name: String,
@@ -27,6 +27,7 @@ impl Client {
         child_y: i32,
         context: &ComponentContext,
     ) {
+        let Some(child) = child.view() else { return };
         let mut slot = 0;
         for row in 0..child.height {
             for col in 0..child.width {
@@ -62,7 +63,7 @@ impl Client {
         let Some(obj_id) = cell
             .child
             .link_obj_type
-            .as_ref()
+            .as_deref()
             .and_then(|t| t.get(cell.slot as usize))
             .copied()
             .filter(|&id| id > 0)
@@ -218,7 +219,7 @@ impl Client {
 }
 
 fn inventory_slot_position(
-    child: &IfTypeOwned,
+    child: &IfTypeView<'_>,
     child_x: i32,
     child_y: i32,
     row: i32,

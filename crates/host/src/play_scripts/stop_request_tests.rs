@@ -2,7 +2,6 @@
 //! thread reaches the live run of a slot through the cell beside the slot
 //! lock, while the slot thread holds that lock inside a tick.
 
-use std::collections::HashMap;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
@@ -14,7 +13,7 @@ use script::{CompiledTick, RunState, ScriptCtx, SlotScript, StartOutcome, StartP
 use script_luau::{LuauStartCard, LuauSurfaceRun};
 
 use super::{post_script_stop, post_script_stop_if, stop_script_slot, StopWorld};
-use crate::script_runtime::{script_slot_or_insert, NavBot, ScriptSlot, ScriptWall};
+use crate::script_runtime::{script_slot_or_insert, NavWall, ScriptSlot, ScriptWall};
 
 /// A tick that only a Stop request or its deadline can end.
 const SPINNING: &str = r#"
@@ -165,7 +164,7 @@ fn slot_tick(slot: &mut SlotScript, tick: u64) -> LentOutcome {
 #[test]
 fn stop_requests_reach_every_run_while_its_slot_thread_holds_the_slot() {
     let wall = ScriptWall::default();
-    let navs: Arc<crate::SharedMutex<HashMap<String, NavBot>>> = Arc::default();
+    let navs: NavWall = Arc::default();
     let statuses = Arc::new(Mutex::new(Vec::new()));
     let names = ["alice", "bob", "carol", "dave"];
     let cells: Vec<ScriptSlot> = names

@@ -116,11 +116,7 @@ pub(super) fn sync_nav_bot_slot_state(
     slot: &SlotScript,
     for_dispatch: bool,
 ) {
-    let mut navs = frame.navs.lock().expect("navs mutex poisoned");
-    let bot = match navs.get_mut(frame.name) {
-        Some(bot) => bot,
-        None => navs.entry(frame.name.to_owned()).or_default(),
-    };
+    let mut bot = frame.nav.lock().expect("navs mutex poisoned");
     bot.work_scope = slot.work_scope();
     if for_dispatch {
         bot.quest_context = super::super::script_nav::route_quest_context(slot, frame.tick);
@@ -171,12 +167,12 @@ fn tend_recovery_walk(
             } else {
                 let _ = slot.abort_owned_recovery();
             }
-            abort_script_walk(frame.navs, frame.name);
+            abort_script_walk(frame.nav);
         }
     } else if slot.watchdog().recovering_anchor().is_some()
         && far_from_recovery_anchor(frame.here, slot)
         && !slot.watchdog().rearm_pending()
-        && recovery_walk_idle(frame.navs, frame.name)
+        && recovery_walk_idle(frame.nav)
     {
         match slot.notify_walk_failed(tick.now) {
             script::WatchdogAction::Restart { .. } => {
@@ -188,7 +184,7 @@ fn tend_recovery_walk(
                 snapshot,
                 WatchdogNav {
                     here: frame.here,
-                    navs: frame.navs,
+                    nav: frame.nav,
                     world: frame.world,
                     state: frame.state.as_ref(),
                     bank: frame.bank_memory,
@@ -258,7 +254,7 @@ fn apply_watchdog_action(
             snapshot,
             WatchdogNav {
                 here: frame.here,
-                navs: frame.navs,
+                nav: frame.nav,
                 world: frame.world,
                 state: frame.state.as_ref(),
                 bank: frame.bank_memory,

@@ -45,8 +45,8 @@ impl Play {
     /// Current or last native/v2 walk assessment, retained after a refusal.
     /// rs2b0t-compatible scripts receive assessment text only in the host log.
     pub fn script_walk_risk(&self, name: &str) -> Option<Arc<str>> {
-        let navs = self.nav.navs.lock().ok()?;
-        let bot = navs.get(name)?;
+        let nav = crate::script_runtime::nav_cell(&self.nav.navs, name)?;
+        let bot = nav.lock().ok()?;
         if bot.compat_v1 {
             return None;
         }

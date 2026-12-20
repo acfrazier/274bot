@@ -1,9 +1,8 @@
 //! Map-file scanning: per-map NPC/loc placement hits indexed by content id.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::Path;
 
-use crate::pack::{mapsquare_coords, parse_loc_fields, parse_map_line, parse_npc_row};
+use crate::pack::{parse_loc_fields, ParsedMapSquare};
 use nav_planner::collision::game_plane;
 
 pub(super) struct NpcHit {
@@ -37,38 +36,23 @@ pub(super) struct MapHits<'a> {
     pub loc_hits: &'a mut BTreeMap<i32, Vec<LocHit>>,
 }
 
-pub(super) fn scan_maps(
-    content_root: &Path,
+pub(super) fn scan_maps_parsed(
+    squares: &[ParsedMapSquare],
     interesting_npcs: &HashSet<i32>,
     interesting_locs: &HashSet<i32>,
 ) -> Result<MapScan, String> {
-    let dir = content_root.join("maps");
-    let entries = match std::fs::read_dir(&dir) {
-        Ok(entries) => entries,
-        Err(e) => return Err(format!("maps {}: {e}", dir.display())),
-    };
     let mut npc_hits: BTreeMap<i32, Vec<NpcHit>> = BTreeMap::new();
     let mut loc_hits: BTreeMap<i32, Vec<LocHit>> = BTreeMap::new();
-    let mut map_count = 0usize;
+    let map_count = squares.len();
     let mut total_npc_spawns = 0usize;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let Some((mx, mz)) = mapsquare_coords(name) else {
-            continue;
-        };
-        let text =
-            std::fs::read_to_string(&path).map_err(|e| format!("map {}: {e}", path.display()))?;
-        map_count += 1;
+    for square in squares {
         let mut hits = MapHits {
             interesting_npcs,
             interesting_locs,
             npc_hits: &mut npc_hits,
             loc_hits: &mut loc_hits,
         };
-        total_npc_spawns += collect_hits_from_map(mx, mz, &text, &mut hits);
+        total_npc_spawns += collect_hits_from_square(square, &mut hits);
     }
     for hits in npc_hits.values_mut() {
         hits.sort_by_key(|hit| (hit.plane, hit.x, hit.z));
@@ -79,50 +63,26 @@ pub(super) fn scan_maps(
     Ok((map_count, total_npc_spawns, npc_hits, loc_hits))
 }
 
-fn collect_hits_from_map(mx: i32, mz: i32, text: &str, hits: &mut MapHits<'_>) -> usize {
-    let mut section = None;
-    let mut link_below = [0u64; 64];
+fn collect_hits_from_square(square: &ParsedMapSquare, hits: &mut MapHits<'_>) -> usize {
     let mut pending_npcs = Vec::new();
     let mut pending_locs = Vec::new();
-    let mut total_npc_spawns = 0usize;
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if let Some(name) = crate::pack::section(line) {
-            section = Some(name);
-            continue;
-        }
-        match section {
-            Some("MAP") => {
-                if line.as_bytes().first() != Some(&b'1') {
-                    continue;
-                }
-                let Some((level, x, z, flags)) = parse_map_line(line) else {
-                    continue;
-                };
-                if level == 1 && flags & 2 != 0 && x < 64 && z < 64 {
-                    link_below[z] |= 1u64 << x;
-                }
-            }
-            Some("NPC") => {
-                let Some((plane, lx, lz, id)) = parse_npc_row(line) else {
-                    continue;
-                };
-                total_npc_spawns += 1;
-                if hits.interesting_npcs.contains(&id) {
-                    pending_npcs.push((plane, lx, lz, id));
-                }
-            }
-            Some("LOC") => {
-                collect_loc_hit(line, hits, &mut pending_locs);
-            }
-            _ => {}
+    let total_npc_spawns = square.npc_rows.len();
+    for &(plane, lx, lz, id) in &square.npc_rows {
+        if hits.interesting_npcs.contains(&id) {
+            pending_npcs.push((plane, lx, lz, id));
         }
     }
-    flush_npc_hits(mx, mz, pending_npcs, hits.npc_hits);
-    flush_loc_hits(mx, mz, &link_below, pending_locs, hits.loc_hits);
+    for line in &square.loc_lines {
+        collect_loc_hit(line, hits, &mut pending_locs);
+    }
+    flush_npc_hits(square.x, square.z, pending_npcs, hits.npc_hits);
+    flush_loc_hits(
+        square.x,
+        square.z,
+        &square.service_link_below,
+        pending_locs,
+        hits.loc_hits,
+    );
     total_npc_spawns
 }
 

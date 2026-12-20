@@ -64,8 +64,7 @@ pub(super) fn dispatch_open_booth(
     if accepted {
         retire_logical_walk(
             owner_slot,
-            context.navs,
-            context.name,
+            context.nav,
             None,
             script::native::WalkEnd::Cancelled,
         );
@@ -83,7 +82,7 @@ pub(super) fn dispatch_walk_nearest_bank(
     let selected = api::game_data::for_revision(revision).ok();
     super::super::bank::queue_bank_walk_scoped(
         super::super::bank::BankSlot {
-            navs: context.navs,
+            nav: context.nav,
             name: context.name,
             scope,
             world: context.world,
@@ -472,8 +471,7 @@ pub(super) fn dispatch_open_stand(
     if accepted {
         retire_logical_walk(
             owner_slot,
-            context.navs,
-            context.name,
+            context.nav,
             None,
             script::native::WalkEnd::Cancelled,
         );

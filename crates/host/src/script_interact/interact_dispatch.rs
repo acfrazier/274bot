@@ -203,7 +203,7 @@ where
     use script::interact::InteractReq;
     let InteractContext {
         snapshot,
-        navs,
+        nav,
         name,
         ..
     } = *context;
@@ -232,9 +232,11 @@ where
     }
     for req in reqs.as_ref() {
         if let InteractReq::InspectAck { seq, generation } = req {
-            if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
-                bot.aux.inspect.apply_ack(*seq, *generation);
-            }
+            nav.lock()
+                .expect("navs mutex poisoned")
+                .aux
+                .inspect
+                .apply_ack(*seq, *generation);
         }
     }
     for req in reqs {

@@ -430,14 +430,9 @@ impl Play {
 
     /// Bind the cached preferences view shared by every walk admission.
     pub fn set_walk_globals_store(&mut self, preferences: local_state::Preferences) {
-        for bot in self
-            .nav
-            .navs
-            .lock()
-            .expect("navs mutex poisoned")
-            .values_mut()
-        {
-            bot.walk_globals_store = Some(preferences.clone());
+        for (_, cell) in crate::script_runtime::nav_cells(&self.nav.navs) {
+            cell.lock().expect("navs mutex poisoned").walk_globals_store =
+                Some(preferences.clone());
         }
         self.nav.walk_globals_store = Some(preferences);
     }
@@ -495,12 +490,12 @@ impl Play {
 
     /// Whether the UI should show the most recent manual-cancellation detail.
     pub fn script_walk_cancelled_by_user(&self, name: &str) -> bool {
-        self.nav
-            .navs
-            .lock()
-            .expect("navs mutex poisoned")
-            .get(name)
-            .is_some_and(|bot| bot.outcome.manual_cancelled_detail)
+        crate::script_runtime::nav_cell(&self.nav.navs, name).is_some_and(|cell| {
+            cell.lock()
+                .expect("navs mutex poisoned")
+                .outcome
+                .manual_cancelled_detail
+        })
     }
 
     /// The immutable process profile, absent only for the legacy 274 entry.

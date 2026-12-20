@@ -68,26 +68,15 @@ impl ScriptWalkArm {
         queued
     }
 
-    /// The compat walk state of this bot under the navs lock.
+    /// The compat walk state of this bot under the nav lock.
     fn native_compat_state(&self, run: api::selected::RunKey) -> NativeCompat {
-        self.navs
-            .lock()
-            .expect("navs mutex poisoned")
-            .get(&self.name)
-            .map_or(
-                NativeCompat {
-                    off_debt: false,
-                    condition: None,
-                    compat_v1: false,
-                    policy: None,
-                },
-                |bot| NativeCompat {
-                    off_debt: bot.guard.walk_guard_off.is_some(),
-                    condition: bot.guard.condition.current().copied(),
-                    compat_v1: bot.compat_v1,
-                    policy: bot.compat_walk_native_policy(run),
-                },
-            )
+        let bot = self.nav.lock().expect("navs mutex poisoned");
+        NativeCompat {
+            off_debt: bot.guard.walk_guard_off.is_some(),
+            condition: bot.guard.condition.current().copied(),
+            compat_v1: bot.compat_v1,
+            policy: bot.compat_walk_native_policy(run),
+        }
     }
 
     /// The bank pick's grant for this access walk. `Err` carries the refusal
@@ -116,10 +105,9 @@ impl ScriptWalkArm {
     ) -> Option<crate::script_runtime::bank::BankWalkGrant> {
         let world = self.world.as_ref()?;
         let nav = nav_planner::producer::identity(world).ok()?;
-        self.navs
+        self.nav
             .lock()
             .expect("navs mutex poisoned")
-            .get(&self.name)?
             .aux
             .bank_pick
             .walk_grant(assessment, run, nav, target)
@@ -135,8 +123,8 @@ impl ScriptWalkArm {
         bank_grant: Option<crate::script_runtime::bank::BankWalkGrant>,
     ) -> (ScriptRouteExclusions, FindOptions, DangerDecision) {
         let (exclusions, mut options, mut decision) = native_walk_danger(
-            &self.navs,
-            (&self.name, self.world.as_deref()),
+            &self.nav,
+            self.world.as_deref(),
             (&request.avoid, &request.cross, request.options),
             session_permissions,
             compat
@@ -240,11 +228,11 @@ impl ScriptWalkArm {
         required_after: EvidenceStamp,
     ) -> Result<(), RouteJobError> {
         let context = self
-            .navs
+            .nav
             .lock()
             .expect("navs mutex poisoned")
-            .get(&self.name)
-            .and_then(|bot| bot.quest_context.clone());
+            .quest_context
+            .clone();
         let evidence = self.world.as_ref().and_then(|_| {
             captured_route_quests(context.as_ref(), snapshot, explicit, required_after)
         });
@@ -260,13 +248,11 @@ impl ScriptWalkArm {
         guard: Option<script::combat::WalkGuard>,
         dialogue_prefer: Option<api::crossing_dialogue::AnswerPreference>,
     ) {
-        let mut navs = self.navs.lock().expect("navs mutex poisoned");
-        if let Some(bot) = navs.get_mut(&self.name) {
-            if bot.guard.walk_guard.is_none() {
-                bot.guard.walk_guard = guard;
-            }
-            bot.route_dialogue_prefer = dialogue_prefer;
+        let mut bot = self.nav.lock().expect("navs mutex poisoned");
+        if bot.guard.walk_guard.is_none() {
+            bot.guard.walk_guard = guard;
         }
+        bot.route_dialogue_prefer = dialogue_prefer;
     }
 }
 

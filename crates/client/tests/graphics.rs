@@ -560,6 +560,42 @@ fn pixfont_anti_macro_plot_trans_blends() {
 }
 
 #[test]
+fn pixfont_tags_and_non_ascii_parity() {
+    let mut font = PixFont::new();
+    for code in [104, 101, 108, 111, 116, 120] {
+        font.char_mask[code as usize] = vec![1];
+        font.char_mask_width[code as usize] = 1;
+        font.char_mask_height[code as usize] = 1;
+        font.char_advance[code as usize] = 2;
+    }
+    // Non-ASCII (>255) has no advance slot: `.get()` yields 0, as before.
+    assert_eq!(font.string_wid(Some("@red@text@yel@")), 8);
+    assert_eq!(font.string_wid(Some("é")), 0);
+    assert_eq!(font.string_wid(Some("@red@étext@yel@")), 8);
+    // "@re@" has length 4, so `i + 4 < len` fails and it is not a tag:
+    // '@'(0) + 'r'(0) + 'e'(2) + '@'(0) = 2.
+    assert_eq!(font.string_wid(Some("@re@")), 2);
+
+    let mut map = PixMap::new(8, 8);
+    {
+        let mut surface = Pix2D::with_pixels(&mut map.pixels, map.width, map.height);
+        font.draw_string_tag(&mut surface, "@red@h@yel@e", 0, 0, 0xffffff, false);
+    }
+    assert_eq!(map.pixels[0], Colour::RED);
+    assert_eq!(map.pixels[2], Colour::YELLOW);
+
+    let mut map2 = PixMap::new(8, 8);
+    {
+        let mut surface = Pix2D::with_pixels(&mut map2.pixels, map2.width, map2.height);
+        surface.fill_rect(0, 0, 8, 8, 0xffffff);
+        font.draw_string_anti_macro(&mut surface, "@red@hé", 0, 0, 0xffffff, 42);
+    }
+    // 'h' blended in red, 'é' (advance 0) does not shift the pen.
+    assert_ne!(map2.pixels[0], 0xffffff);
+    assert_eq!(map2.pixels[2], 0xffffff);
+}
+
+#[test]
 fn pixfont_update_state_tags() {
     let font = PixFont::new();
     assert_eq!(font.update_state("red"), Colour::RED);

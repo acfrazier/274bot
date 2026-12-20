@@ -120,8 +120,7 @@ pub(super) fn dispatch_single_interact_req(
         InteractReq::AbortWalk { request_id } => {
             retire_logical_walk(
                 owner_slot,
-                context.navs,
-                context.name,
+                context.nav,
                 Some(request_id),
                 script::native::WalkEnd::Cancelled,
             );
@@ -173,14 +172,13 @@ pub(super) fn dispatch_single_interact_req(
 
 /// Record a route inspection's acknowledgement on the slot's inspect state.
 fn apply_inspect_ack(context: &InteractContext<'_>, seq: u64, generation: u64) -> bool {
-    if let Some(bot) = context
-        .navs
+    context
+        .nav
         .lock()
         .expect("navs mutex poisoned")
-        .get_mut(context.name)
-    {
-        bot.aux.inspect.apply_ack(seq, generation);
-    }
+        .aux
+        .inspect
+        .apply_ack(seq, generation);
     false
 }
 

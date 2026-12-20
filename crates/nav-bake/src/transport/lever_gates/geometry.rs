@@ -8,7 +8,8 @@ use api::snapshot::LocLayer;
 use nav_planner::movement::step_ok;
 
 use super::*;
-use crate::collision::collision_with_loc_delta;
+use crate::collision::collision_overlay_with_loc_delta;
+use crate::movement::{step_ok as overlay_step_ok, CollisionOverlay};
 use crate::reachability::operable_stand_candidates;
 
 pub(super) fn layer_for_shape(shape: i32) -> LocLayer {
@@ -176,18 +177,28 @@ pub(super) fn crossing_start(at: WorldTile, dir: DoorDir) -> WorldTile {
     }
 }
 
-fn gate_step_ok(collision: &WorldCollision, at: WorldTile, dir: DoorDir) -> bool {
+fn gate_step_ok(
+    collision: &WorldCollision,
+    overlay: Option<&CollisionOverlay>,
+    at: WorldTile,
+    dir: DoorDir,
+) -> bool {
     let (dx, dz) = dir_delta(dir);
-    step_ok(collision, at, (dx, dz))
+    overlay_step_ok(collision, overlay, at, (dx, dz))
 }
 
 /// Both directional steps of a wall crossing: from the inside stand out, and
 /// from the outside stand in. The state variable uses the wall/leaf probes.
-pub(super) fn crossing_free(collision: &WorldCollision, at: WorldTile, angle_dir: DoorDir) -> bool {
+pub(super) fn crossing_free(
+    collision: &WorldCollision,
+    overlay: Option<&CollisionOverlay>,
+    at: WorldTile,
+    angle_dir: DoorDir,
+) -> bool {
     let inward = opposite(angle_dir);
     let outward = angle_dir;
-    gate_step_ok(collision, at, outward)
-        && gate_step_ok(collision, crossing_start(at, inward), inward)
+    gate_step_ok(collision, overlay, at, outward)
+        && gate_step_ok(collision, overlay, crossing_start(at, inward), inward)
 }
 
 pub(super) fn crossing_blocked(
@@ -196,18 +207,19 @@ pub(super) fn crossing_blocked(
     angle_dir: DoorDir,
 ) -> bool {
     let inward = opposite(angle_dir);
-    !gate_step_ok(collision, at, angle_dir)
-        && !gate_step_ok(collision, crossing_start(at, inward), inward)
+    !gate_step_ok(collision, None, at, angle_dir)
+        && !gate_step_ok(collision, None, crossing_start(at, inward), inward)
 }
 
-/// The collision of the wall swap: `remove` the closed loc, `add` the open one.
+/// The sparse collision of the wall swap: `remove` the closed loc, `add` the
+/// open one.
 pub(super) fn gate_collision_delta(
     collision: &WorldCollision,
     loc_defs: &LocDefs,
     remove: Option<(i32, WorldTile, i32, i32)>,
     add: Option<(i32, WorldTile, i32, i32)>,
-) -> Option<WorldCollision> {
+) -> Option<CollisionOverlay> {
     let removals = remove.into_iter().collect::<Vec<_>>();
     let additions = add.into_iter().collect::<Vec<_>>();
-    collision_with_loc_delta(collision, loc_defs, &removals, &additions)
+    collision_overlay_with_loc_delta(collision, loc_defs, &removals, &additions)
 }

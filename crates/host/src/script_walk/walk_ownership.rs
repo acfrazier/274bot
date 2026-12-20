@@ -2,7 +2,6 @@ use super::super::{log_walk_arm_bot, NavBot, ScriptWalkArm};
 use super::*;
 use api::snapshot::{GameSnapshot, WorldTile};
 use nav_planner::router::FindOptions;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -49,7 +48,7 @@ fn stop_neural_session(neural: OptionalNeuralHub<'_>, name: &str) {
 /// session cancels any active walk and pauses the slot cleanly.
 pub(crate) fn take_manual_walk_ownership(
     scripts: &super::super::ScriptWall,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    nav: &NavCell,
     neural: OptionalNeuralHub<'_>,
     name: &str,
     frame: crate::SlotFrameInput,
@@ -76,13 +75,8 @@ pub(crate) fn take_manual_walk_ownership(
         return false;
     }
     {
-        let mut all = navs.lock().expect("navs mutex poisoned");
-        if !all.contains_key(name) {
-            all.insert(name.to_owned(), NavBot::default());
-        }
-        let bot = all
-            .get_mut(name)
-            .expect("the slot intent counter was inserted");
+        let mut guard = nav.lock().expect("navs mutex poisoned");
+        let bot = &mut *guard;
         bot.outcome.user_move_intent_seq = bot
             .outcome
             .user_move_intent_seq
@@ -120,7 +114,7 @@ pub(crate) fn take_manual_walk_ownership(
     if slot_running {
         if let Some(slot) = slot.as_mut() {
             let _ = slot.abort_owned_recovery();
-            pause_script_with_walk_carry(slot, navs, name, false);
+            pause_script_with_walk_carry(slot, nav, false);
         }
     }
     stop_neural_session(neural, name);
@@ -151,18 +145,13 @@ fn host_walk_facts(bot: &NavBot) -> [bool; 8] {
 /// operator may change while paused (a session never deposits). A watchdog
 /// recovery walk is not the script's: the watchdog re-arms it on Resume
 /// itself.
-pub(crate) fn pause_script(
-    slot: &mut script::SlotScript,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
-) {
-    pause_script_with_walk_carry(slot, navs, name, true);
+pub(crate) fn pause_script(slot: &mut script::SlotScript, nav: &NavCell) {
+    pause_script_with_walk_carry(slot, nav, true);
 }
 
 fn pause_script_with_walk_carry(
     slot: &mut script::SlotScript,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     preserve_walks: bool,
 ) {
     let recovery = slot.watchdog().recovering_anchor().is_some();
@@ -173,9 +162,9 @@ fn pause_script_with_walk_carry(
         slot.pause_after_manual_move();
     }
     if recovery || !preserve_walks {
-        abort_script_walk(navs, name);
+        abort_script_walk(nav);
     } else {
-        super::super::hold_script_nav(navs, name, Some(generation));
+        super::super::hold_script_nav(nav, Some(generation));
     }
 }
 
@@ -233,14 +222,8 @@ pub(crate) fn resumed_walk<'a>(
     Some(carried)
 }
 
-pub(in super::super) fn recovery_walk_idle(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
-) -> bool {
-    let all = navs.lock().expect("navs mutex poisoned");
-    let Some(bot) = all.get(name) else {
-        return true;
-    };
+pub(in super::super) fn recovery_walk_idle(nav: &NavCell) -> bool {
+    let bot = nav.lock().expect("navs mutex poisoned");
     !bot.route_work_pending() && !bot.has_route()
 }
 
@@ -254,23 +237,23 @@ pub(crate) fn apply_watchdog_nav_action(
 ) {
     let WatchdogNav {
         here,
-        navs,
+        nav,
         world,
         state,
         bank,
         name,
     } = nav;
     match action {
-        script::WatchdogAction::AbortWalk => abort_script_walk(navs, name),
+        script::WatchdogAction::AbortWalk => abort_script_walk(nav),
         script::WatchdogAction::ArmWalk { x, z, level } => {
             let Some(snapshot) = snapshot else {
                 return;
             };
-            super::super::script_nav::preserve_recovery_walk_identity(navs, name);
+            super::super::script_nav::preserve_recovery_walk_identity(nav);
             let arm = ScriptWalkArm {
                 here,
                 world: world.clone(),
-                navs: Arc::clone(navs),
+                nav: Arc::clone(nav),
                 name: name.to_string(),
                 state: state.cloned(),
                 bank: super::super::slot_bank_memory::planner_rows(bank),
@@ -284,7 +267,7 @@ pub(crate) fn apply_watchdog_nav_action(
                 0,
             );
             if !armed {
-                abort_script_walk(navs, name);
+                abort_script_walk(nav);
             }
         }
         _ => {}

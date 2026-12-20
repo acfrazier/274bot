@@ -111,6 +111,7 @@ impl<Io> OperatorSession<Io> {
             order_writes: maps.25,
             commands: books.10,
             focus_hint: None,
+            host_poll_seen: None,
         }
     }
     #[cfg(feature = "live-harness")]

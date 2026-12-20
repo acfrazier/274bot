@@ -7,11 +7,10 @@ use crate::script_runtime::route_inspect::InspectWorkFamily;
 use crate::script_runtime::route_inspect::{
     inspection_work_service, InspectJobOutput, InspectMessage, InspectStored, InspectTicketRef,
 };
-use crate::script_runtime::NavBot;
+use crate::script_runtime::{NavBot, NavCell};
 use api::identity::Settlement;
 use api::work::WorkAdmission;
 use script::work_admission::cancellation::WorkCancellation;
-use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 pub(in crate::script_runtime::route_inspect) enum InspectPollAttempt {
@@ -210,60 +209,46 @@ fn finish_settlement(
     }
 }
 
-pub(in crate::script_runtime) fn poll_inspection(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
-) {
-    poll_inspection_with_ledger(
-        navs,
-        name,
-        nav_planner::producer::OwnerResultLedger::shared(),
-    );
+pub(in crate::script_runtime) fn poll_inspection(nav: &NavCell) {
+    poll_inspection_with_ledger(nav, nav_planner::producer::OwnerResultLedger::shared());
 }
 
 pub(in crate::script_runtime::route_inspect) fn poll_inspection_with_ledger(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     ledger: &nav_planner::producer::OwnerResultLedger,
 ) {
-    let Some((ticket, generation, request_id, active_world)) = claim_poll(navs, name) else {
+    let Some((ticket, generation, request_id, active_world)) = claim_poll(nav) else {
         return;
     };
     let attempt = poll_admitted_inspection(ticket, request_id, generation, ledger);
-    let (cancellation, discarded, drive) = settle_poll(
-        navs,
-        name,
-        (ticket, generation, request_id),
-        active_world,
-        attempt,
-    );
+    let (cancellation, discarded, drive) =
+        settle_poll(nav, (ticket, generation, request_id), active_world, attempt);
     drop((cancellation, discarded));
     if drive {
-        drive_pending(navs, name);
+        drive_pending(nav);
     }
 }
 
 /// Marks the bot as polling and returns the identity of its active job, or
 /// `None` when there is nothing to poll.
 fn claim_poll(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
 ) -> Option<(
     InspectTicketRef,
     u64,
     u64,
     Option<Weak<nav_planner::world::NavWorld>>,
 )> {
-    let mut all = navs
+    let mut guard = nav
         .lock()
         .expect("inspection navigation state mutex poisoned");
-    let bot = all.get_mut(name)?;
+    let bot = &mut *guard;
     if bot.aux.inspect.polling {
         return None;
     }
     let Some(ticket) = bot.aux.inspect.active_ticket else {
-        drop(all);
-        drive_pending(navs, name);
+        drop(guard);
+        drive_pending(nav);
         return None;
     };
     let generation = bot.aux.inspect.active_generation?;
@@ -278,8 +263,7 @@ fn claim_poll(
 }
 
 fn settle_poll(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     (ticket, generation, request_id): (InspectTicketRef, u64, u64),
     active_world: Option<Weak<nav_planner::world::NavWorld>>,
     attempt: InspectPollAttempt,
@@ -291,52 +275,44 @@ fn settle_poll(
     let mut cancellation = None;
     let mut discarded = None;
     let mut drive = false;
-    {
-        let mut all = navs
-            .lock()
-            .expect("inspection navigation state mutex poisoned");
-        if let Some(bot) = all.get_mut(name) {
-            let active_matches = bot.aux.inspect.active_ticket == Some(ticket)
-                && bot.aux.inspect.active_generation == Some(generation)
-                && bot.aux.inspect.running_id == request_id;
-            if active_matches {
-                bot.aux.inspect.polling = false;
-                match attempt {
-                    InspectPollAttempt::NotReady | InspectPollAttempt::OwnerFull => {}
-                    InspectPollAttempt::Unavailable => {
-                        cancellation = clear_active_slot(bot);
-                        if bot.aux.inspect.generation == generation {
-                            bot.aux.inspect.publish(InspectTerminal::refusal(
-                                request_id,
-                                generation,
-                                "spawn-failed",
-                            ));
-                        }
-                        drive = true;
-                    }
-                    InspectPollAttempt::Finished { terminal } => {
-                        let world_matches = active_world
-                            .as_ref()
-                            .and_then(Weak::upgrade)
-                            .zip(bot.aux.inspect.live_world.as_ref())
-                            .is_some_and(|(active, live)| Arc::ptr_eq(&active, live));
-                        cancellation = clear_active_slot(bot);
-                        discarded = publish_finished(
-                            bot,
-                            (request_id, generation),
-                            world_matches,
-                            terminal,
-                        );
-                        drive = true;
-                    }
+    let mut guard = nav
+        .lock()
+        .expect("inspection navigation state mutex poisoned");
+    let bot = &mut *guard;
+    let active_matches = bot.aux.inspect.active_ticket == Some(ticket)
+        && bot.aux.inspect.active_generation == Some(generation)
+        && bot.aux.inspect.running_id == request_id;
+    if active_matches {
+        bot.aux.inspect.polling = false;
+        match attempt {
+            InspectPollAttempt::NotReady | InspectPollAttempt::OwnerFull => {}
+            InspectPollAttempt::Unavailable => {
+                cancellation = clear_active_slot(bot);
+                if bot.aux.inspect.generation == generation {
+                    bot.aux.inspect.publish(InspectTerminal::refusal(
+                        request_id,
+                        generation,
+                        "spawn-failed",
+                    ));
                 }
-            } else if let InspectPollAttempt::Finished { terminal } = attempt {
-                discarded = terminal;
+                drive = true;
             }
-        } else if let InspectPollAttempt::Finished { terminal } = attempt {
-            discarded = terminal;
+            InspectPollAttempt::Finished { terminal } => {
+                let world_matches = active_world
+                    .as_ref()
+                    .and_then(Weak::upgrade)
+                    .zip(bot.aux.inspect.live_world.as_ref())
+                    .is_some_and(|(active, live)| Arc::ptr_eq(&active, live));
+                cancellation = clear_active_slot(bot);
+                discarded =
+                    publish_finished(bot, (request_id, generation), world_matches, terminal);
+                drive = true;
+            }
         }
+    } else if let InspectPollAttempt::Finished { terminal } = attempt {
+        discarded = terminal;
     }
+    drop(guard);
     (cancellation, discarded, drive)
 }
 

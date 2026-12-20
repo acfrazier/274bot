@@ -422,6 +422,7 @@ impl<Io> OperatorSession<Io> {
     /// profile universe.
     pub(crate) fn vault_for_write(&mut self) -> Option<&mut Vault> {
         self.profiles_generation = self.profiles_generation.wrapping_add(1);
+        self.host_poll_seen = None;
         self.vault.as_mut()
     }
 

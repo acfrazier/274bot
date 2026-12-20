@@ -33,7 +33,8 @@ pub fn bake_atlas(
     loc_defs: &LocDefs,
 ) -> Result<ReachabilityAtlas, GenerationError> {
     let compact = graph.clone().build_indexed(collision);
-    bake_atlas_with_compact(collision, graph, &compact, maps_dir, loc_defs)
+    let reach_bits = nav_planner::paint::bake_reach(collision, &compact);
+    bake_atlas_with_compact(collision, graph, &compact, maps_dir, loc_defs, &reach_bits)
 }
 
 /// Bake the complete v18 atlas reusing an already-indexed compact graph.
@@ -43,9 +44,23 @@ pub(crate) fn bake_atlas_with_compact(
     compact: &nav_planner::transport::TransportGraph,
     maps_dir: &Path,
     loc_defs: &LocDefs,
+    reach_bits: &[u64],
 ) -> Result<ReachabilityAtlas, GenerationError> {
-    bake_atlas_inner(collision, graph, compact, maps_dir, loc_defs)
+    let squares = crate::pack::ParsedMapSquare::load(maps_dir)
+        .map_err(|source| GenerationError::PackEncodeFailed { source })?;
+    bake_atlas_parsed(collision, graph, compact, &squares, loc_defs, reach_bits)
         .map_err(|source| GenerationError::PackEncodeFailed { source })
+}
+
+pub(crate) fn bake_atlas_parsed(
+    collision: &WorldCollision,
+    graph: &TransportGraph,
+    compact: &nav_planner::transport::TransportGraph,
+    squares: &[crate::pack::ParsedMapSquare],
+    loc_defs: &LocDefs,
+    reach_bits: &[u64],
+) -> Result<ReachabilityAtlas, PackError> {
+    bake_atlas_inner(collision, graph, compact, squares, loc_defs, reach_bits)
 }
 
 /// The movement-component phase results: labels, component sizes and the
@@ -174,8 +189,9 @@ fn bake_atlas_inner(
     collision: &WorldCollision,
     graph: &TransportGraph,
     compact: &nav_planner::transport::TransportGraph,
-    maps_dir: &Path,
+    squares: &[crate::pack::ParsedMapSquare],
     loc_defs: &LocDefs,
+    reach_bits: &[u64],
 ) -> Result<ReachabilityAtlas, PackError> {
     let plane = collision
         .width
@@ -200,7 +216,7 @@ fn bake_atlas_inner(
         started.elapsed()
     );
     let (placements, stands) =
-        placements::bake_placements(collision, maps_dir, loc_defs, &movement.labels, &idx)?;
+        placements::bake_placements_parsed(collision, squares, loc_defs, &movement.labels, &idx)?;
     eprintln!(
         "nav-pack: atlas: {} placements, {} stands in {:?}",
         placements.len(),
@@ -208,7 +224,7 @@ fn bake_atlas_inner(
         started.elapsed()
     );
 
-    let paint = paint::bake_paint(collision, compact, n, &at);
+    let paint = paint::bake_paint(collision, compact, reach_bits, n, &at);
     let label_tables = labels::encode_labels(collision, &movement.labels)?;
 
     let atlas = ReachabilityAtlas::from_bake(

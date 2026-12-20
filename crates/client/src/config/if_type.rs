@@ -3,7 +3,7 @@
 // `unpack` of a config jag returns empty. Sprite loads (`graphic`/`graphic2`
 // and the `invBackground` names are kept and depacked from the `media` jag by
 // `draw_interface`); `font` keeps the font-array index for the same task.
-use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
 
 use crate::config::Cache;
 use crate::dash3d::model::RenderModel;
@@ -252,65 +252,39 @@ impl std::ops::Deref for IfTypeView<'_> {
     }
 }
 
-/// Owned snapshot of the combined view (decode + mut), for the walk paths
-/// that mutate `Client` while holding a component (menu option pushes).
+/// O(1) handle to one component for walk paths that mutate `Client`
+/// while holding it: clones only the shared decode-table `Arc` and the
+/// single per-slot overlay `Arc`, never the decode or the `ifaces_mut`
+/// table itself (cloning the latter would defeat `Arc::make_mut`).
 #[derive(Clone)]
 pub struct IfTypeOwned {
-    pub base: IfType,
-    pub hide: bool,
-    pub scroll_pos: i32,
-    pub anim_frame: i32,
-    pub anim_cycle: i32,
-    pub link_obj_type: Option<Vec<i32>>,
-    pub link_obj_number: Option<Vec<i32>>,
-    pub text: String,
-    pub button_type: i32,
-    pub scroll_height: i32,
-    pub model1_type: i32,
-    pub model1_id: i32,
-    pub model_xan: i32,
-    pub model_yan: i32,
-    pub model_rotation: i32,
-    pub model_zoom: i32,
-    pub model_anim: i32,
-    pub graphic_name: String,
-    pub colour: i32,
-    pub x: i32,
-    pub y: i32,
+    ifaces: Arc<Vec<Option<Box<IfType>>>>,
+    overlay: Option<Arc<IfTypeMut>>,
+    id: usize,
 }
 
-impl std::ops::Deref for IfTypeOwned {
-    type Target = IfType;
-    fn deref(&self) -> &Self::Target {
-        &self.base
+impl IfTypeOwned {
+    pub(crate) fn new(
+        ifaces: &Arc<Vec<Option<Box<IfType>>>>,
+        ifaces_mut: &Arc<Vec<Option<Arc<IfTypeMut>>>>,
+        id: usize,
+    ) -> Option<Self> {
+        ifaces.get(id).and_then(|o| o.as_deref())?;
+        let overlay = ifaces_mut.get(id).and_then(|o| o.as_ref().cloned());
+        Some(Self {
+            ifaces: Arc::clone(ifaces),
+            overlay,
+            id,
+        })
     }
-}
 
-impl From<&IfTypeView<'_>> for IfTypeOwned {
-    fn from(v: &IfTypeView<'_>) -> Self {
-        IfTypeOwned {
-            base: v.base.clone(),
-            hide: v.hide,
-            scroll_pos: v.scroll_pos,
-            anim_frame: v.anim_frame,
-            anim_cycle: v.anim_cycle,
-            link_obj_type: v.link_obj_type.clone(),
-            link_obj_number: v.link_obj_number.clone(),
-            text: v.text.to_string(),
-            button_type: v.button_type,
-            scroll_height: v.scroll_height,
-            model1_type: v.model1_type,
-            model1_id: v.model1_id,
-            model_xan: v.model_xan,
-            model_yan: v.model_yan,
-            model_rotation: v.model_rotation,
-            model_zoom: v.model_zoom,
-            model_anim: v.model_anim,
-            graphic_name: v.graphic_name.to_string(),
-            colour: v.colour,
-            x: v.x,
-            y: v.y,
-        }
+    pub(crate) fn view(&self) -> Option<IfTypeView<'_>> {
+        let base = self.ifaces.get(self.id).and_then(|o| o.as_deref())?;
+        let m: &IfTypeMut = match &self.overlay {
+            Some(ov) => ov.as_ref(),
+            None => default_mut(),
+        };
+        Some(IfTypeView::new(base, m))
     }
 }
 

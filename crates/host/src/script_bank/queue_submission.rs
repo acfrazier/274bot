@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use api::process_condition::ProcessConditions;
 use api::work::{SubmissionRefusal, WorkAdmission, WorkTicket};
@@ -12,34 +12,32 @@ use super::spec::{BankPickSpec, BankPickTicketRef};
 use super::state::{ActivePick, BankPickJob, BankPickState};
 use super::worker::AdmittedBankPickJob;
 
-pub(crate) fn drain_bank_pick_cancellation(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
-    name: &str,
-) {
-    let pending = navs
+pub(crate) fn drain_bank_pick_cancellation(nav: &crate::script_runtime::NavCell) {
+    let pending = nav
         .lock()
         .expect("navigation state mutex is not poisoned")
-        .get_mut(name)
-        .and_then(|bot| bot.aux.bank_pick.pending_cancel.take());
+        .aux
+        .bank_pick
+        .pending_cancel
+        .take();
     if let Some((mut cancellation, reason)) = pending {
         let _ = cancellation.abandon(reason);
     }
 }
 
-pub(crate) fn drain_bank_pick_retired_owner(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
-    name: &str,
-) {
-    let retired = navs
+pub(crate) fn drain_bank_pick_retired_owner(nav: &crate::script_runtime::NavCell) {
+    let retired = nav
         .lock()
         .expect("navigation state mutex is not poisoned")
-        .get_mut(name)
-        .and_then(|bot| bot.aux.bank_pick.retired_owner.take());
+        .aux
+        .bank_pick
+        .retired_owner
+        .take();
     drop(retired);
 }
 
 pub(crate) fn submit_pending_bank_pick(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
+    nav: &crate::script_runtime::NavCell,
     name: &str,
     scope: Scope,
     force: bool,
@@ -47,18 +45,16 @@ pub(crate) fn submit_pending_bank_pick(
     let Ok(shared) = WorkService::shared() else {
         return false;
     };
-    submit_pending_bank_pick_with_service(navs, name, scope, force, &shared)
+    submit_pending_bank_pick_with_service(nav, name, scope, force, &shared)
 }
 
 fn claim_pending_job(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
-    name: &str,
+    nav: &crate::script_runtime::NavCell,
     scope: Scope,
     force: bool,
     observed_capacity: PublishSequence,
 ) -> Option<(u64, u64, Box<AdmittedBankPickJob>)> {
-    let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-    let bot = all.get_mut(name)?;
+    let mut bot = nav.lock().expect("navigation state mutex is not poisoned");
     let active = bot.aux.bank_pick.current.as_mut()?;
     if active.scope != scope
         || active.ticket.is_some()
@@ -121,7 +117,7 @@ fn refused_pick_result(job: &BankPickJob, detail: String) -> PickResult {
 }
 
 fn apply_submission_attempt(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
+    nav: &crate::script_runtime::NavCell,
     name: &str,
     scope: Scope,
     generation: u64,
@@ -130,62 +126,58 @@ fn apply_submission_attempt(
 ) -> (bool, Option<WorkCancellation<BankPickSpec>>) {
     let mut accepted_to_abandon: Option<WorkCancellation<BankPickSpec>> = None;
     let mut submission_ok = false;
-    let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-    if let Some(bot) = all.get_mut(name) {
-        let pick = &mut bot.aux.bank_pick;
-        let current = pick.current.as_mut().filter(|active| {
-            active.job.generation == generation
-                && active.job.request.request_id == request_id
-                && active.scope == scope
-                && active.submitting
-        });
-        match attempt {
-            Attempt::Accepted(ticket, cancellation) => {
-                if let Some(active) = current {
-                    accept_submission(active, ticket, cancellation);
+    let mut bot = nav.lock().expect("navigation state mutex is not poisoned");
+    let pick = &mut bot.aux.bank_pick;
+    let current = pick.current.as_mut().filter(|active| {
+        active.job.generation == generation
+            && active.job.request.request_id == request_id
+            && active.scope == scope
+            && active.submitting
+    });
+    match attempt {
+        Attempt::Accepted(ticket, cancellation) => {
+            if let Some(active) = current {
+                accept_submission(active, ticket, cancellation);
+                submission_ok = true;
+            } else {
+                accepted_to_abandon = Some(cancellation);
+            }
+        }
+        Attempt::Refused(reason, job, before) => {
+            if let Some(active) = current {
+                if reason == SubmissionRefusal::Full {
+                    active.pending_job = Some(job);
+                    active.submitting = false;
+                    active.capacity_sequence = Some(before);
+                    #[cfg(any(test, all(feature = "live-harness", feature = "test-support")))]
+                    {
+                        active.last_submission_refusal = Some(reason);
+                    }
                     submission_ok = true;
                 } else {
-                    accepted_to_abandon = Some(cancellation);
-                }
-            }
-            Attempt::Refused(reason, job, before) => {
-                if let Some(active) = current {
-                    if reason == SubmissionRefusal::Full {
-                        active.pending_job = Some(job);
-                        active.submitting = false;
-                        active.capacity_sequence = Some(before);
-                        #[cfg(any(test, all(feature = "live-harness", feature = "test-support")))]
-                        {
-                            active.last_submission_refusal = Some(reason);
-                        }
-                        submission_ok = true;
-                    } else {
-                        let job = active.job.clone();
-                        settle_refused_inline(pick, job, scope, reason.to_string());
-                        api::host_log!(
-                            api::hostlog::Category::NavEvent,
-                            api::hostlog::Level::Warn,
-                            slot = name,
-                            "bank pick work admission refused: {reason:?}"
-                        );
-                    }
-                }
-            }
-            Attempt::IdentityFailed(_job, error) => {
-                if let Some(active) = current {
                     let job = active.job.clone();
-                    settle_refused_inline(pick, job, scope, error.to_string());
+                    settle_refused_inline(pick, job, scope, reason.to_string());
                     api::host_log!(
                         api::hostlog::Category::NavEvent,
                         api::hostlog::Level::Warn,
                         slot = name,
-                        "bank pick work identity refused: {error}"
+                        "bank pick work admission refused: {reason:?}"
                     );
                 }
             }
         }
-    } else if let Attempt::Accepted(_, cancellation) = attempt {
-        accepted_to_abandon = Some(cancellation);
+        Attempt::IdentityFailed(_job, error) => {
+            if let Some(active) = current {
+                let job = active.job.clone();
+                settle_refused_inline(pick, job, scope, error.to_string());
+                api::host_log!(
+                    api::hostlog::Category::NavEvent,
+                    api::hostlog::Level::Warn,
+                    slot = name,
+                    "bank pick work identity refused: {error}"
+                );
+            }
+        }
     }
     (submission_ok, accepted_to_abandon)
 }
@@ -214,26 +206,26 @@ fn settle_refused_inline(pick: &mut BankPickState, job: BankPickJob, scope: Scop
 }
 
 pub(crate) fn submit_pending_bank_pick_with_service(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
+    nav: &crate::script_runtime::NavCell,
     name: &str,
     scope: Scope,
     force: bool,
     shared: &Arc<parking_lot::Mutex<WorkService>>,
 ) -> bool {
-    drain_bank_pick_cancellation(navs, name);
-    drain_bank_pick_retired_owner(navs, name);
+    drain_bank_pick_cancellation(nav);
+    drain_bank_pick_retired_owner(nav);
     let observed_capacity = shared.lock().publications().capacity().sequence();
     let Some((generation, request_id, job)) =
-        claim_pending_job(navs, name, scope, force, observed_capacity)
+        claim_pending_job(nav, scope, force, observed_capacity)
     else {
         return false;
     };
     let attempt = mint_submission_attempt(scope, shared, job);
     let (submission_ok, accepted_to_abandon) =
-        apply_submission_attempt(navs, name, scope, generation, request_id, attempt);
+        apply_submission_attempt(nav, name, scope, generation, request_id, attempt);
     if let Some(mut cancellation) = accepted_to_abandon {
         let _ = cancellation.abandon(Cancellation::ScopeInvalidated);
     }
-    drain_bank_pick_cancellation(navs, name);
+    drain_bank_pick_cancellation(nav);
     submission_ok
 }

@@ -1,6 +1,6 @@
 #[cfg(any(feature = "js", feature = "luau"))]
 use super::super::{route_inspect, PostedWalkOutcome};
-use super::super::{InteractContext, NavBot, ScriptWall};
+use super::super::{InteractContext, NavCell, ScriptWall};
 use super::drain::DrainedRunPolicyUpdate;
 use super::observe::ObserveWake;
 use crate::play_login::SlotArm;
@@ -133,7 +133,7 @@ pub(super) struct ObserveFrame<'f> {
     pub(super) npc_boxes: Option<&'f [script::native::snapshot_source::NpcBoxInput]>,
     pub(super) obj_names: Option<&'f api::obj_names::ObjNames>,
     pub(super) scripts: &'f ScriptWall,
-    pub(super) navs: &'f Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    pub(super) nav: &'f Arc<NavCell>,
     pub(super) world: &'f Option<Arc<NavWorld>>,
     pub(super) hold: bool,
     pub(super) guardian_hold: bool,
@@ -165,7 +165,7 @@ impl<'f> ObserveFrame<'f> {
             snapshot,
             obj_names: self.obj_names,
             here: self.here,
-            navs: self.navs,
+            nav: self.nav,
             world: self.world,
             state: self.state.as_ref(),
             bank: self.bank_memory,
@@ -180,7 +180,7 @@ impl<'f> ObserveFrame<'f> {
         super::super::ScriptWalkArm {
             here: self.here,
             world: self.world.clone(),
-            navs: Arc::clone(self.navs),
+            nav: Arc::clone(self.nav),
             name: self.name.to_owned(),
             state: self.state.clone(),
             bank: super::super::slot_bank_memory::planner_rows(self.bank_memory),
@@ -267,7 +267,7 @@ pub(crate) struct ObserveInputs<'i> {
     pub(crate) obj_names: Option<&'i api::obj_names::ObjNames>,
     pub(crate) scripts: &'i ScriptWall,
     pub(crate) cheats: &'i Arc<Mutex<HashMap<String, VecDeque<String>>>>,
-    pub(crate) navs: &'i Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    pub(crate) nav: &'i Arc<NavCell>,
     pub(crate) world: &'i Option<Arc<NavWorld>>,
     pub(crate) hold: bool,
     pub(crate) guardian_hold: bool,

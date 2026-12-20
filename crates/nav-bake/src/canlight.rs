@@ -5,10 +5,9 @@
 //! (`WR_GRND` / `WALK_SCENERY`), and is not covered by a static active map-loc footprint. It is
 //! not a live predicate.
 
-use std::collections::HashSet;
 use std::path::Path;
 
-use crate::pack::{parse_loc_fields, parse_map_line, section, LocOnSquare};
+use crate::pack::{LocOnSquare, ParsedMapSquare};
 use crate::GenerationError;
 use api::obj_names::LocDefs;
 use api::snapshot::WorldTile;
@@ -214,14 +213,29 @@ pub fn bake_canlight(
     loc_defs: &LocDefs,
     zones: &[BankZone],
 ) -> Result<Vec<u64>, GenerationError> {
-    bake_canlight_inner(collision, flags, maps_dir, loc_defs, zones)
+    let squares =
+        ParsedMapSquare::load(maps_dir).map_err(|source| CanlightError::MapsquareRead {
+            path: maps_dir.to_path_buf(),
+            source: std::io::Error::other(source.to_string()),
+        })?;
+    bake_canlight_inner(collision, flags, &squares, loc_defs, zones)
         .map_err(GenerationError::Canlight)
+}
+
+pub(crate) fn bake_canlight_parsed(
+    collision: &WorldCollision,
+    flags: &[u32],
+    squares: &[ParsedMapSquare],
+    loc_defs: &LocDefs,
+    zones: &[BankZone],
+) -> Result<Vec<u64>, CanlightError> {
+    bake_canlight_inner(collision, flags, squares, loc_defs, zones)
 }
 
 fn bake_canlight_inner(
     collision: &WorldCollision,
     flags: &[u32],
-    maps_dir: &Path,
+    squares: &[ParsedMapSquare],
     loc_defs: &LocDefs,
     zones: &[BankZone],
 ) -> Result<Vec<u64>, CanlightError> {
@@ -237,10 +251,9 @@ fn bake_canlight_inner(
     if zones.is_empty() {
         return Err(CanlightError::BankZonesRequired);
     }
-    let squares = list_mapsquares(maps_dir)?;
-    let covered = coverage_plane(collision, &squares);
+    let covered = coverage_plane(collision, squares);
     let mut unsafe_locs = vec![false; cells];
-    stamp_active_loc_coverage(collision, maps_dir, &squares, loc_defs, &mut unsafe_locs)?;
+    stamp_active_loc_coverage(collision, squares, loc_defs, &mut unsafe_locs)?;
 
     let words = cells.div_ceil(64);
     let mut bits = vec![0u64; words];
@@ -274,46 +287,11 @@ fn bake_canlight_inner(
     }
     Ok(bits)
 }
-fn list_mapsquares(maps_dir: &Path) -> Result<Vec<(i32, i32)>, CanlightError> {
-    let mut squares = Vec::new();
-    let entries =
-        std::fs::read_dir(maps_dir).map_err(|source| CanlightError::MapsDirectoryRead {
-            path: maps_dir.to_path_buf(),
-            source,
-        })?;
-    for entry in entries {
-        let entry = entry.map_err(|source| CanlightError::MapsDirectoryEntryRead {
-            path: maps_dir.to_path_buf(),
-            source,
-        })?;
-        let path = entry.path();
-        if path.extension().and_then(|s| s.to_str()) != Some("jm2") {
-            continue;
-        }
-        let Some(name) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let coords = name
-            .strip_prefix('m')
-            .and_then(|n| n.split_once('_'))
-            .and_then(|(x, z)| Some((x.parse::<i32>().ok()?, z.parse::<i32>().ok()?)))
-            .ok_or(CanlightError::InvalidMapsquareName { path })?;
-        squares.push(coords);
-    }
-    if squares.is_empty() {
-        return Err(CanlightError::MapsDirectoryEmpty {
-            path: maps_dir.to_path_buf(),
-        });
-    }
-    squares.sort_unstable();
-    Ok(squares)
-}
-
-fn coverage_plane(collision: &WorldCollision, squares: &[(i32, i32)]) -> Vec<bool> {
+fn coverage_plane(collision: &WorldCollision, squares: &[ParsedMapSquare]) -> Vec<bool> {
     let mut covered = vec![false; collision.width * collision.height];
-    for &(square_x, square_z) in squares {
-        let ox = square_x * SQUARE - collision.origin.x;
-        let oz = square_z * SQUARE - collision.origin.z;
+    for square in squares {
+        let ox = square.x * SQUARE - collision.origin.x;
+        let oz = square.z * SQUARE - collision.origin.z;
         if ox < 0 || oz < 0 {
             continue;
         }
@@ -333,85 +311,23 @@ fn coverage_plane(collision: &WorldCollision, squares: &[(i32, i32)]) -> Vec<boo
 
 fn stamp_active_loc_coverage(
     collision: &WorldCollision,
-    maps_dir: &Path,
-    squares: &[(i32, i32)],
+    squares: &[ParsedMapSquare],
     loc_defs: &LocDefs,
     unsafe_locs: &mut [bool],
 ) -> Result<(), CanlightError> {
-    for &(square_x, square_z) in squares {
-        let path = maps_dir.join(format!("m{square_x}_{square_z}.jm2"));
-        let text =
-            std::fs::read_to_string(&path).map_err(|source| CanlightError::MapsquareRead {
-                path: path.clone(),
-                source,
-            })?;
-        stamp_square_active_locs(collision, square_x, square_z, &text, loc_defs, unsafe_locs)
-            .map_err(|source| CanlightError::MapsquareInvalid {
-                path: path.clone(),
-                source,
-            })?;
+    for square in squares {
+        for loc in &square.locs {
+            stamp_loc_footprint(
+                collision,
+                (square.x, square.z),
+                loc,
+                square.link_below.contains(&(loc.x, loc.z)),
+                loc_defs,
+                unsafe_locs,
+            );
+        }
     }
     Ok(())
-}
-
-fn stamp_square_active_locs(
-    collision: &WorldCollision,
-    square_x: i32,
-    square_z: i32,
-    text: &str,
-    loc_defs: &LocDefs,
-    unsafe_locs: &mut [bool],
-) -> Result<(), PackError> {
-    let (map_rows, locs) = scan_square_sections(text);
-    let link_below: HashSet<(usize, usize)> = map_rows
-        .iter()
-        .filter(|&&(level, _, _, f)| level == 1 && f & 2 != 0)
-        .map(|&(_, x, z, _)| (x, z))
-        .collect();
-    for loc in &locs {
-        stamp_loc_footprint(
-            collision,
-            (square_x, square_z),
-            loc,
-            link_below.contains(&(loc.x, loc.z)),
-            loc_defs,
-            unsafe_locs,
-        );
-    }
-    Ok(())
-}
-
-/// One scanned MAP row: level, x, z and the row's flags.
-type MapRow = (i32, usize, usize, u32);
-
-/// Collect the MAP rows and level-agnostic LOC placements of one mapsquare
-/// jm2 text, respecting `==== MAP ====` / `==== LOC ====` sections.
-fn scan_square_sections(text: &str) -> (Vec<MapRow>, Vec<LocOnSquare>) {
-    let mut map_rows = Vec::new();
-    let mut locs = Vec::new();
-    let mut in_map = false;
-    let mut in_loc = false;
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if let Some(name) = section(line) {
-            in_map = name == "MAP";
-            in_loc = name == "LOC";
-            continue;
-        }
-        if in_map {
-            if let Some(row) = parse_map_line(line) {
-                map_rows.push(row);
-            }
-        } else if in_loc {
-            if let Some(loc) = parse_loc_fields(line) {
-                locs.push(loc);
-            }
-        }
-    }
-    (map_rows, locs)
 }
 
 fn stamp_loc_footprint(

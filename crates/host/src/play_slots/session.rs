@@ -10,7 +10,7 @@ use crate::play_wires::WireCmd;
 #[cfg(feature = "js")]
 use crate::script_runtime::deliver_channel_events;
 use crate::script_runtime::{
-    hold_script_nav, reset_script_nav, script_active, script_slot, NavBot, ScriptWall,
+    hold_script_nav, reset_script_nav, script_active, script_slot, NavCell, ScriptWall,
 };
 
 /// End one connected session without carrying deferred game actions into the
@@ -29,7 +29,7 @@ pub(super) fn reset_slot_session_work(
     scripts: &ScriptWall,
     cheats: &Arc<Mutex<HashMap<String, VecDeque<String>>>>,
     wires: &Arc<Mutex<HashMap<String, VecDeque<WireCmd>>>>,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    nav: &NavCell,
     keep_work: bool,
 ) {
     let held = script_slot(scripts, name).and_then(|slot| {
@@ -55,12 +55,13 @@ pub(super) fn reset_slot_session_work(
         queue.clear();
     }
     match held {
-        Some(carry) => hold_script_nav(navs, name, carry),
+        Some(carry) => hold_script_nav(nav, carry),
         None => {
-            reset_script_nav(navs, name, None);
+            reset_script_nav(nav, None);
         }
     }
-    if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
+    {
+        let mut bot = nav.lock().expect("navs mutex poisoned");
         bot.guard.walk_guard = None;
         bot.guard.manual_guard_generation = None;
         bot.guard.walk_guard_off = None;
@@ -75,7 +76,7 @@ pub(super) struct SessionWork<'a> {
     pub(super) scripts: &'a ScriptWall,
     pub(super) cheats: &'a Arc<Mutex<HashMap<String, VecDeque<String>>>>,
     pub(super) wires: &'a Arc<Mutex<HashMap<String, VecDeque<WireCmd>>>>,
-    pub(super) navs: &'a Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    pub(super) nav: &'a Arc<NavCell>,
     #[cfg(feature = "js")]
     pub(super) channels: &'a crate::script_channels::SlotChannels,
 }
@@ -100,14 +101,14 @@ pub(super) fn reset_slot_session_boundary(work: SessionWork<'_>, keep_for_exit: 
         scripts,
         cheats,
         wires,
-        navs,
+        nav,
         #[cfg(feature = "js")]
         channels,
     } = work;
     let deliberate_logout = arm.take_logout_work_reset();
     let stopping = arm.stop.load(Ordering::Relaxed);
     let keep_work = !deliberate_logout && !stopping && keep_for_exit;
-    reset_slot_session_work(name, scripts, cheats, wires, navs, keep_work);
+    reset_slot_session_work(name, scripts, cheats, wires, nav, keep_work);
     #[cfg(feature = "js")]
     if channels.tracks() {
         let (generation, kept) = match script_slot(scripts, name) {

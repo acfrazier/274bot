@@ -34,8 +34,7 @@ pub(super) fn zone_hint_detail(table: &nav_planner::zones::ZoneTable, keys: &[Zo
 
 /// How a user lets a script walk cross the zones its refusal names.
 /// WalkTo carries its own one-walk hint (`walk_map/actions.rs`).
-pub(super) const SCRIPT_DANGER_HINT: &str =
-    "to allow it, set Danger routing to Always in Nav config, or allow danger zones in the script's own settings if it has that option";
+pub(super) const SCRIPT_DANGER_HINT: &str = "to allow it, set Danger routing to Always in Nav config, or allow danger zones in the script's own settings if it has that option";
 
 /// Resolve a walk's frozen avoid rectangles and validate its named crossings.
 /// A non-empty `cross` list reaches the one danger decision as its named
@@ -196,8 +195,8 @@ pub(super) fn native_route_exclusions(
 /// A native walk's exclusions and its one danger decision; a compat walk keeps
 /// its original wire entries, and its `crossZones` is the crossing request.
 pub(super) fn native_walk_danger(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    (name, world): (&str, Option<&NavWorld>),
+    nav: &NavCell,
+    world: Option<&NavWorld>,
     request: (&[Arc<str>], &[Arc<str>], script::native::WalkOptions),
     session_permissions: Option<script::native::WalkPermissions>,
     compat: Option<&ScriptRouteExclusions>,
@@ -205,8 +204,7 @@ pub(super) fn native_walk_danger(
     let (avoid, cross, walk) = request;
     let exclusions = native_route_exclusions(avoid, cross, compat);
     let (options, decision) = super::super::walk_permissions::native_admission(
-        navs,
-        name,
+        nav,
         walk,
         session_permissions,
         super::super::walk_permissions::named_crossings(world, &exclusions.cross),

@@ -643,8 +643,9 @@ struct ScriptWalk {
 
 #[cfg(feature = "luau")]
 fn script_walk(play: &super::Play, account: &str, world: &NavWorld) -> ScriptWalk {
-    let navs = play.nav.navs.lock().unwrap();
-    let bot = navs.get(account);
+    let cell = crate::script_runtime::nav_cell(&play.nav.navs, account);
+    let guard = cell.as_ref().map(|cell| cell.lock().unwrap());
+    let bot = guard.as_deref();
     let pending = bot.and_then(|bot| bot.aux.bank_fetch.as_ref());
     let final_route = pending
         .map(|pending| final_route_lines(&pending.final_route, world))
@@ -1417,8 +1418,12 @@ fn run_cell(variant: Variant) {
                     } else if walk.failed && walk.outcome_seq > script_outcome_after {
                         fail(format!(
                             "{variant:?}: the script walk-near with fetch on must plan; outcome={} after {}, target={:?}, no_path={}, quest evidence={:?}, detail={:?}",
-                            walk.outcome_seq, script_outcome_after, walk.outcome_target,
-                            walk.no_path, walk.quest_evidence_truth, walk.failure_detail,
+                            walk.outcome_seq,
+                            script_outcome_after,
+                            walk.outcome_target,
+                            walk.no_path,
+                            walk.quest_evidence_truth,
+                            walk.failure_detail,
                         ));
                     } else if since.elapsed() > Duration::from_secs(60) {
                         fail("the script walk-near planned nothing".into());

@@ -400,8 +400,7 @@ fn dispatch_native_walk(
         authority.request_id().get()
     );
     let prereq_allow = super::super::walk_permissions::native_prereq_allow(
-        frame.navs,
-        frame.name,
+        frame.nav,
         request.options,
         pass.walk_permissions,
     );
@@ -477,7 +476,7 @@ fn dispatch_native_bank_pick(
     };
     super::super::bank::queue_native_bank_pick_scoped(
         super::super::bank::BankSlot {
-            navs: frame.navs,
+            nav: frame.nav,
             name: frame.name,
             scope,
             world: frame.world,
@@ -524,7 +523,7 @@ fn dispatch_native_service_pick(
     };
     super::super::bank::queue_native_service_pick_scoped(
         super::super::bank::BankSlot {
-            navs: frame.navs,
+            nav: frame.nav,
             name: frame.name,
             scope,
             world: frame.world,

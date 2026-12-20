@@ -8,15 +8,12 @@ use nav_planner::router::FindOptions;
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 use parking_lot::RwLock;
-use std::collections::HashMap;
 use std::sync::Arc;
 
-pub(super) fn lock_navs<'a>(
-    navs: &'a Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-) -> crate::SharedMutexGuard<'a, HashMap<String, NavBot>> {
+pub(super) fn lock_nav(nav: &NavCell) -> crate::SharedMutexGuard<'_, NavBot> {
     #[cfg(test)]
     STEP_NAV_LOCK_COUNT.with(|count| count.set(count.get() + 1));
-    navs.lock().expect("navs mutex poisoned")
+    nav.lock().expect("navs mutex poisoned")
 }
 
 impl<'a> NavStepContext<'a> {
@@ -54,7 +51,6 @@ pub(crate) fn step_nav_bot<D: Driver>(
     let suppress_follow = if arrival.invalid_endpoint {
         let mut refresh = None;
         match prepare_endpoint_refresh(&cx, &armed, &mut refresh) {
-            EndpointRefreshOutcome::BotMissing => return,
             EndpointRefreshOutcome::Ready { suppress_follow } => {
                 if let Some(refresh) = refresh {
                     dispatch_endpoint_refresh(&cx, bank, refresh);
@@ -69,10 +65,8 @@ pub(crate) fn step_nav_bot<D: Driver>(
 }
 
 pub(super) fn step_pre_follow_guards<D: Driver>(driver: &mut D, cx: &NavStepContext<'_>) -> bool {
-    let mut all = lock_navs(cx.navs);
-    let Some(bot) = all.get_mut(cx.name) else {
-        return false;
-    };
+    let mut guard = lock_nav(cx.nav);
+    let bot = &mut *guard;
     if mark_unsupported_continuation(bot, cx) {
         return true;
     }
@@ -150,58 +144,56 @@ pub(super) fn step_disconnected_or_bank_fetch<D: Driver>(
     cx: &NavStepContext<'_>,
 ) -> bool {
     if cx.here.is_none() {
-        let mut all = lock_navs(cx.navs);
-        if let Some(bot) = all.get_mut(cx.name) {
-            record_walk_no_progress(cx.name, bot, cx.here, cx.snapshot.tick(), None);
-            if bank_fetch_freezes_follow(bot) {
-                abort_bank_fetch(bot, "no player tile (disconnected)");
-            }
+        let mut guard = lock_nav(cx.nav);
+        let bot = &mut *guard;
+        record_walk_no_progress(cx.name, bot, cx.here, cx.snapshot.tick(), None);
+        if bank_fetch_freezes_follow(bot) {
+            abort_bank_fetch(bot, "no player tile (disconnected)");
         }
         return true;
     }
-    let mut all = lock_navs(cx.navs);
-    if let Some(bot) = all.get_mut(cx.name) {
-        if bot.native_walk.as_ref().is_some_and(|owner| !owner.live()) {
-            abort_walk_on_bot(bot);
-        }
-        if bot.aux.bank_fetch.is_some() {
-            if guard_owns_input(bot, cx.snapshot.tick() as u16) {
-                record_walk_no_progress(
-                    cx.name,
-                    bot,
-                    cx.here,
-                    cx.snapshot.tick(),
-                    Some(WalkWaitReason::WalkGuard),
-                );
-                return true;
-            }
-            step_bank_fetch_on_bot(
-                driver,
-                cx.snapshot,
+    let mut guard = lock_nav(cx.nav);
+    let bot = &mut *guard;
+    if bot.native_walk.as_ref().is_some_and(|owner| !owner.live()) {
+        abort_walk_on_bot(bot);
+    }
+    if bot.aux.bank_fetch.is_some() {
+        if guard_owns_input(bot, cx.snapshot.tick() as u16) {
+            record_walk_no_progress(
+                cx.name,
                 bot,
-                cx.borrowed_world(),
                 cx.here,
-                cx.map_members,
+                cx.snapshot.tick(),
+                Some(WalkWaitReason::WalkGuard),
             );
-            if bank_fetch_freezes_follow(bot) {
-                record_walk_no_progress(
-                    cx.name,
-                    bot,
-                    cx.here,
-                    cx.snapshot.tick(),
-                    Some(WalkWaitReason::BankStep),
-                );
-                publish_script_walk(cx.statuses, cx.name, bot.route_destination());
-                return true;
-            }
+            return true;
+        }
+        step_bank_fetch_on_bot(
+            driver,
+            cx.snapshot,
+            bot,
+            cx.borrowed_world(),
+            cx.here,
+            cx.map_members,
+        );
+        if bank_fetch_freezes_follow(bot) {
+            record_walk_no_progress(
+                cx.name,
+                bot,
+                cx.here,
+                cx.snapshot.tick(),
+                Some(WalkWaitReason::BankStep),
+            );
+            publish_script_walk(cx.statuses, cx.name, bot.route_destination());
+            return true;
         }
     }
     false
 }
 
 pub(super) fn read_armed_route(cx: &NavStepContext<'_>) -> ArmedRouteSnapshot {
-    let all = lock_navs(cx.navs);
-    all.get(cx.name)
+    let bot = lock_nav(cx.nav);
+    Some(&*bot)
         .filter(|bot| bot.has_route() && bot.aux.bank_fetch.is_none())
         .map(|bot| ArmedRouteSnapshot {
             armed: bot.requested_route,
@@ -275,10 +267,8 @@ pub(super) fn prepare_endpoint_refresh(
     armed: &ArmedRouteSnapshot,
     refresh_out: &mut Option<LiveRouteRefresh>,
 ) -> EndpointRefreshOutcome {
-    let mut all = lock_navs(cx.navs);
-    let Some(bot) = all.get_mut(cx.name) else {
-        return EndpointRefreshOutcome::BotMissing;
-    };
+    let mut guard = lock_nav(cx.nav);
+    let bot = &mut *guard;
     if bot.native_walk.as_ref().is_some_and(|owner| !owner.live()) {
         abort_walk_on_bot(bot);
     }
@@ -340,7 +330,7 @@ pub(super) fn dispatch_endpoint_refresh(
     ScriptWalkArm {
         here: cx.here,
         world: cx.world.cloned(),
-        navs: Arc::clone(cx.navs),
+        nav: Arc::clone(cx.nav),
         name: cx.name.to_string(),
         state: Some(Arc::new(state)),
         bank: super::super::slot_bank_memory::planner_rows(bank),

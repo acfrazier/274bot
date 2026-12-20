@@ -78,6 +78,7 @@ impl<Io> OperatorSession<Io> {
         targets: Targets<'_>,
         surface: &mut S,
     ) -> Result<Submitted, SubmitError> {
+        self.host_poll_seen = None;
         self.submit_at(command, targets, Instant::now(), surface)
     }
 
@@ -92,6 +93,7 @@ impl<Io> OperatorSession<Io> {
         now: Instant,
         surface: &mut S,
     ) -> Result<Submitted, SubmitError> {
+        self.host_poll_seen = None;
         let mut names = std::mem::take(&mut self.commands.names);
         self.commands.pool.clear(&mut names);
         self.commands.names = names;

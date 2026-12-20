@@ -21,11 +21,37 @@ pub(crate) struct Facts {
 #[derive(Default)]
 pub(crate) struct Cache {
     slots: HashMap<String, Facts>,
+    route_fingerprints: HashMap<String, (u64, usize, u64)>,
 }
 
 impl Cache {
     pub fn invalidate(&mut self, name: &str) {
         self.slots.remove(name);
+        self.route_fingerprints.remove(name);
+    }
+
+    /// The route fingerprint, reusing the last hash when the arm's route
+    /// generation and the route address are unchanged. A `None` generation
+    /// (no walk arm, or a live route) always rehashes.
+    pub fn route_fingerprint_cached(
+        &mut self,
+        name: &str,
+        generation: Option<u64>,
+        route: Option<&Route>,
+    ) -> u64 {
+        let (Some(generation), Some(route)) = (generation, route) else {
+            return route_fingerprint(route);
+        };
+        let ptr = std::ptr::addr_of!(*route) as usize;
+        if let Some((seen_generation, seen_ptr, cached)) = self.route_fingerprints.get(name) {
+            if *seen_generation == generation && *seen_ptr == ptr {
+                return *cached;
+            }
+        }
+        let fingerprint = route_fingerprint(Some(route));
+        self.route_fingerprints
+            .insert(name.to_owned(), (generation, ptr, fingerprint));
+        fingerprint
     }
 
     /// Copy the small fact key before borrowing the route owner. The slot's

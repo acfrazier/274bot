@@ -1,7 +1,6 @@
 //! Isolate-start handles: the cloneable `ScriptStartHandle`, the Start
 //! request shapes, and the single admission transaction every Start flows
 //! through.
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use super::slot_lifecycle::{invalidate_bank_pick, stop_script_slot, StopMiss, StopWorld};
@@ -9,7 +8,7 @@ use api::host_log;
 use api::hostlog::{Category, Level};
 
 use crate::script_runtime;
-use crate::script_runtime::{poll_start, script_slot, NavBot, ScriptWall};
+use crate::script_runtime::{poll_start, script_slot, NavWall, ScriptWall};
 
 /// Cloneable isolate-start handle for slot-thread live pumps that cannot
 /// hold `&Play` (the per-frame hook is built before `Play` is stored).
@@ -18,7 +17,7 @@ pub struct ScriptStartHandle {
     scripts: ScriptWall,
     teams: Arc<script::team::TeamHub>,
     hold: Arc<Mutex<std::sync::Weak<String>>>,
-    navs: Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    navs: NavWall,
     statuses: Arc<Mutex<Vec<crate::SlotStatus>>>,
     #[cfg(feature = "neural-combat")]
     neural: Arc<crate::neural_combat::NeuralCombatHub>,
@@ -639,7 +638,7 @@ impl ScriptStartHandle {
             slot.stop_expected_execution(&expected, authorization)
                 .map_err(|error| format!("{name}: expected Stop refused: {error:?}"))?;
             self.stop_script_neural(name);
-            script_runtime::reset_script_nav(&self.navs, name, None);
+            script_runtime::reset_script_nav_named(&self.navs, name, None);
         }
         let observation = scenario::evidence::TableSlotObservation {
             execution: slot.surface_execution_observation(),

@@ -1,6 +1,6 @@
 #[cfg(any(feature = "js", feature = "luau"))]
 use super::super::{
-    pack_cached_reach, route_inspect, with_script_snapshot_input_shorts, NavBot, PostedWalkOutcome,
+    pack_cached_reach, with_script_snapshot_input_shorts, NavCell, PostedWalkOutcome,
     SnapshotShortsInput,
 };
 #[cfg(any(feature = "js", feature = "luau"))]
@@ -23,8 +23,6 @@ use script::surface::SnapshotWakeFlags;
 use script::surface::{LentOutcome, SurfaceWake};
 #[cfg(any(feature = "js", feature = "luau"))]
 use script::{ScriptCtx, SlotScript};
-#[cfg(any(feature = "js", feature = "luau"))]
-use std::collections::HashMap;
 #[cfg(any(feature = "js", feature = "luau"))]
 use std::sync::Arc;
 
@@ -76,82 +74,52 @@ pub(super) enum SurfacePageDelivery<'ctx, 'script> {
 /// then does the host release the live refusal guard.
 pub(crate) fn post_script_snapshot(
     slot: &mut SlotScript,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     walk_seq: u64,
     post: impl FnOnce(&mut SlotScript) -> bool,
 ) -> bool {
     let accepted = post(slot);
     if accepted {
-        if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
-            bot.mark_walk_outcome_posted(walk_seq);
-        }
+        nav.lock()
+            .expect("navs mutex poisoned")
+            .mark_walk_outcome_posted(walk_seq);
     }
     accepted
 }
 
 #[cfg(any(feature = "js", feature = "luau"))]
 fn snapshot_nav_state(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     bank_selection: script::native::snapshot_source::BankSelectionInput,
 ) -> PostedNavState {
-    let mut all = navs.lock().expect("navs mutex poisoned");
-    match all.get_mut(name) {
-        Some(b) => {
-            #[cfg(feature = "js")]
-            let inspect_posted = b.aux.inspect.posted();
-            #[cfg(not(feature = "js"))]
-            let inspect_posted = route_inspect::PostedInspect::default();
-            PostedNavState {
-                teleports_enabled: b.allow_teleports,
-                walk: PostedWalkOutcome {
-                    seq: b.outcome.seq,
-                    generation: b.walk_outcome_generation,
-                    request_id: b.walk_outcome_request_id,
-                    failed: b.outcome.failed,
-                    x: b.outcome.x,
-                    z: b.outcome.z,
-                    level: b.outcome.level,
-                    radius: b.outcome.radius,
-                    allow_teleports: b.outcome.allow_teleports,
-                    blocked: b.outcome.blocked,
-                    no_path: b.outcome.no_path,
-                    remaining_request_id: b.walk_request_id,
-                    remaining: b.traveller.remaining() as u64,
-                    cancel_reason: b.outcome.cancel_reason,
-                    user_move_intent_seq: b.outcome.user_move_intent_seq,
-                },
-                door_crossing: b.door_crossing.clone(),
-                walk_missing_carry: b.outcome.missing_carry.clone(),
-                inspect_posted,
-                bank_selection,
-            }
-        }
-        None => PostedNavState {
-            teleports_enabled: false,
-            walk: PostedWalkOutcome {
-                seq: 0,
-                generation: 0,
-                request_id: 0,
-                failed: false,
-                x: 0,
-                z: 0,
-                level: 0,
-                radius: 0,
-                allow_teleports: false,
-                blocked: false,
-                no_path: false,
-                remaining_request_id: 0,
-                remaining: 0,
-                cancel_reason: script::native::WalkCancelReason::None,
-                user_move_intent_seq: 0,
-            },
-            door_crossing: None,
-            walk_missing_carry: Vec::new(),
-            inspect_posted: route_inspect::PostedInspect::default(),
-            bank_selection: script::native::snapshot_source::BankSelectionInput::default(),
+    let b = nav.lock().expect("navs mutex poisoned");
+    #[cfg(feature = "js")]
+    let inspect_posted = b.aux.inspect.posted();
+    #[cfg(not(feature = "js"))]
+    let inspect_posted = route_inspect::PostedInspect::default();
+    PostedNavState {
+        teleports_enabled: b.allow_teleports,
+        walk: PostedWalkOutcome {
+            seq: b.outcome.seq,
+            generation: b.walk_outcome_generation,
+            request_id: b.walk_outcome_request_id,
+            failed: b.outcome.failed,
+            x: b.outcome.x,
+            z: b.outcome.z,
+            level: b.outcome.level,
+            radius: b.outcome.radius,
+            allow_teleports: b.outcome.allow_teleports,
+            blocked: b.outcome.blocked,
+            no_path: b.outcome.no_path,
+            remaining_request_id: b.walk_request_id,
+            remaining: b.traveller.remaining() as u64,
+            cancel_reason: b.outcome.cancel_reason,
+            user_move_intent_seq: b.outcome.user_move_intent_seq,
         },
+        door_crossing: b.door_crossing.clone(),
+        walk_missing_carry: b.outcome.missing_carry.clone(),
+        inspect_posted,
+        bank_selection,
     }
 }
 
@@ -188,7 +156,7 @@ pub(super) fn post_surface_page(
     #[cfg(not(feature = "js"))]
     let npc_boxes: Option<&[script::native::snapshot_source::NpcBoxInput]> = None;
 
-    let posted_nav = snapshot_nav_state(frame.navs, frame.name, tick_input.bank_selection);
+    let posted_nav = snapshot_nav_state(frame.nav, tick_input.bank_selection);
     let post = PagePost {
         walk_seq: posted_nav.walk.seq,
         #[cfg(feature = "js")]
@@ -282,39 +250,33 @@ fn post_surface_input(
     input: &script::native::snapshot_source::SnapshotInput<'_>,
     native: &mut Option<script::native::snapshot_source::NativeFactsInput<'_>>,
 ) -> bool {
-    post_script_snapshot(
-        slot,
-        frame.navs,
-        frame.name,
-        post.walk_seq,
-        |slot| match delivery {
-            #[cfg(feature = "js")]
-            SurfacePageDelivery::Posted { wake_waits } => {
-                let native = native.take().expect("native facts are delivered once");
-                if wake_waits {
-                    slot.post_snapshot_wake(
-                        input,
-                        native,
-                        SnapshotWakeFlags {
-                            force_banks: post.force_banks,
-                            preserve_inv: frame.inv.is_none() && input.inv_size == 0,
-                        },
-                    )
-                } else {
-                    slot.post_snapshot_delta(input, native, post.force_banks)
+    post_script_snapshot(slot, frame.nav, post.walk_seq, |slot| match delivery {
+        #[cfg(feature = "js")]
+        SurfacePageDelivery::Posted { wake_waits } => {
+            let native = native.take().expect("native facts are delivered once");
+            if wake_waits {
+                slot.post_snapshot_wake(
+                    input,
+                    native,
+                    SnapshotWakeFlags {
+                        force_banks: post.force_banks,
+                        preserve_inv: frame.inv.is_none() && input.inv_size == 0,
+                    },
+                )
+            } else {
+                slot.post_snapshot_delta(input, native, post.force_banks)
+            }
+        }
+        SurfacePageDelivery::Lent { wake, ctx } => {
+            let native = native.take().expect("native facts are delivered once");
+            let outcome = match wake {
+                SurfaceWake::Tick { held } => slot.on_game_tick_lent(ctx, held, input, native),
+                SurfaceWake::Evidence => slot.on_snapshot_change_lent(ctx, input, native),
+                SurfaceWake::SeatPage { release_floor } => {
+                    slot.on_seat_page_lent(ctx, release_floor, input, native)
                 }
-            }
-            SurfacePageDelivery::Lent { wake, ctx } => {
-                let native = native.take().expect("native facts are delivered once");
-                let outcome = match wake {
-                    SurfaceWake::Tick { held } => slot.on_game_tick_lent(ctx, held, input, native),
-                    SurfaceWake::Evidence => slot.on_snapshot_change_lent(ctx, input, native),
-                    SurfaceWake::SeatPage { release_floor } => {
-                        slot.on_seat_page_lent(ctx, release_floor, input, native)
-                    }
-                };
-                matches!(outcome, LentOutcome::Accepted)
-            }
-        },
-    )
+            };
+            matches!(outcome, LentOutcome::Accepted)
+        }
+    })
 }

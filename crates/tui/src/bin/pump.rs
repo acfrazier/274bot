@@ -402,15 +402,26 @@ impl TuiSession {
         self.core
             .set_scene_demand(focused.filter(|_| app.scene_wanted()));
         let Some(name) = focused else {
+            self.slot_projection_key = None;
             clear_unfocused(app);
             return;
         };
         let show_game_chat = app.chat_data.show_game_chat;
-        let read = self
-            .core
-            .with_slot_snapshot(name, |s| self.project_slot_view(app, s, show_game_chat));
-        if read.is_none() {
-            clear_slot_projection(app, show_game_chat);
+        let prev_key = self.slot_projection_key.as_ref();
+        let read = self.core.with_slot_snapshot(name, |s| {
+            if projection_key_matches(prev_key, s.gens(), app.here, show_game_chat, name) {
+                return None;
+            }
+            self.project_slot_view(app, s, show_game_chat);
+            Some((s.gens(), app.here, show_game_chat, Some(name.to_owned())))
+        });
+        match read {
+            None => {
+                self.slot_projection_key = None;
+                clear_slot_projection(app, show_game_chat);
+            }
+            Some(Some(next_key)) => self.slot_projection_key = Some(next_key),
+            Some(None) => {}
         }
         self.project_slot_extras(app, name);
     }
@@ -652,4 +663,25 @@ fn clear_unfocused(app: &mut TuiApp) {
     app.radar.clear_actors();
     app.minimap_radar.clear_actors();
     app.scene.release();
+}
+
+fn projection_key_matches(
+    prev: Option<&(
+        api::ClientGens,
+        Option<api::snapshot::WorldTile>,
+        bool,
+        Option<String>,
+    )>,
+    gens: api::ClientGens,
+    here: Option<api::snapshot::WorldTile>,
+    show_game_chat: bool,
+    name: &str,
+) -> bool {
+    let Some((prev_gens, prev_here, prev_chat, prev_name)) = prev else {
+        return false;
+    };
+    *prev_gens == gens
+        && *prev_here == here
+        && *prev_chat == show_game_chat
+        && prev_name.as_deref() == Some(name)
 }

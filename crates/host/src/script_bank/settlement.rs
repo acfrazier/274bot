@@ -1,7 +1,6 @@
 //! Result settlement for bank picks: terminal observation, owner-result
 //! reservation, and consumption of completed or failed work tickets.
 
-use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
@@ -54,25 +53,19 @@ fn active_ticket_matches(active: &ActivePick, identity: &PickIdentity) -> bool {
         && active.ticket.map(BankPickTicketRef::ticket).as_ref() == Some(&identity.ticket)
 }
 
-fn restore_pending_inline(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
-    name: &str,
-    pending: Box<PendingInlinePick>,
-) {
+fn restore_pending_inline(nav: &crate::script_runtime::NavCell, pending: Box<PendingInlinePick>) {
     let mut pending = Some(pending);
     {
-        let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-        if let Some(bot) = all.get_mut(name) {
-            let pick = &mut bot.aux.bank_pick;
-            if pick.generation
-                == pending
-                    .as_ref()
-                    .expect("the pending result is not moved yet")
-                    .generation
-                && pick.pending_inline.is_none()
-            {
-                pick.pending_inline = pending.take();
-            }
+        let mut bot = nav.lock().expect("navigation state mutex is not poisoned");
+        let pick = &mut bot.aux.bank_pick;
+        if pick.generation
+            == pending
+                .as_ref()
+                .expect("the pending result is not moved yet")
+                .generation
+            && pick.pending_inline.is_none()
+        {
+            pick.pending_inline = pending.take();
         }
     }
     drop(pending);
@@ -117,15 +110,16 @@ fn pending_owner_result(
 }
 
 fn set_active_owner_result_full(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
-    name: &str,
+    nav: &crate::script_runtime::NavCell,
     identity: &PickIdentity,
     full: bool,
 ) -> bool {
-    let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-    let Some(active) = all
-        .get_mut(name)
-        .and_then(|bot| bot.aux.bank_pick.current.as_mut())
+    let mut bot = nav.lock().expect("navigation state mutex is not poisoned");
+    let Some(active) = bot
+        .aux
+        .bank_pick
+        .current
+        .as_mut()
         .filter(|active| active_ticket_matches(active, identity))
     else {
         return false;
@@ -162,31 +156,30 @@ pub(crate) fn bank_pick_terminal(
     })
 }
 
-pub(crate) fn publish_pending_inline(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
-    name: &str,
-) {
-    let pending = navs
+pub(crate) fn publish_pending_inline(nav: &crate::script_runtime::NavCell, name: &str) {
+    let pending = nav
         .lock()
         .expect("navigation state mutex is not poisoned")
-        .get_mut(name)
-        .and_then(|bot| bot.aux.bank_pick.pending_inline.take());
+        .aux
+        .bank_pick
+        .pending_inline
+        .take();
     let Some(pending) = pending else {
         return;
     };
     let Some(bytes) = pending.result.owner_result_bytes() else {
-        restore_pending_inline(navs, name, pending);
+        restore_pending_inline(nav, pending);
         return;
     };
     match nav_planner::producer::OwnerResultLedger::shared().try_reserve_bytes(bytes) {
         Ok(reservation) => {
             let (commit, owner) = pending_owner_result(*pending, reservation);
-            apply_bank_pick_result(navs, name, commit, owner);
+            apply_bank_pick_result(nav, name, commit, owner);
         }
         Err(nav_planner::producer::OwnerResultRefusal::Full { .. })
         | Err(nav_planner::producer::OwnerResultRefusal::TooLarge { .. })
         | Err(nav_planner::producer::OwnerResultRefusal::SizeOverflow) => {
-            restore_pending_inline(navs, name, pending);
+            restore_pending_inline(nav, pending);
         }
     }
 }
@@ -209,15 +202,8 @@ fn settle_expired_timeout(pick: &mut BankPickState, job: BankPickJob, scope: Sco
     pick.pending_inline = Some(Box::new(job.pending_inline(scope, result)));
 }
 
-pub(crate) fn expire_bank_pick_deadline(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
-    name: &str,
-    now: Instant,
-) {
-    let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-    let Some(bot) = all.get_mut(name) else {
-        return;
-    };
+pub(crate) fn expire_bank_pick_deadline(nav: &crate::script_runtime::NavCell, now: Instant) {
+    let mut bot = nav.lock().expect("navigation state mutex is not poisoned");
     let pick = &mut bot.aux.bank_pick;
     let Some(active) = pick.current.as_mut() else {
         return;
@@ -334,20 +320,18 @@ fn handover_walk_route(
 }
 
 fn apply_bank_pick_result(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
+    nav: &crate::script_runtime::NavCell,
     name: &str,
     commit: PickCommit,
     owner: Arc<nav_planner::producer::OwnerResult<PickResult>>,
 ) {
-    drain_bank_pick_retired_owner(navs, name);
+    drain_bank_pick_retired_owner(nav);
     let mut completed_active = None;
     let mut retired_owner = None;
     let mut route_rejected = false;
     {
-        let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-        let Some(bot) = all.get_mut(name) else {
-            return;
-        };
+        let mut guard = nav.lock().expect("navigation state mutex is not poisoned");
+        let bot = &mut *guard;
         if !commit_is_current(bot, &commit) {
             return;
         }
@@ -380,7 +364,7 @@ fn apply_bank_pick_result(
         return;
     }
     log_admission(name, commit.job.as_ref(), &owner);
-    drain_bank_pick_cancellation(navs, name);
+    drain_bank_pick_cancellation(nav);
 }
 
 /// Whether the commit's ticket still matches the active pick; an unticketed
@@ -439,39 +423,40 @@ fn log_admission(
 }
 
 fn active_bank_pick_is_current(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
-    name: &str,
+    nav: &crate::script_runtime::NavCell,
     identity: &PickIdentity,
 ) -> bool {
-    navs.lock()
+    nav.lock()
         .expect("navigation state mutex is not poisoned")
-        .get(name)
-        .and_then(|bot| bot.aux.bank_pick.current.as_ref())
+        .aux
+        .bank_pick
+        .current
+        .as_ref()
         .is_some_and(|active| active_ticket_matches(active, identity))
 }
 
 fn reserve_bank_pick_result(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
+    nav: &crate::script_runtime::NavCell,
     name: &str,
     identity: &PickIdentity,
     bytes: usize,
     ledger: &nav_planner::producer::OwnerResultLedger,
 ) -> Option<nav_planner::producer::OwnerResultReservation> {
-    if !active_bank_pick_is_current(navs, name, identity) {
+    if !active_bank_pick_is_current(nav, identity) {
         return None;
     }
     match ledger.try_reserve_bytes(bytes) {
         Ok(reservation) => {
-            set_active_owner_result_full(navs, name, identity, false);
+            set_active_owner_result_full(nav, identity, false);
             Some(reservation)
         }
         Err(nav_planner::producer::OwnerResultRefusal::Full { .. }) => {
-            set_active_owner_result_full(navs, name, identity, true);
+            set_active_owner_result_full(nav, identity, true);
             None
         }
         Err(nav_planner::producer::OwnerResultRefusal::TooLarge { .. })
         | Err(nav_planner::producer::OwnerResultRefusal::SizeOverflow) => {
-            if retire_active_bank_pick(navs, name, identity) {
+            if retire_active_bank_pick(nav, identity) {
                 api::host_log!(
                     api::hostlog::Category::NavEvent,
                     api::hostlog::Level::Error,
@@ -485,15 +470,11 @@ fn reserve_bank_pick_result(
 }
 
 pub(crate) fn retire_active_bank_pick(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
-    name: &str,
+    nav: &crate::script_runtime::NavCell,
     identity: &PickIdentity,
 ) -> bool {
     let retired = {
-        let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-        let Some(bot) = all.get_mut(name) else {
-            return false;
-        };
+        let mut bot = nav.lock().expect("navigation state mutex is not poisoned");
         if bot
             .aux
             .bank_pick
@@ -512,7 +493,7 @@ pub(crate) fn retire_active_bank_pick(
 }
 
 fn publish_work_pick_result(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
+    nav: &crate::script_runtime::NavCell,
     name: &str,
     identity: PickIdentity,
     job: BankPickJob,
@@ -522,7 +503,7 @@ fn publish_work_pick_result(
     let mut pending = job.pending_inline(identity.scope, result);
     pending.ticket = Some(BankPickTicketRef::from_ticket(identity.ticket));
     let (commit, owner) = pending_owner_result(pending, reservation);
-    apply_bank_pick_result(navs, name, commit, owner);
+    apply_bank_pick_result(nav, name, commit, owner);
 }
 
 fn unsettled_failed_result(job: &BankPickJob) -> PickResult {
@@ -536,7 +517,7 @@ fn unsettled_failed_result(job: &BankPickJob) -> PickResult {
 }
 
 fn publish_failed_bank_pick(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
+    nav: &crate::script_runtime::NavCell,
     name: &str,
     identity: PickIdentity,
     job: BankPickJob,
@@ -546,14 +527,14 @@ fn publish_failed_bank_pick(
     let Some(bytes) = result.owner_result_bytes() else {
         return;
     };
-    let Some(reservation) = reserve_bank_pick_result(navs, name, &identity, bytes, ledger) else {
+    let Some(reservation) = reserve_bank_pick_result(nav, name, &identity, bytes, ledger) else {
         return;
     };
-    publish_work_pick_result(navs, name, identity, job, result, reservation);
+    publish_work_pick_result(nav, name, identity, job, result, reservation);
 }
 
 pub(crate) fn consume_failed_bank_pick(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
+    nav: &crate::script_runtime::NavCell,
     name: &str,
     identity: PickIdentity,
     job: BankPickJob,
@@ -565,7 +546,7 @@ pub(crate) fn consume_failed_bank_pick(
     let Some(bytes) = result.owner_result_bytes() else {
         return;
     };
-    let Some(reservation) = reserve_bank_pick_result(navs, name, &identity, bytes, ledger) else {
+    let Some(reservation) = reserve_bank_pick_result(nav, name, &identity, bytes, ledger) else {
         return;
     };
     let settlement = {
@@ -574,14 +555,14 @@ pub(crate) fn consume_failed_bank_pick(
     };
     match settlement {
         Ok(Settlement::Failed(_)) => {
-            publish_work_pick_result(navs, name, identity, job, result, reservation);
+            publish_work_pick_result(nav, name, identity, job, result, reservation);
         }
         Ok(Settlement::Cancelled(_)) if is_service => {
             drop(reservation);
-            let _ = retire_active_bank_pick(navs, name, &identity);
+            let _ = retire_active_bank_pick(nav, &identity);
         }
         Ok(Settlement::Cancelled(_)) => {
-            publish_work_pick_result(navs, name, identity, job, result, reservation);
+            publish_work_pick_result(nav, name, identity, job, result, reservation);
         }
         Ok(Settlement::Completed(_)) => {
             drop(reservation);
@@ -591,7 +572,7 @@ pub(crate) fn consume_failed_bank_pick(
                 slot = name,
                 "bank pick terminal changed after failure observation"
             );
-            let _ = retire_active_bank_pick(navs, name, &identity);
+            let _ = retire_active_bank_pick(nav, &identity);
         }
         Err(error) => {
             drop(reservation);
@@ -601,13 +582,13 @@ pub(crate) fn consume_failed_bank_pick(
                 slot = name,
                 "bank pick terminal could not be consumed: {error:?}"
             );
-            let _ = retire_active_bank_pick(navs, name, &identity);
+            let _ = retire_active_bank_pick(nav, &identity);
         }
     }
 }
 
 pub(crate) fn consume_completed_bank_pick(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
+    nav: &crate::script_runtime::NavCell,
     name: &str,
     scope: Scope,
     completed: CompletedPick,
@@ -621,7 +602,7 @@ pub(crate) fn consume_completed_bank_pick(
         request_id: job.request.request_id,
         ticket,
     };
-    let Some(reservation) = reserve_bank_pick_result(navs, name, &identity, bytes, ledger) else {
+    let Some(reservation) = reserve_bank_pick_result(nav, name, &identity, bytes, ledger) else {
         return;
     };
     let settlement = {
@@ -630,7 +611,7 @@ pub(crate) fn consume_completed_bank_pick(
     };
     match settlement {
         Ok(Settlement::Completed(result)) if result.owner_result_bytes() == Some(bytes) => {
-            publish_work_pick_result(navs, name, identity, job, result, reservation);
+            publish_work_pick_result(nav, name, identity, job, result, reservation);
         }
         Ok(Settlement::Completed(_)) => {
             drop(reservation);
@@ -640,19 +621,19 @@ pub(crate) fn consume_completed_bank_pick(
                 slot = name,
                 "bank pick result size changed between borrow and consume"
             );
-            let _ = retire_active_bank_pick(navs, name, &identity);
+            let _ = retire_active_bank_pick(nav, &identity);
         }
         Ok(Settlement::Failed(_)) => {
             drop(reservation);
-            publish_failed_bank_pick(navs, name, identity, job, ledger);
+            publish_failed_bank_pick(nav, name, identity, job, ledger);
         }
         Ok(Settlement::Cancelled(_)) if job.request.service.is_some() => {
             drop(reservation);
-            let _ = retire_active_bank_pick(navs, name, &identity);
+            let _ = retire_active_bank_pick(nav, &identity);
         }
         Ok(Settlement::Cancelled(_)) => {
             drop(reservation);
-            publish_failed_bank_pick(navs, name, identity, job, ledger);
+            publish_failed_bank_pick(nav, name, identity, job, ledger);
         }
         Err(error) => {
             drop(reservation);
@@ -662,7 +643,7 @@ pub(crate) fn consume_completed_bank_pick(
                 slot = name,
                 "bank pick terminal could not be consumed: {error:?}"
             );
-            let _ = retire_active_bank_pick(navs, name, &identity);
+            let _ = retire_active_bank_pick(nav, &identity);
         }
     }
 }

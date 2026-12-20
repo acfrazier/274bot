@@ -47,9 +47,11 @@ impl Client {
         let context = ComponentContext { mouse_x, mouse_y };
         for i in 0..children.len() {
             let child_id = children[i];
-            let Some(child) = self.if_(child_id as usize).map(|v| IfTypeOwned::from(&v)) else {
+            let Some(handle) = IfTypeOwned::new(&ifaces, &self.ifaces_mut, child_id as usize)
+            else {
                 continue;
             };
+            let Some(child) = handle.view() else { continue };
             let child_x = child_x[i] + x + child.x;
             let child_y = child_y[i] + y - scroll + child.y;
             self.update_component_hover(&child, child_x, child_y, &context);
@@ -58,7 +60,7 @@ impl Client {
                     self.add_layer_options(child_id, child.scroll_pos, child_x, child_y, &context);
                 }
                 ComponentType::TYPE_INV => {
-                    self.add_inventory_options(child, child_x, child_y, &context);
+                    self.add_inventory_options(handle, child_x, child_y, &context);
                 }
                 _ => {
                     self.add_button_options(&child, child_x, child_y, &context);
@@ -69,7 +71,7 @@ impl Client {
 
     fn update_component_hover(
         &mut self,
-        child: &IfTypeOwned,
+        child: &IfTypeView<'_>,
         child_x: i32,
         child_y: i32,
         context: &ComponentContext,

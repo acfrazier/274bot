@@ -471,7 +471,7 @@ fn nav_state(
     #[cfg(not(feature = "js"))]
     let _ = wilderness_rules;
     PlayNav {
-        navs: Arc::new(crate::SharedMutex::new(HashMap::new())),
+        navs: Arc::new(Mutex::new(HashMap::new())),
         walk_globals: Arc::new(Mutex::new(super::WalkGlobals::default())),
         walk_globals_store: None,
         world,

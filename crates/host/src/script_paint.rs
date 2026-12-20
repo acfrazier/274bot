@@ -1,8 +1,6 @@
-use std::collections::HashMap;
-
 use crate::SlotStatus;
 
-use super::{script_slot, NavBot, ScriptWall};
+use super::{script_slot, NavCell, ScriptWall};
 
 /// `name`'s slot script's latest paint frame, `None` for a slot with no
 /// script or a script that has not painted. Copied onto the status row
@@ -21,11 +19,11 @@ pub(crate) fn script_paint_of(
 /// walk-guard action when the script defers survival to navigation.
 pub(crate) fn script_survival_of(
     scripts: &ScriptWall,
-    navs: &crate::SharedMutex<HashMap<String, NavBot>>,
+    nav: &NavCell,
     name: &str,
 ) -> script::survival::SurvivalReport {
     let current = native_survival(scripts, name).unwrap_or_default();
-    let action = walk_guard_survival(navs, name);
+    let action = walk_guard_survival(nav);
     merge_survival_action(current, action)
 }
 
@@ -37,13 +35,10 @@ fn native_survival(scripts: &ScriptWall, name: &str) -> Option<script::survival:
     slot.native_status().map(|status| status.survival)
 }
 
-/// The walk guard's survival action for `name`; `None` when no guard is armed.
-fn walk_guard_survival(
-    navs: &crate::SharedMutex<HashMap<String, NavBot>>,
-    name: &str,
-) -> Option<script::survival::SurvivalReport> {
-    let navs = navs.lock().ok()?;
-    let guard = navs.get(name)?.guard.walk_guard.as_ref()?;
+/// The slot's walk guard survival action; `None` when no guard is armed.
+fn walk_guard_survival(nav: &NavCell) -> Option<script::survival::SurvivalReport> {
+    let bot = nav.lock().ok()?;
+    let guard = bot.guard.walk_guard.as_ref()?;
     guard.survival_report()
 }
 

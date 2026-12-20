@@ -553,8 +553,8 @@ fn poison_log_tick(message: &str, field: &str) -> Option<u32> {
 }
 
 fn condition_sample(play: &Play, account: &str) -> Option<Value> {
-    let navs = play.nav.navs.lock().unwrap();
-    let bot = navs.get(account)?;
+    let cell = crate::script_runtime::nav_cell(&play.nav.navs, account)?;
+    let bot = cell.lock().unwrap();
     let condition = bot.guard.condition.published();
     Some(json!({
         "tick": condition.tick,
@@ -1933,8 +1933,8 @@ fn frame_words(frame: FrameOutput) -> Result<(u32, u32, Vec<i32>), String> {
 }
 
 fn route_sample(play: &Play, account: &str) -> Option<RouteSample> {
-    let navs = play.nav.navs.lock().unwrap();
-    let bot = navs.get(account)?;
+    let cell = crate::script_runtime::nav_cell(&play.nav.navs, account)?;
+    let bot = cell.lock().unwrap();
     let route = bot.compact_route.clone().or_else(|| {
         bot.route
             .as_ref()
@@ -1948,10 +1948,10 @@ fn route_sample(play: &Play, account: &str) -> Option<RouteSample> {
 }
 
 fn risk_sample(play: &Play, account: &str) -> Option<Value> {
-    let navs = play.nav.navs.lock().unwrap();
-    let bot = navs.get(account)?;
+    let cell = crate::script_runtime::nav_cell(&play.nav.navs, account)?;
+    let bot = cell.lock().unwrap();
     let admission = bot.admission.as_deref()?;
-    let assessment = risk_assessment(bot)?;
+    let assessment = risk_assessment(&bot)?;
     Some(json!({
         "request_id": bot.route_request_id,
         "admission": format!("{admission:?}"),

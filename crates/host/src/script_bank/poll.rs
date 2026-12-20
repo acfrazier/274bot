@@ -1,7 +1,6 @@
 //! Polling for bank picks: drain cancellations, expire deadlines, submit
 //! pending work and consume terminal results.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -22,40 +21,44 @@ use super::state::BankPickJob;
 use script::native::snapshot_source::BankSelectionInput;
 
 pub(crate) fn poll_bank_pick(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
+    nav: &crate::script_runtime::NavCell,
     name: &str,
     now: Instant,
 ) -> BankSelectionInput {
     let shared = WorkService::shared().ok();
-    poll_bank_pick_inner(navs, name, now, shared.as_ref())
+    poll_bank_pick_inner(nav, name, now, shared.as_ref())
 }
 
 fn poll_bank_pick_inner(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
+    nav: &crate::script_runtime::NavCell,
     name: &str,
     now: Instant,
     shared: Option<&Arc<parking_lot::Mutex<WorkService>>>,
 ) -> BankSelectionInput {
-    drain_bank_pick_cancellation(navs, name);
-    drain_bank_pick_retired_owner(navs, name);
-    expire_bank_pick_deadline(navs, name, now);
-    drain_bank_pick_cancellation(navs, name);
-    let scope = navs
+    drain_bank_pick_cancellation(nav);
+    drain_bank_pick_retired_owner(nav);
+    expire_bank_pick_deadline(nav, now);
+    drain_bank_pick_cancellation(nav);
+    let scope = nav
         .lock()
         .expect("navigation state mutex is not poisoned")
-        .get(name)
-        .and_then(|bot| bot.aux.bank_pick.current.as_ref())
+        .aux
+        .bank_pick
+        .current
+        .as_ref()
         .map(|active| active.scope);
     if let (Some(scope), Some(shared)) = (scope, shared) {
-        let _ = submit_pending_bank_pick_with_service(navs, name, scope, false, shared);
+        let _ = submit_pending_bank_pick_with_service(nav, name, scope, false, shared);
     }
-    drain_bank_pick_cancellation(navs, name);
-    publish_pending_inline(navs, name);
-    let active = navs
+    drain_bank_pick_cancellation(nav);
+    publish_pending_inline(nav, name);
+    let active = nav
         .lock()
         .expect("navigation state mutex is not poisoned")
-        .get(name)
-        .and_then(|bot| bot.aux.bank_pick.current.as_ref())
+        .aux
+        .bank_pick
+        .current
+        .as_ref()
         .map(|active| {
             (
                 active.scope,
@@ -64,16 +67,17 @@ fn poll_bank_pick_inner(
             )
         });
     if let (Some((scope, job, Some(ticket))), Some(shared)) = (active, shared) {
-        consume_terminal(navs, name, scope, job, ticket, shared);
+        consume_terminal(nav, name, scope, job, ticket, shared);
     }
-    navs.lock()
+    nav.lock()
         .expect("navigation state mutex is not poisoned")
-        .get(name)
-        .map_or_else(BankSelectionInput::default, |bot| bot.aux.bank_pick.posted)
+        .aux
+        .bank_pick
+        .posted
 }
 
 fn consume_terminal(
-    navs: &Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
+    nav: &crate::script_runtime::NavCell,
     name: &str,
     scope: api::identity::Scope,
     job: BankPickJob,
@@ -90,7 +94,7 @@ fn consume_terminal(
         Some(BankPickTerminal::Pending) | None => {}
         Some(BankPickTerminal::Completed(bytes)) => {
             consume_completed_bank_pick(
-                navs,
+                nav,
                 name,
                 scope,
                 CompletedPick { job, ticket, bytes },
@@ -100,7 +104,7 @@ fn consume_terminal(
         }
         Some(BankPickTerminal::Failed | BankPickTerminal::Cancelled) => {
             consume_failed_bank_pick(
-                navs,
+                nav,
                 name,
                 identity,
                 job,
@@ -109,7 +113,7 @@ fn consume_terminal(
             );
         }
         Some(BankPickTerminal::InvalidResultSize) => {
-            if retire_active_bank_pick(navs, name, &identity) {
+            if retire_active_bank_pick(nav, &identity) {
                 api::host_log!(
                     api::hostlog::Category::NavEvent,
                     api::hostlog::Level::Error,
@@ -125,7 +129,7 @@ fn consume_terminal(
                 slot = name,
                 "bank pick terminal was stale: {error:?}"
             );
-            let _ = retire_active_bank_pick(navs, name, &identity);
+            let _ = retire_active_bank_pick(nav, &identity);
         }
     }
 }

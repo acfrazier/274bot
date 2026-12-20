@@ -1134,15 +1134,14 @@ fn run_live(mode: Mode) {
                     });
 
                 if mode == Mode::ReturnStall {
-                    let request = play
-                        .nav
-                        .navs
-                        .lock()
-                        .unwrap()
-                        .get(&account)
-                        .and_then(|nav| nav.native_walk.as_ref())
-                        .filter(|owner| owner.live())
-                        .map(|owner| owner.request_id().get());
+                    let request = crate::script_runtime::nav_cell(&play.nav.navs, &account)
+                        .and_then(|cell| {
+                            let nav = cell.lock().unwrap();
+                            nav.native_walk
+                                .as_ref()
+                                .filter(|owner| owner.live())
+                                .map(|owner| owner.request_id().get())
+                        });
                     let mut recorder = frame_recorder.lock();
                     let fault = &mut recorder.return_fault;
                     if let Some(request) = request {

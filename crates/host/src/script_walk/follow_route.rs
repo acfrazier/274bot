@@ -11,10 +11,8 @@ pub(super) fn step_follow_and_publish<D: Driver>(
     arrival: &RouteArrivalCheck,
     suppress_follow: bool,
 ) {
-    let mut all = lock_navs(cx.navs);
-    let Some(bot) = all.get_mut(cx.name) else {
-        return;
-    };
+    let mut guard = lock_nav(cx.nav);
+    let bot = &mut *guard;
     if bot.native_walk.as_ref().is_some_and(|owner| !owner.live()) {
         abort_walk_on_bot(bot);
     }

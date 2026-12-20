@@ -1,12 +1,11 @@
 use super::script_nav::CompatWalkBot;
-use super::NavBot;
+use super::NavCell;
 use api::bank_memory::BankMemory;
 use api::snapshot::{GameSnapshot, WorldTile};
 use client_adapter::config::Cache;
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 use parking_lot::RwLock;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 #[path = "script_interact/interact_validate.rs"]
@@ -52,7 +51,7 @@ pub(crate) struct InteractContext<'a> {
     pub(crate) snapshot: &'a GameSnapshot,
     pub(crate) obj_names: Option<&'a api::obj_names::ObjNames>,
     pub(crate) here: Option<(i32, i32, i32)>,
-    pub(crate) navs: &'a Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    pub(crate) nav: &'a Arc<NavCell>,
     pub(crate) world: &'a Option<Arc<NavWorld>>,
     pub(crate) state: Option<&'a Arc<WorldState>>,
     pub(crate) bank: Option<&'a RwLock<BankMemory>>,

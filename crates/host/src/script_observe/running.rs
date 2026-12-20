@@ -58,8 +58,7 @@ impl<'a> TickBorrows<'a> {
         };
         let walk_danger = frame.world.as_deref().map(|world| {
             crate::walk_permissions::SelectionDangerQuery::new(
-                frame.navs,
-                frame.name,
+                frame.nav,
                 world,
                 snapshot,
                 tick_input.walk_permissions,
@@ -95,12 +94,12 @@ fn tick_condition_facts(
     Option<u8>,
     Option<script::native::PvpGlobals>,
 ) {
-    let navs = frame.navs.lock().expect("navs mutex poisoned");
-    let bot = navs.get(frame.name);
+    let bot = frame.nav.lock().expect("navs mutex poisoned");
     (
-        bot.and_then(|bot| bot.guard.condition.current().copied()),
-        bot.map(|bot| bot.guard.condition.unknown_pulse()),
-        bot.and_then(|bot| bot.walk_globals_store.as_ref())
+        bot.guard.condition.current().copied(),
+        Some(bot.guard.condition.unknown_pulse()),
+        bot.walk_globals_store
+            .as_ref()
             .and_then(|preferences| preferences.pvp_globals().ok()),
     )
 }
@@ -488,13 +487,11 @@ pub(super) fn step_guardian_fight_child(
 fn guardian_condition(
     frame: &ObserveFrame<'_>,
 ) -> (Option<api::condition::BotCondition>, Option<u8>) {
-    let navs = frame.navs.lock().expect("navs mutex poisoned");
-    let bot = navs.get(frame.name);
-    let facts = (
-        bot.and_then(|bot| bot.guard.condition.current().copied()),
-        bot.map(|bot| bot.guard.condition.unknown_pulse()),
-    );
-    facts
+    let bot = frame.nav.lock().expect("navs mutex poisoned");
+    (
+        bot.guard.condition.current().copied(),
+        Some(bot.guard.condition.unknown_pulse()),
+    )
 }
 
 /// The Guardian's tick on the fresh snapshot: its compiled context with the reach

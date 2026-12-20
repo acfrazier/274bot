@@ -5,15 +5,9 @@ use super::*;
 /// `terminal_generation`, the same lifecycle receipt resets this state only
 /// once. Returns whether it reset, so the caller can retire the published
 /// script walk.
-pub(crate) fn reset_script_nav(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
-    terminal_generation: Option<u64>,
-) -> bool {
-    let mut navs = navs.lock().expect("navs mutex poisoned");
-    let Some(nav) = navs.get_mut(name) else {
-        return false;
-    };
+pub(crate) fn reset_script_nav(cell: &NavCell, terminal_generation: Option<u64>) -> bool {
+    let mut guard = cell.lock().expect("navs mutex poisoned");
+    let nav = &mut *guard;
     if let Some(generation) = terminal_generation {
         if nav
             .terminal_nav_reset_generation
@@ -34,18 +28,23 @@ pub(crate) fn reset_script_nav(
     true
 }
 
+/// [`reset_script_nav`] for the cell registered under `name` on the wall:
+/// the cold control-thread entry. A missing cell has nothing to reset.
+pub(crate) fn reset_script_nav_named(
+    navs: &NavWall,
+    name: &str,
+    terminal_generation: Option<u64>,
+) -> bool {
+    nav_cell(navs, name).is_some_and(|cell| reset_script_nav(&cell, terminal_generation))
+}
+
 /// Keep the pending script receipt identity when watchdog nav replaces its
 /// route, reusing the rare carry allocation but never granting a resend. The
 /// reconstructed payload is only a receipt placeholder and must never be
 /// replayed.
-pub(in crate::script_runtime) fn preserve_recovery_walk_identity(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
-) {
-    let mut bots = navs.lock().expect("navs mutex poisoned");
-    let Some(bot) = bots.get_mut(name) else {
-        return;
-    };
+pub(in crate::script_runtime) fn preserve_recovery_walk_identity(cell: &NavCell) {
+    let mut guard = cell.lock().expect("navs mutex poisoned");
+    let bot = &mut *guard;
     if bot.native_walk.is_some() {
         return;
     }
@@ -93,12 +92,10 @@ pub(in crate::script_runtime) fn preserve_recovery_walk_identity(
 /// `WalkExecutor.walkTo` does (`AutoRelogin.ts:159-163`). A typed native walk
 /// is never carried: its follow ends `Cancelled` to its owner, which
 /// revalidates and re-walks.
-pub(crate) fn hold_script_nav(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
-    carry: Option<u64>,
-) {
-    if let Some(nav) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
+pub(crate) fn hold_script_nav(cell: &NavCell, carry: Option<u64>) {
+    {
+        let mut guard = cell.lock().expect("navs mutex poisoned");
+        let nav = &mut *guard;
         let route_generation = nav.route_generation;
         nav.aux.duel_offer_partner = None;
         let armed = nav.has_route() || nav.route_work_pending() || nav.aux.bank_fetch.is_some();
@@ -112,66 +109,7 @@ pub(crate) fn hold_script_nav(
         } else if let (Some(runtime_generation), true, Some(requested), None) =
             (carry, armed, nav.requested_route, &nav.native_walk)
         {
-            let (to, radius, allow_teleports, allow_wilderness, allow_bank_fetch, _) = requested;
-            let allow_danger_zones = nav.requested_danger_zones;
-            let request_id = nav.walk_request_id;
-            let track_door_crossing = nav.track_door_crossing;
-            let (allow_prereq_dialogue, allow_quest_start) = nav
-                .compat_walk
-                .as_ref()
-                .and_then(|walk| walk.outer.as_ref())
-                .map_or((None, None), |outer| {
-                    (
-                        Some(outer.prereq_allow.dialogue),
-                        Some(outer.prereq_allow.quest_start),
-                    )
-                });
-            let (avoid, cross) = match nav.requested_exclusions.as_deref() {
-                None => (Vec::new(), Vec::new()),
-                Some(exclusions) => (
-                    exclusions.avoid_wire.clone(),
-                    exclusions
-                        .cross
-                        .iter()
-                        .map(|name| name.to_string())
-                        .collect(),
-                ),
-            };
-            let request = if radius > 0 {
-                script::interact::InteractReq::WalkNear {
-                    x: to.x,
-                    z: to.z,
-                    level: to.level,
-                    radius,
-                    compat_tile_intent: nav.route_compat_tile_intent,
-                    allow_teleports,
-                    allow_wilderness,
-                    allow_bank_fetch,
-                    allow_prereq_dialogue,
-                    allow_quest_start,
-                    request_id,
-                    track_door_crossing,
-                    avoid,
-                    cross,
-                    allow_danger_zones,
-                }
-            } else {
-                script::interact::InteractReq::Walk {
-                    x: to.x,
-                    z: to.z,
-                    level: to.level,
-                    allow_teleports,
-                    allow_wilderness,
-                    allow_bank_fetch,
-                    allow_prereq_dialogue,
-                    allow_quest_start,
-                    request_id,
-                    track_door_crossing,
-                    avoid,
-                    cross,
-                    allow_danger_zones,
-                }
-            };
+            let request = carried_walk_request(nav, requested);
             nav.carried_walk = Some(Box::new(CarriedWalk {
                 runtime_generation: Some(runtime_generation),
                 route_generation,
@@ -182,17 +120,85 @@ pub(crate) fn hold_script_nav(
     }
 }
 
+fn carried_walk_request(
+    nav: &NavBot,
+    requested: (
+        api::snapshot::WorldTile,
+        i32,
+        bool,
+        bool,
+        bool,
+        nav_planner::zones::ZoneExempt,
+    ),
+) -> script::interact::InteractReq {
+    let (to, radius, allow_teleports, allow_wilderness, allow_bank_fetch, _) = requested;
+    let (allow_prereq_dialogue, allow_quest_start) = nav
+        .compat_walk
+        .as_ref()
+        .and_then(|walk| walk.outer.as_ref())
+        .map_or((None, None), |outer| {
+            (
+                Some(outer.prereq_allow.dialogue),
+                Some(outer.prereq_allow.quest_start),
+            )
+        });
+    let (avoid, cross) = match nav.requested_exclusions.as_deref() {
+        None => (Vec::new(), Vec::new()),
+        Some(exclusions) => (
+            exclusions.avoid_wire.clone(),
+            exclusions
+                .cross
+                .iter()
+                .map(|name| name.to_string())
+                .collect(),
+        ),
+    };
+    if radius > 0 {
+        script::interact::InteractReq::WalkNear {
+            x: to.x,
+            z: to.z,
+            level: to.level,
+            radius,
+            compat_tile_intent: nav.route_compat_tile_intent,
+            allow_teleports,
+            allow_wilderness,
+            allow_bank_fetch,
+            allow_prereq_dialogue,
+            allow_quest_start,
+            request_id: nav.walk_request_id,
+            track_door_crossing: nav.track_door_crossing,
+            avoid,
+            cross,
+            allow_danger_zones: nav.requested_danger_zones,
+        }
+    } else {
+        script::interact::InteractReq::Walk {
+            x: to.x,
+            z: to.z,
+            level: to.level,
+            allow_teleports,
+            allow_wilderness,
+            allow_bank_fetch,
+            allow_prereq_dialogue,
+            allow_quest_start,
+            request_id: nav.walk_request_id,
+            track_door_crossing: nav.track_door_crossing,
+            avoid,
+            cross,
+            allow_danger_zones: nav.requested_danger_zones,
+        }
+    }
+}
+
 /// The walk a reconnect carried for the script run `runtime_generation`,
 /// once: the caller dispatches it ahead of the run's own requests.
 pub(crate) fn take_carried_walk(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    cell: &NavCell,
     runtime_generation: u64,
 ) -> Option<script::interact::InteractReq> {
-    let carried = navs
+    let carried = cell
         .lock()
         .expect("navs mutex poisoned")
-        .get_mut(name)?
         .carried_walk
         .take()?;
     (carried.runtime_generation == Some(runtime_generation)).then_some(carried.request)

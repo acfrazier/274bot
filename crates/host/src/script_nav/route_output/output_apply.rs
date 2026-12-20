@@ -23,7 +23,7 @@ struct WalkDetail {
 }
 
 pub(super) fn apply_route_output(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    nav: &NavCell,
     name: &str,
     mut output: RouteJobOutput,
     reservation: Option<OwnerResultReservation>,
@@ -41,16 +41,16 @@ pub(super) fn apply_route_output(
         RouteDemandKind::Advisory {
             authority,
             evidence,
-        } => apply_advisory_output(navs, name, &mut output, authority, evidence),
+        } => apply_advisory_output(nav, name, &mut output, authority, evidence),
         RouteDemandKind::Walk { authority } => {
-            apply_walk_output(navs, name, &mut output, authority, reservation);
+            apply_walk_output(nav, name, &mut output, authority, reservation);
         }
     }
 }
 
 /// Stores the advisory assessment receipt on the bot while its request is live.
 fn apply_advisory_output(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    nav: &NavCell,
     name: &str,
     output: &mut RouteJobOutput,
     authority: script::native::HostAuthority,
@@ -60,18 +60,16 @@ fn apply_advisory_output(
         return;
     }
     let receipt = advisory_receipt(output, &authority, evidence);
-    let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-    if let Some(bot) = all.get_mut(name) {
-        let stored = bot.advisory_request_id == authority.request_id().get() && authority.live();
-        log_walk_arm(name, || {
-            format!(
-                "assess-result request_id={} stored={stored} route_ticks={} refusal={:?}",
-                receipt.request_id, receipt.route_ticks, receipt.refusal
-            )
-        });
-        if stored {
-            bot.assess_result = Some(Box::new((authority, receipt)));
-        }
+    let mut bot = nav.lock().expect("navigation state mutex is not poisoned");
+    let stored = bot.advisory_request_id == authority.request_id().get() && authority.live();
+    log_walk_arm(name, || {
+        format!(
+            "assess-result request_id={} stored={stored} route_ticks={} refusal={:?}",
+            receipt.request_id, receipt.route_ticks, receipt.refusal
+        )
+    });
+    if stored {
+        bot.assess_result = Some(Box::new((authority, receipt)));
     }
 }
 
@@ -123,7 +121,7 @@ fn advisory_detail(output: &RouteJobOutput, no_path: bool) -> Option<Arc<str>> {
 /// Applies one walk result: makes its route and custody, then publishes it
 /// to the bot if the walk is still current.
 fn apply_walk_output(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    nav: &NavCell,
     name: &str,
     output: &mut RouteJobOutput,
     authority: Option<script::native::HostAuthority>,
@@ -134,8 +132,7 @@ fn apply_walk_output(
     }
     let Some(lease) = output.lease.take() else {
         publish_accepted_route_failure(
-            navs,
-            name,
+            nav,
             output.generation,
             output.request_id,
             RouteDemandKind::Walk { authority },
@@ -145,14 +142,11 @@ fn apply_walk_output(
     };
     let mut reservation = reservation;
     let no_path = matches!(&output.outcome, RouteJobOutcome::NoPath);
-    let Some(route) = walk_route_parts(navs, name, output, &lease, reservation.as_ref(), authority)
-    else {
+    let Some(route) = walk_route_parts(nav, output, &lease, reservation.as_ref(), authority) else {
         return;
     };
-    let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-    let Some(bot) = all.get_mut(name) else {
-        return;
-    };
+    let mut guard = nav.lock().expect("navigation state mutex is not poisoned");
+    let bot = &mut *guard;
     if bot.route_generation != output.generation || bot.walk_request_id != output.request_id {
         return;
     }
@@ -188,8 +182,7 @@ fn apply_walk_output(
 /// Makes the walk's route and custody. `None` means a failure was already
 /// published and the walk ends; `Some(None)` is a no-path result.
 fn walk_route_parts(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     output: &mut RouteJobOutput,
     lease: &NavLease,
     reservation: Option<&OwnerResultReservation>,
@@ -200,8 +193,7 @@ fn walk_route_parts(
         RouteJobOutcome::Route(route) => {
             let Some(reservation) = reservation else {
                 publish_accepted_route_failure(
-                    navs,
-                    name,
+                    nav,
                     output.generation,
                     output.request_id,
                     RouteDemandKind::Walk { authority },
@@ -226,8 +218,7 @@ fn walk_route_parts(
         } => {
             let Some(reservation) = reservation else {
                 publish_accepted_route_failure(
-                    navs,
-                    name,
+                    nav,
                     output.generation,
                     output.request_id,
                     RouteDemandKind::Walk { authority },
@@ -390,8 +381,7 @@ pub(super) fn route_stage_retained_bytes(
 }
 
 pub(super) fn retain_route_continuation(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     mut job: Box<RouteJob>,
     previous_identity: WorkIdentity,
     previous_revision: InputRevision,
@@ -410,21 +400,12 @@ pub(super) fn retain_route_continuation(
     let preparation = job.prepare_continuation();
     if let Err(error) = preparation {
         drop(job);
-        publish_accepted_route_failure(
-            navs,
-            name,
-            generation,
-            request_id,
-            kind,
-            &error.to_string(),
-        );
+        publish_accepted_route_failure(nav, generation, request_id, kind, &error.to_string());
         return;
     }
     job.gap_custody = Some(reservation);
-    let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-    let Some(bot) = all.get_mut(name) else {
-        return;
-    };
+    let mut guard = nav.lock().expect("navigation state mutex is not poisoned");
+    let bot = &mut *guard;
     if bot.route_ticket.is_some() || bot.pending_route.is_some() {
         return;
     }
@@ -445,22 +426,21 @@ pub(super) fn retain_route_continuation(
 
 pub(super) fn harvest_route_terminal(
     shared: &Arc<parking_lot::Mutex<WorkService>>,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    nav: &NavCell,
     name: &str,
     ledger: &OwnerResultLedger,
 ) {
-    let Some((ticket, meta, reservation)) = ready_route_terminal(shared, navs, name, ledger) else {
+    let Some((ticket, meta, reservation)) = ready_route_terminal(shared, nav, ledger) else {
         return;
     };
     let consumed = shared.lock().consume(&ticket);
     let settlement = match consumed {
         Ok(settlement) => settlement,
         Err(error) => {
-            let owner = take_route_ticket_owner(navs, name, meta.identity, meta.revision);
+            let owner = take_route_ticket_owner(nav, meta.identity, meta.revision);
             drop(owner);
             publish_accepted_route_failure(
-                navs,
-                name,
+                nav,
                 meta.generation,
                 meta.request_id,
                 meta.kind,
@@ -469,31 +449,22 @@ pub(super) fn harvest_route_terminal(
             return;
         }
     };
-    let Some(mut owner) = take_route_ticket_owner(navs, name, meta.identity, meta.revision) else {
+    let Some(mut owner) = take_route_ticket_owner(nav, meta.identity, meta.revision) else {
         return;
     };
     owner.settled();
     drop(owner);
     if let RouteReservation::Refused(error) = reservation {
         drop(settlement);
-        publish_route_owner_refusal(
-            navs,
-            name,
-            meta.generation,
-            meta.request_id,
-            meta.kind,
-            error,
-        );
+        publish_route_owner_refusal(nav, meta.generation, meta.request_id, meta.kind, error);
         return;
     }
     match settlement {
-        Settlement::Completed(stage) => {
-            settle_completed_route(navs, name, meta, stage, reservation)
-        }
+        Settlement::Completed(stage) => settle_completed_route(nav, name, meta, stage, reservation),
         Settlement::Failed(error) => {
-            settle_failed_route(navs, name, meta, reservation, &error.to_string());
+            settle_failed_route(nav, meta, reservation, &error.to_string());
         }
-        Settlement::Cancelled(_) => settle_cancelled_route(navs, name, meta, reservation),
+        Settlement::Cancelled(_) => settle_cancelled_route(nav, meta, reservation),
     }
 }
 
@@ -501,13 +472,12 @@ pub(super) fn harvest_route_terminal(
 /// the ticket. `None` means nothing is ready to harvest yet.
 fn ready_route_terminal(
     shared: &Arc<parking_lot::Mutex<WorkService>>,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     ledger: &OwnerResultLedger,
 ) -> Option<(WorkTicket<RouteWorkSpec>, RouteTicketMeta, RouteReservation)> {
-    let (ticket, meta) = route_ticket_snapshot(navs, name)?;
+    let (ticket, meta) = route_ticket_snapshot(nav)?;
     let reservation = borrow_route_reservation(shared, ledger, &ticket)?;
-    route_ticket_is_current(navs, name, meta.identity, meta.revision).then_some((
+    route_ticket_is_current(nav, meta.identity, meta.revision).then_some((
         ticket,
         meta,
         reservation,
@@ -523,12 +493,9 @@ struct RouteTicketMeta {
     kind: RouteDemandKind,
 }
 
-fn route_ticket_snapshot(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
-) -> Option<(WorkTicket<RouteWorkSpec>, RouteTicketMeta)> {
-    let all = navs.lock().expect("navigation state mutex is not poisoned");
-    let owner = all.get(name).and_then(|bot| bot.route_ticket.as_ref())?;
+fn route_ticket_snapshot(nav: &NavCell) -> Option<(WorkTicket<RouteWorkSpec>, RouteTicketMeta)> {
+    let bot = nav.lock().expect("navigation state mutex is not poisoned");
+    let owner = bot.route_ticket.as_ref()?;
     Some((
         owner.ticket(),
         RouteTicketMeta {
@@ -573,7 +540,7 @@ fn borrow_route_reservation(
 }
 
 fn settle_completed_route(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    nav: &NavCell,
     name: &str,
     meta: RouteTicketMeta,
     stage: RouteStageResult,
@@ -588,25 +555,24 @@ fn settle_completed_route(
     } = meta;
     match (stage, reservation) {
         (RouteStageResult::Complete(output), RouteReservation::Reserved(reservation)) => {
-            apply_route_output(navs, name, output, reservation);
+            apply_route_output(nav, name, output, reservation);
         }
         (RouteStageResult::Complete(output), RouteReservation::NotNeeded) => {
-            apply_route_output(navs, name, output, None);
+            apply_route_output(nav, name, output, None);
         }
         (RouteStageResult::Continue(job), RouteReservation::Reserved(Some(reservation))) => {
-            retain_route_continuation(navs, name, job, identity, revision, reservation);
+            retain_route_continuation(nav, job, identity, revision, reservation);
         }
         (stage, RouteReservation::Failed(detail)) => {
             drop(stage);
-            publish_accepted_route_failure(navs, name, generation, request_id, kind, &detail);
+            publish_accepted_route_failure(nav, generation, request_id, kind, &detail);
         }
         (
             RouteStageResult::Continue(_),
             RouteReservation::NotNeeded | RouteReservation::Reserved(None),
         ) => {
             publish_accepted_route_failure(
-                navs,
-                name,
+                nav,
                 generation,
                 request_id,
                 kind,
@@ -620,8 +586,7 @@ fn settle_completed_route(
 }
 
 fn settle_failed_route(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     meta: RouteTicketMeta,
     reservation: RouteReservation,
     error: &str,
@@ -633,35 +598,21 @@ fn settle_failed_route(
             unreachable!("full and refused reservations settle before failure")
         }
     };
-    publish_accepted_route_failure(
-        navs,
-        name,
-        meta.generation,
-        meta.request_id,
-        meta.kind,
-        &detail,
-    );
+    publish_accepted_route_failure(nav, meta.generation, meta.request_id, meta.kind, &detail);
 }
 
-fn settle_cancelled_route(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
-    meta: RouteTicketMeta,
-    reservation: RouteReservation,
-) {
+fn settle_cancelled_route(nav: &NavCell, meta: RouteTicketMeta, reservation: RouteReservation) {
     match reservation {
         RouteReservation::NotNeeded => {}
         RouteReservation::Failed(detail) => publish_accepted_route_failure(
-            navs,
-            name,
+            nav,
             meta.generation,
             meta.request_id,
             meta.kind,
             &detail,
         ),
         RouteReservation::Reserved(_) => publish_accepted_route_failure(
-            navs,
-            name,
+            nav,
             meta.generation,
             meta.request_id,
             meta.kind,

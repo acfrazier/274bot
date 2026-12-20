@@ -21,7 +21,7 @@ use crate::play_status::{
 };
 use crate::play_wires::WireCmd;
 use crate::public_worlds;
-use crate::script_runtime::{NavBot, ScriptWall};
+use crate::script_runtime::{NavCell, ScriptWall};
 #[cfg(any(
     test,
     feature = "live-harness",
@@ -92,7 +92,9 @@ pub(super) struct SlotThreadArgs {
     pub(super) slot_cheats: Arc<Mutex<HashMap<String, VecDeque<String>>>>,
     pub(super) slot_wires: Arc<Mutex<HashMap<String, VecDeque<WireCmd>>>>,
     pub(super) slot_wire_refusals: Arc<Mutex<HashMap<String, VecDeque<String>>>>,
-    pub(super) slot_navs: Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    /// The slot's own nav cell, held for the thread's life: hot paths lock it
+    /// directly and never touch the wall.
+    pub(super) slot_nav: Arc<NavCell>,
     /// The slot thread's one handle on the account's bank memory and hint
     /// file: moved in here, never cloned.
     pub(super) slot_bank: crate::slot_bank_memory::SlotBankMemory,
@@ -302,7 +304,7 @@ fn finish_pumped_session(args: &SlotThreadArgs, username: &str) {
         scripts: &args.slot_scripts,
         cheats: &args.slot_cheats,
         wires: &args.slot_wires,
-        navs: &args.slot_navs,
+        nav: &args.slot_nav,
         #[cfg(feature = "js")]
         channels: &args.slot_channels,
     });
@@ -381,7 +383,7 @@ pub(super) fn sync_offline_title_state(args: &SlotThreadArgs, username: &str) {
         scripts: &args.slot_scripts,
         cheats: &args.slot_cheats,
         wires: &args.slot_wires,
-        navs: &args.slot_navs,
+        nav: &args.slot_nav,
         #[cfg(feature = "js")]
         channels: &args.slot_channels,
     });

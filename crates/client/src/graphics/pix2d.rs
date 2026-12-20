@@ -386,7 +386,7 @@ impl<'a> Pix2D<'a> {
     }
 
     /// Mark one written row segment covered.
-    fn mark_row(&mut self, off: i32, len: i32) {
+    pub(crate) fn mark_row(&mut self, off: i32, len: i32) {
         if let Some(cov) = &mut self.coverage {
             for i in 0..len {
                 cov[(off + i) as usize] = 255;

@@ -326,17 +326,13 @@ fn plan_seeded_leg(
 fn arm_fetch_owner(g: &mut Live, spec: LegSpec, pending: PendingBankFetch) {
     match spec.owner {
         Owner::Script => {
-            let name = g.name.clone();
-            g.navs.lock().expect("navs mutex poisoned").insert(
-                name,
-                NavBot {
-                    aux: crate::script_runtime::AuxNavJobs {
-                        bank_fetch: Some(pending),
-                        ..Default::default()
-                    },
+            *g.nav.lock().expect("navs mutex poisoned") = NavBot {
+                aux: crate::script_runtime::AuxNavJobs {
+                    bank_fetch: Some(pending),
                     ..Default::default()
                 },
-            );
+                ..Default::default()
+            };
         }
         Owner::Panel => {
             g.arm = WalkArm {
@@ -413,7 +409,7 @@ fn pump_leg_once(
                     name: &name,
                     here: Some(here),
                     snapshot: &g.snap,
-                    navs: &g.navs,
+                    nav: &g.nav,
                     statuses: &g.statuses,
                     world: Some(&world),
                     hold: false,
@@ -572,7 +568,7 @@ fn finish_leg(
     );
     g.passed.push(line);
     g.arm = WalkArm::default();
-    g.navs.lock().expect("navs mutex poisoned").clear();
+    *g.nav.lock().expect("navs mutex poisoned") = NavBot::default();
     g.phase = if leg + 1 < legs().len() {
         Phase::Tele { leg: leg + 1 }
     } else {

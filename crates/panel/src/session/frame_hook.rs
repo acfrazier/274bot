@@ -28,7 +28,7 @@ struct SlotNavPaintFrame<'a> {
     client: &'a mut Client,
     name: &'a str,
     frame: &'a frontend_core::frames::FrameContext<'a>,
-    walk: (Option<Arc<Route>>, Option<WorldTile>),
+    walk: (Option<Arc<Route>>, Option<WorldTile>, Option<u64>),
     focused: &'a Option<String>,
     draw: bool,
     layers: &'a NavSettings,
@@ -291,6 +291,29 @@ impl PanelFrameHook {
         let _ = (installed, script_drawn);
     }
 
+    /// Fingerprint `route`, reusing the cached leg hash for the slot's
+    /// walk route while its arm generation is unchanged.
+    fn scene_route_fingerprint(
+        &self,
+        paint: &SlotNavPaintFrame<'_>,
+        route: Option<&ScenePaintRoute<'_>>,
+    ) -> u64 {
+        let Some(ScenePaintRoute::Legacy(route)) = route else {
+            return scene_route_fingerprint(route);
+        };
+        let route: &Route = route;
+        let Some(walk) = paint.walk.0.as_deref() else {
+            return scene_route_fingerprint(Some(&ScenePaintRoute::Legacy(route)));
+        };
+        if !std::ptr::eq(route, walk) {
+            return scene_route_fingerprint(Some(&ScenePaintRoute::Legacy(route)));
+        }
+        self.nav_paint_cache
+            .lock()
+            .expect("nav_paint_cache lock is never poisoned")
+            .route_fingerprint_cached(paint.name, paint.walk.2, Some(route))
+    }
+
     /// Project this frame's nav-paint facts: route, camera yaw, candidate and
     /// whether the script route drew.
     fn project_nav_paint(
@@ -340,7 +363,7 @@ impl PanelFrameHook {
             script_route,
         );
         let facts = crate::nav_paint_cache::Facts {
-            route: scene_route_fingerprint(route.as_ref()),
+            route: self.scene_route_fingerprint(paint, route.as_ref()),
             click,
             ..prep.base_facts
         };
@@ -453,7 +476,6 @@ fn script_route_drew(
     matches!(route, Some(ScenePaintRoute::Script(_))) && candidate.is_some_and(candidate_has_path)
 }
 
-/// Whether the candidate paint result carries at least one path tile.
 fn candidate_has_path(result: &Result<(NavDebugPaint, Option<BudgetCharge>), RenderLimit>) -> bool {
     result
         .as_ref()

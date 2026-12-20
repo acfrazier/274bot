@@ -158,27 +158,23 @@ fn bank_buffer_bytes(
 }
 
 pub(super) fn route_ticket_is_current(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     identity: WorkIdentity,
     revision: InputRevision,
 ) -> bool {
-    let all = navs.lock().expect("navigation state mutex is not poisoned");
-    let Some(bot) = all.get(name) else {
-        return false;
-    };
+    let guard = nav.lock().expect("navigation state mutex is not poisoned");
+    let bot = &*guard;
     bot.route_ticket
         .as_ref()
         .is_some_and(|owner| owner.identity == identity && owner.revision == revision)
 }
 
 pub(super) fn take_route_demand(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     capacity: Option<PublishSequence>,
 ) -> Option<(RouteDemand, Option<Scope>)> {
-    let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-    let bot = all.get_mut(name)?;
+    let mut guard = nav.lock().expect("navigation state mutex is not poisoned");
+    let bot = &mut *guard;
     if bot.route_ticket.is_some() {
         return None;
     }
@@ -208,15 +204,12 @@ pub(super) fn take_route_demand(
 }
 
 pub(super) fn route_demand_placeholder_is_current(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     generation: u64,
     request_id: u64,
 ) -> bool {
-    let all = navs.lock().expect("navigation state mutex is not poisoned");
-    let Some(bot) = all.get(name) else {
-        return false;
-    };
+    let guard = nav.lock().expect("navigation state mutex is not poisoned");
+    let bot = &*guard;
     bot.route_ticket.is_none()
         && bot
             .pending_route
@@ -225,16 +218,13 @@ pub(super) fn route_demand_placeholder_is_current(
 }
 
 pub(super) fn restore_prepared_route_demand(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     generation: u64,
     request_id: u64,
     job: Box<RouteJob>,
 ) -> bool {
-    let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-    let Some(bot) = all.get_mut(name) else {
-        return false;
-    };
+    let mut guard = nav.lock().expect("navigation state mutex is not poisoned");
+    let bot = &mut *guard;
     if bot.route_ticket.is_some()
         || !bot
             .pending_route
@@ -251,17 +241,14 @@ pub(super) fn restore_prepared_route_demand(
 }
 
 pub(super) fn publish_unsubmitted_route_failure(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     generation: u64,
     request_id: u64,
     kind: RouteDemandKind,
     detail: &str,
 ) {
-    let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-    let Some(bot) = all.get_mut(name) else {
-        return;
-    };
+    let mut guard = nav.lock().expect("navigation state mutex is not poisoned");
+    let bot = &mut *guard;
     if !bot
         .pending_route
         .as_ref()

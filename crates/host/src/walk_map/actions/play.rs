@@ -221,8 +221,8 @@ impl Play {
                 std::sync::Arc::new(crate::SharedMutex::new(crate::WalkArm::default()))
             })
             .clone();
-        let mut navs = self.nav.navs.lock().expect("navs mutex poisoned");
-        let bot = navs.entry(name.to_string()).or_default();
+        let cell = crate::script_runtime::nav_cell_or_insert(&self.nav.navs, name);
+        let mut bot = cell.lock().expect("navs mutex poisoned");
         bot.guard.manual_arm = Some(std::sync::Arc::downgrade(&manual));
     }
 
@@ -268,7 +268,7 @@ impl Play {
                             WalkExclude::NotLoggedIn => ActionError::NoFocus,
                             WalkExclude::NoPosition => ActionError::NoOrigin,
                             WalkExclude::RunningScript => ActionError::RunningScript,
-                        })
+                        });
                     }
                 };
                 let command = plan.command(req.name, ready.origin);

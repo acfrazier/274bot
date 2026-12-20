@@ -32,14 +32,141 @@ pub(super) struct FrameStatusInput<'a> {
     pub(super) session_boundary: bool,
     pub(super) condition: api::condition::BotCondition,
     pub(super) welcome_step: &'a crate::login_readiness::WelcomeStep,
+    pub(super) dirty: crate::DirtyFamilies,
+    pub(super) packet_delta: u64,
 }
 
 /// Snapshot metadata returned from publishing one frame status row.
+#[derive(Clone)]
 pub(super) struct PublishedFrameStatus {
     pub(super) up: bool,
     pub(super) here: Option<(i32, i32, i32)>,
     #[cfg(feature = "js")]
     pub(super) active_world: Option<u16>,
+}
+
+/// The last published frame's non-snapshot inputs. A frame may skip the row
+/// rewrite only when every one of these is unchanged and no snapshot family
+/// moved.
+pub(super) struct FrameStatusCache {
+    published: PublishedFrameStatus,
+    ready: bool,
+    run_sends: u32,
+    condition: api::condition::BotCondition,
+    welcome_step: crate::login_readiness::WelcomeStep,
+    random: RandomStatus,
+    client_ingame: bool,
+    runenergy: i32,
+    scene_state: i32,
+    main_modal_id: i32,
+    tutorial_pending: bool,
+    tile: Option<(i32, i32, i32)>,
+    player: String,
+    traffic: (u64, u64),
+    chat_seq: u64,
+    chat_head: String,
+    login_latch_reason: Option<crate::play_login::LoginLatchReason>,
+    paint: Option<Arc<script::paint::ScriptPaint>>,
+    survival: script::survival::SurvivalReport,
+}
+
+fn same_paint(
+    a: &Option<Arc<script::paint::ScriptPaint>>,
+    b: &Option<Arc<script::paint::ScriptPaint>>,
+) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn chat_view(c: &Client, ready: bool) -> (u64, &str) {
+    if ready {
+        (c.chat_seq(), c.latest_chat_text())
+    } else {
+        (0, "")
+    }
+}
+
+impl FrameStatusCache {
+    fn unchanged(&self, row: &StatusRowInput<'_>) -> bool {
+        let input = row.frame;
+        let c = row.c;
+        let (chat_seq, chat_head) = chat_view(c, input.ready);
+        let traffic = c.stream_traffic().unwrap_or((0, 0));
+        self.ready == input.ready
+            && self.run_sends == input.run_sends
+            && self.condition == input.condition
+            && self.welcome_step == *input.welcome_step
+            && self.random == *input.status
+            && self.client_ingame == c.ingame()
+            && self.runenergy == if input.ready { c.runenergy() } else { 0 }
+            && self.scene_state == row.scene_state
+            && self.main_modal_id == row.main_modal_id
+            && self.tutorial_pending == row.tutorial_pending
+            && self.tile == row.tile
+            && self.player == row.player
+            && self.traffic == traffic
+            && self.chat_seq == chat_seq
+            && self.chat_head == chat_head
+            && self.login_latch_reason == row.login_latch_reason
+            && self.survival == row.survival
+            && same_paint(&self.paint, row.paint)
+    }
+
+    fn refresh(&mut self, row: &StatusRowInput<'_>, published: PublishedFrameStatus) {
+        let input = row.frame;
+        let c = row.c;
+        let (chat_seq, chat_head) = chat_view(c, input.ready);
+        self.published = published;
+        self.ready = input.ready;
+        self.run_sends = input.run_sends;
+        self.condition = input.condition;
+        self.welcome_step.clone_from(input.welcome_step);
+        self.random.clone_from(input.status);
+        self.client_ingame = c.ingame();
+        self.runenergy = if input.ready { c.runenergy() } else { 0 };
+        self.scene_state = row.scene_state;
+        self.main_modal_id = row.main_modal_id;
+        self.tutorial_pending = row.tutorial_pending;
+        self.tile = row.tile;
+        self.player.clone_from(&row.player);
+        self.traffic = c.stream_traffic().unwrap_or((0, 0));
+        self.chat_seq = chat_seq;
+        self.chat_head.clear();
+        self.chat_head.push_str(chat_head);
+        self.login_latch_reason = row.login_latch_reason;
+        self.survival = row.survival;
+        self.paint.clone_from(row.paint);
+    }
+
+    fn first(row: &StatusRowInput<'_>, published: PublishedFrameStatus) -> Self {
+        let input = row.frame;
+        let c = row.c;
+        let (chat_seq, chat_head) = chat_view(c, input.ready);
+        Self {
+            published,
+            ready: input.ready,
+            run_sends: input.run_sends,
+            condition: input.condition,
+            welcome_step: input.welcome_step.clone(),
+            random: input.status.clone(),
+            client_ingame: c.ingame(),
+            runenergy: if input.ready { c.runenergy() } else { 0 },
+            scene_state: row.scene_state,
+            main_modal_id: row.main_modal_id,
+            tutorial_pending: row.tutorial_pending,
+            tile: row.tile,
+            player: row.player.clone(),
+            traffic: c.stream_traffic().unwrap_or((0, 0)),
+            chat_seq,
+            chat_head: chat_head.to_owned(),
+            login_latch_reason: row.login_latch_reason,
+            paint: row.paint.clone(),
+            survival: row.survival,
+        }
+    }
 }
 
 /// One status row's frame inputs, read before the row is rewritten.
@@ -50,6 +177,11 @@ struct StatusRowInput<'a> {
     paint: &'a Option<Arc<script::paint::ScriptPaint>>,
     survival: script::survival::SurvivalReport,
     login_latch_reason: Option<crate::play_login::LoginLatchReason>,
+    scene_state: i32,
+    main_modal_id: i32,
+    tutorial_pending: bool,
+    tile: Option<(i32, i32, i32)>,
+    player: String,
 }
 
 impl<'a> SlotFrameRunner<'a> {
@@ -63,14 +195,13 @@ impl<'a> SlotFrameRunner<'a> {
         let name = self.ctx.username;
         let copies_inspect = self.ctx.args.slot_catalog_core.copies_route_inspect();
         let inspect = if copies_inspect {
-            let navs = self
+            let bot = self
                 .ctx
                 .args
-                .slot_navs
+                .slot_nav
                 .lock()
-                .expect("slot_navs mutex poisoned");
-            navs.get(name)
-                .map(|bot| bot.aux.inspect.published_core_facts())
+                .expect("slot_nav mutex poisoned");
+            Some(bot.aux.inspect.published_core_facts())
         } else {
             None
         };
@@ -109,22 +240,80 @@ impl<'a> SlotFrameRunner<'a> {
     ) -> PublishedFrameStatus {
         let name = self.ctx.username;
         let paint = script_paint_of(&self.ctx.args.slot_scripts, name);
+        let row = self.build_status_row_input(c, input, name, &paint);
+        let skippable = !input.dirty.any() && input.packet_delta == 0 && !input.session_boundary;
+        if skippable {
+            if let Some(cached) = self.status_cache.borrow().as_ref() {
+                if cached.unchanged(&row) {
+                    return cached.published.clone();
+                }
+            }
+        }
+        self.write_frame_status(&row)
+    }
+
+    fn build_status_row_input<'b>(
+        &self,
+        c: &'b Client,
+        input: &'b FrameStatusInput<'b>,
+        name: &'b str,
+        paint: &'b Option<Arc<script::paint::ScriptPaint>>,
+    ) -> StatusRowInput<'b> {
         let survival =
-            script_survival_of(&self.ctx.args.slot_scripts, &self.ctx.args.slot_navs, name);
+            script_survival_of(&self.ctx.args.slot_scripts, &self.ctx.args.slot_nav, name);
         let login_latch_reason = self.ctx.args.arm.login_latch_reason();
-        let row = StatusRowInput {
+        let player = self
+            .nav_snapshot
+            .local_player()
+            .and_then(|p| p.player.actor.name.as_deref())
+            .unwrap_or("")
+            .to_owned();
+        StatusRowInput {
             c,
             frame: input,
             name,
-            paint: &paint,
+            paint,
             survival,
             login_latch_reason,
-        };
+            scene_state: self.nav_snapshot.scene_state(),
+            main_modal_id: self.nav_snapshot.modals().main,
+            tutorial_pending: self.nav_snapshot.tutorial_pending(),
+            tile: self.nav_snapshot.tile(),
+            player,
+        }
+    }
+
+    fn write_frame_status(&self, row: &StatusRowInput<'_>) -> PublishedFrameStatus {
         let mut all = lock_statuses(&self.ctx.args.slot_statuses);
-        let mut up = false;
-        let mut here = None;
-        #[cfg(feature = "js")]
-        let mut active_world = None;
+        let Some(s) = self.status_row_mut(&mut all, row.name) else {
+            *self.status_cache.borrow_mut() = None;
+            return PublishedFrameStatus {
+                up: false,
+                here: None,
+                #[cfg(feature = "js")]
+                active_world: None,
+            };
+        };
+        let up = self.update_status_row(s, row);
+        let published = PublishedFrameStatus {
+            up,
+            here: self.nav_snapshot.tile(),
+            #[cfg(feature = "js")]
+            active_world: s.world,
+        };
+        let mut cache = self.status_cache.borrow_mut();
+        match cache.as_mut() {
+            Some(cached) => cached.refresh(row, published.clone()),
+            None => *cache = Some(FrameStatusCache::first(row, published.clone())),
+        }
+        published
+    }
+
+    fn status_row_mut<'b>(
+        &self,
+        all: &'b mut [crate::play_status::SlotStatus],
+        name: &str,
+    ) -> Option<&'b mut crate::play_status::SlotStatus> {
         let hint = self.status_row_hint.get();
         let idx = if all.get(hint).is_some_and(|s| s.username == name) {
             Some(hint)
@@ -135,20 +324,7 @@ impl<'a> SlotFrameRunner<'a> {
             }
             found
         };
-        if let Some(s) = idx.and_then(|i| all.get_mut(i)) {
-            up = self.update_status_row(s, &row);
-            here = self.nav_snapshot.tile();
-            #[cfg(feature = "js")]
-            {
-                active_world = s.world;
-            }
-        }
-        PublishedFrameStatus {
-            up,
-            here,
-            #[cfg(feature = "js")]
-            active_world,
-        }
+        idx.and_then(|i| all.get_mut(i))
     }
 
     /// Update this slot's status row from the frame's facts; returns whether

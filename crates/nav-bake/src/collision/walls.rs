@@ -49,7 +49,7 @@ impl<'a> Wall<'a> {
     fn stamp(&mut self, dx: i32, dz: i32, f: u32) {
         let place = self.place;
         set_at(
-            self.grid.flags,
+            &mut *self.grid.flags,
             self.grid.width,
             self.grid.height,
             Place {

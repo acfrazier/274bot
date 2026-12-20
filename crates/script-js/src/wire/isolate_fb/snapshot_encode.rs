@@ -218,3 +218,7 @@ pub fn encode_snapshot_delta_with_native(
 ) -> (Vec<u8>, SnapshotFingerprint) {
     IsolateBuf::new().encode_snapshot_delta_with_native(last, input, native, force_banks)
 }
+
+#[cfg(test)]
+#[path = "snapshot_encode_tests.rs"]
+mod tests;

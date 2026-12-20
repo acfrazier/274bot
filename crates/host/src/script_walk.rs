@@ -1,5 +1,5 @@
 use super::script_nav::CompatWalkBot;
-use super::{NavBot, SlotStatus};
+use super::{NavCell, SlotStatus};
 use api::bank_memory::BankMemory;
 use api::condition::BotCondition;
 use api::snapshot::{GameSnapshot, WorldTile};
@@ -9,7 +9,6 @@ use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 use parking_lot::RwLock;
 use script::combat::guard::{GuardRoute, WalkInput};
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 #[cfg(test)]
@@ -109,7 +108,7 @@ struct GuardDispatch<'a> {
 /// observe frame's gating facts, borrowed.
 pub(crate) struct WatchdogNav<'a> {
     pub(crate) here: Option<(i32, i32, i32)>,
-    pub(crate) navs: &'a Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    pub(crate) nav: &'a Arc<NavCell>,
     pub(crate) world: &'a Option<Arc<NavWorld>>,
     pub(crate) state: Option<&'a Arc<WorldState>>,
     pub(crate) bank: Option<&'a RwLock<BankMemory>>,
@@ -147,7 +146,7 @@ pub(crate) struct NavStepContext<'a> {
     pub(crate) name: &'a str,
     pub(crate) here: Option<(i32, i32, i32)>,
     pub(crate) snapshot: &'a GameSnapshot,
-    pub(crate) navs: &'a Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    pub(crate) nav: &'a Arc<NavCell>,
     pub(crate) statuses: &'a Arc<Mutex<Vec<SlotStatus>>>,
     pub(crate) world: Option<&'a Arc<NavWorld>>,
     pub(crate) hold: bool,
@@ -180,7 +179,6 @@ struct RouteArrivalCheck {
 
 /// Outcome of refreshing an estimated endpoint before route follow.
 enum EndpointRefreshOutcome {
-    BotMissing,
     Ready { suppress_follow: bool },
 }
 

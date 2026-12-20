@@ -60,7 +60,7 @@ pub(super) fn drain_slot_interacts(
         }
         if slot.watchdog().holds_script_actions() || owned {
             if owned {
-                let _ = take_carried_walk(frame.navs, frame.name, slot.runtime_generation());
+                let _ = take_carried_walk(frame.nav, slot.runtime_generation());
                 pass.interact
                     .extend(take_script_interacts(reqs, frame.slot_input));
             }
@@ -86,7 +86,7 @@ fn resume_surface_interacts(
     pass: &mut ObservePassState,
 ) {
     let carried = (frame.up && !frame.hold && frame.here.is_some() && snapshot.is_some())
-        .then(|| take_carried_walk(frame.navs, frame.name, slot.runtime_generation()))
+        .then(|| take_carried_walk(frame.nav, slot.runtime_generation()))
         .flatten();
     let queued = take_script_interacts(reqs, frame.slot_input);
     let resumed = resumed_walk(carried, queued.iter().map(|q| &q.req), |dest, radius| {
@@ -143,14 +143,9 @@ fn carried_walk_arrived(
     )
 }
 
-/// The walk-outcome sequence this slot's bot last observed; 0 when it has no bot.
+/// The walk-outcome sequence this slot's bot last observed.
 fn observed_walk_outcome_seq(frame: &ObserveFrame<'_>) -> u64 {
-    frame
-        .navs
-        .lock()
-        .expect("navs mutex poisoned")
-        .get(frame.name)
-        .map_or(0, |bot| bot.outcome.seq)
+    frame.nav.lock().expect("navs mutex poisoned").outcome.seq
 }
 
 #[cfg(feature = "js")]

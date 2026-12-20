@@ -3,7 +3,9 @@
 use super::slot_lifecycle::{
     post_script_stop, post_script_stop_if, stop_script_slot, StopMiss, StopWorld,
 };
-use crate::script_runtime::{pause_script, reset_script_nav, script_slot};
+use crate::script_runtime::{
+    nav_cell_or_insert, pause_script, reset_script_nav_named, script_slot,
+};
 use crate::Play;
 
 impl Play {
@@ -24,7 +26,7 @@ impl Play {
             return false;
         }
         if paused {
-            pause_script(&mut slot, &self.nav.navs, name);
+            pause_script(&mut slot, &nav_cell_or_insert(&self.nav.navs, name));
             self.stop_script_neural(name);
         } else {
             slot.resume();
@@ -95,7 +97,7 @@ impl Play {
             let Ok(mut slot) = slot.lock() else {
                 return;
             };
-            pause_script(&mut slot, &self.nav.navs, name);
+            pause_script(&mut slot, &nav_cell_or_insert(&self.nav.navs, name));
             self.stop_script_neural(name);
         }
         self.wake(name);
@@ -135,7 +137,7 @@ impl Play {
         ) {
             Err(StopMiss::Retiring) => return,
             Err(StopMiss::NoSlot) => {
-                reset_script_nav(&self.nav.navs, name, None);
+                reset_script_nav_named(&self.nav.navs, name, None);
                 self.retire_script_run_status(name);
             }
             Ok(_) => {}

@@ -16,8 +16,8 @@ pub(crate) use script_nav::pump_route_work;
 #[cfg(any(feature = "js", feature = "luau"))]
 pub(super) use script_nav::PostedWalkOutcome;
 pub(super) use script_nav::{
-    blocked_zone_detail, hold_script_nav, reset_script_nav, zone_witness_items, AuxNavJobs, NavBot,
-    ScriptRouteExclusions, ScriptWalkArm,
+    blocked_zone_detail, hold_script_nav, reset_script_nav, reset_script_nav_named,
+    zone_witness_items, AuxNavJobs, NavBot, ScriptRouteExclusions, ScriptWalkArm,
 };
 use script_nav::{log_walk_arm_bot, take_carried_walk};
 pub(crate) use script_nav::{
@@ -163,6 +163,42 @@ pub(super) fn script_slot_or_insert(wall: &ScriptWall, name: &str) -> ScriptSlot
             Arc::new(SlotCell::new(slot))
         })
         .clone()
+}
+
+/// One slot's navigation state behind its own lock. Per-frame bot work locks
+/// only this cell; the wall is never held while the cell is locked.
+pub(crate) type NavCell = crate::SharedMutex<NavBot>;
+
+/// Per-uid nav cells on the wall. Lock order: wall before cell, but only for
+/// cold lookup, insert, remove and whole-map snapshots: every helper clones the
+/// `Arc` cell and drops the wall guard before the caller locks the bot.
+pub(crate) type NavWall = Arc<std::sync::Mutex<HashMap<String, Arc<NavCell>>>>;
+
+pub(crate) fn nav_cell(wall: &NavWall, name: &str) -> Option<Arc<NavCell>> {
+    wall.lock().expect("navs wall poisoned").get(name).cloned()
+}
+
+pub(crate) fn nav_cell_or_insert(wall: &NavWall, name: &str) -> Arc<NavCell> {
+    Arc::clone(
+        wall.lock()
+            .expect("navs wall poisoned")
+            .entry(name.to_owned())
+            .or_default(),
+    )
+}
+
+pub(crate) fn nav_cell_remove(wall: &NavWall, name: &str) -> Option<Arc<NavCell>> {
+    wall.lock().expect("navs wall poisoned").remove(name)
+}
+
+/// Every cell with its slot name, cloned out so the caller locks each cell
+/// after the wall is released.
+pub(crate) fn nav_cells(wall: &NavWall) -> Vec<(String, Arc<NavCell>)> {
+    wall.lock()
+        .expect("navs wall poisoned")
+        .iter()
+        .map(|(name, cell)| (name.clone(), Arc::clone(cell)))
+        .collect()
 }
 
 /// `name`'s script slot, bound to `incarnation`: the slot key of the worker

@@ -1,7 +1,4 @@
 //! Permission composition and durable danger levels at host admissions.
-use std::collections::HashMap;
-use std::sync::Arc;
-
 use nav_planner::router::FindOptions;
 use nav_planner::zones::{ZoneExempt, ZoneKey};
 use script::native::{BitGrants, PrereqAllow, RiskPolicy, WalkBit, WalkOptions, WalkPermissions};
@@ -368,14 +365,13 @@ pub(crate) fn globals_for(bot: Option<&super::NavBot>) -> WalkGlobals {
 /// slot lock. `cross` is the zones the request names to cross (a Quester
 /// stage or step `cross`, or a compat walk's `crossZones`; [`named_crossings`]).
 pub(crate) fn native_admission(
-    navs: &Arc<crate::SharedMutex<HashMap<String, super::NavBot>>>,
-    name: &str,
+    nav: &super::NavCell,
     walk: WalkOptions,
     session_permissions: Option<script::native::WalkPermissions>,
     cross: ZoneExempt,
 ) -> (FindOptions, DangerDecision) {
-    let all = navs.lock().expect("navs mutex poisoned");
-    let bot = all.get(name);
+    let bot = nav.lock().expect("navs mutex poisoned");
+    let bot = Some(&*bot);
     let globals = globals_for(bot);
     let script = effective_permissions(session_permissions, bot);
     resolve_native_admission(globals, script, walk, cross)
@@ -383,13 +379,12 @@ pub(crate) fn native_admission(
 
 /// Capture effective prerequisite consent for one native admission.
 pub(crate) fn native_prereq_allow(
-    navs: &Arc<crate::SharedMutex<HashMap<String, super::NavBot>>>,
-    name: &str,
+    nav: &super::NavCell,
     walk: WalkOptions,
     session_permissions: Option<WalkPermissions>,
 ) -> PrereqAllow {
-    let all = navs.lock().expect("navs mutex poisoned");
-    let bot = all.get(name);
+    let bot = nav.lock().expect("navs mutex poisoned");
+    let bot = Some(&*bot);
     let globals = globals_for(bot);
     let script = effective_permissions(session_permissions, bot);
     globals.prereq_allow(script, walk)
@@ -411,17 +406,13 @@ fn bot_permissions(bot: Option<&super::NavBot>) -> Option<WalkPermissions> {
 /// Capture effective prerequisite consent for a compiled or compatibility
 /// request. `Some(false)` is the only request value that narrows permission.
 pub(crate) fn compiled_prereq_allow(
-    navs: &Arc<crate::SharedMutex<HashMap<String, super::NavBot>>>,
-    name: &str,
+    nav: &super::NavCell,
     dialogue: Option<bool>,
     quest_start: Option<bool>,
 ) -> PrereqAllow {
-    let all = navs.lock().expect("navs mutex poisoned");
-    let bot = all.get(name);
-    let globals = globals_for(bot);
-    let script = bot
-        .and_then(|bot| bot.native_permissions)
-        .unwrap_or_default();
+    let bot = nav.lock().expect("navs mutex poisoned");
+    let globals = globals_for(Some(&bot));
+    let script = bot.native_permissions.unwrap_or_default();
     let allow = |global, script, request| {
         (global || script || request == Some(true)) && request != Some(false)
     };
@@ -459,17 +450,16 @@ fn resolve_native_admission(
 /// [`DangerLevel::decide`] as a native walk's, and the returned zones are that
 /// decision's.
 pub(crate) fn compiled_options(
-    navs: &Arc<crate::SharedMutex<HashMap<String, super::NavBot>>>,
-    name: &str,
+    nav: &super::NavCell,
     opts: FindOptions,
     cross: ZoneExempt,
 ) -> (FindOptions, DangerDecision) {
-    let all = navs.lock().expect("navs mutex poisoned");
-    let bot = all.get(name);
-    let globals = globals_for(bot);
-    let script = match bot {
-        Some(bot) if !bot.compat_v1 => bot.native_permissions,
-        _ => None,
+    let bot = nav.lock().expect("navs mutex poisoned");
+    let globals = globals_for(Some(&bot));
+    let script = if bot.compat_v1 {
+        None
+    } else {
+        bot.native_permissions
     };
     resolve_compiled_options(globals, script, opts, cross)
 }

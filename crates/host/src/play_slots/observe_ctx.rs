@@ -9,7 +9,7 @@ use crate::play_login::observe_client_session_exit;
 use crate::play_wires::{dispatch_wires, WireCmd};
 use crate::script_runtime::{
     nav_world_state_for_observe, script_active, script_observe_cached_with_channels,
-    slot_arrival_reach, step_nav_bot, step_script_walk_guard, NavBot, ObserveInputs,
+    slot_arrival_reach, step_nav_bot, step_script_walk_guard, NavCell, ObserveInputs,
     WorldStateNeeds,
 };
 
@@ -76,7 +76,7 @@ impl<'a> SlotObserveCtx<'a> {
                     scripts: &self.args.slot_scripts,
                     cheats: &self.args.slot_cheats,
                     wires: &self.args.slot_wires,
-                    navs: &self.args.slot_navs,
+                    nav: &self.args.slot_nav,
                     #[cfg(feature = "js")]
                     channels: &self.args.slot_channels,
                 },
@@ -92,20 +92,18 @@ impl<'a> SlotObserveCtx<'a> {
                 scripts: &self.args.slot_scripts,
                 cheats: &self.args.slot_cheats,
                 wires: &self.args.slot_wires,
-                navs: &self.args.slot_navs,
+                nav: &self.args.slot_nav,
                 #[cfg(feature = "js")]
                 channels: &self.args.slot_channels,
             });
             self.args.slot_bank.session_ended();
-            if let Some(bot) = self
-                .args
-                .slot_navs
+            self.args
+                .slot_nav
                 .lock()
-                .expect("slot_navs mutex poisoned")
-                .get_mut(self.username)
-            {
-                bot.guard.condition.session_ended();
-            }
+                .expect("slot_nav mutex poisoned")
+                .guard
+                .condition
+                .session_ended();
         }
         self.last_nav_step = None;
         self.last_nav_step_pending_only = None;
@@ -166,7 +164,7 @@ impl<'a> SlotObserveCtx<'a> {
                 obj_names: Some(self.args.slot_obj_names.as_ref()),
                 scripts: &self.args.slot_scripts,
                 cheats: &self.args.slot_cheats,
-                navs: &self.args.slot_navs,
+                nav: &self.args.slot_nav,
                 world: &self.args.slot_world,
                 hold: pass.hold,
                 guardian_hold: pass.guardian_hold,
@@ -261,37 +259,29 @@ impl<'a> SlotObserveCtx<'a> {
         }
         let nav_key = (c.api_gens().player, pass.here);
         if tick_edge && !manual_guard_observed {
-            let mut navs = self
-                .args
-                .slot_navs
-                .lock()
-                .expect("slot_navs mutex poisoned");
-            if let Some(bot) = navs.get_mut(name) {
-                step_script_walk_guard(
-                    c,
-                    nav_snapshot,
-                    bot,
-                    self.args.slot_world.as_deref(),
-                    name,
-                    observe_only,
-                );
-            }
+            let mut bot = self.args.slot_nav.lock().expect("slot_nav mutex poisoned");
+            step_script_walk_guard(
+                c,
+                nav_snapshot,
+                &mut bot,
+                self.args.slot_world.as_deref(),
+                name,
+                observe_only,
+            );
         }
         let had_route = self
             .args
-            .slot_navs
+            .slot_nav
             .lock()
-            .expect("slot_navs mutex poisoned")
-            .get(name)
-            .is_some_and(NavBot::has_route);
-        crate::script_runtime::pump_route_work(&self.args.slot_navs, name);
+            .expect("slot_nav mutex poisoned")
+            .has_route();
+        crate::script_runtime::pump_route_work(&self.args.slot_nav, name);
         let has_route_now = self
             .args
-            .slot_navs
+            .slot_nav
             .lock()
-            .expect("slot_navs mutex poisoned")
-            .get(name)
-            .is_some_and(NavBot::has_route);
+            .expect("slot_nav mutex poisoned")
+            .has_route();
         if !had_route
             && has_route_now
             && !hold
@@ -333,19 +323,19 @@ impl<'a> SlotObserveCtx<'a> {
     ) {
         let name = self.username;
         let mut pending_only_step = false;
-        let navs = &self.args.slot_navs;
+        let nav = &self.args.slot_nav;
         if nav_step_due(&mut self.last_nav_step, gate.key, gate.frozen, || {
-            Self::nav_route_armed(navs, name, &mut pending_only_step)
+            Self::nav_route_armed(nav, &mut pending_only_step)
         }) {
             self.last_nav_step_pending_only = pending_only_step.then_some(gate.key);
-            let before_outcome = self.nav_outcome_seq(name);
+            let before_outcome = self.nav_outcome_seq();
             step_nav_bot(
                 c,
                 crate::script_runtime::NavStepContext {
                     name,
                     here: pass.here,
                     snapshot: nav_snapshot,
-                    navs: &self.args.slot_navs,
+                    nav: &self.args.slot_nav,
                     statuses: &self.args.slot_statuses,
                     world: self.args.slot_world.as_ref(),
                     hold: pass.hold,
@@ -363,7 +353,7 @@ impl<'a> SlotObserveCtx<'a> {
                     )
                 },
             );
-            let after_outcome = self.nav_outcome_seq(name);
+            let after_outcome = self.nav_outcome_seq();
             if before_outcome != after_outcome {
                 let completion_state = nav_world_state_for_observe(
                     &mut self.nav_world_state_cache,
@@ -392,38 +382,30 @@ impl<'a> SlotObserveCtx<'a> {
 
     /// Whether this slot's nav bot holds an armed action (or only pending
     /// route work, which still permits a step but latches it pending-only).
-    fn nav_route_armed(
-        navs: &Arc<crate::SharedMutex<std::collections::HashMap<String, NavBot>>>,
-        name: &str,
-        pending_only: &mut bool,
-    ) -> bool {
-        navs.lock()
-            .expect("slot_navs mutex poisoned")
-            .get(name)
-            .is_some_and(|b| {
-                let action_armed = b.has_route()
-                    || b.aux.bank_fetch.is_some()
-                    || (b.guard.walk_guard.is_some() && b.guard.manual_guard_generation.is_none())
-                    || b.guard.walk_guard_off.is_some()
-                    || b.guard.combat_prayer_off.is_some();
-                if action_armed {
-                    true
-                } else if b.route_work_pending() {
-                    *pending_only = true;
-                    true
-                } else {
-                    false
-                }
-            })
+    fn nav_route_armed(nav: &NavCell, pending_only: &mut bool) -> bool {
+        let b = nav.lock().expect("slot_nav mutex poisoned");
+        let action_armed = b.has_route()
+            || b.aux.bank_fetch.is_some()
+            || (b.guard.walk_guard.is_some() && b.guard.manual_guard_generation.is_none())
+            || b.guard.walk_guard_off.is_some()
+            || b.guard.combat_prayer_off.is_some();
+        if action_armed {
+            true
+        } else if b.route_work_pending() {
+            *pending_only = true;
+            true
+        } else {
+            false
+        }
     }
 
-    fn nav_outcome_seq(&self, name: &str) -> Option<u64> {
+    fn nav_outcome_seq(&self) -> u64 {
         self.args
-            .slot_navs
+            .slot_nav
             .lock()
-            .expect("slot_navs mutex poisoned")
-            .get(name)
-            .map(|bot| bot.outcome.seq)
+            .expect("slot_nav mutex poisoned")
+            .outcome
+            .seq
     }
 
     pub(super) fn neural_combat_running(&self) -> bool {
@@ -457,18 +439,13 @@ impl<'a> SlotObserveCtx<'a> {
                 .expect("slot_wires mutex poisoned")
                 .get(name)
                 .is_some_and(|q| !q.is_empty())
-            || self
-                .args
-                .slot_navs
-                .lock()
-                .expect("slot_navs mutex poisoned")
-                .get(name)
-                .is_some_and(|b| {
-                    b.has_route()
-                        || b.aux.bank_fetch.is_some()
-                        || b.guard.walk_guard_off.is_some()
-                        || b.guard.combat_prayer_off.is_some()
-                })
+            || {
+                let b = self.args.slot_nav.lock().expect("slot_nav mutex poisoned");
+                b.has_route()
+                    || b.aux.bank_fetch.is_some()
+                    || b.guard.walk_guard_off.is_some()
+                    || b.guard.combat_prayer_off.is_some()
+            }
     }
 }
 

@@ -12,7 +12,7 @@ use nav_planner::world::NavWorld;
 use vault::Profile;
 
 use crate::play_login::SlotArm;
-use crate::script_runtime::{NavBot, ScriptWall};
+use crate::script_runtime::{NavWall, ScriptWall};
 
 #[cfg(any(
     test,
@@ -21,7 +21,7 @@ use crate::script_runtime::{NavBot, ScriptWall};
     feature = "memory-profile"
 ))]
 use crate::{catalog_core, paired_core};
-use crate::{local_state, quest_pair, slot_bank_memory, SharedMutex, WalkGlobals, WireCmd};
+use crate::{local_state, quest_pair, slot_bank_memory, WalkGlobals, WireCmd};
 
 /// Immutable content shared by every slot: generated facts, the cache and
 /// the interface tables built from it.
@@ -62,11 +62,12 @@ pub(crate) struct PlaySlots {
 
 /// Navigation world, per-uid nav bots and the walk permission state.
 pub(crate) struct PlayNav {
-    /// Per-uid nav bots: `ctx.walk` stores a route in the uid's bot and
+    /// Per-uid nav cells: `ctx.walk` stores a route in the uid's bot and
     /// the slot pump polls `Traveller::follow` with it one step per
     /// player-info tick. One struct per bot on the pump — no per-bot nav
-    /// thread.
-    pub(crate) navs: Arc<SharedMutex<HashMap<String, NavBot>>>,
+    /// thread. The wall serves only cold lifecycle lookup, insert and remove;
+    /// each slot keeps its own cell and locks only that.
+    pub(crate) navs: NavWall,
     /// One coherent global permission snapshot, shared by every slot admission.
     pub(crate) walk_globals: Arc<Mutex<WalkGlobals>>,
     /// The shared preferences the globals are read from at each admission,

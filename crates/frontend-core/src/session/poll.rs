@@ -43,6 +43,19 @@ impl<Io> OperatorSession<Io> {
     }
 
     pub(super) fn poll_host_at(&mut self, now: Instant) {
+        self.prepare_host_poll();
+        let status_changed = self.poll_play_statuses();
+        self.maybe_refresh_views(now, status_changed);
+        self.resources
+            .poll(now, self.play.as_ref(), self.selected.as_deref());
+        self.refresh_capacity(now);
+        self.settle_commands();
+        if self.commands.book.has_pending() || !self.op_changes.is_empty() {
+            self.host_poll_seen = None;
+        }
+    }
+
+    fn prepare_host_poll(&mut self) {
         #[cfg(feature = "live-harness")]
         self.service_live_relog_logins();
         self.sync_snapshot();
@@ -55,22 +68,44 @@ impl<Io> OperatorSession<Io> {
         self.take_writes();
         self.take_native_deliveries(false);
         self.log_operations();
-        if let Some(play) = self.play.as_ref() {
-            play.pump_script_lifecycles();
-            play.statuses_into(&mut self.polled);
-            self.poll_starts();
-            record_transitions(&self.statuses, &self.polled, &mut self.transitions);
-            std::mem::swap(&mut self.statuses, &mut self.polled);
-            self.finish_memory_relogs();
-            self.log_poll();
-            self.settle_operations();
-            self.log_operations();
+    }
+
+    fn poll_play_statuses(&mut self) -> bool {
+        let Some(play) = self.play.as_ref() else {
+            return false;
+        };
+        play.pump_script_lifecycles();
+        play.statuses_into(&mut self.polled);
+        self.poll_starts();
+        let status_changed = statuses_changed(&self.statuses, &self.polled);
+        record_transitions(&self.statuses, &self.polled, &mut self.transitions);
+        std::mem::swap(&mut self.statuses, &mut self.polled);
+        self.finish_memory_relogs();
+        self.log_poll();
+        self.settle_operations();
+        self.log_operations();
+        status_changed
+    }
+
+    fn maybe_refresh_views(&mut self, now: Instant, status_changed: bool) {
+        let key = (
+            self.frames
+                .generation
+                .load(std::sync::atomic::Ordering::Relaxed),
+            self.host_poll_generation(),
+        );
+        if !status_changed && self.host_poll_seen == Some(key) {
+            return;
         }
         self.refresh_views(now);
-        self.resources
-            .poll(now, self.play.as_ref(), self.selected.as_deref());
-        self.refresh_capacity(now);
-        self.settle_commands();
+        self.host_poll_seen = Some(key);
+    }
+
+    fn host_poll_generation(&self) -> u64 {
+        self.capacity_generation
+            .wrapping_add(self.profiles_generation)
+            .wrapping_add(self.start_places.len() as u64)
+            .wrapping_add(hash_optional_name(self.selected.as_deref()))
     }
 
     /// Evaluate host capacity once per [`CAPACITY_EVAL_EVERY`]; the notice
@@ -519,6 +554,62 @@ impl<Io> OperatorSession<Io> {
     }
 }
 
+/// Whether the new rows differ in any field a view derives from. The host
+/// writes its status rows directly, bypassing `FrameShared`, so the shared
+/// generation alone cannot fence a status change; this exact comparison
+/// can. Instant fields are excluded: they only feed the elapsed text of a
+/// row whose phase is already derived from the other fields.
+fn statuses_changed(previous: &[SlotStatus], current: &[SlotStatus]) -> bool {
+    previous.len() != current.len()
+        || previous
+            .iter()
+            .zip(current.iter())
+            .any(|(p, s)| status_fields_changed(p, s))
+}
+
+fn status_fields_changed(p: &SlotStatus, s: &SlotStatus) -> bool {
+    p.username != s.username
+        || p.world != s.world
+        || p.startup_phase != s.startup_phase
+        || p.startup_progress_percent != s.startup_progress_percent
+        || p.startup_progress_message != s.startup_progress_message
+        || p.connected != s.connected
+        || p.ingame != s.ingame
+        || p.scene_state != s.scene_state
+        || p.login_lowmem != s.login_lowmem
+        || p.error != s.error
+        || p.login_refusal != s.login_refusal
+        || p.worker_terminal != s.worker_terminal
+        || p.runenergy != s.runenergy
+        || p.run_sends != s.run_sends
+        || p.tile_x != s.tile_x
+        || p.tile_z != s.tile_z
+        || p.tile_level != s.tile_level
+        || p.player != s.player
+        || p.main_modal_id != s.main_modal_id
+        || p.welcome_hold != s.welcome_hold
+        || p.welcome_failure != s.welcome_failure
+        || p.welcome_notice != s.welcome_notice
+        || p.walk_x != s.walk_x
+        || p.walk_z != s.walk_z
+        || p.walk_level != s.walk_level
+        || p.queue_position != s.queue_position
+        || p.queue_total != s.queue_total
+        || p.queue_blocker != s.queue_blocker
+        || p.login_latched != s.login_latched
+        || p.login_latch_reason != s.login_latch_reason
+        || p.bytes_in != s.bytes_in
+        || p.bytes_out != s.bytes_out
+        || p.stream_epoch != s.stream_epoch
+        || p.chat_head != s.chat_head
+        || p.chat_seq != s.chat_seq
+        || p.tutorial_pending != s.tutorial_pending
+        || p.random != s.random
+        || p.condition != s.condition
+        || p.survival != s.survival
+        || p.script_paint != s.script_paint
+}
+
 fn record_transitions(
     previous: &[SlotStatus],
     current: &[SlotStatus],
@@ -534,7 +625,6 @@ fn record_transitions(
     }
 }
 
-/// The prior row for `s` by name, when the same index does not hold it.
 fn find_status_by_name<'a>(previous: &'a [SlotStatus], name: &str) -> Option<&'a SlotStatus> {
     previous.iter().find(|p| p.username == name)
 }
@@ -604,4 +694,13 @@ fn record_slot_changes(p: &SlotStatus, s: &SlotStatus, name: &str, out: &mut Vec
             });
         }
     }
+}
+
+fn hash_optional_name(name: Option<&str>) -> u64 {
+    let Some(name) = name else {
+        return 0;
+    };
+    name.bytes().fold(0u64, |acc, byte| {
+        acc.wrapping_mul(31).wrapping_add(u64::from(byte))
+    })
 }

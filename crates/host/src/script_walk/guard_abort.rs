@@ -5,16 +5,10 @@ use api::quest_progress::EvidenceStamp;
 use api::snapshot::{GameSnapshot, ReadContext, SnapshotView, WorldTile};
 use nav_planner::arrival::ArrivalKind;
 use script::combat::{GuardFailure, GuardOp, GuardProtect};
-use std::collections::HashMap;
 use std::sync::Arc;
 
-pub(crate) fn abort_script_walk(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
-) {
-    if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
-        abort_walk_on_bot(bot);
-    }
+pub(crate) fn abort_script_walk(nav: &NavCell) {
+    abort_walk_on_bot(&mut nav.lock().expect("navs mutex poisoned"));
 }
 
 /// Fold a compatibility transfer before the observer reports a Load terminal.

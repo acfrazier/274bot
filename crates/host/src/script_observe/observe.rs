@@ -1,5 +1,5 @@
 use super::super::{reset_script_nav, route_inspect, script_slot};
-use super::super::{NavBot, ScriptSlot};
+use super::super::{NavCell, ScriptSlot};
 use super::dispatch::dispatch_observed_slot_actions;
 #[cfg(feature = "js")]
 use super::drain::pump_slot_channels;
@@ -90,9 +90,9 @@ where
         .service_arm
         .map(SlotArm::cure_poison)
         .unwrap_or_default();
-    publish_cure_poison(inputs.navs, inputs.name, cure_poison);
-    route_inspect::poll_inspection(inputs.navs, inputs.name);
-    let _ = super::super::bank::poll_bank_pick(inputs.navs, inputs.name, Instant::now());
+    publish_cure_poison(inputs.nav, cure_poison);
+    route_inspect::poll_inspection(inputs.nav);
+    let _ = super::super::bank::poll_bank_pick(inputs.nav, inputs.name, Instant::now());
     let frame = ObserveFrame {
         name: inputs.name,
         up: inputs.up,
@@ -107,7 +107,7 @@ where
         npc_boxes: inputs.npc_boxes,
         obj_names: inputs.obj_names,
         scripts: inputs.scripts,
-        navs: inputs.navs,
+        nav: inputs.nav,
         world: inputs.world,
         hold: inputs.hold,
         guardian_hold: inputs.guardian_hold,
@@ -204,15 +204,8 @@ fn prepare_slot_input(
     }
 }
 
-fn publish_cure_poison(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
-    cure_poison: script::survival::CurePoison,
-) {
-    let mut navs = navs.lock().expect("navs mutex poisoned");
-    if let Some(bot) = navs.get_mut(name) {
-        bot.guard.cure_poison = cure_poison;
-    }
+fn publish_cure_poison(nav: &NavCell, cure_poison: script::survival::CurePoison) {
+    nav.lock().expect("navs mutex poisoned").guard.cure_poison = cure_poison;
 }
 
 fn observed(pass: &ObservePassState, exclusive: bool) -> ScriptObservation {
@@ -436,12 +429,11 @@ fn prepare_slot_lifecycle(
     slot.observe_lifecycle();
     let bank_selection = slot.bank_selection_input();
     let work_scope = slot.work_scope();
-    if let Some(bot) = frame
-        .navs
-        .lock()
-        .expect("navigation state mutex is not poisoned")
-        .get_mut(frame.name)
     {
+        let mut bot = frame
+            .nav
+            .lock()
+            .expect("navigation state mutex is not poisoned");
         bot.work_scope = work_scope;
         bot.quest_context = super::super::script_nav::route_quest_context(slot, frame.tick);
     }
@@ -502,8 +494,8 @@ fn refresh_bank_preferences(
     walk_permissions: Option<script::native::WalkPermissions>,
 ) {
     let globals = {
-        let navs = frame.navs.lock().expect("navs mutex poisoned");
-        super::super::walk_permissions::globals_for(navs.get(frame.name))
+        let bot = frame.nav.lock().expect("navs mutex poisoned");
+        super::super::walk_permissions::globals_for(Some(&bot))
     };
     let allow_wilderness =
         globals.allow_wilderness || walk_permissions.is_some_and(|bits| bits.allow_wilderness);
@@ -618,57 +610,48 @@ fn apply_prayer_cleanup(
     let Some(snapshot) = snapshot.filter(|_| frame.up) else {
         return false;
     };
-    let mut bots = frame.navs.lock().expect("navs mutex poisoned");
+    let mut guard = frame.nav.lock().expect("navs mutex poisoned");
+    let bot = &mut *guard;
     if !stop_prayers.is_empty() {
-        let bot = match bots.get_mut(frame.name) {
-            Some(bot) => bot,
-            None => bots.entry(frame.name.to_owned()).or_default(),
-        };
         super::super::script_walk::owe_combat_prayers_off(
             bot,
             stop_prayers,
             snapshot.tick() as u16,
         );
     }
-    if let Some(bot) = bots.get_mut(frame.name) {
-        super::super::script_walk::finish_combat_prayers(driver, snapshot, bot, Some(frame.name));
-        bot.guard.combat_prayer_off.is_some()
-    } else {
-        false
-    }
+    super::super::script_walk::finish_combat_prayers(driver, snapshot, bot, Some(frame.name));
+    bot.guard.combat_prayer_off.is_some()
+}
+
+/// Whether the slot's bot has a script walk armed or a compat walk owner.
+fn script_walk_live(frame: &ObserveFrame<'_>) -> bool {
+    let bot = frame.nav.lock().expect("navs mutex poisoned");
+    bot.script_walk_armed() || bot.compat_walk_request_id().is_some()
 }
 
 fn retire_terminal_slot(frame: &ObserveFrame<'_>, slot: &mut SlotScript) {
     if let Some(generation) = slot.terminal_lifecycle_generation() {
         if frame
-            .navs
+            .nav
             .lock()
             .expect("navs mutex poisoned")
-            .get(frame.name)
-            .is_some_and(|bot| bot.compat_walk_request_id().is_some())
+            .compat_walk_request_id()
+            .is_some()
         {
             super::super::script_interact::retire_logical_walk(
                 Some(slot),
-                frame.navs,
-                frame.name,
+                frame.nav,
                 None,
                 script::native::WalkEnd::Cancelled,
             );
         }
-        if reset_script_nav(frame.navs, frame.name, Some(generation)) {
+        if reset_script_nav(frame.nav, Some(generation)) {
             retire_run_status(frame.statuses, frame.name);
         }
-    } else if frame
-        .navs
-        .lock()
-        .expect("navs mutex poisoned")
-        .get(frame.name)
-        .is_some_and(|bot| bot.script_walk_armed() || bot.compat_walk_request_id().is_some())
-    {
+    } else if script_walk_live(frame) {
         super::super::script_interact::retire_logical_walk(
             Some(slot),
-            frame.navs,
-            frame.name,
+            frame.nav,
             None,
             script::native::WalkEnd::Cancelled,
         );
@@ -682,12 +665,9 @@ fn deliver_slot_nav_outcomes(
     bank_selection: script::native::snapshot_source::BankSelectionInput,
 ) -> bool {
     let mut host_results_dirty = false;
-    if let Some(bot) = frame
-        .navs
-        .lock()
-        .expect("navs mutex poisoned")
-        .get_mut(frame.name)
     {
+        let mut guard = frame.nav.lock().expect("navs mutex poisoned");
+        let bot = &mut *guard;
         host_results_dirty |= host_completion_changed(slot, bot, bank_selection);
         let native_terminal = bot
             .native_end

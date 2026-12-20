@@ -52,8 +52,7 @@ fn compat_options(
     cross: &[String],
 ) -> (FindOptions, crate::walk_permissions::DangerDecision) {
     super::super::walk_permissions::compiled_options(
-        context.navs,
-        context.name,
+        context.nav,
         FindOptions {
             allow_teleports,
             allow_wilderness,
@@ -77,7 +76,7 @@ pub(super) fn dispatch_walk_request(
     let InteractContext {
         snapshot,
         here,
-        navs,
+        nav,
         world,
         state,
         bank,
@@ -102,27 +101,20 @@ pub(super) fn dispatch_walk_request(
         opts.allow_bank_fetch,
     );
     let exclusions = route_exclusions(args.avoid, args.cross);
-    if already_following(navs, name, args.request_id, key, &exclusions) {
+    if already_following(nav, args.request_id, key, &exclusions) {
         return false;
     }
-    if navs
+    if nav
         .lock()
         .expect("navs mutex poisoned")
-        .get(name)
-        .is_some_and(|bot| bot.compat_walk_request_id().is_some())
+        .compat_walk_request_id()
+        .is_some()
     {
-        retire_logical_walk(
-            owner_slot,
-            navs,
-            name,
-            None,
-            script::native::WalkEnd::Cancelled,
-        );
+        retire_logical_walk(owner_slot, nav, None, script::native::WalkEnd::Cancelled);
     }
     let prereq_allow = (args.request_id != 0).then(|| {
         super::super::walk_permissions::compiled_prereq_allow(
-            navs,
-            name,
+            nav,
             args.allow_prereq_dialogue,
             args.allow_quest_start,
         )
@@ -130,7 +122,7 @@ pub(super) fn dispatch_walk_request(
     let arm = ScriptWalkArm {
         here,
         world: world.clone(),
-        navs: Arc::clone(navs),
+        nav: Arc::clone(nav),
         name: name.to_string(),
         state: state.cloned(),
         bank: super::super::slot_bank_memory::planner_rows(bank),
@@ -164,20 +156,19 @@ pub(super) fn dispatch_walk_request(
         )
     };
     if queued {
-        if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
-            bot.requested_danger_zones = args.allow_danger_zones;
-            bot.arm_door_crossing(args.request_id, args.track_door_crossing);
-            if let Some(prereq_allow) = prereq_allow {
-                bot.retain_compat_walk(
-                    args.request_id,
-                    script::native::WalkOptions {
-                        allow_prereq_dialogue: args.allow_prereq_dialogue.into(),
-                        allow_quest_start: args.allow_quest_start.into(),
-                        ..Default::default()
-                    },
-                    prereq_allow,
-                );
-            }
+        let mut bot = nav.lock().expect("navs mutex poisoned");
+        bot.requested_danger_zones = args.allow_danger_zones;
+        bot.arm_door_crossing(args.request_id, args.track_door_crossing);
+        if let Some(prereq_allow) = prereq_allow {
+            bot.retain_compat_walk(
+                args.request_id,
+                script::native::WalkOptions {
+                    allow_prereq_dialogue: args.allow_prereq_dialogue.into(),
+                    allow_quest_start: args.allow_quest_start.into(),
+                    ..Default::default()
+                },
+                prereq_allow,
+            );
         }
     }
     queued
@@ -186,7 +177,7 @@ pub(super) fn dispatch_walk_request(
 pub(super) fn dispatch_inspect_route(context: &InteractContext<'_>, mut args: InspectRouteArgs) {
     let InteractContext {
         snapshot,
-        navs,
+        nav,
         world,
         state,
         bank,
@@ -195,11 +186,11 @@ pub(super) fn dispatch_inspect_route(context: &InteractContext<'_>, mut args: In
         obj_names_arc,
         ..
     } = *context;
-    let quest_context = navs
+    let quest_context = nav
         .lock()
         .expect("navs mutex poisoned")
-        .get(name)
-        .and_then(|bot| bot.quest_context.clone());
+        .quest_context
+        .clone();
     let route_state = inspect_route_state(
         snapshot,
         world.as_ref(),
@@ -226,7 +217,7 @@ pub(super) fn dispatch_inspect_route(context: &InteractContext<'_>, mut args: In
         name,
     );
     route_inspect::queue_inspect_shared(
-        navs,
+        nav,
         name,
         world,
         route_state.as_ref(),
@@ -536,12 +527,8 @@ pub(super) fn dispatch_duel_accept(
         .ok()
         .and_then(|data| data.duel_controls().copied());
     let accept = controls.and_then(|controls| {
-        let mut navs = context.navs.lock().expect("navs mutex poisoned");
-        let offer = &mut navs
-            .entry(context.name.to_string())
-            .or_default()
-            .aux
-            .duel_offer_partner;
+        let mut bot = context.nav.lock().expect("navs mutex poisoned");
+        let offer = &mut bot.aux.duel_offer_partner;
         validated_duel_accept(context.snapshot, &controls, offer, screen, partner, rules)
     });
     let Some(component_id) = accept else {
@@ -568,14 +555,12 @@ pub(super) fn dispatch_duel_accept(
         "[shim-duel-accept] screen={screen:?} component={component_id} sent={sent}"
     );
     if sent && screen == "confirm" {
-        if let Some(bot) = context
-            .navs
+        context
+            .nav
             .lock()
             .expect("navs mutex poisoned")
-            .get_mut(context.name)
-        {
-            bot.aux.duel_offer_partner = None;
-        }
+            .aux
+            .duel_offer_partner = None;
     }
     sent
 }

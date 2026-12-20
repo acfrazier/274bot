@@ -21,7 +21,8 @@ mod strategy;
 #[path = "hunter_loc_collision.rs"]
 mod hunter_loc_collision;
 
+pub(crate) use produce::produce_navpois_parsed;
 pub use produce::{produce_navpois, ProduceRequest, ProducedPois};
 
-pub(crate) use hunter::{collect_hunter_inputs, HunterBakeInputs, OpenableDoor};
+pub(crate) use hunter::{collect_hunter_inputs_parsed, HunterBakeInputs, OpenableDoor};
 pub(crate) use strategy::StepStrategy;

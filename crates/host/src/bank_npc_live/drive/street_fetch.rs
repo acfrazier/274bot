@@ -115,7 +115,7 @@ fn fresh_live_state(full: Arc<NavWorld>, booths: Arc<NavWorld>, name: String) ->
         full,
         booths,
         snap: GameSnapshot::new(),
-        navs: Arc::default(),
+        nav: Arc::default(),
         statuses: Arc::default(),
         arm: WalkArm::default(),
         run: LegRun::default(),

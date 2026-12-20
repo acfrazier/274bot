@@ -248,6 +248,7 @@ pub struct OperatorSession<Io> {
     commands: commands::CommandDesk,
     /// Load all's preferred selection when nothing is selected.
     focus_hint: Option<String>,
+    host_poll_seen: Option<(u64, u64)>,
 }
 
 /// How often the session evaluates host capacity.

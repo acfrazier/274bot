@@ -1,23 +1,20 @@
 //! Cloneable overlay source for a catalog Traveller (`InteractReq::Walk`),
 //! plus the test-only walk-cure read on it.
-use std::collections::HashMap;
-use std::sync::Arc;
-
-use crate::script_runtime::NavBot;
+use crate::script_runtime::NavWall;
 
 /// Cloneable overlay source for a catalog Traveller (`InteractReq::Walk`).
 /// The panel projects the borrowed route only while painting it, so compact
 /// plans are never expanded into legacy `Route` allocations.
 #[derive(Clone)]
 pub struct ScriptNavPaint {
-    pub(crate) navs: Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    pub(crate) navs: NavWall,
     /// The attached File scenario, told when a renderer painted a slot's
     /// script route.
     #[cfg(all(
         feature = "scenario-luau",
         any(feature = "live-harness", feature = "test-support")
     ))]
-    pub(crate) file: Arc<std::sync::OnceLock<crate::scenario_luau::FileRun>>,
+    pub(crate) file: std::sync::Arc<std::sync::OnceLock<crate::scenario_luau::FileRun>>,
 }
 
 #[cfg(all(
@@ -27,10 +24,9 @@ pub struct ScriptNavPaint {
 impl ScriptNavPaint {
     /// The request id of `name`'s live script route, if it has one.
     pub fn route_request(&self, name: &str) -> Option<u64> {
-        let navs = self.navs.lock().expect("script navs lock poisoned");
-        navs.get(name)
-            .filter(|bot| bot.has_route())
-            .map(|bot| bot.route_request_id)
+        let nav = crate::script_runtime::nav_cell(&self.navs, name)?;
+        let bot = nav.lock().expect("script navs lock poisoned");
+        bot.has_route().then_some(bot.route_request_id)
     }
 
     /// The renderer painted `frames` frames that drew `name`'s script route
@@ -50,8 +46,8 @@ impl ScriptNavPaint {
         &self,
         name: &str,
     ) -> Option<script::survival::CurePoison> {
-        let navs = self.navs.lock().ok()?;
-        let bot = navs.get(name)?;
+        let nav = crate::script_runtime::nav_cell(&self.navs, name)?;
+        let bot = nav.lock().ok()?;
         bot.native_walk.as_ref().filter(|owner| owner.live())?;
         bot.guard.walk_guard.as_ref()?;
         bot.has_route().then_some(bot.guard.cure_poison)

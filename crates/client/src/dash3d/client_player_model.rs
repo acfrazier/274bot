@@ -248,53 +248,43 @@ fn base_model_render(
 }
 
 fn apply_transforms(
-    model: &Model,
+    model: &mut Model,
     player: &ClientPlayer,
     cache: &Cache,
     primary: i32,
     secondary: i32,
-) -> Model {
-    let mut temp = Model::temp_model();
-    temp.set(
-        model,
-        AnimFrame::animate_transparencies(primary) && AnimFrame::animate_transparencies(secondary),
-    );
+) {
+    model.prepare_owned_for_anim();
     if primary != -1 && secondary != -1 {
-        let walkmerge = cache.seq(player.primary_anim as usize).walkmerge.clone();
-        temp.mask_animate(primary, secondary, walkmerge.as_deref());
+        let walkmerge = cache.seq(player.primary_anim as usize).walkmerge.as_deref();
+        model.mask_animate(primary, secondary, walkmerge);
     } else if primary != -1 {
-        temp.animate(primary);
+        model.animate(primary);
     }
-    temp.calc_bounding_cylinder();
-    temp.label_faces = None;
-    temp.label_vertices = None;
-    temp
+    model.calc_bounding_cylinder();
+    model.label_faces = None;
+    model.label_vertices = None;
 }
 
 fn apply_transforms_render(
-    model: &RenderModel,
+    model: &mut RenderModel,
     player: &ClientPlayer,
     cache: &Cache,
     primary: i32,
     secondary: i32,
     budget: &ByteBudget,
-) -> Result<RenderModel, RenderLimit> {
-    let mut temp = Model::try_temp_model_for_render(budget)?;
-    temp.try_set_for_render(
-        model,
-        AnimFrame::animate_transparencies(primary) && AnimFrame::animate_transparencies(secondary),
-        budget,
-    )?;
+) -> Result<(), RenderLimit> {
+    model.try_prepare_owned_for_anim(budget)?;
     if primary != -1 && secondary != -1 {
         let walkmerge = cache.seq(player.primary_anim as usize).walkmerge.as_deref();
-        temp.mask_animate(primary, secondary, walkmerge);
+        model.mask_animate(primary, secondary, walkmerge);
     } else if primary != -1 {
-        temp.animate(primary);
+        model.animate(primary);
     }
-    temp.calc_bounding_cylinder();
-    temp.label_faces = None;
-    temp.label_vertices = None;
-    Ok(temp)
+    model.calc_bounding_cylinder();
+    model.label_faces = None;
+    model.label_vertices = None;
+    Ok(())
 }
 
 fn append_spotanim(player: &ClientPlayer, cache: &Cache, model: Model) -> Model {
@@ -421,7 +411,7 @@ fn append_loc_model(player: &mut ClientPlayer, model: Model, loop_cycle: i32) ->
         player.loc_offset_z - player.z,
     );
     rotate_loc(&mut loc, player.dst_yaw);
-    let model = Model::combine(&[model, loc.clone()], 2);
+    let combined = Model::combine(&[&model, &loc], 2);
     if player.dst_yaw == 512 {
         loc.rotate90();
     } else if player.dst_yaw == 1024 {
@@ -438,7 +428,7 @@ fn append_loc_model(player: &mut ClientPlayer, model: Model, loop_cycle: i32) ->
         player.z - player.loc_offset_z,
     );
     player.loc_model = Some(Box::new(loc.into()));
-    model
+    combined
 }
 
 fn append_loc_model_render(
@@ -591,11 +581,12 @@ impl ClientPlayer {
         let mut hash = self.base_id;
         let (primary, secondary) = transform_ids(self, cache);
         let hands = appearance_hands(self, cache, &mut hash);
-        let model = base_model(self, cache, hash, hands)?;
+        let mut model = base_model(self, cache, hash, hands)?;
         if self.low_memory {
             return Some(model);
         }
-        Some(apply_transforms(&model, self, cache, primary, secondary))
+        apply_transforms(&mut model, self, cache, primary, secondary);
+        Some(model)
     }
 
     fn base_model_for_render_charged(
@@ -612,13 +603,14 @@ impl ClientPlayer {
         let mut hash = self.base_id;
         let (primary, secondary) = transform_ids(self, cache);
         let hands = appearance_hands(self, cache, &mut hash);
-        let Some(model) = base_model_render(self, cache, hash, hands, budget)? else {
+        let Some(mut model) = base_model_render(self, cache, hash, hands, budget)? else {
             return Ok(None);
         };
         if self.low_memory {
             return Ok(Some(model));
         }
-        apply_transforms_render(&model, self, cache, primary, secondary, budget).map(Some)
+        apply_transforms_render(&mut model, self, cache, primary, secondary, budget)?;
+        Ok(Some(model))
     }
 
     pub fn get_head_model(&self, cache: &Cache) -> Option<Model> {

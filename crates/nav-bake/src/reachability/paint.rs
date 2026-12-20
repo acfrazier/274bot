@@ -3,7 +3,7 @@
 
 use api::snapshot::WorldTile;
 use nav_planner::collision::WorldCollision;
-use nav_planner::paint::{bake_reach, can_step_off};
+use nav_planner::paint::can_step_off;
 use nav_planner::reachability::CellRun;
 use nav_planner::transport::TransportGraph;
 
@@ -17,13 +17,13 @@ pub(super) struct PaintTables {
 /// scatter runs of step-off cells.
 pub(super) fn bake_paint(
     collision: &WorldCollision,
-    compact: &TransportGraph,
+    _compact: &TransportGraph,
+    reach_bits: &[u64],
     n: usize,
     at: &dyn Fn(usize) -> WorldTile,
 ) -> PaintTables {
-    let reach_bits = bake_reach(collision, compact);
-    let legacy_paint = bit_runs(&reach_bits, n);
-    let scatter = scatter_runs(collision, &reach_bits, n, at);
+    let legacy_paint = bit_runs(reach_bits, n);
+    let scatter = scatter_runs(collision, reach_bits, n, at);
     PaintTables {
         legacy_paint,
         scatter,

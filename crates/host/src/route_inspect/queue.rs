@@ -9,7 +9,7 @@ use crate::script_runtime::route_inspect::terminal::InspectTerminal;
 use crate::script_runtime::route_inspect::{
     inspection_work_service, InspectTicketRef, InspectWorkFamily, MAX_AVOID,
 };
-use crate::script_runtime::{try_clone_world_state, NavBot};
+use crate::script_runtime::{try_clone_world_state, NavBot, NavCell};
 use api::identity::{Cancellation, Scope};
 use api::obj_names::ObjNames;
 use api::process_condition::ProcessConditions;
@@ -22,7 +22,6 @@ use nav_planner::world::NavWorld;
 use nav_planner::world_state::WorldState;
 use nav_planner::zones::ZoneExempt;
 use script::work_admission::cancellation::WorkCancellation;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
@@ -73,18 +72,18 @@ pub(in crate::script_runtime) struct InspectOwners {
 
 /// Share the immutable observe-time facts with an admitted inspection.
 pub(in crate::script_runtime) fn queue_inspect_shared(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    nav: &NavCell,
     name: &str,
     world: &Option<Arc<NavWorld>>,
     state: Option<&Arc<WorldState>>,
     owners: InspectOwners,
     req: InspectRequest,
 ) {
-    queue_inspect_captured(navs, name, world, state.cloned(), owners, req);
+    queue_inspect_captured(nav, name, world, state.cloned(), owners, req);
 }
 
 pub(in crate::script_runtime::route_inspect) fn queue_inspect_captured(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    nav: &NavCell,
     name: &str,
     world: &Option<Arc<NavWorld>>,
     state: Option<Arc<WorldState>>,
@@ -92,12 +91,11 @@ pub(in crate::script_runtime::route_inspect) fn queue_inspect_captured(
     req: InspectRequest,
 ) {
     let Some(world) = world.clone() else {
-        refuse_without_world(navs, name, &req);
+        refuse_without_world(nav, &req);
         return;
     };
     let lease = nav_planner::producer::lease(&world);
-    let Some((generation, revision, opts, lease)) = reserve_admission(navs, name, &req, lease)
-    else {
+    let Some((generation, revision, opts, lease)) = reserve_admission(nav, &req, lease) else {
         return;
     };
     let mut state = state.unwrap_or_else(|| Arc::new(WorldState::empty()));
@@ -105,7 +103,7 @@ pub(in crate::script_runtime::route_inspect) fn queue_inspect_captured(
         state = match try_clone_world_state(&state) {
             Ok(state) => Arc::new(state),
             Err(_) => {
-                refuse_current(navs, name, req.request_id, generation, "spawn-failed");
+                refuse_current(nav, req.request_id, generation, "spawn-failed");
                 return;
             }
         };
@@ -145,7 +143,7 @@ pub(in crate::script_runtime::route_inspect) fn queue_inspect_captured(
     let (submission, preflights) = match InspectSubmission::for_capture(name, &capture) {
         Ok(preflight) => preflight,
         Err(_) => {
-            refuse_current(navs, name, req.request_id, generation, "spawn-failed");
+            refuse_current(nav, req.request_id, generation, "spawn-failed");
             return;
         }
     };
@@ -153,21 +151,17 @@ pub(in crate::script_runtime::route_inspect) fn queue_inspect_captured(
         job: Some(InspectJob::new(name, capture, preflights)),
         submission,
     });
-    if install_pending(navs, name, req.request_id, generation, pending) {
-        drive_pending(navs, name);
+    if install_pending(nav, req.request_id, generation, pending) {
+        drive_pending(nav);
     }
 }
 
 /// Refuses a request that arrived before its world graph was captured.
-fn refuse_without_world(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
-    req: &InspectRequest,
-) {
-    let mut all = navs
+fn refuse_without_world(nav: &NavCell, req: &InspectRequest) {
+    let mut guard = nav
         .lock()
         .expect("inspection navigation state mutex poisoned");
-    let bot = all.entry(name.to_string()).or_default();
+    let bot = &mut *guard;
     if !admission_gate(bot, req.request_id) {
         return;
     }
@@ -184,15 +178,14 @@ fn refuse_without_world(
 /// Checks the bot's admission state, then reserves the revision, options and
 /// lease for a request in the world's graph.
 fn reserve_admission<L, E>(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     req: &InspectRequest,
     lease: Result<L, E>,
 ) -> Option<(u64, api::work::InputRevision, FindOptions, L)> {
-    let mut all = navs
+    let mut guard = nav
         .lock()
         .expect("inspection navigation state mutex poisoned");
-    let bot = all.entry(name.to_string()).or_default();
+    let bot = &mut *guard;
     if !admission_gate(bot, req.request_id) {
         return None;
     }
@@ -254,17 +247,16 @@ fn invalid_request(req: &InspectRequest) -> bool {
 /// Installs `pending` as the bot's next inspection. Returns `true` when the
 /// caller should drive the queue.
 fn install_pending(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     request_id: u64,
     generation: u64,
     pending: Box<PendingInspect>,
 ) -> bool {
     let replaced = {
-        let mut all = navs
+        let mut guard = nav
             .lock()
             .expect("inspection navigation state mutex poisoned");
-        let bot = all.entry(name.to_string()).or_default();
+        let bot = &mut *guard;
         if bot.aux.inspect.generation != generation || bot.aux.inspect.is_duplicate(request_id) {
             return false;
         }
@@ -304,18 +296,15 @@ pub(in crate::script_runtime::route_inspect) enum SubmitAttempt {
 }
 
 pub(in crate::script_runtime::route_inspect) fn refuse_current(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     request_id: u64,
     generation: u64,
     reason: &'static str,
 ) {
-    let mut all = navs
+    let mut guard = nav
         .lock()
         .expect("inspection navigation state mutex poisoned");
-    let Some(bot) = all.get_mut(name) else {
-        return;
-    };
+    let bot = &mut *guard;
     if bot.aux.inspect.generation != generation || bot.aux.inspect.is_duplicate(request_id) {
         return;
     }
@@ -326,25 +315,24 @@ pub(in crate::script_runtime::route_inspect) fn refuse_current(
     }
 }
 
-pub(super) fn drive_pending(navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>, name: &str) {
-    let Some((pending, generation, request_id, world)) = claim_pending(navs, name) else {
+pub(super) fn drive_pending(nav: &NavCell) {
+    let Some((pending, generation, request_id, world)) = claim_pending(nav) else {
         return;
     };
     let attempt = submit_pending(pending);
     let (late_cancellation, discard) =
-        settle_submission(navs, name, (generation, request_id, world), attempt);
+        settle_submission(nav, (generation, request_id, world), attempt);
     drop((late_cancellation, discard));
 }
 
 /// Takes the next pending inspection when the bot is idle, marking it submitting.
 fn claim_pending(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
 ) -> Option<(Box<PendingInspect>, u64, u64, std::sync::Weak<NavWorld>)> {
-    let mut all = navs
+    let mut guard = nav
         .lock()
         .expect("inspection navigation state mutex poisoned");
-    let bot = all.get_mut(name)?;
+    let bot = &mut *guard;
     if bot.aux.inspect.active_ticket.is_some()
         || bot.aux.inspect.polling
         || bot.aux.inspect.submitting
@@ -409,17 +397,14 @@ type Settled = (
 /// Applies a submit result under the navigation lock and returns the values to
 /// drop after the lock is released.
 fn settle_submission(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     (generation, request_id, world): (u64, u64, std::sync::Weak<NavWorld>),
     attempt: SubmitAttempt,
 ) -> Settled {
-    let mut all = navs
+    let mut guard = nav
         .lock()
         .expect("inspection navigation state mutex poisoned");
-    let Some(bot) = all.get_mut(name) else {
-        return discard_attempt(attempt);
-    };
+    let bot = &mut *guard;
     if bot.aux.inspect.generation != generation || bot.aux.inspect.submitting_id != request_id {
         if bot.aux.inspect.submitting_id == request_id {
             bot.aux.inspect.submitting = false;

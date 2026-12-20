@@ -33,6 +33,7 @@ type Xyz = (i32, i32, i32);
 pub(super) fn membergate_edges(
     content_root: &Path,
     ids: &HashMap<String, i32>,
+    positions: &HashMap<i32, Vec<Placement>>,
     graph: &mut TransportGraph,
     skipped: &mut HashMap<&'static str, usize>,
     collision: &WorldCollision,
@@ -43,7 +44,6 @@ pub(super) fn membergate_edges(
     };
     let handlers = membergate_handlers(content_root);
     let (defs, open_leaves, conflicted) = membergate_loc_defs(content_root, ids);
-    let positions = loc_positions(content_root);
     let tables = Admission {
         handlers: &handlers,
         defs: &defs,
@@ -64,7 +64,7 @@ pub(super) fn membergate_edges(
         return;
     }
 
-    let pairs = Pairs::new(&positions, &admitted, left_id, collision);
+    let pairs = Pairs::new(positions, &admitted, left_id, collision);
     for (&id, &open) in &admitted {
         for p in pairs.positions_of(id) {
             pairs.place(id, open, p, graph, skipped);

@@ -83,8 +83,7 @@ impl ScriptWalkArm {
         request_id: u64,
     ) -> bool {
         let (opts, danger) = crate::script_runtime::walk_permissions::compiled_options(
-            &self.navs,
-            &self.name,
+            &self.nav,
             opts,
             ZoneExempt::NONE,
         );
@@ -318,8 +317,8 @@ impl ScriptWalkArm {
     /// The frozen basis a same-owner retransmission resumes from, if the bot
     /// still holds one for this request's wire identity.
     fn frozen_route_basis(&self, ask: &RouteAsk, key: RouteKey) -> Option<FrozenBasis> {
-        let navs = self.navs.lock().expect("navs mutex poisoned");
-        let bot = navs.get(&self.name)?;
+        let guard = self.nav.lock().expect("navs mutex poisoned");
+        let bot = &*guard;
         let same_owner = bot
             .native_walk
             .as_ref()
@@ -353,11 +352,11 @@ impl ScriptWalkArm {
             return Ok(state);
         };
         let context = self
-            .navs
+            .nav
             .lock()
             .expect("navs mutex poisoned")
-            .get(&self.name)
-            .and_then(|bot| bot.quest_context.clone());
+            .quest_context
+            .clone();
         let Some(context) = context.as_ref() else {
             return Ok(state);
         };
@@ -423,8 +422,8 @@ impl ScriptWalkArm {
 
     /// The gate a queued request must clear before any capture or search.
     fn gate_walk_now(&self, walk: &WalkDraft) -> Option<bool> {
-        let mut navs = self.navs.lock().expect("navs mutex poisoned");
-        let bot = navs.entry(self.name.clone()).or_default();
+        let mut guard = self.nav.lock().expect("navs mutex poisoned");
+        let bot = &mut *guard;
         self.gate_walk(bot, walk)
     }
 
@@ -459,11 +458,13 @@ impl ScriptWalkArm {
         }
         let snapshot = snapshot?;
         let condition = self
-            .navs
+            .nav
             .lock()
             .expect("navs mutex poisoned")
-            .get(&self.name)
-            .and_then(|bot| bot.guard.condition.current().copied());
+            .guard
+            .condition
+            .current()
+            .copied();
         Some(crate::admission::capture_excluding(
             snapshot,
             crate::admission::CaptureFlags {
@@ -482,8 +483,8 @@ impl ScriptWalkArm {
     /// Records an admitted walk on its bot and parks its pending route demand.
     /// `Err` carries the bool a gate refusal returns to the caller.
     fn admit_walk(&self, walk: WalkDraft) -> Result<Admitted, bool> {
-        let mut navs = self.navs.lock().expect("navs mutex poisoned");
-        let bot = navs.entry(self.name.clone()).or_default();
+        let mut guard = self.nav.lock().expect("navs mutex poisoned");
+        let bot = &mut *guard;
         if let Some(result) = self.gate_walk(bot, &walk) {
             return Err(result);
         }
@@ -545,21 +546,19 @@ impl ScriptWalkArm {
         if !authority.live() {
             return;
         }
-        let mut navs = self
-            .navs
+        let mut bot = self
+            .nav
             .lock()
             .expect("navigation state mutex is not poisoned");
-        if let Some(bot) = navs.get_mut(&self.name) {
-            if bot.advisory_request_id == authority.request_id().get() {
-                bot.assess_result = Some(Box::new((
-                    authority.clone(),
-                    advisory_refusal(
-                        &authority,
-                        evidence,
-                        "Advisory route was superseded by a walk",
-                    ),
-                )));
-            }
+        if bot.advisory_request_id == authority.request_id().get() {
+            bot.assess_result = Some(Box::new((
+                authority.clone(),
+                advisory_refusal(
+                    &authority,
+                    evidence,
+                    "Advisory route was superseded by a walk",
+                ),
+            )));
         }
     }
 }

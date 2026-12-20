@@ -18,16 +18,31 @@ pub(super) fn derive_transports_with_audit(
 ) -> (TransportGraph, HashMap<&'static str, usize>, VarpGateAudit) {
     let gates = ObservableGates::from_content(inputs.content_root, inputs.quests);
     let ids = loc_ids_by_name(inputs.content_root);
-    let positions = loc_positions(inputs.content_root);
+    let owned_positions;
+    let positions = if let Some(squares) = inputs.squares {
+        owned_positions = loc_positions_parsed(squares);
+        &owned_positions
+    } else {
+        owned_positions = loc_positions(inputs.content_root);
+        &owned_positions
+    };
+    let owned_npc_positions;
+    let npc_positions = if let Some(squares) = inputs.squares {
+        owned_npc_positions = npc_positions_parsed(squares);
+        &owned_npc_positions
+    } else {
+        owned_npc_positions = npc_positions(inputs.content_root);
+        &owned_npc_positions
+    };
     let world = LocWorld {
         content_root: inputs.content_root,
         ids: &ids,
-        positions: &positions,
+        positions,
         loc_defs: inputs.loc_defs,
         collision: inputs.collision,
     };
     let mut out = Derived::default();
-    door_producers(world, &gates, inputs, &mut out);
+    door_producers(world, npc_positions, &gates, inputs, &mut out);
     crossing_producers(world, &gates, &mut out);
     let lever_state = lever_and_legend_producers(world, inputs.quests, &mut out);
     stage_and_vertical_producers(world, &gates, inputs, shadow, &mut out);
@@ -37,6 +52,7 @@ pub(super) fn derive_transports_with_audit(
 /// Doors, locks, ladders, shortcuts, ropes, webs and boats.
 fn door_producers(
     world: LocWorld<'_>,
+    npc_positions: &HashMap<i32, Vec<index::NpcPlacement>>,
     gates: &ObservableGates,
     inputs: BakeInputs<'_>,
     out: &mut Derived,
@@ -65,7 +81,7 @@ fn door_producers(
         inputs.preloaded_doors,
     );
     brass_key_door_edges(content_root, ids, positions, graph, skipped, collision);
-    membergate_edges(content_root, ids, graph, skipped, collision);
+    membergate_edges(content_root, ids, positions, graph, skipped, collision);
     magicguild_door_edges(content_root, ids, positions, graph, collision, skipped);
     rangingguild_door_edges(content_root, ids, positions, graph, skipped);
     scripted_door_edges(content_root, ids, positions, graph, collision, skipped);
@@ -74,7 +90,14 @@ fn door_producers(
     shortcut_edges(content_root, ids, positions, world.loc_defs, graph, skipped);
     island_rope_edges(content_root, ids, positions, world.loc_defs, graph, skipped);
     web_edges(content_root, ids, positions, graph, collision, skipped);
-    boat_edges(content_root, graph, gates, audit, inputs.game_data, skipped);
+    boat_edges(
+        npc_positions,
+        graph,
+        gates,
+        audit,
+        inputs.game_data,
+        skipped,
+    );
 }
 
 /// Journal-gated routes, gliders and spirit trees.

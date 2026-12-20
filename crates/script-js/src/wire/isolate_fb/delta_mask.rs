@@ -279,10 +279,12 @@ impl DeltaMask {
             chat_open: next.chat_open != last.chat_open,
             chat_continue: next.chat_continue != last.chat_continue,
             chat_text: next.chat_text != last.chat_text,
-            chat_options: next.chat_options != last.chat_options,
+            chat_options: !Arc::ptr_eq(&next.chat_options, &last.chat_options)
+                && next.chat_options != last.chat_options,
             side_tab: next.side_tab != last.side_tab,
             varps: !Arc::ptr_eq(&next.varps, &last.varps) && next.varps != last.varps,
-            combat_styles: next.combat_styles != last.combat_styles,
+            combat_styles: !Arc::ptr_eq(&next.combat_styles, &last.combat_styles)
+                && next.combat_styles != last.combat_styles,
             run_energy: next.run_energy != last.run_energy,
             run_enabled: next.run_enabled != last.run_enabled,
             retaliate_enabled: next.retaliate_enabled != last.retaliate_enabled,
@@ -291,10 +293,13 @@ impl DeltaMask {
             animating: next.animating != last.animating,
             main_modal_id: next.main_modal_id != last.main_modal_id,
             chat_modal_id: next.chat_modal_id != last.chat_modal_id,
-            make_products: next.make_products != last.make_products,
+            make_products: !Arc::ptr_eq(&next.make_products, &last.make_products)
+                && next.make_products != last.make_products,
             side_tab_ifaces: next.side_tab_ifaces != last.side_tab_ifaces,
-            spell_buttons: next.spell_buttons != last.spell_buttons,
-            chat_lines: next.chat_lines != last.chat_lines,
+            spell_buttons: !Arc::ptr_eq(&next.spell_buttons, &last.spell_buttons)
+                && next.spell_buttons != last.spell_buttons,
+            chat_lines: !Arc::ptr_eq(&next.chat_lines, &last.chat_lines)
+                && next.chat_lines != last.chat_lines,
             bank_note_on: next.bank_note_on != last.bank_note_on,
             bank_note_off: next.bank_note_off != last.bank_note_off,
             scene_state: next.scene_state != last.scene_state,
@@ -332,11 +337,15 @@ impl DeltaMask {
             attacked_by_player: next.attacked_by_player != last.attacked_by_player,
             self_target: next.self_target_kind != last.self_target_kind
                 || next.self_target_index != last.self_target_index,
-            widgets: next.widgets != last.widgets,
+            widgets: !Arc::ptr_eq(&next.widgets, &last.widgets) && next.widgets != last.widgets,
             self_chat: next.self_chat != last.self_chat,
             hint_tile: next.hint_tile != last.hint_tile,
             retaliate_controls: next.retaliate_controls != last.retaliate_controls,
-            quest_statuses: next.quest_statuses != last.quest_statuses,
+            quest_statuses: match (&next.quest_statuses, &last.quest_statuses) {
+                (Some(a), Some(b)) => !Arc::ptr_eq(a, b) && a != b,
+                (None, None) => false,
+                _ => true,
+            },
             npc_boxes: next.npc_boxes != last.npc_boxes,
             bank_approaches: next.bank_approaches != last.bank_approaches,
             user_move_intent_seq: next.user_move_intent_seq != last.user_move_intent_seq,
@@ -354,17 +363,27 @@ impl DeltaMask {
                 || next.walk_remaining_request_id != last.walk_remaining_request_id
                 || next.walk_remaining != last.walk_remaining
                 || next.walk_outcome_cancel_reason != last.walk_outcome_cancel_reason
-                || next.walk_missing_carry != last.walk_missing_carry,
+                || (!Arc::ptr_eq(&next.walk_missing_carry, &last.walk_missing_carry)
+                    && next.walk_missing_carry != last.walk_missing_carry),
             door_crossing: next.door_crossing != last.door_crossing,
-            route_inspect: next.route_inspect != last.route_inspect,
+            route_inspect: !Arc::ptr_eq(&next.route_inspect, &last.route_inspect)
+                && next.route_inspect != last.route_inspect,
             collision: next.collision != last.collision,
-            main_modal_texts: next.main_modal_texts != last.main_modal_texts,
+            main_modal_texts: match (&next.main_modal_texts, &last.main_modal_texts) {
+                (Some(a), Some(b)) => !Arc::ptr_eq(a, b) && a != b,
+                (None, None) => false,
+                _ => true,
+            },
             client_adapter: match (&next.client_adapter, &last.client_adapter) {
                 (Some(a), Some(b)) => !Arc::ptr_eq(a, b) && a != b,
                 (None, None) => false,
                 _ => true,
             },
-            puzzle_board: next.puzzle_board != last.puzzle_board,
+            puzzle_board: match (&next.puzzle_board, &last.puzzle_board) {
+                (Some(a), Some(b)) => !Arc::ptr_eq(a, b) && a != b,
+                (None, None) => false,
+                _ => true,
+            },
             bank_selection: next.bank_selection != last.bank_selection,
             self_anim: next.self_anim != last.self_anim,
             local_player_motion: next.local_player_motion != last.local_player_motion,
@@ -374,7 +393,11 @@ impl DeltaMask {
             chat_page_fingerprint: next.chat_page_fingerprint != last.chat_page_fingerprint,
             local_attack_marks: next.local_attack_marks != last.local_attack_marks,
             side_modal_id: next.side_modal_id != last.side_modal_id,
-            seat_page: next.seat_page != last.seat_page,
+            seat_page: match (&next.seat_page, &last.seat_page) {
+                (Some(a), Some(b)) => !Arc::ptr_eq(a, b) && a != b,
+                (None, None) => false,
+                _ => true,
+            },
             taking_damage: next.taking_damage != last.taking_damage,
             guardian_active_event: next.guardian_active_event != last.guardian_active_event,
         }

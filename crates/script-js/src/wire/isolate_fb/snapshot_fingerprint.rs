@@ -9,6 +9,11 @@ use super::*;
 /// the delta. Content equality (not a hash) is fine — the tables are
 /// small and the compare runs once per slot per tick.
 pub type StatRowFp = (i32, String, i32, i32, i32);
+pub type ChatOptionFp = (String, i32);
+pub type ChatLineFp = (i32, String, i32, Option<String>);
+pub type WidgetFp = (i32, String, i32);
+pub type QuestStatusFp = (String, String, Option<i32>);
+pub type MainModalTextsFp = (i32, Vec<String>);
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct SnapshotFingerprint {
@@ -43,10 +48,10 @@ pub struct SnapshotFingerprint {
     pub chat_open: bool,
     pub chat_continue: bool,
     pub chat_text: Option<String>,
-    pub chat_options: Vec<(String, i32)>,
+    pub chat_options: Arc<[ChatOptionFp]>,
     pub side_tab: i32,
     pub varps: Arc<[VarpInput]>,
-    pub combat_styles: Vec<CombatStyleFp>,
+    pub combat_styles: Arc<[CombatStyleFp]>,
     pub run_energy: i32,
     pub run_enabled: bool,
     pub retaliate_enabled: bool,
@@ -55,10 +60,10 @@ pub struct SnapshotFingerprint {
     pub animating: bool,
     pub main_modal_id: i32,
     pub chat_modal_id: i32,
-    pub make_products: Vec<MakeProductFp>,
+    pub make_products: Arc<[MakeProductFp]>,
     pub side_tab_ifaces: Vec<SideTabIfaceInput>,
-    pub spell_buttons: Vec<CombatStyleFp>,
-    pub chat_lines: Vec<(i32, String, i32, Option<String>)>,
+    pub spell_buttons: Arc<[CombatStyleFp]>,
+    pub chat_lines: Arc<[ChatLineFp]>,
     pub bank_note_on: i32,
     pub bank_note_off: i32,
     pub scene_state: i32,
@@ -84,22 +89,22 @@ pub struct SnapshotFingerprint {
     pub attacked_by_player: bool,
     pub self_target_kind: i32,
     pub self_target_index: i32,
-    pub widgets: Vec<(i32, String, i32)>,
+    pub widgets: Arc<[WidgetFp]>,
     pub self_chat: Option<String>,
     pub hint_tile: Option<(i32, i32)>,
     pub retaliate_controls: Option<(i32, i32)>,
     /// `(name, status, component_id)` per posted row. The id is part of the
     /// comparison: a name/status match after a quiet interface rebuild
     /// would keep a row whose click target is stale or gone.
-    pub quest_statuses: Option<Vec<(String, String, Option<i32>)>>,
+    pub quest_statuses: Option<Arc<[QuestStatusFp]>>,
     /// `(root, texts)` — the whole pair or nothing. A missing pair is not
     /// a closed modal, so the comparison cannot tear lines off the root.
-    pub main_modal_texts: Option<(i32, Vec<String>)>,
+    pub main_modal_texts: Option<Arc<MainModalTextsFp>>,
     /// One complete host-captured projection of synchronous ClientAdapter reads.
     pub client_adapter: Option<Arc<ClientAdapterFactsFp>>,
     /// The whole board observation (identity, size, rows, generation) or
     /// nothing — one family, so a delta cannot post one half.
-    pub puzzle_board: Option<PuzzleBoardFp>,
+    pub puzzle_board: Option<Arc<PuzzleBoardFp>>,
     pub npc_boxes: Option<Vec<NpcBoxInput>>,
     /// `(spotanim, target player slot)` — only policy-relevant projectile facts.
     pub projectiles: Option<ProjectilePageFingerprint>,
@@ -125,8 +130,8 @@ pub struct SnapshotFingerprint {
     /// The walk outcome's named shorts. Part of that family: a list that moved
     /// without a scalar moving still re-posts the family, so a clear is never
     /// left to a stale keep.
-    pub walk_missing_carry: Vec<CarryFp>,
-    pub route_inspect: RouteInspectFp,
+    pub walk_missing_carry: Arc<[CarryFp]>,
+    pub route_inspect: Arc<RouteInspectFp>,
     pub collision: CollisionViewFp,
     pub bank_selection: BankSelectionInput,
     pub self_anim: Option<i32>,
@@ -137,7 +142,7 @@ pub struct SnapshotFingerprint {
     pub chat_page_fingerprint: u64,
     pub local_attack_marks: u64,
     pub side_modal_id: Option<i32>,
-    pub(super) seat_page: Option<SeatPageFingerprint>,
+    pub(super) seat_page: Option<Arc<SeatPageFingerprint>>,
     pub taking_damage: Option<bool>,
     /// Current guardian-owned or handled event; an empty string clears it.
     pub guardian_active_event: Option<String>,
@@ -214,11 +219,11 @@ impl SnapshotFingerprint {
         fp_fill_banks(&mut fp, prev, input, native);
         fp_fill_entities(&mut fp, prev, input, native);
         fp_fill_chat(&mut fp, prev, input, native);
-        fp_fill_combat(&mut fp, input, native);
+        fp_fill_combat(&mut fp, prev, input, native);
         fp_fill_trade(&mut fp, input);
         fp_fill_native(&mut fp, prev, input, native);
-        fp_fill_walk(&mut fp, input, native);
-        fp_fill_route(&mut fp, input, native);
+        fp_fill_walk(&mut fp, prev, input, native);
+        fp_fill_route(&mut fp, prev, input, native);
         fp
     }
 }
@@ -647,10 +652,185 @@ fn fp_fill_entities(
     fp.npc_boxes = native.npc_boxes.map(<[NpcBoxInput]>::to_vec);
 }
 
-fn quest_status_rows(rows: &[QuestStatusInput<'_>]) -> Vec<(String, String, Option<i32>)> {
+fn quest_status_rows(rows: &[QuestStatusInput<'_>]) -> Vec<QuestStatusFp> {
     rows.iter()
         .map(|q| (q.name.to_string(), q.status.to_string(), q.component_id))
         .collect()
+}
+
+fn reuse_chat_options(
+    prev: Option<&Arc<[ChatOptionFp]>>,
+    rows: &[ChatOptionInput<'_>],
+) -> Arc<[ChatOptionFp]> {
+    if let Some(prev) = prev {
+        if prev.len() == rows.len()
+            && prev
+                .iter()
+                .zip(rows.iter())
+                .all(|((text, com_id), row)| text.as_str() == row.text && *com_id == row.com_id)
+        {
+            return Arc::clone(prev);
+        }
+    }
+    rows.iter()
+        .map(|o| (o.text.to_string(), o.com_id))
+        .collect()
+}
+
+fn reuse_chat_lines(
+    prev: Option<&Arc<[ChatLineFp]>>,
+    rows: &[ChatLineInput<'_>],
+) -> Arc<[ChatLineFp]> {
+    if let Some(prev) = prev {
+        if prev.len() == rows.len()
+            && prev
+                .iter()
+                .zip(rows.iter())
+                .all(|((seq, text, type_, username), row)| {
+                    *seq == row.seq
+                        && text.as_str() == row.text
+                        && *type_ == row.type_
+                        && username.as_deref() == row.username
+                })
+        {
+            return Arc::clone(prev);
+        }
+    }
+    rows.iter()
+        .map(|l| {
+            (
+                l.seq,
+                l.text.to_string(),
+                l.type_,
+                l.username.map(str::to_string),
+            )
+        })
+        .collect()
+}
+
+fn reuse_widgets(prev: Option<&Arc<[WidgetFp]>>, rows: &[WidgetTextInput<'_>]) -> Arc<[WidgetFp]> {
+    if let Some(prev) = prev {
+        if prev.len() == rows.len()
+            && prev
+                .iter()
+                .zip(rows.iter())
+                .all(|((id, text, count), row)| {
+                    *id == row.component_id && text.as_str() == row.text && *count == row.item_count
+                })
+        {
+            return Arc::clone(prev);
+        }
+    }
+    rows.iter()
+        .map(|w| (w.component_id, w.text.to_string(), w.item_count))
+        .collect()
+}
+
+fn reuse_quest_statuses(
+    prev: Option<&Option<Arc<[QuestStatusFp]>>>,
+    rows: Option<&[QuestStatusInput<'_>]>,
+) -> Option<Arc<[QuestStatusFp]>> {
+    let rows = rows?;
+    if let Some(Some(prev)) = prev {
+        if prev.len() == rows.len()
+            && prev
+                .iter()
+                .zip(rows.iter())
+                .all(|((name, status, id), row)| {
+                    name.as_str() == row.name
+                        && status.as_str() == row.status
+                        && *id == row.component_id
+                })
+        {
+            return Some(Arc::clone(prev));
+        }
+    }
+    Some(quest_status_rows(rows).into())
+}
+
+fn reuse_main_modal_texts(
+    prev: Option<&Option<Arc<MainModalTextsFp>>>,
+    pair: Option<MainModalTextsInput<'_>>,
+) -> Option<Arc<MainModalTextsFp>> {
+    let pair = pair?;
+    if let Some(Some(prev)) = prev {
+        if prev.0 == pair.root && prev.1.as_slice() == pair.texts {
+            return Some(Arc::clone(prev));
+        }
+    }
+    Some(Arc::new((pair.root, pair.texts.to_vec())))
+}
+
+fn reuse_combat_styles(
+    prev: Option<&Arc<[CombatStyleFp]>>,
+    rows: &[CombatStyleInput<'_>],
+) -> Arc<[CombatStyleFp]> {
+    if let Some(prev) = prev {
+        if prev.len() == rows.len()
+            && prev.iter().zip(rows.iter()).all(|(fp, row)| {
+                fp.mode == row.mode
+                    && fp.label.as_str() == row.label
+                    && fp.component_id == row.component_id
+            })
+        {
+            return Arc::clone(prev);
+        }
+    }
+    rows.iter().map(combat_style_fp).collect()
+}
+
+fn puzzle_board_eq(fp: &PuzzleBoardFp, board: &PuzzleBoardInput<'_>) -> bool {
+    fp.component_id == board.component_id
+        && fp.size == board.size
+        && fp.generation == board.generation
+        && item_rows_eq(&fp.items, board.items)
+}
+
+fn reuse_make_products(
+    prev: Option<&Arc<[MakeProductFp]>>,
+    rows: &[MakeProductInput<'_>],
+) -> Arc<[MakeProductFp]> {
+    if let Some(prev) = prev {
+        if prev.len() == rows.len()
+            && prev.iter().zip(rows.iter()).all(|(fp, row)| {
+                fp.object_id == row.object_id
+                    && fp.name.as_str() == row.name
+                    && fp.buttons.len() == row.buttons.len()
+                    && fp
+                        .buttons
+                        .iter()
+                        .zip(row.buttons.iter())
+                        .all(|(a, b)| a.qty == b.qty && a.com_id == b.com_id)
+            })
+        {
+            return Arc::clone(prev);
+        }
+    }
+    rows.iter().map(make_product_fp).collect()
+}
+
+fn reuse_carry(prev: Option<&Arc<[CarryFp]>>, rows: &[CarryInput<'_>]) -> Arc<[CarryFp]> {
+    if let Some(prev) = prev {
+        if prev.len() == rows.len()
+            && prev.iter().zip(rows.iter()).all(|(fp, row)| {
+                fp.id == row.id && fp.count == row.count && fp.name.as_deref() == row.name
+            })
+        {
+            return Arc::clone(prev);
+        }
+    }
+    rows.iter()
+        .map(|row| CarryFp {
+            id: row.id,
+            count: row.count,
+            name: row.name.map(str::to_string),
+        })
+        .collect()
+}
+
+fn seat_page_eq(fp: &SeatPageFingerprint, page: &SeatPageInput<'_>) -> bool {
+    let candidate = SeatPageFingerprint::from(*page);
+    fp == &candidate
 }
 
 fn fp_fill_chat(
@@ -662,32 +842,13 @@ fn fp_fill_chat(
     fp.chat_open = input.chat_open;
     fp.chat_continue = input.chat_continue;
     fp.chat_text = input.chat_text.map(str::to_string);
-    fp.chat_options = input
-        .chat_options
-        .iter()
-        .map(|o| (o.text.to_string(), o.com_id))
-        .collect();
-    fp.chat_lines = input
-        .chat_lines
-        .iter()
-        .map(|l| {
-            (
-                l.seq,
-                l.text.to_string(),
-                l.type_,
-                l.username.map(str::to_string),
-            )
-        })
-        .collect();
-    fp.quest_statuses = native.quest_statuses.map(quest_status_rows);
-    fp.main_modal_texts = native
-        .main_modal_texts
-        .map(|pair| (pair.root, pair.texts.to_vec()));
-    fp.widgets = input
-        .widgets
-        .iter()
-        .map(|w| (w.component_id, w.text.to_string(), w.item_count))
-        .collect();
+    fp.chat_options = reuse_chat_options(prev.map(|p| &p.chat_options), input.chat_options);
+    fp.chat_lines = reuse_chat_lines(prev.map(|p| &p.chat_lines), input.chat_lines);
+    fp.quest_statuses =
+        reuse_quest_statuses(prev.map(|p| &p.quest_statuses), native.quest_statuses);
+    fp.main_modal_texts =
+        reuse_main_modal_texts(prev.map(|p| &p.main_modal_texts), native.main_modal_texts);
+    fp.widgets = reuse_widgets(prev.map(|p| &p.widgets), input.widgets);
     fp.self_chat = native.self_chat.map(str::to_string);
     fp.hint_tile = native.hint_tile;
     fp.api_progress = native.api_progress.map(|page| (page.token(), page.kind()));
@@ -700,6 +861,7 @@ fn fp_fill_chat(
 
 fn fp_fill_combat(
     fp: &mut SnapshotFingerprint,
+    prev: Option<&SnapshotFingerprint>,
     input: &SnapshotInput<'_>,
     native: &NativeFactsInput<'_>,
 ) {
@@ -710,8 +872,8 @@ fn fp_fill_combat(
     fp.attacked_by_player = input.attacked_by_player;
     fp.self_target_kind = input.self_target_kind;
     fp.self_target_index = input.self_target_index;
-    fp.combat_styles = input.combat_styles.iter().map(combat_style_fp).collect();
-    fp.spell_buttons = input.spell_buttons.iter().map(combat_style_fp).collect();
+    fp.combat_styles = reuse_combat_styles(prev.map(|p| &p.combat_styles), input.combat_styles);
+    fp.spell_buttons = reuse_combat_styles(prev.map(|p| &p.spell_buttons), input.spell_buttons);
     fp.local_player_motion = local_player_motion_code(native.local_player_moving);
     fp.projectiles = native
         .projectiles
@@ -743,14 +905,21 @@ fn fp_fill_native(
                 _ => Arc::new(client_adapter_facts_fp(&facts)),
             });
 
-    fp.puzzle_board = native.puzzle_board.map(|board| puzzle_board_fp(&board));
+    fp.puzzle_board =
+        native
+            .puzzle_board
+            .map(|board| match prev.and_then(|p| p.puzzle_board.as_ref()) {
+                Some(last) if puzzle_board_eq(last, &board) => Arc::clone(last),
+                _ => Arc::new(puzzle_board_fp(&board)),
+            });
     fp.self_anim = native.self_anim;
-    fp.make_products = input.make_products.iter().map(make_product_fp).collect();
+    fp.make_products = reuse_make_products(prev.map(|p| &p.make_products), input.make_products);
     fp.reach = reach_fp(&input.reach);
 }
 
 fn fp_fill_walk(
     fp: &mut SnapshotFingerprint,
+    prev: Option<&SnapshotFingerprint>,
     input: &SnapshotInput<'_>,
     native: &NativeFactsInput<'_>,
 ) {
@@ -772,25 +941,29 @@ fn fp_fill_walk(
         .door_crossing
         .map(|row| (row.request_id, row.open_sent));
     fp.walk_outcome_cancel_reason = input.walk_outcome_cancel_reason.into();
-    fp.walk_missing_carry = native
-        .walk_missing_carry
-        .iter()
-        .map(|row| CarryFp {
-            id: row.id,
-            count: row.count,
-            name: row.name.map(str::to_string),
-        })
-        .collect();
+    fp.walk_missing_carry = reuse_carry(
+        prev.map(|p| &p.walk_missing_carry),
+        native.walk_missing_carry,
+    );
 }
 
 fn fp_fill_route(
     fp: &mut SnapshotFingerprint,
+    prev: Option<&SnapshotFingerprint>,
     _input: &SnapshotInput<'_>,
     native: &NativeFactsInput<'_>,
 ) {
-    fp.route_inspect = route_inspect_fp(&native.route_inspect);
+    fp.route_inspect = match prev.map(|p| &p.route_inspect) {
+        Some(prev) if **prev == route_inspect_fp(&native.route_inspect) => Arc::clone(prev),
+        _ => Arc::new(route_inspect_fp(&native.route_inspect)),
+    };
     fp.collision = collision_fp(None, native.collision);
-    fp.seat_page = native.seat_page.map(SeatPageFingerprint::from);
+    fp.seat_page = native
+        .seat_page
+        .map(|page| match prev.and_then(|p| p.seat_page.as_ref()) {
+            Some(last) if seat_page_eq(last, &page) => Arc::clone(last),
+            _ => Arc::new(SeatPageFingerprint::from(page)),
+        });
 }
 
 fn inspect_hop_fp(h: &InspectHopInput<'_>) -> InspectHopFp {
@@ -839,3 +1012,7 @@ fn route_inspect_fp(facts: &RouteInspectFactsInput<'_>) -> RouteInspectFp {
         unobserved: facts.unobserved,
     }
 }
+
+#[cfg(test)]
+#[path = "snapshot_fingerprint_tests.rs"]
+mod tests;

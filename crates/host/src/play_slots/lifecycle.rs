@@ -21,7 +21,9 @@ use super::worker::FileSlotData;
 use super::worker::{spawn_slot_thread, SlotThreadArgs};
 use crate::play_login::{sync_profile_arm, SlotArm};
 use crate::play_status::{lock_statuses, SlotStatus};
-use crate::script_runtime::{script_slot_bind_incarnation, ScriptSlot};
+use crate::script_runtime::{
+    nav_cell_or_insert, nav_cell_remove, script_slot_bind_incarnation, NavCell, ScriptSlot,
+};
 use crate::{public_worlds, Play};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -63,6 +65,7 @@ struct SpawnPrep {
     world_round: Option<public_worlds::WorldRound>,
     slot_input: Arc<SlotInput>,
     slot_bank: crate::slot_bank_memory::SlotBankMemory,
+    slot_nav: Arc<NavCell>,
     state: SpawnState,
     #[cfg(feature = "js")]
     slot_channels: crate::script_channels::SlotChannels,
@@ -161,11 +164,7 @@ impl Play {
             .remove(name);
         #[cfg(feature = "neural-combat")]
         self.scripting.neural_combat.remove_slot(name);
-        self.nav
-            .navs
-            .lock()
-            .expect("navs mutex poisoned")
-            .remove(name);
+        nav_cell_remove(&self.nav.navs, name);
         let wake = self.slots.wakes.remove(name);
         if self.slots.focused.as_deref() == Some(name) {
             self.slots.focused = None;
@@ -226,8 +225,9 @@ impl Play {
     }
 
     /// Join completed asynchronous stops. `is_finished` makes every join in
-    /// this method non-blocking. A stopping worker can still recreate its
-    /// nav bot after Stop removed it, so every Stop join drops it again.
+    /// this method non-blocking. A cold wall lookup can still re-insert a
+    /// nav cell after Stop removed it, so every Stop join drops it again.
+    /// The worker itself holds its cell and never goes back to the wall.
     pub fn reap_stopped_slots(&mut self) {
         let finished: Vec<String> = self
             .slots
@@ -248,11 +248,7 @@ impl Play {
         if self.slots.spawned.contains(name) {
             return;
         }
-        self.nav
-            .navs
-            .lock()
-            .expect("navs mutex poisoned")
-            .remove(name);
+        nav_cell_remove(&self.nav.navs, name);
     }
 
     /// Copy every status row into `out`, reusing its rows' buffers (see
@@ -411,7 +407,7 @@ impl Play {
             .local_state
             .as_ref()
             .and_then(|state| state.slot_state(&username));
-        self.bind_slot_script_registries(
+        let slot_nav = self.bind_slot_script_registries(
             &username,
             state.arm.slot_incarnation(),
             &slot_input,
@@ -426,6 +422,7 @@ impl Play {
             world_round,
             slot_input,
             slot_bank,
+            slot_nav,
             state,
             #[cfg(feature = "js")]
             slot_channels,
@@ -499,7 +496,7 @@ impl Play {
             slot_cheats: Arc::clone(&self.scripting.cheats),
             slot_wires: Arc::clone(&self.scripting.wires),
             slot_wire_refusals: Arc::clone(&self.scripting.wire_refusals),
-            slot_navs: Arc::clone(&self.nav.navs),
+            slot_nav: prep.slot_nav,
             slot_bank: prep.slot_bank,
             slot_manual_abort_pause: Arc::clone(&self.nav.pause_script_on_manual_walk_abort),
             slot_world: self.nav.world.clone(),
@@ -612,7 +609,7 @@ impl Play {
         incarnation: u64,
         slot_input: &SlotInput,
         slot_state: Option<&Arc<SlotState>>,
-    ) {
+    ) -> Arc<NavCell> {
         let slot_script =
             script_slot_bind_incarnation(&self.scripting.scripts, username, incarnation);
         {
@@ -641,7 +638,7 @@ impl Play {
             .expect("wires mutex poisoned")
             .entry(username.to_owned())
             .or_default();
-        self.bind_nav_bot_globals(username, &slot_script);
+        self.bind_nav_bot_globals(username, &slot_script)
     }
 
     /// Bind the slot's local-state capability (T5.2): the process service
@@ -659,17 +656,20 @@ impl Play {
 
     /// Seed the slot's nav bot with the script work scope and the process
     /// walk globals resolved for this spawn.
-    fn bind_nav_bot_globals(&mut self, username: &str, slot_script: &ScriptSlot) {
+    fn bind_nav_bot_globals(&mut self, username: &str, slot_script: &ScriptSlot) -> Arc<NavCell> {
         let work_scope = slot_script
             .lock()
             .expect("slot script mutex is not poisoned")
             .work_scope();
-        let mut navs = self.nav.navs.lock().expect("navs mutex poisoned");
-        let bot = navs.entry(username.to_owned()).or_default();
-        bot.work_scope = work_scope;
-        bot.walk_globals = Some(Arc::clone(&self.nav.walk_globals));
-        bot.walk_globals_store
-            .clone_from(&self.nav.walk_globals_store);
+        let cell = nav_cell_or_insert(&self.nav.navs, username);
+        {
+            let mut bot = cell.lock().expect("navs mutex poisoned");
+            bot.work_scope = work_scope;
+            bot.walk_globals = Some(Arc::clone(&self.nav.walk_globals));
+            bot.walk_globals_store
+                .clone_from(&self.nav.walk_globals_store);
+        }
+        cell
     }
 
     /// The slot thread's one handle on the account's bank memory and hint

@@ -19,7 +19,19 @@ pub(super) fn sample_bank_pick_burst_owners(
     runs: &[(api::selected::RunKey, String)],
 ) {
     let observations: Vec<_> = {
-        let navs = play.nav.navs.lock().expect("navs mutex poisoned");
+        let cells: Vec<_> = runs
+            .iter()
+            .filter_map(|(_, account)| {
+                Some((
+                    account.clone(),
+                    super::super::script_runtime::nav_cell(&play.nav.navs, account)?,
+                ))
+            })
+            .collect();
+        let navs: HashMap<_, _> = cells
+            .iter()
+            .map(|(account, cell)| (account.clone(), cell.lock().expect("navs mutex poisoned")))
+            .collect();
         let observations: Vec<_> = runs
             .iter()
             .filter_map(|(_, account)| {

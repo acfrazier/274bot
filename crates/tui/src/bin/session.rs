@@ -98,6 +98,7 @@ impl TuiSession {
             copied_rows: None,
             copied_view: None,
             copied_meter: None,
+            slot_projection_key: None,
             shown_result: None,
             copied_capacity: None,
             persist_ui: true,

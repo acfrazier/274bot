@@ -7,25 +7,10 @@ use rs2vm::world::{Alloc, LocInfo, PlacedId, PlacedLoc, Tri, World, ZoneKey};
 use rs2vm::{Coord, LocTypeId};
 
 use super::index::{parse_jm2_locs_ordered, Placement};
-use crate::pack::mapsquare_coords;
-
-/// One mapsquare file and its `(mx, mz)` coordinates.
-type MapsquareFile = (PathBuf, (i32, i32));
+use crate::pack::ParsedMapSquare;
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum NavWorldError {
-    #[error("read navigation maps directory {path}: {source}")]
-    ReadMapsDirectory {
-        path: PathBuf,
-        #[source]
-        source: std::io::Error,
-    },
-    #[error("read navigation map {path}: {source}")]
-    ReadMap {
-        path: PathBuf,
-        #[source]
-        source: std::io::Error,
-    },
     #[error("read free-to-play map {path}: {source}")]
     ReadFreeMap {
         path: PathBuf,
@@ -68,66 +53,34 @@ pub(super) struct NavWorld {
     by_type: HashMap<i32, Vec<WorldPlacement>>,
 }
 impl NavWorld {
-    pub(super) fn load(
-        maps_dir: &Path,
+    pub(super) fn load_parsed(
         content_root: &Path,
+        squares: &[ParsedMapSquare],
         loc_types: &[LocType],
     ) -> Result<Self, NavWorldError> {
         let mut world = Self {
             free_zones: read_free_zones(content_root)?,
             ..Self::default()
         };
-        let maps = Self::mapsquare_files(maps_dir)?;
         let mut next_placed_id = 0u32;
-        for (path, (mx, mz)) in maps {
-            world.mapsquares.insert((mx, mz));
-            world.admit_map(&path, (mx, mz), loc_types, &mut next_placed_id)?;
+        for square in squares {
+            world.mapsquares.insert((square.x, square.z));
+            world.admit_map(square, loc_types, &mut next_placed_id)?;
         }
         Ok(world)
-    }
-
-    /// Every mapsquare file under `maps_dir` with its coordinates, sorted by path.
-    fn mapsquare_files(maps_dir: &Path) -> Result<Vec<MapsquareFile>, NavWorldError> {
-        let entries =
-            fs::read_dir(maps_dir).map_err(|source| NavWorldError::ReadMapsDirectory {
-                path: maps_dir.to_path_buf(),
-                source,
-            })?;
-        let mut maps = Vec::new();
-        for entry in entries {
-            let entry = entry.map_err(|source| NavWorldError::ReadMapsDirectory {
-                path: maps_dir.to_path_buf(),
-                source,
-            })?;
-            let path = entry.path();
-            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            let Some(coords) = mapsquare_coords(name) else {
-                continue;
-            };
-            maps.push((path, coords));
-        }
-        maps.sort_by(|left, right| left.0.cmp(&right.0));
-        Ok(maps)
     }
 
     /// Admit one mapsquare's active placements in packed-map order.
     fn admit_map(
         &mut self,
-        path: &Path,
-        (mx, mz): (i32, i32),
+        square: &ParsedMapSquare,
         loc_types: &[LocType],
         next_placed_id: &mut u32,
     ) -> Result<(), NavWorldError> {
-        let text = fs::read_to_string(path).map_err(|source| NavWorldError::ReadMap {
-            path: path.to_path_buf(),
-            source,
-        })?;
-        let mut placements = parse_jm2_locs_ordered(&text, mx, mz);
+        let mut placements = parse_jm2_locs_ordered(&square.text, square.x, square.z);
         placements.sort_unstable_by_key(|(placement, raw_coord)| (placement.id, *raw_coord));
         for (placement, _) in placements {
-            self.admit_placement(path, placement, loc_types, next_placed_id)?;
+            self.admit_placement(&square.path, placement, loc_types, next_placed_id)?;
         }
         Ok(())
     }

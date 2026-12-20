@@ -453,6 +453,22 @@ impl RenderModel {
         self.resize_render_charge(budget, self.as_ref().retained_bytes())
     }
 
+    pub fn try_prepare_owned_for_anim(&mut self, budget: &ByteBudget) -> Result<(), RenderLimit> {
+        if self.face_alpha.is_none() {
+            let alpha_bytes = (self.num_faces as usize)
+                .checked_mul(std::mem::size_of::<i32>())
+                .ok_or_else(|| Model::render_error_for_overflow(budget))?;
+            let peak = self
+                .as_ref()
+                .retained_bytes()
+                .checked_add(alpha_bytes)
+                .ok_or_else(|| Model::render_error_for_overflow(budget))?;
+            self.resize_render_charge(budget, peak)?;
+        }
+        self.prepare_owned_for_anim();
+        self.resize_render_charge(budget, self.as_ref().retained_bytes())
+    }
+
     pub fn try_prepare_anim_for_render(&mut self, budget: &ByteBudget) -> Result<(), RenderLimit> {
         let vertex_bytes = Model::checked_label_table_bytes(self.vertex_label.as_ref())
             .ok_or_else(|| Model::render_error_for_overflow(budget))?;

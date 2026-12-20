@@ -59,7 +59,8 @@ mod producers;
 use derive::edge_order;
 use door_geometry::*;
 pub(crate) use index::{
-    loc_ids_by_name, loc_positions, npc_positions, visit_loc_configs, Placement,
+    loc_ids_by_name, loc_positions, loc_positions_parsed, npc_positions, npc_positions_parsed,
+    visit_loc_configs, Placement,
 };
 pub(crate) use members_guard::require_members_guards;
 use observable::ObservableGates;
@@ -88,21 +89,22 @@ pub enum NavShadowError {
 }
 
 /// Load the interpreter program and immutable map world for one shadow run.
-pub(crate) fn load_nav_shadow(
+pub(crate) fn load_nav_shadow_parsed(
     engine: &Path,
     content_root: &Path,
-    maps_dir: &Path,
+    squares: &[crate::pack::ParsedMapSquare],
     loc_types: &[LocType],
     client_varbits: &[u8],
     revision: u16,
 ) -> Result<NavShadow, NavShadowError> {
     let program =
         Program::load(engine, content_root, client_varbits).map_err(NavShadowError::Program)?;
-    let world = nav_world::NavWorld::load(maps_dir, content_root, loc_types).map_err(|source| {
-        NavShadowError::World {
-            detail: source.to_string(),
-        }
-    })?;
+    let world =
+        nav_world::NavWorld::load_parsed(content_root, squares, loc_types).map_err(|source| {
+            NavShadowError::World {
+                detail: source.to_string(),
+            }
+        })?;
     let profile = match revision {
         274 => EngineProfile::R274,
         289 => EngineProfile::R289,
@@ -128,6 +130,7 @@ pub(crate) struct BakeInputs<'a> {
     pub(crate) content_root: &'a Path,
     pub(crate) loc_defs: &'a LocDefs,
     pub(crate) collision: &'a WorldCollision,
+    pub(crate) squares: Option<&'a [crate::pack::ParsedMapSquare]>,
     pub(crate) preloaded_doors: Option<(&'a HashSet<i32>, &'a [PathBuf])>,
     pub(crate) quests: Option<&'a QuestSource<'a>>,
     pub(crate) game_data: Option<&'a api::game_data::SelectedGameData>,
@@ -164,6 +167,7 @@ pub fn derive_transports(
             content_root,
             loc_defs,
             collision,
+            squares: None,
             preloaded_doors: None,
             quests: None,
             game_data: None,

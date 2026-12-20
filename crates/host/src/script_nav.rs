@@ -1,4 +1,5 @@
 use super::route_inspect;
+use super::{nav_cell, NavCell, NavWall};
 use crate::walk_plan::PendingBankFetch;
 use crate::walk_plan::RouteOutcome;
 use crate::walk_plan::RoutePath;
@@ -14,7 +15,6 @@ use nav_planner::world::NavWorld;
 use nav_planner::zones::ZoneExempt;
 use nav_planner::zones::ZoneKey;
 use nav_planner::WorldState;
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -60,7 +60,9 @@ pub(crate) use walk_progress::*;
 
 pub(crate) use nav_bot::CompatWalkBot;
 pub(in crate::script_runtime) use nav_lifecycle::preserve_recovery_walk_identity;
-pub(crate) use nav_lifecycle::{hold_script_nav, reset_script_nav, take_carried_walk};
+pub(crate) use nav_lifecycle::{
+    hold_script_nav, reset_script_nav, reset_script_nav_named, take_carried_walk,
+};
 pub(crate) use route_exclusions::{
     blocked_zone_detail, resolve_route_exclusions, zone_witness_items,
 };
@@ -289,7 +291,8 @@ pub(crate) struct CarriedWalk {
 pub(crate) struct ScriptWalkArm {
     pub(crate) here: Option<(i32, i32, i32)>,
     pub(crate) world: Option<Arc<NavWorld>>,
-    pub(crate) navs: Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    /// The slot's own nav cell; the arm never touches the wall.
+    pub(crate) nav: Arc<NavCell>,
     pub(crate) name: String,
     /// The slot's gating facts at arm time; `None` when no player is decoded,
     /// and the route job then searches the fail-closed empty [`WorldState`].

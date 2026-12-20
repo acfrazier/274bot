@@ -1,5 +1,8 @@
 //! Test-only host receipts and coordination for ignored LIVE cells.
-use crate::{script_runtime::script_slot, Play};
+use crate::{
+    script_runtime::{nav_cell, script_slot},
+    Play,
+};
 
 #[cfg(any(test, feature = "test-support"))]
 use crate::script_runtime::ScriptWall;
@@ -52,9 +55,9 @@ impl Play {
     #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub fn script_live_follow_request_id(&self, name: &str) -> Option<u64> {
-        self.nav.navs.lock().ok()?.get(name).and_then(|bot| {
-            (bot.walk_request_id != 0 && bot.walk_work_live()).then_some(bot.walk_request_id)
-        })
+        let nav = nav_cell(&self.nav.navs, name)?;
+        let bot = nav.lock().ok()?;
+        (bot.walk_request_id != 0 && bot.walk_work_live()).then_some(bot.walk_request_id)
     }
 
     /// Dispatch the existing compat `AbortWalk` row for one exact logical walk.
@@ -122,8 +125,8 @@ impl Play {
                 "error": slot.last_error(),
             })
         });
-        let navs = self.nav.navs.lock().expect("navs mutex poisoned");
-        let nav = navs.get(name).map(|bot| {
+        let nav = nav_cell(&self.nav.navs, name).map(|cell| {
+            let bot = cell.lock().expect("navs mutex poisoned");
             serde_json::json!({
                 "armed": bot.script_walk_armed(),
                 "route": bot.has_route(),

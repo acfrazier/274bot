@@ -307,7 +307,7 @@ impl LeverPass<'_> {
             return None;
         };
         if !crossing_blocked(collision, gate.at, wall.angle_dir)
-            || !crossing_free(&open_collision, gate.at, wall.angle_dir)
+            || !crossing_free(collision, Some(&open_collision), gate.at, wall.angle_dir)
         {
             bump(skipped, SKIP_LEVER_GATE_NO_OPEN, 1);
             return None;

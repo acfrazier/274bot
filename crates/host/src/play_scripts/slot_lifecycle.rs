@@ -1,18 +1,18 @@
 //! Shared slot lifecycle transactions for script Stops: the guarded stop,
 //! the bank-pick invalidation and the published-status retirement they end
 //! with.
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use crate::play_status::lock_statuses;
-use crate::script_runtime::{reset_script_nav, script_slot, NavBot, ScriptWall};
+use crate::script_runtime::{nav_cell, reset_script_nav_named, script_slot, NavWall, ScriptWall};
 
-pub(super) fn invalidate_bank_pick(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
-) {
-    if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
-        bot.aux.bank_pick.reset();
+pub(super) fn invalidate_bank_pick(navs: &NavWall, name: &str) {
+    if let Some(nav) = nav_cell(navs, name) {
+        nav.lock()
+            .expect("navs mutex poisoned")
+            .aux
+            .bank_pick
+            .reset();
     }
 }
 
@@ -51,7 +51,7 @@ pub(super) fn post_script_stop_if(
 pub(super) struct StopWorld<'a> {
     pub(super) scripts: &'a ScriptWall,
     pub(super) teams: &'a script::team::TeamHub,
-    pub(super) navs: &'a Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    pub(super) navs: &'a NavWall,
     pub(super) statuses: &'a Arc<Mutex<Vec<crate::SlotStatus>>>,
 }
 
@@ -89,7 +89,7 @@ pub(super) fn stop_script_slot(
     }
     slot.stop();
     end_neural();
-    reset_script_nav(navs, name, None);
+    reset_script_nav_named(navs, name, None);
     drop(slot);
     crate::script_team::forget(teams, name);
     retire_script_run_status(statuses, name);

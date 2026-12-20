@@ -1,7 +1,6 @@
 use super::super::script_nav::CompatWalkBot;
-use super::super::{NavBot, ScriptRouteExclusions};
+use super::super::{NavBot, NavCell, ScriptRouteExclusions};
 use api::snapshot::{GameSnapshot, WorldTile};
-use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The host's fail-closed accept gate for a clue duel `DuelAccept`: the
@@ -97,18 +96,15 @@ pub(super) fn route_exclusions(
 /// publishes one outer terminal before it releases that owner's seat.
 pub(crate) fn retire_logical_walk(
     slot: Option<&mut script::SlotScript>,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     request_id: Option<u64>,
     end: script::native::WalkEnd,
 ) -> bool {
     if request_id == Some(0) {
         return false;
     }
-    let mut navs = navs.lock().expect("navs mutex poisoned");
-    let Some(bot) = navs.get_mut(name) else {
-        return false;
-    };
+    let mut guard = nav.lock().expect("navs mutex poisoned");
+    let bot = &mut *guard;
     let compat_id = match request_id {
         Some(request_id) => bot
             .compat_walk_request_id()
@@ -185,16 +181,14 @@ fn retire_native_walk(
 
 /// Same compat identity and route after a reconnect carry was re-armed.
 pub(super) fn already_following(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     request_id: u64,
     key: (WorldTile, i32, bool, bool, bool),
     exclusions: &ScriptRouteExclusions,
 ) -> bool {
     request_id != 0
-        && navs
+        && nav
             .lock()
             .expect("navs mutex poisoned")
-            .get(name)
-            .is_some_and(|bot| bot.compat_walk_is_following(request_id, key, exclusions))
+            .compat_walk_is_following(request_id, key, exclusions)
 }

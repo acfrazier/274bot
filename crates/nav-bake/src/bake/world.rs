@@ -12,10 +12,10 @@ use client_adapter::config::Cache;
 use client_adapter::io::JagFile;
 
 use crate::canlight;
-use crate::collision::bake_from_maps;
 use crate::pack::{
-    derive_banks, encode_canlight_sidecar, encode_flags_sidecar, encode_reach_sidecar,
-    encode_with_atlas_and_compact, produce_multiway_keys_from_path, SidecarSections,
+    derive_banks_parsed, encode_canlight_sidecar, encode_flags_sidecar, encode_reach_sidecar,
+    encode_with_atlas_and_compact, produce_multiway_keys_from_path, ParsedMapSquare,
+    SidecarSections,
 };
 use crate::transport::{
     assert_transmitted_varp_reqs, derive_transports_for_bake, require_members_guards,
@@ -35,7 +35,12 @@ use super::zone_table::{self, DerivedZones};
 pub fn bake_world(request: &BakeRequest<'_>) -> Result<BakedNav, crate::GenerationError> {
     let mut notes = Vec::new();
     let content = load_content_phase(request, &mut notes)?;
-    let mut collision = bake_collision(request, &content.loc_defs, &content.door_ids)?;
+    let squares = ParsedMapSquare::load(request.maps_dir).map_err(|source| {
+        crate::GenerationError::CollisionBake {
+            source: Box::new(source.into()),
+        }
+    })?;
+    let mut collision = bake_collision(&squares, &content.loc_defs, &content.door_ids)?;
     let walkable = walkable_tiles(&collision);
     let (game_data, quest_facts) = selected_game_data(request.revision, request.game_data_dir)?;
     let quest_source = crate::transport::QuestSource {
@@ -44,25 +49,29 @@ pub fn bake_world(request: &BakeRequest<'_>) -> Result<BakedNav, crate::Generati
     let shadow = load_nav_shadow(
         request,
         content.content_root,
+        &squares,
         &content.loc_types,
         content.client_varbits.as_deref(),
     )?;
-    let mut transport = derive_transport_phase(
+    let (mut transport, transport_notes) = derive_transport_phase(
         &content,
         &collision,
+        &squares,
         &quest_source,
         &game_data,
         shadow,
-        &mut notes,
     )?;
-    let banks = derive_banks(
+    notes.extend(transport_notes);
+    let banks = derive_banks_parsed(
         content.content_root,
         request.game_data_dir,
         request.revision.unwrap_or(274),
+        &squares,
     )?;
     let sidecars = bake_sidecars(
         request,
         content.content_root,
+        &squares,
         &mut collision,
         &mut transport.graph,
         &content.loc_defs,
@@ -77,6 +86,7 @@ pub fn bake_world(request: &BakeRequest<'_>) -> Result<BakedNav, crate::Generati
     let pois = produce_pois(
         request,
         content.content_root,
+        &squares,
         &content.npc_types,
         &content.loc_types,
     )?;
@@ -151,11 +161,11 @@ fn load_content_phase<'a>(
 
 /// Bake the collision from the map files and the resolved door/config records.
 fn bake_collision(
-    request: &BakeRequest<'_>,
+    squares: &[ParsedMapSquare],
     loc_defs: &LocDefs,
     door_ids: &HashSet<i32>,
 ) -> Result<WorldCollision, crate::GenerationError> {
-    bake_from_maps(request.maps_dir, loc_defs, door_ids).map_err(|source| {
+    crate::collision::bake_from_parsed(squares, loc_defs, door_ids).map_err(|source| {
         crate::GenerationError::CollisionBake {
             source: Box::new(source),
         }
@@ -175,25 +185,29 @@ struct TransportPhase {
 fn derive_transport_phase(
     content: &ContentPhase<'_>,
     collision: &WorldCollision,
+    squares: &[ParsedMapSquare],
     quest_source: &crate::transport::QuestSource<'_>,
     game_data: &api::game_data::SelectedGameData,
     shadow: Option<crate::transport::NavShadow>,
-    notes: &mut Vec<String>,
-) -> Result<TransportPhase, crate::GenerationError> {
+) -> Result<(TransportPhase, Vec<String>), crate::GenerationError> {
     let (mut graph, audit, nav_shadow) =
-        derive_validated_transports(content, collision, quest_source, game_data, shadow)?;
-    let derived_zones = zone_table::derive_zone_table(
-        content.content_root,
+        derive_validated_transports(content, collision, squares, quest_source, game_data, shadow)?;
+    let derived_zones = zone_table::derive_zone_table_parsed(
+        zone_table::ParsedZoneSources {
+            content_root: content.content_root,
+            squares,
+            npc_types: &content.npc_types,
+            door_ids: &content.door_ids,
+            opened_door_ids: &content.opened_door_ids,
+        },
         collision,
         &graph,
-        &content.npc_types,
-        &content.door_ids,
-        &content.opened_door_ids,
     )?;
-    push_zone_notes(notes, &derived_zones);
+    let mut notes = Vec::new();
+    push_zone_notes(&mut notes, &derived_zones);
     graph.zones = Some(derived_zones.table);
-    push_transport_audit_notes(notes, &audit);
-    Ok(TransportPhase { graph, nav_shadow })
+    push_transport_audit_notes(&mut notes, &audit);
+    Ok((TransportPhase { graph, nav_shadow }, notes))
 }
 
 /// Revision 377 collision LocDefs need the engine's packed server location
@@ -314,6 +328,7 @@ fn decode_377_config(
 fn load_nav_shadow(
     request: &BakeRequest<'_>,
     content_root: &Path,
+    squares: &[ParsedMapSquare],
     loc_types: &[client_adapter::config::LocType],
     client_varbits: Option<&[u8]>,
 ) -> Result<Option<crate::transport::NavShadow>, crate::GenerationError> {
@@ -324,10 +339,10 @@ fn load_nav_shadow(
         client_varbits.ok_or_else(|| crate::GenerationError::NavShadowVarbitsMissing {
             path: request.config_jag.to_path_buf(),
         })?;
-    let shadow = crate::transport::load_nav_shadow(
+    let shadow = crate::transport::load_nav_shadow_parsed(
         request.engine_dir,
         content_root,
-        request.maps_dir,
+        squares,
         loc_types,
         client_varbits,
         request.revision.unwrap_or(274),
@@ -341,6 +356,7 @@ fn load_nav_shadow(
 fn derive_validated_transports(
     content: &ContentPhase<'_>,
     collision: &WorldCollision,
+    squares: &[ParsedMapSquare],
     quest_source: &crate::transport::QuestSource<'_>,
     game_data: &api::game_data::SelectedGameData,
     shadow: Option<crate::transport::NavShadow>,
@@ -358,6 +374,7 @@ fn derive_validated_transports(
             content_root: content.content_root,
             loc_defs: &content.loc_defs,
             collision,
+            squares: Some(squares),
             preloaded_doors: Some(doors),
             quests: Some(quest_source),
             game_data: Some(game_data),
@@ -433,6 +450,7 @@ struct SidecarBytes {
 fn bake_sidecars(
     request: &BakeRequest<'_>,
     content_root: &Path,
+    squares: &[ParsedMapSquare],
     collision: &mut WorldCollision,
     graph: &mut nav_planner::transport::TransportGraphBuilder,
     loc_defs: &LocDefs,
@@ -443,17 +461,21 @@ fn bake_sidecars(
         .as_ref()
         .expect("bake_from_maps always stamps raw flags");
     let canlight_bits =
-        canlight::bake_canlight(collision, flags_ref, request.maps_dir, loc_defs, &zones)?;
+        canlight::bake_canlight_parsed(collision, flags_ref, squares, loc_defs, &zones)
+            .map_err(crate::GenerationError::Canlight)?;
     let multiway_path = request.maps_dir.join("multiway.csv");
     graph.multiway = produce_multiway_keys_from_path(&multiway_path)?;
     let compact = graph.clone().build_indexed(collision);
-    let atlas = crate::reachability::bake_atlas_with_compact(
+    let reach_bits = bake_reach(collision, &compact);
+    let atlas = crate::reachability::bake_atlas_parsed(
         collision,
         graph,
         &compact,
-        request.maps_dir,
+        squares,
         loc_defs,
-    )?;
+        &reach_bits,
+    )
+    .map_err(|source| crate::GenerationError::PackEncodeFailed { source })?;
     let flags = collision
         .flags
         .take()
@@ -461,7 +483,6 @@ fn bake_sidecars(
     let flags_bytes =
         encode_flags_sidecar(collision.origin, collision.width, collision.height, &flags);
     drop(flags);
-    let reach_bits = bake_reach(collision, &compact);
     let reach_bytes = encode_reach_sidecar(
         collision.origin,
         collision.width,
@@ -509,12 +530,13 @@ fn parse_bank_zones(
 fn produce_pois(
     request: &BakeRequest<'_>,
     content_root: &Path,
+    squares: &[ParsedMapSquare],
     npc_types: &[client_adapter::config::NpcType],
     loc_types: &[client_adapter::config::LocType],
 ) -> Result<Option<Vec<u8>>, crate::GenerationError> {
     request
         .revision
-        .map(|revision| navpois_bytes(revision, content_root, npc_types, loc_types))
+        .map(|revision| navpois_bytes(revision, content_root, squares, npc_types, loc_types))
         .transpose()
 }
 
@@ -522,15 +544,19 @@ fn produce_pois(
 fn navpois_bytes(
     revision: u16,
     content_root: &Path,
+    squares: &[ParsedMapSquare],
     npcs: &[client_adapter::config::NpcType],
     locs: &[client_adapter::config::LocType],
 ) -> Result<Vec<u8>, crate::GenerationError> {
-    crate::services::produce_navpois(&crate::services::ProduceRequest {
-        revision,
-        content_root,
-        npcs,
-        locs,
-    })
+    crate::services::produce_navpois_parsed(
+        &crate::services::ProduceRequest {
+            revision,
+            content_root,
+            npcs,
+            locs,
+        },
+        squares,
+    )
     .map(|produced| produced.bytes)
 }
 

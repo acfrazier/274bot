@@ -4,7 +4,7 @@ use super::ComponentContext;
 impl Client {
     pub(super) fn add_button_options(
         &mut self,
-        child: &IfTypeOwned,
+        child: &IfTypeView<'_>,
         child_x: i32,
         child_y: i32,
         context: &ComponentContext,
@@ -56,7 +56,7 @@ impl Client {
     // TS 9798-9807: a friend/ignore-list component
     // overrides the button text with Remove/Message
     // options; otherwise the label fires IF_BUTTON.
-    fn add_ok_button_options(&mut self, child: &IfTypeOwned) {
+    fn add_ok_button_options(&mut self, child: &IfTypeView<'_>) {
         let mut override_ = false;
         if child.client_code != 0 {
             override_ = self.add_social_options(child);
@@ -77,7 +77,7 @@ impl Client {
 
     // prefix is the first word of `target_verb`
     // (TS 9808-9811)
-    fn add_target_button_option(&mut self, child: &IfTypeOwned) {
+    fn add_target_button_option(&mut self, child: &IfTypeView<'_>) {
         let mut prefix = child.target_verb.clone();
         if let Some(space) = prefix.find(' ') {
             prefix.truncate(space);
@@ -87,7 +87,12 @@ impl Client {
     }
 }
 
-fn button_hit(child: &IfTypeOwned, child_x: i32, child_y: i32, context: &ComponentContext) -> bool {
+fn button_hit(
+    child: &IfTypeView<'_>,
+    child_x: i32,
+    child_y: i32,
+    context: &ComponentContext,
+) -> bool {
     context.mouse_x >= child_x
         && context.mouse_y >= child_y
         && context.mouse_x < child_x + child.width

@@ -15,12 +15,13 @@ use std::path::Path;
 
 use super::bank::{analyse_bank_handlers, BankAnalysis};
 use super::config::{bind_pack_ids, pack_ids, NamedConfig};
-use super::maps::{scan_maps, LocHit, NpcHit};
+use super::maps::{scan_maps_parsed, LocHit, NpcHit};
 use super::pois::{
     emit_label_records, entity_loc, entity_npc, evidence_eq, mapfunction, poi_record, push_issue,
     source_service, text, unresolved_rows,
 };
 use super::scripts::load_script_tree;
+use crate::pack::ParsedMapSquare;
 
 pub struct ProduceRequest<'a> {
     pub revision: u16,
@@ -37,7 +38,16 @@ pub struct ProducedPois {
 pub fn produce_navpois(
     request: &ProduceRequest<'_>,
 ) -> Result<ProducedPois, crate::GenerationError> {
-    let document = build_document(request)
+    let squares = ParsedMapSquare::load_services(&request.content_root.join("maps"))
+        .map_err(|detail| crate::GenerationError::PoisSourceInvalid { detail })?;
+    produce_navpois_parsed(request, &squares)
+}
+
+pub(crate) fn produce_navpois_parsed(
+    request: &ProduceRequest<'_>,
+    squares: &[ParsedMapSquare],
+) -> Result<ProducedPois, crate::GenerationError> {
+    let document = build_document(request, squares)
         .map_err(|detail| crate::GenerationError::PoisSourceInvalid { detail })?;
     let bytes = document
         .encode_navpois()
@@ -48,7 +58,10 @@ pub fn produce_navpois(
     })
 }
 
-fn build_document(request: &ProduceRequest<'_>) -> Result<ServicePois, String> {
+fn build_document(
+    request: &ProduceRequest<'_>,
+    squares: &[ParsedMapSquare],
+) -> Result<ServicePois, String> {
     let npc_ids = pack_ids(request.content_root, "npc.pack");
     let loc_ids = pack_ids(request.content_root, "loc.pack");
     let tree = load_script_tree(request.content_root)?;
@@ -62,7 +75,7 @@ fn build_document(request: &ProduceRequest<'_>) -> Result<ServicePois, String> {
     let interesting_npcs = interesting_npc_ids(request, &analysis);
     let interesting_locs = interesting_loc_ids(request, &analysis);
     let (map_count, _total_npc_spawns, npc_hits, loc_hits) =
-        scan_maps(request.content_root, &interesting_npcs, &interesting_locs)?;
+        scan_maps_parsed(squares, &interesting_npcs, &interesting_locs)?;
 
     let mut unresolved = unresolved_issues(&analysis, &npc_ids, &npc_hits);
     let mut records = Vec::new();

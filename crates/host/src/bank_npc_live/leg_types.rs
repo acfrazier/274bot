@@ -1,9 +1,8 @@
-use super::super::{NavBot, ProfileOptions, SlotStatus, WalkArm};
+use super::super::{NavCell, ProfileOptions, SlotStatus, WalkArm};
 use api::snapshot::{GameSnapshot, WorldTile};
 use client_adapter::client_types::MiniMenuAction;
 use nav_planner::bank_fetch::BankStep;
 use nav_planner::world::NavWorld;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -193,7 +192,7 @@ pub(super) struct Live {
     pub(super) full: Arc<NavWorld>,
     pub(super) booths: Arc<NavWorld>,
     pub(super) snap: GameSnapshot,
-    pub(super) navs: Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    pub(super) nav: Arc<NavCell>,
     pub(super) statuses: Arc<std::sync::Mutex<Vec<SlotStatus>>>,
     pub(super) arm: WalkArm,
     pub(super) run: LegRun,
@@ -213,11 +212,12 @@ impl Live {
     pub(super) fn session_front(&self, owner: Owner) -> Option<Option<BankStep>> {
         match owner {
             Owner::Script => self
-                .navs
+                .nav
                 .lock()
                 .expect("navs mutex poisoned")
-                .get(&self.name)
-                .and_then(|bot| bot.aux.bank_fetch.as_ref())
+                .aux
+                .bank_fetch
+                .as_ref()
                 .map(|p| p.steps.front().cloned()),
             Owner::Panel => self
                 .arm

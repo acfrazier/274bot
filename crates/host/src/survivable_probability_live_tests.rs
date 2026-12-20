@@ -1,5 +1,4 @@
 //! Real Engine-L probability admission cells. Only account state is seeded.
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -17,7 +16,7 @@ use script::native::RiskPolicy;
 use serde_json::{json, Value};
 
 use super::{assess, capture, condition_tables, permits, Admission};
-use crate::script_runtime::NavBot;
+use crate::script_runtime::NavCell;
 use crate::{ProfileOptions, SharedClientTemplate, SlotStatus};
 
 #[derive(Default)]
@@ -43,7 +42,7 @@ struct Rig {
     snapshot: GameSnapshot,
     pump: crate::Pump,
     world: Arc<NavWorld>,
-    navs: Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    nav: Arc<NavCell>,
     statuses: Arc<Mutex<Vec<SlotStatus>>>,
     name: String,
     members: bool,
@@ -66,8 +65,7 @@ impl Rig {
         crate::publish_snapshot(&mut self.snapshot, &self.client, drain);
         let ingame = self.snapshot.ingame();
         {
-            let mut navs = self.navs.lock().unwrap();
-            let bot = navs.get_mut(&self.name).unwrap();
+            let mut bot = self.nav.lock().unwrap();
             if ingame && !self.was_ingame {
                 bot.guard.condition.session_started(
                     self.snapshot.tick(),
@@ -86,7 +84,7 @@ impl Rig {
                     name: &self.name,
                     here: self.snapshot.tile(),
                     snapshot: &self.snapshot,
-                    navs: &self.navs,
+                    nav: &self.nav,
                     statuses: &self.statuses,
                     world: Some(&self.world),
                     hold: false,
@@ -98,8 +96,7 @@ impl Rig {
         }
         if self.snapshot.tick() != self.last_recorded {
             self.last_recorded = self.snapshot.tick();
-            let navs = self.navs.lock().unwrap();
-            let bot = &navs[&self.name];
+            let bot = self.nav.lock().unwrap();
             let fact = bot.guard.condition.published();
             let hits = self.client.local_player().map(|player| {
                 json!({
@@ -218,11 +215,7 @@ impl Rig {
                     .side_tabs()
                     .iter()
                     .any(|tab| tab.index == 3 && tab.available)
-                && rig.navs.lock().unwrap()[&rig.name]
-                    .guard
-                    .condition
-                    .current()
-                    .is_some()
+                && rig.nav.lock().unwrap().guard.condition.current().is_some()
         });
     }
 
@@ -296,10 +289,7 @@ fn prepare(
         snapshot: GameSnapshot::new(),
         pump: crate::Pump::new(),
         world: template.world().unwrap(),
-        navs: Arc::new(crate::SharedMutex::new(HashMap::from([(
-            name.into(),
-            NavBot::default(),
-        )]))),
+        nav: Arc::new(NavCell::default()),
         statuses: Arc::new(Mutex::new(Vec::new())),
         name: name.into(),
         members: profile.map_members(),
@@ -373,7 +363,7 @@ fn prepare(
                 map_members: rig.members,
                 off_debt: false,
             },
-            rig.navs.lock().unwrap()[name].guard.condition.current(),
+            rig.nav.lock().unwrap().guard.condition.current(),
             None,
         );
         input.hp == hp && input.hp_max == hp && input.defence == 40 && !input.missing_facts()
@@ -384,7 +374,7 @@ fn prepare(
             map_members: rig.members,
             off_debt: false,
         },
-        rig.navs.lock().unwrap()[name].guard.condition.current(),
+        rig.nav.lock().unwrap().guard.condition.current(),
         None,
     );
     assert_eq!(input.worn_defence, [188, 202, 198, 190]);
@@ -430,10 +420,7 @@ fn exercise(rig: &mut Rig, cell: Cell, receipt: &mut Value) {
             map_members: rig.members,
             off_debt: false,
         },
-        rig.navs.lock().unwrap()[&rig.name]
-            .guard
-            .condition
-            .current(),
+        rig.nav.lock().unwrap().guard.condition.current(),
         None,
     );
     let admission = Admission::manual(
@@ -474,8 +461,7 @@ fn exercise(rig: &mut Rig, cell: Cell, receipt: &mut Value) {
     assert!(assessment.bound <= script::combat::risk::consts::DEATH_BOUND);
     assert!(permits(&route, &rig.world, &admission, &assessment));
     {
-        let mut navs = rig.navs.lock().unwrap();
-        let bot = navs.get_mut(&rig.name).unwrap();
+        let mut bot = rig.nav.lock().unwrap();
         bot.route = Some(Arc::clone(&route));
         bot.requested_route = Some((cell.destination, 0, false, false, false, ZoneExempt::NONE));
         bot.route_generation = 1;
@@ -489,16 +475,15 @@ fn exercise(rig: &mut Rig, cell: Cell, receipt: &mut Value) {
     let watchdog = Instant::now() + Duration::from_secs(1200);
     loop {
         rig.frame(true);
-        let hp = rig.navs.lock().unwrap()[&rig.name]
-            .guard
-            .condition
-            .published()
-            .hp;
+        let hp = rig.nav.lock().unwrap().guard.condition.published().hp;
         if hp == 0 {
             receipt["deaths"] = json!(1);
             panic!("death observed during the accepted walk");
         }
-        let refusal = rig.navs.lock().unwrap()[&rig.name]
+        let refusal = rig
+            .nav
+            .lock()
+            .unwrap()
             .risk_refusal
             .as_deref()
             .map(|(_, refusal)| refusal.clone());
@@ -524,13 +509,7 @@ fn exercise(rig: &mut Rig, cell: Cell, receipt: &mut Value) {
         assert!(Instant::now() < watchdog, "walk watchdog expired");
         std::thread::sleep(Duration::from_millis(20));
     }
-    receipt["arrival_hp"] = json!(
-        rig.navs.lock().unwrap()[&rig.name]
-            .guard
-            .condition
-            .published()
-            .hp
-    );
+    receipt["arrival_hp"] = json!(rig.nav.lock().unwrap().guard.condition.published().hp);
 }
 
 fn save(directory: &Path, rig: &Rig, receipt: &mut Value, log_start: usize) {

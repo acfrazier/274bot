@@ -4,6 +4,29 @@ fn copy_face_allocation(values: Option<&Vec<i32>>, faces: i32) -> Vec<i32> {
     values.map_or_else(|| vec![0; faces as usize], Clone::clone)
 }
 
+fn copy_vec_into<T: Clone>(dst: &mut Option<Vec<T>>, src: Option<&Vec<T>>) {
+    match src {
+        Some(values) => {
+            let buffer = dst.get_or_insert_with(Vec::new);
+            buffer.clone_from(values);
+        }
+        None => *dst = Some(Vec::new()),
+    }
+}
+
+fn copy_face_alpha_into(dst: &mut Option<Vec<i32>>, src: Option<&Vec<i32>>, faces: i32) {
+    match src {
+        Some(values) => {
+            let buffer = dst.get_or_insert_with(Vec::new);
+            buffer.clone_from(values);
+        }
+        None => {
+            let buffer = dst.get_or_insert_with(Vec::new);
+            buffer.resize(faces as usize, 0);
+        }
+    }
+}
+
 fn default_normals(count: i32) -> Vec<Option<PointNormal>> {
     (0..count).map(|_| Some(PointNormal::default())).collect()
 }
@@ -69,41 +92,51 @@ impl Model {
         model.max_z = src.max_z;
     }
 
-    pub fn copy_for_anim(src: &Model, _flags: AnimCopyFlags) -> Model {
+    /// Copy geometry into `self`, reusing existing `Vec` capacities.
+    /// Matches fresh-temp `copy_for_anim` semantics: normals and bounds
+    /// are reset rather than inherited from a previous cached lighting pass.
+    pub fn copy_for_anim_into(&mut self, src: &Model, _flags: AnimCopyFlags) {
+        self.num_points = src.num_points;
+        self.num_faces = src.num_faces;
+        self.num_t = src.num_t;
+
+        copy_vec_into(&mut self.point_x, src.point_x.as_ref());
+        copy_vec_into(&mut self.point_y, src.point_y.as_ref());
+        copy_vec_into(&mut self.point_z, src.point_z.as_ref());
+        copy_vec_into(&mut self.face_colour, src.face_colour.as_ref());
+
+        copy_face_alpha_into(&mut self.face_alpha, src.face_alpha.as_ref(), src.num_faces);
+
+        self.vertex_label.clone_from(&src.vertex_label);
+        self.face_label.clone_from(&src.face_label);
+        self.face_render_type.clone_from(&src.face_render_type);
+        self.face_vertex_a.clone_from(&src.face_vertex_a);
+        self.face_vertex_b.clone_from(&src.face_vertex_b);
+        self.face_vertex_c.clone_from(&src.face_vertex_c);
+        self.face_priority.clone_from(&src.face_priority);
+        self.priority = src.priority;
+        self.face_texture_p.clone_from(&src.face_texture_p);
+        self.face_texture_m.clone_from(&src.face_texture_m);
+        self.face_texture_n.clone_from(&src.face_texture_n);
+
+        // Fresh-temp semantics: no cached lighting or stale bounds survive.
+        self.point_normal = None;
+        self.shared_point_normal = None;
+        self.min_y = 0;
+        self.max_y = 0;
+        self.min_x = 0;
+        self.max_x = 0;
+        self.min_z = 0;
+        self.max_z = 0;
+        self.radius = 0;
+        self.min_depth = 0;
+        self.max_depth = 0;
+    }
+
+    pub fn copy_for_anim(src: &Model, flags: AnimCopyFlags) -> Model {
         let mut model = Model::default();
         lock_store().loaded += 1;
-
-        model.num_points = src.num_points;
-        model.num_faces = src.num_faces;
-        model.num_t = src.num_t;
-
-        model.point_x = Some(src.point_x.as_ref().map_or_else(Vec::new, |p| p.clone()));
-        model.point_y = Some(src.point_y.as_ref().map_or_else(Vec::new, |p| p.clone()));
-        model.point_z = Some(src.point_z.as_ref().map_or_else(Vec::new, |p| p.clone()));
-
-        model.face_colour = Some(
-            src.face_colour
-                .as_ref()
-                .map_or_else(Vec::new, |f| f.clone()),
-        );
-
-        model.face_alpha = Some(match &src.face_alpha {
-            Some(fa) => fa.clone(),
-            None => vec![0; src.num_faces as usize],
-        });
-
-        model.vertex_label.clone_from(&src.vertex_label);
-        model.face_label.clone_from(&src.face_label);
-        model.face_render_type.clone_from(&src.face_render_type);
-        model.face_vertex_a.clone_from(&src.face_vertex_a);
-        model.face_vertex_b.clone_from(&src.face_vertex_b);
-        model.face_vertex_c.clone_from(&src.face_vertex_c);
-        model.face_priority.clone_from(&src.face_priority);
-        model.priority = src.priority;
-        model.face_texture_p.clone_from(&src.face_texture_p);
-        model.face_texture_m.clone_from(&src.face_texture_m);
-        model.face_texture_n.clone_from(&src.face_texture_n);
-
+        model.copy_for_anim_into(src, flags);
         model
     }
 
@@ -171,20 +204,19 @@ impl Model {
         Model::default()
     }
 
-    /// `set(src, shareAlpha)` from client-ts.
-    pub fn set(&mut self, src: &Model, _share_alpha: bool) {
+    /// `set(src, shareAlpha)` from client-ts, reusing existing capacities.
+    /// Matches fresh-temp semantics: normals, raw labels, and bounds fields
+    /// that `set` does not copy are reset rather than kept stale.
+    pub fn set_in_place(&mut self, src: &Model, _share_alpha: bool) {
         self.num_points = src.num_points;
         self.num_faces = src.num_faces;
         self.num_t = src.num_t;
 
-        self.point_x = Some(src.point_x.as_ref().map_or_else(Vec::new, |p| p.clone()));
-        self.point_y = Some(src.point_y.as_ref().map_or_else(Vec::new, |p| p.clone()));
-        self.point_z = Some(src.point_z.as_ref().map_or_else(Vec::new, |p| p.clone()));
+        copy_vec_into(&mut self.point_x, src.point_x.as_ref());
+        copy_vec_into(&mut self.point_y, src.point_y.as_ref());
+        copy_vec_into(&mut self.point_z, src.point_z.as_ref());
 
-        self.face_alpha = Some(match &src.face_alpha {
-            Some(fa) => fa.clone(),
-            None => vec![0; src.num_faces as usize],
-        });
+        copy_face_alpha_into(&mut self.face_alpha, src.face_alpha.as_ref(), src.num_faces);
 
         self.face_render_type.clone_from(&src.face_render_type);
         self.face_colour.clone_from(&src.face_colour);
@@ -201,6 +233,38 @@ impl Model {
         self.face_texture_p.clone_from(&src.face_texture_p);
         self.face_texture_m.clone_from(&src.face_texture_m);
         self.face_texture_n.clone_from(&src.face_texture_n);
+
+        self.reset_uncloned_fields();
+    }
+
+    /// `set(src, shareAlpha)` from client-ts.
+    pub fn set(&mut self, src: &Model, share_alpha: bool) {
+        self.set_in_place(src, share_alpha);
+    }
+
+    /// Prepares an already-owned `Model` in place with the same post-state as
+    /// `temp.set(&model, share_alpha)` without cloning its geometry buffers.
+    pub fn prepare_owned_for_anim(&mut self) {
+        if self.face_alpha.is_none() {
+            self.face_alpha = Some(vec![0; self.num_faces as usize]);
+        }
+        self.reset_uncloned_fields();
+    }
+
+    fn reset_uncloned_fields(&mut self) {
+        self.vertex_label = None;
+        self.face_label = None;
+        self.point_normal = None;
+        self.shared_point_normal = None;
+        self.min_y = 0;
+        self.max_y = 0;
+        self.min_x = 0;
+        self.max_x = 0;
+        self.min_z = 0;
+        self.max_z = 0;
+        self.radius = 0;
+        self.min_depth = 0;
+        self.max_depth = 0;
     }
 
     /// `addPoint(src, vertex)` from client-ts; returns a deduplicated index.

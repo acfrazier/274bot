@@ -1,7 +1,7 @@
 use super::super::*;
 
 impl Client {
-    pub(crate) fn add_social_options(&mut self, component: &IfTypeOwned) -> bool {
+    pub(crate) fn add_social_options(&mut self, component: &IfTypeView<'_>) -> bool {
         let mut client_code = component.client_code;
         if (CC_FRIENDS_START..=CC_FRIENDS_UPDATE_END).contains(&client_code)
             || (CC_FRIENDS2_START..=CC_FRIENDS2_UPDATE_END).contains(&client_code)

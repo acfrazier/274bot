@@ -8,8 +8,8 @@ impl ScriptWalkArm {
         allow_teleports: bool,
         request_id: u64,
     ) {
-        let mut navs = self.navs.lock().expect("navs mutex poisoned");
-        let bot = navs.entry(self.name.clone()).or_default();
+        let mut guard = self.nav.lock().expect("navs mutex poisoned");
+        let bot = &mut *guard;
         bot.note_failure(
             bot.route_generation,
             request_id,
@@ -34,9 +34,9 @@ impl ScriptWalkArm {
         if !authority.live() {
             return;
         }
-        let mut navs = self.navs.lock().expect("navs mutex poisoned");
-        navs.entry(self.name.clone())
-            .or_default()
+        self.nav
+            .lock()
+            .expect("navs mutex poisoned")
             .refuse_native_with_detail(authority, detail);
     }
 

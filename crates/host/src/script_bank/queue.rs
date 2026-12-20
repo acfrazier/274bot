@@ -3,7 +3,6 @@
 //! `queue_admission`, plus the service receipt and route-cost helpers the
 //! settlement and job sides reuse.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::admission::{self, Admission};
@@ -27,7 +26,7 @@ use super::state::{
 /// frame's gating facts.
 #[derive(Clone, Copy)]
 pub(crate) struct BankSlot<'a> {
-    pub(crate) navs: &'a Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
+    pub(crate) nav: &'a crate::script_runtime::NavCell,
     pub(crate) name: &'a str,
     pub(crate) scope: Scope,
     pub(crate) world: &'a Option<Arc<NavWorld>>,
@@ -88,19 +87,17 @@ pub(crate) fn queue_native_bank_pick_scoped(
     input: NativeBankPickInput,
     session_permissions: Option<script::native::WalkPermissions>,
 ) {
-    let BankSlot { navs, name, .. } = slot;
+    let BankSlot { nav, .. } = slot;
     let from = input.request.from;
     let preferences = input.request.preferences;
     let request_id = input.authority.request_id().get();
     let prereq_allow = crate::walk_permissions::native_prereq_allow(
-        navs,
-        name,
+        nav,
         input.request.options,
         session_permissions,
     );
     let (opts, decision) = crate::walk_permissions::native_admission(
-        navs,
-        name,
+        nav,
         script::native::WalkOptions {
             allow_teleports: script::native::WalkBit::Forbid,
             ..input.request.options
@@ -108,17 +105,14 @@ pub(crate) fn queue_native_bank_pick_scoped(
         session_permissions,
         nav_planner::zones::ZoneExempt::NONE,
     );
-    let (condition, off_debt, compat_v1) = navs
-        .lock()
-        .expect("navigation state mutex is not poisoned")
-        .get(name)
-        .map_or((None, false, false), |bot| {
-            (
-                bot.guard.condition.current().copied(),
-                bot.guard.walk_guard_off.is_some(),
-                bot.compat_v1,
-            )
-        });
+    let (condition, off_debt, compat_v1) = {
+        let bot = nav.lock().expect("navigation state mutex is not poisoned");
+        (
+            bot.guard.condition.current().copied(),
+            bot.guard.walk_guard_off.is_some(),
+            bot.compat_v1,
+        )
+    };
     let mut allow = WalkAllow::default();
     allow.food = crate::walk_permissions::walk_may_eat(
         decision,
@@ -161,7 +155,7 @@ pub(crate) fn queue_native_bank_pick_scoped(
 }
 
 pub(crate) fn queue_native_service_pick_scoped(slot: BankSlot<'_>, input: NativeServicePickInput) {
-    let BankSlot { navs, name, .. } = slot;
+    let BankSlot { nav, .. } = slot;
     if !input.authority.live() {
         return;
     }
@@ -169,8 +163,7 @@ pub(crate) fn queue_native_service_pick_scoped(slot: BankSlot<'_>, input: Native
     let request_id = input.authority.request_id().get();
     let session_permissions = input.session_permissions;
     let mut options = crate::walk_permissions::native_admission(
-        navs,
-        name,
+        nav,
         script::native::WalkOptions {
             allow_teleports: script::native::WalkBit::Forbid,
             ..input.request.options

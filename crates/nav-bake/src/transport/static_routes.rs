@@ -391,7 +391,7 @@ fn boat_start_377(
 
 /// One `Talk-to` edge per admitted journey, plus loc-backed gangplanks.
 pub(super) fn boat_edges(
-    content_root: &Path,
+    npc_positions: &HashMap<i32, Vec<index::NpcPlacement>>,
     graph: &mut TransportGraph,
     gates: &ObservableGates,
     audit: &mut VarpGateAudit,
@@ -400,7 +400,7 @@ pub(super) fn boat_edges(
 ) {
     let positions = game_data
         .filter(|data| data.revision() == 377)
-        .map(|_| npc_positions(content_root));
+        .map(|_| npc_positions);
     for r in BOAT_ROUTES {
         let at = if let Some(positions) = &positions {
             let Some(at) = boat_start_377(r, positions) else {

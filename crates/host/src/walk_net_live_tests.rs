@@ -750,12 +750,8 @@ struct RouteSample {
 }
 
 fn route_sample(play: &super::Play, account: &str) -> Option<RouteSample> {
-    let navs = play
-        .nav
-        .navs
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let bot = navs.get(account)?;
+    let cell = crate::script_runtime::nav_cell(&play.nav.navs, account)?;
+    let bot = cell.lock().unwrap_or_else(|error| error.into_inner());
     let route = bot.compact_route.clone().or_else(|| {
         bot.route
             .as_ref()
@@ -802,12 +798,8 @@ fn route_value(sample: &RouteSample, world: &nav_planner::world::NavWorld) -> Op
 }
 
 fn condition_sample(play: &super::Play, account: &str) -> Option<Value> {
-    let navs = play
-        .nav
-        .navs
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let bot = navs.get(account)?;
+    let cell = crate::script_runtime::nav_cell(&play.nav.navs, account)?;
+    let bot = cell.lock().unwrap_or_else(|error| error.into_inner());
     let condition = bot.guard.condition.published();
     Some(json!({
         "tick": condition.tick,
@@ -823,13 +815,10 @@ fn condition_sample(play: &super::Play, account: &str) -> Option<Value> {
 }
 
 fn guard_settled(play: &super::Play, account: &str) -> bool {
-    let navs = play
-        .nav
-        .navs
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    navs.get(account)
-        .is_some_and(|bot| bot.guard.walk_guard.is_none() && bot.guard.walk_guard_off.is_none())
+    crate::script_runtime::nav_cell(&play.nav.navs, account).is_some_and(|cell| {
+        let bot = cell.lock().unwrap_or_else(|error| error.into_inner());
+        bot.guard.walk_guard.is_none() && bot.guard.walk_guard_off.is_none()
+    })
 }
 
 fn collect_observations(
@@ -867,13 +856,12 @@ fn sync_cure_policy(
     };
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        let observed = play
-            .nav
-            .navs
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .get(account)
-            .map(|bot| bot.guard.cure_poison);
+        let observed = crate::script_runtime::nav_cell(&play.nav.navs, account).map(|cell| {
+            cell.lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .guard
+                .cure_poison
+        });
         if observed == Some(expected) {
             return Ok(());
         }
@@ -1030,14 +1018,10 @@ fn result_request_id(result: Option<&Result<WalkReceipt, ActionError>>) -> Optio
 }
 
 fn nav_guard_state(play: &super::Play, account: &str) -> Value {
-    let navs = play
-        .nav
-        .navs
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let Some(bot) = navs.get(account) else {
+    let Some(cell) = crate::script_runtime::nav_cell(&play.nav.navs, account) else {
         return Value::Null;
     };
+    let bot = cell.lock().unwrap_or_else(|error| error.into_inner());
     json!({
         "walk_guard": bot.guard.walk_guard.is_some(),
         "walk_guard_off": bot.guard.walk_guard_off.is_some(),

@@ -1,9 +1,6 @@
 //! Loc placements and stands: the operable locs of every mapsquare, their
 //! engine reach verdicts and the standable tiles that serve them.
 
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
-
 use api::obj_names::{LocDefView, LocDefs};
 use api::query::loc_approach::{
     loc_can_operate, loc_candidate_stands, loc_reach_strategy, LocOperateQuery, LocReachStrategy,
@@ -17,7 +14,7 @@ use nav_planner::reachability::{
 };
 
 use super::components::label_of;
-use crate::pack::{parse_loc_fields, parse_map_line, section, LocOnSquare, SQUARE};
+use crate::pack::{LocOnSquare, ParsedMapSquare, SQUARE};
 
 type PlacementTables = (Box<[PlacementRow]>, Box<[StandRow]>);
 
@@ -38,83 +35,17 @@ struct SquareBake<'a> {
     sz: i32,
 }
 
-/// The mapsquare files to bake, sorted for deterministic output.
-fn mapsquare_files(maps_dir: &Path) -> Result<Vec<PathBuf>, PackError> {
-    let mut files = Vec::new();
-    for entry in std::fs::read_dir(maps_dir).map_err(PackError::Io)? {
-        let Ok(entry) = entry else {
-            continue;
-        };
-        let path = entry.path();
-        if path.extension().is_some_and(|ext| ext == "jm2") {
-            files.push(path);
-        }
-    }
-    files.sort();
-    Ok(files)
-}
-
-/// The square coordinates of an `m<x>_<z>` mapsquare name, `None` when the
-/// name is not in that form.
-fn square_coords(name: &str) -> Result<Option<(i32, i32)>, PackError> {
-    let Some((sx, sz)) = name.strip_prefix('m').and_then(|rest| rest.split_once('_')) else {
-        return Ok(None);
-    };
-    let sx: i32 = sx
-        .parse()
-        .map_err(|_| PackError::BadLength("mapsquare x is not an integer".into()))?;
-    let sz: i32 = sz
-        .parse()
-        .map_err(|_| PackError::BadLength("mapsquare z is not an integer".into()))?;
-    Ok(Some((sx, sz)))
-}
-
-/// The level-1 linked tiles of one mapsquare's MAP section: tiles whose
-/// `link_below` flag lets a level-0 loc stand on the level below.
-fn link_below_tiles(text: &str) -> HashSet<(usize, usize)> {
-    let mut in_map = false;
-    let mut link_below = HashSet::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if let Some(name) = section(line) {
-            in_map = name == "MAP";
-            continue;
-        }
-        if in_map {
-            if let Some((level, x, z, flags)) = parse_map_line(line) {
-                if level == 1 && flags & 2 != 0 {
-                    link_below.insert((x, z));
-                }
-            }
-        }
-    }
-    link_below
-}
-
 /// One mapsquare's operable loc placements and their stands, appended to
 /// the global tables in mapsquare order.
 fn bake_square_bodies(
     bake: &SquareBake<'_>,
-    path: &Path,
+    square: &ParsedMapSquare,
     placements: &mut Vec<PlacementRow>,
     stands: &mut Vec<StandRow>,
 ) -> Result<(), PackError> {
-    let text = std::fs::read_to_string(path).map_err(PackError::Io)?;
-    let link_below = link_below_tiles(&text);
-    let mut in_loc = false;
-    for line in text.lines() {
-        let line = line.trim();
-        if let Some(name) = section(line) {
-            in_loc = name == "LOC";
-            continue;
-        }
-        if !in_loc {
-            continue;
-        }
-        let Some(loc) = parse_loc_fields(line) else {
-            continue;
-        };
-        let Some(true_level) = game_plane(loc.level, link_below.contains(&(loc.x, loc.z))) else {
+    for loc in &square.locs {
+        let Some(true_level) = game_plane(loc.level, square.link_below.contains(&(loc.x, loc.z)))
+        else {
             continue;
         };
         let origin = WorldTile {
@@ -129,7 +60,7 @@ fn bake_square_bodies(
             continue;
         }
         let stand_start = stands.len() as u32;
-        let Some(placed) = bake_loc_body(bake, origin, &loc, def, stand_start)? else {
+        let Some(placed) = bake_loc_body(bake, origin, loc, def, stand_start)? else {
             continue;
         };
         placements.push(placed.placement);
@@ -252,33 +183,27 @@ pub(crate) fn operable_stand_candidates<'a>(
 
 /// The loc placements and stands of every mapsquare, sorted by origin tile
 /// then loc identity.
-pub(super) fn bake_placements(
+pub(super) fn bake_placements_parsed(
     collision: &WorldCollision,
-    maps_dir: &Path,
+    squares: &[ParsedMapSquare],
     loc_defs: &LocDefs,
     labels: &[u32],
     idx: &dyn Fn(WorldTile) -> Option<usize>,
 ) -> Result<PlacementTables, PackError> {
-    let files = mapsquare_files(maps_dir)?;
+    let mut ordered = squares.iter().collect::<Vec<_>>();
+    ordered.sort_by(|a, b| a.path.cmp(&b.path));
     let mut placements = Vec::new();
     let mut stands = Vec::new();
-    for path in files {
-        let name = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .ok_or_else(|| PackError::BadLength("mapsquare name is not utf-8".into()))?;
-        let Some((sx, sz)) = square_coords(name)? else {
-            continue;
-        };
+    for square in ordered {
         let bake = SquareBake {
             collision,
             loc_defs,
             labels,
             idx,
-            sx,
-            sz,
+            sx: square.x,
+            sz: square.z,
         };
-        bake_square_bodies(&bake, &path, &mut placements, &mut stands)?;
+        bake_square_bodies(&bake, square, &mut placements, &mut stands)?;
     }
     placements.sort_by(|a, b| {
         let ta = unpack_tile_key(a.origin).unwrap_or(WorldTile {

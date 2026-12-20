@@ -4,7 +4,7 @@
 
 mod walls;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use api::obj_names::{LocDefView, LocDefs};
@@ -14,17 +14,18 @@ use nav_planner::collision::{game_plane, pack_walk, WorldCollision, LEVELS};
 use nav_planner::pack::PackError;
 
 use self::walls::add_wall;
-use crate::pack::{parse_loc_fields, parse_map_line, section, SQUARE};
+use crate::movement::CollisionOverlay;
+use crate::pack::{ParsedMapSquare, SQUARE};
 
 fn loc_delta(
     collision: &WorldCollision,
     loc_defs: &LocDefs,
     changes: &[(i32, WorldTile, i32, i32)],
-) -> Vec<u32> {
-    let mut flags = vec![0u32; collision.width * collision.height * LEVELS];
+    flags: &mut dyn FlagGrid,
+) {
     for &(loc_id, at, shape, angle) in changes {
         let grid = Grid {
-            flags: &mut flags,
+            flags: &mut *flags,
             width: collision.width,
             height: collision.height,
         };
@@ -43,7 +44,7 @@ fn loc_delta(
             LocShape::GROUND_DECOR => {
                 if blockwalk && def.is_some_and(|d| d.active) {
                     set_at(
-                        grid.flags,
+                        &mut *grid.flags,
                         grid.width,
                         grid.height,
                         place,
@@ -71,36 +72,22 @@ fn loc_delta(
             _ => {}
         }
     }
-    flags
 }
 
-/// Apply a state value's loc removals and additions to the collision owner.
-/// `None` when the raw flags sidecar is not attached: the baker cannot prove
-/// collision safety from a walk-only projection.
-pub(crate) fn collision_with_loc_delta(
+/// Apply a state value's loc removals and additions as sparse raw-flag
+/// changes. `None` when the raw flags sidecar is not attached: the baker
+/// cannot prove collision safety from a walk-only projection.
+pub(crate) fn collision_overlay_with_loc_delta(
     collision: &WorldCollision,
     loc_defs: &LocDefs,
     removals: &[(i32, WorldTile, i32, i32)],
     additions: &[(i32, WorldTile, i32, i32)],
-) -> Option<WorldCollision> {
-    let base = collision.flags.as_ref()?;
-    let removed = loc_delta(collision, loc_defs, removals);
-    let added = loc_delta(collision, loc_defs, additions);
-    let flags = base
-        .iter()
-        .zip(removed)
-        .zip(added)
-        .map(|((&base, removed), added)| (base & !removed) | added)
-        .collect::<Vec<_>>();
-    let (walk, blocked) = pack_walk(&flags);
-    Some(WorldCollision {
-        origin: collision.origin,
-        width: collision.width,
-        height: collision.height,
-        walk,
-        blocked,
-        flags: Some(flags),
-    })
+) -> Option<CollisionOverlay> {
+    collision.flags.as_ref()?;
+    let mut overlay = CollisionOverlay::default();
+    loc_delta(collision, loc_defs, removals, &mut overlay.clear);
+    loc_delta(collision, loc_defs, additions, &mut overlay.set);
+    Some(overlay)
 }
 
 /// Bake the whole world: every `m<x>_<z>.jm2` under `maps_dir` (other files
@@ -124,20 +111,27 @@ pub fn bake_from_maps(
     loc_defs: &LocDefs,
     door_ids: &HashSet<i32>,
 ) -> Result<WorldCollision, crate::GenerationError> {
-    let mut squares = collect_map_files(maps_dir)?;
+    let squares = ParsedMapSquare::load(maps_dir)?;
+    bake_from_parsed(&squares, loc_defs, door_ids)
+}
+
+pub(crate) fn bake_from_parsed(
+    squares: &[ParsedMapSquare],
+    loc_defs: &LocDefs,
+    door_ids: &HashSet<i32>,
+) -> Result<WorldCollision, crate::GenerationError> {
     if squares.is_empty() {
         return Err(PackError::BadLength("no m<x>_<z>.jm2 mapsquares found".into()).into());
     }
-    squares.sort_unstable();
-
-    let (min_x, min_z, max_x, max_z) = bbox_bounds(&squares);
+    let mut ordered = squares.iter().collect::<Vec<_>>();
+    ordered.sort_by_key(|square| (square.x, square.z));
+    let coords = ordered.iter().map(|s| (s.x, s.z)).collect::<Vec<_>>();
+    let (min_x, min_z, max_x, max_z) = bbox_bounds(&coords);
     let (width, height) = ((max_x - min_x) as usize, (max_z - min_z) as usize);
     let plane_cells = width * height;
     let mut flags = vec![0u32; LEVELS * plane_cells];
 
-    for (square_x, square_z) in &squares {
-        let path = maps_dir.join(format!("m{square_x}_{square_z}.jm2"));
-        let text = std::fs::read_to_string(&path).map_err(PackError::Io)?;
+    for square in ordered {
         stamp_square(
             Grid {
                 flags: &mut flags,
@@ -145,17 +139,13 @@ pub fn bake_from_maps(
                 height,
             },
             BboxOrigin { min_x, min_z },
-            SquareCoord {
-                x: *square_x,
-                z: *square_z,
-            },
-            &text,
+            square,
             loc_defs,
             door_ids,
         )?;
     }
 
-    let covered = mark_covered(&squares, min_x, min_z, width, plane_cells);
+    let covered = mark_covered(&coords, min_x, min_z, width, plane_cells);
     fill_gaps(&mut flags, &covered, plane_cells);
 
     let (walk, blocked) = pack_walk(&flags);
@@ -175,9 +165,32 @@ pub fn bake_from_maps(
 
 /// The bbox flag grid being stamped: its flag words and dimensions.
 struct Grid<'a> {
-    flags: &'a mut [u32],
+    flags: &'a mut dyn FlagGrid,
     width: usize,
     height: usize,
+}
+
+/// A collision flag destination used by the shared stamping rules.
+trait FlagGrid {
+    fn set(&mut self, index: usize, flags: u32);
+}
+
+impl FlagGrid for Vec<u32> {
+    fn set(&mut self, index: usize, flags: u32) {
+        self[index] |= flags;
+    }
+}
+
+impl FlagGrid for [u32] {
+    fn set(&mut self, index: usize, flags: u32) {
+        self[index] |= flags;
+    }
+}
+
+impl FlagGrid for BTreeMap<usize, u32> {
+    fn set(&mut self, index: usize, flags: u32) {
+        *self.entry(index).or_default() |= flags;
+    }
 }
 
 /// One tile of a plane in the bbox grid.
@@ -228,31 +241,6 @@ struct LocBlocking<'a> {
     def: Option<&'a LocDefView>,
     blockwalk: bool,
     blockrange: bool,
-}
-
-/// Every `m<x>_<z>.jm2` mapsquare file under `maps_dir`, with its square
-/// coordinates. Other files are metadata and are skipped.
-fn collect_map_files(maps_dir: &Path) -> Result<Vec<(i32, i32)>, PackError> {
-    let mut squares: Vec<(i32, i32)> = Vec::new();
-    for ent in std::fs::read_dir(maps_dir).map_err(PackError::Io)? {
-        let ent = ent.map_err(PackError::Io)?;
-        let path = ent.path();
-        if path.extension().and_then(|s| s.to_str()) != Some("jm2") {
-            continue;
-        }
-        let Some(name) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let coords = name
-            .strip_prefix('m')
-            .and_then(|n| n.split_once('_'))
-            .and_then(|(x, z)| Some((x.parse::<i32>().ok()?, z.parse::<i32>().ok()?)))
-            .ok_or_else(|| {
-                PackError::BadLength(format!("{}: not an m<x>_<z> mapsquare", path.display()))
-            })?;
-        squares.push(coords);
-    }
-    Ok(squares)
 }
 
 /// The bounding box (min_x, min_z, max_x, max_z) in tile coordinates.
@@ -324,8 +312,7 @@ fn fill_gaps(flags: &mut [u32], covered: &[bool], plane_cells: usize) {
 fn stamp_square(
     grid: Grid<'_>,
     bbox: BboxOrigin,
-    square: SquareCoord,
-    text: &str,
+    square: &ParsedMapSquare,
     loc_defs: &LocDefs,
     door_ids: &HashSet<i32>,
 ) -> Result<(), PackError> {
@@ -334,103 +321,56 @@ fn stamp_square(
         width,
         height,
     } = grid;
-    let SquareCoord {
-        x: square_x,
-        z: square_z,
-    } = square;
-    let (saw_map, map_rows, locs) = parse_square_sections(text);
-    if !saw_map {
+    let square_coord = SquareCoord {
+        x: square.x,
+        z: square.z,
+    };
+    if !square.saw_map {
         return Err(PackError::BadLength(format!(
-            "m{square_x}_{square_z}.jm2: no MAP section"
+            "m{}_{}.jm2: no MAP section",
+            square.x, square.z
         )));
     }
 
-    let link_below = build_link_below(&map_rows);
     let ctx = LocContext {
-        link_below: &link_below,
+        link_below: &square.link_below,
         loc_defs,
         door_ids,
     };
     stamp_map_rows(
         Grid {
-            flags,
+            flags: &mut *flags,
             width,
             height,
         },
-        square,
+        square_coord,
         bbox,
-        &map_rows,
-        &link_below,
+        &square.map_rows,
+        &square.link_below,
     );
 
-    for place in &locs {
+    for loc in &square.locs {
+        let place = LocPlace {
+            level: loc.level,
+            x: loc.x,
+            z: loc.z,
+            loc_id: loc.loc_id,
+            shape: loc.shape,
+            angle: loc.angle,
+        };
         stamp_loc(
             Grid {
-                flags,
+                flags: &mut *flags,
                 width,
                 height,
             },
-            square,
+            square_coord,
             bbox,
             ctx,
-            *place,
+            place,
         );
     }
     Ok(())
-}
-
-/// The saw_map flag, the MAP rows and the loc placements a mapsquare section
-/// splits into.
-type SquareSections = (bool, Vec<(i32, usize, usize, u32)>, Vec<LocPlace>);
-
-/// Split a mapsquare section into the saw_map flag, the MAP rows, and the
-/// loc placements (converted to [`LocPlace`], since `LocOnSquare` stays
-/// private to the pack module).
-fn parse_square_sections(text: &str) -> SquareSections {
-    let mut in_map = false;
-    let mut in_loc = false;
-    let mut saw_map = false;
-    let mut map_rows: Vec<(i32, usize, usize, u32)> = Vec::new();
-    let mut locs = Vec::new();
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if let Some(name) = section(line) {
-            saw_map |= name == "MAP";
-            in_map = name == "MAP";
-            in_loc = name == "LOC";
-            continue;
-        }
-        if in_map {
-            if let Some(row) = parse_map_line(line) {
-                map_rows.push(row);
-            }
-        } else if in_loc {
-            if let Some(loc) = parse_loc_fields(line) {
-                locs.push(LocPlace {
-                    level: loc.level,
-                    x: loc.x,
-                    z: loc.z,
-                    loc_id: loc.loc_id,
-                    shape: loc.shape,
-                    angle: loc.angle,
-                });
-            }
-        }
-    }
-    (saw_map, map_rows, locs)
-}
-
-/// Collect the (x, z) tiles whose level-1 map flag carries LINK_BELOW, so
-/// the MAP and LOC passes can correct each placement's level.
-fn build_link_below(map_rows: &[(i32, usize, usize, u32)]) -> HashSet<(usize, usize)> {
-    map_rows
-        .iter()
-        .filter(|&&(level, _, _, f)| level == 1 && f & 2 != 0)
-        .map(|&(_, x, z, _)| (x, z))
-        .collect()
 }
 
 /// Stamp every BLOCK map tile onto its LINK_BELOW-corrected plane.
@@ -452,7 +392,7 @@ fn stamp_map_rows(
         }
         if let Some(true_level) = game_plane(level, link_below.contains(&(x, z))) {
             set_at(
-                flags,
+                &mut *flags,
                 width,
                 height,
                 Place {
@@ -508,7 +448,13 @@ fn stamp_loc_shape(grid: Grid<'_>, pos: Place, place: LocPlace, blocking: LocBlo
     match place.shape {
         LocShape::GROUND_DECOR => {
             if blocking.blockwalk && blocking.def.is_some_and(|d| d.active) {
-                set_at(flags, width, height, pos, CollisionFlag::WR_GRND as u32);
+                set_at(
+                    &mut *flags,
+                    width,
+                    height,
+                    pos,
+                    CollisionFlag::WR_GRND as u32,
+                );
             }
         }
         LocShape::CENTREPIECE_STRAIGHT
@@ -519,7 +465,7 @@ fn stamp_loc_shape(grid: Grid<'_>, pos: Place, place: LocPlace, blocking: LocBlo
                 let (w, l) = blocking.def.map_or((1, 1), |d| (d.width, d.length));
                 add_loc(
                     Grid {
-                        flags,
+                        flags: &mut *flags,
                         width,
                         height,
                     },
@@ -539,7 +485,7 @@ fn stamp_loc_shape(grid: Grid<'_>, pos: Place, place: LocPlace, blocking: LocBlo
         {
             add_wall(
                 Grid {
-                    flags,
+                    flags: &mut *flags,
                     width,
                     height,
                 },
@@ -574,7 +520,7 @@ fn add_loc(grid: Grid<'_>, place: Place, size_x: i32, size_z: i32, angle: i32, b
     for tx in x..x + sx {
         for tz in z..z + sz {
             set_at(
-                flags,
+                &mut *flags,
                 width,
                 height,
                 Place {
@@ -591,7 +537,7 @@ fn add_loc(grid: Grid<'_>, place: Place, size_x: i32, size_z: i32, angle: i32, b
 /// OR `f` into the tile at local grid coords `(x, z, level)`, dropping
 /// tiles outside the bbox or on unknown levels (the client drops region-
 /// edge stamps the same way).
-fn set_at(flags: &mut [u32], width: usize, height: usize, place: Place, f: u32) {
+fn set_at(flags: &mut dyn FlagGrid, width: usize, height: usize, place: Place, f: u32) {
     let Place { x, z, level } = place;
     if level < 0 || level >= LEVELS as i32 {
         return;
@@ -603,5 +549,9 @@ fn set_at(flags: &mut [u32], width: usize, height: usize, place: Place, f: u32) 
     if x >= width || z >= height {
         return;
     }
-    flags[level as usize * (width * height) + z * width + x] |= f;
+    flags.set(level as usize * (width * height) + z * width + x, f);
 }
+
+#[cfg(test)]
+#[path = "collision_tests.rs"]
+mod tests;

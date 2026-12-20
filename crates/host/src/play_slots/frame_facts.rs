@@ -29,18 +29,14 @@ impl<'a> SlotFrameRunner<'a> {
     ) -> api::condition::BotCondition {
         let name = self.ctx.username;
         let condition = {
-            let mut navs = self
+            let mut bot = self
                 .ctx
                 .args
-                .slot_navs
+                .slot_nav
                 .lock()
-                .expect("slot_navs mutex poisoned");
-            if let Some(bot) = navs.get_mut(name) {
-                bot.guard.condition.observe_frame(&self.nav_snapshot, drain);
-                bot.guard.condition.published()
-            } else {
-                api::condition::BotCondition::default()
-            }
+                .expect("slot_nav mutex poisoned");
+            bot.guard.condition.observe_frame(&self.nav_snapshot, drain);
+            bot.guard.condition.published()
         };
         api::hostlog::set_tick(self.nav_snapshot.tick());
         self.ctx.debug_replies.observe(name, &self.nav_snapshot);
@@ -144,7 +140,7 @@ impl<'a> SlotFrameRunner<'a> {
         let neural = None;
         let took_over = take_manual_walk_ownership(
             &self.ctx.args.slot_scripts,
-            &self.ctx.args.slot_navs,
+            &self.ctx.args.slot_nav,
             neural,
             name,
             frame_input,
@@ -203,49 +199,49 @@ impl<'a> SlotFrameRunner<'a> {
         let nav_facts = script_state_builds_nav_facts(script_state);
         let tick_edge = should_emit_tick(packet_delta);
         let mut manual_guard_observed = false;
-        let (nav_owned, nav_armed) = self
-            .ctx
-            .args
-            .slot_navs
-            .lock()
-            .expect("slot_navs mutex poisoned")
-            .get_mut(name)
-            .map_or((false, false), |bot| {
-                let tick = self.nav_snapshot.tick() as u16;
-                let nav_owned = bot.ordinary_movement_owned(tick);
-                if tick_edge
-                    && !crate::script_runtime::script_movement_owned(script_state)
-                    && !bot.walk_observation_active()
+        let (nav_owned, nav_armed) = {
+            let mut guard = self
+                .ctx
+                .args
+                .slot_nav
+                .lock()
+                .expect("slot_nav mutex poisoned");
+            let bot = &mut *guard;
+            let tick = self.nav_snapshot.tick() as u16;
+            let nav_owned = bot.ordinary_movement_owned(tick);
+            if tick_edge
+                && !crate::script_runtime::script_movement_owned(script_state)
+                && !bot.walk_observation_active()
+            {
+                if let Some(arm) = bot
+                    .guard
+                    .manual_arm
+                    .as_ref()
+                    .and_then(std::sync::Weak::upgrade)
                 {
-                    if let Some(arm) = bot
-                        .guard
-                        .manual_arm
-                        .as_ref()
-                        .and_then(std::sync::Weak::upgrade)
-                    {
-                        let arm = arm.lock().expect("manual walk arm mutex poisoned");
-                        bot.guard.cure_poison = self.ctx.args.arm.cure_poison();
-                        manual_guard_observed = step_manual_walk_guard(
-                            c,
-                            bot,
-                            ManualGuardFrame {
-                                snapshot: &self.nav_snapshot,
-                                arm: &arm,
-                                world: self.ctx.args.slot_world.as_deref(),
-                                name,
-                                observe_only: flags.hold || flags.manual,
-                            },
-                        )
-                        .is_some();
-                    }
+                    let arm = arm.lock().expect("manual walk arm mutex poisoned");
+                    bot.guard.cure_poison = self.ctx.args.arm.cure_poison();
+                    manual_guard_observed = step_manual_walk_guard(
+                        c,
+                        bot,
+                        ManualGuardFrame {
+                            snapshot: &self.nav_snapshot,
+                            arm: &arm,
+                            world: self.ctx.args.slot_world.as_deref(),
+                            name,
+                            observe_only: flags.hold || flags.manual,
+                        },
+                    )
+                    .is_some();
                 }
-                let manual_input_locked = bot.guard.manual_guard_generation.is_some()
-                    && walk_guard_blocks_follow(&bot.guard.walk_guard, tick);
-                (
-                    nav_owned || manual_input_locked,
-                    bot.has_route() || bot.aux.bank_fetch.is_some(),
-                )
-            });
+            }
+            let manual_input_locked = bot.guard.manual_guard_generation.is_some()
+                && walk_guard_blocks_follow(&bot.guard.walk_guard, tick);
+            (
+                nav_owned || manual_input_locked,
+                bot.has_route() || bot.aux.bank_fetch.is_some(),
+            )
+        };
         NavStepFacts {
             script_state,
             running,

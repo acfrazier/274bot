@@ -1,6 +1,7 @@
 //! Slot retirement and spawn identity on a Play with no reachable server and
 //! no cache. No case starts a real slot worker; the late-nav cases attach a
-//! stand-in thread that recreates its nav bot after Stop, before its join.
+//! stand-in thread that re-inserts a nav cell on the wall after Stop, before
+//! its join, as a cold helper lookup would.
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
@@ -8,7 +9,7 @@ use std::thread;
 
 use vault::{Profile, ProfileSettings};
 
-use crate::script_runtime::NavBot;
+use crate::script_runtime::{nav_cell, nav_cell_or_insert};
 use crate::{FrameBuf, Play, PlayOptions, SlotArm};
 
 fn offline_play() -> Play {
@@ -36,18 +37,18 @@ fn explicit_stop_drops_the_stopped_slot_nav_bot_only() {
     let mut play = offline_play();
     play.attach_arm("alice", SlotArm::new(1, false));
     play.attach_arm("bob", SlotArm::new(2, false));
-    {
-        let mut navs = play.nav.navs.lock().expect("navs mutex poisoned");
-        navs.insert("alice".to_string(), NavBot::default());
-        navs.insert("bob".to_string(), NavBot::default());
+    for name in ["alice", "bob"] {
+        nav_cell_or_insert(&play.nav.navs, name);
     }
 
     play.stop_slot("alice");
 
-    let navs = play.nav.navs.lock().expect("navs mutex poisoned");
-    assert!(!navs.contains_key("alice"), "stopped slot kept its nav bot");
     assert!(
-        navs.contains_key("bob"),
+        nav_cell(&play.nav.navs, "alice").is_none(),
+        "stopped slot kept its nav bot"
+    );
+    assert!(
+        nav_cell(&play.nav.navs, "bob").is_some(),
         "stop removed another slot's nav bot"
     );
 }
@@ -63,10 +64,7 @@ fn attach_late_nav_worker(play: &mut Play, name: &str) -> (Sender<()>, Receiver<
         name.to_string(),
         thread::spawn(move || {
             let _ = released.recv();
-            navs.lock()
-                .expect("navs mutex poisoned")
-                .entry(owner)
-                .or_default();
+            nav_cell_or_insert(&navs, &owner);
             let _ = exited.send(());
         }),
     );
@@ -77,12 +75,7 @@ fn stop_then_let_worker_recreate_nav_bot(play: &mut Play, name: &str) {
     let (release, observe_exit) = attach_late_nav_worker(play, name);
     play.begin_stop_slot(name);
     assert!(
-        !play
-            .nav
-            .navs
-            .lock()
-            .expect("navs mutex poisoned")
-            .contains_key(name),
+        nav_cell(&play.nav.navs, name).is_none(),
         "Stop left the nav bot before the worker exited"
     );
     release.send(()).expect("worker waits for release");
@@ -91,11 +84,7 @@ fn stop_then_let_worker_recreate_nav_bot(play: &mut Play, name: &str) {
         thread::yield_now();
     }
     assert!(
-        play.nav
-            .navs
-            .lock()
-            .expect("navs mutex poisoned")
-            .contains_key(name),
+        nav_cell(&play.nav.navs, name).is_some(),
         "the worker recreated its nav bot after Stop"
     );
 }
@@ -108,9 +97,8 @@ fn reaping_an_async_stop_drops_a_nav_bot_the_exiting_worker_recreated() {
     play.reap_stopped_slots();
 
     assert!(!play.slot_stopping("alice"));
-    let navs = play.nav.navs.lock().expect("navs mutex poisoned");
     assert!(
-        !navs.contains_key("alice"),
+        nav_cell(&play.nav.navs, "alice").is_none(),
         "reap kept the recreated nav bot"
     );
 }
@@ -122,9 +110,8 @@ fn sync_stop_of_a_retiring_slot_drops_a_nav_bot_the_exiting_worker_recreated() {
 
     play.stop_slot("alice");
 
-    let navs = play.nav.navs.lock().expect("navs mutex poisoned");
     assert!(
-        !navs.contains_key("alice"),
+        nav_cell(&play.nav.navs, "alice").is_none(),
         "stop kept the recreated nav bot"
     );
 }

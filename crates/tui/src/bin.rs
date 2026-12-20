@@ -271,6 +271,14 @@ pub struct TuiSession {
     look_writes: Vec<(LookKind, frontend_core::prefs::Update)>,
     /// The Load-order failure last put on the message line.
     shown_order_failure: Option<String>,
+    /// The snapshot key the last `project_slot_view` ran for; a repeat with
+    /// the same gens, tile, chat flag and focus skips the projection.
+    slot_projection_key: Option<(
+        api::ClientGens,
+        Option<api::snapshot::WorldTile>,
+        bool,
+        Option<String>,
+    )>,
     /// The preference wait cause last put on the message line (a reader
     /// holding the WAL, another process's lock), so it shows once per wait.
     shown_wait: Option<&'static str>,

@@ -1,5 +1,4 @@
 use std::any::Any;
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -11,7 +10,7 @@ use script::{RunState, StartOutcome, StartPoll};
 
 use crate::{script_slot_or_insert, ScriptWall};
 
-use super::super::NavBot;
+use super::super::super::{NavBot, NavCell};
 use super::{pause_script, take_manual_walk_ownership, ManualTakeover, OptionalNeuralHub};
 
 #[derive(Debug)]
@@ -136,11 +135,10 @@ fn running_builtin_between_actions(wall: &ScriptWall, name: &str) -> Arc<AtomicB
     paused
 }
 
-fn armed_navs(name: &str, request_id: u64) -> Arc<crate::SharedMutex<HashMap<String, NavBot>>> {
-    let navs = Arc::new(crate::SharedMutex::new(HashMap::new()));
+fn armed_nav(request_id: u64) -> Arc<NavCell> {
+    let nav = Arc::new(crate::SharedMutex::new(NavBot::default()));
     {
-        let mut all = navs.lock().expect("navs lock");
-        let mut bot = NavBot::default();
+        let mut bot = nav.lock().expect("nav lock");
         let dest = WorldTile::new(3222, 3218, 0);
         bot.route_generation = 7;
         bot.walk_request_id = request_id;
@@ -160,9 +158,8 @@ fn armed_navs(name: &str, request_id: u64) -> Arc<crate::SharedMutex<HashMap<Str
             dest,
             ticks: 1.0,
         }));
-        all.insert(name.to_owned(), bot);
     }
-    navs
+    nav
 }
 
 fn no_neural<'a>() -> OptionalNeuralHub<'a> {
@@ -173,12 +170,12 @@ fn no_neural<'a>() -> OptionalNeuralHub<'a> {
 fn pause_owner_on_pauses_js_and_luau_surface_scripts_without_active_walk() {
     for (name, kind) in [("alice", SurfaceKind::Js), ("bob", SurfaceKind::Luau)] {
         let wall = ScriptWall::default();
-        let navs = Arc::new(crate::SharedMutex::new(HashMap::new()));
+        let nav = Arc::new(crate::SharedMutex::new(NavBot::default()));
         let _factory = running_surface_slot(&wall, name, kind);
 
         let paused = take_manual_walk_ownership(
             &wall,
-            &navs,
+            &nav,
             no_neural(),
             name,
             viewport_click(),
@@ -199,12 +196,12 @@ fn pause_owner_on_pauses_js_and_luau_surface_scripts_without_active_walk() {
 #[test]
 fn pause_owner_on_pauses_builtin_compiled_script_between_actions() {
     let wall = ScriptWall::default();
-    let navs = Arc::new(crate::SharedMutex::new(HashMap::new()));
+    let nav = Arc::new(crate::SharedMutex::new(NavBot::default()));
     let builtin_paused = running_builtin_between_actions(&wall, "alice");
 
     let paused = take_manual_walk_ownership(
         &wall,
-        &navs,
+        &nav,
         no_neural(),
         "alice",
         viewport_click(),
@@ -233,11 +230,11 @@ fn pause_owner_on_pauses_builtin_compiled_script_between_actions() {
 fn pause_owner_on_cancels_active_walk_without_carrying_it_and_preserves_already_paused_carry() {
     let wall = ScriptWall::default();
     let _factory = running_surface_slot(&wall, "alice", SurfaceKind::Js);
-    let navs = armed_navs("alice", 42);
+    let nav = armed_nav(42);
 
     let paused = take_manual_walk_ownership(
         &wall,
-        &navs,
+        &nav,
         no_neural(),
         "alice",
         viewport_click(),
@@ -255,8 +252,7 @@ fn pause_owner_on_cancels_active_walk_without_carrying_it_and_preserves_already_
         assert!(!slot.want_run);
     }
     {
-        let all = navs.lock().expect("navs lock");
-        let bot = all.get("alice").expect("nav bot");
+        let bot = nav.lock().expect("nav lock");
         assert!(!bot.has_route(), "active route cancelled");
         assert!(bot.requested_route.is_none(), "requested route cleared");
         assert!(
@@ -271,26 +267,20 @@ fn pause_owner_on_cancels_active_walk_without_carrying_it_and_preserves_already_
 
     let wall_carry = ScriptWall::default();
     let _factory_carry = running_surface_slot(&wall_carry, "bob", SurfaceKind::Js);
-    let navs_carry = armed_navs("bob", 99);
+    let nav_carry = armed_nav(99);
     {
         let cell = script_slot_or_insert(&wall_carry, "bob");
         let mut slot = cell.lock().expect("slot lock");
-        pause_script(&mut slot, &navs_carry, "bob");
+        pause_script(&mut slot, &nav_carry);
         assert_eq!(slot.state(), RunState::Paused);
     }
     assert!(
-        navs_carry
-            .lock()
-            .expect("navs lock")
-            .get("bob")
-            .expect("bob nav")
-            .carried_walk
-            .is_some(),
+        nav_carry.lock().expect("nav lock").carried_walk.is_some(),
         "UI Pause carries the armed walk"
     );
     let took_over_while_paused = take_manual_walk_ownership(
         &wall_carry,
-        &navs_carry,
+        &nav_carry,
         no_neural(),
         "bob",
         viewport_click(),
@@ -301,8 +291,7 @@ fn pause_owner_on_cancels_active_walk_without_carrying_it_and_preserves_already_
         },
     );
     assert!(!took_over_while_paused);
-    let all = navs_carry.lock().expect("navs lock");
-    let bob = all.get("bob").expect("bob nav");
+    let bob = nav_carry.lock().expect("nav lock");
     assert!(
         bob.carried_walk.is_some(),
         "manual movement while already Paused must preserve carried_walk"
@@ -318,12 +307,12 @@ fn pause_owner_off_leaves_running_scripts_and_walks_untouched() {
     let wall = ScriptWall::default();
     let _js = running_surface_slot(&wall, "alice", SurfaceKind::Js);
     let builtin_paused = running_builtin_between_actions(&wall, "bob");
-    let navs = armed_navs("alice", 17);
+    let nav = armed_nav(17);
 
     for name in ["alice", "bob"] {
         let took_over = take_manual_walk_ownership(
             &wall,
-            &navs,
+            &nav,
             no_neural(),
             name,
             viewport_click(),
@@ -344,8 +333,7 @@ fn pause_owner_off_leaves_running_scripts_and_walks_untouched() {
     }
     assert!(!builtin_paused.load(Ordering::Acquire));
 
-    let all = navs.lock().expect("navs lock");
-    let alice = all.get("alice").expect("alice nav");
+    let alice = nav.lock().expect("nav lock");
     assert!(
         alice.has_route(),
         "active script route stays untouched when pause_owner=false"
@@ -362,11 +350,11 @@ fn pause_owner_off_leaves_running_scripts_and_walks_untouched() {
 fn inactive_client_or_non_movement_frame_never_pauses_running_slot() {
     let wall = ScriptWall::default();
     let _js = running_surface_slot(&wall, "alice", SurfaceKind::Js);
-    let navs = armed_navs("alice", 77);
+    let nav = armed_nav(77);
 
     assert!(!take_manual_walk_ownership(
         &wall,
-        &navs,
+        &nav,
         no_neural(),
         "alice",
         crate::SlotFrameInput::default(),
@@ -378,7 +366,7 @@ fn inactive_client_or_non_movement_frame_never_pauses_running_slot() {
     ));
     assert!(!take_manual_walk_ownership(
         &wall,
-        &navs,
+        &nav,
         no_neural(),
         "alice",
         viewport_click(),
@@ -391,12 +379,7 @@ fn inactive_client_or_non_movement_frame_never_pauses_running_slot() {
 
     let cell = script_slot_or_insert(&wall, "alice");
     assert_eq!(cell.lock().expect("slot lock").state(), RunState::Running);
-    assert!(navs
-        .lock()
-        .expect("navs lock")
-        .get("alice")
-        .expect("alice nav")
-        .has_route());
+    assert!(nav.lock().expect("nav lock").has_route());
 }
 
 #[cfg(feature = "neural-combat")]
@@ -410,7 +393,7 @@ fn pause_owner_on_stops_neural_combat_session_and_off_leaves_it_running() {
     let config = NeuralCombatConfig::new(policy.to_string_lossy().into_owned());
     let hub = NeuralCombatHub::default();
     let wall = ScriptWall::default();
-    let navs = Arc::new(crate::SharedMutex::new(HashMap::new()));
+    let nav = Arc::new(crate::SharedMutex::new(NavBot::default()));
     let _luau = running_surface_slot(&wall, "alice", SurfaceKind::Luau);
 
     hub.start_slot("alice", config.clone(), None)
@@ -422,7 +405,7 @@ fn pause_owner_on_stops_neural_combat_session_and_off_leaves_it_running() {
 
     assert!(!take_manual_walk_ownership(
         &wall,
-        &navs,
+        &nav,
         Some(&hub),
         "alice",
         viewport_click(),
@@ -436,7 +419,7 @@ fn pause_owner_on_stops_neural_combat_session_and_off_leaves_it_running() {
 
     assert!(take_manual_walk_ownership(
         &wall,
-        &navs,
+        &nav,
         Some(&hub),
         "alice",
         viewport_click(),
@@ -461,7 +444,7 @@ fn pause_owner_on_stops_neural_combat_session_and_off_leaves_it_running() {
 
     assert!(take_manual_walk_ownership(
         &wall,
-        &navs,
+        &nav,
         Some(&hub),
         "standalone",
         viewport_click(),

@@ -1,5 +1,5 @@
 use super::*;
-use crate::pack::{mapsquare_coords, parse_npc_row};
+use crate::pack::{parse_npc_row, ParsedMapSquare};
 
 /// One loc placement read from a jm2 file (all levels). `level` is the
 /// engine's game plane, not the raw LOC plane (see [`parse_jm2_locs`]).
@@ -56,22 +56,14 @@ pub(crate) struct NpcPlacement {
 
 /// All jm2 loc placements grouped by id (m8aq `locPositions`).
 pub(crate) fn loc_positions(content_root: &Path) -> HashMap<i32, Vec<Placement>> {
+    let squares = ParsedMapSquare::load_lenient(&content_root.join("maps"));
+    loc_positions_parsed(&squares)
+}
+
+pub(crate) fn loc_positions_parsed(squares: &[ParsedMapSquare]) -> HashMap<i32, Vec<Placement>> {
     let mut out: HashMap<i32, Vec<Placement>> = HashMap::new();
-    let Ok(entries) = fs::read_dir(content_root.join("maps")) else {
-        return out;
-    };
-    for ent in entries.flatten() {
-        let path = ent.path();
-        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let Some((mx, mz)) = mapsquare_coords(name) else {
-            continue;
-        };
-        let Ok(text) = fs::read_to_string(&path) else {
-            continue;
-        };
-        for p in parse_jm2_locs(&text, mx, mz) {
+    for square in squares {
+        for p in parse_jm2_locs(&square.text, square.x, square.z) {
             out.entry(p.id).or_default().push(p);
         }
     }
@@ -81,22 +73,14 @@ pub(crate) fn loc_positions(content_root: &Path) -> HashMap<i32, Vec<Placement>>
 /// All jm2 NPC placements grouped by id. NPC rows are already on the
 /// engine game plane (see [`nav_planner::map::services`] scan).
 pub(crate) fn npc_positions(content_root: &Path) -> HashMap<i32, Vec<NpcPlacement>> {
+    let squares = ParsedMapSquare::load_lenient(&content_root.join("maps"));
+    npc_positions_parsed(&squares)
+}
+
+pub(crate) fn npc_positions_parsed(squares: &[ParsedMapSquare]) -> HashMap<i32, Vec<NpcPlacement>> {
     let mut out: HashMap<i32, Vec<NpcPlacement>> = HashMap::new();
-    let Ok(entries) = fs::read_dir(content_root.join("maps")) else {
-        return out;
-    };
-    for ent in entries.flatten() {
-        let path = ent.path();
-        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let Some((mx, mz)) = mapsquare_coords(name) else {
-            continue;
-        };
-        let Ok(text) = fs::read_to_string(&path) else {
-            continue;
-        };
-        for p in parse_jm2_npcs(&text, mx, mz) {
+    for square in squares {
+        for p in parse_jm2_npcs(&square.text, square.x, square.z) {
             out.entry(p.id).or_default().push(p);
         }
     }

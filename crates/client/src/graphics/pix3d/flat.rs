@@ -309,6 +309,11 @@ impl Pix3DDraw {
         }
         let off = off + x_a;
         let count = x_b - x_a;
+        if self.trans == 0 && self.hclip && Self::span_in_bounds(surface, off, count) {
+            surface.pixels[off as usize..(off + count) as usize].fill(colour);
+            surface.mark_row(off, count);
+            return;
+        }
         if self.trans == 0 {
             Self::solid_span(surface, off, count, colour);
         } else {

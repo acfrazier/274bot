@@ -371,6 +371,14 @@ impl Pix3DDraw {
         }
     }
 
+    pub(super) fn span_in_bounds(surface: &Pix2D, off: i32, count: i32) -> bool {
+        off >= 0
+            && count >= 0
+            && (off as usize)
+                .checked_add(count as usize)
+                .is_some_and(|end| end <= surface.pixels.len())
+    }
+
     /// TS typed-array pixel read: an out-of-bounds offset (including a
     /// negative `off`) is `undefined` → 0, a silent no-op.
     #[inline]

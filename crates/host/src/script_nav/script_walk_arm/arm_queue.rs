@@ -29,9 +29,7 @@ impl ScriptWalkArm {
         ) else {
             return;
         };
-        park_advisory_request(
-            &self.navs, &self.name, snapshot, route, &authority, evidence,
-        );
+        park_advisory_request(&self.nav, &self.name, snapshot, route, &authority, evidence);
     }
 
     /// The advisory route request, or `None` once the assessment is refused.
@@ -62,7 +60,7 @@ impl ScriptWalkArm {
             Ok(planned) => planned,
             Err(detail) => {
                 refuse_advisory(
-                    &self.navs, &self.name, snapshot, authority, evidence, &detail,
+                    &self.nav, &self.name, snapshot, authority, evidence, &detail,
                 );
                 return None;
             }
@@ -121,7 +119,7 @@ impl ScriptWalkArm {
     ) -> Option<(Arc<NavWorld>, WorldTile)> {
         let (Some(world), Some((x, z, level))) = (self.world.clone(), self.here) else {
             refuse_advisory(
-                &self.navs,
+                &self.nav,
                 &self.name,
                 snapshot,
                 authority,
@@ -134,7 +132,7 @@ impl ScriptWalkArm {
             || request.arrival == ArrivalKind::Area && request.loc_id.is_some()
         {
             refuse_advisory(
-                &self.navs,
+                &self.nav,
                 &self.name,
                 snapshot,
                 authority,
@@ -148,7 +146,7 @@ impl ScriptWalkArm {
                 advisory_protection_refusal(&world, snapshot, request, authority, evidence)
             {
                 refuse_advisory(
-                    &self.navs, &self.name, snapshot, authority, evidence, &detail,
+                    &self.nav, &self.name, snapshot, authority, evidence, &detail,
                 );
                 return None;
             }
@@ -169,11 +167,11 @@ impl ScriptWalkArm {
     ) -> Option<Option<Arc<api::prereq_steps::PrereqCatalog>>> {
         let state = route_world_state(snapshot, self.state.take());
         let context = self
-            .navs
+            .nav
             .lock()
             .expect("navs mutex poisoned")
-            .get(&self.name)
-            .and_then(|bot| bot.quest_context.clone());
+            .quest_context
+            .clone();
         let quest_evidence =
             captured_route_quests(context.as_ref(), snapshot, explicit, required_after);
         match patch_route_quest_evidence(state, quest_evidence) {
@@ -183,7 +181,7 @@ impl ScriptWalkArm {
             }
             Err(_) => {
                 refuse_advisory(
-                    &self.navs,
+                    &self.nav,
                     &self.name,
                     snapshot,
                     authority,
@@ -206,8 +204,8 @@ impl ScriptWalkArm {
         manual_bank_fetch: Option<bool>,
     ) -> Result<(ScriptRouteExclusions, FindOptions, DangerDecision), String> {
         let (exclusions, mut options, decision) = native_walk_danger(
-            &self.navs,
-            (&self.name, Some(world)),
+            &self.nav,
+            Some(world),
             (&request.avoid, &request.cross, request.options),
             session_permissions,
             None,
@@ -221,13 +219,12 @@ impl ScriptWalkArm {
         Ok((exclusions, options, decision))
     }
 
-    /// The bot's shared bank preferences, read under the navs lock.
+    /// The bot's shared bank preferences, read under the nav lock.
     pub(super) fn bank_preferences(&self) -> api::named_banks::BankPreferences {
-        self.navs
+        self.nav
             .lock()
             .expect("navs mutex poisoned")
-            .get(&self.name)
-            .map_or_default(|bot| bot.bank_preferences)
+            .bank_preferences
     }
 
     /// The admission an advisory request carries, captured from the bot's
@@ -240,8 +237,8 @@ impl ScriptWalkArm {
         allow: script::native::WalkAllow,
         authority: &script::native::HostAuthority,
     ) -> crate::admission::Admission {
-        let navs = self.navs.lock().expect("navs mutex poisoned");
-        let bot = navs.get(&self.name);
+        let guard = self.nav.lock().expect("navs mutex poisoned");
+        let bot = Some(&*guard);
         let input = crate::admission::capture_excluding(
             snapshot,
             crate::admission::CaptureFlags {
@@ -299,7 +296,7 @@ fn advisory_protection_refusal(
 /// Logs an advisory refusal and publishes its typed receipt in the bot's
 /// assess slot, signalling any advisory route that receipt displaces.
 fn refuse_advisory(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    nav: &NavCell,
     name: &str,
     snapshot: &GameSnapshot,
     authority: &script::native::HostAuthority,
@@ -326,8 +323,8 @@ fn refuse_advisory(
         detail: Some(Arc::from(detail)),
     };
     let displaced = {
-        let mut navs = navs.lock().expect("navigation state mutex is not poisoned");
-        let bot = navs.entry(name.to_owned()).or_default();
+        let mut guard = nav.lock().expect("navigation state mutex is not poisoned");
+        let bot = &mut *guard;
         bot.advisory_request_id = authority.request_id().get();
         let has_advisory = bot
             .pending_route
@@ -346,7 +343,7 @@ fn refuse_advisory(
 /// Parks an advisory route demand in the bot's pending slot, displacing an
 /// advisory demand already there. A slot holding a walk refuses this one.
 fn park_advisory_request(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    nav: &NavCell,
     name: &str,
     snapshot: &GameSnapshot,
     request: ScriptRouteRequest,
@@ -365,8 +362,8 @@ fn park_advisory_request(
         },
     };
     let (queued, displaced) = {
-        let mut navs = navs.lock().expect("navigation state mutex is not poisoned");
-        let bot = navs.entry(name.to_owned()).or_default();
+        let mut guard = nav.lock().expect("navigation state mutex is not poisoned");
+        let bot = &mut *guard;
         let replaceable = bot
             .pending_route
             .as_ref()
@@ -394,7 +391,7 @@ fn park_advisory_request(
         });
     } else {
         refuse_advisory(
-            navs,
+            nav,
             name,
             snapshot,
             authority,

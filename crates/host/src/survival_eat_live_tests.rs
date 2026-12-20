@@ -797,12 +797,8 @@ fn varp(snapshot: &GameSnapshot, index: i32) -> i32 {
 }
 
 fn route_sample(play: &super::Play, account: &str) -> Option<RouteSample> {
-    let navs = play
-        .nav
-        .navs
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let bot = navs.get(account)?;
+    let cell = crate::script_runtime::nav_cell(&play.nav.navs, account)?;
+    let bot = cell.lock().unwrap_or_else(|error| error.into_inner());
     let (legs, walking_tiles) = match bot.route_projection()? {
         super::walk_map::RouteProjectionPath::Legacy(route) => (
             route.legs.len(),

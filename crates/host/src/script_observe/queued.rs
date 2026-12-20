@@ -88,7 +88,7 @@ fn admit_file_interact(
             return file
                 .role
                 .admit_action(file.run, snapshot, request)
-                .map(Some)
+                .map(Some);
         }
     };
     let Some(radius) = radius else {
@@ -99,8 +99,7 @@ fn admit_file_interact(
     if !file.role.admit_walk(file.run, snapshot, target, radius, id) {
         return None;
     }
-    let mut navs = frame.navs.lock().expect("script navs lock poisoned");
-    let bot = navs.entry(frame.name.to_owned()).or_default();
+    let mut bot = frame.nav.lock().expect("script navs lock poisoned");
     **bot.file_walk.get_or_insert_default() = crate::scenario_luau::WalkTrace {
         request: id,
         ..Default::default()

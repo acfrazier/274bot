@@ -2,8 +2,6 @@
 //! plain and crossing, answered from the same permissions as a native walk.
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
-use std::sync::Arc;
 
 use nav_planner::zones::ZoneExempt;
 use script::native::{WalkOptions, WalkPermissions};
@@ -29,8 +27,7 @@ struct CrossingDangerQuery<'a>(SelectionAccess<'a>);
 /// The access decision for one named-crossing grant, the argument
 /// [`native_admission`] takes for a walk.
 struct SelectionAccess<'a> {
-    navs: &'a Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
-    name: &'a str,
+    nav: &'a crate::script_runtime::NavCell,
     world: &'a nav_planner::world::NavWorld,
     snapshot: Option<&'a api::snapshot::GameSnapshot>,
     session_permissions: Option<WalkPermissions>,
@@ -46,15 +43,13 @@ enum SelectionDanger {
 
 impl<'a> SelectionDangerQuery<'a> {
     pub(crate) fn new(
-        navs: &'a Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
-        name: &'a str,
+        nav: &'a crate::script_runtime::NavCell,
         world: &'a nav_planner::world::NavWorld,
         snapshot: Option<&'a api::snapshot::GameSnapshot>,
         session_permissions: Option<WalkPermissions>,
     ) -> Self {
         let access = |cross| SelectionAccess {
-            navs,
-            name,
+            nav,
             world,
             snapshot,
             session_permissions,
@@ -75,8 +70,7 @@ impl SelectionAccess<'_> {
 
     fn resolve_danger(&self) -> SelectionDanger {
         let (options, _) = native_admission(
-            self.navs,
-            self.name,
+            self.nav,
             WalkOptions::default(),
             self.session_permissions,
             self.cross,

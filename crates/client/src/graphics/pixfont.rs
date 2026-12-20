@@ -128,26 +128,34 @@ impl PixFont {
         );
     }
 
+    fn is_tag_at(str: &str, bytes: &[u8], i: usize) -> bool {
+        bytes[i] == b'@'
+            && i + 4 < bytes.len()
+            && bytes[i + 4] == b'@'
+            && str.is_char_boundary(i + 1)
+            && str.is_char_boundary(i + 4)
+    }
+
     pub fn string_wid(&self, str: Option<&str>) -> i32 {
         let str = match str {
             Some(s) => s,
             None => return 0,
         };
-        let chars: Vec<char> = str.chars().collect();
-        let length = chars.len();
+        let bytes = str.as_bytes();
         let mut w = 0;
         let mut c = 0;
-        while c < length {
-            if chars[c] == '@' && c + 4 < length && chars[c + 4] == '@' {
-                c += 4;
+        while c < bytes.len() {
+            if Self::is_tag_at(str, bytes, c) {
+                c += 5;
             } else {
+                let ch = str[c..].chars().next().unwrap_or('\0');
                 w += self
                     .char_advance
-                    .get(chars[c] as u32 as usize)
+                    .get(ch as u32 as usize)
                     .copied()
                     .unwrap_or(0);
+                c += ch.len_utf8();
             }
-            c += 1;
         }
         w
     }
@@ -213,24 +221,24 @@ impl PixFont {
         // reads it.
         let mut strikeout = false;
         let start_x = x;
-        let chars: Vec<char> = str.chars().collect();
-        let length = chars.len();
+        let bytes = str.as_bytes();
         y -= self.height;
         let mut i = 0;
-        while i < length {
-            if chars[i] == '@' && i + 4 < length && chars[i + 4] == '@' {
-                let tag: String = chars[i + 1..i + 4].iter().collect();
+        while i < bytes.len() {
+            if Self::is_tag_at(str, bytes, i) {
+                let tag = &str[i + 1..i + 4];
                 if tag == "str" {
                     strikeout = true;
                 } else {
-                    let tag = self.update_state(&tag);
+                    let tag = self.update_state(tag);
                     if tag != -1 {
                         rgb = tag;
                     }
                 }
-                i += 4;
+                i += 5;
             } else {
-                let code = chars[i] as u32;
+                let ch = str[i..].chars().next().unwrap_or('\0');
+                let code = ch as u32;
                 if code != 32 {
                     let glyph = self.glyph(code);
                     if shadowed {
@@ -239,8 +247,8 @@ impl PixFont {
                     self.plot_letter(surface, &glyph, x, y, rgb);
                 }
                 x += self.char_advance.get(code as usize).copied().unwrap_or(0);
+                i += ch.len_utf8();
             }
-            i += 1;
         }
         if strikeout {
             surface.hline(
@@ -270,21 +278,21 @@ impl PixFont {
         let mut rand = JavaRandom::new(seed as i64);
         let rand_alpha = (rand.next_int() & 0x1f) + 192;
         let off_y = y - self.height;
-        let chars: Vec<char> = str.chars().collect();
-        let length = chars.len();
+        let bytes = str.as_bytes();
         let mut i = 0;
-        while i < length {
-            if chars[i] == '@' && i + 4 < length && chars[i + 4] == '@' {
-                let tag: String = chars[i + 1..i + 4].iter().collect();
+        while i < bytes.len() {
+            if Self::is_tag_at(str, bytes, i) {
+                let tag = &str[i + 1..i + 4];
                 if tag != "str" {
-                    let tag = self.update_state(&tag);
+                    let tag = self.update_state(tag);
                     if tag != -1 {
                         rgb = tag;
                     }
                 }
-                i += 4;
+                i += 5;
             } else {
-                let code = chars[i] as u32;
+                let ch = str[i..].chars().next().unwrap_or('\0');
+                let code = ch as u32;
                 if code != 32 {
                     let glyph = self.glyph(code);
                     self.plot_letter_trans(surface, &glyph, x + 1, off_y + 1, Colour::BLACK, 192);
@@ -294,8 +302,8 @@ impl PixFont {
                 if (rand.next_int() & 0x3) == 0 {
                     x += 1;
                 }
+                i += ch.len_utf8();
             }
-            i += 1;
         }
     }
 

@@ -10,7 +10,7 @@
 
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use api::snapshot::{GameSnapshot, WorldTile};
@@ -139,7 +139,10 @@ impl FrameContext<'_> {
     }
 
     /// The slot's armed walk route and the tile it currently aims at.
-    pub fn walk_route(&self) -> (Option<Arc<Route>>, Option<WorldTile>) {
+    /// The slot's armed walk route, its current aim and the arm's route
+    /// generation. The generation fences a route installed or cancelled
+    /// since the last look.
+    pub fn walk_route(&self) -> (Option<Arc<Route>>, Option<WorldTile>, Option<u64>) {
         let arm = self
             .shared
             .walk_arms
@@ -150,9 +153,13 @@ impl FrameContext<'_> {
         match arm {
             Some(arm) => {
                 let arm = arm.lock().expect("arm lock poisoned");
-                (arm.route.as_ref().map(Arc::clone), arm.current_aim())
+                (
+                    arm.route.as_ref().map(Arc::clone),
+                    arm.current_aim(),
+                    Some(arm.route_generation),
+                )
             }
-            None => (None, None),
+            None => (None, None, None),
         }
     }
 }
@@ -183,6 +190,10 @@ pub(crate) struct FrameShared {
     script_nav_paint: Mutex<Option<host::ScriptNavPaint>>,
     /// The slot whose snapshot builds the projection scene (G1).
     scene_demand: demand::SceneDemand,
+    /// Bumped whenever a publish reports `changed` or a slot's published
+    /// state is dropped, so a poll can tell the shared snapshots moved
+    /// without re-reading them.
+    pub(crate) generation: AtomicU64,
 }
 
 impl FrameShared {
@@ -198,6 +209,7 @@ impl FrameShared {
             map_members: AtomicBool::new(false),
             script_nav_paint: Mutex::new(None),
             scene_demand: demand::SceneDemand::default(),
+            generation: AtomicU64::new(0),
         }
     }
 
@@ -320,6 +332,7 @@ impl FrameShared {
         );
         if cancelled {
             self.mark_walk_clear();
+            self.generation.fetch_add(1, Ordering::Relaxed);
         }
         cancelled
     }
@@ -354,6 +367,9 @@ impl FrameShared {
                 .get_mut(name)
                 .expect("the slot's snapshot was just ensured");
             let publication = publish(&mut slot.snapshot);
+            if publication.changed || publication.session_boundary {
+                self.generation.fetch_add(1, Ordering::Relaxed);
+            }
             if self.keep_world_state.load(Ordering::Relaxed)
                 && (publication.changed || slot.world_state.is_none())
             {
@@ -496,6 +512,7 @@ impl FrameShared {
     /// the previous client of that name and end its session. Returns whether
     /// a walk was armed.
     pub(crate) fn end_lifetime(&self, name: &str) -> bool {
+        self.generation.fetch_add(1, Ordering::Relaxed);
         self.snapshots
             .lock()
             .expect("snapshots lock poisoned")

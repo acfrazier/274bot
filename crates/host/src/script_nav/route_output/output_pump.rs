@@ -13,17 +13,16 @@ use nav_planner::router::CompactRoute;
 use script::work_admission::cancellation::WorkCancellation;
 use script::work_admission::WorkService;
 
-pub(crate) fn pump_route_work(navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>, name: &str) {
+pub(crate) fn pump_route_work(nav: &NavCell, name: &str) {
     let shared = match WorkService::shared() {
         Ok(shared) => shared,
         Err(error) => {
-            if let Some((demand, _)) = take_route_demand(navs, name, None) {
+            if let Some((demand, _)) = take_route_demand(nav, None) {
                 let generation = demand.generation();
                 let request_id = demand.request_id();
                 if let Some(kind) = demand.kind() {
                     publish_unsubmitted_route_failure(
-                        navs,
-                        name,
+                        nav,
                         generation,
                         request_id,
                         kind,
@@ -36,23 +35,23 @@ pub(crate) fn pump_route_work(navs: &Arc<crate::SharedMutex<HashMap<String, NavB
         }
     };
 
-    pump_route_work_on_service(&shared, navs, name, OwnerResultLedger::shared());
+    pump_route_work_on_service(&shared, nav, name, OwnerResultLedger::shared());
 }
 
 pub(super) fn pump_route_work_on_service(
     shared: &Arc<parking_lot::Mutex<WorkService>>,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    nav: &NavCell,
     name: &str,
     ledger: &OwnerResultLedger,
 ) {
-    harvest_route_terminal(shared, navs, name, ledger);
+    harvest_route_terminal(shared, nav, name, ledger);
     let capacity = {
         let service = shared.lock();
         service
             .worker_available()
             .then(|| service.publications().capacity().sequence())
     };
-    let Some((demand, scope)) = take_route_demand(navs, name, capacity) else {
+    let Some((demand, scope)) = take_route_demand(nav, capacity) else {
         return;
     };
     let generation = demand.generation();
@@ -60,8 +59,7 @@ pub(super) fn pump_route_work_on_service(
     let Some(scope) = scope else {
         if let Some(kind) = demand.kind() {
             publish_unsubmitted_route_failure(
-                navs,
-                name,
+                nav,
                 generation,
                 request_id,
                 kind,
@@ -71,10 +69,10 @@ pub(super) fn pump_route_work_on_service(
         demand.signal_completion();
         return;
     };
-    let Some((job, kind)) = prepare_route_demand(navs, name, generation, request_id, demand) else {
+    let Some((job, kind)) = prepare_route_demand(nav, name, generation, request_id, demand) else {
         return;
     };
-    if !route_demand_placeholder_is_current(navs, name, generation, request_id) {
+    if !route_demand_placeholder_is_current(nav, generation, request_id) {
         drop(job);
         return;
     }
@@ -90,13 +88,13 @@ pub(super) fn pump_route_work_on_service(
                 cancellation,
                 active: true,
             });
-            install_route_ticket(navs, name, generation, request_id, owner);
+            install_route_ticket(nav, generation, request_id, owner);
         }
         RouteSubmission::Full(job) => {
-            restore_prepared_route_demand(navs, name, generation, request_id, job);
+            restore_prepared_route_demand(nav, generation, request_id, job);
         }
         RouteSubmission::Refused(detail) => {
-            publish_unsubmitted_route_failure(navs, name, generation, request_id, kind, &detail);
+            publish_unsubmitted_route_failure(nav, generation, request_id, kind, &detail);
         }
     }
 }
@@ -104,7 +102,7 @@ pub(super) fn pump_route_work_on_service(
 /// The job a demand runs: a pending request is prepared now and a prepared job
 /// is reused. A failed preparation publishes its refusal and yields nothing.
 fn prepare_route_demand(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    nav: &NavCell,
     name: &str,
     generation: u64,
     request_id: u64,
@@ -124,8 +122,7 @@ fn prepare_route_demand(
                 }
                 Err(error) => {
                     publish_unsubmitted_route_failure(
-                        navs,
-                        name,
+                        nav,
                         generation,
                         request_id,
                         failure_kind,
@@ -195,23 +192,21 @@ fn submit_route_job(
 /// Install an accepted ticket as the slot's route owner, unless the demand it
 /// answers was superseded; an uninstalled ticket is abandoned.
 fn install_route_ticket(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     generation: u64,
     request_id: u64,
     owner: Box<RouteTicketOwner>,
 ) {
     let mut owner = Some(owner);
     let installed = {
-        let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-        all.get_mut(name).is_some_and(|bot| {
-            if bot.route_ticket.is_some() || !pending_demand_matches(bot, generation, request_id) {
-                return false;
-            }
+        let mut bot = nav.lock().expect("navigation state mutex is not poisoned");
+        if bot.route_ticket.is_some() || !pending_demand_matches(&bot, generation, request_id) {
+            false
+        } else {
             bot.pending_route = None;
             bot.route_ticket = owner.take();
             true
-        })
+        }
     };
     if !installed {
         if let Some(mut owner) = owner {
@@ -228,13 +223,12 @@ fn pending_demand_matches(bot: &NavBot, generation: u64, request_id: u64) -> boo
 }
 
 pub(super) fn take_route_ticket_owner(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     identity: WorkIdentity,
     revision: InputRevision,
 ) -> Option<Box<RouteTicketOwner>> {
-    let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-    let bot = all.get_mut(name)?;
+    let mut guard = nav.lock().expect("navigation state mutex is not poisoned");
+    let bot = &mut *guard;
     if !bot
         .route_ticket
         .as_ref()
@@ -246,16 +240,14 @@ pub(super) fn take_route_ticket_owner(
 }
 
 pub(super) fn publish_accepted_route_failure(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     generation: u64,
     request_id: u64,
     kind: RouteDemandKind,
     detail: &str,
 ) {
     publish_accepted_route_refusal(
-        navs,
-        name,
+        nav,
         generation,
         request_id,
         kind,
@@ -274,18 +266,15 @@ pub(super) struct RouteRefusalReceipt<'a> {
 }
 
 pub(super) fn publish_accepted_route_refusal(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     generation: u64,
     request_id: u64,
     kind: RouteDemandKind,
     receipt: RouteRefusalReceipt<'_>,
 ) {
     let RouteRefusalReceipt { detail, refusal } = receipt;
-    let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-    let Some(bot) = all.get_mut(name) else {
-        return;
-    };
+    let mut guard = nav.lock().expect("navigation state mutex is not poisoned");
+    let bot = &mut *guard;
     match kind {
         RouteDemandKind::Advisory {
             authority,
@@ -328,8 +317,7 @@ pub(super) fn publish_accepted_route_refusal(
 }
 
 pub(crate) fn publish_route_owner_refusal(
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    nav: &NavCell,
     generation: u64,
     request_id: u64,
     kind: RouteDemandKind,
@@ -349,8 +337,7 @@ pub(crate) fn publish_route_owner_refusal(
         .as_ref()
         .map_or_else(|| error.to_string(), |refusal| refusal.to_string());
     publish_accepted_route_refusal(
-        navs,
-        name,
+        nav,
         generation,
         request_id,
         kind,

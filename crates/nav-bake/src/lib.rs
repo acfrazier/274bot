@@ -3,6 +3,8 @@
 pub mod bake;
 pub mod canlight;
 pub mod collision;
+mod mapsquare_snapshot;
+mod movement;
 pub mod pack;
 pub mod quest_audit;
 pub mod reachability;

@@ -70,12 +70,22 @@ pub fn derive_banks(
     game_data_dir: &Path,
     revision: u16,
 ) -> Result<Vec<BankStand>, crate::GenerationError> {
+    let squares = crate::pack::ParsedMapSquare::load_lenient(&content_root.join("maps"));
+    derive_banks_parsed(content_root, game_data_dir, revision, &squares)
+}
+
+pub(crate) fn derive_banks_parsed(
+    content_root: &Path,
+    game_data_dir: &Path,
+    revision: u16,
+    squares: &[crate::pack::ParsedMapSquare],
+) -> Result<Vec<BankStand>, crate::GenerationError> {
     let npc_accesses = read_npc_bank_accesses(game_data_dir, revision)?;
     let mut banks = Vec::new();
     let loc_ids = crate::transport::loc_ids_by_name(content_root);
     if let Some(&booth_id) = loc_ids.get("bankbooth") {
         let name = bank_booth_name(content_root);
-        let positions = crate::transport::loc_positions(content_root);
+        let positions = crate::transport::loc_positions_parsed(squares);
         if let Some(placements) = positions.get(&booth_id) {
             banks.extend(placements.iter().map(|p| BankStand {
                 name: name.clone(),
@@ -88,7 +98,7 @@ pub fn derive_banks(
             }));
         }
     }
-    let npc_hits = crate::transport::npc_positions(content_root);
+    let npc_hits = crate::transport::npc_positions_parsed(squares);
     for teller in npc_accesses {
         let Some(hits) = npc_hits.get(&teller.id) else {
             continue;

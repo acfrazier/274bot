@@ -3,7 +3,6 @@
 //! resulting work to the submission side. Split from `queue.rs` (which keeps
 //! the scoped entry points) so the admission pipeline stays reviewable.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -161,10 +160,10 @@ pub(crate) fn queue_bank(
     prereq_allow: Option<script::native::PrereqAllow>,
     service: Option<NativeServicePickInput>,
 ) -> bool {
-    let (navs, name, scope) = (slot.navs, slot.name, slot.scope);
+    let (nav, name, scope) = (slot.nav, slot.name, slot.scope);
     let queued_at = Instant::now();
-    drain_bank_pick_cancellation(navs, name);
-    drain_bank_pick_retired_owner(navs, name);
+    drain_bank_pick_cancellation(nav);
+    drain_bank_pick_retired_owner(nav);
     let lease = lease_for_world(slot.world, name);
     if slot.world.is_some() && lease.is_none() && service.is_none() && native.is_none() {
         return false;
@@ -178,17 +177,17 @@ pub(crate) fn queue_bank(
         lease,
         queued_at,
     };
-    let mut all = navs.lock().expect("navigation state mutex is not poisoned");
-    match pick_under_lock(&mut all, call) {
+    let mut bot = nav.lock().expect("navigation state mutex is not poisoned");
+    match pick_under_lock(&mut bot, call) {
         Exit::Return(ret) => ret,
         Exit::Settled(ret) => {
-            drop(all);
-            poll_bank_pick(navs, name, queued_at);
+            drop(bot);
+            poll_bank_pick(nav, name, queued_at);
             ret
         }
         Exit::Submit => {
-            drop(all);
-            submit_pending_bank_pick(navs, name, scope, true)
+            drop(bot);
+            submit_pending_bank_pick(nav, name, scope, true)
         }
     }
 }
@@ -255,8 +254,7 @@ fn lease_for_world(world: &Option<Arc<NavWorld>>, name: &str) -> Option<NavLease
 }
 
 /// Runs one pick under the navigation lock and names how the caller leaves.
-fn pick_under_lock(all: &mut HashMap<String, crate::NavBot>, mut call: PickCall<'_>) -> Exit {
-    let bot = all.entry(call.slot.name.to_string()).or_default();
+fn pick_under_lock(bot: &mut crate::NavBot, mut call: PickCall<'_>) -> Exit {
     let ready = match admit_pick(bot, &mut call) {
         Ok(ready) => ready,
         Err(exit) => return exit,

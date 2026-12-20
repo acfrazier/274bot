@@ -171,6 +171,43 @@ impl Walker {
             self.step_pixel();
         }
     }
+
+    fn plot_fast<L: MemLayout>(&mut self, surface: &mut Pix2D, texels: &[i32], idx: &mut usize) {
+        surface.pixels[*idx] = L::texel(texels, self.cur_u, self.cur_v, self.shade_shift);
+        *idx += 1;
+        self.off += 1;
+    }
+
+    fn run_blocks_fast<L: MemLayout>(
+        &mut self,
+        surface: &mut Pix2D,
+        map: &TextureMap<'_>,
+        strides: i32,
+        idx: &mut usize,
+    ) {
+        for _ in 0..strides {
+            for i in 0..8 {
+                self.plot_fast::<L>(surface, map.texels, idx);
+                if i < 7 {
+                    self.step_pixel();
+                }
+            }
+            self.advance_block::<L>(map);
+        }
+    }
+
+    fn run_tail_fast<L: MemLayout>(
+        &mut self,
+        surface: &mut Pix2D,
+        texels: &[i32],
+        tail: i32,
+        idx: &mut usize,
+    ) {
+        for _ in 0..tail {
+            self.plot_fast::<L>(surface, texels, idx);
+            self.step_pixel();
+        }
+    }
 }
 
 impl Pix3DDraw {
@@ -207,6 +244,18 @@ impl Pix3DDraw {
     ) {
         let dx = shading.x_a - self.origin_x;
         let mut walker = Walker::new::<L>(map, span, shading, dx);
+        if self.hclip
+            && OPAQUE
+            && Self::span_in_bounds(surface, walker.off, shading.strides * 8 + shading.tail)
+        {
+            let off = walker.off;
+            let count = shading.strides * 8 + shading.tail;
+            let mut start = off as usize;
+            walker.run_blocks_fast::<L>(surface, map, shading.strides, &mut start);
+            walker.run_tail_fast::<L>(surface, map.texels, shading.tail, &mut start);
+            surface.mark_row(off, count);
+            return;
+        }
         walker.run_blocks::<L, OPAQUE>(surface, map, shading.strides);
         walker.run_tail::<L, OPAQUE>(surface, map.texels, shading.tail);
     }

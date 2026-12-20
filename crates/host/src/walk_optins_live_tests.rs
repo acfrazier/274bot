@@ -183,8 +183,8 @@ impl LiveState {
 }
 
 fn nav_sample(play: &Play, account: &str, combat: Option<i32>) -> Option<(u64, Value)> {
-    let navs = play.nav.navs.lock().unwrap();
-    let bot = navs.get(account)?;
+    let cell = crate::script_runtime::nav_cell(&play.nav.navs, account)?;
+    let bot = cell.lock().unwrap();
     let (target, radius, teles, wild, fetch, zones) = bot.requested_route?;
     let zone_tiles = bot.route.as_ref().and_then(|route| {
         let world = play.nav.world.as_ref()?;
@@ -389,7 +389,10 @@ fn live_quester_walk_optins() {
             report,
             &mailboxes[account]
         ));
-        assert!(ready, "owned account must reach live ingame scene 2, exact supply and not-started journal before native Start");
+        assert!(
+            ready,
+            "owned account must reach live ingame scene 2, exact supply and not-started journal before native Start"
+        );
         let settings = serde_json::from_value(json!({
             "quests": ["imp"], "allow_teleports": granted && cell == Cell::Teleport,
             "allow_danger_zones": granted && cell != Cell::Teleport,
@@ -512,7 +515,10 @@ fn live_quester_walk_optins() {
         report,
         &mailboxes[account]
     ));
-    assert!(success, "grant must reach the permitted endpoint and cause real native quest completion by {PROGRESS_LIMIT:?}; teleport requires real charge consumption and displacement");
+    assert!(
+        success,
+        "grant must reach the permitted endpoint and cause real native quest completion by {PROGRESS_LIMIT:?}; teleport requires real charge consumption and displacement"
+    );
     assert!(admissions[0].iter().any(|sample| match cell {
         Cell::Teleport => sample["allow_teleports"] == true,
         Cell::Danger | Cell::DangerNoSafe => sample["all_danger_zones"] == true,
