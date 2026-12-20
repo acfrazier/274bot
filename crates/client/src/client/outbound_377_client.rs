@@ -31,10 +31,10 @@ impl Client {
     /// Java defaults to reporting the wave id. Returns false and leaves the
     /// state unchanged for clients using another revision.
     pub fn set_synth_error_reporting_377(&mut self, enabled: bool) -> bool {
-        if !self.revision().is_377() {
+        let Some(state) = self.revision_state.r377_outbound_mut() else {
             return false;
-        }
-        self.outbound.r377_mut().synth_error_reporting_disabled = !enabled;
+        };
+        state.synth_error_reporting_disabled = !enabled;
         true
     }
 
@@ -106,9 +106,12 @@ impl Client {
         if camera_pitch >= 310 {
             return;
         }
-        self.outbound.r377_mut().cyclelogic1 += 1;
-        if self.outbound.r377_mut().cyclelogic1 > 1457 {
-            self.outbound.r377_mut().cyclelogic1 = 0;
+        let Some(state) = self.revision_state.r377_outbound_mut() else {
+            return;
+        };
+        state.cyclelogic1 += 1;
+        if state.cyclelogic1 > 1457 {
+            state.cyclelogic1 = 0;
             let random_word = (crate::core::build::random_float() * 65536.0) as u16;
             let random_byte1 = (crate::core::build::random_float() * 256.0) as u8;
             let include_optional_word = (crate::core::build::random_float() * 2.0) as i32 == 0;
@@ -127,9 +130,12 @@ impl Client {
     ///
     /// Java: `Client.java:6137-6171`.
     pub(crate) fn projectiles_packet_377(&mut self) {
-        self.outbound.r377_mut().cyclelogic5 += 1;
-        if self.outbound.r377_mut().cyclelogic5 > 51 {
-            self.outbound.r377_mut().cyclelogic5 = 0;
+        let Some(state) = self.revision_state.r377_outbound_mut() else {
+            return;
+        };
+        state.cyclelogic5 += 1;
+        if state.cyclelogic5 > 51 {
+            state.cyclelogic5 = 0;
             anticheat_cyclelogic5_377(&mut self.out);
         }
     }
@@ -141,9 +147,12 @@ impl Client {
         if self.reboot_timer == 0 {
             return;
         }
-        self.outbound.r377_mut().cyclelogic3 += 1;
-        if self.outbound.r377_mut().cyclelogic3 > 112 {
-            self.outbound.r377_mut().cyclelogic3 = 0;
+        let Some(state) = self.revision_state.r377_outbound_mut() else {
+            return;
+        };
+        state.cyclelogic3 += 1;
+        if state.cyclelogic3 > 112 {
+            state.cyclelogic3 = 0;
             anticheat_cyclelogic3_377(&mut self.out);
         }
     }
@@ -155,9 +164,12 @@ impl Client {
         if self.shell.mouse_click_button != 1 {
             return;
         }
-        self.outbound.r377_mut().cyclelogic6 += 1;
-        if self.outbound.r377_mut().cyclelogic6 > 161 {
-            self.outbound.r377_mut().cyclelogic6 = 0;
+        let Some(state) = self.revision_state.r377_outbound_mut() else {
+            return;
+        };
+        state.cyclelogic6 += 1;
+        if state.cyclelogic6 > 161 {
+            state.cyclelogic6 = 0;
             anticheat_cyclelogic6_377(&mut self.out);
         }
     }
@@ -166,9 +178,12 @@ impl Client {
     ///
     /// Java: `Client.java:5720-5747`.
     pub(crate) fn redraw_frame_packet_377(&mut self) {
-        self.outbound.r377_mut().cyclelogic2 += 1;
-        if self.outbound.r377_mut().cyclelogic2 > 85 {
-            self.outbound.r377_mut().cyclelogic2 = 0;
+        let Some(state) = self.revision_state.r377_outbound_mut() else {
+            return;
+        };
+        state.cyclelogic2 += 1;
+        if state.cyclelogic2 > 85 {
+            state.cyclelogic2 = 0;
             anticheat_cyclelogic2_377(&mut self.out);
         }
     }
@@ -177,9 +192,12 @@ impl Client {
     ///
     /// Java: `Client.java:3708-3750`.
     pub(crate) fn minimap_buffer_packet_377(&mut self) {
-        self.outbound.r377_mut().cyclelogic4 += 1;
-        if self.outbound.r377_mut().cyclelogic4 > 177 {
-            self.outbound.r377_mut().cyclelogic4 = 0;
+        let Some(state) = self.revision_state.r377_outbound_mut() else {
+            return;
+        };
+        state.cyclelogic4 += 1;
+        if state.cyclelogic4 > 177 {
+            state.cyclelogic4 = 0;
             anticheat_cyclelogic4_377(&mut self.out);
         }
     }
@@ -215,7 +233,9 @@ impl Client {
         self.social_input_open = false;
         self.dialog_input_open = true;
         self.dialog_input.clear();
-        self.outbound.r377_mut().name_dialog_open = true;
+        if let Some(state) = self.revision_state.r377_outbound_mut() {
+            state.name_dialog_open = true;
+        }
         self.redraw_chat = true;
     }
 
@@ -229,17 +249,23 @@ impl Client {
     }
     /// Clear the revision-377 name mode when another prompt or modal replaces it.
     pub(crate) fn clear_name_dialog_mode_377(&mut self) {
-        if self.revision().is_377() {
-            self.outbound.r377_mut().name_dialog_open = false;
+        if let Some(state) = self.revision_state.r377_outbound_mut() {
+            state.name_dialog_open = false;
         }
     }
 
     pub(crate) fn name_dialog_open_377(&self) -> bool {
-        self.revision().is_377() && self.dialog_input_open && self.outbound.r377().name_dialog_open
+        self.dialog_input_open
+            && self
+                .revision_state
+                .r377_outbound()
+                .is_some_and(|state| state.name_dialog_open)
     }
 
     pub(crate) fn synth_error_reporting_enabled_377(&self) -> bool {
-        self.revision().is_377() && !self.outbound.r377().synth_error_reporting_disabled
+        self.revision_state
+            .r377_outbound()
+            .is_some_and(|state| !state.synth_error_reporting_disabled)
     }
 
     /// Consume one Java 377 mode-2 name-dialog key.
@@ -271,9 +297,11 @@ impl Client {
     ///
     /// Java: `Client.java:2742-2746,2761-2762`.
     pub(crate) fn cold_login_input_377(&mut self) {
-        self.outbound.r377_mut().last_click_time = 0;
-        self.outbound.r377_mut().duplicates = 0;
-        self.outbound.r377_mut().focus = true;
+        if let Some(state) = self.revision_state.r377_outbound_mut() {
+            state.last_click_time = 0;
+            state.duplicates = 0;
+            state.focus = true;
+        }
         self.shell.focused = true;
         self.shell.idle_cycles = 0;
         if let Some(shared) = &self.shell.mouse_samples {
@@ -288,23 +316,20 @@ impl Client {
     fn mouse_packet_377(&mut self) {
         let tracked = self.mouse_tracked;
         let click_button = self.shell.mouse_click_button;
+        let Some(state) = self.revision_state.r377_outbound_mut() else {
+            return;
+        };
         if let Some(shared) = &self.shell.mouse_samples {
             let mut recorder = shared.lock().expect("mouse samples lock poisoned");
             mouse_move_377(
                 &mut self.out,
-                self.outbound.r377_mut(),
+                state,
                 tracked,
                 click_button,
                 Some(&mut recorder.samples),
             );
         } else {
-            mouse_move_377(
-                &mut self.out,
-                self.outbound.r377_mut(),
-                tracked,
-                click_button,
-                None,
-            );
+            mouse_move_377(&mut self.out, state, tracked, click_button, None);
         }
     }
 
@@ -313,10 +338,13 @@ impl Client {
     /// Java: `Client.java:3033-3159`.
     pub(crate) fn input_packets_377(&mut self) {
         self.mouse_packet_377();
+        let Some(state) = self.revision_state.r377_outbound_mut() else {
+            return;
+        };
         if self.shell.mouse_click_button != 0 {
             mouse_click_377(
                 &mut self.out,
-                self.outbound.r377_mut(),
+                state,
                 self.shell.mouse_click_button,
                 self.shell.mouse_click_x,
                 self.shell.mouse_click_y,
@@ -324,14 +352,13 @@ impl Client {
             );
         }
 
-        self.outbound.r377_mut().camera_delay =
-            self.outbound.r377_mut().camera_delay.saturating_sub(1);
+        state.camera_delay = state.camera_delay.saturating_sub(1);
         if self.shell.key_held[1..=4].contains(&1) {
-            self.outbound.r377_mut().camera_pending = true;
+            state.camera_pending = true;
         }
-        if self.outbound.r377_mut().camera_pending && self.outbound.r377_mut().camera_delay == 0 {
-            self.outbound.r377_mut().camera_delay = 20;
-            self.outbound.r377_mut().camera_pending = false;
+        if state.camera_pending && state.camera_delay == 0 {
+            state.camera_delay = 20;
+            state.camera_pending = false;
             camera_position_377(
                 &mut self.out,
                 self.orbit_camera_pitch,
@@ -339,8 +366,8 @@ impl Client {
             );
         }
 
-        if self.outbound.r377_mut().focus != self.shell.focused {
-            self.outbound.r377_mut().focus = self.shell.focused;
+        if state.focus != self.shell.focused {
+            state.focus = self.shell.focused;
             focus_377(&mut self.out, self.shell.focused);
         }
     }

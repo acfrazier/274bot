@@ -84,7 +84,7 @@ fn login_metadata_does_not_open_a_modal_and_reboot_timer_uses_java_cycles() {
     client
         .dispatch_packet_377(76, &mut Packet::new(bytes))
         .unwrap();
-    let info = client.last_login_377.as_ref().unwrap();
+    let info = client.last_login_377().unwrap();
     assert_eq!(
         (
             info.days_since_password_change,

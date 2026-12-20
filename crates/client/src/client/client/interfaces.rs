@@ -134,7 +134,7 @@ impl Client {
                     .unwrap_or_default();
                 self.component_switch(com_id, client_code, graphic2_name);
             }
-            _ if !self.revision.is_377() => {
+            _ if self.revision.spec().uses_legacy_wire => {
                 // Java 274 Client.java:2493-2579 / 289 client.java:4733-4818.
                 self.component_legacy_login(com_id, client_code);
             }
@@ -175,7 +175,7 @@ impl Client {
     pub fn handle_chat_if_clicks(&mut self) {
         // J274 Client.java:9567-9571 and J289 6042-6046 acknowledge only a
         // left click while a tutorial message is pending.
-        if !self.revision.is_377()
+        if self.revision.spec().has_legacy_tutorial_overlay
             && self.shell.mouse_click_button == 1
             && self.tut_com_message.is_some()
         {
@@ -186,7 +186,7 @@ impl Client {
     }
 
     pub(crate) fn close_modal(&mut self) {
-        if self.revision.is_377() {
+        if self.revision.spec().has_fullscreen_interfaces {
             self.close_interfaces_377();
             return;
         }

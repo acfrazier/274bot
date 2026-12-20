@@ -17,13 +17,17 @@ impl Client {
     }
 
     pub(crate) fn client_opcode(&self, p: crate::io::ClientProt) -> i32 {
-        let opcode = crate::io::map_client_prot(self.revision, p).id;
-        if opcode < 0 && self.outbound.r377().unmapped.get().is_none() {
-            eprintln!(
-                "377 unsupported outbound legacy opcode={}; discarding pending batch",
-                p.id
-            );
-            self.outbound.r377().unmapped.set(Some(p.id));
+        let opcode = self.revision.map_client_prot(p).id;
+        if opcode < 0 {
+            if let Some(r377) = self.revision_state.r377_outbound() {
+                if r377.unmapped.get().is_none() {
+                    eprintln!(
+                        "377 unsupported outbound legacy opcode={}; discarding pending batch",
+                        p.id
+                    );
+                    r377.unmapped.set(Some(p.id));
+                }
+            }
         }
         opcode
     }
@@ -155,10 +159,10 @@ impl Client {
         let shape = info & 0x1f;
         let angle = (info >> 6) & 0x3;
 
-        if !self.revision().is_377() {
+        if self.revision.spec().uses_legacy_wire {
             self.cyclelogic2 += 1;
+            self.send_legacy_cyclelogic2();
         }
-        self.send_legacy_cyclelogic2();
         self.route_location_interaction(LocationRoute {
             px,
             pz,
@@ -169,7 +173,7 @@ impl Client {
             loc_id,
         });
         self.set_location_crosshair();
-        if self.revision().is_377() {
+        if !self.revision.spec().uses_legacy_wire {
             return true;
         }
 
@@ -178,7 +182,7 @@ impl Client {
     }
 
     fn send_legacy_cyclelogic2(&mut self) {
-        if !self.revision().is_377() && self.cyclelogic2 > 1086 {
+        if self.cyclelogic2 > 1086 {
             self.cyclelogic2 = 0;
             self.out
                 .p1_enc(self.client_opcode(ClientProt::ANTICHEAT_CYCLELOGIC2));

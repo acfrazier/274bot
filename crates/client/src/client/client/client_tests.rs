@@ -1097,9 +1097,22 @@ mod zone_replay_layout_tests {
             Arc::new(Vec::<Option<Arc<IfTypeMut>>>::new()),
             ClientRevision::R289,
         );
-        client.zone_replay_marks.pending[0] = 1;
-        client.zone_replay_marks.complete[1] = 2;
+        client
+            .revision_state
+            .r289_mut()
+            .unwrap()
+            .zone_replay_marks
+            .pending[0] = 1;
+        client
+            .revision_state
+            .r289_mut()
+            .unwrap()
+            .zone_replay_marks
+            .complete[1] = 2;
         client.begin_session_frames();
-        assert_eq!(client.zone_replay_marks, ZoneReplayMarks::default());
+        assert_eq!(
+            client.revision_state.r289().unwrap().zone_replay_marks,
+            ZoneReplayMarks::default()
+        );
     }
 }

@@ -284,7 +284,7 @@ impl Renderer {
             }
             Ok(())
         })?;
-        if client.revision().is_377() {
+        if !client.revision().spec().uses_legacy_wire {
             client.projectiles_packet_377();
             return Ok(());
         }
@@ -324,16 +324,7 @@ fn clear_arrival_flag(client: &mut Client) {
     if let Some(player) = client.local_player.as_ref() {
         if player.x >> 7 == client.minimap_flag_x && player.z >> 7 == client.minimap_flag_z {
             client.minimap_flag_x = 0;
-            if !client.revision().is_377() {
-                client.cyclelogic6 += 1;
-                if client.cyclelogic6 > 122 {
-                    client.cyclelogic6 = 0;
-                    client
-                        .out
-                        .p1_enc(client.client_opcode(ClientProt::ANTICHEAT_CYCLELOGIC6));
-                    client.out.p1(62);
-                }
-            }
+            client.on_arrival_flag_cleared();
         }
     }
 }

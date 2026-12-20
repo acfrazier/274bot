@@ -62,7 +62,8 @@ impl Renderer {
             self.draw_dialog_prompt(client, surface);
             return Ok(true);
         }
-        if !client.revision().is_377() && client.tut_com_message.is_some() {
+        if client.revision().spec().has_legacy_tutorial_overlay && client.tut_com_message.is_some()
+        {
             self.draw_tutorial_prompt(client, surface);
             return Ok(true);
         }

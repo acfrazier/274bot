@@ -270,36 +270,43 @@ impl Renderer {
     ) -> Option<&'a Pix32> {
         let mapdots3 = self.media.mapdots3.as_ref();
         let mapdots4 = self.media.mapdots4.as_ref();
-        if client.revision().is_377() {
-            let is_online_friend = (0..client.friend_count.max(0) as usize).any(|friend| {
-                client.friend_node_id[friend] != 0
-                    && client.friend_username[friend].eq_ignore_ascii_case(name)
-            });
-            if is_online_friend {
-                return mapdots4;
+        match client.revision().spec().minimap_dot_mode {
+            crate::io::MinimapDotMode::NameAndTeamSprite => {
+                let is_online_friend = (0..client.friend_count.max(0) as usize).any(|friend| {
+                    client.friend_node_id[friend] != 0
+                        && client.friend_username[friend].eq_ignore_ascii_case(name)
+                });
+                if is_online_friend {
+                    return mapdots4;
+                }
+                if local_team != 0 && player.team == local_team {
+                    return self
+                        .media
+                        .sprites_377
+                        .as_ref()
+                        .and_then(|sprites| sprites.mapdots5.as_ref());
+                }
+                mapdots3
             }
-            if local_team != 0 && player.team == local_team {
-                return self
-                    .media
-                    .sprites_377
-                    .as_ref()
-                    .and_then(|sprites| sprites.mapdots5.as_ref());
+            mode => {
+                let userhash = JString::to_userhash(name) as i64;
+                let friend = (0..client.friend_count.max(0) as usize).any(|friend| {
+                    client.friend_node_id[friend] != 0 && client.friend_userhash[friend] == userhash
+                });
+                let friend = if mode == crate::io::MinimapDotMode::FriendHashOrTeam
+                    && local_team != 0
+                    && player.team != 0
+                {
+                    local_team == player.team
+                } else {
+                    friend
+                };
+                if friend {
+                    mapdots4
+                } else {
+                    mapdots3
+                }
             }
-            return mapdots3;
-        }
-        let userhash = JString::to_userhash(name) as i64;
-        let friend = (0..client.friend_count.max(0) as usize).any(|friend| {
-            client.friend_node_id[friend] != 0 && client.friend_userhash[friend] == userhash
-        });
-        let friend = if client.revision().is_289() && local_team != 0 && player.team != 0 {
-            local_team == player.team
-        } else {
-            friend
-        };
-        if friend {
-            mapdots4
-        } else {
-            mapdots3
         }
     }
 

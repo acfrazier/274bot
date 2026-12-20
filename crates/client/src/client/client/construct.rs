@@ -213,7 +213,6 @@ impl Client {
             zone_update_z: 0,
             ground_obj: defaults.ground_obj,
             loc_changes: defaults.loc_changes,
-            zone_replay_marks: defaults.zone_replay_marks,
             projectiles: defaults.projectiles,
             spotanims: defaults.spotanims,
             self_slot: -1,
@@ -284,8 +283,7 @@ impl Client {
             oplogic8: 0,
             oplogic9: 0,
             cyclelogic2: 0,
-            cyclelogic7_legacy: 0,
-            outbound: OutboundState::new(construction.revision),
+            revision_state: RevisionState::new(construction.revision),
             cyclelogic6: 0,
             report_abuse_input: text.report_abuse_input,
             report_abuse_mute_option: false,
@@ -309,7 +307,6 @@ impl Client {
             map_build_location_file: map.map_build_location_file,
             map_build_ground_data: map.map_build_ground_data,
             map_build_location_data: map.map_build_location_data,
-            map_build_region_377: None,
 
             use_mode: 0,
             target_mode: 0,
@@ -363,7 +360,6 @@ impl Client {
             ptype2: 0,
             psize: 0,
 
-            r289_packet_reset: false,
             pending_local_idle_request: false,
             session_exit_reason: None,
             session_resumable: false,
@@ -469,7 +465,6 @@ impl Client {
             members_warning: 0,
             welcome_interface_id: -1,
             last_login_dns_display: None,
-            last_login_377: None,
             private_message_ids: [0; 100],
             private_message_count: 0,
             node_id: 10,
@@ -531,9 +526,9 @@ impl Client {
 
     fn construction_shell(revision: ClientRevision) -> GameShell {
         let mut shell = GameShell::new();
-        shell.ground_trace =
-            super::super::ground_trace_289::GroundTrace::from_env(revision.is_289());
-        if revision.is_289() {
+        let r289 = revision.spec().tracks_r289_zone_replay;
+        shell.ground_trace = super::super::ground_trace_289::GroundTrace::from_env(r289);
+        if r289 {
             // Applet_Sub1:53-56 fields start at Java int zero.
             shell.mouse_x = 0;
             shell.mouse_y = 0;

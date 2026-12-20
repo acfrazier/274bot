@@ -51,7 +51,7 @@ impl Client {
     }
 
     fn open_report_abuse(&mut self) {
-        if !self.revision.is_274() && self.main_modal_id != -1 {
+        if self.revision.spec().report_abuse_blocks_open_modal && self.main_modal_id != -1 {
             self.add_chat(
                 0,
                 "Please close the interface you have open before using 'report abuse'",
@@ -151,21 +151,7 @@ impl Client {
     }
 
     fn send_private_social_input(&mut self) {
-        if self.revision.is_377() {
-            outbound_377::message_private_377(
-                &mut self.out,
-                self.social_userhash,
-                &self.social_input,
-            );
-        } else {
-            self.out
-                .p1_enc(self.client_opcode(ClientProt::MESSAGE_PRIVATE));
-            self.out.p1(0);
-            let start = self.out.pos;
-            self.out.p8(self.social_userhash);
-            WordPack::pack(&mut self.out, &self.social_input);
-            self.out.psize1((self.out.pos - start) as i32);
-        }
+        self.emit_private_message();
         let mut text = JString::to_sentence_case(&self.social_input);
         text = WordFilter::filter(&text);
         let screen_name = JString::to_screen_name(&JString::to_raw_username(self.social_userhash));
@@ -250,7 +236,8 @@ impl Client {
     }
 
     fn public_chat_prefixes(&mut self) -> (i32, i32, String) {
-        if self.revision.is_377() {
+        let spec = self.revision.spec();
+        if !spec.uses_legacy_wire {
             let (colour, effect, body) = outbound_377::public_chat_prefixes_377(&self.chat_input);
             return (colour, effect, body.to_string());
         }
@@ -276,46 +263,20 @@ impl Client {
             }
         }
         let mut effect = 0;
-        if self.revision.is_289() {
-            for (prefix, value) in [
-                ("wave2:", 2),
-                ("wave:", 1),
-                ("shake:", 3),
-                ("scroll:", 4),
-                ("slide:", 5),
-            ] {
-                if text.starts_with(prefix) {
-                    effect = value;
-                    text = text[prefix.len()..].to_string();
+        for &(prefix, value) in spec.chat_effect_prefixes {
+            if text.starts_with(prefix) {
+                effect = value;
+                text = text[prefix.len()..].to_string();
+                if spec.has_extended_chat_effects {
                     break;
                 }
-            }
-        } else {
-            if text.starts_with("wave:") {
-                effect = 1;
-                text = text[5..].to_string();
-            }
-            if text.starts_with("scroll:") {
-                effect = 2;
-                text = text[7..].to_string();
             }
         }
         (colour, effect, text)
     }
 
     fn write_public_chat(&mut self, colour: i32, effect: i32, body: &str) {
-        if self.revision.is_377() {
-            outbound_377::message_public_377(&mut self.out, colour, effect, body);
-        } else {
-            self.out
-                .p1_enc(self.client_opcode(ClientProt::MESSAGE_PUBLIC));
-            self.out.p1(0);
-            let start = self.out.pos;
-            self.out.p1(colour);
-            self.out.p1(effect);
-            WordPack::pack(&mut self.out, body);
-            self.out.psize1((self.out.pos - start) as i32);
-        }
+        self.emit_public_chat(colour, effect, body);
     }
 
     fn echo_public_chat(&mut self, text: &str, colour: i32, effect: i32) {

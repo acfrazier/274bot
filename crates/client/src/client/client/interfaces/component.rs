@@ -336,7 +336,7 @@ impl Client {
     }
 
     fn write_login_377(&self, client_code: i32, text: &mut String) {
-        let Some(info) = self.last_login_377.as_ref() else {
+        let Some(info) = self.last_login_377() else {
             return;
         };
         match client_code {

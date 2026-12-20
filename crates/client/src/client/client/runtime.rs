@@ -134,9 +134,8 @@ impl Client {
         if let Some(t) = &mut self.shell.ground_trace {
             t.complete("logout");
         }
-        self.r289_packet_reset = true;
         // The map is cleared below: a reconnect could not restore it.
-        self.zone_replay_marks.clear();
+        self.revision_state.on_logout_transport();
         self.session_resumable = false;
         self.pending_local_idle_request = false;
         if let Some(mut stream) = self.stream.take() {
@@ -174,7 +173,7 @@ impl Client {
         self.main_modal_id = -1;
         self.side_modal_id = -1;
         self.clear_fullscreen_interfaces_377();
-        self.last_login_377 = None;
+        self.revision_state.on_logout_interfaces();
         self.reset_packet_observations();
     }
 
@@ -183,7 +182,7 @@ impl Client {
         self.projectiles.clear();
         self.spotanims.clear();
         self.loc_changes = LinkList::new();
-        self.map_build_region_377 = None;
+        self.revision_state.on_logout_scene();
         self.ground_obj.clear();
     }
 

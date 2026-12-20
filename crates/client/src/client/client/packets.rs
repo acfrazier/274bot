@@ -4,46 +4,19 @@ impl Client {
     pub fn handle_packet(&mut self, ptype: i32, payload: &mut Packet) {
         #[cfg(feature = "scenario-observe")]
         self.begin_decoded_domain_dispatch();
-        let ptype1 = self.ptype1;
-        let ptype2 = self.ptype2;
-        if self.revision.is_377() {
-            let _applied = handle_packet_377(self, ptype, payload);
-            #[cfg(feature = "scenario-observe")]
-            if !_applied {
-                self.fail_decoded_domain_dispatch();
-            }
-            #[cfg(feature = "scenario-observe")]
-            if _applied {
-                self.finish_decoded_domain_dispatch();
-            }
-            return;
-        }
-        if self.revision.is_289() {
-            let _applied = handle_packet_289(self, ptype, payload);
-            #[cfg(feature = "scenario-observe")]
-            if !_applied {
-                self.fail_decoded_domain_dispatch();
-            }
-            #[cfg(feature = "scenario-observe")]
-            if _applied {
-                self.finish_decoded_domain_dispatch();
-            }
-            return;
-        }
-        let result = catch_unwind(AssertUnwindSafe(|| {
-            self.dispatch_packet(ptype, payload);
-        }));
-        if result.is_err() {
-            #[cfg(feature = "scenario-observe")]
-            self.fail_decoded_domain_dispatch();
-            eprintln!("T2 - {ptype},{ptype1},{ptype2}");
-            self.record_session_exit(self.protocol_error("T2", ptype));
-            self.logout();
-        } else {
-            self.bump_gens(ptype);
-            #[cfg(feature = "scenario-observe")]
+        let applied = match self.revision {
+            ClientRevision::R274 => handle_packet_274(self, ptype, payload),
+            ClientRevision::R289 => handle_packet_289(self, ptype, payload),
+            ClientRevision::R377 => handle_packet_377(self, ptype, payload),
+        };
+        #[cfg(feature = "scenario-observe")]
+        if applied {
             self.finish_decoded_domain_dispatch();
+        } else {
+            self.fail_decoded_domain_dispatch();
         }
+        #[cfg(not(feature = "scenario-observe"))]
+        let _ = applied;
     }
 
     pub fn bump_gens(&mut self, ptype: i32) {
@@ -152,10 +125,29 @@ fn handle_packet_377(client: &mut Client, ptype: i32, payload: &mut Packet) -> b
     applied
 }
 
+fn handle_packet_274(client: &mut Client, ptype: i32, payload: &mut Packet) -> bool {
+    let ptype1 = client.ptype1;
+    let ptype2 = client.ptype2;
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        client.dispatch_packet(ptype, payload);
+    }));
+    if result.is_err() {
+        eprintln!("T2 - {ptype},{ptype1},{ptype2}");
+        client.record_session_exit(client.protocol_error("T2", ptype));
+        client.logout();
+        false
+    } else {
+        client.bump_gens(ptype);
+        true
+    }
+}
+
 fn handle_packet_289(client: &mut Client, ptype: i32, payload: &mut Packet) -> bool {
     let ptype1 = client.ptype1;
     let ptype2 = client.ptype2;
-    client.r289_packet_reset = false;
+    if let Some(state) = client.revision_state.r289_mut() {
+        state.packet_reset = false;
+    }
     let result = catch_unwind(AssertUnwindSafe(|| {
         client.dispatch_packet_289(ptype, payload)
     }));
@@ -166,7 +158,11 @@ fn handle_packet_289(client: &mut Client, ptype: i32, payload: &mut Packet) -> b
         Err(_) => {
             eprintln!("T2 - {ptype},{ptype1},{ptype2}");
             client.record_session_exit(client.protocol_error("T2", ptype));
-            if !client.r289_packet_reset {
+            let was_reset = client
+                .revision_state
+                .r289()
+                .is_some_and(|state| state.packet_reset);
+            if !was_reset {
                 client.logout();
             }
         }

@@ -152,7 +152,6 @@ pub struct Client {
     /// by `(level, x, z)`. Only occupied tiles are stored.
     pub ground_obj: GroundObjects,
     pub loc_changes: LinkList<LocChange>,
-    zone_replay_marks: ZoneReplayMarks,
     pub projectiles: LinkList<ClientProj>,
     pub spotanims: LinkList<MapSpotAnim>,
     /// `selfSlot`/`membersAccount` from `UPDATE_PID`; `worldUpdateNum`
@@ -269,8 +268,7 @@ pub struct Client {
     pub oplogic8: i32,
     pub oplogic9: i32,
     pub cyclelogic2: i32,
-    pub(crate) cyclelogic7_legacy: i32,
-    pub(crate) outbound: OutboundState,
+    pub(crate) revision_state: RevisionState,
     /// `Client.cyclelogic6` from client-ts (a TS static, instance here):
     /// anticheat counter sent with `ANTICHEAT_CYCLELOGIC6` from
     /// `addPlayers` when the dest flag is cleared on arrival.
@@ -305,8 +303,6 @@ pub struct Client {
     pub map_build_location_file: Vec<i32>,
     pub map_build_ground_data: Vec<Option<Vec<u8>>>,
     pub map_build_location_data: Vec<Option<Vec<u8>>>,
-    /// Only opcode 53 retains a template grid; ordinary clients allocate none.
-    map_build_region_377: Option<Rebuild377>,
 
     pub use_mode: i32,
     pub target_mode: i32,
@@ -588,8 +584,6 @@ pub struct Client {
     pub members_warning: i32,
     pub welcome_interface_id: i32,
     pub last_login_dns_display: Option<String>,
-    /// Complete revision-377 LAST_LOGIN_INFO, without synchronous DNS.
-    pub last_login_377: Option<crate::client::packet_377::LastLogin377>,
     pub private_message_ids: [i32; 100],
     pub private_message_count: i32,
     pub node_id: i32,
@@ -666,9 +660,6 @@ pub struct Client {
     /// A packet drain can straddle a reconnect, so its beginning/end alone
     /// cannot identify which decoded updates belong to the new connection.
     session_start_gens: ClientGens,
-    /// Bridge for unconverted handlers that call logout internally instead of
-    /// returning failure. Cleared at R289 dispatch entry, set by lifecycle reset.
-    r289_packet_reset: bool,
     /// A revision-289 idle request whose containing frame was accepted by
     /// `ClientStream::write` and is still inside `logout_timer`'s window.
     pending_local_idle_request: bool,
@@ -727,7 +718,9 @@ mod login;
 mod menu;
 mod menu_entities;
 mod menu_input;
-mod outbound_state;
+mod outbound;
+mod revision_state;
+use revision_state::RevisionState;
 mod packets;
 mod packets_dispatch;
 mod packets_rebuild;

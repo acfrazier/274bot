@@ -48,16 +48,15 @@ impl Renderer {
             return;
         }
         let headicon = client.cache.npc(npc_type).headicon;
-        let is_377 = client.revision().is_377();
-        let icon_count = if is_377 { 32 } else { 20 };
-        if headicon < 0 || headicon as usize >= icon_count {
+        let spec = client.revision().spec();
+        if headicon < 0 || headicon as usize >= spec.headicon_count {
             return;
         }
         let (px, py) = project_entity(self, client, entity, entity.height + 15);
         if px <= -1 {
             return;
         }
-        let sprite = if is_377 {
+        let sprite = if spec.uses_split_377_media {
             self.media.sprites_377.as_ref().and_then(|sprites| {
                 sprites
                     .headicons_prayer
@@ -82,7 +81,7 @@ impl Renderer {
         index: i32,
         surface: &mut Pix2D,
     ) {
-        let y = if client.revision().is_377() {
+        let y = if client.revision().spec().uses_split_377_media {
             self.draw_377_player_icons(client, view, surface)
         } else if view.headicons != 0 {
             self.draw_legacy_player_icons(client, view.entity, view.headicons, surface)
@@ -179,7 +178,7 @@ impl Renderer {
         if px <= -1 {
             return;
         }
-        let hint = if client.revision().is_377() {
+        let hint = if client.revision().spec().uses_split_377_media {
             self.media.headicons_hint[1].as_ref()
         } else {
             self.media.headicons.get(7).and_then(Option::as_ref)
@@ -202,7 +201,7 @@ impl Renderer {
         if px <= -1 {
             return;
         }
-        let hint = if client.revision().is_377() {
+        let hint = if client.revision().spec().uses_split_377_media {
             self.media.headicons_hint[hint_index].as_ref()
         } else {
             self.media

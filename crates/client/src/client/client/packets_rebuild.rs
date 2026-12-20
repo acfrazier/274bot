@@ -243,7 +243,7 @@ impl Client {
         // Compatibility for socket-free callers with an explicit nonzero
         // psize. Production always stamps frame_end, including declared zero.
         // Never silently shorten an impossible R289 declaration to allocation.
-        if self.revision.is_289() && self.psize != 0 {
+        if self.revision.spec().strict_frame_bounds && self.psize != 0 {
             let end = usize::try_from(self.psize).expect("incomplete frame header");
             assert!(end <= payload.length(), "declared frame exceeds storage");
             return end;
@@ -294,7 +294,7 @@ impl Client {
         }
         // R289: exact declared payload end before any inventory publication.
         // 274 retains historical allowance for leftover pad inside psize.
-        if self.revision.is_289() && payload.pos != end {
+        if self.revision.spec().strict_frame_bounds && payload.pos != end {
             panic!("R289 UPDATE_INV_FULL must consume exact declared payload end");
         }
 

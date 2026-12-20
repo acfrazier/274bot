@@ -31,7 +31,7 @@ impl Client {
     /// or a missing land square, whose tiles keep the previous build's
     /// heights and flags.
     fn region_key(&self, effective_lowmem: bool) -> Option<RegionKey> {
-        if self.map_build_region_377.is_some()
+        if self.has_instance_region_377()
             || self.map_build_ground_data.is_empty()
             || self.map_build_ground_data.iter().any(Option::is_none)
         {
@@ -129,7 +129,7 @@ impl Client {
     /// Release the parked squares when the prepared map archive can serve
     /// every record again; a client without the archive keeps them.
     fn release_parked_squares(&mut self) {
-        if self.map_build_region_377.is_some() {
+        if self.has_instance_region_377() {
             return;
         }
         let Some(archive) = self.map_archive() else {
@@ -267,7 +267,7 @@ impl Client {
         mapl: &mut MapFlags,
         collision: &mut [Arc<CollisionMap>; 4],
     ) {
-        if self.map_build_region_377.is_some() {
+        if self.has_instance_region_377() {
             self.load_region_ground_377(build, &data.ground, groundh, mapl, collision);
         } else if !data.ground.is_empty() {
             self.load_ground_squares(build, data, groundh, mapl);
@@ -284,7 +284,7 @@ impl Client {
         terrain_h: &LevelHeightmaps,
         terrain_m: &MapFlags,
     ) {
-        if self.map_build_region_377.is_some() {
+        if self.has_instance_region_377() {
             self.load_region_locations_377(
                 build,
                 &data.location,
@@ -357,7 +357,7 @@ impl Client {
         let (mut groundh, mut mapl) = self.build_terrain_start(start, terrain);
         let mut collision: [Arc<CollisionMap>; 4] =
             std::array::from_fn(|_| Arc::new(CollisionMap::new()));
-        if self.revision.is_377() {
+        if self.revision.spec().clears_map_flags_on_build {
             Self::clear_map_flags_377(&mut mapl);
         }
 
@@ -474,10 +474,10 @@ impl Client {
 
     /// Send the NO_TIMEOUT keepalive packets that precede a map build.
     fn send_build_keepalive(&mut self) {
-        if self.map_build_region_377.is_some() || !self.map_build_ground_data.is_empty() {
+        if self.has_instance_region_377() || !self.map_build_ground_data.is_empty() {
             self.out.p1_enc(self.client_opcode(ClientProt::NO_TIMEOUT));
         }
-        if self.map_build_region_377.is_some() || !self.map_build_location_data.is_empty() {
+        if self.has_instance_region_377() || !self.map_build_location_data.is_empty() {
             self.out.p1_enc(self.client_opcode(ClientProt::NO_TIMEOUT));
         }
         self.out.p1_enc(self.client_opcode(ClientProt::NO_TIMEOUT));

@@ -198,7 +198,7 @@ fn fullscreen_377_close_button_uses_close_modal_wire_action() {
 fn revision_377_welcome_components_use_last_login_metadata_without_dns() {
     let mut client = client(ClientRevision::R377, Cache::default());
     assert_eq!(client.fullscreen_interface_id(), -1);
-    client.last_login_377 = Some(crate::client::packet_377::LastLogin377 {
+    client.set_last_login_377(Some(crate::client::packet_377::LastLogin377 {
         days_since_password_change: 0,
         field371: 0,
         unused_word: 0,
@@ -210,7 +210,7 @@ fn revision_377_welcome_components_use_last_login_metadata_without_dns() {
         last_address: 0x01020304,
         recovery_change_day: 0,
         unused_byte: 0,
-    });
+    }));
     for client_code in [660, 661, 662, 663, 665, 667, 668] {
         client.set_iface(
             client_code as usize,
@@ -261,7 +261,7 @@ fn logout_clears_fullscreen_and_last_login_377_state() {
     let mut client = client(ClientRevision::R377, Cache::default());
     client.fullscreen_interface_id_0 = FULLSCREEN_ROOT;
     client.fullscreen_interface_id_1 = FULLSCREEN_ROOT + 100;
-    client.last_login_377 = Some(crate::client::packet_377::LastLogin377 {
+    client.set_last_login_377(Some(crate::client::packet_377::LastLogin377 {
         days_since_password_change: 1,
         field371: 0,
         unused_word: 0,
@@ -273,12 +273,12 @@ fn logout_clears_fullscreen_and_last_login_377_state() {
         last_address: 0,
         recovery_change_day: 0,
         unused_byte: 0,
-    });
+    }));
     client.logout();
 
     assert_eq!(client.fullscreen_interface_id(), -1);
     assert_eq!(client.fullscreen_interface_id_1, -1);
-    assert!(client.last_login_377.is_none());
+    assert!(client.last_login_377().is_none());
 }
 
 #[test]

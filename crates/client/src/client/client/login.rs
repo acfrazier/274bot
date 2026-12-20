@@ -26,9 +26,7 @@ impl Client {
         };
         // Session baton carries the stream's revision with ISAAC/frame state
         // so size tables and dispatch cannot silently diverge midstream.
-        if self.revision.is_377() != other.revision.is_377() {
-            self.outbound = OutboundState::new(other.revision);
-        }
+        self.revision_state.ensure_revision(other.revision);
         self.revision = other.revision;
         if let Some(trace) = &mut self.shell.ground_trace {
             trace.complete("session_transfer");
@@ -52,7 +50,7 @@ impl Client {
     }
 
     pub fn write_login_block(&mut self, seed: [i32; 4], username: &str, password: &str) {
-        if self.revision.is_377() {
+        if !self.revision.spec().uses_legacy_wire {
             super::super::outbound_377::write_login_block(
                 &mut self.out,
                 seed,

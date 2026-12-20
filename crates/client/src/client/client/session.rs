@@ -11,7 +11,7 @@ impl Client {
     }
 
     pub(crate) fn interface_layer_size(&self, id: i32, width: i32, height: i32) -> (i32, i32) {
-        if self.revision.is_377()
+        if self.revision.spec().has_fullscreen_interfaces
             && (id == self.fullscreen_interface_id_0 || id == self.fullscreen_interface_id_1)
             && width == 512
             && height == 334
@@ -22,36 +22,77 @@ impl Client {
         }
     }
 
+    /// Complete revision-377 `LAST_LOGIN_INFO` metadata, or `None` on other revisions.
+    pub fn last_login_377(&self) -> Option<&crate::client::packet_377::LastLogin377> {
+        self.revision_state
+            .r377()
+            .and_then(|state| state.last_login.as_ref())
+    }
+
+    pub(crate) fn set_last_login_377(
+        &mut self,
+        info: Option<crate::client::packet_377::LastLogin377>,
+    ) {
+        if let Some(state) = self.revision_state.r377_mut() {
+            state.last_login = info;
+        }
+    }
+
+    pub(crate) fn has_instance_region_377(&self) -> bool {
+        self.revision_state
+            .r377()
+            .is_some_and(|state| state.map_build_region.is_some())
+    }
+
+    pub(crate) fn instance_region_377(
+        &self,
+    ) -> Option<&crate::client::packet_377::rebuild_377::Rebuild377> {
+        self.revision_state
+            .r377()
+            .and_then(|state| state.map_build_region.as_ref())
+    }
+
+    pub(crate) fn set_instance_region_377(
+        &mut self,
+        region: Option<crate::client::packet_377::rebuild_377::Rebuild377>,
+    ) {
+        if let Some(state) = self.revision_state.r377_mut() {
+            state.map_build_region = region;
+        }
+    }
+
     pub fn session_start_gens(&self) -> ClientGens {
         self.session_start_gens
     }
 
     pub fn zone_replay_complete_zones(&self) -> [u64; REPLAY_ZONE_WORDS] {
-        if self.revision.is_289() {
-            self.zone_replay_marks.complete
-        } else {
-            [0; REPLAY_ZONE_WORDS]
-        }
+        self.revision_state
+            .r289()
+            .map_or([0; REPLAY_ZONE_WORDS], |state| {
+                state.zone_replay_marks.complete
+            })
     }
 
     pub(super) fn record_zone_replay_reset(&mut self, tile_x: i32, tile_z: i32) {
-        if self.revision.is_289() {
-            self.zone_replay_marks.reset(tile_x, tile_z);
+        if let Some(state) = self.revision_state.r289_mut() {
+            state.zone_replay_marks.reset(tile_x, tile_z);
         }
     }
 
     pub(super) fn complete_zone_replay_after_player_info(&mut self) {
-        if self.revision.is_289() {
-            let player_tile = self
-                .local_player
-                .as_ref()
-                .map(|player| (player.route_x[0], player.route_z[0]));
-            self.zone_replay_marks.player_info(player_tile);
+        let player_tile = self
+            .local_player
+            .as_ref()
+            .map(|player| (player.route_x[0], player.route_z[0]));
+        if let Some(state) = self.revision_state.r289_mut() {
+            state.zone_replay_marks.player_info(player_tile);
         }
     }
 
     pub(super) fn clear_zone_replay_marks(&mut self) {
-        self.zone_replay_marks.clear();
+        if let Some(state) = self.revision_state.r289_mut() {
+            state.zone_replay_marks.clear();
+        }
     }
 
     pub fn inventory_packet_state(&self, component: i32) -> Option<InventoryPacketState> {
@@ -153,7 +194,7 @@ impl Client {
         self.session_resumable = false;
         self.session_frames = 0;
         self.recent_frames = RecentFrames::default();
-        self.zone_replay_marks.clear();
+        self.clear_zone_replay_marks();
     }
 
     pub fn set_public_world(
@@ -207,14 +248,7 @@ impl Client {
         if !self.ingame {
             return CheatSend::Refused(CheatRefusal::NotIngame);
         }
-        if self.revision.is_377() {
-            super::super::outbound_377::client_cheat_377(&mut self.out, command);
-        } else {
-            let opcode = self.client_opcode(ClientProt::CLIENT_CHEAT);
-            self.out.p1_enc(opcode);
-            self.out.p1((command.len() + 1) as i32);
-            self.out.pjstr(command);
-        }
+        self.emit_client_cheat(command);
         self.cheat_packets_sent = self.cheat_packets_sent.saturating_add(1);
         CheatSend::Sent
     }

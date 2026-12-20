@@ -1,6 +1,5 @@
 use super::super::*;
 use super::{accept, connection, responses};
-use crate::client::outbound_377;
 
 pub(super) fn login(
     client: &mut Client,
@@ -107,34 +106,9 @@ fn encrypt_login_block(client: &mut Client) {
 }
 
 fn write_login_wrapper(client: &mut Client, seed: [i32; 4], reconnect: bool) -> Packet {
-    let mut loginout = Packet::alloc(1);
-    if client.revision.is_377() {
-        outbound_377::write_login_wrapper(
-            &mut loginout,
-            outbound_377::LoginWrapperMode {
-                reconnect,
-                low_mem: client.config.lowmem,
-            },
-            &client.jag_checksum,
-            &client.out,
-        );
-    } else {
-        write_legacy_login_wrapper(client, &mut loginout, reconnect);
-    }
+    let loginout = client.encode_login_wrapper(reconnect);
     client.out.random = Some(Isaac::new(&seed));
     loginout
-}
-
-fn write_legacy_login_wrapper(client: &Client, loginout: &mut Packet, reconnect: bool) {
-    loginout.p1(if reconnect { 18 } else { 16 });
-    loginout.p1((client.out.pos + 36 + 1 + 1 + 2) as i32);
-    loginout.p1(255);
-    loginout.p2(client.revision.as_i32());
-    loginout.p1(if client.config.lowmem { 1 } else { 0 });
-    for checksum in &client.jag_checksum[..9] {
-        loginout.p4(*checksum);
-    }
-    loginout.pdata(client.out.data(), 0, client.out.pos);
 }
 
 fn set_login_random(client: &mut Client, mut seed: [i32; 4]) {

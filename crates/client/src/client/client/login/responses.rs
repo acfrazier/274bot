@@ -21,7 +21,7 @@ fn response_messages(client: &Client, response: i32) -> (String, String) {
     match response {
         3..=10 => account_response(response),
         11..=17 => connection_response(response),
-        18 if client.revision.is_377() => (
+        18 if client.revision.spec().has_extended_login_responses => (
             "Account locked as we suspect it has been stolen.".into(),
             "Press 'recover a locked account' on front page.".into(),
         ),
@@ -29,7 +29,9 @@ fn response_messages(client: &Client, response: i32) -> (String, String) {
             "Invalid loginserver requested".into(),
             "Please try using a different world.".into(),
         ),
-        22..=26 if client.revision.is_377() => revision_377_response(response),
+        22..=26 if client.revision.spec().has_extended_login_responses => {
+            revision_377_response(response)
+        }
         -1 => (
             "No response from server".into(),
             "Please try using a different world.".into(),

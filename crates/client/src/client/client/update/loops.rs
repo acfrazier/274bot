@@ -1,5 +1,4 @@
 use super::*;
-use crate::client::outbound_377;
 
 // TS 2043-2048: the reboot countdown holds at 1 during logout countdown.
 impl Client {
@@ -53,11 +52,7 @@ impl Client {
         if !self.ingame {
             return;
         }
-        if !self.revision.is_377() {
-            self.input_packets_289();
-        } else {
-            self.input_packets_377();
-        }
+        self.emit_input_packets();
         self.check_minimap();
         self.loc_change_do_queue();
         self.sounds_do_queue();
@@ -113,14 +108,7 @@ impl Client {
 
     // J274 Client.java:9550-9554 and J289:6023-6027 share this cadence.
     fn game_loop_anticheat(&mut self) {
-        if !self.revision.is_377() {
-            self.cyclelogic7_legacy += 1;
-            if self.cyclelogic7_legacy > 62 {
-                self.cyclelogic7_legacy = 0;
-                self.out
-                    .p1_enc(self.client_opcode(ClientProt::ANTICHEAT_CYCLELOGIC7));
-            }
-        }
+        self.tick_cyclelogic7();
     }
 
     // TS 2229-2300: object dragging precedes click handlers.
@@ -140,9 +128,7 @@ impl Client {
         self.handle_main_if_clicks();
         self.handle_chat_if_clicks();
         self.chat_mode_loop();
-        if self.revision.is_377() {
-            self.chat_mode_packet_377();
-        }
+        self.tick_chat_mode_anticheat();
         self.handle_chat_input();
         self.game_loop_ground_pick();
         self.mouse_loop();
@@ -304,11 +290,7 @@ impl Client {
             if self.shell.idle_cycles > 4500 {
                 self.shell.idle_cycles -= 500;
                 self.logout_timer = 250;
-                if self.revision.is_377() {
-                    outbound_377::idle_timer_377(&mut self.out);
-                } else {
-                    self.out.p1_enc(self.client_opcode(ClientProt::IDLE_TIMER));
-                }
+                self.emit_idle_timer();
                 queued_local_idle_request = true;
             }
         }
@@ -331,19 +313,13 @@ impl Client {
     // A successful combined flush starts the next keepalive interval.
     pub(super) fn game_loop_network_phase(&mut self, queued_local_idle_request: bool) -> bool {
         if self.last_outbound.elapsed() >= KEEPALIVE_INTERVAL {
-            if self.revision.is_377() {
-                outbound_377::no_timeout(&mut self.out);
-            } else {
-                self.out.p1_enc(self.client_opcode(ClientProt::NO_TIMEOUT));
-            }
+            self.emit_no_timeout();
         }
-        if self.revision.is_377() {
-            if let Some(opcode) = self.outbound.r377().unmapped.take() {
-                self.out.pos = 0;
-                self.record_session_exit(self.protocol_error("unsupported_outbound_377", opcode));
-                self.logout();
-                return false;
-            }
+        if let Some(opcode) = self.take_unmapped_outbound_opcode() {
+            self.out.pos = 0;
+            self.record_session_exit(self.protocol_error("unsupported_outbound_377", opcode));
+            self.logout();
+            return false;
         }
         let write_result = self.game_loop_write();
         self.game_loop_write_trace(&write_result);

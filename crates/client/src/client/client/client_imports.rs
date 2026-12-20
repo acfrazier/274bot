@@ -15,7 +15,6 @@ pub(crate) use crate::client::http_reply::{
 };
 pub(crate) use crate::client::login_error::{LoginError, LoginStage, LoginTransportError};
 pub(crate) use crate::client::mini_menu_action::MiniMenuAction;
-pub(crate) use crate::client::packet_377::rebuild_377::Rebuild377;
 #[cfg(feature = "scenario-observe")]
 pub(crate) use crate::client::packet_377::VarpPacketForm;
 pub(crate) use crate::client::skill::Skill;

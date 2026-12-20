@@ -91,7 +91,7 @@ impl Client {
             let typ = cache.obj(id as usize);
             let mut cost = typ.cost;
             if typ.stackable {
-                if revision == ClientRevision::R289 {
+                if revision.spec().wrapping_stack_cost {
                     // Java int arithmetic; valid piles must not panic after
                     // a staged zone frame has begun applying.
                     cost = cost.wrapping_mul(count.wrapping_add(1));

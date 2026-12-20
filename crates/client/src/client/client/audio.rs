@@ -153,7 +153,7 @@ impl Client {
                 self.last_wave_start = Some(now);
                 self.last_wave_len = sample_len;
             }
-        } else if self.revision.is_377() {
+        } else if self.revision.spec().reports_synth_errors {
             let report_wave_id = self.synth_error_reporting_enabled_377();
             super::super::outbound_377::event_synth_error_377(&mut self.out, id, report_wave_id);
         }

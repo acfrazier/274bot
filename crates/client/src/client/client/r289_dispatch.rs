@@ -24,7 +24,11 @@ impl Client {
             self.protocol_logout("T1");
             R289Publication::default()
         };
-        if self.r289_packet_reset {
+        if self
+            .revision_state
+            .r289()
+            .is_some_and(|state| state.packet_reset)
+        {
             R289Outcome::Reset
         } else {
             R289Outcome::Applied(publication)

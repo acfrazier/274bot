@@ -3,6 +3,7 @@
 //! templates.
 use super::appearance::region_chunk_377;
 use super::*;
+use crate::client::packet_377::rebuild_377::Rebuild377;
 use crate::core::build::LocScene;
 
 /// The destination tile and plane for one ground-load step.
@@ -31,7 +32,7 @@ impl Client {
             Rebuild377::Normal { .. } => {
                 // Java Client.java:8095 changes mode even on the same-center
                 // early return; no instance grid may leak into a normal build.
-                self.map_build_region_377 = None;
+                self.set_instance_region_377(None);
                 self.apply_rebuild_zones(zone_x, zone_z);
             }
             instance @ Rebuild377::Instance { .. } => {
@@ -45,7 +46,7 @@ impl Client {
     fn apply_instance_rebuild(&mut self, instance: Rebuild377, zone_x: i32, zone_z: i32) {
         // Client.java:8096-8124 stores the grid before the early return.
         // Move the decoder's box: no second grid allocation or copy.
-        self.map_build_region_377 = Some(instance);
+        self.set_instance_region_377(Some(instance));
         if !self.begin_rebuild_zones(zone_x, zone_z) {
             return;
         }
@@ -58,8 +59,9 @@ impl Client {
     /// entry per destination slot, reused across rebuilds.
     fn prepare_instance_scratch(&mut self) {
         let region = self
-            .map_build_region_377
-            .as_ref()
+            .revision_state
+            .r377()
+            .and_then(|state| state.map_build_region.as_ref())
             .expect("instance grid stored above");
         self.map_build_index.clear();
         // Java's bounded scratch is one entry per destination slot.
@@ -118,8 +120,7 @@ impl Client {
         collisions: &mut [Arc<CollisionMap>; 4],
     ) {
         let region = self
-            .map_build_region_377
-            .as_ref()
+            .instance_region_377()
             .expect("region ground loads only for an instance rebuild");
         let mut tiles = region.region_tiles().peekable();
         for (plane, collision) in collisions.iter_mut().enumerate() {
@@ -214,8 +215,7 @@ impl Client {
         mapl: &MapFlags,
     ) {
         let region = self
-            .map_build_region_377
-            .as_ref()
+            .instance_region_377()
             .expect("region locations load only for an instance rebuild");
         let mut scene = LocScene {
             cache: &self.cache,

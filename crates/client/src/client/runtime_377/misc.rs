@@ -252,7 +252,7 @@ impl Client {
         self.last_login_message_count = info.unread_messages;
         self.members_warning = info.members_days;
         self.last_login_dns_display = None;
-        self.last_login_377 = Some(crate::client::packet_377::LastLogin377 {
+        self.set_last_login_377(Some(crate::client::packet_377::LastLogin377 {
             days_since_password_change: info.days_since_password_change,
             field371: info.field371,
             unused_word: info.unused_word,
@@ -264,7 +264,7 @@ impl Client {
             last_address: info.last_address,
             recovery_change_day: info.recovery_change_day,
             unused_byte: info.unused_byte,
-        });
+        }));
         p.iface = true;
     }
 

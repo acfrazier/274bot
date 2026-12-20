@@ -12,8 +12,6 @@
 
 use super::ClientProt;
 
-mod tables;
-
 /// Named 289 outbound opcodes. Public 274 [`ClientProt`] constants stay
 /// unchanged; sessions select this table only when `ClientRevision::R289`.
 pub struct ClientProt289;
@@ -146,23 +144,4 @@ impl ClientProt289 {
     };
 }
 
-/// Map a 274 public [`ClientProt`] constant to the revision-selected row.
-/// R289 fails closed on any 274 constant that is not in the stage-3 table.
-/// R377 maps only identical-body shared writers; revision-specific bodies use
-/// `outbound_377`. A negative id rejects an unsupported writer before the client
-/// flushes its buffer, rather than panicking or sending a legacy packet.
-pub fn map_client_prot(revision: super::ClientRevision, p274: ClientProt) -> ClientProt {
-    use super::ClientRevision;
-    match revision {
-        ClientRevision::R274 => p274,
-        ClientRevision::R377 => {
-            tables::map_377(p274.id).unwrap_or(ClientProt { id: -1, length: 0 })
-        }
-        ClientRevision::R289 => tables::map_289(p274.id).unwrap_or_else(|| {
-            panic!(
-                "R289 outbound fail-closed: no stage-3 mapping for 274 ClientProt id {}",
-                p274.id
-            )
-        }),
-    }
-}
+pub use super::protocol::map_client_prot;

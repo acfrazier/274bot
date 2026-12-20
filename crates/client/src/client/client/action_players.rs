@@ -57,59 +57,7 @@ impl Client {
     }
 
     fn send_player_operation(&mut self, action: i32, a: i32) {
-        if self.revision.is_377() {
-            match action {
-                MiniMenuAction::OP_PLAYER1 => {
-                    super::super::outbound_377::opplayer1_377(&mut self.out, a);
-                }
-                MiniMenuAction::OP_PLAYER2 => {
-                    super::super::outbound_377::opplayer2_377(&mut self.out, a);
-                }
-                MiniMenuAction::OP_PLAYER3 => {
-                    super::super::outbound_377::opplayer3_377(&mut self.out, a);
-                }
-                MiniMenuAction::OP_PLAYER4 => {
-                    super::super::outbound_377::opplayer4_377(&mut self.out, a);
-                }
-                _ => super::super::outbound_377::opplayer5_377(&mut self.out, a),
-            }
-        } else {
-            self.send_player_operation_legacy(action, a);
-        }
-    }
-
-    fn send_player_operation_legacy(&mut self, action: i32, a: i32) {
-        match action {
-            MiniMenuAction::OP_PLAYER1 => {
-                self.oplogic4 += 1;
-                if self.oplogic4 >= 52 {
-                    self.out
-                        .p1_enc(self.client_opcode(ClientProt::ANTICHEAT_OPLOGIC4));
-                    self.out.p1(131);
-                }
-                self.out.p1_enc(self.client_opcode(ClientProt::OPPLAYER1));
-            }
-            MiniMenuAction::OP_PLAYER2 => {
-                self.out.p1_enc(self.client_opcode(ClientProt::OPPLAYER2));
-            }
-            MiniMenuAction::OP_PLAYER3 => {
-                self.out.p1_enc(self.client_opcode(ClientProt::OPPLAYER3));
-            }
-            MiniMenuAction::OP_PLAYER4 => {
-                self.oplogic5 += a;
-                if self.oplogic5 >= 66 {
-                    self.out
-                        .p1_enc(self.client_opcode(ClientProt::ANTICHEAT_OPLOGIC5));
-                    self.out.p1(154);
-                }
-                self.out.p1_enc(self.client_opcode(ClientProt::OPPLAYER4));
-            }
-            MiniMenuAction::OP_PLAYER5 => {
-                self.out.p1_enc(self.client_opcode(ClientProt::OPPLAYER5));
-            }
-            _ => {}
-        }
-        self.out.p2(a);
+        self.emit_player_operation(action, a);
     }
 
     fn do_action_player_request(&mut self, option_id: i32, action: i32, a: i32) {
@@ -159,33 +107,7 @@ impl Client {
     }
 
     fn send_player_request(&mut self, action: i32, a: i32, index: i32) {
-        if self.revision.is_377() {
-            if action == MiniMenuAction::ACCEPT_TRADEREQ {
-                super::super::outbound_377::opplayer4_377(&mut self.out, index);
-            } else {
-                super::super::outbound_377::opplayer1_377(&mut self.out, index);
-            }
-        } else {
-            if action == MiniMenuAction::ACCEPT_TRADEREQ {
-                self.oplogic5 += a;
-                if self.oplogic5 >= 66 {
-                    self.out
-                        .p1_enc(self.client_opcode(ClientProt::ANTICHEAT_OPLOGIC5));
-                    self.out.p1(154);
-                }
-                self.out.p1_enc(self.client_opcode(ClientProt::OPPLAYER4));
-            }
-            if action == MiniMenuAction::ACCEPT_DUELREQ {
-                self.oplogic4 += 1;
-                if self.oplogic4 >= 52 {
-                    self.out
-                        .p1_enc(self.client_opcode(ClientProt::ANTICHEAT_OPLOGIC4));
-                    self.out.p1(131);
-                }
-                self.out.p1_enc(self.client_opcode(ClientProt::OPPLAYER1));
-            }
-            self.out.p2(index);
-        }
+        self.emit_player_request(action, a, index);
     }
 
     fn do_action_player_target(&mut self, a: i32) {
@@ -215,13 +137,7 @@ impl Client {
             self.cross_mode = 2;
             self.cross_cycle = 0;
 
-            if self.revision.is_377() {
-                super::super::outbound_377::opplayert_377(&mut self.out, a, self.target_com_id);
-            } else {
-                self.out.p1_enc(self.client_opcode(ClientProt::OPPLAYERT));
-                self.out.p2(a);
-                self.out.p2(self.target_com_id);
-            }
+            self.emit_player_target(a);
         }
     }
 
@@ -252,21 +168,7 @@ impl Client {
             self.cross_mode = 2;
             self.cross_cycle = 0;
 
-            if self.revision.is_377() {
-                super::super::outbound_377::opplayeru_377(
-                    &mut self.out,
-                    a,
-                    self.obj_com_id,
-                    self.obj_selected_slot,
-                    self.obj_selected_com_id,
-                );
-            } else {
-                self.out.p1_enc(self.client_opcode(ClientProt::OPPLAYERU));
-                self.out.p2(a);
-                self.out.p2(self.obj_com_id);
-                self.out.p2(self.obj_selected_slot);
-                self.out.p2(self.obj_selected_com_id);
-            }
+            self.emit_player_use(a);
         }
     }
 }

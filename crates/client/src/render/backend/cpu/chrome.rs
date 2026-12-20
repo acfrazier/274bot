@@ -27,7 +27,7 @@ pub(super) fn begin_game(core: &mut Client, r: &mut Renderer) {
 
     // J274 Client.java:10948-10950 redraws chat every frame while a
     // tutorial message is pending; publish the flag before CPU chrome.
-    if !core.revision().is_377() && core.tut_com_message.is_some() {
+    if core.revision().spec().has_legacy_tutorial_overlay && core.tut_com_message.is_some() {
         core.redraw_chat = true;
     }
 
@@ -60,9 +60,7 @@ fn redraw_game_frame(core: &mut Client, r: &mut Renderer) {
             b.blit_into(&mut r.draw_area, 516, 4);
         }
     }
-    if core.revision().is_377() {
-        core.redraw_frame_packet_377();
-    }
+    core.on_redraw_frame_complete();
 }
 
 fn blit_game_chrome_strips(media: &Media, draw_area: &mut PixMap) {
@@ -242,11 +240,7 @@ fn draw_chat_mode_bar(core: &Client, r: &mut Renderer) {
 }
 
 fn draw_chat_mode_labels(surface: &mut Pix2D<'_>, p12: &PixFont, core: &Client) {
-    let trade_title = if core.revision().is_377() {
-        "Trade/compete"
-    } else {
-        "Trade/duel"
-    };
+    let trade_title = core.revision().spec().trade_tab_title;
     let modes = [
         (
             "Public chat",

@@ -95,7 +95,7 @@ impl Client {
                 ("type", move_type as i64),
                 (
                     "opcode",
-                    crate::io::map_client_prot(self.revision, ClientProt::MOVE_GAMECLICK).id as i64,
+                    self.revision.map_client_prot(ClientProt::MOVE_GAMECLICK).id as i64,
                 ),
                 ("length", (waypoints.turns + waypoints.turns + 3) as i64),
                 ("run", (self.shell.key_held[5] == 1) as i64),
@@ -135,10 +135,10 @@ impl Client {
         waypoints: &MoveWaypoints<'_>,
         move_type: i32,
     ) -> bool {
-        if self.revision.is_377() {
-            self.write_move_packet_377(waypoints, move_type);
-        } else {
+        if self.revision.spec().uses_legacy_wire {
             self.write_move_packet_legacy(waypoints, move_type);
+        } else {
+            self.write_move_packet_377(waypoints, move_type);
         }
         true
     }

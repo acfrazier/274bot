@@ -202,9 +202,10 @@ mod tests {
             bytes.ends_with(expected_packet),
             "outbound bytes {bytes:?} do not end with {expected_packet:?}"
         );
-        let super::super::client::OutboundState::R377(state) = &client.outbound else {
-            panic!("377 route must retain revision-specific outbound state");
-        };
+        let state = client
+            .revision_state
+            .r377_outbound()
+            .expect("377 route must retain revision-specific outbound state");
         assert!(state.unmapped.get().is_none());
         assert_eq!(
             [
@@ -1065,7 +1066,13 @@ mod tests {
         client.doAction(0);
         assert_eq!(client.out.pos, 0);
         assert_eq!(client.oplogic3, 142);
-        assert!(client.outbound.r377_mut().unmapped.get().is_none());
+        assert!(client
+            .revision_state
+            .r377_outbound()
+            .unwrap()
+            .unmapped
+            .get()
+            .is_none());
     }
 
     #[test]
@@ -1098,7 +1105,13 @@ mod tests {
             &[247, 5, 0x85, 0, 0, 0x85, 0, 100, 0, 5, 0, 0x85, 0xb4, 0x12]
         );
         assert_eq!(client.oplogic1, 1);
-        assert!(client.outbound.r377_mut().unmapped.get().is_none());
+        assert!(client
+            .revision_state
+            .r377_outbound()
+            .unwrap()
+            .unmapped
+            .get()
+            .is_none());
     }
 
     #[test]
@@ -1146,7 +1159,13 @@ mod tests {
             &[228, 0x45, 0x23, 0x12, 0xb4, 0x34, 0x56]
         );
         assert_eq!(client.oplogic2, 1);
-        assert!(client.outbound.r377_mut().unmapped.get().is_none());
+        assert!(client
+            .revision_state
+            .r377_outbound()
+            .unwrap()
+            .unmapped
+            .get()
+            .is_none());
     }
 
     #[test]
@@ -1190,7 +1209,13 @@ mod tests {
             &[203, 0x34, 0xd6, 0x45, 0x23, 1, 0]
         );
         assert_eq!(client.oplogic5, 1);
-        assert!(client.outbound.r377_mut().unmapped.get().is_none());
+        assert!(client
+            .revision_state
+            .r377_outbound()
+            .unwrap()
+            .unmapped
+            .get()
+            .is_none());
     }
 
     #[test]

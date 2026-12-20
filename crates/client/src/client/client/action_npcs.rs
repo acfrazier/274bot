@@ -46,42 +46,7 @@ impl Client {
     }
 
     fn send_npc_operation(&mut self, action: i32, a: i32) {
-        if self.revision.is_377() {
-            self.send_npc_operation_377(action, a);
-        } else {
-            self.send_npc_operation_legacy(action, a);
-        }
-    }
-
-    fn send_npc_operation_377(&mut self, action: i32, a: i32) {
-        match action {
-            MiniMenuAction::OP_NPC1 => {
-                super::super::outbound_377::opnpc1_377(&mut self.out, a);
-            }
-            MiniMenuAction::OP_NPC2 => {
-                super::super::outbound_377::opnpc2_377(&mut self.out, a);
-            }
-            MiniMenuAction::OP_NPC3 => self.opnpc3_packet_377(a),
-            MiniMenuAction::OP_NPC4 => {
-                super::super::outbound_377::opnpc4_377(&mut self.out, a);
-            }
-            MiniMenuAction::OP_NPC5 => {
-                super::super::outbound_377::opnpc5_377(&mut self.out, a);
-            }
-            _ => {}
-        }
-    }
-
-    fn send_npc_operation_legacy(&mut self, action: i32, a: i32) {
-        let opcode = match action {
-            MiniMenuAction::OP_NPC1 => self.client_opcode(ClientProt::OPNPC1),
-            MiniMenuAction::OP_NPC2 => self.client_opcode(ClientProt::OPNPC2),
-            MiniMenuAction::OP_NPC3 => self.client_opcode(ClientProt::OPNPC3),
-            MiniMenuAction::OP_NPC4 => self.client_opcode(ClientProt::OPNPC4),
-            _ => self.client_opcode(ClientProt::OPNPC5),
-        };
-        self.out.p1_enc(opcode);
-        self.out.p2(a);
+        self.emit_npc_operation(action, a);
     }
 
     fn do_action_npc_examine(&mut self, a: i32) {
@@ -130,13 +95,7 @@ impl Client {
             self.cross_mode = 2;
             self.cross_cycle = 0;
 
-            if self.revision.is_377() {
-                super::super::outbound_377::opnpct_377(&mut self.out, self.target_com_id, a);
-            } else {
-                self.out.p1_enc(self.client_opcode(ClientProt::OPNPCT));
-                self.out.p2(a);
-                self.out.p2(self.target_com_id);
-            }
+            self.emit_npc_target(a);
         }
     }
 
@@ -167,21 +126,7 @@ impl Client {
             self.cross_mode = 2;
             self.cross_cycle = 0;
 
-            if self.revision.is_377() {
-                super::super::outbound_377::opnpcu_377(
-                    &mut self.out,
-                    a,
-                    self.obj_com_id,
-                    self.obj_selected_slot,
-                    self.obj_selected_com_id,
-                );
-            } else {
-                self.out.p1_enc(self.client_opcode(ClientProt::OPNPCU));
-                self.out.p2(a);
-                self.out.p2(self.obj_com_id);
-                self.out.p2(self.obj_selected_slot);
-                self.out.p2(self.obj_selected_com_id);
-            }
+            self.emit_npc_use(a);
         }
     }
 }

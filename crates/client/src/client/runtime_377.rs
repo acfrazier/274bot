@@ -7,7 +7,6 @@ use crate::client::packet_377::{decode_packet_377, entity_377::*, Operation377 a
 use crate::client::packet_377::{
     interface_packet_377::InterfaceOperation377 as I,
     player_info_377::{PlayerAppearance377, PlayerInfo377, PlayerUpdateBlock377 as P},
-    rebuild_377::Rebuild377,
     PacketContext377, ReferenceKind377 as R,
 };
 

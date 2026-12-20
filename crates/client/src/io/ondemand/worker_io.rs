@@ -369,7 +369,10 @@ impl Worker {
         if ok {
             return;
         }
-        if self.revision == Some(ClientRevision::R377) {
+        if self
+            .revision
+            .is_some_and(|rev| rev.spec().ondemand_keepalive_delays_recovery)
+        {
             self.packet_cycle = 5000;
         } else {
             self.recover_and_resend();
@@ -377,10 +380,8 @@ impl Worker {
     }
 
     pub(crate) fn wants_java_keepalive(&self) -> bool {
-        matches!(
-            self.revision,
-            Some(ClientRevision::R274 | ClientRevision::R377)
-        )
+        self.revision
+            .is_some_and(|rev| rev.spec().ondemand_java_keepalive)
     }
 
     pub(crate) fn cached_payload(&self, archive: i32, file: i32) -> Option<Vec<u8>> {

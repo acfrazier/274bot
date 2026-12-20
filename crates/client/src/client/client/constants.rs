@@ -110,15 +110,6 @@ pub(crate) const CC_REPORT_INPUT: i32 = 600;
 /// Report-action codes retained by each supported client profile.
 pub(crate) const CC_REPORT_REASON_START: i32 = 601;
 
-pub(crate) const CC_REPORT_REASON_END_289: i32 = 612;
-
-pub(crate) const CC_REPORT_MUTE_289: i32 = 613;
-
-/// Java 377 includes rule 13 (reason 12); mute is a separate control.
-pub(crate) const CC_REPORT_REASON_END_377: i32 = 613;
-
-pub(crate) const CC_REPORT_MUTE_377: i32 = 620;
-
 /// Index of the local player in `players` (`Client.ts` `LOCAL_PLAYER_INDEX`);
 /// `game_draw_main`'s `addPlayers` uses it for the local-player typecode.
 pub(crate) const LOCAL_PLAYER_INDEX: i32 = 2047;

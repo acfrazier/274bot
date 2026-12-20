@@ -20,7 +20,8 @@ const SIDE_ICON_HITS: [(i32, i32, i32, i32, usize); 14] = [
 
 impl Client {
     pub fn add_chat(&mut self, r#type: i32, text: &str, sender: &str) {
-        if !self.revision.is_377() && r#type == 0 && self.tut_com_id != -1 {
+        if self.revision.spec().has_legacy_tutorial_overlay && r#type == 0 && self.tut_com_id != -1
+        {
             self.tut_com_message = Some(text.to_string());
             self.shell.mouse_click_button = 0;
         }
@@ -459,21 +460,7 @@ impl Client {
     }
 
     fn send_obj_drag(&mut self, mode: i32) {
-        if self.revision.is_377() {
-            super::super::outbound_377::inv_buttond_377(
-                &mut self.out,
-                self.obj_drag_com_id,
-                self.obj_drag_slot,
-                self.hovered_slot,
-                mode,
-            );
-        } else {
-            self.out.p1_enc(self.client_opcode(ClientProt::INV_BUTTOND));
-            self.out.p2(self.obj_drag_com_id);
-            self.out.p2(self.obj_drag_slot);
-            self.out.p2(self.hovered_slot);
-            self.out.p1(mode);
-        }
+        self.emit_inv_buttond(mode);
     }
 
     pub(crate) fn obj_drag_start(&mut self, com_id: i32, slot: i32, x: i32, y: i32) -> bool {
@@ -592,24 +579,7 @@ impl Client {
     }
 
     fn send_design(&mut self) {
-        if self.revision.is_377() {
-            super::super::outbound_377::idk_savedesign_377(
-                &mut self.out,
-                if self.idk_design_gender { 0 } else { 1 },
-                &self.idk_design_part,
-                &self.idk_design_colour,
-            );
-        } else {
-            self.out
-                .p1_enc(self.client_opcode(ClientProt::IDK_SAVEDESIGN));
-            self.out.p1(if self.idk_design_gender { 0 } else { 1 });
-            for i in 0..7 {
-                self.out.p1(self.idk_design_part[i]);
-            }
-            for i in 0..5 {
-                self.out.p1(self.idk_design_colour[i]);
-            }
-        }
+        self.emit_idk_savedesign();
     }
 
     pub fn client_button(&mut self, com_id: i32) -> bool {
@@ -663,46 +633,14 @@ impl Client {
     }
 
     fn handle_report_abuse_button(&mut self, client_code: i32) {
-        if !self.revision.is_377() && client_code == CC_REPORT_MUTE_289 {
+        let spec = self.revision.spec();
+        if client_code == spec.report_mute_code {
             self.report_abuse_mute_option = !self.report_abuse_mute_option;
-        } else if !self.revision.is_377()
-            && (CC_REPORT_REASON_START..=CC_REPORT_REASON_END_289).contains(&client_code)
-        {
-            self.report_abuse_289(client_code);
-        } else if self.revision.is_377() && client_code == CC_REPORT_MUTE_377 {
-            self.report_abuse_mute_option = !self.report_abuse_mute_option;
-        } else if self.revision.is_377()
-            && (CC_REPORT_REASON_START..=CC_REPORT_REASON_END_377).contains(&client_code)
-        {
-            self.report_abuse_377(client_code);
+        } else if (CC_REPORT_REASON_START..=spec.report_reason_end).contains(&client_code) {
+            self.close_modal();
+            if !self.report_abuse_input.is_empty() {
+                self.emit_report_abuse(client_code - CC_REPORT_REASON_START);
+            }
         }
-    }
-
-    fn report_abuse_289(&mut self, client_code: i32) {
-        self.close_modal();
-        if self.report_abuse_input.is_empty() {
-            return;
-        }
-        let userhash = JString::to_userhash(&self.report_abuse_input) as i64;
-        self.out
-            .p1_enc(self.client_opcode(ClientProt::REPORT_ABUSE));
-        self.out.p8(userhash);
-        self.out.p1(client_code - CC_REPORT_REASON_START);
-        self.out
-            .p1(if self.report_abuse_mute_option { 1 } else { 0 });
-    }
-
-    fn report_abuse_377(&mut self, client_code: i32) {
-        self.close_modal();
-        if self.report_abuse_input.is_empty() {
-            return;
-        }
-        let userhash = JString::to_userhash(&self.report_abuse_input) as i64;
-        super::super::outbound_377::send_snapshot_377(
-            &mut self.out,
-            userhash,
-            client_code - CC_REPORT_REASON_START,
-            self.report_abuse_mute_option,
-        );
     }
 }

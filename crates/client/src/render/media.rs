@@ -348,7 +348,7 @@ impl Media {
     /// copy). Runs once per process.
     fn depack(cache_dir: &str, revision: ClientRevision) -> Media {
         let mut media = Media::empty();
-        if revision.is_377() {
+        if revision.spec().uses_split_377_media {
             media.sprites_377 = Some(Media377::empty());
         }
         media.depack_title(cache_dir);
@@ -473,7 +473,7 @@ impl Media {
     }
 
     fn depack_map_icons(&mut self, jag: &JagFile, revision: ClientRevision) {
-        if revision.is_377() {
+        if revision.spec().uses_split_377_media {
             self.sprites_377 = Some(Media377::depack(jag));
             return;
         }
@@ -492,18 +492,17 @@ impl Media {
     }
 
     fn depack_combat_icons(&mut self, jag: &JagFile, revision: ClientRevision) {
-        let hitmark_count = if revision.is_377() { 5 } else { 20 };
-        for i in 0..hitmark_count {
+        let spec = revision.spec();
+        for i in 0..spec.hitmark_count {
             self.hitmarks[i] = Pix32::depack(jag, "hitmarks", i as i32);
         }
-        if !revision.is_377() {
-            for i in 0..20 {
-                self.headicons[i] = Pix32::depack(jag, "headicons", i as i32);
-            }
-        }
-        if revision.is_377() {
+        if spec.uses_split_377_media {
             for i in 0..6 {
                 self.headicons_hint[i] = Pix32::depack(jag, "headicons_hint", i as i32);
+            }
+        } else {
+            for i in 0..spec.headicon_count {
+                self.headicons[i] = Pix32::depack(jag, "headicons", i as i32);
             }
         }
     }

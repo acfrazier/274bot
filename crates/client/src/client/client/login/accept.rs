@@ -43,11 +43,7 @@ fn read_accept(
 }
 
 fn reset_cold_session(client: &mut Client) {
-    if !client.revision.is_377() {
-        client.cold_login_input_289();
-    } else if client.revision.is_377() {
-        client.cold_login_input_377();
-    }
+    client.on_cold_login_input();
     client.ingame = true;
     reset_packet_state(client);
     client.reboot_timer = 0;
@@ -101,7 +97,7 @@ fn reset_hud_state(client: &mut Client) {
     client.chat_modal_id = -1;
     client.main_modal_id = -1;
     client.clear_fullscreen_interfaces_377();
-    client.last_login_377 = None;
+    client.revision_state.on_cold_login_reset();
     client.tut_com_id = -1;
     client.tut_com_message = None;
     client.tut_flash_icon = -1;

@@ -571,11 +571,3 @@ impl CheatSend {
         matches!(self, Self::Sent)
     }
 }
-
-/// Mutually exclusive revision state. Legacy input remains inline; only an
-/// explicitly selected 377 client allocates the larger 377 telemetry state.
-/// The tagged slot preserves the established per-client memory footprint.
-pub(crate) enum OutboundState {
-    Legacy(super::super::outbound_289::Outbound289),
-    R377(Box<super::super::outbound_377::Outbound377>),
-}

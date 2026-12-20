@@ -39,7 +39,7 @@ impl Renderer {
         };
         render_minimap_details(client, level, mapscene, &mut mm.data);
         self.collect_map_functions(client, mapfunction);
-        if client.revision().is_377() {
+        if !client.revision().spec().uses_legacy_wire {
             client.minimap_buffer_packet_377();
             return;
         }

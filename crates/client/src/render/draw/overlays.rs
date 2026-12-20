@@ -172,15 +172,7 @@ impl Renderer {
         if client.cross_mode == 1 {
             self.plot_crosshair(client, (client.cross_cycle / 100) as usize, surface);
         } else if client.cross_mode == 2 {
-            if !client.revision().is_377() {
-                client.outbound.legacy().cyclelogic5 += 1;
-                if client.outbound.legacy().cyclelogic5 > 57 {
-                    client.outbound.legacy().cyclelogic5 = 0;
-                    client
-                        .out
-                        .p1_enc(client.client_opcode(crate::io::ClientProt::ANTICHEAT_CYCLELOGIC5));
-                }
-            }
+            client.tick_cyclelogic5();
             self.plot_crosshair(client, (client.cross_cycle / 100) as usize + 4, surface);
         }
     }
@@ -226,7 +218,7 @@ impl Renderer {
         if client.in_multizone != 1 {
             return;
         }
-        let icon = if client.revision().is_377() {
+        let icon = if client.revision().spec().uses_split_377_media {
             self.media
                 .sprites_377
                 .as_ref()
@@ -254,9 +246,7 @@ impl Renderer {
             };
             p12.draw_string(surface, Some(&text), 4, 329, Colour::YELLOW);
         }
-        if client.revision().is_377() {
-            client.system_update_packet_377();
-        }
+        client.on_system_update_draw();
     }
 }
 

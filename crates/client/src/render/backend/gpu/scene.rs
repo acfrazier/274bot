@@ -152,9 +152,7 @@ fn update_scene_camera(core: &mut Client, r: &mut Renderer) -> (i32, [i32; 5], [
     let level = if core.cinema_cam {
         r.roof_check2(core)
     } else {
-        if core.revision().is_377() {
-            core.top_level_packet_377(core.cam_pitch);
-        }
+        core.on_top_level_camera(core.cam_pitch);
         r.roof_check(core)
     };
     let eye = [

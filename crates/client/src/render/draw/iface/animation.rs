@@ -25,8 +25,7 @@ impl Renderer {
         let Some(child_count) = interface_child_count(client, id) else {
             return false;
         };
-        let is_377 = client.revision().is_377();
-        let recursive_type = if is_377 {
+        let recursive_type = if client.revision().spec().interface_anim_recurses_layers {
             ComponentType::TYPE_LAYER
         } else {
             ComponentType::TYPE_UNUSED
@@ -44,7 +43,7 @@ impl Renderer {
             if child.kind == recursive_type {
                 updated |= Renderer::animate_interface(client, child_id, delta);
             }
-            updated |= animate_model_child(client, &child, delta, is_377);
+            updated |= animate_model_child(client, &child, delta);
         }
         updated
     }
@@ -77,16 +76,11 @@ fn animation_child(client: &Client, id: i32) -> Option<AnimationChild> {
     })
 }
 
-fn animate_model_child(
-    client: &mut Client,
-    child: &AnimationChild,
-    delta: i32,
-    is_377: bool,
-) -> bool {
+fn animate_model_child(client: &mut Client, child: &AnimationChild, delta: i32) -> bool {
     let is_model = child.kind == ComponentType::TYPE_MODEL;
     let has_animation = child.anim != -1 || child.anim2 != -1;
     let mut updated = animate_sequence(client, child, delta, is_model && has_animation);
-    if is_377 && is_model && child.rotation != 0 {
+    if client.revision().spec().interface_anim_rotates_models && is_model && child.rotation != 0 {
         rotate_model(client, child.id, child.rotation, delta);
         updated = true;
     }
@@ -107,7 +101,7 @@ fn animate_sequence(
     if seq_id == -1 || seq_id as usize >= client.cache.seqs.len() {
         return false;
     }
-    let frame_padding = i32::from(!client.revision().is_377());
+    let frame_padding = client.revision().spec().interface_anim_frame_padding;
     let (cycle, frame, advanced) = advance_sequence(
         &client.cache,
         seq_id,

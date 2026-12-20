@@ -122,7 +122,7 @@ impl Client {
     }
 
     pub fn check_scene(&mut self) -> i32 {
-        if self.map_build_region_377.is_none()
+        if !self.has_instance_region_377()
             && (self.map_build_index.is_empty() || !self.map_squares_known())
         {
             return -1000; // custom
@@ -147,7 +147,7 @@ impl Client {
             if let Some(data) = &self.map_build_location_data[i] {
                 // Java 377 Client.java:3485-3488 checks source-square models
                 // in-area even when their world coordinates are far away.
-                let (x, z) = if self.map_build_region_377.is_some() {
+                let (x, z) = if self.has_instance_region_377() {
                     (10, 10)
                 } else {
                     (
@@ -175,12 +175,7 @@ impl Client {
 
         self.scene_state = 2;
         self.map_build();
-        if self.revision.is_377() {
-            super::super::outbound_377::map_build_complete(&mut self.out);
-        } else {
-            self.out
-                .p1_enc(self.client_opcode(ClientProt::MAP_BUILD_COMPLETE));
-        }
+        self.emit_map_build_complete();
         0
     }
 
