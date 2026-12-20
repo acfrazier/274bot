@@ -63,8 +63,8 @@ impl Client {
         index: &[i32],
         ground_file: &[i32],
         location_file: &[i32],
-        ground: &[Option<Arc<[u8]>>],
-        location: &[Option<Arc<[u8]>>],
+        ground: &[Option<Arc<Vec<u8>>>],
+        location: &[Option<Arc<Vec<u8>>>],
     ) -> u64 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         index.hash(&mut hasher);
@@ -83,7 +83,7 @@ impl Client {
         revision: ClientRevision,
         is_location: bool,
         file: i32,
-    ) -> Option<Arc<[u8]>> {
+    ) -> Option<Arc<Vec<u8>>> {
         if file == -1 {
             return None;
         }
@@ -94,7 +94,7 @@ impl Client {
             .map(|bytes| intern_map_square_bytes(revision, is_location, file, bytes))
     }
 
-    fn read_map_files(&self, files: &[i32], is_location: bool) -> Vec<Option<Arc<[u8]>>> {
+    fn read_map_files(&self, files: &[i32], is_location: bool) -> Vec<Option<Arc<Vec<u8>>>> {
         let Some(archive) = self.map_archive() else {
             return vec![None; files.len()];
         };

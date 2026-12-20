@@ -16,7 +16,7 @@ struct GroundTileDest {
 /// The data sources and mutation targets for one ground-load step.
 struct GroundLoadCtx<'a> {
     build: &'a mut ClientBuild,
-    ground: &'a [Option<Arc<[u8]>>],
+    ground: &'a [Option<Arc<Vec<u8>>>],
     groundh: &'a mut LevelHeightmaps,
     mapl: &'a mut MapFlags,
     collision: &'a mut Arc<CollisionMap>,
@@ -114,7 +114,7 @@ impl Client {
     pub(in crate::client::client) fn load_region_ground_377(
         &self,
         build: &mut ClientBuild,
-        ground: &[Option<Arc<[u8]>>],
+        ground: &[Option<Arc<Vec<u8>>>],
         groundh: &mut LevelHeightmaps,
         mapl: &mut MapFlags,
         collisions: &mut [Arc<CollisionMap>; 4],
@@ -208,7 +208,7 @@ impl Client {
     pub(in crate::client::client) fn load_region_locations_377(
         &self,
         build: &mut ClientBuild,
-        location: &[Option<Arc<[u8]>>],
+        location: &[Option<Arc<Vec<u8>>>],
         world: &mut World,
         collision: &mut [Arc<CollisionMap>; 4],
         groundh: &LevelHeightmaps,

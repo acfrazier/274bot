@@ -11,7 +11,7 @@ fn identical_bytes_share_and_different_bytes_never_alias() {
 
     let different = intern_map_square_bytes(ClientRevision::R274, false, 41, vec![1, 2, 4]);
     assert!(!Arc::ptr_eq(&first, &different));
-    assert_eq!(different.as_ref(), &[1, 2, 4]);
+    assert_eq!(different.as_slice(), &[1, 2, 4]);
 }
 
 fn parked_client() -> Client {
@@ -66,6 +66,6 @@ fn parked_clients_share_square_bytes_without_aliasing_different_data() {
         panic!("changed ground bytes missing");
     };
     assert!(!Arc::ptr_eq(first_ground, changed));
-    assert_eq!(changed.as_ref(), &[9, 8, 7]);
-    assert_eq!(first_ground.as_ref(), &[1, 2, 3]);
+    assert_eq!(changed.as_slice(), &[9, 8, 7]);
+    assert_eq!(first_ground.as_slice(), &[1, 2, 3]);
 }

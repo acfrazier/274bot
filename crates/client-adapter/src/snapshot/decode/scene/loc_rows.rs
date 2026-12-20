@@ -26,7 +26,7 @@ fn shared_rows(client: &Client, key: LocRowsKey) -> Option<Arc<LocRows>> {
         .filter(|rows| rows.key == Some(key))
 }
 
-fn build_rows(client: &Client, key: LocRowsKey) -> Arc<[LocView]> {
+fn build_rows(client: &Client, key: LocRowsKey) -> Arc<Vec<LocView>> {
     let mut count = 0;
     client.for_each_loc_on_level(key.level, |_, _, _, _| count += 1);
     let mut rows = Vec::with_capacity(count);
@@ -44,7 +44,7 @@ fn build_rows(client: &Client, key: LocRowsKey) -> Arc<[LocView]> {
         };
         rows.push(loc_view(request, None));
     });
-    Arc::from(rows)
+    Arc::new(rows)
 }
 
 impl Snap<'_> {
@@ -61,12 +61,11 @@ impl Snap<'_> {
             return;
         }
         let shared = if let Some(global) = loc_cache::global_key(client, key) {
-            if let Some(hit) = loc_cache::lookup(&global) {
+            if let Some(hit) = loc_cache::lookup(&global, &client.cache) {
                 hit
             } else {
                 let built = build_rows(client, key);
-                loc_cache::insert(global, &built);
-                built
+                loc_cache::insert(global, &client.cache, built)
             }
         } else {
             build_rows(client, key)

@@ -91,8 +91,10 @@ fn packet53_dispatches_instance_rebuild_and_shifts_java_state() {
     local.z = 50 * 128;
     npc.x = local.x;
     npc.z = local.z;
+    c.players.resize_with(18, || None);
     c.players[17] = Some(Box::new(local.clone()));
     c.local_player = Some(local);
+    c.npc.resize_with(1, || None);
     c.npc[0] = Some(Box::new(npc));
     let mut stack = LinkList::new();
     stack.push(ClientObj::new(0, 7));
@@ -211,7 +213,7 @@ fn normal(zone_x: i32, zone_z: i32) -> Vec<u8> {
     ]
 }
 
-fn land(flags: u8, floors: bool) -> Arc<[u8]> {
+fn land(flags: u8, floors: bool) -> Arc<Vec<u8>> {
     let mut bytes = Vec::new();
     for plane in 0..4 {
         for x in 0..64 {
@@ -240,7 +242,7 @@ fn smart(bytes: &mut Vec<u8>, value: i32) {
     }
 }
 
-fn locations(positions: &[(i32, i32, i32)]) -> Arc<[u8]> {
+fn locations(positions: &[(i32, i32, i32)]) -> Arc<Vec<u8>> {
     let mut bytes = vec![1]; // Location 0.
     let mut previous = 0;
     for &(plane, x, z) in positions {

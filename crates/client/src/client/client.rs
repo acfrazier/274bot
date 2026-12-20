@@ -302,8 +302,8 @@ pub struct Client {
     pub map_build_index: Vec<i32>,
     pub map_build_ground_file: Vec<i32>,
     pub map_build_location_file: Vec<i32>,
-    pub map_build_ground_data: Vec<Option<Arc<[u8]>>>,
-    pub map_build_location_data: Vec<Option<Arc<[u8]>>>,
+    pub map_build_ground_data: Vec<Option<Arc<Vec<u8>>>>,
+    pub map_build_location_data: Vec<Option<Arc<Vec<u8>>>>,
 
     pub use_mode: i32,
     pub target_mode: i32,

@@ -402,7 +402,7 @@ fn world_groundh_matches_client_after_load_ground() {
     c.map_build_index = vec![0];
     c.map_build_ground_file = vec![-1];
     c.map_build_location_file = vec![-1];
-    c.map_build_ground_data = vec![Some(Arc::from(map.data()))];
+    c.map_build_ground_data = vec![Some(Arc::new(map.data().to_vec()))];
     c.map_build_location_data = vec![None];
     c.map_build_centre_zone_x = 50;
     c.map_build_centre_zone_z = 50;

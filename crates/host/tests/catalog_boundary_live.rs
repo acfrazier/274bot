@@ -9501,8 +9501,15 @@ export default class NativeStop extends LoopingBot {{
                 npc.entity.health = 30;
                 npc.entity.total_health = 30;
                 npc.entity.face_entity = *face;
-                client.as_raw_mut().npc[*slot] = Some(Box::new(npc));
-                client.as_raw_mut().npc_ids[row] = *slot as i32;
+                let raw = client.as_raw_mut();
+                if raw.npc.len() <= *slot {
+                    raw.npc.resize_with(*slot + 1, || None);
+                }
+                raw.npc[*slot] = Some(Box::new(npc));
+                if raw.npc_ids.len() <= row {
+                    raw.npc_ids.resize(row + 1, 0);
+                }
+                raw.npc_ids[row] = *slot as i32;
             }
             client.as_raw_mut().npc_count = npcs.len() as i32;
             client.as_raw_mut().bump_gens(ServerProt::NPC_INFO);

@@ -4308,9 +4308,12 @@ mod network_coords_tests {
                 fixture.keeper.tile.z - PROBE_TEST_BASE_Z,
             );
             npc.r#type = Some(keeper_type);
-            client.as_raw_mut().npc[PROBE_TEST_KEEPER_INDEX] = Some(Box::new(npc));
-            client.as_raw_mut().npc_ids[0] = PROBE_TEST_KEEPER_INDEX as i32;
-            client.as_raw_mut().npc_count = 1;
+            let raw = client.as_raw_mut();
+            raw.npc.resize_with(PROBE_TEST_KEEPER_INDEX + 1, || None);
+            raw.npc[PROBE_TEST_KEEPER_INDEX] = Some(Box::new(npc));
+            raw.npc_ids.resize(1, 0);
+            raw.npc_ids[0] = PROBE_TEST_KEEPER_INDEX as i32;
+            raw.npc_count = 1;
             client.as_raw_mut().local_player = Some(client_adapter::dash3d::ClientPlayer::at(
                 fixture.stand.x - PROBE_TEST_BASE_X,
                 fixture.stand.z - PROBE_TEST_BASE_Z,
@@ -4525,7 +4528,11 @@ mod network_coords_tests {
                 self.fixture.keeper.tile.z - PROBE_TEST_BASE_Z,
             );
             npc.r#type = Some(self.keeper_type);
-            self.client.as_raw_mut().npc[PROBE_TEST_KEEPER_INDEX] = Some(Box::new(npc));
+            let raw = self.client.as_raw_mut();
+            if raw.npc.len() <= PROBE_TEST_KEEPER_INDEX {
+                raw.npc.resize_with(PROBE_TEST_KEEPER_INDEX + 1, || None);
+            }
+            raw.npc[PROBE_TEST_KEEPER_INDEX] = Some(Box::new(npc));
             self.client.as_raw_mut().gens.npc += 1;
             self.client.as_raw_mut().gens.npc_info += 1;
             assert!(self

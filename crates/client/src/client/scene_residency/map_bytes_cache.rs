@@ -14,7 +14,7 @@ struct MapSquareKey {
     hash: u64,
 }
 
-static MAP_SQUARE_BYTES: LazyLock<Mutex<HashMap<MapSquareKey, Weak<[u8]>>>> =
+static MAP_SQUARE_BYTES: LazyLock<Mutex<HashMap<MapSquareKey, Weak<Vec<u8>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub(in crate::client::client) fn intern_map_square_bytes(
@@ -22,7 +22,7 @@ pub(in crate::client::client) fn intern_map_square_bytes(
     is_location: bool,
     file_id: i32,
     bytes: Vec<u8>,
-) -> Arc<[u8]> {
+) -> Arc<Vec<u8>> {
     let hash = fnv64(bytes.as_slice());
     let key = MapSquareKey {
         revision,
@@ -36,12 +36,12 @@ pub(in crate::client::client) fn intern_map_square_bytes(
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     cache.retain(|_, entry| entry.strong_count() > 0);
     if let Some(existing) = cache.get(&key).and_then(Weak::upgrade) {
-        if existing.as_ref() == bytes.as_slice() {
+        if existing.as_slice() == bytes.as_slice() {
             return existing;
         }
-        return bytes.into();
+        return Arc::new(bytes);
     }
-    let interned: Arc<[u8]> = bytes.into();
+    let interned = Arc::new(bytes);
     cache.insert(key, Arc::downgrade(&interned));
     while cache.len() > MAX_MAP_SQUARE_ENTRIES {
         let Some(oldest) = cache.keys().next().copied() else {

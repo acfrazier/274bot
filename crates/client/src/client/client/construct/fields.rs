@@ -80,8 +80,8 @@ pub(super) struct MapParts {
     pub(super) map_build_index: Vec<i32>,
     pub(super) map_build_ground_file: Vec<i32>,
     pub(super) map_build_location_file: Vec<i32>,
-    pub(super) map_build_ground_data: Vec<Option<Arc<[u8]>>>,
-    pub(super) map_build_location_data: Vec<Option<Arc<[u8]>>>,
+    pub(super) map_build_ground_data: Vec<Option<Arc<Vec<u8>>>>,
+    pub(super) map_build_location_data: Vec<Option<Arc<Vec<u8>>>>,
 }
 
 fn map_parts() -> MapParts {

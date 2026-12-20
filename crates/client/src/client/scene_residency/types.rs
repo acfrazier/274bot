@@ -202,8 +202,8 @@ pub(super) struct SceneBuild {
 
 /// The map squares one build reads.
 pub(super) struct SquareData<'a> {
-    pub(super) ground: Cow<'a, [Option<Arc<[u8]>>]>,
-    pub(super) location: Cow<'a, [Option<Arc<[u8]>>]>,
+    pub(super) ground: Cow<'a, [Option<Arc<Vec<u8>>>]>,
+    pub(super) location: Cow<'a, [Option<Arc<Vec<u8>>>]>,
 }
 
 /// The `(id, shape, angle)` a placed loc word encodes.
