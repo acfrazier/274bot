@@ -106,18 +106,18 @@ fn draw_linked(ctx: &mut FillCtx<'_, '_>, pos: TilePos) -> Result<(), RenderLimi
 
 fn draw_linked_sprites(ctx: &mut FillCtx<'_, '_>, pos: TilePos) -> Result<(), RenderLimit> {
     let linked_sprites = linked_sprite_indices(ctx, pos);
-    for index in linked_sprites {
+    for index in linked_sprites.as_slice() {
         let Some(sprite) = ctx
             .world
             .sprites
-            .get(index)
+            .get(*index)
             .and_then(|sprite| sprite.as_ref())
         else {
             continue;
         };
         let (yaw, typecode, x, y, z) = (sprite.yaw, sprite.typecode, sprite.x, sprite.y, sprite.z);
         ctx.render_sprite(
-            index,
+            *index,
             yaw,
             [x - ctx.cx, y - ctx.cy, z - ctx.cz],
             typecode,
@@ -127,16 +127,38 @@ fn draw_linked_sprites(ctx: &mut FillCtx<'_, '_>, pos: TilePos) -> Result<(), Re
     Ok(())
 }
 
-fn linked_sprite_indices(ctx: &FillCtx<'_, '_>, pos: TilePos) -> Vec<usize> {
+/// Stack-resident sprite indices for one tile: `Square` has exactly five
+/// sprite slots, so no heap allocation is needed.
+#[derive(Clone, Copy)]
+struct SpriteIndices {
+    slots: [usize; 5],
+    len: usize,
+}
+
+impl SpriteIndices {
+    fn as_slice(&self) -> &[usize] {
+        &self.slots[..self.len]
+    }
+}
+
+fn linked_sprite_indices(ctx: &FillCtx<'_, '_>, pos: TilePos) -> SpriteIndices {
+    let mut result = SpriteIndices {
+        slots: [0; 5],
+        len: 0,
+    };
     let Some(square) = ctx
         .tile(pos.level, pos.x, pos.z)
         .and_then(|tile| tile.linked_square.as_ref())
     else {
-        return Vec::new();
+        return result;
     };
-    (0..square.sprite_count as usize)
-        .filter_map(|index| square.sprite(index))
-        .collect()
+    for index in 0..square.sprite_count.clamp(0, 5) as usize {
+        if let Some(sprite_index) = square.sprite(index) {
+            result.slots[result.len] = sprite_index;
+            result.len += 1;
+        }
+    }
+    result
 }
 
 fn draw_own_ground(ctx: &mut FillCtx<'_, '_>, pos: TilePos) -> Result<bool, RenderLimit> {

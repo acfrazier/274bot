@@ -1,5 +1,5 @@
 use super::view_widget::{ChatQueryView, SideTabQueryView};
-use super::{normalized, Query};
+use super::{contains_ignore_ascii_case, Query};
 use crate::snapshot::WidgetView;
 
 /// Side-tab filters plus the `widgets` sub-query (the m8aq
@@ -84,9 +84,9 @@ impl<'a, T: ChatQueryView> ChatQueryExt<'a, T> for Query<'a, T> {
     }
 
     fn sent_by(&mut self, usernames: &[&str]) -> &mut Self {
-        let wanted: Vec<String> = usernames.iter().map(|u| normalized(u)).collect();
+        let wanted = trim_owned(usernames);
         self.where_(move |v: &T| match v.view_username() {
-            Some(u) => wanted.contains(&normalized(u)),
+            Some(u) => matches_any_eq(u, &wanted),
             None => false,
         })
     }
@@ -106,21 +106,13 @@ impl<'a, T: ChatQueryView> ChatQueryExt<'a, T> for Query<'a, T> {
     }
 
     fn with_text(&mut self, texts: &[&str]) -> &mut Self {
-        let wanted: Vec<String> = texts.iter().map(|t| normalized(t)).collect();
-        self.where_(move |v: &T| wanted.contains(&normalized(v.view_text())))
+        let wanted = trim_owned(texts);
+        self.where_(move |v: &T| matches_any_eq(v.view_text(), &wanted))
     }
 
     fn text_contains(&mut self, terms: &[&str]) -> &mut Self {
-        let wanted: Vec<String> = terms.iter().map(|t| normalized(t)).collect();
-        self.where_(move |v: &T| {
-            let text = normalized(v.view_text());
-            for term in &wanted {
-                if text.contains(term.as_str()) {
-                    return true;
-                }
-            }
-            false
-        })
+        let wanted = trim_owned(terms);
+        self.where_(move |v: &T| matches_any_contains(v.view_text(), &wanted))
     }
 
     fn text_matches<F>(&mut self, matcher: F) -> &mut Self
@@ -141,4 +133,20 @@ impl<'a, T: ChatQueryView> ChatQueryExt<'a, T> for Query<'a, T> {
             .max()
             .unwrap_or(0)
     }
+}
+
+fn trim_owned(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| item.trim().to_owned()).collect()
+}
+
+fn matches_any_eq(candidate: &str, wanted: &[String]) -> bool {
+    let trimmed = candidate.trim();
+    wanted.iter().any(|w| trimmed.eq_ignore_ascii_case(w))
+}
+
+fn matches_any_contains(candidate: &str, wanted: &[String]) -> bool {
+    let text = candidate.trim();
+    wanted
+        .iter()
+        .any(|term| term.is_empty() || contains_ignore_ascii_case(text, term))
 }

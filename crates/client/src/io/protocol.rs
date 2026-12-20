@@ -394,14 +394,38 @@ const R289_REMAP: &[(i32, ClientProt)] = &[
     (ClientProt::MOVE_GAMECLICK.id, ClientProt289::MOVE_GAMECLICK),
 ];
 
+/// Build a dense `0..256` lookup table from a `(source, mapped)` remap list.
+///
+/// Panics at compile time if a source is outside `0..256` or duplicated, so
+/// a bad table can never reach runtime.
+const fn build_table(entries: &[(i32, ClientProt)]) -> [Option<ClientProt>; 256] {
+    let mut table = [None; 256];
+    let mut i = 0;
+    while i < entries.len() {
+        let (source, mapped) = entries[i];
+        assert!(
+            source >= 0 && source < 256,
+            "protocol remap source out of range"
+        );
+        let idx = source as usize;
+        match table[idx] {
+            Some(_) => panic!("duplicate protocol remap source"),
+            None => table[idx] = Some(mapped),
+        }
+        i += 1;
+    }
+    table
+}
+
+const TABLE_377: [Option<ClientProt>; 256] = build_table(R377_SHARED);
+const TABLE_289: [Option<ClientProt>; 256] = build_table(R289_REMAP);
+
 fn map_377(id: i32) -> Option<ClientProt> {
-    R377_SHARED
-        .iter()
-        .find_map(|&(source, mapped)| (source == id).then_some(mapped))
+    let idx = usize::try_from(id).ok()?;
+    TABLE_377.get(idx).copied().flatten()
 }
 
 fn map_289(id: i32) -> Option<ClientProt> {
-    R289_REMAP
-        .iter()
-        .find_map(|&(source, mapped)| (source == id).then_some(mapped))
+    let idx = usize::try_from(id).ok()?;
+    TABLE_289.get(idx).copied().flatten()
 }

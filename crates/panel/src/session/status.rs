@@ -220,6 +220,13 @@ impl Session {
         self.core.selected().map(str::to_owned)
     }
 
+    /// The focused bot's username borrowed from the core, for per-frame
+    /// readers that must not allocate a `String` every frame. Callers that
+    /// store the name beyond the frame keep [`Self::focused_name`].
+    pub fn focused_name_ref(&self) -> Option<&str> {
+        self.core.selected()
+    }
+
     /// Queue a host-owned rail cheat on the focused slot through the
     /// `DebugCommand` row; these controls are not Debug-tab reply probes. The
     /// rail draws every cheat button disabled while

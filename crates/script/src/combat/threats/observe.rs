@@ -75,9 +75,12 @@ impl ThreatSet {
             .r#type
             .and_then(|id| i32::try_from(id).ok())
             .unwrap_or(-1);
-        let evidence = npc_local_attack_evidence(npc, frame.me(), Some(hitmarks), tables);
-        let faces = evidence.targets_local;
+        let faces = faces_us(npc.target, frame.me());
         let hint = faces && npc.in_combat;
+        if !self.is_slot_tracked(actor) && !npc_has_threat_signal(npc, faces, hitmarks) {
+            return;
+        }
+        let evidence = npc_local_attack_evidence(npc, frame.me(), Some(hitmarks), tables);
         let existing = self.find_identity(actor, ident);
         if existing.is_none() && !hint && !evidence.is_live() {
             self.forget_reused_slot(actor, ident);
@@ -127,17 +130,16 @@ impl ThreatSet {
             .map(select::ident::fnv1a)
             .unwrap_or(0);
         let faces = faces_us(player.actor.target, frame.me());
-        let existing = self.find_identity(actor, ident);
         let animation = player.actor.animation;
+        if !self.is_slot_tracked(actor)
+            && !player_has_threat_signal(player, faces, frame.loop_cycle)
+        {
+            return;
+        }
         let spot = tables.style_spotanim(player.actor.spot_animation);
-        let has_attack_animation = animation >= 0
-            && tables
-                .style_seq(animation)
-                .is_some_and(|mask| mask.bits() != 0);
-        let has_attack_spot = faces
-            && cycle_recent(frame.loop_cycle, player.actor.spot_animation_stamp)
-            && spot.is_some_and(|row| row.where_ == StyleWhere::Attacker);
-        if existing.is_none() && !(faces && has_attack_animation) && !has_attack_spot {
+        if self.find_identity(actor, ident).is_none()
+            && !player_attack_signal(player, faces, frame.loop_cycle, spot, tables)
+        {
             self.forget_reused_slot(actor, ident);
             return;
         }
@@ -329,6 +331,12 @@ impl ThreatSet {
         Some((first, latest))
     }
 
+    fn is_slot_tracked(&self, actor: ActorRef) -> bool {
+        self.rows
+            .iter()
+            .any(|row| row.valid() && row.actor == actor)
+    }
+
     fn observe_impact_spot(&mut self, frame: &Frame<'_>, tables: &CombatTables, tick: u16) {
         let stamp = frame.local.player.actor.spot_animation_stamp;
         if stamp < 0
@@ -388,6 +396,41 @@ impl ThreatSet {
 
 /// Record one actor's animation onset on its row, then remember the posted
 /// animation and frame.
+fn npc_has_threat_signal(npc: &NpcView, faces: bool, hitmarks: &HitmarksView) -> bool {
+    faces
+        && (npc.in_combat
+            || npc.animation >= 0
+            || cycle_recent(hitmarks.loop_cycle, npc.spot_animation_stamp)
+            || hitmarks.marks.iter().any(|mark| {
+                mark.cycle > 0
+                    && cycle_recent(hitmarks.loop_cycle, mark.cycle)
+                    && matches!(mark.kind, super::HITMARK_BLOCK | super::HITMARK_DAMAGE)
+            }))
+}
+
+fn player_has_threat_signal(player: &PlayerView, faces: bool, loop_cycle: i32) -> bool {
+    faces
+        && (player.actor.animation >= 0
+            || cycle_recent(loop_cycle, player.actor.spot_animation_stamp))
+}
+
+fn player_attack_signal(
+    player: &PlayerView,
+    faces: bool,
+    loop_cycle: i32,
+    spot: Option<SpotanimStyle>,
+    tables: &CombatTables,
+) -> bool {
+    let has_attack_animation = player.actor.animation >= 0
+        && tables
+            .style_seq(player.actor.animation)
+            .is_some_and(|mask| mask.bits() != 0);
+    let has_attack_spot = faces
+        && cycle_recent(loop_cycle, player.actor.spot_animation_stamp)
+        && spot.is_some_and(|row| row.where_ == StyleWhere::Attacker);
+    (faces && has_attack_animation) || has_attack_spot
+}
+
 fn observe_animation(row: &mut Threat, faces: bool, anim: AnimFact, tick: u16, loop_cycle: i32) {
     let animation = anim.id;
     let old_animation = row.animation_seen;

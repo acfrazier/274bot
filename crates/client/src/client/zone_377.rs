@@ -66,7 +66,9 @@ impl ZoneFrame377 {
                 // Client.java:7961-7971, UPDATE_ZONE_PARTIAL_ENCLOSED.
                 let x = p.g1()?;
                 let z = p.g1_alt1()?;
-                let mut operations = Vec::new();
+                let rem = p.remaining();
+                let mut operations =
+                    Vec::with_capacity(if rem == 0 { 0 } else { (rem / 4).max(1) });
                 while p.remaining() != 0 {
                     let child_opcode = p.g1()? as u8;
                     operations.push(ZoneOperation377::decode(child_opcode, p)?);

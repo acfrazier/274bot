@@ -261,7 +261,9 @@ fn decode_old_visible_players(
     old_visible_count: usize,
     updates: &mut Vec<PlayerActorUpdate377>,
 ) -> Result<Vec<OldVisibleActor377>, PacketError377> {
-    let mut old_visible = Vec::with_capacity(old_visible_count);
+    // Each old-visible entry costs >= 1 bit; cap by remaining bits so a
+    // truncated packet can never allocate more than the frame can hold.
+    let mut old_visible = Vec::with_capacity(old_visible_count.min(bits.remaining_bits()));
     for ordinal in 0..old_visible_count {
         decode_old_visible_player(bits, ordinal, &mut old_visible, updates)?;
     }

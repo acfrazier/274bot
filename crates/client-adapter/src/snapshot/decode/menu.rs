@@ -218,23 +218,58 @@ fn npc_menu_target(client: &Client, a: i32) -> MenuTargetView {
 
 impl Snap<'_> {
     /// Menu rebuild: the minimenu entries and the login message. The menu
-    /// is rebuilt locally every frame with no packet, so the entries copy
-    /// every rebuild; the return value tracks the iface gen.
+    /// is rebuilt locally every frame (`build_minimenu`) with no packet,
+    /// so the entries are compared against the cached copy before
+    /// allocating; the login message is rebuilt only when its source
+    /// fields differ from the cached rendering.
     pub(in crate::snapshot) fn rebuild_menu(&mut self, client: &Client) -> bool {
-        let moved = track(client.gens.iface, &mut self.menu_gate);
+        let mut changed = track(client.gens.iface, &mut self.menu_gate);
         let n = client.menu_num_entries.max(0) as usize;
-        self.menu_entries = client.menu_option.iter().take(n).cloned().collect();
-        let mut login = String::new();
-        if !client.login_mes1.is_empty() {
-            login.push_str(&client.login_mes1);
+        if self.menu_entries.len() != n
+            || !self
+                .menu_entries
+                .iter()
+                .zip(client.menu_option.iter().take(n))
+                .all(|(cached, live)| cached == live)
+        {
+            self.menu_entries = client.menu_option.iter().take(n).cloned().collect();
+            changed = true;
         }
-        if !client.login_mes2.is_empty() {
-            if !login.is_empty() {
-                login.push('\n');
-            }
-            login.push_str(&client.login_mes2);
+        if update_login_message(
+            &mut self.login_message,
+            &client.login_mes1,
+            &client.login_mes2,
+        ) {
+            changed = true;
         }
-        self.login_message = login;
-        moved
+        changed
     }
+}
+
+fn update_login_message(dst: &mut String, mes1: &str, mes2: &str) -> bool {
+    let matches = match (mes1.is_empty(), mes2.is_empty()) {
+        (true, true) => dst.is_empty(),
+        (true, false) => dst == mes2,
+        (false, true) => dst == mes1,
+        (false, false) => {
+            dst.len() == mes1.len() + 1 + mes2.len()
+                && dst.starts_with(mes1)
+                && dst.as_bytes().get(mes1.len()) == Some(&b'\n')
+                && &dst[mes1.len() + 1..] == mes2
+        }
+    };
+    if matches {
+        return false;
+    }
+    dst.clear();
+    if !mes1.is_empty() {
+        dst.push_str(mes1);
+    }
+    if !mes2.is_empty() {
+        if !dst.is_empty() {
+            dst.push('\n');
+        }
+        dst.push_str(mes2);
+    }
+    true
 }

@@ -18,6 +18,43 @@ struct PriorityAverages {
     third: i32,
 }
 
+/// The inclusive range of `tmp_depth_face_count` slots actually written by
+/// `push_depth_face` for one `render2` call. Empty until the first write;
+/// out-of-range depths (negative or past the scratch vector) never widen it.
+#[derive(Clone, Copy, Default)]
+struct DepthRange {
+    min: Option<usize>,
+    max: Option<usize>,
+}
+
+impl DepthRange {
+    fn record(&mut self, depth: usize) {
+        self.min = Some(self.min.map_or(depth, |min| min.min(depth)));
+        self.max = Some(self.max.map_or(depth, |max| max.max(depth)));
+    }
+
+    fn range(&self) -> Option<std::ops::RangeInclusive<usize>> {
+        Some(self.min?..=self.max?)
+    }
+}
+
+/// Mutable bucketing state shared by the per-face helpers: the render
+/// options plus the depth range being built.
+struct Bucketing<'a> {
+    options: &'a mut Render2Options,
+    range: &'a mut DepthRange,
+}
+
+fn clear_depth_buckets(pix: &mut Pix3DDraw, range: &DepthRange) {
+    if let Some(range) = range.range() {
+        for depth in range {
+            if let Some(count) = pix.model_scratch.tmp_depth_face_count.get_mut(depth) {
+                *count = 0;
+            }
+        }
+    }
+}
+
 fn project_face(model: &Model, pix: &Pix3DDraw, face: usize) -> Option<FaceProjection> {
     let (Some(face_vertex_a), Some(face_vertex_b), Some(face_vertex_c)) = (
         &model.face_vertex_a,
@@ -104,26 +141,24 @@ impl Model {
         surface: &mut Pix2D,
         mut options: Render2Options,
     ) -> Result<(), RenderLimit> {
-        self.reset_depth_buckets(pix);
-        if !self.bucket_faces(pix, surface, &mut options) {
+        // No upfront reset: the scratch starts clean because every exit
+        // below clears exactly the range `bucket_faces` touched.
+        let mut range = DepthRange::default();
+        if !self.bucket_faces(pix, surface, &mut options, &mut range) {
+            clear_depth_buckets(pix, &range);
             return Ok(());
         }
         if self.face_priority.is_none() {
-            self.render_depth_buckets(pix, surface)?;
-            return Ok(());
+            let result = self.render_depth_buckets(pix, surface, &range);
+            clear_depth_buckets(pix, &range);
+            return result;
         }
         self.reset_priority_buckets(pix);
-        self.bucket_priority_faces(pix);
+        self.bucket_priority_faces(pix, &range);
         let averages = PriorityAverages::new(pix);
-        self.render_priority_buckets(pix, surface, &averages)
-    }
-
-    fn reset_depth_buckets(&self, pix: &mut Pix3DDraw) {
-        for depth in 0..self.max_depth as usize {
-            if let Some(count) = pix.model_scratch.tmp_depth_face_count.get_mut(depth) {
-                *count = 0;
-            }
-        }
+        let result = self.render_priority_buckets(pix, surface, &averages);
+        clear_depth_buckets(pix, &range);
+        result
     }
 
     fn bucket_faces(
@@ -131,6 +166,7 @@ impl Model {
         pix: &mut Pix3DDraw,
         surface: &Pix2D,
         options: &mut Render2Options,
+        range: &mut DepthRange,
     ) -> bool {
         if self.face_vertex_a.is_none()
             || self.face_vertex_b.is_none()
@@ -147,7 +183,13 @@ impl Model {
             let Some(projection) = project_face(self, pix, face) else {
                 continue;
             };
-            self.bucket_face(pix, surface, options, face, projection);
+            self.bucket_face(
+                pix,
+                surface,
+                &mut Bucketing { options, range },
+                face,
+                projection,
+            );
         }
         true
     }
@@ -156,22 +198,28 @@ impl Model {
         &self,
         pix: &mut Pix3DDraw,
         surface: &Pix2D,
-        options: &mut Render2Options,
+        ctx: &mut Bucketing<'_>,
         face: usize,
         projection: FaceProjection,
     ) {
-        let near_clipped = options.clipped
+        let near_clipped = ctx.options.clipped
             && (projection.screen[0].0 == -5000
                 || projection.screen[1].0 == -5000
                 || projection.screen[2].0 == -5000);
         if near_clipped {
-            self.bucket_clipped_face(pix, face, projection);
+            self.bucket_clipped_face(pix, face, projection, ctx.range);
         } else {
-            self.bucket_visible_face(pix, surface, options, face, projection);
+            self.bucket_visible_face(pix, surface, ctx, face, projection);
         }
     }
 
-    fn bucket_clipped_face(&self, pix: &mut Pix3DDraw, face: usize, projection: FaceProjection) {
+    fn bucket_clipped_face(
+        &self,
+        pix: &mut Pix3DDraw,
+        face: usize,
+        projection: FaceProjection,
+        range: &mut DepthRange,
+    ) {
         if let Some(slot) = pix.model_scratch.face_near_clipped.get_mut(face) {
             *slot = true;
         }
@@ -181,17 +229,18 @@ impl Model {
             projection.screen[2].2,
         ];
         let depth = self.face_depth(z);
-        Self::push_depth_face(pix, face, depth);
+        Self::push_depth_face(pix, face, depth, range);
     }
 
     fn bucket_visible_face(
         &self,
         pix: &mut Pix3DDraw,
         surface: &Pix2D,
-        options: &mut Render2Options,
+        ctx: &mut Bucketing<'_>,
         face: usize,
         projection: FaceProjection,
     ) {
+        let options = &mut *ctx.options;
         let (x_a, y_a, z_a) = projection.screen[0];
         let (x_b, y_b, z_b) = projection.screen[1];
         let (x_c, y_c, z_c) = projection.screen[2];
@@ -226,19 +275,20 @@ impl Model {
             *slot = face_clipped_x;
         }
         let depth = self.face_depth([z_a, z_b, z_c]);
-        Self::push_depth_face(pix, face, depth);
+        Self::push_depth_face(pix, face, depth, ctx.range);
     }
 
     fn face_depth(&self, z: [i32; 3]) -> i32 {
         ((z[0] as i64 + z[1] as i64 + z[2] as i64) / 3) as i32 + self.min_depth
     }
 
-    fn push_depth_face(pix: &mut Pix3DDraw, face: usize, depth: i32) {
+    fn push_depth_face(pix: &mut Pix3DDraw, face: usize, depth: i32, range: &mut DepthRange) {
         if let Some(count) = pix
             .model_scratch
             .tmp_depth_face_count
             .get_mut(depth as usize)
         {
+            range.record(depth as usize);
             let index = *count as usize;
             *count += 1;
             if index < 512 {
@@ -257,8 +307,12 @@ impl Model {
         &self,
         pix: &mut Pix3DDraw,
         surface: &mut Pix2D,
+        range: &DepthRange,
     ) -> Result<(), RenderLimit> {
-        for depth in (0..self.max_depth as usize).rev() {
+        let Some(range) = range.range() else {
+            return Ok(());
+        };
+        for depth in range.rev() {
             let count = pix
                 .model_scratch
                 .tmp_depth_face_count
@@ -293,9 +347,12 @@ impl Model {
         }
     }
 
-    fn bucket_priority_faces(&self, pix: &mut Pix3DDraw) {
+    fn bucket_priority_faces(&self, pix: &mut Pix3DDraw, range: &DepthRange) {
         let face_priority = self.face_priority.as_deref().unwrap_or(&[]);
-        for depth in (0..self.max_depth as usize).rev() {
+        let Some(range) = range.range() else {
+            return;
+        };
+        for depth in range.rev() {
             let face_count = pix
                 .model_scratch
                 .tmp_depth_face_count

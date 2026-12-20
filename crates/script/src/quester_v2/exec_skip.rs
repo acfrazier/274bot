@@ -1,6 +1,7 @@
 //! `skip_if` condition evaluation and bounding-box helper for Quester v2 steps.
 
 use super::schema::{resolve_item_id, SkipCondition};
+use api::contains_ignore_ascii_case;
 use api::game_data::SelectedGameData;
 use api::snapshot::SnapshotView;
 use api::WorldTile;
@@ -16,23 +17,41 @@ pub fn should_skip(
     quest_varp: Option<i32>,
     since_seq: i32,
 ) -> bool {
-    let checks = [
-        check_has_item(skip, snapshot, data),
-        check_lacks_item(skip, snapshot, data),
-        check_worn_item(skip, snapshot, data),
-        check_chat(skip, snapshot, since_seq),
-        check_varp_bits(skip, quest_varp),
-        check_location(skip, snapshot.here().map(|o| o.value)),
-        check_any(skip, snapshot, data, quest_varp, since_seq),
-    ];
     let mut saw_any = false;
-    for outcome in checks.into_iter().flatten() {
-        saw_any = true;
-        if !outcome {
-            return false;
-        }
+    if !record(check_has_item(skip, snapshot, data), &mut saw_any)
+        || !record(check_lacks_item(skip, snapshot, data), &mut saw_any)
+        || !record(check_worn_item(skip, snapshot, data), &mut saw_any)
+        || !record(check_chat(skip, snapshot, since_seq), &mut saw_any)
+        || !record(check_varp_bits(skip, quest_varp), &mut saw_any)
+    {
+        return false;
+    }
+    if (skip.in_area.is_some() || skip.not_in_area.is_some() || skip.on_level.is_some())
+        && !record(
+            check_location(skip, snapshot.here().map(|o| o.value)),
+            &mut saw_any,
+        )
+    {
+        return false;
+    }
+    if !record(
+        check_any(skip, snapshot, data, quest_varp, since_seq),
+        &mut saw_any,
+    ) {
+        return false;
     }
     saw_any
+}
+
+fn record(outcome: Option<bool>, saw_any: &mut bool) -> bool {
+    match outcome {
+        Some(false) => false,
+        Some(true) => {
+            *saw_any = true;
+            true
+        }
+        None => true,
+    }
 }
 
 fn check_any(
@@ -72,11 +91,14 @@ fn check_chat(skip: &SkipCondition, snapshot: &SnapshotView<'_>, since_seq: i32)
     let Some(lines) = snapshot.chat_lines(since_seq) else {
         return Some(false);
     };
-    let lower = needle.to_ascii_lowercase();
-    let matched = lines
-        .value
-        .iter()
-        .any(|row| row.text.to_ascii_lowercase().contains(&lower));
+    let matched = if needle.is_empty() {
+        lines.value.iter().next().is_some()
+    } else {
+        lines
+            .value
+            .iter()
+            .any(|row| contains_ignore_ascii_case(&row.text, needle))
+    };
     Some(matched)
 }
 

@@ -1,5 +1,15 @@
 use crate::snapshot::LocView;
 
+fn eq_ignore_case(a: &str, b: &str) -> bool {
+    if a.is_ascii() && b.is_ascii() {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a.chars()
+            .flat_map(char::to_lowercase)
+            .eq(b.chars().flat_map(char::to_lowercase))
+    }
+}
+
 /// Whether a menu label is a usable action: non-empty after trimming and
 /// not the "hidden" slot (the m8aq `usable`).
 fn usable(action: Option<&str>) -> bool {
@@ -7,7 +17,7 @@ fn usable(action: Option<&str>) -> bool {
         None => false,
         Some(a) => {
             let trimmed = a.trim();
-            !trimmed.is_empty() && trimmed.to_lowercase() != "hidden"
+            !trimmed.is_empty() && !eq_ignore_case(trimmed, "hidden")
         }
     }
 }
@@ -15,7 +25,7 @@ fn usable(action: Option<&str>) -> bool {
 /// Case- and whitespace-insensitive label equality (the m8aq `matches`
 /// string arm; the `Regex` arm is deferred).
 fn matches(action: &str, wanted: &str) -> bool {
-    action.trim().to_lowercase() == wanted.trim().to_lowercase()
+    eq_ignore_case(action.trim(), wanted.trim())
 }
 
 /// Whether one menu label entry is the given action, case-insensitively.

@@ -4,9 +4,25 @@ use crate::snapshot::{
     WidgetView, WorldTile,
 };
 
-/// A name identity key: trimmed lowercase, `None` stays `None`.
-fn canonical_name(name: Option<&str>) -> Option<String> {
-    name.map(|n| n.trim().to_lowercase())
+/// Whether two optional names match after trimming, case-insensitively.
+/// `None` matches only `None`. The ASCII fast path covers ordinary
+/// names; the fallback compares expanded `to_lowercase` iterators, so
+/// neither path allocates.
+fn names_equal(a: Option<&str>, b: Option<&str>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            let (a, b) = (a.trim(), b.trim());
+            if a.is_ascii() && b.is_ascii() {
+                a.eq_ignore_ascii_case(b)
+            } else {
+                a.chars()
+                    .flat_map(char::to_lowercase)
+                    .eq(b.chars().flat_map(char::to_lowercase))
+            }
+        }
+        _ => false,
+    }
 }
 
 /// Whether two contained items are the same slot (id + slot + component).
@@ -74,8 +90,7 @@ fn player_still_present(player: &PlayerView, snapshot: &GameSnapshot) -> bool {
     }
     snapshot.players().iter().any(|v| {
         v.index == player.index
-            && canonical_name(v.actor.name.as_deref())
-                == canonical_name(player.actor.name.as_deref())
+            && names_equal(v.actor.name.as_deref(), player.actor.name.as_deref())
     })
 }
 

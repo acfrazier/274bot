@@ -146,18 +146,21 @@ fn actions_match_any(actions: &[Option<String>], wanted: &[String]) -> bool {
 }
 
 /// Anchored `*`-wildcard match (the m8aq `matchesWildcard` glob: every
-/// non-`*` char is literal; the caller lowercases for the `i` flag).
+/// non-`*` char is literal; matching is ASCII case-insensitive, so
+/// callers need not pre-lowercase). Byte-wise is equivalent to
+/// char-wise: `*` is ASCII and UTF-8 continuation bytes never equal an
+/// ASCII byte or a leading byte, so backtracking over bytes cannot
+/// match mid-character.
 fn wildcard_match(pattern: &str, text: &str) -> bool {
-    let p: Vec<char> = pattern.chars().collect();
-    let t: Vec<char> = text.chars().collect();
+    let (p, t) = (pattern.as_bytes(), text.as_bytes());
     let (mut pi, mut ti) = (0usize, 0usize);
     let mut star: Option<usize> = None;
     let mut mark = 0usize;
     while ti < t.len() {
-        if pi < p.len() && p[pi] == t[ti] {
+        if pi < p.len() && p[pi].eq_ignore_ascii_case(&t[ti]) {
             pi += 1;
             ti += 1;
-        } else if pi < p.len() && p[pi] == '*' {
+        } else if pi < p.len() && p[pi] == b'*' {
             star = Some(pi);
             mark = ti;
             pi += 1;
@@ -169,7 +172,7 @@ fn wildcard_match(pattern: &str, text: &str) -> bool {
             return false;
         }
     }
-    while pi < p.len() && p[pi] == '*' {
+    while pi < p.len() && p[pi] == b'*' {
         pi += 1;
     }
     pi == p.len()

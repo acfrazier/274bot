@@ -116,16 +116,21 @@ impl DerivedSlot {
 
 /// Synchronous `tryMove` BFS scratch (`dirMap`, `distMap`, `routeX`,
 /// `routeZ`), lent from a small process-wide pool so idle bots own none.
+/// `stamp`/`visited_stamp` give each BFS a generation so a search never
+/// clears the whole map: a tile is unvisited iff its `visited_stamp` differs
+/// from `stamp`.
 pub(in crate::client::client) struct TryMoveScratch {
     pub(in crate::client::client) dir_map: Vec<i32>,
     pub(in crate::client::client) dist_map: Vec<i32>,
     pub(in crate::client::client) route_x: Vec<i32>,
     pub(in crate::client::client) route_z: Vec<i32>,
+    pub(in crate::client::client) stamp: u32,
+    pub(in crate::client::client) visited_stamp: Vec<u32>,
 }
 
 /// Scratch buffers kept for reuse; more concurrent callers allocate and
 /// free their own.
-const TRY_MOVE_POOL: usize = 4;
+const TRY_MOVE_POOL: usize = 16;
 static TRY_MOVE_SCRATCH: Mutex<Vec<TryMoveScratch>> = Mutex::new(Vec::new());
 
 pub(in crate::client::client) struct TryMoveLease(Option<TryMoveScratch>);
@@ -141,7 +146,27 @@ impl TryMoveScratch {
             dist_map: vec![0; BUILD_AREA_TILES],
             route_x: vec![0; ROUTE_BUFFER],
             route_z: vec![0; ROUTE_BUFFER],
+            stamp: 0,
+            visited_stamp: vec![0; BUILD_AREA_TILES],
         })))
+    }
+
+    /// Starts a new BFS generation and returns its stamp. Tiles whose
+    /// `visited_stamp` equals the returned stamp are visited this search;
+    /// every other tile reads as `dir == 0` / `dist == 99_999_999`.
+    pub(in crate::client::client) fn begin_search(&mut self) -> u32 {
+        self.stamp = self.stamp.wrapping_add(1);
+        if self.stamp == 0 {
+            // Generation wrapped after 4 billion searches: old marks would
+            // alias the new stamp, so clear them once and skip stamp 0.
+            self.visited_stamp.fill(0);
+            self.stamp = 1;
+        }
+        self.stamp
+    }
+
+    pub(in crate::client::client) fn is_visited(&self, index: usize) -> bool {
+        self.visited_stamp[index] == self.stamp
     }
 }
 

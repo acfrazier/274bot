@@ -203,11 +203,26 @@ impl Snap<'_> {
     }
 
     /// Modals rebuild: the four open roots plus the modal scalars. The
-    /// scalar fields copy every rebuild (the count dialog and active tab
-    /// flip locally with no packet), while the return value tracks the
-    /// iface gen for the harness.
+    /// scalar fields can flip locally with no packet (`close_modal`
+    /// clears the modal IDs, clicks clear `tut_com_message`, input
+    /// handlers toggle `dialog_input_open`), so the expensive tree
+    /// walks run unless the iface gen AND every live modal scalar match
+    /// the cached view. Interface text only changes through
+    /// iface-bumping packets, so a gen match with matching scalars
+    /// proves the texts and puzzle board are current.
     pub(in crate::snapshot) fn rebuild_modals(&mut self, client: &Client) -> bool {
-        let moved = track(client.gens.iface, &mut self.modals_gate);
+        if self.modals_gate == client.gens.iface
+            && self.modals.main == client.main_modal_id
+            && self.modals.side == client.side_modal_id
+            && self.modals.chat == client.chat_modal_id
+            && self.modals.tutorial == client.tut_com_id
+            && self.tutorial_pending == client.tut_com_message.is_some()
+            && self.count_dialog_open == client.dialog_input_open
+            && self.active_side_tab == client.active_icon
+        {
+            return false;
+        }
+        self.modals_gate = client.gens.iface;
         self.modals = ModalView {
             main: client.main_modal_id,
             side: client.side_modal_id,
@@ -220,7 +235,7 @@ impl Snap<'_> {
         self.main_modal_texts = modal_texts(client, client.main_modal_id);
         self.chat_modal_texts = modal_texts(client, client.chat_modal_id);
         self.refresh_puzzle_board(client);
-        moved
+        true
     }
 }
 

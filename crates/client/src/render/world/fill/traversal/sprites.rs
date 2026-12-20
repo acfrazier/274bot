@@ -21,19 +21,22 @@ fn buffer_sprites(ctx: &mut FillCtx<'_, '_>, pos: TilePos) -> Result<(bool, usiz
     if let Some(tile) = tile_at_mut(&mut ctx.world.squares, pos.level, pos.x, pos.z) {
         tile.draw_sprites = false;
     }
-    let sprite_count = ctx
-        .tile(pos.level, pos.x, pos.z)
-        .map(|tile| tile.sprite_count)
-        .unwrap_or(0);
+    // Snapshot the tile's read-only slot data in one borrow; `Square` has
+    // at most five slots, so the loop below needs no further tile lookups.
+    let (sprite_count, slots, sides_after) = match ctx.tile(pos.level, pos.x, pos.z) {
+        Some(tile) => {
+            let mut slots = [None; 5];
+            let count = tile.sprite_count.clamp(0, 5) as usize;
+            for (index, slot) in slots.iter_mut().take(count).enumerate() {
+                *slot = tile.sprite(index);
+            }
+            (count, slots, i32::from(tile.sides_after_corner))
+        }
+        None => (0, [None; 5], 0),
+    };
     let mut deferred = false;
     let mut buffer_size = 0;
-    for index in 0..sprite_count as usize {
-        let Some(sprite_index) = ctx
-            .tile(pos.level, pos.x, pos.z)
-            .and_then(|tile| tile.sprite(index))
-        else {
-            continue;
-        };
+    for sprite_index in slots.into_iter().take(sprite_count).flatten() {
         let (cycle, min_tile_x, max_tile_x, min_tile_z, max_tile_z) = {
             let Some(sprite) = ctx
                 .world
@@ -55,7 +58,7 @@ fn buffer_sprites(ctx: &mut FillCtx<'_, '_>, pos: TilePos) -> Result<(bool, usiz
             continue;
         }
         let bounds = (min_tile_x, max_tile_x, min_tile_z, max_tile_z);
-        if sprite_deferred(ctx, pos, bounds)? {
+        if sprite_deferred(ctx, pos, bounds, sides_after)? {
             trace_sprite(ctx, sprite_index, "deferred", false);
             deferred = true;
             continue;
@@ -79,12 +82,9 @@ fn sprite_deferred(
     ctx: &mut FillCtx<'_, '_>,
     pos: TilePos,
     bounds: (i32, i32, i32, i32),
+    sides_after: i32,
 ) -> Result<bool, RenderLimit> {
     let (min_x, max_x, min_z, max_z) = bounds;
-    let sides_after = ctx
-        .tile(pos.level, pos.x, pos.z)
-        .map(|tile| i32::from(tile.sides_after_corner))
-        .unwrap_or(0);
     for x in min_x..=max_x {
         for z in min_z..=max_z {
             let Some(other) = ctx.tile(pos.level, x, z) else {

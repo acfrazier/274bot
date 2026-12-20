@@ -1,5 +1,5 @@
 use crate::render::budget::{BudgetCharge, ByteBudget, RenderBudget, RenderLimit, RenderResource};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
 /// The maximum number of sprite atlas layers the chrome bind group binds.
 /// Each layer can be `max_texture_dimension_2d` tall, so the sprites that
@@ -380,15 +380,31 @@ impl LayerAtlas {
     }
 }
 
+/// Bounded LRU cache of atlas regions. Recency is an intrusive
+/// doubly-linked list over a slot arena: `map` resolves a key to its
+/// `CachedRegion` (which records the slot), and `slots[head]` is the
+/// least-recently-used entry. Touching or evicting an entry rewires
+/// `prev`/`next` links only, so both are O(1); freed slots are recycled
+/// through `free` instead of shifting the arena.
 pub(super) struct RegionCache<K: Copy + Eq + std::hash::Hash> {
     bound: usize,
     pub(super) map: HashMap<K, CachedRegion>,
-    order: VecDeque<K>,
+    slots: Vec<Option<LruNode<K>>>,
+    free: Vec<usize>,
+    head: Option<usize>,
+    tail: Option<usize>,
 }
 
 pub(super) struct CachedRegion {
     region: Region,
     last_epoch: u64,
+    slot: usize,
+}
+
+struct LruNode<K> {
+    key: K,
+    prev: Option<usize>,
+    next: Option<usize>,
 }
 
 impl<K: Copy + Eq + std::hash::Hash> RegionCache<K> {
@@ -396,36 +412,40 @@ impl<K: Copy + Eq + std::hash::Hash> RegionCache<K> {
         RegionCache {
             bound,
             map: HashMap::new(),
-            order: VecDeque::new(),
+            slots: Vec::new(),
+            free: Vec::new(),
+            head: None,
+            tail: None,
         }
     }
 
     pub(super) fn get(&mut self, key: K, epoch: u64) -> Option<Region> {
         let entry = self.map.get_mut(&key)?;
         entry.last_epoch = epoch;
-        if let Some(k) = self
-            .order
-            .iter()
-            .position(|&k| k == key)
-            .and_then(|pos| self.order.remove(pos))
-        {
-            self.order.push_back(k);
-        }
-        Some(entry.region)
+        let (region, slot) = (entry.region, entry.slot);
+        self.touch(slot);
+        Some(region)
     }
 
     fn evict_lru(&mut self) -> Option<Region> {
-        if let Some(key) = self.order.pop_front() {
-            if let Some(entry) = self.map.remove(&key) {
-                return Some(entry.region);
-            }
+        let idx = self.head?;
+        let key = self.slots.get(idx)?.as_ref()?.key;
+        self.unlink(idx);
+        self.free_slot(idx);
+        if let Some(entry) = self.map.remove(&key) {
+            return Some(entry.region);
         }
+        // Slots and `map` are maintained together, so this is unreachable
+        // unless they desync; fall back to the oldest epoch as before.
         let fallback_key = self
             .map
             .iter()
             .min_by_key(|(_, entry)| entry.last_epoch)
             .map(|(key, _)| *key)?;
-        self.map.remove(&fallback_key).map(|entry| entry.region)
+        let entry = self.map.remove(&fallback_key)?;
+        self.unlink(entry.slot);
+        self.free_slot(entry.slot);
+        Some(entry.region)
     }
 
     pub(super) fn insert(&mut self, key: K, region: Region, epoch: u64) -> Option<(Region, u64)> {
@@ -434,15 +454,100 @@ impl<K: Copy + Eq + std::hash::Hash> RegionCache<K> {
         } else {
             self.evict_lru().map(|region| (region, epoch))
         };
+        if let Some(entry) = self.map.get_mut(&key) {
+            // Refreshing a cached key only moves it to most-recently-used;
+            // it must not duplicate its slot in the recency list.
+            entry.region = region;
+            entry.last_epoch = epoch;
+            let slot = entry.slot;
+            self.touch(slot);
+            return evicted;
+        }
+        let slot = self.alloc_slot(key);
         self.map.insert(
             key,
             CachedRegion {
                 region,
                 last_epoch: epoch,
+                slot,
             },
         );
-        self.order.push_back(key);
+        self.push_back(slot);
         evicted
+    }
+
+    fn unlink(&mut self, idx: usize) {
+        let Some(Some(node)) = self.slots.get_mut(idx) else {
+            return;
+        };
+        let (prev, next) = (node.prev, node.next);
+        node.prev = None;
+        node.next = None;
+        if let Some(prev) = prev {
+            if let Some(Some(prev_node)) = self.slots.get_mut(prev) {
+                prev_node.next = next;
+            }
+        } else {
+            self.head = next;
+        }
+        if let Some(next) = next {
+            if let Some(Some(next_node)) = self.slots.get_mut(next) {
+                next_node.prev = prev;
+            }
+        } else {
+            self.tail = prev;
+        }
+    }
+
+    fn push_back(&mut self, idx: usize) {
+        let Some(Some(node)) = self.slots.get_mut(idx) else {
+            return;
+        };
+        node.prev = self.tail;
+        node.next = None;
+        if let Some(tail) = self.tail {
+            if let Some(Some(tail_node)) = self.slots.get_mut(tail) {
+                tail_node.next = Some(idx);
+            }
+        } else {
+            self.head = Some(idx);
+        }
+        self.tail = Some(idx);
+    }
+
+    fn touch(&mut self, idx: usize) {
+        if self.tail != Some(idx) {
+            self.unlink(idx);
+            self.push_back(idx);
+        }
+    }
+
+    fn alloc_slot(&mut self, key: K) -> usize {
+        if let Some(idx) = self.free.pop() {
+            if let Some(slot) = self.slots.get_mut(idx) {
+                *slot = Some(LruNode {
+                    key,
+                    prev: None,
+                    next: None,
+                });
+                return idx;
+            }
+        }
+        self.slots.push(Some(LruNode {
+            key,
+            prev: None,
+            next: None,
+        }));
+        self.slots.len() - 1
+    }
+
+    fn free_slot(&mut self, idx: usize) {
+        if let Some(slot) = self.slots.get_mut(idx) {
+            if slot.is_some() {
+                *slot = None;
+                self.free.push(idx);
+            }
+        }
     }
 
     pub(super) fn retained_bytes(&self) -> usize {
@@ -462,10 +567,16 @@ impl<K: Copy + Eq + std::hash::Hash> RegionCache<K> {
                 .saturating_add(buckets)
                 .saturating_add(16)
         };
-        table_bytes.saturating_add(
-            self.order
-                .capacity()
-                .saturating_mul(std::mem::size_of::<K>()),
-        )
+        table_bytes
+            .saturating_add(
+                self.slots
+                    .capacity()
+                    .saturating_mul(std::mem::size_of::<Option<LruNode<K>>>()),
+            )
+            .saturating_add(
+                self.free
+                    .capacity()
+                    .saturating_mul(std::mem::size_of::<usize>()),
+            )
     }
 }

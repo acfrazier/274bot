@@ -40,15 +40,15 @@ pub fn close_button_com_id(snapshot: &GameSnapshot, root_component_id: i32) -> i
 fn text_button_matches(w: &WidgetView, wanted: &str) -> bool {
     w.button_text
         .as_deref()
-        .is_some_and(|t| t.trim().to_ascii_lowercase() == wanted)
+        .is_some_and(|t| t.trim().eq_ignore_ascii_case(wanted))
 }
 
 /// The component whose button text equals `label` (trimmed,
 /// case-insensitive), -1 when none matches.
 pub fn button_by_text(snapshot: &GameSnapshot, root_component_id: i32, label: &str) -> i32 {
-    let wanted = label.trim().to_ascii_lowercase();
+    let wanted = label.trim();
     all_widgets(snapshot, root_component_id)
-        .find(|w| text_button_matches(w, &wanted))
+        .find(|w| text_button_matches(w, wanted))
         .map(|w| w.component_id)
         .unwrap_or(-1)
 }
@@ -59,13 +59,13 @@ fn target_base_matches(w: &WidgetView, wanted: &str) -> bool {
     w.button_type == 2
         && w.target_base
             .as_deref()
-            .is_some_and(|t| t.trim().to_ascii_lowercase() == wanted)
+            .is_some_and(|t| t.trim().eq_ignore_ascii_case(wanted))
 }
 
 pub fn target_button_by_base(snapshot: &GameSnapshot, root_component_id: i32, base: &str) -> i32 {
-    let wanted = base.trim().to_ascii_lowercase();
+    let wanted = base.trim();
     all_widgets(snapshot, root_component_id)
-        .find(|w| target_base_matches(w, &wanted))
+        .find(|w| target_base_matches(w, wanted))
         .map(|w| w.component_id)
         .unwrap_or(-1)
 }
@@ -99,12 +99,11 @@ fn is_melee_style_label(label: &str) -> bool {
     let n = label
         .trim()
         .trim_matches(|c: char| c == '(' || c == ')')
-        .trim()
-        .to_ascii_lowercase();
-    matches!(
-        n.as_str(),
-        "accurate" | "aggressive" | "controlled" | "defensive"
-    )
+        .trim();
+    n.eq_ignore_ascii_case("accurate")
+        || n.eq_ignore_ascii_case("aggressive")
+        || n.eq_ignore_ascii_case("controlled")
+        || n.eq_ignore_ascii_case("defensive")
 }
 
 fn nearest_text<'a>(texts: &[(&'a str, i32)], y: i32) -> Option<&'a str> {

@@ -122,6 +122,10 @@ fn checked_vertex_coordinate(value: i32) -> Result<i16, RenderLimit> {
 #[derive(Default)]
 pub struct SceneMesh {
     pub(crate) vertices: Vec<GpuVertex>,
+    /// Bit `id - 1` set when any vertex uses texture id `id` (1..=50).
+    /// Maintained incrementally by `push`/`clear`/`prepare_budget`; the only
+    /// writers of `vertices` are those methods.
+    sampled_textures: u64,
     budget: Option<ByteBudget>,
     charge: Option<BudgetCharge>,
 }
@@ -136,6 +140,7 @@ impl SceneMesh {
         };
         if !unchanged {
             self.vertices = Vec::new();
+            self.sampled_textures = 0;
             self.charge = None;
         }
         self.budget = budget;
@@ -161,11 +166,8 @@ impl SceneMesh {
     /// textured geometry, not that rasterization produced a visible fragment.
     pub(crate) fn sampled_texture_ids(&self) -> [bool; 50] {
         let mut sampled = [false; 50];
-        for vertex in &self.vertices {
-            let id_plus_one = usize::from(vertex.texture_id_plus_one());
-            if (1..=50).contains(&id_plus_one) {
-                sampled[id_plus_one - 1] = true;
-            }
+        for (index, slot) in sampled.iter_mut().enumerate() {
+            *slot = self.sampled_textures & (1u64 << index) != 0;
         }
         sampled
     }
@@ -178,6 +180,14 @@ impl SceneMesh {
     /// Empty the list, keeping its allocation for the next frame.
     pub fn clear(&mut self) {
         self.vertices.clear();
+        self.sampled_textures = 0;
+    }
+
+    fn note_sampled(&mut self, vertex: GpuVertex) {
+        let id_plus_one = vertex.texture_id_plus_one();
+        if (1..=50).contains(&id_plus_one) {
+            self.sampled_textures |= 1u64 << (usize::from(id_plus_one) - 1);
+        }
     }
 
     pub(crate) fn push(
@@ -195,6 +205,9 @@ impl SceneMesh {
             )?;
         }
         self.vertices.extend([v0, v1, v2]);
+        self.note_sampled(v0);
+        self.note_sampled(v1);
+        self.note_sampled(v2);
         Ok(())
     }
 }

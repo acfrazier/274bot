@@ -209,14 +209,9 @@ impl<'a> RouteSearch<'a> {
         scratch: &'a mut scene_residency::TryMoveScratch,
         collision_map: &'a CollisionMap,
     ) -> Self {
-        for x in 0..BuildArea::SIZE {
-            for z in 0..BuildArea::SIZE {
-                let index = Client::collision_index(x, z);
-                scratch.dir_map[index] = 0;
-                scratch.dist_map[index] = 99999999;
-            }
-        }
+        let stamp = scratch.begin_search();
         let source = Client::collision_index(target.src_x, target.src_z);
+        scratch.visited_stamp[source] = stamp;
         scratch.dir_map[source] = 99;
         scratch.dist_map[source] = 0;
         scratch.route_x[0] = target.src_x;
@@ -339,7 +334,7 @@ impl<'a> RouteSearch<'a> {
         }
         let index = Client::collision_index(x, z);
         let cost = self.scratch.dist_map[Client::collision_index(self.x, self.z)] + 1;
-        if self.scratch.dir_map[index] == 0
+        if !self.scratch.is_visited(index)
             && (self.collision_map.flags[flag_x as usize][flag_z as usize] & flag)
                 == CollisionFlag::_OPEN
         {
@@ -384,7 +379,7 @@ impl<'a> RouteSearch<'a> {
             return;
         }
         let cost = self.scratch.dist_map[Client::collision_index(self.x, self.z)] + 1;
-        if self.scratch.dir_map[Client::collision_index(x, z)] == 0
+        if !self.scratch.is_visited(Client::collision_index(x, z))
             && (self.collision_map.flags[x as usize][z as usize] & diagonal_flag) == 0
             && (self.collision_map.flags[horizontal_x as usize][self.z as usize] & horizontal_flag)
                 == CollisionFlag::_OPEN
@@ -400,6 +395,7 @@ impl<'a> RouteSearch<'a> {
         self.scratch.route_x[self.steps] = x;
         self.scratch.route_z[self.steps] = z;
         self.steps = (self.steps + 1) % self.scratch.route_x.len();
+        self.scratch.visited_stamp[index] = self.scratch.stamp;
         self.scratch.dir_map[index] = direction;
         self.scratch.dist_map[index] = cost;
     }
@@ -439,7 +435,11 @@ impl<'a> RouteSearch<'a> {
                 if !self.in_bounds(px, pz) {
                     continue;
                 }
-                let distance = self.scratch.dist_map[Client::collision_index(px, pz)];
+                let index = Client::collision_index(px, pz);
+                if !self.scratch.is_visited(index) {
+                    continue;
+                }
+                let distance = self.scratch.dist_map[index];
                 if distance < *minimum {
                     *minimum = distance;
                     *nearest = (px, pz);

@@ -40,30 +40,36 @@ pub fn step_ok(collision: &WorldCollision, cur: WorldTile, d: (i32, i32)) -> boo
     if lx as usize >= collision.width || lz as usize >= collision.height {
         return false;
     }
-    let f = |x: i32, z: i32| collision.walkable_word(x, z, nb.level);
+    let base = collision.plane_base(cur.level);
+    let word = |x: i32, z: i32| match base {
+        Some(base) => {
+            collision.walk_word_local(base, x - collision.origin.x, z - collision.origin.z)
+        }
+        None => 0,
+    };
     if let Some(mask) = cardinal_entry_mask(d) {
-        return f(nb.x, nb.z) & mask == 0;
+        return word(nb.x, nb.z) & mask == 0;
     }
     match (d.0, d.1) {
         (-1, -1) => {
-            f(nb.x, nb.z) & MASK_NE == 0
-                && f(cur.x - 1, cur.z) & MASK_E == 0
-                && f(cur.x, cur.z - 1) & MASK_N == 0
+            word(nb.x, nb.z) & MASK_NE == 0
+                && word(cur.x - 1, cur.z) & MASK_E == 0
+                && word(cur.x, cur.z - 1) & MASK_N == 0
         }
         (1, -1) => {
-            f(nb.x, nb.z) & MASK_NW == 0
-                && f(cur.x + 1, cur.z) & MASK_W == 0
-                && f(cur.x, cur.z - 1) & MASK_N == 0
+            word(nb.x, nb.z) & MASK_NW == 0
+                && word(cur.x + 1, cur.z) & MASK_W == 0
+                && word(cur.x, cur.z - 1) & MASK_N == 0
         }
         (-1, 1) => {
-            f(nb.x, nb.z) & MASK_SE == 0
-                && f(cur.x - 1, cur.z) & MASK_E == 0
-                && f(cur.x, cur.z + 1) & MASK_S == 0
+            word(nb.x, nb.z) & MASK_SE == 0
+                && word(cur.x - 1, cur.z) & MASK_E == 0
+                && word(cur.x, cur.z + 1) & MASK_S == 0
         }
         (1, 1) => {
-            f(nb.x, nb.z) & MASK_SW == 0
-                && f(cur.x + 1, cur.z) & MASK_W == 0
-                && f(cur.x, cur.z + 1) & MASK_S == 0
+            word(nb.x, nb.z) & MASK_SW == 0
+                && word(cur.x + 1, cur.z) & MASK_W == 0
+                && word(cur.x, cur.z + 1) & MASK_S == 0
         }
         _ => false,
     }

@@ -192,7 +192,7 @@ pub(super) fn ui_frame(
     if state.live.is_none() && ui.is_key_pressed_with_repeat(Key::F12, false) {
         enqueue_manual_shot(state);
     }
-    let title = game_window_title(state.session.focused_name().as_deref());
+    let title = game_window_title(state.session.focused_name_ref());
     dock_host(ui, state);
     state.debug_resources();
     let game_class = game_window_class();

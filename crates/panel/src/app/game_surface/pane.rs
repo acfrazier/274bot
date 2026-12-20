@@ -156,7 +156,10 @@ fn game_draw_body(
 ) {
     let buf = state.session.focused_pixels();
     let gen = buf.as_ref().map(|p| p.generation()).unwrap_or(0);
-    let dirty = state.last_upload.as_ref() != Some(&(name.to_string(), gen));
+    let dirty = state
+        .last_upload
+        .as_ref()
+        .is_none_or(|(uploaded, uploaded_gen)| uploaded != name || *uploaded_gen != gen);
     #[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
     let file_held = state
         .file_promoted

@@ -98,6 +98,7 @@ pub struct WorldCollision {
 
 impl WorldCollision {
     /// The plane index for `level` (0..=3), `None` for unknown levels.
+    #[inline]
     fn plane(&self, level: i32) -> Option<usize> {
         (0..LEVELS as i32)
             .contains(&level)
@@ -105,13 +106,44 @@ impl WorldCollision {
     }
 
     /// Tiles in one level plane (`width × height`).
+    #[inline]
     fn plane_cells(&self) -> usize {
         self.width * self.height
     }
 
     /// Whether the packed `SQ_BLOCKED` bit of the cell at `idx` is set.
+    #[inline]
     fn cell_blocked(&self, idx: usize) -> bool {
         (self.blocked[idx >> 6] >> (idx & 63)) & 1 != 0
+    }
+
+    /// The derived walkable word at a grid cell whose `idx` is already
+    /// bounds-checked: the packed face byte plus the `SQ_BLOCKED` base when
+    /// that cell's blocked bit is set. Single-pass helper for hot movement
+    /// code that reads several neighbouring cells on one plane.
+    #[inline]
+    pub(crate) fn walk_word_at(&self, idx: usize) -> u32 {
+        walk_word_from_parts(self.walk[idx], self.cell_blocked(idx))
+    }
+
+    /// The derived walkable word at grid-local `lx`/`lz` within the plane
+    /// whose base index is `base` (`plane * width * height`), or `0` when
+    /// those local coordinates fall outside the grid. The level check is the
+    /// caller's; `walkable_word` keeps that public contract.
+    #[inline]
+    pub(crate) fn walk_word_local(&self, base: usize, lx: i32, lz: i32) -> u32 {
+        if lx < 0 || lz < 0 || lx as usize >= self.width || lz as usize >= self.height {
+            return 0;
+        }
+        let idx = base + lz as usize * self.width + lx as usize;
+        self.walk_word_at(idx)
+    }
+
+    /// The plane base index (`plane * width * height`) for a validated
+    /// `level`, or `None` for an unknown level.
+    #[inline]
+    pub(crate) fn plane_base(&self, level: i32) -> Option<usize> {
+        self.plane(level).map(|plane| plane * self.plane_cells())
     }
 
     /// The collision bitmask at `(x, z, level)`, `0` for tiles outside the
@@ -170,20 +202,10 @@ impl WorldCollision {
     /// identical whether or not the flags sidecar is loaded.
     #[inline]
     pub fn walkable_word(&self, x: i32, z: i32, level: i32) -> u32 {
-        let Some(plane) = self.plane(level) else {
+        let Some(base) = self.plane_base(level) else {
             return 0;
         };
-        let lx = x - self.origin.x;
-        let lz = z - self.origin.z;
-        if lx < 0 || lz < 0 {
-            return 0;
-        }
-        let (lx, lz) = (lx as usize, lz as usize);
-        if lx >= self.width || lz >= self.height {
-            return 0;
-        }
-        let idx = plane * self.plane_cells() + lz * self.width + lx;
-        walk_word_from_parts(self.walk[idx], self.cell_blocked(idx))
+        self.walk_word_local(base, x - self.origin.x, z - self.origin.z)
     }
 
     /// True when `t` sits on a baked level plane (0..=3), inside the grid
