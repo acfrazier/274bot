@@ -80,8 +80,6 @@ impl Client {
             .expect("preflight checked the object array")
             .fill(0);
         self.observe_inventory_stop(component);
-        #[cfg(feature = "scenario-observe")]
-        self.observe_decoded_inventory_stop(component);
         p.inv = true;
     }
 }

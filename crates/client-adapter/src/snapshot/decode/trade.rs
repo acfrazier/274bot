@@ -22,12 +22,13 @@ impl Snap<'_> {
             ids.trade_confirm_other_inv1,
             ids.trade_confirm_other_inv2,
         ];
-        if !move_.moved
-            || !(move_.iface_changed || move_.full || inv_dirty_for(&move_, &trade_components))
-        {
+        if !move_.moved {
             return false;
         }
         advance_gate(&mut self.trade_gate, client);
+        if !(move_.iface_changed || move_.full || inv_dirty_for(&move_, &trade_components)) {
+            return false;
+        }
         let my_offer = trade_offer(client, ids.trade_main_inv, ItemContainer::TradeMyOffer);
         let mut their_offer = trade_offer(
             client,
@@ -90,12 +91,13 @@ impl Snap<'_> {
         let current = self.inv_session_current;
         let move_ = inv_move(&self.shop_gate, client, current);
         let shop_components = [ids.shop_stock_inv, ids.shop_side_inv];
-        if !move_.moved
-            || !(move_.iface_changed || move_.full || inv_dirty_for(&move_, &shop_components))
-        {
+        if !move_.moved {
             return false;
         }
         advance_gate(&mut self.shop_gate, client);
+        if !(move_.iface_changed || move_.full || inv_dirty_for(&move_, &shop_components)) {
+            return false;
+        }
         let open = client.main_modal_id == ids.shop_main;
         let player = (open && client.side_modal_id == ids.shop_side)
             .then(|| inv_items(client, ids.shop_side_inv, ItemContainer::ShopPlayer))

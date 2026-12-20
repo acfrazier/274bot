@@ -6,23 +6,26 @@ fn copy_face_allocation(values: Option<&Vec<i32>>, faces: i32) -> Vec<i32> {
 
 fn copy_vec_into<T: Clone>(dst: &mut Option<Vec<T>>, src: Option<&Vec<T>>) {
     match src {
-        Some(values) => {
-            let buffer = dst.get_or_insert_with(Vec::new);
-            buffer.clone_from(values);
-        }
+        Some(values) => match dst {
+            Some(buffer) if buffer.capacity() >= values.len() => buffer.clone_from(values),
+            _ => *dst = Some(values.clone()),
+        },
         None => *dst = Some(Vec::new()),
     }
 }
 
 fn copy_face_alpha_into(dst: &mut Option<Vec<i32>>, src: Option<&Vec<i32>>, faces: i32) {
     match src {
-        Some(values) => {
-            let buffer = dst.get_or_insert_with(Vec::new);
-            buffer.clone_from(values);
-        }
+        Some(values) => copy_vec_into(dst, Some(values)),
         None => {
-            let buffer = dst.get_or_insert_with(Vec::new);
-            buffer.resize(faces as usize, 0);
+            let len = faces as usize;
+            match dst {
+                Some(buffer) if buffer.capacity() >= len => {
+                    buffer.clear();
+                    buffer.resize(len, 0);
+                }
+                _ => *dst = Some(vec![0; len]),
+            }
         }
     }
 }
@@ -119,18 +122,12 @@ impl Model {
         self.face_texture_m.clone_from(&src.face_texture_m);
         self.face_texture_n.clone_from(&src.face_texture_n);
 
-        // Fresh-temp semantics: no cached lighting or stale bounds survive.
-        self.point_normal = None;
-        self.shared_point_normal = None;
-        self.min_y = 0;
-        self.max_y = 0;
-        self.min_x = 0;
-        self.max_x = 0;
-        self.min_z = 0;
-        self.max_z = 0;
-        self.radius = 0;
-        self.min_depth = 0;
-        self.max_depth = 0;
+        self.face_colour_a = None;
+        self.face_colour_b = None;
+        self.face_colour_c = None;
+        self.label_vertices = None;
+        self.label_faces = None;
+        self.reset_bounds_and_normals();
     }
 
     pub fn copy_for_anim(src: &Model, flags: AnimCopyFlags) -> Model {
@@ -254,6 +251,10 @@ impl Model {
     fn reset_uncloned_fields(&mut self) {
         self.vertex_label = None;
         self.face_label = None;
+        self.reset_bounds_and_normals();
+    }
+
+    fn reset_bounds_and_normals(&mut self) {
         self.point_normal = None;
         self.shared_point_normal = None;
         self.min_y = 0;
@@ -265,6 +266,8 @@ impl Model {
         self.radius = 0;
         self.min_depth = 0;
         self.max_depth = 0;
+        self.obj_raise = 0;
+        self.use_aabb_mouse_check = false;
     }
 
     /// `addPoint(src, vertex)` from client-ts; returns a deduplicated index.

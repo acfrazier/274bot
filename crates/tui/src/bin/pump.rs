@@ -409,11 +409,15 @@ impl TuiSession {
         let show_game_chat = app.chat_data.show_game_chat;
         let prev_key = self.slot_projection_key.as_ref();
         let read = self.core.with_slot_snapshot(name, |s| {
-            if projection_key_matches(prev_key, s.gens(), app.here, show_game_chat, name) {
-                return None;
-            }
-            self.project_slot_view(app, s, show_game_chat);
-            Some((s.gens(), app.here, show_game_chat, Some(name.to_owned())))
+            let next_key =
+                if projection_key_matches(prev_key, s.gens(), app.here, show_game_chat, name) {
+                    None
+                } else {
+                    self.project_slot_view(app, s, show_game_chat);
+                    Some((s.gens(), app.here, show_game_chat, Some(name.to_owned())))
+                };
+            self.project_slot_scene_and_map(app, s);
+            next_key
         });
         match read {
             None => {
@@ -452,7 +456,6 @@ impl TuiSession {
         );
         let here = app.here;
         near_locations(&mut app.locs_near, s, here);
-        self.project_slot_scene_and_map(app, s);
     }
 
     fn project_slot_scene_and_map(&self, app: &mut TuiApp, s: &api::snapshot::GameSnapshot) {

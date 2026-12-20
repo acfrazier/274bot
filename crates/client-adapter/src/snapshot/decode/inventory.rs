@@ -30,14 +30,16 @@ impl Snap<'_> {
     pub(in crate::snapshot) fn rebuild_inventory(&mut self, client: &Client) -> bool {
         let current = self.inv_session_current;
         let move_ = inv_move(&self.inventory_gate, client, current);
-        if !move_.moved
-            || !(move_.iface_changed
-                || move_.full
-                || tab_inv_component(client, 3).is_some_and(|id| inv_dirty_for(&move_, &[id])))
-        {
+        if !move_.moved {
             return false;
         }
         advance_gate(&mut self.inventory_gate, client);
+        if !(move_.iface_changed
+            || move_.full
+            || tab_inv_component(client, 3).is_some_and(|id| inv_dirty_for(&move_, &[id])))
+        {
+            return false;
+        }
         self.inventory.clear();
         self.inventory_packet_generation = None;
         self.inventory_ready = false;
@@ -92,14 +94,16 @@ impl Snap<'_> {
         let current = self.inv_session_current;
         let move_ = inv_move(&self.equipment_gate, client, current);
         let equipment_component = tab_inv_component(client, 4);
-        if !move_.moved
-            || !(move_.iface_changed
-                || move_.full
-                || equipment_component.is_some_and(|id| inv_dirty_for(&move_, &[id])))
-        {
+        if !move_.moved {
             return false;
         }
         advance_gate(&mut self.equipment_gate, client);
+        if !(move_.iface_changed
+            || move_.full
+            || equipment_component.is_some_and(|id| inv_dirty_for(&move_, &[id])))
+        {
+            return false;
+        }
         self.equipment_packet_generation = equipment_component
             .and_then(|id| client.inventory_packet_state(id))
             .map(|state| state.generation);

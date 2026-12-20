@@ -14,10 +14,8 @@ impl Snap<'_> {
         if !move_.iface_changed {
             if move_.moved {
                 let dirty = move_.dirty;
-                let changed = refresh_widget_items(client, &mut self.widgets, &dirty);
-                if changed {
-                    advance_gate(&mut self.widgets_gate, client);
-                }
+                let _ = refresh_widget_items(client, &mut self.widgets, &dirty);
+                advance_gate(&mut self.widgets_gate, client);
             }
             return false;
         }
@@ -39,13 +37,10 @@ impl Snap<'_> {
         if !move_.iface_changed {
             if move_.moved {
                 let dirty = move_.dirty;
-                let mut changed = false;
                 for tab in &mut self.side_tabs {
-                    changed |= refresh_widget_items(client, &mut tab.widgets, &dirty);
+                    let _ = refresh_widget_items(client, &mut tab.widgets, &dirty);
                 }
-                if changed {
-                    advance_gate(&mut self.side_tabs_gate, client);
-                }
+                advance_gate(&mut self.side_tabs_gate, client);
             }
             return false;
         }
@@ -132,10 +127,8 @@ impl Snap<'_> {
         if !move_.iface_changed {
             if move_.moved {
                 let dirty = move_.dirty;
-                let changed = refresh_main_make_items(client, &mut self.main_make, &dirty);
-                if changed {
-                    advance_gate(&mut self.main_make_gate, client);
-                }
+                let _ = refresh_main_make_items(client, &mut self.main_make, &dirty);
+                advance_gate(&mut self.main_make_gate, client);
             }
             return false;
         }

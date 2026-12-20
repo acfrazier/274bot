@@ -78,7 +78,7 @@ impl WorldQueryView for LocView {
         self.tile
     }
     fn view_distance(&self, origin: Option<WorldTile>) -> Option<i32> {
-        Some(self.distance_from(origin))
+        origin.map(|o| self.tile.chebyshev_xz(o))
     }
 }
 impl EntityQueryView for GroundItemView {

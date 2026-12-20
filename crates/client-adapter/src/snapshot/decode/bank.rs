@@ -14,12 +14,13 @@ impl Snap<'_> {
         } else {
             find_inv_component(client, client.main_modal_id, is_bank_withdraw_grid).unwrap_or(-1)
         };
-        if !move_.moved
-            || !(move_.iface_changed || move_.full || inv_dirty_for(&move_, &[bank_component_id]))
-        {
+        if !move_.moved {
             return false;
         }
         advance_gate(&mut self.bank_gate, client);
+        if !(move_.iface_changed || move_.full || inv_dirty_for(&move_, &[bank_component_id])) {
+            return false;
+        }
         let modal = client.main_modal_packet_state();
         let modal_delta = self.note_bank_session_generation(modal, bank_component_id);
         self.note_bank_tracking(client, bank_component_id);
@@ -50,14 +51,16 @@ impl Snap<'_> {
         } else {
             find_inv_component(client, client.side_modal_id, is_deposit_grid)
         };
-        if !move_.moved
-            || !(move_.iface_changed
-                || move_.full
-                || side_component.is_some_and(|id| inv_dirty_for(&move_, &[id])))
-        {
+        if !move_.moved {
             return false;
         }
         advance_gate(&mut self.bank_side_gate, client);
+        if !(move_.iface_changed
+            || move_.full
+            || side_component.is_some_and(|id| inv_dirty_for(&move_, &[id])))
+        {
+            return false;
+        }
         self.bank_side_packet_generation = None;
         self.bank_side_ready = false;
         if client.side_modal_id == -1 {

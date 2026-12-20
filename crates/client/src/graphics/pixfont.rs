@@ -128,12 +128,20 @@ impl PixFont {
         );
     }
 
-    fn is_tag_at(str: &str, bytes: &[u8], i: usize) -> bool {
-        bytes[i] == b'@'
-            && i + 4 < bytes.len()
-            && bytes[i + 4] == b'@'
-            && str.is_char_boundary(i + 1)
-            && str.is_char_boundary(i + 4)
+    fn tag_span_at<'a>(str: &'a str, bytes: &[u8], i: usize) -> Option<(&'a str, usize)> {
+        if bytes[i] != b'@' {
+            return None;
+        }
+        let rest = &str[i + 1..];
+        let mut chars = rest.char_indices();
+        chars.next()?;
+        chars.next()?;
+        chars.next()?;
+        let (end_rel, closing) = chars.next()?;
+        if closing != '@' {
+            return None;
+        }
+        Some((&rest[..end_rel], 1 + end_rel + 1))
     }
 
     pub fn string_wid(&self, str: Option<&str>) -> i32 {
@@ -145,8 +153,8 @@ impl PixFont {
         let mut w = 0;
         let mut c = 0;
         while c < bytes.len() {
-            if Self::is_tag_at(str, bytes, c) {
-                c += 5;
+            if let Some((_, span)) = Self::tag_span_at(str, bytes, c) {
+                c += span;
             } else {
                 let ch = str[c..].chars().next().unwrap_or('\0');
                 w += self
@@ -225,8 +233,7 @@ impl PixFont {
         y -= self.height;
         let mut i = 0;
         while i < bytes.len() {
-            if Self::is_tag_at(str, bytes, i) {
-                let tag = &str[i + 1..i + 4];
+            if let Some((tag, span)) = Self::tag_span_at(str, bytes, i) {
                 if tag == "str" {
                     strikeout = true;
                 } else {
@@ -235,7 +242,7 @@ impl PixFont {
                         rgb = tag;
                     }
                 }
-                i += 5;
+                i += span;
             } else {
                 let ch = str[i..].chars().next().unwrap_or('\0');
                 let code = ch as u32;
@@ -281,15 +288,14 @@ impl PixFont {
         let bytes = str.as_bytes();
         let mut i = 0;
         while i < bytes.len() {
-            if Self::is_tag_at(str, bytes, i) {
-                let tag = &str[i + 1..i + 4];
+            if let Some((tag, span)) = Self::tag_span_at(str, bytes, i) {
                 if tag != "str" {
                     let tag = self.update_state(tag);
                     if tag != -1 {
                         rgb = tag;
                     }
                 }
-                i += 5;
+                i += span;
             } else {
                 let ch = str[i..].chars().next().unwrap_or('\0');
                 let code = ch as u32;

@@ -213,11 +213,32 @@ pub fn bake_canlight(
     loc_defs: &LocDefs,
     zones: &[BankZone],
 ) -> Result<Vec<u64>, GenerationError> {
-    let squares =
-        ParsedMapSquare::load(maps_dir).map_err(|source| CanlightError::MapsquareRead {
+    std::fs::read_dir(maps_dir).map_err(|source| {
+        GenerationError::Canlight(CanlightError::MapsDirectoryRead {
             path: maps_dir.to_path_buf(),
-            source: std::io::Error::other(source.to_string()),
-        })?;
+            source,
+        })
+    })?;
+    let squares = ParsedMapSquare::load(maps_dir).map_err(|source| match source {
+        PackError::Io(source) => GenerationError::Canlight(CanlightError::MapsquareRead {
+            path: maps_dir.to_path_buf(),
+            source,
+        }),
+        PackError::BadLength(_) => GenerationError::Canlight(CanlightError::InvalidMapsquareName {
+            path: maps_dir.to_path_buf(),
+        }),
+        other => GenerationError::Canlight(CanlightError::MapsquareInvalid {
+            path: maps_dir.to_path_buf(),
+            source: other,
+        }),
+    })?;
+    if squares.is_empty() {
+        return Err(GenerationError::Canlight(
+            CanlightError::MapsDirectoryEmpty {
+                path: maps_dir.to_path_buf(),
+            },
+        ));
+    }
     bake_canlight_inner(collision, flags, &squares, loc_defs, zones)
         .map_err(GenerationError::Canlight)
 }
