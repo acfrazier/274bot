@@ -227,6 +227,8 @@ pub struct InventoryPacketState {
     pub transmitting: bool,
     /// Packet-order stamp of the most recent successful full update.
     pub full_observation: u64,
+    /// Client inventory generation published by the latest packet for this component.
+    pub packet_generation: u64,
 }
 
 /// Packet-order facts for the main-modal session. A replacement open closes

@@ -1,21 +1,25 @@
 use super::super::*;
 use super::inventory::{inv_items, is_bank_withdraw_grid};
 use super::widgets::bank_note_controls;
-use super::{component_slot_count, find_inv_component, gate_moved};
+use super::{advance_gate, component_slot_count, find_inv_component, inv_dirty_for, inv_move};
 
 impl Snap<'_> {
     /// Bank rebuild: the open main modal's withdraw component (m8aq
     /// `bankItems`).
     pub(in crate::snapshot) fn rebuild_bank(&mut self, client: &Client) -> bool {
         let current = self.inv_session_current;
-        if !gate_moved(&mut self.bank_gate, client, current) {
-            return false;
-        }
+        let move_ = inv_move(&self.bank_gate, client, current);
         let bank_component_id = if client.main_modal_id == -1 {
             -1
         } else {
             find_inv_component(client, client.main_modal_id, is_bank_withdraw_grid).unwrap_or(-1)
         };
+        if !move_.moved
+            || !(move_.iface_changed || move_.full || inv_dirty_for(&move_, &[bank_component_id]))
+        {
+            return false;
+        }
+        advance_gate(&mut self.bank_gate, client);
         let modal = client.main_modal_packet_state();
         let modal_delta = self.note_bank_session_generation(modal, bank_component_id);
         self.note_bank_tracking(client, bank_component_id);
@@ -40,16 +44,26 @@ impl Snap<'_> {
     /// `bankSideItems`).
     pub(in crate::snapshot) fn rebuild_bank_side(&mut self, client: &Client) -> bool {
         let current = self.inv_session_current;
-        if !gate_moved(&mut self.bank_side_gate, client, current) {
+        let move_ = inv_move(&self.bank_side_gate, client, current);
+        let side_component = if client.side_modal_id == -1 {
+            None
+        } else {
+            find_inv_component(client, client.side_modal_id, is_deposit_grid)
+        };
+        if !move_.moved
+            || !(move_.iface_changed
+                || move_.full
+                || side_component.is_some_and(|id| inv_dirty_for(&move_, &[id])))
+        {
             return false;
         }
+        advance_gate(&mut self.bank_side_gate, client);
         self.bank_side_packet_generation = None;
         self.bank_side_ready = false;
         if client.side_modal_id == -1 {
             self.bank_side = Vec::new();
         } else {
-            let root = client.side_modal_id;
-            let component = find_inv_component(client, root, is_deposit_grid);
+            let component = side_component;
             let state = bank_side_state(client, component);
             self.bank_side_packet_generation = state.map(|(_, state)| state.generation);
             if let Some((com_id, state)) = state {

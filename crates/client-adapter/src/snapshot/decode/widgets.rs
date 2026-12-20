@@ -1,6 +1,8 @@
 use super::super::*;
 use super::inventory::read_inv_component;
-use super::{children_of, component_slot_count, find_inv_component, non_empty, track};
+use super::{
+    advance_gate, children_of, component_slot_count, find_inv_component, inv_move, non_empty, track,
+};
 
 impl Snap<'_> {
     /// Widgets rebuild: walk every open root's tree into `WidgetView`s.
@@ -8,9 +10,18 @@ impl Snap<'_> {
     /// (TYPE_INV slot contents).
     pub(in crate::snapshot) fn rebuild_widgets(&mut self, client: &Client) -> bool {
         let current = self.inv_session_current;
-        if !super::gate_moved(&mut self.widgets_gate, client, current) {
+        let move_ = inv_move(&self.widgets_gate, client, current);
+        if !move_.iface_changed {
+            if move_.moved {
+                let dirty = move_.dirty;
+                let changed = refresh_widget_items(client, &mut self.widgets, &dirty);
+                if changed {
+                    advance_gate(&mut self.widgets_gate, client);
+                }
+            }
             return false;
         }
+        advance_gate(&mut self.widgets_gate, client);
         self.widgets.clear();
         let roots = widget_roots(client);
         let mut visited = vec![false; client.ifaces_len()];
@@ -24,9 +35,21 @@ impl Snap<'_> {
     /// available tab's widget tree.
     pub(in crate::snapshot) fn rebuild_side_tabs(&mut self, client: &Client) -> bool {
         let current = self.inv_session_current;
-        if !super::gate_moved(&mut self.side_tabs_gate, client, current) {
+        let move_ = inv_move(&self.side_tabs_gate, client, current);
+        if !move_.iface_changed {
+            if move_.moved {
+                let dirty = move_.dirty;
+                let mut changed = false;
+                for tab in &mut self.side_tabs {
+                    changed |= refresh_widget_items(client, &mut tab.widgets, &dirty);
+                }
+                if changed {
+                    advance_gate(&mut self.side_tabs_gate, client);
+                }
+            }
             return false;
         }
+        advance_gate(&mut self.side_tabs_gate, client);
         self.side_tabs.clear();
         let mut visited = vec![false; client.ifaces_len()];
         for index in 0..client.side_icon.len() {
@@ -105,9 +128,18 @@ impl Snap<'_> {
     /// modal has Buy/Sell/Remove ops and yields no rows.
     pub(in crate::snapshot) fn rebuild_main_make(&mut self, client: &Client) -> bool {
         let current = self.inv_session_current;
-        if !super::gate_moved(&mut self.main_make_gate, client, current) {
+        let move_ = inv_move(&self.main_make_gate, client, current);
+        if !move_.iface_changed {
+            if move_.moved {
+                let dirty = move_.dirty;
+                let changed = refresh_main_make_items(client, &mut self.main_make, &dirty);
+                if changed {
+                    advance_gate(&mut self.main_make_gate, client);
+                }
+            }
             return false;
         }
+        advance_gate(&mut self.main_make_gate, client);
         self.main_make.clear();
         let root = client.main_modal_id;
         if root == -1 {
@@ -237,6 +269,64 @@ impl Snap<'_> {
         self.refresh_puzzle_board(client);
         true
     }
+}
+
+fn refresh_widget_items(client: &Client, widgets: &mut [WidgetView], dirty: &[i32]) -> bool {
+    if dirty.is_empty() {
+        return false;
+    }
+    let mut changed = false;
+    for widget in widgets.iter_mut() {
+        if widget.component_id < 0 || !dirty.contains(&widget.component_id) {
+            continue;
+        }
+        let Some(com) = client.if_(widget.component_id as usize) else {
+            continue;
+        };
+        if com.r#type != ComponentType::TYPE_INV {
+            continue;
+        }
+        widget.items = read_inv_component(&client.cache, &com, ItemContainer::Widget);
+        widget.inventory_ready = client
+            .inventory_packet_state(widget.component_id)
+            .is_some_and(|state| state.transmitting && state.full_generation > 0);
+        changed = true;
+    }
+    changed
+}
+
+fn refresh_main_make_items(client: &Client, rows: &mut Vec<ItemView>, dirty: &[i32]) -> bool {
+    if dirty.is_empty() || client.main_modal_id == -1 {
+        return false;
+    }
+    let root = client.main_modal_id;
+    let mut queue = vec![root];
+    let mut head = 0;
+    let mut changed = false;
+    let mut items = Vec::new();
+    while head < queue.len() {
+        let id = queue[head];
+        head += 1;
+        let Some(com) = client.if_(id as usize) else {
+            continue;
+        };
+        if com.r#type == ComponentType::TYPE_INV && has_make_op(&com) {
+            if dirty.contains(&id) {
+                changed = true;
+            }
+            items.extend(read_inv_component(
+                &client.cache,
+                &com,
+                ItemContainer::MainMake,
+            ));
+        }
+        queue.extend(children_of(&com));
+    }
+    if changed {
+        rows.clear();
+        rows.extend(items);
+    }
+    changed
 }
 
 fn widget_roots(client: &Client) -> Vec<(i32, WidgetRoot)> {

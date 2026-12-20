@@ -113,6 +113,20 @@ impl Snap<'_> {
         }
         if family == Family::Player {
             client.gens.player_info != start.player_info
+        } else if matches!(
+            family,
+            Family::Inventory
+                | Family::Equipment
+                | Family::Bank
+                | Family::BankSide
+                | Family::Trade
+                | Family::Shop
+                | Family::Widgets
+                | Family::SideTabs
+                | Family::MainMake
+        ) {
+            let now = from_client_gens(client.gens);
+            now.iface != start.iface || now.inv != start.inv
         } else {
             let (now, before) = gen_pair(from_client_gens(client.gens), start, family);
             now.wrapping_sub(before) != client.gens.invalidations.wrapping_sub(start.invalidations)

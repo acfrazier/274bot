@@ -34,6 +34,16 @@ impl Client {
         &self.inventory_packet_states
     }
 
+    pub fn inventory_packet_states_since(
+        &self,
+        generation: u64,
+    ) -> impl Iterator<Item = (i32, InventoryPacketState)> + '_ {
+        self.inventory_packet_states
+            .iter()
+            .filter(move |(_, state)| state.packet_generation > generation)
+            .map(|(component, state)| (*component, *state))
+    }
+
     pub fn main_modal_packet_state(&self) -> MainModalPacketState {
         self.main_modal_packet_state
     }
@@ -54,6 +64,7 @@ impl Client {
         state.full_generation = state.full_generation.wrapping_add(1);
         state.transmitting = true;
         state.full_observation = observation;
+        state.packet_generation = self.gens.inv.wrapping_add(1);
         #[cfg(feature = "scenario-observe")]
         self.observe_decoded_inventory_full(component);
     }
@@ -63,6 +74,7 @@ impl Client {
         let state = self.inventory_packet_states.entry(component).or_default();
         state.generation = state.generation.wrapping_add(1);
         state.transmitting = true;
+        state.packet_generation = self.gens.inv.wrapping_add(1);
     }
 
     pub(crate) fn observe_inventory_stop(&mut self, component: i32) {
@@ -70,6 +82,7 @@ impl Client {
         let state = self.inventory_packet_states.entry(component).or_default();
         state.generation = state.generation.wrapping_add(1);
         state.transmitting = false;
+        state.packet_generation = self.gens.inv.wrapping_add(1);
         #[cfg(feature = "scenario-observe")]
         self.observe_decoded_inventory_stop(component);
     }

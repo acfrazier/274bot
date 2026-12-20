@@ -1,5 +1,5 @@
 use super::super::*;
-use super::{find_inv_component, item_def_view, track};
+use super::{advance_gate, find_inv_component, inv_dirty_for, inv_move, item_def_view, track};
 
 impl Snap<'_> {
     /// iface stores `obj_id + 1` (0 = empty), so the view carries the
@@ -29,9 +29,15 @@ impl Snap<'_> {
     /// with held ops from the obj defs. Gated on the iface + inv gens.
     pub(in crate::snapshot) fn rebuild_inventory(&mut self, client: &Client) -> bool {
         let current = self.inv_session_current;
-        if !super::gate_moved(&mut self.inventory_gate, client, current) {
+        let move_ = inv_move(&self.inventory_gate, client, current);
+        if !move_.moved
+            || !(move_.iface_changed
+                || move_.full
+                || tab_inv_component(client, 3).is_some_and(|id| inv_dirty_for(&move_, &[id])))
+        {
             return false;
         }
+        advance_gate(&mut self.inventory_gate, client);
         self.inventory.clear();
         self.inventory_packet_generation = None;
         self.inventory_ready = false;
@@ -84,10 +90,16 @@ impl Snap<'_> {
     /// component with its own interface ops.
     pub(in crate::snapshot) fn rebuild_equipment(&mut self, client: &Client) -> bool {
         let current = self.inv_session_current;
-        if !super::gate_moved(&mut self.equipment_gate, client, current) {
+        let move_ = inv_move(&self.equipment_gate, client, current);
+        let equipment_component = tab_inv_component(client, 4);
+        if !move_.moved
+            || !(move_.iface_changed
+                || move_.full
+                || equipment_component.is_some_and(|id| inv_dirty_for(&move_, &[id])))
+        {
             return false;
         }
-        let equipment_component = tab_inv_component(client, 4);
+        advance_gate(&mut self.equipment_gate, client);
         self.equipment_packet_generation = equipment_component
             .and_then(|id| client.inventory_packet_state(id))
             .map(|state| state.generation);

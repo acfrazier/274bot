@@ -21,18 +21,49 @@ pub(super) use inventory::tab_inv_component;
 pub(super) use menu::menu_entries;
 pub(super) use scene::loc_dirty_bits;
 
-pub(super) fn gate_moved(
-    gate: &mut InvIfaceGate,
-    client: &Client,
-    inv_session_current: bool,
-) -> bool {
+pub(super) struct InvMove {
+    pub(super) iface_changed: bool,
+    pub(super) dirty: Vec<i32>,
+    pub(super) full: bool,
+    pub(super) moved: bool,
+}
+
+pub(super) fn inv_move(gate: &InvIfaceGate, client: &Client, inv_session_current: bool) -> InvMove {
     if !inv_session_current {
-        return false;
+        return InvMove {
+            iface_changed: false,
+            dirty: Vec::new(),
+            full: false,
+            moved: false,
+        };
     }
-    let moved = client.gens.iface != gate.iface || client.gens.inv != gate.inv;
+    let iface_changed = client.gens.iface != gate.iface;
+    let inv_changed = client.gens.inv != gate.inv;
+    let dirty = if inv_changed {
+        client
+            .inventory_packet_states_since(gate.inv)
+            .map(|(component, _)| component)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let full = iface_changed
+        || (inv_changed && (dirty.is_empty() || client.gens.inv != gate.inv + dirty.len() as u64));
+    InvMove {
+        iface_changed,
+        dirty,
+        full,
+        moved: iface_changed || inv_changed,
+    }
+}
+
+pub(super) fn advance_gate(gate: &mut InvIfaceGate, client: &Client) {
     gate.iface = client.gens.iface;
     gate.inv = client.gens.inv;
-    moved
+}
+
+pub(super) fn inv_dirty_for(move_: &InvMove, components: &[i32]) -> bool {
+    move_.dirty.iter().any(|dirty| components.contains(dirty))
 }
 
 pub(super) fn track(world: u64, tracked: &mut u64) -> bool {

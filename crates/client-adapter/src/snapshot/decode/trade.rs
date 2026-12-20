@@ -1,5 +1,6 @@
 use super::super::*;
 use super::inventory::{inv_items, item_view, ItemViewSource};
+use super::{advance_gate, inv_dirty_for, inv_move};
 use crate::convert::from_client_revision;
 use api::snapshot::{shop_trade_interface_ids_for, ShopTradeInterfaceIds};
 
@@ -11,9 +12,22 @@ impl Snap<'_> {
     pub(in crate::snapshot) fn rebuild_trade(&mut self, client: &Client) -> bool {
         let ids = shop_trade_interface_ids_for(from_client_revision(client.revision()));
         let current = self.inv_session_current;
-        if !super::gate_moved(&mut self.trade_gate, client, current) {
+        let move_ = inv_move(&self.trade_gate, client, current);
+        let trade_components = [
+            ids.trade_main_inv,
+            ids.trade_main_other_inv,
+            ids.trade_side_inv,
+            ids.trade_confirm_inv1,
+            ids.trade_confirm_inv2,
+            ids.trade_confirm_other_inv1,
+            ids.trade_confirm_other_inv2,
+        ];
+        if !move_.moved
+            || !(move_.iface_changed || move_.full || inv_dirty_for(&move_, &trade_components))
+        {
             return false;
         }
+        advance_gate(&mut self.trade_gate, client);
         let my_offer = trade_offer(client, ids.trade_main_inv, ItemContainer::TradeMyOffer);
         let mut their_offer = trade_offer(
             client,
@@ -74,9 +88,14 @@ impl Snap<'_> {
     pub(in crate::snapshot) fn rebuild_shop(&mut self, client: &Client) -> bool {
         let ids = shop_trade_interface_ids_for(from_client_revision(client.revision()));
         let current = self.inv_session_current;
-        if !super::gate_moved(&mut self.shop_gate, client, current) {
+        let move_ = inv_move(&self.shop_gate, client, current);
+        let shop_components = [ids.shop_stock_inv, ids.shop_side_inv];
+        if !move_.moved
+            || !(move_.iface_changed || move_.full || inv_dirty_for(&move_, &shop_components))
+        {
             return false;
         }
+        advance_gate(&mut self.shop_gate, client);
         let open = client.main_modal_id == ids.shop_main;
         let player = (open && client.side_modal_id == ids.shop_side)
             .then(|| inv_items(client, ids.shop_side_inv, ItemContainer::ShopPlayer))
