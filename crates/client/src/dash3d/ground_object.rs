@@ -27,16 +27,29 @@ pub struct ObjStack {
     pub bottom: Option<(i32, i32)>,
 }
 
+/// Placement and stack descriptors for [`GroundObject::new`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GroundObjectSpec {
+    pub y: i32,
+    pub x: i32,
+    pub z: i32,
+    pub typecode: i32,
+    pub top: Option<(i32, i32)>,
+    pub middle: Option<(i32, i32)>,
+    pub bottom: Option<(i32, i32)>,
+}
+
 impl GroundObject {
-    pub fn new(
-        y: i32,
-        x: i32,
-        z: i32,
-        typecode: i32,
-        top: Option<(i32, i32)>,
-        middle: Option<(i32, i32)>,
-        bottom: Option<(i32, i32)>,
-    ) -> Self {
+    pub fn new(spec: GroundObjectSpec) -> Self {
+        let GroundObjectSpec {
+            y,
+            x,
+            z,
+            typecode,
+            top,
+            middle,
+            bottom,
+        } = spec;
         GroundObject {
             y,
             x,

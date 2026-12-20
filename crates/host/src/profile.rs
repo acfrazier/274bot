@@ -292,7 +292,11 @@ impl ServerProfile {
         )
     }
     pub fn client_config(&self, options: ClientOptions) -> ClientConfig {
-        self.client.client_config(options.members, options.lowmem)
+        self.client
+            .client_config(client_adapter::ClientConfigFlags {
+                members: options.members,
+                lowmem: options.lowmem,
+            })
     }
     pub fn require_bot_operation(&self) -> Result<(), String> {
         require_bot_operation(self.revision())

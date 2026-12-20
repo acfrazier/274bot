@@ -640,33 +640,15 @@ impl Client {
     }
 
     pub(super) fn observe_decoded_inventory_full(&mut self, component: i32) {
-        if self.decoded_domain_observer.is_none() {
-            return;
-        }
-        let Some(index) = usize::try_from(component).ok() else {
-            return;
-        };
-        let Some(inventory) = self.ifaces_mut.get(index).and_then(Option::as_ref) else {
-            return;
-        };
-        let (Some(types), Some(numbers)) = (
-            inventory.link_obj_type.as_deref(),
-            inventory.link_obj_number.as_deref(),
-        ) else {
-            return;
-        };
-        if types.len() != numbers.len() {
-            return;
-        }
-        let Some(observer) = self.decoded_domain_observer.as_mut() else {
+        let client_session = self.gens.session;
+        let source_serial = self.decoded_domain_source_serial;
+        let application_serial = self.decoded_domain_current_application_serial;
+        let Some((observer, types, numbers)) = self.inventory_observer_data(component) else {
             return;
         };
         if !observer.is_selected_inventory(component) {
             return;
         }
-        let client_session = self.gens.session;
-        let source_serial = self.decoded_domain_source_serial;
-        let application_serial = self.decoded_domain_current_application_serial;
         observer.record_inventory_marker(
             client_session,
             source_serial,
@@ -686,38 +668,36 @@ impl Client {
         }
     }
 
+    fn inventory_observer_data(
+        &mut self,
+        component: i32,
+    ) -> Option<(&mut DecodedDomainObserver, &[i32], &[i32])> {
+        self.decoded_domain_observer.as_ref()?;
+        let index = usize::try_from(component).ok()?;
+        let inventory = self.ifaces_mut.get(index)?.as_ref()?;
+        let types = inventory.link_obj_type.as_deref()?;
+        let numbers = inventory.link_obj_number.as_deref()?;
+        if types.len() != numbers.len() {
+            return None;
+        }
+        let observer = self.decoded_domain_observer.as_mut()?;
+        Some((observer, types, numbers))
+    }
+
     pub(super) fn observe_decoded_inventory_partial(
         &mut self,
         component: i32,
         entries: impl IntoIterator<Item = (i32, i32, i32)>,
     ) {
-        if self.decoded_domain_observer.is_none() {
-            return;
-        }
-        let Some(index) = usize::try_from(component).ok() else {
-            return;
-        };
-        let Some(inventory) = self.ifaces_mut.get(index).and_then(Option::as_ref) else {
-            return;
-        };
-        let (Some(types), Some(numbers)) = (
-            inventory.link_obj_type.as_deref(),
-            inventory.link_obj_number.as_deref(),
-        ) else {
-            return;
-        };
-        if types.len() != numbers.len() {
-            return;
-        }
-        let Some(observer) = self.decoded_domain_observer.as_mut() else {
+        let client_session = self.gens.session;
+        let source_serial = self.decoded_domain_source_serial;
+        let application_serial = self.decoded_domain_current_application_serial;
+        let Some((observer, types, _numbers)) = self.inventory_observer_data(component) else {
             return;
         };
         if !observer.is_selected_inventory(component) {
             return;
         }
-        let client_session = self.gens.session;
-        let source_serial = self.decoded_domain_source_serial;
-        let application_serial = self.decoded_domain_current_application_serial;
         observer.record_inventory_marker(
             client_session,
             source_serial,

@@ -10,7 +10,9 @@
 
 use super::colour::Colour;
 use super::pix2d::{Blit, Pix2D};
-use crate::io::{JagFile, Packet};
+mod decode;
+mod drawing;
+use crate::io::JagFile;
 use crate::util::JavaRandom;
 
 pub struct PixFont {
@@ -53,83 +55,7 @@ impl PixFont {
     }
 
     pub fn depack(archive: &JagFile, name: &str, quill: bool) -> Option<Self> {
-        let mut dat = Packet::new(archive.read(&format!("{name}.dat"))?);
-        let mut idx = Packet::new(archive.read("index.dat")?);
-
-        if dat.available() < 2 {
-            return None;
-        }
-        idx.pos = (dat.g2() + 4) as usize;
-
-        if idx.available() < 1 {
-            return None;
-        }
-        let pal_count = idx.g1();
-        if pal_count > 0 {
-            idx.pos = idx.pos.saturating_add((pal_count as usize - 1) * 3);
-        }
-
-        if idx.available() < 7 * 256 {
-            return None;
-        }
-
-        let mut font = PixFont::new();
-        for c in 0..256 {
-            font.char_offset_x[c] = idx.g1();
-            font.char_offset_y[c] = idx.g1();
-            let wi = idx.g2();
-            let hi = idx.g2();
-            font.char_mask_width[c] = wi;
-            font.char_mask_height[c] = hi;
-            let pixel_order = idx.g1();
-
-            let len = (wi as i64 * hi as i64) as usize;
-            if dat.available() < len {
-                return None;
-            }
-            font.char_mask[c] = vec![0i8; len];
-
-            if pixel_order == 0 {
-                for j in 0..len {
-                    font.char_mask[c][j] = dat.g1b() as i8;
-                }
-            } else if pixel_order == 1 {
-                for x in 0..wi {
-                    for y in 0..hi {
-                        font.char_mask[c][(x + y * wi) as usize] = dat.g1b() as i8;
-                    }
-                }
-            }
-
-            if hi > font.height && c < 128 {
-                font.height = hi;
-            }
-
-            font.char_offset_x[c] = 1;
-            font.char_advance[c] = wi + 2;
-
-            // strip trailing blank rows/columns by comparing the last row
-            // against an all-blank row
-            let space = Self::glyph_row_sum(&font.char_mask[c], wi, hi, false);
-            if space <= (hi / 7) as i64 {
-                font.char_advance[c] -= 1;
-                font.char_offset_x[c] = 0;
-            }
-            let space = Self::glyph_row_sum(&font.char_mask[c], wi, hi, true);
-            if space <= (hi / 7) as i64 {
-                font.char_advance[c] -= 1;
-            }
-        }
-
-        if quill {
-            // ' ' = 'I'
-            font.char_advance[32] = font.char_advance[73];
-        } else {
-            // ' ' = 'i'
-            font.char_advance[32] = font.char_advance[105];
-        }
-
-        Some(font)
+        decode::depack(archive, name, quill)
     }
 
     /// Sum of one row of a glyph mask; out-of-range reads stand in for the
@@ -374,27 +300,9 @@ impl PixFont {
     }
 
     pub fn update_state(&self, tag: &str) -> i32 {
-        match tag {
-            "red" => Colour::RED,
-            "gre" => Colour::GREEN,
-            "blu" => Colour::BLUE,
-            "yel" => Colour::YELLOW,
-            "cya" => Colour::CYAN,
-            "mag" => Colour::MAGENTA,
-            "whi" => Colour::WHITE,
-            "bla" => Colour::BLACK,
-            "lre" => Colour::LIGHTRED,
-            "dre" => Colour::DARKRED,
-            "dbl" => Colour::DARKBLUE,
-            "or1" => Colour::ORANGE1,
-            "or2" => Colour::ORANGE2,
-            "or3" => Colour::ORANGE3,
-            "gr1" => Colour::GREEN1,
-            "gr2" => Colour::GREEN2,
-            "gr3" => Colour::GREEN3,
-            // `@str@` (strikeout) is handled by the tag draws' local flag.
-            _ => -1,
-        }
+        drawing::basic_tag_colour(tag)
+            .or_else(|| drawing::extended_tag_colour(tag))
+            .unwrap_or(-1)
     }
 
     pub fn draw_string_right(
@@ -420,55 +328,8 @@ impl PixFont {
 
     /// Plot `glyph` in `rgb` with the pen at (`x`, `y`).
     fn plot_letter(&self, surface: &mut Pix2D, glyph: &Glyph<'_>, x: i32, y: i32, rgb: i32) {
-        let mut x = x + glyph.ox;
-        let mut y = y + glyph.oy;
-        let mut w = glyph.w;
-        let mut h = glyph.h;
-        let mut dst_off = x + y * surface.width;
-        let mut dst_step = surface.width - w;
-        let mut src_step = 0;
-        let mut src_off = 0;
-
-        if y < surface.clip_min_y {
-            let cutoff = surface.clip_min_y - y;
-            h -= cutoff;
-            y = surface.clip_min_y;
-            src_off += cutoff * w;
-            dst_off += cutoff * surface.width;
-        }
-        if y + h >= surface.clip_max_y {
-            h -= y + h + 1 - surface.clip_max_y;
-        }
-        if x < surface.clip_min_x {
-            let cutoff = surface.clip_min_x - x;
-            w -= cutoff;
-            x = surface.clip_min_x;
-            src_off += cutoff;
-            dst_off += cutoff;
-            src_step += cutoff;
-            dst_step += cutoff;
-        }
-        if x + w >= surface.clip_max_x {
-            let cutoff = x + w + 1 - surface.clip_max_x;
-            w -= cutoff;
-            src_step += cutoff;
-            dst_step += cutoff;
-        }
-
-        if w > 0 && h > 0 {
-            self.plot(
-                surface,
-                glyph.mask,
-                rgb,
-                Blit {
-                    w,
-                    h,
-                    src_off,
-                    src_step,
-                    dst_off,
-                    dst_step,
-                },
-            );
+        if let Some(blit) = drawing::glyph_blit(surface, glyph, x, y) {
+            self.plot(surface, glyph.mask, rgb, blit);
         }
     }
 
@@ -487,36 +348,17 @@ impl PixFont {
         for _ in 0..h {
             for _ in 0..hw {
                 for _ in 0..4 {
-                    if src.get(src_off as usize).copied().unwrap_or(0) == 0 {
-                        dst_off += 1;
-                    } else {
-                        if let Some(p) = surface.pixels.get_mut(dst_off as usize) {
-                            *p = rgb;
-                            surface.mark_pixel(dst_off);
-                        }
-                        dst_off += 1;
-                    }
-                    src_off += 1;
+                    Self::plot_opaque_pixel(surface, src, &mut src_off, &mut dst_off, rgb);
                 }
             }
             for _ in 0..rem {
-                if src.get(src_off as usize).copied().unwrap_or(0) == 0 {
-                    dst_off += 1;
-                } else {
-                    if let Some(p) = surface.pixels.get_mut(dst_off as usize) {
-                        *p = rgb;
-                        surface.mark_pixel(dst_off);
-                    }
-                    dst_off += 1;
-                }
-                src_off += 1;
+                Self::plot_opaque_pixel(surface, src, &mut src_off, &mut dst_off, rgb);
             }
             dst_off += dst_step;
             src_off += src_step;
         }
     }
 
-    /// Plot `glyph` in `rgb` at `alpha` with the pen at (`x`, `y`).
     fn plot_letter_trans(
         &self,
         surface: &mut Pix2D,
@@ -526,57 +368,28 @@ impl PixFont {
         rgb: i32,
         alpha: i32,
     ) {
-        let mut x = x + glyph.ox;
-        let mut y = y + glyph.oy;
-        let mut w = glyph.w;
-        let mut h = glyph.h;
-        let mut dst_off = x + y * surface.width;
-        let mut dst_step = surface.width - w;
-        let mut src_step = 0;
-        let mut src_off = 0;
+        if let Some(blit) = drawing::glyph_blit(surface, glyph, x, y) {
+            self.plot_trans(surface, glyph.mask, rgb, blit, alpha);
+        }
+    }
 
-        if y < surface.clip_min_y {
-            let cutoff = surface.clip_min_y - y;
-            h -= cutoff;
-            y = surface.clip_min_y;
-            src_off += cutoff * w;
-            dst_off += cutoff * surface.width;
+    fn plot_opaque_pixel(
+        surface: &mut Pix2D,
+        src: &[i8],
+        src_off: &mut i32,
+        dst_off: &mut i32,
+        rgb: i32,
+    ) {
+        if src.get(*src_off as usize).copied().unwrap_or(0) == 0 {
+            *dst_off += 1;
+        } else {
+            if let Some(p) = surface.pixels.get_mut(*dst_off as usize) {
+                *p = rgb;
+                surface.mark_pixel(*dst_off);
+            }
+            *dst_off += 1;
         }
-        if y + h >= surface.clip_max_y {
-            h -= y + h + 1 - surface.clip_max_y;
-        }
-        if x < surface.clip_min_x {
-            let cutoff = surface.clip_min_x - x;
-            w -= cutoff;
-            x = surface.clip_min_x;
-            src_off += cutoff;
-            dst_off += cutoff;
-            src_step += cutoff;
-            dst_step += cutoff;
-        }
-        if x + w >= surface.clip_max_x {
-            let cutoff = x + w + 1 - surface.clip_max_x;
-            w -= cutoff;
-            src_step += cutoff;
-            dst_step += cutoff;
-        }
-
-        if w > 0 && h > 0 {
-            self.plot_trans(
-                surface,
-                glyph.mask,
-                rgb,
-                Blit {
-                    w,
-                    h,
-                    src_off,
-                    src_step,
-                    dst_off,
-                    dst_step,
-                },
-                alpha,
-            );
-        }
+        *src_off += 1;
     }
 
     fn plot_trans(&self, surface: &mut Pix2D, src: &[i8], rgb: i32, blit: Blit, alpha: i32) {

@@ -91,28 +91,9 @@ impl Driver for Client {
                     shape: loc_shape,
                 },
             forceapproach,
-            move_type: r#type,
+            move_type,
         } = request;
-        #[cfg(feature = "test-support")]
-        {
-            driver_packet_scope_for_test(self, |client| {
-                client.raw_mut().tryMove(
-                    src_x,
-                    src_z,
-                    dx,
-                    dz,
-                    try_nearest,
-                    loc_width,
-                    loc_length,
-                    loc_angle,
-                    loc_shape,
-                    forceapproach,
-                    r#type,
-                )
-            })
-        }
-        #[cfg(not(feature = "test-support"))]
-        self.raw_mut().tryMove(
+        let args = client::TryMoveArgs {
             src_x,
             src_z,
             dx,
@@ -123,8 +104,14 @@ impl Driver for Client {
             loc_angle,
             loc_shape,
             forceapproach,
-            r#type,
-        )
+            move_type,
+        };
+        #[cfg(feature = "test-support")]
+        {
+            driver_packet_scope_for_test(self, |client| client.raw_mut().tryMove(args))
+        }
+        #[cfg(not(feature = "test-support"))]
+        self.raw_mut().tryMove(args)
     }
 
     fn send_pending_door_step(&mut self, x: i32, z: i32) -> bool {

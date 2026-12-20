@@ -14,6 +14,26 @@ pub(super) const NPC_SLOT_COUNT_377: usize = 16384;
 pub(super) const PLAYER_NEW_INDEX_SENTINEL_377: i32 = 2047;
 pub(super) const NPC_NEW_INDEX_SENTINEL_377: i32 = 16383;
 
+pub(super) fn signed_five(value: i32) -> i32 {
+    if value > 15 {
+        value - 32
+    } else {
+        value
+    }
+}
+
+pub(super) fn optional_id(id: i32) -> Option<i32> {
+    (id != 65535).then_some(id)
+}
+
+pub(super) fn finish_payload(p: &PacketReader377<'_>) -> Result<(), PacketError377> {
+    if p.remaining() == 0 {
+        Ok(())
+    } else {
+        Err(p.error(super::PacketErrorKind377::TrailingBytes(p.remaining())))
+    }
+}
+
 /// One movement command preserved from the revision-377 actor bit stream.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ActorMovement377 {

@@ -11,7 +11,7 @@ use client::config::{
     Cache, CacheRevision377, CornerHeights, IfType, IfTypeMut, LocMorph, LocType, SeqType,
     VarBitType, VarpType,
 };
-use client::core::build::{LocInstance, LocScene, Placement, SceneryFootprint};
+use client::core::build::{LocChangeSpec, LocInstance, LocScene, Placement, SceneryFootprint};
 use client::core::{ClientBuild, World};
 use client::dash3d::model::ModelProvider;
 use client::dash3d::{
@@ -730,16 +730,18 @@ fn model_free_morph_roots_survive_map_and_zone_placement() {
                             &mut world,
                             None,
                             &groundh,
-                            LocInstance {
-                                level: 0,
-                                x: 1,
-                                z: 1,
-                                id: 0,
-                                shape,
-                                angle,
+                            LocChangeSpec {
+                                placed: LocInstance {
+                                    level: 0,
+                                    x: 1,
+                                    z: 1,
+                                    id: 0,
+                                    shape,
+                                    angle,
+                                },
+                                true_level: 0,
+                                loop_cycle: 0,
                             },
-                            0,
-                            0,
                         );
                     } else {
                         // Loc 0 at local (1,1), then placement/loc terminators.

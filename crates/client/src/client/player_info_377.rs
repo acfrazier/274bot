@@ -15,15 +15,16 @@
 //! would discover some of these only after mutating client state.
 
 use super::entity_377::{
-    actor_target_field_matches, decode_actor_target, ActorMovement377, ActorReference377,
-    ActorTargetField377, DataTransform377, OldVisibleActor377, TransformedBytes377,
-    PLAYER_NEW_INDEX_SENTINEL_377,
+    decode_actor_target, signed_five, ActorMovement377, ActorReference377, ActorTargetField377,
+    DataTransform377, OldVisibleActor377, TransformedBytes377, PLAYER_NEW_INDEX_SENTINEL_377,
 };
 use super::{
-    require_reference, PacketContext377, PacketError377, PacketErrorKind377, PacketReader377,
-    ReferenceKind377,
+    require_reference, BitReader377, PacketContext377, PacketError377, PacketErrorKind377,
+    PacketReader377, ReferenceKind377,
 };
 use std::ops::Range;
+
+mod player_info_377_validate;
 
 const MASK_ANIMATION: i32 = 0x008;
 const MASK_SAY: i32 = 0x010;
@@ -162,167 +163,13 @@ impl<'a> PlayerInfo377<'a> {
     pub(super) fn decode(p: &mut PacketReader377<'a>) -> Result<Self, PacketError377> {
         let mut bits = p.bits();
         let total_bits = bits.bit_position() + bits.remaining_bits();
-        let mut local_movement = None;
         let mut updates = Vec::new();
-
-        if bits.gbit(1)? != 0 {
-            match bits.gbit(2)? {
-                0 => updates.push(PlayerActorUpdate377 {
-                    actor: ActorReference377::LocalPlayer,
-                    blocks: 0..0,
-                }),
-                1 => {
-                    let direction = bits.gbit(3)?;
-                    local_movement = Some(ActorMovement377::Step {
-                        first_direction: direction,
-                        second_direction: None,
-                    });
-                    if bits.gbit(1)? != 0 {
-                        updates.push(PlayerActorUpdate377 {
-                            actor: ActorReference377::LocalPlayer,
-                            blocks: 0..0,
-                        });
-                    }
-                }
-                2 => {
-                    let first_direction = bits.gbit(3)?;
-                    let second_direction = bits.gbit(3)?;
-                    local_movement = Some(ActorMovement377::Step {
-                        first_direction,
-                        second_direction: Some(second_direction),
-                    });
-                    if bits.gbit(1)? != 0 {
-                        updates.push(PlayerActorUpdate377 {
-                            actor: ActorReference377::LocalPlayer,
-                            blocks: 0..0,
-                        });
-                    }
-                }
-                3 => {
-                    let jump = bits.gbit(1)? != 0;
-                    let plane = bits.gbit(2)?;
-                    let z = bits.gbit(7)?;
-                    let x = bits.gbit(7)?;
-                    local_movement = Some(ActorMovement377::Teleport {
-                        plane: Some(plane),
-                        x,
-                        z,
-                        jump,
-                    });
-                    if bits.gbit(1)? != 0 {
-                        updates.push(PlayerActorUpdate377 {
-                            actor: ActorReference377::LocalPlayer,
-                            blocks: 0..0,
-                        });
-                    }
-                }
-                _ => unreachable!("two-bit player movement value"),
-            }
-        }
-
+        let local_movement = decode_local_player(&mut bits, &mut updates)?;
         let old_visible_count = bits.gbit(8)? as usize;
-        let mut old_visible = Vec::with_capacity(old_visible_count);
-        for ordinal in 0..old_visible_count {
-            if bits.gbit(1)? == 0 {
-                old_visible.push(OldVisibleActor377 {
-                    movement: None,
-                    removed: false,
-                });
-                continue;
-            }
-            match bits.gbit(2)? {
-                0 => {
-                    old_visible.push(OldVisibleActor377 {
-                        movement: None,
-                        removed: false,
-                    });
-                    updates.push(PlayerActorUpdate377 {
-                        actor: ActorReference377::OldVisible(ordinal),
-                        blocks: 0..0,
-                    });
-                }
-                1 => {
-                    let direction = bits.gbit(3)?;
-                    let update = bits.gbit(1)? != 0;
-                    old_visible.push(OldVisibleActor377 {
-                        movement: Some(ActorMovement377::Step {
-                            first_direction: direction,
-                            second_direction: None,
-                        }),
-                        removed: false,
-                    });
-                    if update {
-                        updates.push(PlayerActorUpdate377 {
-                            actor: ActorReference377::OldVisible(ordinal),
-                            blocks: 0..0,
-                        });
-                    }
-                }
-                2 => {
-                    let first_direction = bits.gbit(3)?;
-                    let second_direction = bits.gbit(3)?;
-                    let update = bits.gbit(1)? != 0;
-                    old_visible.push(OldVisibleActor377 {
-                        movement: Some(ActorMovement377::Step {
-                            first_direction,
-                            second_direction: Some(second_direction),
-                        }),
-                        removed: false,
-                    });
-                    if update {
-                        updates.push(PlayerActorUpdate377 {
-                            actor: ActorReference377::OldVisible(ordinal),
-                            blocks: 0..0,
-                        });
-                    }
-                }
-                3 => old_visible.push(OldVisibleActor377 {
-                    movement: None,
-                    removed: true,
-                }),
-                _ => unreachable!("two-bit old-player movement value"),
-            }
-        }
-
-        // Preserve Java's exact guard: bitPos + 10 < psize * 8.
-        let mut additions = Vec::new();
-        let mut seen_additions = [0u64; 32];
-        while bits.bit_position() + 10 < total_bits {
-            let index = bits.gbit(11)?;
-            if index == PLAYER_NEW_INDEX_SENTINEL_377 {
-                break;
-            }
-            let slot = index as usize;
-            let word = slot / 64;
-            let bit = 1u64 << (slot % 64);
-            if seen_additions[word] & bit != 0 {
-                return Err(p.invalid("duplicate_new_player_index"));
-            }
-            seen_additions[word] |= bit;
-            let dx = signed_five(bits.gbit(5)?);
-            let update = bits.gbit(1)? != 0;
-            let jump = bits.gbit(1)? != 0;
-            let dz = signed_five(bits.gbit(5)?);
-            additions.push(PlayerAddition377 {
-                index,
-                movement: ActorMovement377::Offset { dx, dz, jump },
-            });
-            if update {
-                updates.push(PlayerActorUpdate377 {
-                    actor: ActorReference377::New(index),
-                    blocks: 0..0,
-                });
-            }
-        }
+        let old_visible = decode_old_visible_players(&mut bits, old_visible_count, &mut updates)?;
+        let additions = decode_new_players(&mut bits, total_bits, &mut updates)?;
         bits.access_bytes();
-
-        let mut blocks = Vec::new();
-        for update in &mut updates {
-            let start = blocks.len();
-            let mask = player_mask(p)?;
-            decode_player_blocks(mask, p, &mut blocks)?;
-            update.blocks = start..blocks.len();
-        }
+        let blocks = decode_update_blocks(p, &mut updates)?;
         finish_payload(p)?;
 
         Ok(Self {
@@ -340,135 +187,204 @@ impl<'a> PlayerInfo377<'a> {
         &self,
         context: &impl PacketContext377,
     ) -> Result<(), PacketErrorKind377> {
-        use ReferenceKind377 as R;
-
-        let visible_count = context
-            .visible_player_count()
-            .ok_or(PacketErrorKind377::InvalidValue("visible_player_count"))?;
-        if self.old_visible_count != self.old_visible.len()
-            || self.old_visible_count > visible_count
-        {
-            return Err(PacketErrorKind377::InvalidValue("old_visible_player_count"));
-        }
-
-        let mut additions = [0u64; 32];
-        for addition in &self.additions {
-            if addition.index < 0 || addition.index >= PLAYER_NEW_INDEX_SENTINEL_377 {
-                return Err(PacketErrorKind377::InvalidValue("new_player_index"));
-            }
-            let slot = addition.index as usize;
-            let word = slot / 64;
-            let bit = 1u64 << (slot % 64);
-            if additions[word] & bit != 0 {
-                return Err(PacketErrorKind377::InvalidValue(
-                    "duplicate_new_player_index",
-                ));
-            }
-            additions[word] |= bit;
-        }
-
-        let mut old_updates = [0u64; 4];
-        let mut new_updates = [0u64; 32];
-        let mut local_update = false;
-        let mut next_block = 0;
-        for update in &self.updates {
-            if update.blocks.start != next_block
-                || update.blocks.start > update.blocks.end
-                || update.blocks.end > self.blocks.len()
-            {
-                return Err(PacketErrorKind377::InvalidValue(
-                    "player_update_block_range",
-                ));
-            }
-            next_block = update.blocks.end;
-            match update.actor {
-                ActorReference377::LocalPlayer if !local_update => local_update = true,
-                ActorReference377::LocalPlayer => {
-                    return Err(PacketErrorKind377::InvalidValue(
-                        "duplicate_local_player_update",
-                    ));
-                }
-                ActorReference377::OldVisible(ordinal)
-                    if ordinal < self.old_visible_count
-                        && !self.old_visible[ordinal].removed
-                        && old_updates[ordinal / 64] & (1u64 << (ordinal % 64)) == 0 =>
-                {
-                    old_updates[ordinal / 64] |= 1u64 << (ordinal % 64);
-                }
-                ActorReference377::OldVisible(_) => {
-                    return Err(PacketErrorKind377::InvalidValue(
-                        "player_update_old_ordinal",
-                    ));
-                }
-                ActorReference377::New(index)
-                    if index >= 0
-                        && (index as usize) < PLAYER_NEW_INDEX_SENTINEL_377 as usize
-                        && additions[index as usize / 64] & (1u64 << (index as usize % 64))
-                            != 0
-                        && new_updates[index as usize / 64] & (1u64 << (index as usize % 64))
-                            == 0 =>
-                {
-                    new_updates[index as usize / 64] |= 1u64 << (index as usize % 64);
-                }
-                ActorReference377::New(_) => {
-                    return Err(PacketErrorKind377::InvalidValue("player_update_new_index"));
-                }
-            }
-            for block in &self.blocks[update.blocks.clone()] {
-                match block {
-                    PlayerUpdateBlock377::Animation {
-                        sequence: Some(sequence),
-                        ..
-                    } => require_reference(context, R::Sequence, *sequence)?,
-                    PlayerUpdateBlock377::SpotAnimation {
-                        animation: Some(animation),
-                        ..
-                    } => require_reference(context, R::Spotanim, *animation)?,
-                    PlayerUpdateBlock377::Appearance(appearance) => {
-                        if let Some(npc) = appearance.npc_transform {
-                            require_reference(context, R::Npc, npc)?;
-                        }
-                        for (slot, part) in appearance.equipment.iter().enumerate() {
-                            let Some(part) = part else {
-                                continue;
-                            };
-                            if *part == 65535 && slot == 0 && appearance.npc_transform.is_some() {
-                                continue;
-                            }
-                            if (256..512).contains(part) {
-                                require_reference(context, R::IdentityKit, *part - 256)?;
-                            } else if *part >= 512 {
-                                require_reference(context, R::Object, *part - 512)?;
-                            }
-                        }
-                        for sequence in appearance.sequences.iter().flatten() {
-                            require_reference(context, R::Sequence, *sequence)?;
-                        }
-                    }
-                    PlayerUpdateBlock377::FaceEntity(target)
-                        if !actor_target_field_matches(*target) =>
-                    {
-                        return Err(PacketErrorKind377::InvalidValue("face_entity_target"));
-                    }
-                    _ => {}
-                }
-            }
-        }
-        if next_block != self.blocks.len() {
-            return Err(PacketErrorKind377::InvalidValue(
-                "unassigned_player_update_blocks",
-            ));
-        }
-        Ok(())
+        player_info_377_validate::validate(self, context)
     }
 }
 
-fn signed_five(value: i32) -> i32 {
-    if value > 15 {
-        value - 32
-    } else {
-        value
+fn decode_local_player(
+    bits: &mut BitReader377<'_, '_>,
+    updates: &mut Vec<PlayerActorUpdate377>,
+) -> Result<Option<ActorMovement377>, PacketError377> {
+    if bits.gbit(1)? == 0 {
+        return Ok(None);
     }
+    let movement = match bits.gbit(2)? {
+        0 => {
+            updates.push(PlayerActorUpdate377 {
+                actor: ActorReference377::LocalPlayer,
+                blocks: 0..0,
+            });
+            None
+        }
+        1 => {
+            let direction = bits.gbit(3)?;
+            if bits.gbit(1)? != 0 {
+                updates.push(PlayerActorUpdate377 {
+                    actor: ActorReference377::LocalPlayer,
+                    blocks: 0..0,
+                });
+            }
+            Some(ActorMovement377::Step {
+                first_direction: direction,
+                second_direction: None,
+            })
+        }
+        2 => {
+            let first_direction = bits.gbit(3)?;
+            let second_direction = bits.gbit(3)?;
+            if bits.gbit(1)? != 0 {
+                updates.push(PlayerActorUpdate377 {
+                    actor: ActorReference377::LocalPlayer,
+                    blocks: 0..0,
+                });
+            }
+            Some(ActorMovement377::Step {
+                first_direction,
+                second_direction: Some(second_direction),
+            })
+        }
+        3 => {
+            let jump = bits.gbit(1)? != 0;
+            let plane = bits.gbit(2)?;
+            let z = bits.gbit(7)?;
+            let x = bits.gbit(7)?;
+            if bits.gbit(1)? != 0 {
+                updates.push(PlayerActorUpdate377 {
+                    actor: ActorReference377::LocalPlayer,
+                    blocks: 0..0,
+                });
+            }
+            Some(ActorMovement377::Teleport {
+                plane: Some(plane),
+                x,
+                z,
+                jump,
+            })
+        }
+        _ => unreachable!("two-bit player movement value"),
+    };
+    Ok(movement)
+}
+
+fn decode_old_visible_players(
+    bits: &mut BitReader377<'_, '_>,
+    old_visible_count: usize,
+    updates: &mut Vec<PlayerActorUpdate377>,
+) -> Result<Vec<OldVisibleActor377>, PacketError377> {
+    let mut old_visible = Vec::with_capacity(old_visible_count);
+    for ordinal in 0..old_visible_count {
+        decode_old_visible_player(bits, ordinal, &mut old_visible, updates)?;
+    }
+    Ok(old_visible)
+}
+
+fn decode_old_visible_player(
+    bits: &mut BitReader377<'_, '_>,
+    ordinal: usize,
+    old_visible: &mut Vec<OldVisibleActor377>,
+    updates: &mut Vec<PlayerActorUpdate377>,
+) -> Result<(), PacketError377> {
+    if bits.gbit(1)? == 0 {
+        old_visible.push(OldVisibleActor377 {
+            movement: None,
+            removed: false,
+        });
+        return Ok(());
+    }
+    match bits.gbit(2)? {
+        0 => {
+            old_visible.push(OldVisibleActor377 {
+                movement: None,
+                removed: false,
+            });
+            updates.push(PlayerActorUpdate377 {
+                actor: ActorReference377::OldVisible(ordinal),
+                blocks: 0..0,
+            });
+        }
+        1 => {
+            let direction = bits.gbit(3)?;
+            let update = bits.gbit(1)? != 0;
+            old_visible.push(OldVisibleActor377 {
+                movement: Some(ActorMovement377::Step {
+                    first_direction: direction,
+                    second_direction: None,
+                }),
+                removed: false,
+            });
+            if update {
+                updates.push(PlayerActorUpdate377 {
+                    actor: ActorReference377::OldVisible(ordinal),
+                    blocks: 0..0,
+                });
+            }
+        }
+        2 => {
+            let first_direction = bits.gbit(3)?;
+            let second_direction = bits.gbit(3)?;
+            let update = bits.gbit(1)? != 0;
+            old_visible.push(OldVisibleActor377 {
+                movement: Some(ActorMovement377::Step {
+                    first_direction,
+                    second_direction: Some(second_direction),
+                }),
+                removed: false,
+            });
+            if update {
+                updates.push(PlayerActorUpdate377 {
+                    actor: ActorReference377::OldVisible(ordinal),
+                    blocks: 0..0,
+                });
+            }
+        }
+        3 => old_visible.push(OldVisibleActor377 {
+            movement: None,
+            removed: true,
+        }),
+        _ => unreachable!("two-bit old-player movement value"),
+    }
+    Ok(())
+}
+
+fn decode_new_players(
+    bits: &mut BitReader377<'_, '_>,
+    total_bits: usize,
+    updates: &mut Vec<PlayerActorUpdate377>,
+) -> Result<Vec<PlayerAddition377>, PacketError377> {
+    let mut additions = Vec::new();
+    let mut seen_additions = [0u64; 32];
+    while bits.bit_position() + 10 < total_bits {
+        let index = bits.gbit(11)?;
+        if index == PLAYER_NEW_INDEX_SENTINEL_377 {
+            break;
+        }
+        let slot = index as usize;
+        let word = slot / 64;
+        let bit = 1u64 << (slot % 64);
+        if seen_additions[word] & bit != 0 {
+            return Err(bits.invalid("duplicate_new_player_index"));
+        }
+        seen_additions[word] |= bit;
+        let dx = signed_five(bits.gbit(5)?);
+        let update = bits.gbit(1)? != 0;
+        let jump = bits.gbit(1)? != 0;
+        let dz = signed_five(bits.gbit(5)?);
+        additions.push(PlayerAddition377 {
+            index,
+            movement: ActorMovement377::Offset { dx, dz, jump },
+        });
+        if update {
+            updates.push(PlayerActorUpdate377 {
+                actor: ActorReference377::New(index),
+                blocks: 0..0,
+            });
+        }
+    }
+    Ok(additions)
+}
+
+fn decode_update_blocks<'a>(
+    p: &mut PacketReader377<'a>,
+    updates: &mut [PlayerActorUpdate377],
+) -> Result<Vec<PlayerUpdateBlock377<'a>>, PacketError377> {
+    let mut blocks = Vec::new();
+    for update in updates {
+        let start = blocks.len();
+        let mask = player_mask(p)?;
+        decode_player_blocks(mask, p, &mut blocks)?;
+        update.blocks = start..blocks.len();
+    }
+    Ok(blocks)
 }
 
 fn player_mask(p: &mut PacketReader377<'_>) -> Result<i32, PacketError377> {
@@ -488,89 +404,171 @@ fn decode_player_blocks<'a>(
     blocks: &mut Vec<PlayerUpdateBlock377<'a>>,
 ) -> Result<(), PacketError377> {
     if mask & MASK_ANIMATION != 0 {
-        blocks.push(PlayerUpdateBlock377::Animation {
-            sequence: optional_id(p.g2()?),
-            delay: p.g1_alt3()?,
-        });
+        decode_animation_block(p, blocks)?;
     }
     if mask & MASK_SAY != 0 {
-        blocks.push(PlayerUpdateBlock377::Say { text: p.gjstr()? });
+        decode_say_block(p, blocks)?;
     }
     if mask & MASK_EXACT_MOVE != 0 {
-        blocks.push(PlayerUpdateBlock377::ExactMove {
-            start_x: p.g1_alt1()?,
-            start_z: p.g1_alt2()?,
-            end_x: p.g1_alt3()?,
-            end_z: p.g1()?,
-            start_delay: p.g2()?,
-            end_delay: p.g2_alt2()?,
-            direction: p.g1()?,
-        });
+        decode_exact_move_block(p, blocks)?;
     }
     if mask & MASK_FACE_ENTITY != 0 {
-        let wire_value = p.g2_alt2()?;
-        blocks.push(PlayerUpdateBlock377::FaceEntity(decode_actor_target(
-            wire_value, p,
-        )?));
+        decode_face_entity_block(p, blocks)?;
     }
     if mask & MASK_FACE_COORDINATE != 0 {
-        blocks.push(PlayerUpdateBlock377::FaceCoordinate {
-            x: p.g2()?,
-            z: p.g2()?,
-        });
+        decode_face_coordinate_block(p, blocks)?;
     }
     if mask & MASK_SPOT_ANIMATION != 0 {
-        let animation = optional_id(p.g2_alt2()?);
-        let packed = p.g4_alt2()?;
-        blocks.push(PlayerUpdateBlock377::SpotAnimation {
-            animation,
-            height: packed >> 16,
-            delay: packed & 0xFFFF,
-        });
+        decode_spot_animation_block(p, blocks)?;
     }
     if mask & MASK_APPEARANCE != 0 {
-        let length = p.g1()? as usize;
-        let start = p.position();
-        let wire = p.take_bytes(length)?;
-        let raw = TransformedBytes377 {
-            wire,
-            transform: DataTransform377::Reverse,
-        };
-        blocks.push(PlayerUpdateBlock377::Appearance(parse_appearance(
-            raw, p, start,
-        )?));
+        decode_appearance_block(p, blocks)?;
     }
     if mask & MASK_DAMAGE != 0 {
-        blocks.push(PlayerUpdateBlock377::Damage {
-            amount: p.g1_alt1()?,
-            kind: p.g1_alt3()?,
-            current_hitpoints: p.g1_alt2()?,
-            base_hitpoints: p.g1()?,
-        });
+        decode_damage_block(p, blocks, false)?;
     }
     if mask & MASK_CHAT != 0 {
-        let colour_effect = p.g2()?;
-        let rights = p.g1_alt2()?;
-        let length = p.g1_alt1()? as usize;
-        let wire = p.take_bytes(length)?;
-        blocks.push(PlayerUpdateBlock377::Chat {
-            colour: colour_effect >> 8,
-            effect: colour_effect & 0xFF,
-            rights,
-            packed: TransformedBytes377 {
-                wire,
-                transform: DataTransform377::Subtract128,
-            },
-        });
+        decode_chat_block(p, blocks)?;
     }
     if mask & MASK_DAMAGE2 != 0 {
-        blocks.push(PlayerUpdateBlock377::Damage2 {
-            amount: p.g1_alt3()?,
-            kind: p.g1_alt2()?,
-            current_hitpoints: p.g1_alt3()?,
-            base_hitpoints: p.g1()?,
-        });
+        decode_damage_block(p, blocks, true)?;
     }
+    Ok(())
+}
+
+fn decode_animation_block<'a>(
+    p: &mut PacketReader377<'a>,
+    blocks: &mut Vec<PlayerUpdateBlock377<'a>>,
+) -> Result<(), PacketError377> {
+    blocks.push(PlayerUpdateBlock377::Animation {
+        sequence: optional_id(p.g2()?),
+        delay: p.g1_alt3()?,
+    });
+    Ok(())
+}
+
+fn decode_say_block<'a>(
+    p: &mut PacketReader377<'a>,
+    blocks: &mut Vec<PlayerUpdateBlock377<'a>>,
+) -> Result<(), PacketError377> {
+    blocks.push(PlayerUpdateBlock377::Say { text: p.gjstr()? });
+    Ok(())
+}
+
+fn decode_exact_move_block<'a>(
+    p: &mut PacketReader377<'a>,
+    blocks: &mut Vec<PlayerUpdateBlock377<'a>>,
+) -> Result<(), PacketError377> {
+    blocks.push(PlayerUpdateBlock377::ExactMove {
+        start_x: p.g1_alt1()?,
+        start_z: p.g1_alt2()?,
+        end_x: p.g1_alt3()?,
+        end_z: p.g1()?,
+        start_delay: p.g2()?,
+        end_delay: p.g2_alt2()?,
+        direction: p.g1()?,
+    });
+    Ok(())
+}
+
+fn decode_face_entity_block<'a>(
+    p: &mut PacketReader377<'a>,
+    blocks: &mut Vec<PlayerUpdateBlock377<'a>>,
+) -> Result<(), PacketError377> {
+    let wire_value = p.g2_alt2()?;
+    blocks.push(PlayerUpdateBlock377::FaceEntity(decode_actor_target(
+        wire_value, p,
+    )?));
+    Ok(())
+}
+
+fn decode_face_coordinate_block<'a>(
+    p: &mut PacketReader377<'a>,
+    blocks: &mut Vec<PlayerUpdateBlock377<'a>>,
+) -> Result<(), PacketError377> {
+    blocks.push(PlayerUpdateBlock377::FaceCoordinate {
+        x: p.g2()?,
+        z: p.g2()?,
+    });
+    Ok(())
+}
+
+fn decode_spot_animation_block<'a>(
+    p: &mut PacketReader377<'a>,
+    blocks: &mut Vec<PlayerUpdateBlock377<'a>>,
+) -> Result<(), PacketError377> {
+    let animation = optional_id(p.g2_alt2()?);
+    let packed = p.g4_alt2()?;
+    blocks.push(PlayerUpdateBlock377::SpotAnimation {
+        animation,
+        height: packed >> 16,
+        delay: packed & 0xFFFF,
+    });
+    Ok(())
+}
+
+fn decode_appearance_block<'a>(
+    p: &mut PacketReader377<'a>,
+    blocks: &mut Vec<PlayerUpdateBlock377<'a>>,
+) -> Result<(), PacketError377> {
+    let length = p.g1()? as usize;
+    let start = p.position();
+    let wire = p.take_bytes(length)?;
+    let raw = TransformedBytes377 {
+        wire,
+        transform: DataTransform377::Reverse,
+    };
+    blocks.push(PlayerUpdateBlock377::Appearance(parse_appearance(
+        raw, p, start,
+    )?));
+    Ok(())
+}
+
+fn decode_damage_block<'a>(
+    p: &mut PacketReader377<'a>,
+    blocks: &mut Vec<PlayerUpdateBlock377<'a>>,
+    second: bool,
+) -> Result<(), PacketError377> {
+    let amount = if second { p.g1_alt3()? } else { p.g1_alt1()? };
+    let kind = if second { p.g1_alt2()? } else { p.g1_alt3()? };
+    let current_hitpoints = if second { p.g1_alt3()? } else { p.g1_alt2()? };
+    let base_hitpoints = p.g1()?;
+    let block = if second {
+        PlayerUpdateBlock377::Damage2 {
+            amount,
+            kind,
+            current_hitpoints,
+            base_hitpoints,
+        }
+    } else {
+        PlayerUpdateBlock377::Damage {
+            amount,
+            kind,
+            current_hitpoints,
+            base_hitpoints,
+        }
+    };
+    blocks.push(block);
+    Ok(())
+}
+
+fn decode_chat_block<'a>(
+    p: &mut PacketReader377<'a>,
+    blocks: &mut Vec<PlayerUpdateBlock377<'a>>,
+) -> Result<(), PacketError377> {
+    let colour_effect = p.g2()?;
+    let rights = p.g1_alt2()?;
+    let length = p.g1_alt1()? as usize;
+    let wire = p.take_bytes(length)?;
+    blocks.push(PlayerUpdateBlock377::Chat {
+        colour: colour_effect >> 8,
+        effect: colour_effect & 0xFF,
+        rights,
+        packed: TransformedBytes377 {
+            wire,
+            transform: DataTransform377::Subtract128,
+        },
+    });
     Ok(())
 }
 

@@ -12,7 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use client::dash3d::Model;
-use client::io::{JagFile, OnDemand};
+use client::io::{JagFile, OnDemand, PrefetchMode};
 #[path = "../src/test_support.rs"]
 mod test_support;
 use test_support::IsolatedEnvironment;
@@ -699,7 +699,10 @@ fn bar_urgent_models_are_in_use_bit_only() {
         bar < prefetchable,
         "Java waits remaining()==0 only for getModelUse&1 ({bar}); other use bits ({prefetchable}) prefetch after title"
     );
-    od.prefetch_extra_files(true, false);
+    od.prefetch_extra_files(PrefetchMode {
+        members: true,
+        lowmem: false,
+    });
     assert_eq!(
         od.remaining(),
         bar,
@@ -732,7 +735,10 @@ fn prefetch_cache_hit_posts_extra_model_for_unpack() {
     let Some(extra) = extra else {
         return;
     };
-    od.prefetch_extra_files(true, false);
+    od.prefetch_extra_files(PrefetchMode {
+        members: true,
+        lowmem: false,
+    });
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut got = false;
     while Instant::now() < deadline {

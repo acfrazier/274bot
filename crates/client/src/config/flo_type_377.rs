@@ -103,10 +103,14 @@ impl FloType377 {
         }) as i32;
         self.chroma = self.chroma.max(1);
         self.underlay_hue = (f64::from(self.chroma) * h) as i32;
+        self.overlay_hsl = self.compute_overlay_hsl(random);
+    }
+
+    fn compute_overlay_hsl(&self, random: &mut impl FnMut() -> f64) -> i32 {
         let hue = (self.hue + (random() * 16.0) as i32 - 8).clamp(0, 255);
         let saturation = (self.saturation + (random() * 48.0) as i32 - 24).clamp(0, 255);
         let lightness = (self.lightness + (random() * 48.0) as i32 - 24).clamp(0, 255);
-        self.overlay_hsl = Self::get_table(hue, saturation, lightness);
+        Self::get_table(hue, saturation, lightness)
     }
 
     pub fn get_table(hue: i32, mut saturation: i32, lightness: i32) -> i32 {

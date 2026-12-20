@@ -2,7 +2,7 @@
 use crate::config::Cache;
 use crate::dash3d::client_entity::ClientEntity;
 use crate::dash3d::model::RenderModel;
-use crate::dash3d::{AnimFrame, Model};
+use crate::dash3d::{AnimCopyFlags, AnimFrame, Model};
 use crate::render::budget::{ByteBudget, RenderLimit};
 
 #[derive(Clone)]
@@ -59,9 +59,11 @@ impl ClientNpc {
             if let Some(spot_model) = spot.get_temp_model2(cache) {
                 let mut temp = Model::copy_for_anim(
                     &spot_model,
-                    true,
-                    AnimFrame::animate_transparencies(self.spotanim_frame),
-                    false,
+                    AnimCopyFlags {
+                        share_colours: true,
+                        share_alpha: AnimFrame::animate_transparencies(self.spotanim_frame),
+                        share_vertices: false,
+                    },
                 );
 
                 temp.translate(-self.spotanim_height, 0, 0);
@@ -111,9 +113,11 @@ impl ClientNpc {
             if let Some(spot_model) = spot.try_get_temp_model2_for_render(budget)? {
                 let mut temp = Model::try_copy_for_anim(
                     &spot_model,
-                    true,
-                    AnimFrame::animate_transparencies(self.spotanim_frame),
-                    false,
+                    AnimCopyFlags {
+                        share_colours: true,
+                        share_alpha: AnimFrame::animate_transparencies(self.spotanim_frame),
+                        share_vertices: false,
+                    },
                     budget,
                 )?;
                 temp.translate(-self.spotanim_height, 0, 0);

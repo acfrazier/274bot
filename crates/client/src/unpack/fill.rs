@@ -120,12 +120,14 @@ impl NetworkSnapshot {
         let dir = self.dir_path.to_string_lossy().into_owned();
         stage_manifest(
             &self.staging,
-            &dir,
-            &self.version,
-            &self.versionlist,
-            self.jags.clone(),
-            self.window.stats.clone(),
-            "update-server",
+            super::ManifestInput {
+                dir: &dir,
+                version: &self.version,
+                versionlist: &self.versionlist,
+                jags: self.jags.clone(),
+                archives: self.window.stats.clone(),
+                origin: "update-server",
+            },
         )?;
         publish_staged(
             &self.cache_dir,

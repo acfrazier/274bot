@@ -8,13 +8,14 @@
 
 #[path = "common/isolation.rs"]
 mod isolation;
+use client::render::backend::BackendKind;
 use client::render::Renderer;
 use std::sync::Arc;
 
 #[test]
 fn renderers_share_one_media_arc() {
-    let a = Renderer::new_prefer(false, false);
-    let b = Renderer::new_prefer(false, false);
+    let a = Renderer::new_prefer(false, BackendKind::Cpu);
+    let b = Renderer::new_prefer(false, BackendKind::Cpu);
     assert!(
         Arc::ptr_eq(&a.media, &b.media),
         "two heads must share one fonts+media copy (a never-drawn renderer must not hold its own)"
@@ -23,8 +24,8 @@ fn renderers_share_one_media_arc() {
 
 #[test]
 fn renderers_that_drew_share_the_depacked_media_arc() {
-    let mut a = Renderer::new_prefer(false, false);
-    let mut b = Renderer::new_prefer(false, false);
+    let mut a = Renderer::new_prefer(false, BackendKind::Cpu);
+    let mut b = Renderer::new_prefer(false, BackendKind::Cpu);
     let mut c = isolation::IsolatedClient::with_default_config(client::client::ClientConfig {
         host: "127.0.0.1".into(),
         port: 43594,

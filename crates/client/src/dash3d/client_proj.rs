@@ -3,7 +3,7 @@
 // through the `Cache`.
 use crate::config::Cache;
 use crate::dash3d::model::RenderModel;
-use crate::dash3d::{AnimFrame, Model};
+use crate::dash3d::{AnimCopyFlags, AnimFrame, Model};
 use crate::datastruct::linkable::{LinkableTrait, Links};
 use crate::render::budget::{ByteBudget, RenderLimit};
 
@@ -199,9 +199,11 @@ impl ClientProj {
 
         let mut model = Model::copy_for_anim(
             &spot_model,
-            true,
-            AnimFrame::animate_transparencies(frame),
-            false,
+            AnimCopyFlags {
+                share_colours: true,
+                share_alpha: AnimFrame::animate_transparencies(frame),
+                share_vertices: false,
+            },
         );
 
         if frame != -1 {
@@ -238,9 +240,11 @@ impl ClientProj {
 
         let mut model = Model::try_copy_for_anim(
             &spot_model,
-            true,
-            AnimFrame::animate_transparencies(frame),
-            false,
+            AnimCopyFlags {
+                share_colours: true,
+                share_alpha: AnimFrame::animate_transparencies(frame),
+                share_vertices: false,
+            },
             budget,
         )?;
         if frame != -1 {

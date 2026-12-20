@@ -661,7 +661,15 @@ fn movement_minimap_tail_and_isaac_concatenation() {
     c.out.pos = 0;
     c.out.random = Some(Isaac::new(&[1, 2, 3, 4]));
     for kind in [0, 2] {
-        assert!(c.tryMove(5, 5, 10, 10, true, 0, 0, 0, 0, 0, kind));
+        assert!(c.tryMove(client::TryMoveArgs {
+            src_x: 5,
+            src_z: 5,
+            dx: 10,
+            dz: 10,
+            try_nearest: true,
+            move_type: kind,
+            ..client::TryMoveArgs::default()
+        }));
     }
     let mut decoder = Isaac::new(&[1, 2, 3, 4]);
     let bytes = &c.out.data()[..c.out.pos];

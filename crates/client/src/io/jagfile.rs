@@ -19,6 +19,88 @@ pub struct JagFile {
     _render_charge: Option<BudgetCharge>,
 }
 
+struct RenderTables {
+    file_hash: Vec<i32>,
+    file_unpacked_size: Vec<i32>,
+    file_packed_size: Vec<i32>,
+    file_offset: Vec<i32>,
+}
+
+impl RenderTables {
+    fn new(count: usize, budget: &ByteBudget) -> Result<Self, RenderLimit> {
+        let mut tables = Self {
+            file_hash: Vec::new(),
+            file_unpacked_size: Vec::new(),
+            file_packed_size: Vec::new(),
+            file_offset: Vec::new(),
+        };
+        for values in [
+            &mut tables.file_hash,
+            &mut tables.file_unpacked_size,
+            &mut tables.file_packed_size,
+            &mut tables.file_offset,
+        ] {
+            values
+                .try_reserve_exact(count)
+                .map_err(|_| JagFile::render_allocation_limit(budget))?;
+        }
+        Ok(tables)
+    }
+
+    fn push(&mut self, hash: i32, unpacked: i32, packed: i32, offset: i32) {
+        self.file_hash.push(hash);
+        self.file_unpacked_size.push(unpacked);
+        self.file_packed_size.push(packed);
+        self.file_offset.push(offset);
+    }
+
+    fn capacity_bytes(&self, budget: &ByteBudget) -> Result<usize, RenderLimit> {
+        self.file_hash
+            .capacity()
+            .checked_add(self.file_unpacked_size.capacity())
+            .and_then(|capacity| capacity.checked_add(self.file_packed_size.capacity()))
+            .and_then(|capacity| capacity.checked_add(self.file_offset.capacity()))
+            .and_then(|capacity| capacity.checked_mul(std::mem::size_of::<i32>()))
+            .ok_or_else(|| JagFile::render_allocation_limit(budget))
+    }
+}
+
+fn render_u24(data: &[u8], position: usize) -> i32 {
+    ((data[position] as i32) << 16) | ((data[position + 1] as i32) << 8) | data[position + 2] as i32
+}
+
+fn render_entry(data: &[u8], position: &mut usize, offset: i32, tables: &mut RenderTables) -> i32 {
+    let hash = i32::from_be_bytes([
+        data[*position],
+        data[*position + 1],
+        data[*position + 2],
+        data[*position + 3],
+    ]);
+    *position += 4;
+    let unpacked = render_u24(data, *position);
+    *position += 3;
+    let packed = render_u24(data, *position);
+    *position += 3;
+    tables.push(hash, unpacked, packed, offset);
+    offset + packed
+}
+
+fn render_expected_bytes(
+    data_capacity: usize,
+    count: usize,
+    unpacked: bool,
+    budget: &ByteBudget,
+) -> Result<usize, RenderLimit> {
+    let metadata_bytes = count
+        .checked_mul(4)
+        .and_then(|bytes| bytes.checked_mul(std::mem::size_of::<i32>()))
+        .ok_or_else(|| JagFile::render_allocation_limit(budget))?;
+    let data_bytes = if unpacked { data_capacity } else { 0 };
+    data_bytes
+        .checked_add(metadata_bytes)
+        .ok_or_else(|| JagFile::render_allocation_limit(budget))
+}
+
 impl JagFile {
     pub fn gen_hash(name: &str) -> i32 {
         Self::gen_hash_parts(name, "")
@@ -54,77 +136,27 @@ impl JagFile {
         let header = if unpacked { 0 } else { 6 };
         let file_count = u16::from_be_bytes([data[header], data[header + 1]]) as i32;
         let count = file_count as usize;
-        let metadata_bytes = count
-            .checked_mul(4)
-            .and_then(|bytes| bytes.checked_mul(std::mem::size_of::<i32>()))
-            .ok_or_else(|| Self::render_allocation_limit(budget))?;
-        let data_bytes = if unpacked { data.capacity() } else { 0 };
-        let expected_bytes = data_bytes
-            .checked_add(metadata_bytes)
-            .ok_or_else(|| Self::render_allocation_limit(budget))?;
+        let expected_bytes = render_expected_bytes(data.capacity(), count, unpacked, budget)?;
         render_charge.resize(expected_bytes)?;
-
-        let mut file_hash = Vec::new();
-        let mut file_unpacked_size = Vec::new();
-        let mut file_packed_size = Vec::new();
-        let mut file_offset = Vec::new();
-        for values in [
-            &mut file_hash,
-            &mut file_unpacked_size,
-            &mut file_packed_size,
-            &mut file_offset,
-        ] {
-            values
-                .try_reserve_exact(count)
-                .map_err(|_| Self::render_allocation_limit(budget))?;
-        }
-
+        let mut tables = RenderTables::new(count, budget)?;
         let mut position = header + 2;
         let mut offset = (position as i32) + file_count * 10;
         for _ in 0..count {
-            file_hash.push(i32::from_be_bytes([
-                data[position],
-                data[position + 1],
-                data[position + 2],
-                data[position + 3],
-            ]));
-            position += 4;
-            file_unpacked_size.push(
-                ((data[position] as i32) << 16)
-                    | ((data[position + 1] as i32) << 8)
-                    | data[position + 2] as i32,
-            );
-            position += 3;
-            let packed = ((data[position] as i32) << 16)
-                | ((data[position + 1] as i32) << 8)
-                | data[position + 2] as i32;
-            position += 3;
-            file_packed_size.push(packed);
-            file_offset.push(offset);
-            offset += packed;
+            offset = render_entry(&data, &mut position, offset, &mut tables);
         }
-
         let data_bytes = if unpacked { data.capacity() } else { 0 };
-        let metadata_capacity = file_hash
-            .capacity()
-            .checked_add(file_unpacked_size.capacity())
-            .and_then(|capacity| capacity.checked_add(file_packed_size.capacity()))
-            .and_then(|capacity| capacity.checked_add(file_offset.capacity()))
-            .and_then(|capacity| capacity.checked_mul(std::mem::size_of::<i32>()))
-            .ok_or_else(|| Self::render_allocation_limit(budget))?;
         let actual_bytes = data_bytes
-            .checked_add(metadata_capacity)
+            .checked_add(tables.capacity_bytes(budget)?)
             .ok_or_else(|| Self::render_allocation_limit(budget))?;
         render_charge.resize(actual_bytes)?;
-
         Ok(JagFile {
             data,
             unpacked,
             file_count,
-            file_hash,
-            file_unpacked_size,
-            file_packed_size,
-            file_offset,
+            file_hash: tables.file_hash,
+            file_unpacked_size: tables.file_unpacked_size,
+            file_packed_size: tables.file_packed_size,
+            file_offset: tables.file_offset,
             file_unpacked: RefCell::new(Vec::new()),
             _render_charge: Some(render_charge),
         })

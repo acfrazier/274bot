@@ -57,37 +57,41 @@ impl Rebuild377 {
     /// responsible for rejecting trailing bytes after this decoder returns.
     pub(super) fn decode(opcode: u8, p: &mut PacketReader377<'_>) -> Result<Self, PacketError377> {
         match opcode {
-            222 => {
-                // Client.java:8090-8095. Preserve Java's z-then-x read order.
-                let zone_z = p.g2()?;
-                let zone_x = p.g2_alt3()?;
-                Ok(Self::Normal { zone_x, zone_z })
-            }
-            53 => {
-                // Client.java:8096-8118. The final zone-z word follows bit access.
-                let zone_x = p.g2_alt2()?;
-                let mut bits = p.bits();
-                let mut templates = Vec::with_capacity(REGION_TILE_COUNT);
-                for _plane in 0..REGION_PLANES {
-                    for _zone_x in 0..REGION_SIDE {
-                        for _zone_z in 0..REGION_SIDE {
-                            let present = bits.gbit(1)?;
-                            templates.push(if present == 1 { bits.gbit(26)? } else { -1 });
-                        }
-                    }
-                }
-                bits.access_bytes();
-                let zone_z = p.g2_alt2()?;
-                Ok(Self::Instance {
-                    zone_x,
-                    zone_z,
-                    templates: templates.into_boxed_slice(),
-                })
-            }
+            222 => decode_normal(p),
+            53 => decode_instance(p),
             _ => Err(p.error(PacketErrorKind377::UnknownOpcode)),
         }
     }
+}
 
+fn decode_normal(p: &mut PacketReader377<'_>) -> Result<Rebuild377, PacketError377> {
+    let zone_z = p.g2()?;
+    let zone_x = p.g2_alt3()?;
+    Ok(Rebuild377::Normal { zone_x, zone_z })
+}
+
+fn decode_instance(p: &mut PacketReader377<'_>) -> Result<Rebuild377, PacketError377> {
+    let zone_x = p.g2_alt2()?;
+    let mut bits = p.bits();
+    let mut templates = Vec::with_capacity(REGION_TILE_COUNT);
+    for _plane in 0..REGION_PLANES {
+        for _zone_x in 0..REGION_SIDE {
+            for _zone_z in 0..REGION_SIDE {
+                let present = bits.gbit(1)?;
+                templates.push(if present == 1 { bits.gbit(26)? } else { -1 });
+            }
+        }
+    }
+    bits.access_bytes();
+    let zone_z = p.g2_alt2()?;
+    Ok(Rebuild377::Instance {
+        zone_x,
+        zone_z,
+        templates: templates.into_boxed_slice(),
+    })
+}
+
+impl Rebuild377 {
     /// Validate the decoded storage before it crosses the apply boundary.
     /// Rebuilds contain no cache/resource references, so `context` is unused.
     pub(super) fn validate(
@@ -185,26 +189,39 @@ impl Rebuild377 {
     /// Client.java:8212-8232 and does not allocate an auxiliary set.
     pub fn unique_map_squares(&self) -> impl Iterator<Item = i32> + '_ {
         let templates = self.template_slots().unwrap_or(&[]);
-        let mut index = 0;
-        std::iter::from_fn(move || {
-            while index < templates.len() {
-                let current = index;
-                index += 1;
-                let packed = templates[current];
-                if packed < 0 {
-                    continue;
-                }
-                let square = map_square_id(packed);
-                let already_seen = templates[..current]
-                    .iter()
-                    .copied()
-                    .any(|previous| previous >= 0 && map_square_id(previous) == square);
-                if !already_seen {
-                    return Some(square);
-                }
+        UniqueMapSquares {
+            templates,
+            index: 0,
+        }
+    }
+}
+
+struct UniqueMapSquares<'a> {
+    templates: &'a [i32],
+    index: usize,
+}
+
+impl Iterator for UniqueMapSquares<'_> {
+    type Item = i32;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while self.index < self.templates.len() {
+            let current = self.index;
+            self.index += 1;
+            let packed = self.templates[current];
+            if packed < 0 {
+                continue;
             }
-            None
-        })
+            let square = map_square_id(packed);
+            let already_seen = self.templates[..current]
+                .iter()
+                .copied()
+                .any(|previous| previous >= 0 && map_square_id(previous) == square);
+            if !already_seen {
+                return Some(square);
+            }
+        }
+        None
     }
 }
 

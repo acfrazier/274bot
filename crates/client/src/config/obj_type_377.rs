@@ -116,84 +116,152 @@ impl ObjType377 {
             if opcode == 0 {
                 break;
             }
-            match opcode {
-                1 => obj.model = reader.g2()?,
-                2 => obj.name = Some(reader.gjstr()?),
-                3 => obj.desc = Some(reader.gjstrraw()?),
-                4 => obj.zoom2d = reader.g2()?,
-                5 => obj.xan2d = reader.g2()?,
-                6 => obj.yan2d = reader.g2()?,
-                7 => obj.xof2d = reader.g2b()?,
-                8 => obj.yof2d = reader.g2b()?,
-                10 => obj.field_854 = reader.g2()?,
-                11 => obj.stackable = true,
-                12 => obj.cost = reader.g4()?,
-                16 => obj.members = true,
-                23 => {
-                    obj.manwear = reader.g2()?;
-                    obj.manwear_offset = reader.g1b()?;
-                }
-                24 => obj.manwear2 = reader.g2()?,
-                25 => {
-                    obj.womanwear = reader.g2()?;
-                    obj.womanwear_offset = reader.g1b()?;
-                }
-                26 => obj.womanwear2 = reader.g2()?,
-                30..=34 => {
-                    let action = reader.gjstr()?;
-                    let index = (opcode - 30) as usize;
-                    let actions = obj.op.get_or_insert_with(|| std::array::from_fn(|_| None));
-                    actions[index] = if action.eq_ignore_ascii_case("hidden") {
-                        None
-                    } else {
-                        Some(action)
-                    };
-                }
-                35..=39 => {
-                    let action = reader.gjstr()?;
-                    let index = (opcode - 35) as usize;
-                    let actions = obj.iop.get_or_insert_with(|| std::array::from_fn(|_| None));
-                    actions[index] = Some(action);
-                }
-                40 => {
-                    let count = reader.g1()? as usize;
-                    let mut recol_s = Vec::with_capacity(count);
-                    let mut recol_d = Vec::with_capacity(count);
-                    for _ in 0..count {
-                        recol_s.push(reader.g2()? as u16);
-                        recol_d.push(reader.g2()? as u16);
-                    }
-                    obj.recol_s = Some(recol_s);
-                    obj.recol_d = Some(recol_d);
-                }
-                78 => obj.manwear3 = reader.g2()?,
-                79 => obj.womanwear3 = reader.g2()?,
-                90 => obj.manhead = reader.g2()?,
-                91 => obj.womanhead = reader.g2()?,
-                92 => obj.manhead2 = reader.g2()?,
-                93 => obj.womanhead2 = reader.g2()?,
-                95 => obj.zan2d = reader.g2()?,
-                97 => obj.certlink = reader.g2()?,
-                98 => obj.certtemplate = reader.g2()?,
-                100..=109 => {
-                    let index = (opcode - 100) as usize;
-                    let countobj = obj.countobj.get_or_insert([0; 10]);
-                    let countco = obj.countco.get_or_insert([0; 10]);
-                    countobj[index] = reader.g2()? as u16;
-                    countco[index] = reader.g2()? as u16;
-                }
-                110 => obj.resizex = reader.g2()?,
-                111 => obj.resizey = reader.g2()?,
-                112 => obj.resizez = reader.g2()?,
-                113 => obj.ambient = reader.g1b()?,
-                114 => obj.contrast = reader.g1b()? * 5,
-                115 => obj.team = reader.g1()?,
-                _ => return Err(reader.unknown(opcode)),
-            }
+            obj.decode_opcode(opcode, reader)?;
         }
 
         reader.finish()?;
         Ok(obj)
+    }
+
+    fn decode_opcode(
+        &mut self,
+        opcode: i32,
+        reader: &mut Reader377<'_>,
+    ) -> Result<(), DecodeError377> {
+        match opcode {
+            1 => self.model = reader.g2()?,
+            2 => self.name = Some(reader.gjstr()?),
+            3 => self.desc = Some(reader.gjstrraw()?),
+            4 => self.zoom2d = reader.g2()?,
+            5 => self.xan2d = reader.g2()?,
+            6 => self.yan2d = reader.g2()?,
+            7 => self.xof2d = reader.g2b()?,
+            _ => self.decode_equip_opcode(opcode, reader)?,
+        }
+        Ok(())
+    }
+
+    fn decode_equip_opcode(
+        &mut self,
+        opcode: i32,
+        reader: &mut Reader377<'_>,
+    ) -> Result<(), DecodeError377> {
+        match opcode {
+            8 => self.yof2d = reader.g2b()?,
+            10 => self.field_854 = reader.g2()?,
+            11 => self.stackable = true,
+            12 => self.cost = reader.g4()?,
+            16 => self.members = true,
+            23 => {
+                self.manwear = reader.g2()?;
+                self.manwear_offset = reader.g1b()?;
+            }
+            24 => self.manwear2 = reader.g2()?,
+            _ => self.decode_action_opcode(opcode, reader)?,
+        }
+        Ok(())
+    }
+
+    fn decode_action_opcode(
+        &mut self,
+        opcode: i32,
+        reader: &mut Reader377<'_>,
+    ) -> Result<(), DecodeError377> {
+        match opcode {
+            25 => {
+                self.womanwear = reader.g2()?;
+                self.womanwear_offset = reader.g1b()?;
+            }
+            26 => self.womanwear2 = reader.g2()?,
+            30..=34 => self.decode_ground_action(opcode, reader)?,
+            35..=39 => self.decode_inv_action(opcode, reader)?,
+            40 => {
+                let (recol_s, recol_d) = super::npc_type_377::decode_recol_pairs(reader)?;
+                self.recol_s = Some(recol_s);
+                self.recol_d = Some(recol_d);
+            }
+            78 => self.manwear3 = reader.g2()?,
+            79 => self.womanwear3 = reader.g2()?,
+            _ => self.decode_head_opcode(opcode, reader)?,
+        }
+        Ok(())
+    }
+
+    fn decode_head_opcode(
+        &mut self,
+        opcode: i32,
+        reader: &mut Reader377<'_>,
+    ) -> Result<(), DecodeError377> {
+        match opcode {
+            90 => self.manhead = reader.g2()?,
+            91 => self.womanhead = reader.g2()?,
+            92 => self.manhead2 = reader.g2()?,
+            93 => self.womanhead2 = reader.g2()?,
+            95 => self.zan2d = reader.g2()?,
+            97 => self.certlink = reader.g2()?,
+            98 => self.certtemplate = reader.g2()?,
+            _ => self.decode_scale_opcode(opcode, reader)?,
+        }
+        Ok(())
+    }
+
+    fn decode_scale_opcode(
+        &mut self,
+        opcode: i32,
+        reader: &mut Reader377<'_>,
+    ) -> Result<(), DecodeError377> {
+        match opcode {
+            100..=109 => self.decode_count_obj(opcode, reader)?,
+            110 => self.resizex = reader.g2()?,
+            111 => self.resizey = reader.g2()?,
+            112 => self.resizez = reader.g2()?,
+            113 => self.ambient = reader.g1b()?,
+            114 => self.contrast = reader.g1b()? * 5,
+            115 => self.team = reader.g1()?,
+            _ => return Err(reader.unknown(opcode)),
+        }
+        Ok(())
+    }
+
+    fn decode_ground_action(
+        &mut self,
+        opcode: i32,
+        reader: &mut Reader377<'_>,
+    ) -> Result<(), DecodeError377> {
+        let action = reader.gjstr()?;
+        let index = (opcode - 30) as usize;
+        let actions = self.op.get_or_insert_with(empty_action_slots);
+        actions[index] = if action.eq_ignore_ascii_case("hidden") {
+            None
+        } else {
+            Some(action)
+        };
+        Ok(())
+    }
+
+    fn decode_inv_action(
+        &mut self,
+        opcode: i32,
+        reader: &mut Reader377<'_>,
+    ) -> Result<(), DecodeError377> {
+        let action = reader.gjstr()?;
+        let index = (opcode - 35) as usize;
+        let actions = self.iop.get_or_insert_with(empty_action_slots);
+        actions[index] = Some(action);
+        Ok(())
+    }
+
+    fn decode_count_obj(
+        &mut self,
+        opcode: i32,
+        reader: &mut Reader377<'_>,
+    ) -> Result<(), DecodeError377> {
+        let index = (opcode - 100) as usize;
+        let countobj = self.countobj.get_or_insert([0; 10]);
+        let countco = self.countco.get_or_insert([0; 10]);
+        countobj[index] = reader.g2()? as u16;
+        countco[index] = reader.g2()? as u16;
+        Ok(())
     }
 
     /// Apply Java `ObjType.method224()` to an already decoded certificate.
@@ -249,4 +317,8 @@ impl ObjType377 {
             self.team = 0;
         }
     }
+}
+
+fn empty_action_slots() -> [Option<String>; 5] {
+    [None, None, None, None, None]
 }

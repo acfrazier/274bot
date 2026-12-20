@@ -168,23 +168,29 @@ impl std::error::Error for ContentIdentityError {}
 /// Reads exactly those files. No network, fallback, write, sidecar, or
 /// process-wide memoizer. Bin records are streamed; payloads are hashed and
 /// dropped rather than retained.
-pub fn compute_decoded_content_identity(
-    revision: u16,
-    jag_dir: impl AsRef<Path>,
-    snapshot_dir: impl AsRef<Path>,
-) -> Result<DecodedContentIdentity, ContentIdentityError> {
-    let jag_dir = jag_dir.as_ref();
-    let snapshot_dir = snapshot_dir.as_ref();
+struct IdentityBuilder {
+    encoding: Vec<u8>,
+    sections: Vec<NamedSectionDigest>,
+}
 
-    let mut encoding = Vec::new();
-    encoding.extend_from_slice(FORMAT_MAGIC);
-    encoding.extend_from_slice(&FORMAT_VERSION.to_be_bytes());
-    encoding.extend_from_slice(&revision.to_be_bytes());
+impl IdentityBuilder {
+    fn new(revision: u16) -> Self {
+        let mut encoding = Vec::new();
+        encoding.extend_from_slice(FORMAT_MAGIC);
+        encoding.extend_from_slice(&FORMAT_VERSION.to_be_bytes());
+        encoding.extend_from_slice(&revision.to_be_bytes());
+        Self {
+            encoding,
+            sections: Vec::with_capacity(JAG_SECTIONS.len() + BIN_SECTIONS.len()),
+        }
+    }
 
-    let mut sections = Vec::with_capacity(JAG_SECTIONS.len() + BIN_SECTIONS.len());
-    let mut versionlist: Option<ParsedJag> = None;
-
-    for name in JAG_SECTIONS {
+    fn push_jag_section(
+        &mut self,
+        name: &str,
+        jag_dir: &Path,
+        snapshot_dir: &Path,
+    ) -> Result<Option<ParsedJag>, ContentIdentityError> {
         let path = if name == "versionlist" {
             snapshot_dir.join(name)
         } else {
@@ -201,23 +207,30 @@ pub fn compute_decoded_content_identity(
             jag_members_payload(&parsed, None)?
         };
         push_section(
-            &mut encoding,
-            &mut sections,
+            &mut self.encoding,
+            &mut self.sections,
             name,
             SectionKind::JagMembers,
             &payload,
         );
-        if name == "versionlist" {
-            versionlist = Some(parsed);
-        }
+        Ok(if name == "versionlist" {
+            Some(parsed)
+        } else {
+            None
+        })
     }
 
-    let versionlist = versionlist
-        .ok_or_else(|| ContentIdentityError::new("internal: versionlist missing after scan"))?;
-
-    for (name, file_name, version_table, crc_table) in BIN_SECTIONS {
-        let versions = version_table_values(&versionlist, version_table)?;
-        let crcs = crc_table_values(&versionlist, crc_table)?;
+    fn push_bin_section(
+        &mut self,
+        name: &str,
+        file_name: &str,
+        version_table: &str,
+        crc_table: &str,
+        versionlist: &ParsedJag,
+        snapshot_dir: &Path,
+    ) -> Result<(), ContentIdentityError> {
+        let versions = version_table_values(versionlist, version_table)?;
+        let crcs = crc_table_values(versionlist, crc_table)?;
         if crcs.len() < versions.len() {
             return Err(ContentIdentityError::new(format!(
                 "versionlist `{crc_table}` covers {} of {} `{version_table}` entries",
@@ -228,20 +241,56 @@ pub fn compute_decoded_content_identity(
         let path = snapshot_dir.join(file_name);
         let payload = bin_archive_payload(&path, &versions)?;
         push_section(
-            &mut encoding,
-            &mut sections,
+            &mut self.encoding,
+            &mut self.sections,
             name,
             SectionKind::BinArchive,
             &payload,
         );
+        Ok(())
     }
 
-    Ok(DecodedContentIdentity {
-        format: FORMAT_VERSION,
-        revision,
-        content_id: sha256(&encoding),
-        sections,
-    })
+    fn finish(self, revision: u16) -> DecodedContentIdentity {
+        DecodedContentIdentity {
+            format: FORMAT_VERSION,
+            revision,
+            content_id: sha256(&self.encoding),
+            sections: self.sections,
+        }
+    }
+}
+
+pub fn compute_decoded_content_identity(
+    revision: u16,
+    jag_dir: impl AsRef<Path>,
+    snapshot_dir: impl AsRef<Path>,
+) -> Result<DecodedContentIdentity, ContentIdentityError> {
+    let jag_dir = jag_dir.as_ref();
+    let snapshot_dir = snapshot_dir.as_ref();
+    let mut builder = IdentityBuilder::new(revision);
+    let mut versionlist: Option<ParsedJag> = None;
+
+    for name in JAG_SECTIONS {
+        if let Some(parsed) = builder.push_jag_section(name, jag_dir, snapshot_dir)? {
+            versionlist = Some(parsed);
+        }
+    }
+
+    let versionlist = versionlist
+        .ok_or_else(|| ContentIdentityError::new("internal: versionlist missing after scan"))?;
+
+    for (name, file_name, version_table, crc_table) in BIN_SECTIONS {
+        builder.push_bin_section(
+            name,
+            file_name,
+            version_table,
+            crc_table,
+            &versionlist,
+            snapshot_dir,
+        )?;
+    }
+
+    Ok(builder.finish(revision))
 }
 
 fn push_section(
@@ -285,7 +334,15 @@ struct ParsedJag {
     members: Vec<JagMember>,
 }
 
-fn parse_jag(src: &[u8]) -> Result<ParsedJag, String> {
+struct JagHeader {
+    data: Vec<u8>,
+    pos: usize,
+    members_raw: bool,
+    file_count: u16,
+    catalog_end: usize,
+}
+
+fn parse_jag_header(src: &[u8]) -> Result<JagHeader, String> {
     if src.len() < 6 {
         return Err("truncated jag header".to_string());
     }
@@ -307,18 +364,30 @@ fn parse_jag(src: &[u8]) -> Result<ParsedJag, String> {
         return Err("truncated jag file count".to_string());
     }
     let file_count = read_g2(&data, pos)?;
-    let mut pos = pos + 2;
+    let pos = pos + 2;
     let catalog_bytes = file_count as usize * 10;
     if pos + catalog_bytes > data.len() {
         return Err("truncated jag catalog".to_string());
     }
-    let mut offset = pos + catalog_bytes;
-    let mut members = Vec::with_capacity(file_count as usize);
+    Ok(JagHeader {
+        data,
+        pos,
+        members_raw,
+        file_count,
+        catalog_end: pos + catalog_bytes,
+    })
+}
+
+fn parse_jag_members(header: &JagHeader) -> Result<Vec<JagMember>, String> {
+    let data = &header.data;
+    let mut pos = header.pos;
+    let mut offset = header.catalog_end;
+    let mut members = Vec::with_capacity(header.file_count as usize);
     let mut seen = HashSet::new();
-    for _ in 0..file_count {
-        let id = read_g4_u32(&data, pos)?;
-        let unpacked = read_g3(&data, pos + 4)?;
-        let packed = read_g3(&data, pos + 7)?;
+    for _ in 0..header.file_count {
+        let id = read_g4_u32(data, pos)?;
+        let unpacked = read_g3(data, pos + 4)?;
+        let packed = read_g3(data, pos + 7)?;
         pos += 10;
         if !seen.insert(id) {
             return Err(format!("duplicate jag member id {id}"));
@@ -341,9 +410,15 @@ fn parse_jag(src: &[u8]) -> Result<ParsedJag, String> {
         });
         offset = end;
     }
+    Ok(members)
+}
+
+fn parse_jag(src: &[u8]) -> Result<ParsedJag, String> {
+    let header = parse_jag_header(src)?;
+    let members = parse_jag_members(&header)?;
     Ok(ParsedJag {
-        data,
-        members_raw,
+        data: header.data,
+        members_raw: header.members_raw,
         members,
     })
 }
@@ -470,73 +545,105 @@ struct BinRecord {
     digest: [u8; 32],
 }
 
-fn bin_archive_payload(path: &Path, versions: &[u16]) -> Result<Vec<u8>, ContentIdentityError> {
-    let mut records: BTreeMap<u32, BinRecord> = BTreeMap::new();
-    stream_bin_records(path, |id, len, digest| {
-        if records.insert(id, BinRecord { id, len, digest }).is_some() {
+struct BinArchive {
+    records: BTreeMap<u32, BinRecord>,
+    skipped_ids: Vec<u32>,
+    total: u32,
+}
+
+impl BinArchive {
+    fn load(path: &Path, versions: &[u16]) -> Result<Self, ContentIdentityError> {
+        let mut records: BTreeMap<u32, BinRecord> = BTreeMap::new();
+        stream_bin_records(path, |id, len, digest| {
+            if records.insert(id, BinRecord { id, len, digest }).is_some() {
+                return Err(ContentIdentityError::new(format!(
+                    "{}: duplicate record id {id}",
+                    path.display()
+                )));
+            }
+            Ok(())
+        })?;
+
+        let total = versions.len() as u32;
+        let mut skipped_ids: Vec<u32> = Vec::new();
+        let mut required: HashSet<u32> = HashSet::new();
+        for (index, version) in versions.iter().enumerate() {
+            let id = index as u32;
+            if *version == 0 {
+                skipped_ids.push(id);
+            } else {
+                required.insert(id);
+            }
+        }
+
+        Self::validate_records(path, &records, &required)?;
+
+        let unpacked = records.len() as u32;
+        let skipped = skipped_ids.len() as u32;
+        if total != unpacked + skipped {
             return Err(ContentIdentityError::new(format!(
-                "{}: duplicate record id {id}",
+                "{}: {total} total != {unpacked} unpacked + {skipped} skipped",
                 path.display()
             )));
+        }
+
+        Ok(Self {
+            records,
+            skipped_ids,
+            total,
+        })
+    }
+
+    fn validate_records(
+        path: &Path,
+        records: &BTreeMap<u32, BinRecord>,
+        required: &HashSet<u32>,
+    ) -> Result<(), ContentIdentityError> {
+        for id in records.keys() {
+            if !required.contains(id) {
+                return Err(ContentIdentityError::new(format!(
+                    "{}: unknown extra record id {id}",
+                    path.display()
+                )));
+            }
+        }
+        for id in required {
+            if !records.contains_key(id) {
+                return Err(ContentIdentityError::new(format!(
+                    "{}: missing required record id {id}",
+                    path.display()
+                )));
+            }
         }
         Ok(())
-    })?;
+    }
 
-    let total = versions.len() as u32;
-    let mut skipped_ids: Vec<u32> = Vec::new();
-    let mut required: HashSet<u32> = HashSet::new();
-    for (index, version) in versions.iter().enumerate() {
-        let id = index as u32;
-        if *version == 0 {
-            skipped_ids.push(id);
-        } else {
-            required.insert(id);
+    fn payload(&self) -> Vec<u8> {
+        let unpacked = self.records.len() as u32;
+        let skipped = self.skipped_ids.len() as u32;
+        let mut payload = Vec::new();
+        payload.push(BIN_LAYOUT.len() as u8);
+        payload.extend_from_slice(BIN_LAYOUT);
+        payload.extend_from_slice(&self.total.to_be_bytes());
+        payload.extend_from_slice(&unpacked.to_be_bytes());
+        payload.extend_from_slice(&skipped.to_be_bytes());
+        payload.extend_from_slice(&(self.skipped_ids.len() as u32).to_be_bytes());
+        for id in &self.skipped_ids {
+            payload.extend_from_slice(&id.to_be_bytes());
         }
-    }
-
-    for id in records.keys() {
-        if !required.contains(id) {
-            return Err(ContentIdentityError::new(format!(
-                "{}: unknown extra record id {id}",
-                path.display()
-            )));
+        payload.extend_from_slice(&(self.records.len() as u32).to_be_bytes());
+        for rec in self.records.values() {
+            payload.extend_from_slice(&rec.id.to_be_bytes());
+            payload.extend_from_slice(&rec.len.to_be_bytes());
+            payload.extend_from_slice(&rec.digest);
         }
+        payload
     }
-    for id in &required {
-        if !records.contains_key(id) {
-            return Err(ContentIdentityError::new(format!(
-                "{}: missing required record id {id}",
-                path.display()
-            )));
-        }
-    }
+}
 
-    let unpacked = records.len() as u32;
-    let skipped = skipped_ids.len() as u32;
-    if total != unpacked + skipped {
-        return Err(ContentIdentityError::new(format!(
-            "{}: {total} total != {unpacked} unpacked + {skipped} skipped",
-            path.display()
-        )));
-    }
-
-    let mut payload = Vec::new();
-    payload.push(BIN_LAYOUT.len() as u8);
-    payload.extend_from_slice(BIN_LAYOUT);
-    payload.extend_from_slice(&total.to_be_bytes());
-    payload.extend_from_slice(&unpacked.to_be_bytes());
-    payload.extend_from_slice(&skipped.to_be_bytes());
-    payload.extend_from_slice(&(skipped_ids.len() as u32).to_be_bytes());
-    for id in &skipped_ids {
-        payload.extend_from_slice(&id.to_be_bytes());
-    }
-    payload.extend_from_slice(&(records.len() as u32).to_be_bytes());
-    for rec in records.values() {
-        payload.extend_from_slice(&rec.id.to_be_bytes());
-        payload.extend_from_slice(&rec.len.to_be_bytes());
-        payload.extend_from_slice(&rec.digest);
-    }
-    Ok(payload)
+fn bin_archive_payload(path: &Path, versions: &[u16]) -> Result<Vec<u8>, ContentIdentityError> {
+    let archive = BinArchive::load(path, versions)?;
+    Ok(archive.payload())
 }
 
 fn stream_bin_records(

@@ -9,15 +9,17 @@ use super::jagfx::{JagFX, SoundPair, SoundTables};
 
 const SYNTH_CAPACITY_377: usize = 5000;
 
+fn make_empty_pair_377() -> SoundPair {
+    (
+        Arc::new((0..SYNTH_CAPACITY_377).map(|_| None).collect()),
+        Arc::new(vec![0; SYNTH_CAPACITY_377]),
+    )
+}
+
 impl JagFX {
     /// Empty Java-377-sized tables; generation scratch remains lazy.
     pub fn new_377() -> Self {
-        static EMPTY: LazyLock<SoundPair> = LazyLock::new(|| {
-            (
-                Arc::new((0..SYNTH_CAPACITY_377).map(|_| None).collect()),
-                Arc::new(vec![0; SYNTH_CAPACITY_377]),
-            )
-        });
+        static EMPTY: LazyLock<SoundPair> = LazyLock::new(make_empty_pair_377);
         Self::from_tables(EMPTY.clone())
     }
 

@@ -80,7 +80,8 @@ pub use snapshot::SnapshotExt;
 #[cfg(feature = "live")]
 pub use client::{
     login_rsa, profiling, session, sound, tls, transport, unpack, util, ClientAdoptionError,
-    ClientSessionProfile, JAVA_LOGIN_RSAE, JAVA_LOGIN_RSAN, PROD_LOGIN_RSAE, PROD_LOGIN_RSAN,
+    ClientConfigFlags, ClientSessionProfile, JAVA_LOGIN_RSAE, JAVA_LOGIN_RSAN, PROD_LOGIN_RSAE,
+    PROD_LOGIN_RSAN,
 };
 
 #[cfg(feature = "live")]

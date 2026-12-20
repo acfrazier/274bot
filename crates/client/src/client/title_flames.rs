@@ -89,6 +89,17 @@ impl TitleFlames {
     }
 
     pub fn setup_fire(&mut self, title_left: &PixMap, title_right: &PixMap) {
+        self.setup_flame_images(title_left, title_right);
+        self.setup_gradients();
+        self.flame_gradient = vec![0; 256];
+        self.flame_buffer0 = vec![0; 32768];
+        self.flame_buffer1 = vec![0; 32768];
+        self.generate_flame_cooling_map(None);
+        self.flame_buffer3 = vec![0; 32768];
+        self.flame_buffer2 = vec![0; 32768];
+    }
+
+    fn setup_flame_images(&mut self, title_left: &PixMap, title_right: &PixMap) {
         let mut flame_left = Pix32::new(FLAME_WIDTH, 265);
         let mut flame_right = Pix32::new(FLAME_WIDTH, 265);
         let n = TITLE_FLAME_PIXELS
@@ -101,58 +112,27 @@ impl TitleFlames {
         flame_right.data[..n].copy_from_slice(&title_right.pixels[..n]);
         self.flame_left = Some(flame_left);
         self.flame_right = Some(flame_right);
+    }
 
-        let mut g0 = vec![0i32; 256];
-        for (index, slot) in g0.iter_mut().enumerate().take(64) {
-            *slot = index as i32 * 262144;
-        }
-        for index in 0..64 {
-            g0[index + 64] = index as i32 * 1024 + Colour::RED;
-        }
-        for index in 0..64 {
-            g0[index + 128] = index as i32 * 4 + Colour::YELLOW;
-        }
-        for index in 0..64 {
-            g0[index + 192] = Colour::WHITE;
-        }
-
-        let mut g1 = vec![0i32; 256];
-        for (index, slot) in g1.iter_mut().enumerate().take(64) {
-            *slot = index as i32 * 1024;
-        }
-        for index in 0..64 {
-            g1[index + 64] = index as i32 * 4 + Colour::GREEN;
-        }
-        for index in 0..64 {
-            g1[index + 128] = index as i32 * 262144 + Colour::CYAN;
-        }
-        for index in 0..64 {
-            g1[index + 192] = Colour::WHITE;
-        }
-
-        let mut g2 = vec![0i32; 256];
-        for (index, slot) in g2.iter_mut().enumerate().take(64) {
-            *slot = index as i32 * 4;
-        }
-        for index in 0..64 {
-            g2[index + 64] = index as i32 * 262144 + Colour::BLUE;
-        }
-        for index in 0..64 {
-            g2[index + 128] = index as i32 * 1024 + Colour::MAGENTA;
-        }
-        for index in 0..64 {
-            g2[index + 192] = Colour::WHITE;
-        }
-
-        self.flame_gradient0 = g0;
-        self.flame_gradient1 = g1;
-        self.flame_gradient2 = g2;
-        self.flame_gradient = vec![0; 256];
-        self.flame_buffer0 = vec![0; 32768];
-        self.flame_buffer1 = vec![0; 32768];
-        self.generate_flame_cooling_map(None);
-        self.flame_buffer3 = vec![0; 32768];
-        self.flame_buffer2 = vec![0; 32768];
+    fn setup_gradients(&mut self) {
+        self.flame_gradient0 = build_gradient(&[
+            (262144, 0),
+            (1024, Colour::RED),
+            (4, Colour::YELLOW),
+            (0, Colour::WHITE),
+        ]);
+        self.flame_gradient1 = build_gradient(&[
+            (1024, 0),
+            (4, Colour::GREEN),
+            (262144, Colour::CYAN),
+            (0, Colour::WHITE),
+        ]);
+        self.flame_gradient2 = build_gradient(&[
+            (4, 0),
+            (262144, Colour::BLUE),
+            (1024, Colour::MAGENTA),
+            (0, Colour::WHITE),
+        ]);
     }
 
     pub fn start(&mut self) {
@@ -247,6 +227,15 @@ impl TitleFlames {
             return;
         }
 
+        self.add_flame_sparks();
+        self.blur_flame_buffer();
+        self.update_cooling();
+        self.apply_cooling();
+        self.update_flame_line(loop_cycle);
+        self.update_gradient_cycles();
+    }
+
+    fn add_flame_sparks(&mut self) {
         for x in 10..117 {
             let rand = self.rand(100);
             if rand < 50 {
@@ -265,7 +254,9 @@ impl TitleFlames {
                 self.flame_buffer3[index] = 192;
             }
         }
+    }
 
+    fn blur_flame_buffer(&mut self) {
         for y in 1..FLAME_HEIGHT - 1 {
             for x in 1..127 {
                 let index = (x + (y << 7)) as usize;
@@ -276,7 +267,9 @@ impl TitleFlames {
                     / 4;
             }
         }
+    }
 
+    fn update_cooling(&mut self) {
         self.cooling_cycle += 128;
         if self.cooling_cycle > self.flame_buffer0.len() as i32 {
             self.cooling_cycle -= self.flame_buffer0.len() as i32;
@@ -288,7 +281,9 @@ impl TitleFlames {
             };
             self.generate_flame_cooling_map(rune.as_ref());
         }
+    }
 
+    fn apply_cooling(&mut self) {
         let mask = (self.flame_buffer0.len() - 1) as i32;
         for y in 1..FLAME_HEIGHT - 1 {
             for x in 1..127 {
@@ -302,14 +297,18 @@ impl TitleFlames {
                 self.flame_buffer3[index] = intensity;
             }
         }
+    }
 
+    fn update_flame_line(&mut self, loop_cycle: i32) {
         self.flame_line_offset.copy_within(1.., 0);
         let last = FLAME_HEIGHT as usize - 1;
         self.flame_line_offset[last] = ((loop_cycle as f64 / 14.0).sin() * 16.0
             + (loop_cycle as f64 / 15.0).sin() * 14.0
             + (loop_cycle as f64 / 16.0).sin() * 12.0)
             as i32;
+    }
 
+    fn update_gradient_cycles(&mut self) {
         if self.flame_gradient_cycle0 > 0 {
             self.flame_gradient_cycle0 -= 4;
         }
@@ -331,12 +330,23 @@ impl TitleFlames {
             return;
         }
         self.flame_buffer0.fill(0);
+        self.randomize_cooling_map();
+        self.blur_cooling_map();
+        if let Some(image) = image {
+            self.apply_rune_mask(image);
+        }
+    }
+
+    fn randomize_cooling_map(&mut self) {
         for _ in 0..5000 {
             let rand = self.rand(FLAME_WIDTH * FLAME_HEIGHT) as usize;
             if rand < self.flame_buffer0.len() {
                 self.flame_buffer0[rand] = self.rand(256);
             }
         }
+    }
+
+    fn blur_cooling_map(&mut self) {
         for _ in 0..20 {
             for y in 1..FLAME_HEIGHT - 1 {
                 for x in 1..127 {
@@ -350,26 +360,25 @@ impl TitleFlames {
             }
             std::mem::swap(&mut self.flame_buffer0, &mut self.flame_buffer1);
         }
+    }
 
-        if let Some(image) = image {
-            let mut off = 0usize;
-            for y in 0..image.hi {
-                for x in 0..image.wi {
-                    let pix = image.data.get(off).copied().unwrap_or(0);
-                    off += 1;
-                    if pix != 0 {
-                        let x0 = x + image.xof + 16;
-                        let y0 = y + image.yof + 16;
-                        let index = (x0 + (y0 << 7)) as usize;
-                        if index < self.flame_buffer0.len() {
-                            self.flame_buffer0[index] = 0;
-                        }
+    fn apply_rune_mask(&mut self, image: &Pix8) {
+        let mut off = 0usize;
+        for y in 0..image.hi {
+            for x in 0..image.wi {
+                let pix = image.data.get(off).copied().unwrap_or(0);
+                off += 1;
+                if pix != 0 {
+                    let x0 = x + image.xof + 16;
+                    let y0 = y + image.yof + 16;
+                    let index = (x0 + (y0 << 7)) as usize;
+                    if index < self.flame_buffer0.len() {
+                        self.flame_buffer0[index] = 0;
                     }
                 }
             }
         }
     }
-
     fn draw_flames(&mut self, title_left: &mut PixMap, title_right: &mut PixMap) {
         if self.flame_gradient.is_empty()
             || self.flame_gradient0.is_empty()
@@ -525,6 +534,23 @@ impl TitleFlames {
             >> 8;
         dst_offset + 1
     }
+}
+
+fn build_gradient(steps: &[(i32, i32)]) -> Vec<i32> {
+    let mut gradient = vec![0i32; 256];
+    for (index, slot) in gradient.iter_mut().enumerate().take(64) {
+        *slot = index as i32 * steps[0].0;
+    }
+    for index in 0..64 {
+        gradient[index + 64] = index as i32 * steps[1].0 + steps[1].1;
+    }
+    for index in 0..64 {
+        gradient[index + 128] = index as i32 * steps[2].0 + steps[2].1;
+    }
+    for index in 0..64 {
+        gradient[index + 192] = steps[3].1;
+    }
+    gradient
 }
 
 #[cfg(test)]

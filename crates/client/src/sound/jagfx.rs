@@ -5,7 +5,7 @@
 //! byte writes here are bounds-guarded the same way.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use crate::io::Packet;
 use crate::sound::Tone;
@@ -36,16 +36,16 @@ pub struct JagFX {
 pub(super) type SoundPair = (Arc<Vec<Option<Sound>>>, Arc<Vec<i32>>);
 pub(super) type SoundTables = HashMap<String, SoundPair>;
 
+fn make_empty_pair() -> SoundPair {
+    (
+        Arc::new((0..SYNTH_CAPACITY).map(|_| None).collect()),
+        Arc::new(vec![0; SYNTH_CAPACITY]),
+    )
+}
+
 fn empty_table() -> SoundPair {
-    static EMPTY: OnceLock<SoundPair> = OnceLock::new();
-    EMPTY
-        .get_or_init(|| {
-            (
-                Arc::new((0..SYNTH_CAPACITY).map(|_| None).collect()),
-                Arc::new(vec![0; SYNTH_CAPACITY]),
-            )
-        })
-        .clone()
+    static EMPTY: LazyLock<SoundPair> = LazyLock::new(make_empty_pair);
+    EMPTY.clone()
 }
 
 fn unpacked_tables() -> &'static Mutex<SoundTables> {
@@ -177,6 +177,60 @@ impl JagFX {
         Some(&self.wave_buffer)
     }
 
+    fn mix_tone_into_wave(tone: &mut Tone, tone_buf: &mut [i32], wave: &mut [u8]) {
+        let tone_sample_count = ((tone.length as f64 * 22050.0) / 1000.0) as i32;
+        let start = ((tone.start as f64 * 22050.0) / 1000.0) as i32;
+        let samples = tone.generate(tone_sample_count, tone.length, tone_buf);
+
+        // TS bounds this loop to `toneSampleCount`; the scratch beyond it
+        // holds stale samples from earlier tones.
+        for (sample, &s) in samples.iter().take(tone_sample_count as usize).enumerate() {
+            // `((samples[sample] >> 8) << 24) >> 24`: the second byte of
+            // the 16-bit sample, sign-extended
+            let byte = ((s >> 8) & 0xff) as u8 as i8 as i32;
+            if let Some(slot) = wave.get_mut(sample + start as usize + 44) {
+                *slot = slot.wrapping_add(byte as u8);
+            }
+        }
+    }
+
+    fn fill_wave_silence(wave: &mut [u8], total_sample_count: i32) {
+        for sample in 44..total_sample_count + 44 {
+            if let Some(slot) = wave.get_mut(sample as usize) {
+                *slot = 128; // -128 as u8: silent PCM
+            }
+        }
+    }
+
+    fn copy_loop_tail(wave: &mut [u8], sample_count: i32, loop_stop: i32, end_offset: i32) {
+        let mut sample = sample_count - 1;
+        while sample >= loop_stop {
+            if let Some(src) = wave.get(sample as usize).copied() {
+                if let Some(slot) = wave.get_mut(sample as usize + end_offset as usize) {
+                    *slot = src;
+                }
+            }
+            sample -= 1;
+        }
+    }
+
+    fn copy_loops(wave: &mut [u8], loop_start: i32, loop_stop: i32, loop_count: i32) {
+        let mut loop_index = 1;
+        while loop_index < loop_count {
+            let offset = (loop_stop - loop_start) * loop_index;
+            let mut sample = loop_start;
+            while sample < loop_stop {
+                if let Some(src) = wave.get(sample as usize).copied() {
+                    if let Some(slot) = wave.get_mut(sample as usize + offset as usize) {
+                        *slot = src;
+                    }
+                }
+                sample += 1;
+            }
+            loop_index += 1;
+        }
+    }
+
     fn make_sound(
         sound: &mut Sound,
         tone_buf: &mut [i32],
@@ -194,7 +248,7 @@ impl JagFX {
             return 0;
         }
 
-        let mut sample_count = ((duration as f64 * 22050.0) / 1000.0) as i32;
+        let sample_count = ((duration as f64 * 22050.0) / 1000.0) as i32;
         let mut loop_start = ((sound.loop_begin as f64 * 22050.0) / 1000.0) as i32;
         let mut loop_stop = ((sound.loop_end as f64 * 22050.0) / 1000.0) as i32;
 
@@ -203,60 +257,21 @@ impl JagFX {
         }
 
         let mut total_sample_count = sample_count + (loop_stop - loop_start) * (loop_count - 1);
-        for sample in 44..total_sample_count + 44 {
-            if let Some(slot) = wave.get_mut(sample as usize) {
-                *slot = 128; // -128 as u8: silent PCM
-            }
-        }
+        Self::fill_wave_silence(wave, total_sample_count);
 
         for tone in sound.tones.iter_mut().flatten() {
-            let tone_sample_count = ((tone.length as f64 * 22050.0) / 1000.0) as i32;
-            let start = ((tone.start as f64 * 22050.0) / 1000.0) as i32;
-            let samples = tone.generate(tone_sample_count, tone.length, tone_buf);
-
-            // TS bounds this loop to `toneSampleCount`; the scratch beyond it
-            // holds stale samples from earlier tones.
-            for (sample, &s) in samples.iter().take(tone_sample_count as usize).enumerate() {
-                // `((samples[sample] >> 8) << 24) >> 24`: the second byte of
-                // the 16-bit sample, sign-extended
-                let byte = ((s >> 8) & 0xff) as u8 as i8 as i32;
-                if let Some(slot) = wave.get_mut(sample + start as usize + 44) {
-                    *slot = slot.wrapping_add(byte as u8);
-                }
-            }
+            Self::mix_tone_into_wave(tone, tone_buf, wave);
         }
 
         if loop_count > 1 {
             loop_start += 44;
             loop_stop += 44;
-            sample_count += 44;
+            let header_sample_count = sample_count + 44;
             total_sample_count += 44;
 
-            let end_offset = total_sample_count - sample_count;
-            let mut sample = sample_count - 1;
-            while sample >= loop_stop {
-                if let Some(src) = wave.get(sample as usize).copied() {
-                    if let Some(slot) = wave.get_mut(sample as usize + end_offset as usize) {
-                        *slot = src;
-                    }
-                }
-                sample -= 1;
-            }
-
-            let mut loop_index = 1;
-            while loop_index < loop_count {
-                let offset = (loop_stop - loop_start) * loop_index;
-                let mut sample = loop_start;
-                while sample < loop_stop {
-                    if let Some(src) = wave.get(sample as usize).copied() {
-                        if let Some(slot) = wave.get_mut(sample as usize + offset as usize) {
-                            *slot = src;
-                        }
-                    }
-                    sample += 1;
-                }
-                loop_index += 1;
-            }
+            let end_offset = total_sample_count - header_sample_count;
+            Self::copy_loop_tail(wave, header_sample_count, loop_stop, end_offset);
+            Self::copy_loops(wave, loop_start, loop_stop, loop_count);
 
             total_sample_count -= 44;
         }

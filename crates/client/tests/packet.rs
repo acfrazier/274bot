@@ -290,11 +290,18 @@ fn legacy_movement_reports_completion_before_return_without_changing_ciphertext(
         client
     }
     let mut plain = movement_client();
-    assert!(plain.tryMove(5, 5, 6, 5, false, 0, 0, 0, 0, 0, 0));
+    let move_args = client::TryMoveArgs {
+        src_x: 5,
+        src_z: 5,
+        dx: 6,
+        dz: 5,
+        ..client::TryMoveArgs::default()
+    };
+    assert!(plain.tryMove(move_args));
     let observer = Arc::new(RecordingObserver::default());
     let mut observed = movement_client();
     observed.out.set_observer(Some(observer.clone()));
-    assert!(observed.tryMove(5, 5, 6, 5, false, 0, 0, 0, 0, 0, 0));
+    assert!(observed.tryMove(move_args));
     assert_eq!(
         &observed.out.data()[..observed.out.pos],
         &plain.out.data()[..plain.out.pos]

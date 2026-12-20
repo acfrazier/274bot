@@ -45,7 +45,10 @@ fn profile_config(cache_dir: PathBuf, game_port: u16, asset_port: u16) -> Client
 }
 
 fn shared_client(profile: Arc<ClientSessionProfile>) -> Result<Client, String> {
-    let config = profile.client_config(true, false);
+    let config = profile.client_config(client::ClientConfigFlags {
+        members: true,
+        lowmem: false,
+    });
     Client::from_shared_with_profile(
         config,
         Arc::new(Cache::default()),
@@ -186,7 +189,10 @@ fn profile_validates_and_exposes_frozen_owned_inputs() {
     assert_eq!(profile.expected_crc(), None);
     assert_eq!(profile.content_id(), "fixture-289-a");
 
-    let client_config = profile.client_config(false, true);
+    let client_config = profile.client_config(client::ClientConfigFlags {
+        members: false,
+        lowmem: true,
+    });
     assert_eq!(client_config.host, "127.0.0.1");
     assert_eq!(client_config.port, 44594);
     assert_eq!(client_config.cache_dir, cache.to_str().unwrap());

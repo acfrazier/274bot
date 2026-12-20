@@ -3,7 +3,7 @@
 // through the `Cache`.
 use crate::config::Cache;
 use crate::dash3d::model::RenderModel;
-use crate::dash3d::{AnimFrame, Model};
+use crate::dash3d::{AnimCopyFlags, AnimFrame, Model};
 use crate::datastruct::linkable::{LinkableTrait, Links};
 use crate::render::budget::{ByteBudget, RenderLimit};
 
@@ -23,8 +23,29 @@ pub struct MapSpotAnim {
     pub min_y: i32,
 }
 
+/// Placement and timing parameters for [`MapSpotAnim::new`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapSpotAnimSpec {
+    pub id: i32,
+    pub level: i32,
+    pub x: i32,
+    pub z: i32,
+    pub y: i32,
+    pub cycle: i32,
+    pub delay: i32,
+}
+
 impl MapSpotAnim {
-    pub fn new(id: i32, level: i32, x: i32, z: i32, y: i32, cycle: i32, delay: i32) -> Self {
+    pub fn new(spec: MapSpotAnimSpec) -> Self {
+        let MapSpotAnimSpec {
+            id,
+            level,
+            x,
+            z,
+            y,
+            cycle,
+            delay,
+        } = spec;
         MapSpotAnim {
             links: Links::new(0),
             spotanim: id,
@@ -71,8 +92,14 @@ impl MapSpotAnim {
             }
         }
 
-        let mut model =
-            Model::copy_for_anim(&tmp, true, AnimFrame::animate_transparencies(frame), false);
+        let mut model = Model::copy_for_anim(
+            &tmp,
+            AnimCopyFlags {
+                share_colours: true,
+                share_alpha: AnimFrame::animate_transparencies(frame),
+                share_vertices: false,
+            },
+        );
 
         if !self.anim_complete {
             model.prepare_anim();
@@ -119,9 +146,11 @@ impl MapSpotAnim {
         }
         let mut model = Model::try_copy_for_anim(
             &base,
-            true,
-            AnimFrame::animate_transparencies(frame),
-            false,
+            AnimCopyFlags {
+                share_colours: true,
+                share_alpha: AnimFrame::animate_transparencies(frame),
+                share_vertices: false,
+            },
             budget,
         )?;
         if !self.anim_complete {
@@ -167,6 +196,14 @@ impl LinkableTrait for MapSpotAnim {
     }
 
     fn sentinel() -> Self {
-        MapSpotAnim::new(0, 0, 0, 0, 0, 0, 0)
+        MapSpotAnim::new(MapSpotAnimSpec {
+            id: 0,
+            level: 0,
+            x: 0,
+            z: 0,
+            y: 0,
+            cycle: 0,
+            delay: 0,
+        })
     }
 }

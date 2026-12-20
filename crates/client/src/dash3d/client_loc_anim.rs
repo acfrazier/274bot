@@ -169,6 +169,51 @@ impl ClientLocAnim {
         }
         Some(model)
     }
+    fn advance_anim(&mut self, cache: &Cache, loop_cycle: i32) {
+        let Some(seq_id) = self.anim else {
+            return;
+        };
+        let seq = cache.seq(seq_id);
+        let mut delta = loop_cycle - self.anim_cycle;
+        if delta > 100 && seq.loops > 0 {
+            delta = 100;
+        }
+        while delta > seq.get_delay(self.anim_frame) {
+            delta -= seq.get_delay(self.anim_frame);
+            self.anim_frame += 1;
+            if self.anim_frame < seq.num_frames {
+                continue;
+            }
+            self.anim_frame -= seq.loops;
+            if self.anim_frame < 0 || self.anim_frame >= seq.num_frames {
+                self.anim = None;
+                break;
+            }
+        }
+        self.anim_cycle = loop_cycle - delta;
+    }
+
+    fn current_frame(&self, cache: &Cache) -> i32 {
+        let Some(seq_id) = self.anim else {
+            return -1;
+        };
+        let Some(frames) = &cache.seq(seq_id).frames else {
+            return -1;
+        };
+        frames.get(self.anim_frame as usize).copied().unwrap_or(-1)
+    }
+
+    fn resolve_loc<'a>(
+        &self,
+        cache: &'a Cache,
+        varps: Option<&[i32]>,
+    ) -> Option<&'a crate::config::LocType> {
+        match varps {
+            Some(varps) => cache.resolve_loc(self.index as usize, varps),
+            None => Some(cache.loc(self.index as usize)),
+        }
+    }
+
     /// Budgeted `temp_model`: `varps` selects the current location form
     /// (revision 377) and a hidden form yields no model.
     pub fn try_get_temp_model_for_render(
@@ -178,42 +223,11 @@ impl ClientLocAnim {
         varps: Option<&[i32]>,
         budget: &ByteBudget,
     ) -> Result<Option<RenderModel>, RenderLimit> {
-        if let Some(seq_id) = self.anim {
-            let seq = cache.seq(seq_id);
-            let mut delta = loop_cycle - self.anim_cycle;
-            if delta > 100 && seq.loops > 0 {
-                delta = 100;
-            }
-            while delta > seq.get_delay(self.anim_frame) {
-                delta -= seq.get_delay(self.anim_frame);
-                self.anim_frame += 1;
-                if self.anim_frame < seq.num_frames {
-                    continue;
-                }
-                self.anim_frame -= seq.loops;
-                if self.anim_frame < 0 || self.anim_frame >= seq.num_frames {
-                    self.anim = None;
-                    break;
-                }
-            }
-            self.anim_cycle = loop_cycle - delta;
-        }
+        self.advance_anim(cache, loop_cycle);
+        let frame = self.current_frame(cache);
 
-        let mut frame = -1;
-        if let Some(seq_id) = self.anim {
-            if let Some(frames) = &cache.seq(seq_id).frames {
-                if let Some(&frame_id) = frames.get(self.anim_frame as usize) {
-                    frame = frame_id;
-                }
-            }
-        }
-
-        let loc = match varps {
-            Some(varps) => match cache.resolve_loc(self.index as usize, varps) {
-                Some(loc) => loc,
-                None => return Ok(None),
-            },
-            None => cache.loc(self.index as usize),
+        let Some(loc) = self.resolve_loc(cache, varps) else {
+            return Ok(None);
         };
         let model = loc.try_get_model_for_render(
             cache,

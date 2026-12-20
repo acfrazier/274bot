@@ -103,7 +103,14 @@ fn op_npc2_writes_opnpc2() {
 fn try_move_writes_move_gameclick() {
     let mut c = client();
     c.out.random = Some(Isaac::new(&[1, 2, 3, 4]));
-    assert!(c.tryMove(5, 5, 10, 10, true, 0, 0, 0, 0, 0, 0));
+    assert!(c.tryMove(client::TryMoveArgs {
+        src_x: 5,
+        src_z: 5,
+        dx: 10,
+        dz: 10,
+        try_nearest: true,
+        ..client::TryMoveArgs::default()
+    }));
     assert_eq!(&c.out.data()[..c.out.pos], &[13, 5, 0, 0, 10, 0, 10]);
 }
 
@@ -111,7 +118,15 @@ fn try_move_writes_move_gameclick() {
 fn try_move_type_1_writes_minimapclick_size_plus_14() {
     let mut c = client();
     c.out.random = Some(Isaac::new(&[1, 2, 3, 4]));
-    assert!(c.tryMove(5, 5, 10, 10, true, 0, 0, 0, 0, 0, 1));
+    assert!(c.tryMove(client::TryMoveArgs {
+        src_x: 5,
+        src_z: 5,
+        dx: 10,
+        dz: 10,
+        try_nearest: true,
+        move_type: 1,
+        ..client::TryMoveArgs::default()
+    }));
     // MOVE_MINIMAPCLICK id 86: (86 + -621246914) & 0xff
     let enc = (ClientProt::MOVE_MINIMAPCLICK.id.wrapping_add(-621246914)) as u8;
     assert_eq!(c.out.data()[0], enc);
@@ -124,7 +139,13 @@ fn try_move_out_of_area_destination_returns_false() {
     let mut c = client();
     c.out.random = Some(Isaac::new(&[1, 2, 3, 4]));
     // a destination outside the 104x104 build area is never reached
-    assert!(!c.tryMove(5, 5, 200, 200, false, 0, 0, 0, 0, 0, 0));
+    assert!(!c.tryMove(client::TryMoveArgs {
+        src_x: 5,
+        src_z: 5,
+        dx: 200,
+        dz: 200,
+        ..client::TryMoveArgs::default()
+    }));
     assert_eq!(c.out.pos, 0);
 }
 
@@ -173,7 +194,14 @@ fn try_move_flushes_move_gameclick_to_socket() {
     );
     c.login("bob", "pw", false).unwrap();
     assert!(c.local_player.is_some());
-    assert!(c.tryMove(5, 5, 10, 10, true, 0, 0, 0, 0, 0, 0));
+    assert!(c.tryMove(client::TryMoveArgs {
+        src_x: 5,
+        src_z: 5,
+        dx: 10,
+        dz: 10,
+        try_nearest: true,
+        ..client::TryMoveArgs::default()
+    }));
     c.game_loop();
     let bytes = rx.recv_timeout(Duration::from_secs(2)).unwrap();
     // opcode is Isaac-encoded; payload is size 5, ctrl 0, tile (10,10)

@@ -13,8 +13,9 @@
 //! off. No partial actor mutation is reproduced here.
 
 use super::entity_377::{
-    actor_target_field_matches, decode_actor_target, ActorMovement377, ActorReference377,
-    ActorTargetField377, OldVisibleActor377, NPC_NEW_INDEX_SENTINEL_377,
+    actor_target_field_matches, decode_actor_target, finish_payload, optional_id, signed_five,
+    ActorMovement377, ActorReference377, ActorTargetField377, OldVisibleActor377,
+    NPC_NEW_INDEX_SENTINEL_377,
 };
 use super::{
     require_reference, PacketContext377, PacketError377, PacketErrorKind377, PacketReader377,
@@ -108,120 +109,17 @@ pub enum NpcUpdateBlock377<'a> {
 impl<'a> NpcInfo377<'a> {
     /// Decode one complete opcode-71 payload without changing client state.
     pub(super) fn decode(p: &mut PacketReader377<'a>) -> Result<Self, PacketError377> {
-        let mut bits = p.bits();
-        let total_bits = bits.bit_position() + bits.remaining_bits();
-        let old_visible_count = bits.gbit(8)? as usize;
-        let mut old_visible = Vec::with_capacity(old_visible_count);
-        let mut updates = Vec::new();
-
-        for ordinal in 0..old_visible_count {
-            if bits.gbit(1)? == 0 {
-                old_visible.push(OldVisibleActor377 {
-                    movement: None,
-                    removed: false,
-                });
-                continue;
-            }
-            match bits.gbit(2)? {
-                0 => {
-                    old_visible.push(OldVisibleActor377 {
-                        movement: None,
-                        removed: false,
-                    });
-                    updates.push(NpcActorUpdate377 {
-                        actor: ActorReference377::OldVisible(ordinal),
-                        blocks: 0..0,
-                    });
-                }
-                1 => {
-                    let direction = bits.gbit(3)?;
-                    let update = bits.gbit(1)? != 0;
-                    old_visible.push(OldVisibleActor377 {
-                        movement: Some(ActorMovement377::Step {
-                            first_direction: direction,
-                            second_direction: None,
-                        }),
-                        removed: false,
-                    });
-                    if update {
-                        updates.push(NpcActorUpdate377 {
-                            actor: ActorReference377::OldVisible(ordinal),
-                            blocks: 0..0,
-                        });
-                    }
-                }
-                2 => {
-                    let first_direction = bits.gbit(3)?;
-                    let second_direction = bits.gbit(3)?;
-                    let update = bits.gbit(1)? != 0;
-                    old_visible.push(OldVisibleActor377 {
-                        movement: Some(ActorMovement377::Step {
-                            first_direction,
-                            second_direction: Some(second_direction),
-                        }),
-                        removed: false,
-                    });
-                    if update {
-                        updates.push(NpcActorUpdate377 {
-                            actor: ActorReference377::OldVisible(ordinal),
-                            blocks: 0..0,
-                        });
-                    }
-                }
-                3 => old_visible.push(OldVisibleActor377 {
-                    movement: None,
-                    removed: true,
-                }),
-                _ => unreachable!("two-bit old-NPC movement value"),
-            }
-        }
-
-        // Preserve Java's exact guard: bitPos + 21 < psize * 8.
-        let mut additions = Vec::new();
-        let mut seen_additions = [0u64; 256];
-        while bits.bit_position() + 21 < total_bits {
-            let index = bits.gbit(14)?;
-            if index == NPC_NEW_INDEX_SENTINEL_377 {
-                break;
-            }
-            let slot = index as usize;
-            let word = slot / 64;
-            let bit = 1u64 << (slot % 64);
-            if seen_additions[word] & bit != 0 {
-                return Err(p.invalid("duplicate_new_npc_index"));
-            }
-            seen_additions[word] |= bit;
-            let update = bits.gbit(1)? != 0;
-            let dz = signed_five(bits.gbit(5)?);
-            let dx = signed_five(bits.gbit(5)?);
-            let jump = bits.gbit(1)? != 0;
-            let definition_id = bits.gbit(13)?;
-            additions.push(NpcAddition377 {
-                index,
-                definition_id,
-                movement: ActorMovement377::Offset { dx, dz, jump },
-            });
-            if update {
-                updates.push(NpcActorUpdate377 {
-                    actor: ActorReference377::New(index),
-                    blocks: 0..0,
-                });
-            }
-        }
-        bits.access_bytes();
-
-        let mut blocks = Vec::new();
-        for update in &mut updates {
-            let start = blocks.len();
-            let mask = p.g1()?;
-            if mask & !MASK_KNOWN != 0 {
-                return Err(p.invalid("unknown_npc_update_mask"));
-            }
-            decode_npc_blocks(mask, p, &mut blocks)?;
-            update.blocks = start..blocks.len();
-        }
+        let (old_visible_count, old_visible, mut updates, additions) = {
+            let mut bits = p.bits();
+            let total_bits = bits.bit_position() + bits.remaining_bits();
+            let old_visible_count = bits.gbit(8)? as usize;
+            let (old_visible, mut updates) = decode_old_visible_npcs(&mut bits, old_visible_count)?;
+            let additions = decode_npc_additions(&mut bits, total_bits, &mut updates)?;
+            bits.access_bytes();
+            (old_visible_count, old_visible, updates, additions)
+        };
+        let blocks = decode_npc_update_blocks(p, &mut updates)?;
         finish_payload(p)?;
-
         Ok(Self {
             old_visible_count,
             old_visible,
@@ -230,114 +128,288 @@ impl<'a> NpcInfo377<'a> {
             blocks,
         })
     }
+}
 
+fn decode_old_visible_npcs(
+    bits: &mut super::BitReader377<'_, '_>,
+    old_visible_count: usize,
+) -> Result<(Vec<OldVisibleActor377>, Vec<NpcActorUpdate377>), PacketError377> {
+    let mut old_visible = Vec::with_capacity(old_visible_count);
+    let mut updates = Vec::new();
+    for ordinal in 0..old_visible_count {
+        decode_old_visible_npc(bits, ordinal, &mut old_visible, &mut updates)?;
+    }
+    Ok((old_visible, updates))
+}
+
+fn decode_old_visible_npc(
+    bits: &mut super::BitReader377<'_, '_>,
+    ordinal: usize,
+    old_visible: &mut Vec<OldVisibleActor377>,
+    updates: &mut Vec<NpcActorUpdate377>,
+) -> Result<(), PacketError377> {
+    if bits.gbit(1)? == 0 {
+        old_visible.push(OldVisibleActor377 {
+            movement: None,
+            removed: false,
+        });
+        return Ok(());
+    }
+    match bits.gbit(2)? {
+        0 => {
+            old_visible.push(OldVisibleActor377 {
+                movement: None,
+                removed: false,
+            });
+            updates.push(NpcActorUpdate377 {
+                actor: ActorReference377::OldVisible(ordinal),
+                blocks: 0..0,
+            });
+        }
+        1 => {
+            let direction = bits.gbit(3)?;
+            let update = bits.gbit(1)? != 0;
+            old_visible.push(OldVisibleActor377 {
+                movement: Some(ActorMovement377::Step {
+                    first_direction: direction,
+                    second_direction: None,
+                }),
+                removed: false,
+            });
+            if update {
+                updates.push(NpcActorUpdate377 {
+                    actor: ActorReference377::OldVisible(ordinal),
+                    blocks: 0..0,
+                });
+            }
+        }
+        2 => {
+            let first_direction = bits.gbit(3)?;
+            let second_direction = bits.gbit(3)?;
+            let update = bits.gbit(1)? != 0;
+            old_visible.push(OldVisibleActor377 {
+                movement: Some(ActorMovement377::Step {
+                    first_direction,
+                    second_direction: Some(second_direction),
+                }),
+                removed: false,
+            });
+            if update {
+                updates.push(NpcActorUpdate377 {
+                    actor: ActorReference377::OldVisible(ordinal),
+                    blocks: 0..0,
+                });
+            }
+        }
+        3 => old_visible.push(OldVisibleActor377 {
+            movement: None,
+            removed: true,
+        }),
+        _ => unreachable!("two-bit old-NPC movement value"),
+    }
+    Ok(())
+}
+
+fn decode_npc_additions(
+    bits: &mut super::BitReader377<'_, '_>,
+    total_bits: usize,
+    updates: &mut Vec<NpcActorUpdate377>,
+) -> Result<Vec<NpcAddition377>, PacketError377> {
+    let mut additions = Vec::new();
+    let mut seen_additions = [0u64; 256];
+    while bits.bit_position() + 21 < total_bits {
+        let index = bits.gbit(14)?;
+        if index == NPC_NEW_INDEX_SENTINEL_377 {
+            break;
+        }
+        let slot = index as usize;
+        let word = slot / 64;
+        let bit = 1u64 << (slot % 64);
+        if seen_additions[word] & bit != 0 {
+            return Err(bits.invalid("duplicate_new_npc_index"));
+        }
+        seen_additions[word] |= bit;
+        let update = bits.gbit(1)? != 0;
+        let dz = signed_five(bits.gbit(5)?);
+        let dx = signed_five(bits.gbit(5)?);
+        let jump = bits.gbit(1)? != 0;
+        let definition_id = bits.gbit(13)?;
+        additions.push(NpcAddition377 {
+            index,
+            definition_id,
+            movement: ActorMovement377::Offset { dx, dz, jump },
+        });
+        if update {
+            updates.push(NpcActorUpdate377 {
+                actor: ActorReference377::New(index),
+                blocks: 0..0,
+            });
+        }
+    }
+    Ok(additions)
+}
+
+fn decode_npc_update_blocks<'a>(
+    p: &mut PacketReader377<'a>,
+    updates: &mut [NpcActorUpdate377],
+) -> Result<Vec<NpcUpdateBlock377<'a>>, PacketError377> {
+    let mut blocks = Vec::new();
+    for update in updates {
+        let start = blocks.len();
+        let mask = p.g1()?;
+        if mask & !MASK_KNOWN != 0 {
+            return Err(p.invalid("unknown_npc_update_mask"));
+        }
+        decode_npc_blocks(mask, p, &mut blocks)?;
+        update.blocks = start..blocks.len();
+    }
+    Ok(blocks)
+}
+
+impl<'a> NpcInfo377<'a> {
     /// Validate old-visible membership and every referenced cache resource.
     pub(super) fn validate(
         &self,
         context: &impl PacketContext377,
     ) -> Result<(), PacketErrorKind377> {
-        use ReferenceKind377 as R;
-
-        let visible_count = context
-            .visible_npc_count()
-            .ok_or(PacketErrorKind377::InvalidValue("visible_npc_count"))?;
-        if self.old_visible_count != self.old_visible.len()
-            || self.old_visible_count > visible_count
-        {
-            return Err(PacketErrorKind377::InvalidValue("old_visible_npc_count"));
-        }
-
-        let mut additions = [0u64; 256];
-        for addition in &self.additions {
-            if addition.index < 0 || addition.index >= NPC_NEW_INDEX_SENTINEL_377 {
-                return Err(PacketErrorKind377::InvalidValue("new_npc_index"));
-            }
-            let slot = addition.index as usize;
-            let word = slot / 64;
-            let bit = 1u64 << (slot % 64);
-            if additions[word] & bit != 0 {
-                return Err(PacketErrorKind377::InvalidValue("duplicate_new_npc_index"));
-            }
-            additions[word] |= bit;
-            require_reference(context, R::Npc, addition.definition_id)?;
-        }
-
-        let mut old_updates = [0u64; 4];
-        let mut new_updates = [0u64; 256];
-        let mut next_block = 0;
-        for update in &self.updates {
-            if update.blocks.start != next_block
-                || update.blocks.start > update.blocks.end
-                || update.blocks.end > self.blocks.len()
-            {
-                return Err(PacketErrorKind377::InvalidValue("npc_update_block_range"));
-            }
-            next_block = update.blocks.end;
-            match update.actor {
-                ActorReference377::OldVisible(ordinal)
-                    if ordinal < self.old_visible_count
-                        && !self.old_visible[ordinal].removed
-                        && old_updates[ordinal / 64] & (1u64 << (ordinal % 64)) == 0 =>
-                {
-                    old_updates[ordinal / 64] |= 1u64 << (ordinal % 64);
-                }
-                ActorReference377::OldVisible(_) => {
-                    return Err(PacketErrorKind377::InvalidValue("npc_update_old_ordinal"));
-                }
-                ActorReference377::New(index)
-                    if index >= 0
-                        && (index as usize) < NPC_NEW_INDEX_SENTINEL_377 as usize
-                        && additions[index as usize / 64] & (1u64 << (index as usize % 64))
-                            != 0
-                        && new_updates[index as usize / 64] & (1u64 << (index as usize % 64))
-                            == 0 =>
-                {
-                    new_updates[index as usize / 64] |= 1u64 << (index as usize % 64);
-                }
-                ActorReference377::New(_) => {
-                    return Err(PacketErrorKind377::InvalidValue("npc_update_new_index"));
-                }
-                ActorReference377::LocalPlayer => {
-                    return Err(PacketErrorKind377::InvalidValue("npc_local_player_update"));
-                }
-            }
-            for block in &self.blocks[update.blocks.clone()] {
-                match block {
-                    NpcUpdateBlock377::ChangeType { definition_id } => {
-                        require_reference(context, R::Npc, *definition_id)?;
-                    }
-                    NpcUpdateBlock377::Animation {
-                        sequence: Some(sequence),
-                        ..
-                    } => require_reference(context, R::Sequence, *sequence)?,
-                    NpcUpdateBlock377::SpotAnimation {
-                        animation: Some(animation),
-                        ..
-                    } => require_reference(context, R::Spotanim, *animation)?,
-                    NpcUpdateBlock377::FaceEntity(target)
-                        if !actor_target_field_matches(*target) =>
-                    {
-                        return Err(PacketErrorKind377::InvalidValue("face_entity_target"));
-                    }
-                    _ => {}
-                }
-            }
-        }
-        if next_block != self.blocks.len() {
-            return Err(PacketErrorKind377::InvalidValue(
-                "unassigned_npc_update_blocks",
-            ));
-        }
-        Ok(())
+        validate_npc_old_visible(self, context)?;
+        let additions = validate_npc_additions(self, context)?;
+        validate_npc_updates(self, context, &additions)
     }
 }
 
-fn signed_five(value: i32) -> i32 {
-    if value > 15 {
-        value - 32
-    } else {
-        value
+fn validate_npc_old_visible(
+    info: &NpcInfo377<'_>,
+    context: &impl PacketContext377,
+) -> Result<(), PacketErrorKind377> {
+    let visible_count = context
+        .visible_npc_count()
+        .ok_or(PacketErrorKind377::InvalidValue("visible_npc_count"))?;
+    if info.old_visible_count != info.old_visible.len() || info.old_visible_count > visible_count {
+        return Err(PacketErrorKind377::InvalidValue("old_visible_npc_count"));
     }
+    Ok(())
+}
+
+fn validate_npc_additions(
+    info: &NpcInfo377<'_>,
+    context: &impl PacketContext377,
+) -> Result<[u64; 256], PacketErrorKind377> {
+    let mut additions = [0u64; 256];
+    for addition in &info.additions {
+        if addition.index < 0 || addition.index >= NPC_NEW_INDEX_SENTINEL_377 {
+            return Err(PacketErrorKind377::InvalidValue("new_npc_index"));
+        }
+        let slot = addition.index as usize;
+        let word = slot / 64;
+        let bit = 1u64 << (slot % 64);
+        if additions[word] & bit != 0 {
+            return Err(PacketErrorKind377::InvalidValue("duplicate_new_npc_index"));
+        }
+        additions[word] |= bit;
+        require_reference(context, ReferenceKind377::Npc, addition.definition_id)?;
+    }
+    Ok(additions)
+}
+
+fn validate_npc_updates(
+    info: &NpcInfo377<'_>,
+    context: &impl PacketContext377,
+    additions: &[u64; 256],
+) -> Result<(), PacketErrorKind377> {
+    let mut old_updates = [0u64; 4];
+    let mut new_updates = [0u64; 256];
+    let mut next_block = 0;
+    for update in &info.updates {
+        validate_npc_update_range(info, update, next_block)?;
+        next_block = update.blocks.end;
+        validate_npc_update_actor(info, update, additions, &mut old_updates, &mut new_updates)?;
+        validate_npc_update_blocks(info, context, update)?;
+    }
+    if next_block != info.blocks.len() {
+        return Err(PacketErrorKind377::InvalidValue(
+            "unassigned_npc_update_blocks",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_npc_update_range(
+    info: &NpcInfo377<'_>,
+    update: &NpcActorUpdate377,
+    next_block: usize,
+) -> Result<(), PacketErrorKind377> {
+    if update.blocks.start != next_block
+        || update.blocks.start > update.blocks.end
+        || update.blocks.end > info.blocks.len()
+    {
+        return Err(PacketErrorKind377::InvalidValue("npc_update_block_range"));
+    }
+    Ok(())
+}
+
+fn validate_npc_update_actor(
+    info: &NpcInfo377<'_>,
+    update: &NpcActorUpdate377,
+    additions: &[u64; 256],
+    old_updates: &mut [u64; 4],
+    new_updates: &mut [u64; 256],
+) -> Result<(), PacketErrorKind377> {
+    match update.actor {
+        ActorReference377::OldVisible(ordinal)
+            if ordinal < info.old_visible_count
+                && !info.old_visible[ordinal].removed
+                && old_updates[ordinal / 64] & (1u64 << (ordinal % 64)) == 0 =>
+        {
+            old_updates[ordinal / 64] |= 1u64 << (ordinal % 64);
+        }
+        ActorReference377::OldVisible(_) => {
+            return Err(PacketErrorKind377::InvalidValue("npc_update_old_ordinal"));
+        }
+        ActorReference377::New(index)
+            if index >= 0
+                && (index as usize) < NPC_NEW_INDEX_SENTINEL_377 as usize
+                && additions[index as usize / 64] & (1u64 << (index as usize % 64)) != 0
+                && new_updates[index as usize / 64] & (1u64 << (index as usize % 64)) == 0 =>
+        {
+            new_updates[index as usize / 64] |= 1u64 << (index as usize % 64);
+        }
+        ActorReference377::New(_) => {
+            return Err(PacketErrorKind377::InvalidValue("npc_update_new_index"));
+        }
+        ActorReference377::LocalPlayer => {
+            return Err(PacketErrorKind377::InvalidValue("npc_local_player_update"));
+        }
+    }
+    Ok(())
+}
+
+fn validate_npc_update_blocks(
+    info: &NpcInfo377<'_>,
+    context: &impl PacketContext377,
+    update: &NpcActorUpdate377,
+) -> Result<(), PacketErrorKind377> {
+    use ReferenceKind377 as R;
+    for block in &info.blocks[update.blocks.clone()] {
+        match block {
+            NpcUpdateBlock377::ChangeType { definition_id } => {
+                require_reference(context, R::Npc, *definition_id)?;
+            }
+            NpcUpdateBlock377::Animation {
+                sequence: Some(sequence),
+                ..
+            } => require_reference(context, R::Sequence, *sequence)?,
+            NpcUpdateBlock377::SpotAnimation {
+                animation: Some(animation),
+                ..
+            } => require_reference(context, R::Spotanim, *animation)?,
+            NpcUpdateBlock377::FaceEntity(target) if !actor_target_field_matches(*target) => {
+                return Err(PacketErrorKind377::InvalidValue("face_entity_target"));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn decode_npc_blocks<'a>(
@@ -397,18 +469,6 @@ fn decode_npc_blocks<'a>(
         });
     }
     Ok(())
-}
-
-fn optional_id(id: i32) -> Option<i32> {
-    (id != 65535).then_some(id)
-}
-
-fn finish_payload(p: &PacketReader377<'_>) -> Result<(), PacketError377> {
-    if p.remaining() == 0 {
-        Ok(())
-    } else {
-        Err(p.error(PacketErrorKind377::TrailingBytes(p.remaining())))
-    }
 }
 
 #[cfg(test)]

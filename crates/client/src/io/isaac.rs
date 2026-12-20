@@ -1,6 +1,10 @@
 // Port of `~/experiments/Server/webclient/src/io/Isaac.ts` with i32 wrapping:
 // JS `+`/`<<` become `wrapping_add`/`wrapping_shl`, `>>>` becomes a logical
 // shift on the bit pattern (`(x as u32) >> n) as i32`).
+mod isaac_round;
+
+use isaac_round::Round;
+
 #[derive(Clone)]
 pub struct Isaac {
     count: i32,
@@ -39,132 +43,40 @@ impl Isaac {
     }
 
     fn init(&mut self) {
-        let mut a = -0x61c8_8647i32;
-        let mut b = -0x61c8_8647i32;
-        let mut c = -0x61c8_8647i32;
-        let mut d = -0x61c8_8647i32;
-        let mut e = -0x61c8_8647i32;
-        let mut f = -0x61c8_8647i32;
-        let mut g = -0x61c8_8647i32;
-        let mut h = -0x61c8_8647i32;
-
+        let mut round = Round::new();
         for _ in 0..4 {
-            a ^= b.wrapping_shl(11);
-            d = d.wrapping_add(a);
-            b = b.wrapping_add(c);
-            b ^= ((c as u32) >> 2) as i32;
-            e = e.wrapping_add(b);
-            c = c.wrapping_add(d);
-            c ^= d.wrapping_shl(8);
-            f = f.wrapping_add(c);
-            d = d.wrapping_add(e);
-            d ^= ((e as u32) >> 16) as i32;
-            g = g.wrapping_add(d);
-            e = e.wrapping_add(f);
-            e ^= f.wrapping_shl(10);
-            h = h.wrapping_add(e);
-            f = f.wrapping_add(g);
-            f ^= ((g as u32) >> 4) as i32;
-            a = a.wrapping_add(f);
-            g = g.wrapping_add(h);
-            g ^= h.wrapping_shl(8);
-            b = b.wrapping_add(g);
-            h = h.wrapping_add(a);
-            h ^= ((a as u32) >> 9) as i32;
-            c = c.wrapping_add(h);
-            a = a.wrapping_add(b);
+            round.mix();
         }
-
         for i in (0..256).step_by(8) {
-            a = a.wrapping_add(self.rsl[i]);
-            b = b.wrapping_add(self.rsl[i + 1]);
-            c = c.wrapping_add(self.rsl[i + 2]);
-            d = d.wrapping_add(self.rsl[i + 3]);
-            e = e.wrapping_add(self.rsl[i + 4]);
-            f = f.wrapping_add(self.rsl[i + 5]);
-            g = g.wrapping_add(self.rsl[i + 6]);
-            h = h.wrapping_add(self.rsl[i + 7]);
-
-            a ^= b.wrapping_shl(11);
-            d = d.wrapping_add(a);
-            b = b.wrapping_add(c);
-            b ^= ((c as u32) >> 2) as i32;
-            e = e.wrapping_add(b);
-            c = c.wrapping_add(d);
-            c ^= d.wrapping_shl(8);
-            f = f.wrapping_add(c);
-            d = d.wrapping_add(e);
-            d ^= ((e as u32) >> 16) as i32;
-            g = g.wrapping_add(d);
-            e = e.wrapping_add(f);
-            e ^= f.wrapping_shl(10);
-            h = h.wrapping_add(e);
-            f = f.wrapping_add(g);
-            f ^= ((g as u32) >> 4) as i32;
-            a = a.wrapping_add(f);
-            g = g.wrapping_add(h);
-            g ^= h.wrapping_shl(8);
-            b = b.wrapping_add(g);
-            h = h.wrapping_add(a);
-            h ^= ((a as u32) >> 9) as i32;
-            c = c.wrapping_add(h);
-            a = a.wrapping_add(b);
-
-            self.mem[i] = a;
-            self.mem[i + 1] = b;
-            self.mem[i + 2] = c;
-            self.mem[i + 3] = d;
-            self.mem[i + 4] = e;
-            self.mem[i + 5] = f;
-            self.mem[i + 6] = g;
-            self.mem[i + 7] = h;
+            let values = [
+                self.rsl[i],
+                self.rsl[i + 1],
+                self.rsl[i + 2],
+                self.rsl[i + 3],
+                self.rsl[i + 4],
+                self.rsl[i + 5],
+                self.rsl[i + 6],
+                self.rsl[i + 7],
+            ];
+            round.add(&values);
+            round.mix();
+            round.store(&mut self.mem, i);
         }
-
         for i in (0..256).step_by(8) {
-            a = a.wrapping_add(self.mem[i]);
-            b = b.wrapping_add(self.mem[i + 1]);
-            c = c.wrapping_add(self.mem[i + 2]);
-            d = d.wrapping_add(self.mem[i + 3]);
-            e = e.wrapping_add(self.mem[i + 4]);
-            f = f.wrapping_add(self.mem[i + 5]);
-            g = g.wrapping_add(self.mem[i + 6]);
-            h = h.wrapping_add(self.mem[i + 7]);
-
-            a ^= b.wrapping_shl(11);
-            d = d.wrapping_add(a);
-            b = b.wrapping_add(c);
-            b ^= ((c as u32) >> 2) as i32;
-            e = e.wrapping_add(b);
-            c = c.wrapping_add(d);
-            c ^= d.wrapping_shl(8);
-            f = f.wrapping_add(c);
-            d = d.wrapping_add(e);
-            d ^= ((e as u32) >> 16) as i32;
-            g = g.wrapping_add(d);
-            e = e.wrapping_add(f);
-            e ^= f.wrapping_shl(10);
-            h = h.wrapping_add(e);
-            f = f.wrapping_add(g);
-            f ^= ((g as u32) >> 4) as i32;
-            a = a.wrapping_add(f);
-            g = g.wrapping_add(h);
-            g ^= h.wrapping_shl(8);
-            b = b.wrapping_add(g);
-            h = h.wrapping_add(a);
-            h ^= ((a as u32) >> 9) as i32;
-            c = c.wrapping_add(h);
-            a = a.wrapping_add(b);
-
-            self.mem[i] = a;
-            self.mem[i + 1] = b;
-            self.mem[i + 2] = c;
-            self.mem[i + 3] = d;
-            self.mem[i + 4] = e;
-            self.mem[i + 5] = f;
-            self.mem[i + 6] = g;
-            self.mem[i + 7] = h;
+            let values = [
+                self.mem[i],
+                self.mem[i + 1],
+                self.mem[i + 2],
+                self.mem[i + 3],
+                self.mem[i + 4],
+                self.mem[i + 5],
+                self.mem[i + 6],
+                self.mem[i + 7],
+            ];
+            round.add(&values);
+            round.mix();
+            round.store(&mut self.mem, i);
         }
-
         self.isaac();
         self.count = 256;
     }

@@ -5,6 +5,7 @@ pub mod pix3d;
 pub mod pix8;
 pub mod pixfont;
 pub mod pixmap;
+mod sprite;
 
 pub use colour::Colour;
 pub use pix2d::Pix2D;

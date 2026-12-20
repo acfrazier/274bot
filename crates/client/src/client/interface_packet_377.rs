@@ -112,197 +112,361 @@ impl<'a> InterfaceOperation377<'a> {
         opcode: u8,
         p: &mut PacketReader377<'a>,
     ) -> Result<Option<Self>, PacketError377> {
-        let operation = match opcode {
-            166 => {
-                let y = p.g2b_alt1()?;
-                let x = p.g2b_alt1()?;
-                let component = p.g2()?;
-                Self::SetPosition { component, x, y }
-            }
-            186 => {
-                let xan = p.g2_alt2()?;
-                let component = p.g2_alt3()?;
-                let zoom = p.g2_alt2()?;
-                let yan = p.g2_alt1()?;
-                Self::SetAngle {
-                    component,
-                    xan,
-                    yan,
-                    zoom,
-                }
-            }
-            216 => {
-                let model = p.g2_alt3()?;
-                let component = p.g2_alt3()?;
-                Self::SetModel { component, model }
-            }
-            162 => {
-                let npc = p.g2_alt2()?;
-                let component = p.g2_alt1()?;
-                Self::SetNpcHead { component, npc }
-            }
-            109 => Self::OpenChat { component: p.g2()? },
-            158 => Self::TutOpen {
-                component: p.g2b_alt1()?,
-            },
-            218 => Self::SetColour {
-                component: p.g2()?,
-                rgb555: p.g2_alt2()?,
-            },
-            6 => Self::NameDialog,
-            29 => Self::Close,
-            50 => Self::OpenOverlay {
-                component: p.g2b()?,
-            },
-            82 => {
-                let hidden = p.g1()? == 1;
-                let component = p.g2()?;
-                Self::SetHide { component, hidden }
-            }
-            128 => Self::OpenMainSide {
-                main: p.g2_alt2()?,
-                side: p.g2_alt3()?,
-            },
-            58 => Self::CountDialog,
-            252 => {
-                let tab = p.g1_alt2()?;
-                if tab > 14 {
-                    return Err(p.invalid("tab_index"));
-                }
-                Self::SetTabActive { tab }
-            }
-            255 => Self::SetPlayerHead {
-                component: p.g2_alt3()?,
-            },
-            159 => Self::OpenMain {
-                component: p.g2_alt3()?,
-            },
-            246 => Self::OpenSide {
-                component: p.g2_alt3()?,
-            },
-            21 => {
-                let divisor = p.g2()?;
-                let object = p.g2_alt1()?;
-                let component = p.g2_alt3()?;
-                if object != 0xFFFF && divisor == 0 {
-                    return Err(p.invalid("object_divisor"));
-                }
-                Self::SetObject {
-                    component,
-                    object,
-                    divisor,
-                }
-            }
-            2 => Self::SetAnim {
-                component: p.g2_alt3()?,
-                sequence: p.g2b_alt2()?,
-            },
-            10 => {
-                let tab = p.g1_alt3()?;
-                let component = p.g2_alt2()?;
-                if tab > 14 {
-                    return Err(p.invalid("tab_index"));
-                }
-                let component = if component == 0xFFFF { -1 } else { component };
-                Self::SetTab { tab, component }
-            }
-            238 => Self::TutFlash { tab: p.g1()? },
-            253 => Self::OpenFull {
-                overlay: p.g2_alt1()?,
-                main: p.g2_alt2()?,
-            },
-            18 => {
-                let high = p.g2()?;
-                let component = p.g2_alt2()?;
-                let low = p.g2_alt1()?;
-                // Keep the exact Java expression and 32-bit representation.
-                let packed = (high << 16) + low;
-                Self::SetRotation { component, packed }
-            }
-            232 => Self::SetText {
-                component: p.g2_alt3()?,
-                text: p.gjstr()?,
-            },
-            200 => Self::SetScrollPos {
-                component: p.g2()?,
-                position: p.g2_alt3()?,
-            },
-            _ => return Ok(None),
-        };
-        Ok(Some(operation))
+        decode_opcode(opcode, p)
     }
 
     /// Validate resource references after decoding and before a packet can be
     /// handed off. This only reads the supplied context.
     pub fn validate(&self, context: &impl PacketContext377) -> Result<(), PacketErrorKind377> {
-        match self {
-            Self::SetPosition { component, .. }
-            | Self::SetAngle { component, .. }
-            | Self::SetColour { component, .. }
-            | Self::SetHide { component, .. }
-            | Self::SetPlayerHead { component }
-            | Self::SetText { component, .. }
-            | Self::SetScrollPos { component, .. }
-            | Self::SetRotation { component, .. } => {
-                require_reference(context, ReferenceKind377::Component, *component)
-            }
-            Self::SetModel { component, model } => {
-                require_reference(context, ReferenceKind377::Component, *component)?;
-                require_reference(context, ReferenceKind377::Model, *model)
-            }
-            Self::SetNpcHead { component, npc } => {
-                require_reference(context, ReferenceKind377::Component, *component)?;
-                require_reference(context, ReferenceKind377::Npc, *npc)
-            }
-            Self::OpenChat { component }
-            | Self::OpenMain { component }
-            | Self::OpenSide { component } => {
-                require_reference(context, ReferenceKind377::Component, *component)
-            }
-            Self::TutOpen { component } | Self::OpenOverlay { component } => {
-                if *component != -1 {
-                    require_reference(context, ReferenceKind377::Component, *component)?;
-                }
-                Ok(())
-            }
-            Self::OpenMainSide { main, side } => {
-                require_reference(context, ReferenceKind377::Component, *main)?;
-                require_reference(context, ReferenceKind377::Component, *side)
-            }
-            Self::SetObject {
-                component, object, ..
-            } => {
-                require_reference(context, ReferenceKind377::Component, *component)?;
-                if *object != 0xFFFF {
-                    require_reference(context, ReferenceKind377::Object, *object)?;
-                }
-                Ok(())
-            }
-            Self::SetAnim {
-                component,
-                sequence,
-            } => {
-                require_reference(context, ReferenceKind377::Component, *component)?;
-                if *sequence != -1 {
-                    require_reference(context, ReferenceKind377::Sequence, *sequence)?;
-                }
-                Ok(())
-            }
-            Self::SetTab { component, .. } => {
-                if *component != -1 {
-                    require_reference(context, ReferenceKind377::Component, *component)?;
-                }
-                Ok(())
-            }
-            Self::OpenFull { overlay, main } => {
-                require_reference(context, ReferenceKind377::Component, *overlay)?;
-                require_reference(context, ReferenceKind377::Component, *main)
-            }
-            Self::NameDialog
-            | Self::Close
-            | Self::CountDialog
-            | Self::SetTabActive { .. }
-            | Self::TutFlash { .. } => Ok(()),
-        }
+        validate_operation(self, context)
     }
+}
+
+fn decode_opcode<'a>(
+    opcode: u8,
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    match opcode {
+        166 => decode_set_position(p).map(Some),
+        186 => decode_set_angle(p).map(Some),
+        216 => decode_set_model(p).map(Some),
+        162 => decode_set_npc_head(p).map(Some),
+        21 => decode_set_object(p).map(Some),
+        10 => decode_set_tab(p).map(Some),
+        18 => decode_set_rotation(p).map(Some),
+        _ => decode_rest(opcode, p),
+    }
+}
+
+fn decode_rest<'a>(
+    opcode: u8,
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    match opcode {
+        6 => Ok(Some(InterfaceOperation377::NameDialog)),
+        29 => Ok(Some(InterfaceOperation377::Close)),
+        58 => Ok(Some(InterfaceOperation377::CountDialog)),
+        _ => decode_named(opcode, p),
+    }
+}
+
+fn decode_named<'a>(
+    opcode: u8,
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    match opcode {
+        109 => decode_open_chat(p),
+        158 => decode_tut_open(p),
+        218 => decode_set_colour(p),
+        50 => decode_open_overlay(p),
+        82 => decode_set_hide(p),
+        128 => decode_open_main_side(p),
+        252 => decode_set_tab_active(p),
+        255 => decode_set_player_head(p),
+        _ => decode_named_b(opcode, p),
+    }
+}
+
+fn decode_named_b<'a>(
+    opcode: u8,
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    match opcode {
+        159 => decode_open_main(p),
+        246 => decode_open_side(p),
+        2 => decode_set_anim(p),
+        238 => decode_tut_flash(p),
+        253 => decode_open_full(p),
+        232 => decode_set_text(p),
+        200 => decode_set_scroll_pos(p),
+        _ => Ok(None),
+    }
+}
+
+fn decode_open_chat<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    p.g2()
+        .map(|c| Some(InterfaceOperation377::OpenChat { component: c }))
+}
+
+fn decode_tut_open<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    p.g2b_alt1()
+        .map(|c| Some(InterfaceOperation377::TutOpen { component: c }))
+}
+
+fn decode_set_colour<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    let component = p.g2()?;
+    let rgb555 = p.g2_alt2()?;
+    Ok(Some(InterfaceOperation377::SetColour { component, rgb555 }))
+}
+
+fn decode_open_overlay<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    p.g2b()
+        .map(|c| Some(InterfaceOperation377::OpenOverlay { component: c }))
+}
+
+fn decode_set_hide<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    let hidden = p.g1()? == 1;
+    let component = p.g2()?;
+    Ok(Some(InterfaceOperation377::SetHide { component, hidden }))
+}
+
+fn decode_open_main_side<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    let main = p.g2_alt2()?;
+    let side = p.g2_alt3()?;
+    Ok(Some(InterfaceOperation377::OpenMainSide { main, side }))
+}
+
+fn decode_set_tab_active<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    let tab = p.g1_alt2()?;
+    if tab > 14 {
+        Err(p.invalid("tab_index"))
+    } else {
+        Ok(Some(InterfaceOperation377::SetTabActive { tab }))
+    }
+}
+
+fn decode_set_player_head<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    p.g2_alt3()
+        .map(|c| Some(InterfaceOperation377::SetPlayerHead { component: c }))
+}
+
+fn decode_open_main<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    p.g2_alt3()
+        .map(|c| Some(InterfaceOperation377::OpenMain { component: c }))
+}
+
+fn decode_open_side<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    p.g2_alt3()
+        .map(|c| Some(InterfaceOperation377::OpenSide { component: c }))
+}
+
+fn decode_set_anim<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    let component = p.g2_alt3()?;
+    let sequence = p.g2b_alt2()?;
+    Ok(Some(InterfaceOperation377::SetAnim {
+        component,
+        sequence,
+    }))
+}
+
+fn decode_tut_flash<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    p.g1()
+        .map(|t| Some(InterfaceOperation377::TutFlash { tab: t }))
+}
+
+fn decode_open_full<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    let overlay = p.g2_alt1()?;
+    let main = p.g2_alt2()?;
+    Ok(Some(InterfaceOperation377::OpenFull { overlay, main }))
+}
+
+fn decode_set_text<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    let component = p.g2_alt3()?;
+    let text = p.gjstr()?;
+    Ok(Some(InterfaceOperation377::SetText { component, text }))
+}
+
+fn decode_set_scroll_pos<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<Option<InterfaceOperation377<'a>>, PacketError377> {
+    let component = p.g2()?;
+    let position = p.g2_alt3()?;
+    Ok(Some(InterfaceOperation377::SetScrollPos {
+        component,
+        position,
+    }))
+}
+
+fn decode_set_position<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<InterfaceOperation377<'a>, PacketError377> {
+    let y = p.g2b_alt1()?;
+    let x = p.g2b_alt1()?;
+    let component = p.g2()?;
+    Ok(InterfaceOperation377::SetPosition { component, x, y })
+}
+
+fn decode_set_angle<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<InterfaceOperation377<'a>, PacketError377> {
+    let xan = p.g2_alt2()?;
+    let component = p.g2_alt3()?;
+    let zoom = p.g2_alt2()?;
+    let yan = p.g2_alt1()?;
+    Ok(InterfaceOperation377::SetAngle {
+        component,
+        xan,
+        yan,
+        zoom,
+    })
+}
+
+fn decode_set_model<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<InterfaceOperation377<'a>, PacketError377> {
+    let model = p.g2_alt3()?;
+    let component = p.g2_alt3()?;
+    Ok(InterfaceOperation377::SetModel { component, model })
+}
+
+fn decode_set_npc_head<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<InterfaceOperation377<'a>, PacketError377> {
+    let npc = p.g2_alt2()?;
+    let component = p.g2_alt1()?;
+    Ok(InterfaceOperation377::SetNpcHead { component, npc })
+}
+
+fn decode_set_object<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<InterfaceOperation377<'a>, PacketError377> {
+    let divisor = p.g2()?;
+    let object = p.g2_alt1()?;
+    let component = p.g2_alt3()?;
+    if object != 0xFFFF && divisor == 0 {
+        return Err(p.invalid("object_divisor"));
+    }
+    Ok(InterfaceOperation377::SetObject {
+        component,
+        object,
+        divisor,
+    })
+}
+
+fn decode_set_tab<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<InterfaceOperation377<'a>, PacketError377> {
+    let tab = p.g1_alt3()?;
+    let component = p.g2_alt2()?;
+    if tab > 14 {
+        return Err(p.invalid("tab_index"));
+    }
+    let component = if component == 0xFFFF { -1 } else { component };
+    Ok(InterfaceOperation377::SetTab { tab, component })
+}
+
+fn decode_set_rotation<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<InterfaceOperation377<'a>, PacketError377> {
+    let high = p.g2()?;
+    let component = p.g2_alt2()?;
+    let low = p.g2_alt1()?;
+    let packed = (high << 16) + low;
+    Ok(InterfaceOperation377::SetRotation { component, packed })
+}
+
+fn validate_operation(
+    op: &InterfaceOperation377<'_>,
+    context: &impl PacketContext377,
+) -> Result<(), PacketErrorKind377> {
+    match op {
+        InterfaceOperation377::SetPosition { component, .. }
+        | InterfaceOperation377::SetAngle { component, .. }
+        | InterfaceOperation377::SetColour { component, .. }
+        | InterfaceOperation377::SetHide { component, .. }
+        | InterfaceOperation377::SetPlayerHead { component }
+        | InterfaceOperation377::SetText { component, .. }
+        | InterfaceOperation377::SetScrollPos { component, .. }
+        | InterfaceOperation377::SetRotation { component, .. }
+        | InterfaceOperation377::OpenChat { component }
+        | InterfaceOperation377::OpenMain { component }
+        | InterfaceOperation377::OpenSide { component } => {
+            require_reference(context, ReferenceKind377::Component, *component)
+        }
+        InterfaceOperation377::SetModel { component, model } => {
+            require_reference(context, ReferenceKind377::Component, *component)?;
+            require_reference(context, ReferenceKind377::Model, *model)
+        }
+        InterfaceOperation377::SetNpcHead { component, npc } => {
+            require_reference(context, ReferenceKind377::Component, *component)?;
+            require_reference(context, ReferenceKind377::Npc, *npc)
+        }
+        InterfaceOperation377::TutOpen { component }
+        | InterfaceOperation377::OpenOverlay { component }
+        | InterfaceOperation377::SetTab { component, .. } => {
+            validate_optional_component(context, *component)
+        }
+        InterfaceOperation377::OpenMainSide { main, side } => {
+            require_reference(context, ReferenceKind377::Component, *main)?;
+            require_reference(context, ReferenceKind377::Component, *side)
+        }
+        InterfaceOperation377::SetObject {
+            component, object, ..
+        } => validate_object(context, *component, *object),
+        InterfaceOperation377::SetAnim {
+            component,
+            sequence,
+        } => validate_anim(context, *component, *sequence),
+        InterfaceOperation377::OpenFull { overlay, main } => {
+            require_reference(context, ReferenceKind377::Component, *overlay)?;
+            require_reference(context, ReferenceKind377::Component, *main)
+        }
+        InterfaceOperation377::NameDialog
+        | InterfaceOperation377::Close
+        | InterfaceOperation377::CountDialog
+        | InterfaceOperation377::SetTabActive { .. }
+        | InterfaceOperation377::TutFlash { .. } => Ok(()),
+    }
+}
+
+fn validate_object(
+    context: &impl PacketContext377,
+    component: i32,
+    object: i32,
+) -> Result<(), PacketErrorKind377> {
+    require_reference(context, ReferenceKind377::Component, component)?;
+    if object != 0xFFFF {
+        require_reference(context, ReferenceKind377::Object, object)?;
+    }
+    Ok(())
+}
+
+fn validate_anim(
+    context: &impl PacketContext377,
+    component: i32,
+    sequence: i32,
+) -> Result<(), PacketErrorKind377> {
+    require_reference(context, ReferenceKind377::Component, component)?;
+    if sequence != -1 {
+        require_reference(context, ReferenceKind377::Sequence, sequence)?;
+    }
+    Ok(())
+}
+
+fn validate_optional_component(
+    context: &impl PacketContext377,
+    component: i32,
+) -> Result<(), PacketErrorKind377> {
+    if component != -1 {
+        require_reference(context, ReferenceKind377::Component, component)?;
+    }
+    Ok(())
 }

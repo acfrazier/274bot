@@ -304,8 +304,10 @@ mod device {
                                 &midi,
                                 &waves,
                                 &fade,
-                                src_rate,
-                                dst_rate,
+                                BufferRates {
+                                    source: src_rate,
+                                    destination: dst_rate,
+                                },
                             );
                         }
                     },
@@ -372,71 +374,126 @@ mod device {
         }
     }
 
-    /// Fill one output buffer from the shared client state, locking each
-    /// piece only for the work that needs it: the fade clock (step + gain),
-    /// the synth render (the one potentially slow call), and the wave
-    /// playback cursor/mix. `scratch` is preallocated on the caller so the
-    /// steady-state callback never allocates; it only grows when the device
-    /// changes its buffer size.
+    #[derive(Clone, Copy)]
+    struct BufferRates {
+        source: u32,
+        destination: u32,
+    }
+
+    #[derive(Clone, Copy)]
+    struct MixSettings {
+        gain: f32,
+        input_frames: usize,
+        output_frames: usize,
+        rates: BufferRates,
+        wave_gain: f32,
+    }
+
+    fn input_frames(out_frames: usize, rates: BufferRates) -> usize {
+        if rates.source == rates.destination {
+            out_frames
+        } else {
+            // +1 neighbor for linear interpolation at the last output frame.
+            ((out_frames as u64 * rates.source as u64) / rates.destination as u64) as usize + 2
+        }
+    }
+
+    fn step_fade(fade: &Mutex<Fade>, out_frames: usize, dst_rate: u32) -> f32 {
+        let mut fade = fade.lock().expect("audio fade lock poisoned");
+        fade.step_ms((out_frames as u64 * 1000) / dst_rate.max(1) as u64);
+        fade.gain()
+    }
+
     fn fill_buffer(
         data: &mut [i16],
         scratch: &mut Vec<f32>,
         midi: &Mutex<dyn Midi>,
         waves: &Mutex<WavePlayback>,
         fade: &Mutex<Fade>,
-        src_rate: u32,
-        dst_rate: u32,
+        rates: BufferRates,
     ) {
         let out_frames = data.len() / 2;
-        let in_frames = if src_rate == dst_rate {
-            out_frames
-        } else {
-            // +1 neighbor for linear interpolation at the last output frame.
-            ((out_frames as u64 * src_rate as u64) / dst_rate as u64) as usize + 2
-        };
+        let in_frames = input_frames(out_frames, rates);
         if scratch.len() < in_frames * 2 {
             scratch.resize(in_frames * 2, 0.0);
         }
         // Fade clock follows wall-clock of the output buffer.
-        let gain = {
-            let mut fade = fade.lock().expect("audio fade lock poisoned");
-            fade.step_ms((out_frames as u64 * 1000) / dst_rate.max(1) as u64);
-            fade.gain()
-        };
+        let gain = step_fade(fade, out_frames, rates.destination);
         let (left, rest) = scratch.split_at_mut(in_frames);
         let right = &mut rest[..in_frames];
         {
             let mut midi = midi.lock().expect("audio midi lock poisoned");
             midi.render(left, right);
         }
-        {
-            let mut waves = waves.lock().expect("audio waves lock poisoned");
-            let wave_gain = waves.gain();
-            if src_rate == dst_rate {
-                for (frame, out) in data.as_chunks_mut::<2>().0.iter_mut().enumerate() {
-                    let w = waves.sample(frame) as f32 * wave_gain;
-                    out[0] = (left[frame] * gain * 32767.0 + w).clamp(-32768.0, 32767.0) as i16;
-                    out[1] = (right[frame] * gain * 32767.0 + w).clamp(-32768.0, 32767.0) as i16;
-                }
-                waves.advance(out_frames);
-            } else {
-                for (frame, out) in data.as_chunks_mut::<2>().0.iter_mut().enumerate() {
-                    let src_pos = frame as f32 * src_rate as f32 / dst_rate as f32;
-                    let source_index = src_pos as usize;
-                    let frac = src_pos - source_index as f32;
-                    let i1 = (source_index + 1).min(in_frames.saturating_sub(1));
-                    let i = source_index.min(in_frames.saturating_sub(1));
-                    let l = left[i] * (1.0 - frac) + left[i1] * frac;
-                    let r = right[i] * (1.0 - frac) + right[i1] * frac;
-                    let w = waves.sample(source_index) as f32 * wave_gain;
-                    out[0] = (l * gain * 32767.0 + w).clamp(-32768.0, 32767.0) as i16;
-                    out[1] = (r * gain * 32767.0 + w).clamp(-32768.0, 32767.0) as i16;
-                }
-                let source_frames =
-                    (out_frames as u64 * src_rate as u64 / dst_rate.max(1) as u64) as usize;
-                waves.advance(source_frames);
-            }
+        let mut waves = waves.lock().expect("audio waves lock poisoned");
+        let settings = MixSettings {
+            gain,
+            input_frames: in_frames,
+            output_frames: out_frames,
+            rates,
+            wave_gain: waves.gain(),
+        };
+        mix_output(data, &mut waves, left, right, settings);
+    }
+
+    fn mix_output(
+        data: &mut [i16],
+        waves: &mut WavePlayback,
+        left: &[f32],
+        right: &[f32],
+        settings: MixSettings,
+    ) {
+        if settings.rates.source == settings.rates.destination {
+            mix_direct(data, waves, left, right, settings);
+        } else {
+            mix_resampled(data, waves, left, right, settings);
         }
+    }
+
+    fn mix_direct(
+        data: &mut [i16],
+        waves: &mut WavePlayback,
+        left: &[f32],
+        right: &[f32],
+        settings: MixSettings,
+    ) {
+        for (frame, out) in data.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            let w = waves.sample(frame) as f32 * settings.wave_gain;
+            out[0] = (left[frame] * settings.gain * 32767.0 + w).clamp(-32768.0, 32767.0) as i16;
+            out[1] = (right[frame] * settings.gain * 32767.0 + w).clamp(-32768.0, 32767.0) as i16;
+        }
+        waves.advance(settings.output_frames);
+    }
+
+    fn mix_resampled(
+        data: &mut [i16],
+        waves: &mut WavePlayback,
+        left: &[f32],
+        right: &[f32],
+        settings: MixSettings,
+    ) {
+        let MixSettings {
+            gain,
+            input_frames: in_frames,
+            output_frames: out_frames,
+            rates,
+            wave_gain,
+        } = settings;
+        for (frame, out) in data.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            let src_pos = frame as f32 * rates.source as f32 / rates.destination as f32;
+            let source_index = src_pos as usize;
+            let frac = src_pos - source_index as f32;
+            let i1 = (source_index + 1).min(in_frames.saturating_sub(1));
+            let i = source_index.min(in_frames.saturating_sub(1));
+            let l = left[i] * (1.0 - frac) + left[i1] * frac;
+            let r = right[i] * (1.0 - frac) + right[i1] * frac;
+            let w = waves.sample(source_index) as f32 * wave_gain;
+            out[0] = (l * gain * 32767.0 + w).clamp(-32768.0, 32767.0) as i16;
+            out[1] = (r * gain * 32767.0 + w).clamp(-32768.0, 32767.0) as i16;
+        }
+        let source_frames =
+            (out_frames as u64 * rates.source as u64 / rates.destination.max(1) as u64) as usize;
+        waves.advance(source_frames);
     }
 
     #[cfg(test)]
@@ -475,8 +532,10 @@ mod device {
                 &midi,
                 &waves,
                 &fade,
-                SAMPLE_RATE,
-                SAMPLE_RATE,
+                BufferRates {
+                    source: SAMPLE_RATE,
+                    destination: SAMPLE_RATE,
+                },
             );
             // Fade gain 1.0 (midivol 0) × 0.5 × 32767 — no extra mix scale.
             assert_eq!(data, vec![16383, 16383, 16383, 16383]);
@@ -496,8 +555,10 @@ mod device {
                 &midi,
                 &waves,
                 &fade,
-                SAMPLE_RATE,
-                SAMPLE_RATE,
+                BufferRates {
+                    source: SAMPLE_RATE,
+                    destination: SAMPLE_RATE,
+                },
             );
             // 32767 + 500 clips to 32767; 32767 + (-32768) = -1
             assert_eq!(data, vec![32767, 32767, -1, -1]);
@@ -514,8 +575,10 @@ mod device {
                 &midi,
                 &waves,
                 &fade,
-                SAMPLE_RATE,
-                SAMPLE_RATE,
+                BufferRates {
+                    source: SAMPLE_RATE,
+                    destination: SAMPLE_RATE,
+                },
             );
             assert_eq!(replayed, data, "wavereplay must restart retained PCM");
         }
@@ -537,8 +600,10 @@ mod device {
                 &midi,
                 &waves,
                 &fade,
-                SAMPLE_RATE,
-                SAMPLE_RATE,
+                BufferRates {
+                    source: SAMPLE_RATE,
+                    destination: SAMPLE_RATE,
+                },
             );
 
             assert_eq!(data, vec![6309, 6309, -6309, -6309]);
@@ -559,8 +624,10 @@ mod device {
                 &midi,
                 &waves,
                 &fade,
-                SAMPLE_RATE,
-                SAMPLE_RATE,
+                BufferRates {
+                    source: SAMPLE_RATE,
+                    destination: SAMPLE_RATE,
+                },
             );
             // waves still mix; the synth path is muted
             assert_eq!(data, vec![1000, 1000, 1000, 1000]);

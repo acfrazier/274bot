@@ -10,7 +10,6 @@ use super::{KISS_VERSION, Options, Step};
 
 const KISS_IGNORE_PREFIXES: &[&str] = &[
     "vendor",
-    "crates/client",
     "crates/script-js/schema/generated",
     "crates/script-js/tests/upstream",
 ];

@@ -13,7 +13,7 @@ pub use isaac::Isaac;
 pub mod jagfile;
 pub use jagfile::JagFile;
 pub mod ondemand;
-pub use ondemand::{OnDemand, OnDemandBinding, OnDemandProvider, OnDemandRequest};
+pub use ondemand::{OnDemand, OnDemandBinding, OnDemandProvider, OnDemandRequest, PrefetchMode};
 pub mod packet;
 pub use packet::{Packet, PacketObserver};
 pub mod revision;

@@ -136,7 +136,7 @@ impl<T: LinkableTrait> LinkList<T> {
         Some(self.arena.get_mut(tail))
     }
 
-    pub fn next_node(&mut self) -> Option<&mut T> {
+    fn advance_cursor(&mut self, next: bool) -> Option<&mut T> {
         let node = self.cursor?;
         let s = self.sentinel;
         if node == s {
@@ -144,22 +144,18 @@ impl<T: LinkableTrait> LinkList<T> {
             self.last = None;
             return None;
         }
-        self.cursor = self.arena.get(node).links().next;
+        let links = self.arena.get(node).links();
+        self.cursor = if next { links.next } else { links.prev };
         self.last = Some(node);
         Some(self.arena.get_mut(node))
     }
 
+    pub fn next_node(&mut self) -> Option<&mut T> {
+        self.advance_cursor(true)
+    }
+
     pub fn prev(&mut self) -> Option<&mut T> {
-        let node = self.cursor?;
-        let s = self.sentinel;
-        if node == s {
-            self.cursor = None;
-            self.last = None;
-            return None;
-        }
-        self.cursor = self.arena.get(node).links().prev;
-        self.last = Some(node);
-        Some(self.arena.get_mut(node))
+        self.advance_cursor(false)
     }
 
     /// Immutable walk of the `next` chain from head to tail, the same order

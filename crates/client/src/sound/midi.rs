@@ -408,6 +408,16 @@ mod rusty {
             .map(Arc::new)
     }
 
+    fn prepare_deferred_song(font: Option<Arc<SoundFont>>, song: Arc<MidiFile>) -> PreparedSong {
+        let sequencer = font.and_then(|font| sequencer_from_font(&font));
+        let outcome = if sequencer.is_some() {
+            Outcome::Song(song)
+        } else {
+            Outcome::Silent
+        };
+        PreparedSong(Box::new(Prepared { sequencer, outcome }))
+    }
+
     impl Midi for RustyMidi {
         fn play(&mut self, data: &[u8], volume: i32, fading: bool) -> bool {
             let prepared = prepare(&self.cache_dir, self.sequencer.is_none(), data);
@@ -444,15 +454,7 @@ mod rusty {
             // `FONT.get()` never blocks: ready means loaded or known missing.
             let font = FONT.get()?.clone();
             let song = self.deferred.take()?;
-            Some(Box::new(move || {
-                let sequencer = font.and_then(|font| sequencer_from_font(&font));
-                let outcome = if sequencer.is_some() {
-                    Outcome::Song(song)
-                } else {
-                    Outcome::Silent
-                };
-                PreparedSong(Box::new(Prepared { sequencer, outcome }))
-            }))
+            Some(Box::new(move || prepare_deferred_song(font, song)))
         }
 
         fn stop(&mut self) {

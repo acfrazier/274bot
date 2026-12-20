@@ -279,7 +279,10 @@ fn profiled_client(port: u16) -> Client {
         .expect("session profile config is valid"),
     );
     Client::from_shared_with_profile(
-        profile.client_config(true, false),
+        profile.client_config(client::ClientConfigFlags {
+            members: true,
+            lowmem: false,
+        }),
         Arc::new(Cache::default()),
         Arc::new(Vec::new()),
         Arc::new(Vec::new()),

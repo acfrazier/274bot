@@ -1,7 +1,7 @@
 //! Pure-Rust TLS client transport backed by `rustls` (`ring` + `rustls-platform-verifier`).
 
 use std::io::{self, Read, Write};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock};
 
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
@@ -11,9 +11,14 @@ use rustls_platform_verifier::BuilderVerifierExt;
 pub type TlsStream<S> = StreamOwned<ClientConnection, S>;
 
 /// Cached process-wide client TLS configuration using the OS trust store.
+fn build_platform_config_string() -> Result<Arc<ClientConfig>, String> {
+    build_platform_config().map_err(|error| error.to_string())
+}
+
 pub fn platform_client_config() -> io::Result<Arc<ClientConfig>> {
-    static CONFIG: OnceLock<Result<Arc<ClientConfig>, String>> = OnceLock::new();
-    match CONFIG.get_or_init(|| build_platform_config().map_err(|e| e.to_string())) {
+    static CONFIG: LazyLock<Result<Arc<ClientConfig>, String>> =
+        LazyLock::new(build_platform_config_string);
+    match &*CONFIG {
         Ok(cfg) => Ok(Arc::clone(cfg)),
         Err(msg) => Err(io::Error::other(msg.clone())),
     }

@@ -50,55 +50,83 @@ impl SeqType377 {
         let mut seq = Self::default();
         loop {
             let code = dat.g1()?;
-            match code {
-                0 => break,
-                1 => {
-                    seq.num_frames = dat.g1()?;
-                    seq.frames = Vec::with_capacity(seq.num_frames as usize);
-                    seq.iframes = Vec::with_capacity(seq.num_frames as usize);
-                    seq.delay = Vec::with_capacity(seq.num_frames as usize);
-                    for _ in 0..seq.num_frames {
-                        seq.frames.push(dat.g2()?);
-                        let iframe = dat.g2()?;
-                        seq.iframes.push(if iframe == 65535 { -1 } else { iframe });
-                        seq.delay.push(dat.g2()?);
-                    }
-                }
-                2 => seq.loops = dat.g2()?,
-                3 => {
-                    let count = dat.g1()?;
-                    let mut walkmerge = Vec::with_capacity(count as usize + 1);
-                    for _ in 0..count {
-                        walkmerge.push(dat.g1()?);
-                    }
-                    walkmerge.push(9_999_999);
-                    seq.walkmerge = Some(walkmerge);
-                }
-                4 => seq.reachforward = true,
-                5 => seq.priority = dat.g1()?,
-                6 => seq.replaceheldleft = dat.g2()?,
-                7 => seq.replaceheldright = dat.g2()?,
-                8 => seq.maxloops = dat.g1()?,
-                9 => seq.preanim_move = dat.g1()?,
-                10 => seq.postanim_move = dat.g1()?,
-                11 => seq.duplicatebehaviour = dat.g1()?,
-                12 => seq.reserved = dat.g4()?,
-                _ => return Err(dat.unknown(code)),
+            if code == 0 {
+                break;
             }
+            seq.decode_opcode(code, dat)?;
         }
-        // SeqType.java:95-120, including the sentinel frame and merge defaults.
-        if seq.num_frames == 0 {
-            seq.num_frames = 1;
-            seq.frames = vec![-1];
-            seq.iframes = vec![-1];
-            seq.delay = vec![-1];
-        }
-        if seq.preanim_move == -1 {
-            seq.preanim_move = if seq.walkmerge.is_some() { 2 } else { 0 };
-        }
-        if seq.postanim_move == -1 {
-            seq.postanim_move = if seq.walkmerge.is_some() { 2 } else { 0 };
-        }
+        seq.apply_defaults();
         Ok(seq)
+    }
+
+    fn decode_opcode(&mut self, code: i32, dat: &mut Reader377<'_>) -> Result<(), DecodeError377> {
+        match code {
+            1 => self.decode_frames(dat)?,
+            2 => self.loops = dat.g2()?,
+            3 => self.decode_walkmerge(dat)?,
+            4 => self.reachforward = true,
+            5 => self.priority = dat.g1()?,
+            6 => self.replaceheldleft = dat.g2()?,
+            _ => self.decode_playback_opcode(code, dat)?,
+        }
+        Ok(())
+    }
+
+    fn decode_playback_opcode(
+        &mut self,
+        code: i32,
+        dat: &mut Reader377<'_>,
+    ) -> Result<(), DecodeError377> {
+        match code {
+            7 => self.replaceheldright = dat.g2()?,
+            8 => self.maxloops = dat.g1()?,
+            9 => self.preanim_move = dat.g1()?,
+            10 => self.postanim_move = dat.g1()?,
+            11 => self.duplicatebehaviour = dat.g1()?,
+            12 => self.reserved = dat.g4()?,
+            _ => return Err(dat.unknown(code)),
+        }
+        Ok(())
+    }
+
+    fn decode_frames(&mut self, dat: &mut Reader377<'_>) -> Result<(), DecodeError377> {
+        self.num_frames = dat.g1()?;
+        self.frames = Vec::with_capacity(self.num_frames as usize);
+        self.iframes = Vec::with_capacity(self.num_frames as usize);
+        self.delay = Vec::with_capacity(self.num_frames as usize);
+        for _ in 0..self.num_frames {
+            self.frames.push(dat.g2()?);
+            let iframe = dat.g2()?;
+            self.iframes.push(if iframe == 65535 { -1 } else { iframe });
+            self.delay.push(dat.g2()?);
+        }
+        Ok(())
+    }
+
+    fn decode_walkmerge(&mut self, dat: &mut Reader377<'_>) -> Result<(), DecodeError377> {
+        let count = dat.g1()?;
+        let mut walkmerge = Vec::with_capacity(count as usize + 1);
+        for _ in 0..count {
+            walkmerge.push(dat.g1()?);
+        }
+        walkmerge.push(9_999_999);
+        self.walkmerge = Some(walkmerge);
+        Ok(())
+    }
+
+    fn apply_defaults(&mut self) {
+        // SeqType.java:95-120, including the sentinel frame and merge defaults.
+        if self.num_frames == 0 {
+            self.num_frames = 1;
+            self.frames = vec![-1];
+            self.iframes = vec![-1];
+            self.delay = vec![-1];
+        }
+        if self.preanim_move == -1 {
+            self.preanim_move = if self.walkmerge.is_some() { 2 } else { 0 };
+        }
+        if self.postanim_move == -1 {
+            self.postanim_move = if self.walkmerge.is_some() { 2 } else { 0 };
+        }
     }
 }

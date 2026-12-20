@@ -19,8 +19,8 @@ pub use api::hostlog::{Level, Source};
 pub use api::snapshot::WorldTile;
 pub use client_adapter::render::budget::{BudgetCharge, RenderLimit};
 pub use client_adapter::render::nav_debug::{
-    NavDebugCell, NavDebugColors, NavDebugHull, NavDebugPaint, NavDebugPaintBuilder, CORNER_NE,
-    CORNER_NW, CORNER_SE, CORNER_SW, FACE_E, FACE_N, FACE_S, FACE_W,
+    NavDebugCell, NavDebugColors, NavDebugHull, NavDebugPaint, NavDebugPaintBuilder,
+    NavDebugVisibility, CORNER_NE, CORNER_NW, CORNER_SE, CORNER_SW, FACE_E, FACE_N, FACE_S, FACE_W,
 };
 pub use client_adapter::sound::output::AudioOut;
 pub use client_adapter::Client;

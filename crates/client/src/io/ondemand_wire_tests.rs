@@ -1,20 +1,16 @@
+use super::store::gunzip;
 use super::*;
 use std::io::Write;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 
-fn fixture() -> (Worker, mpsc::Receiver<WorkerMessage>, TcpStream) {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let host = Ipv4Addr::LOCALHOST.to_string();
-    let stream = ClientStream::connect(&host, port).unwrap();
-    let (server, _) = listener.accept().unwrap();
-    server
-        .set_read_timeout(Some(Duration::from_secs(3)))
-        .unwrap();
-    server.set_nodelay(true).unwrap();
-    let (_, commands) = mpsc::channel();
-    let (tx, rx) = mpsc::channel();
-    let worker = Worker {
+fn fixture_worker(
+    stream: ClientStream,
+    host: String,
+    port: u16,
+    commands: mpsc::Receiver<WorkerCommand>,
+    tx: mpsc::Sender<WorkerMessage>,
+) -> Worker {
+    Worker {
         commands,
         versions: vec![vec![1; 300]; 4],
         crcs: vec![vec![0; 300]; 4],
@@ -56,7 +52,22 @@ fn fixture() -> (Worker, mpsc::Receiver<WorkerMessage>, TcpStream) {
         subs: Arc::new(Mutex::new(HashMap::from([(1, tx)]))),
         running: Arc::new(AtomicBool::new(true)),
         ingame: Arc::new(AtomicBool::new(false)),
-    };
+    }
+}
+
+fn fixture() -> (Worker, mpsc::Receiver<WorkerMessage>, TcpStream) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let host = Ipv4Addr::LOCALHOST.to_string();
+    let stream = ClientStream::connect(&host, port).unwrap();
+    let (server, _) = listener.accept().unwrap();
+    server
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    server.set_nodelay(true).unwrap();
+    let (_, commands) = mpsc::channel();
+    let (tx, rx) = mpsc::channel();
+    let worker = fixture_worker(stream, host, port, commands, tx);
     (worker, rx, server)
 }
 

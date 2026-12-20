@@ -52,19 +52,32 @@ pub struct Sprite {
     pub model_stamp: i32,
 }
 
+/// Placement, tile span, typecodes and decode heights for [`Sprite::new`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpriteSpec {
+    pub level: i32,
+    pub pos: [i32; 3],
+    pub yaw: i32,
+    pub span: TileSpan,
+    pub typecode: i32,
+    pub typecode2: i32,
+    pub heights: CornerHeights,
+}
+
 impl Sprite {
     /// The TS `Sprite` constructor: `pos` is the scene `[x, y, z]`, `span`
     /// the covered tiles and `heights` the decode heights the model is
     /// fetched with.
-    pub fn new(
-        level: i32,
-        pos: [i32; 3],
-        yaw: i32,
-        span: TileSpan,
-        typecode: i32,
-        typecode2: i32,
-        heights: CornerHeights,
-    ) -> Self {
+    pub fn new(spec: SpriteSpec) -> Self {
+        let SpriteSpec {
+            level,
+            pos,
+            yaw,
+            span,
+            typecode,
+            typecode2,
+            heights,
+        } = spec;
         let [x, y, z] = pos;
         let TileSpan {
             min_x: min_tile_x,

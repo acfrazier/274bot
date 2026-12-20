@@ -446,19 +446,14 @@ fn walk_waypoint(
     let before = tile(c);
     let player = c.local_player.as_ref().expect("local player exists");
     let (x, z) = (player.route_x[0], player.route_z[0]);
-    assert!(c.tryMove(
-        x,
-        z,
-        requested.0 - c.map_build_base_x,
-        requested.1 - c.map_build_base_z,
-        true,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-    ));
+    assert!(c.tryMove(client::TryMoveArgs {
+        src_x: x,
+        src_z: z,
+        dx: requested.0 - c.map_build_base_x,
+        dz: requested.1 - c.map_build_base_z,
+        try_nearest: true,
+        ..client::TryMoveArgs::default()
+    }));
     let endpoint = *c
         .try_move_path
         .last()

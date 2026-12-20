@@ -218,15 +218,15 @@ impl Client {
         index: usize,
         checksums: &[i32; 9],
     ) -> Option<Vec<u8>> {
-        RawClient::get_jag_file_for(
-            to_client_transport(fetch.transport),
-            fetch.cache_dir,
-            fetch.host,
-            fetch.port,
+        RawClient::get_jag_file_for(client::JagFileSpec {
+            transport: to_client_transport(fetch.transport),
+            cache_dir: fetch.cache_dir,
+            host: fetch.host,
+            port: fetch.port,
             filename,
             index,
             checksums,
-        )
+        })
     }
 
     /// Fetch one jag file with structured error reporting.
@@ -236,15 +236,15 @@ impl Client {
         index: usize,
         checksums: &[i32; 9],
     ) -> Result<Vec<u8>, AssetFetchError> {
-        RawClient::get_jag_file_checked(
-            to_client_transport(fetch.transport),
-            fetch.cache_dir,
-            fetch.host,
-            fetch.port,
+        RawClient::get_jag_file_checked(client::JagFileSpec {
+            transport: to_client_transport(fetch.transport),
+            cache_dir: fetch.cache_dir,
+            host: fetch.host,
+            port: fetch.port,
             filename,
             index,
             checksums,
-        )
+        })
     }
 }
 

@@ -78,10 +78,8 @@ impl SpotType {
     fn decode(&mut self, dat: &mut Packet) {
         loop {
             let code = dat.g1();
-            if code == 0 {
-                break;
-            }
             match code {
+                0 => break,
                 1 => self.model = dat.g2(),
                 2 => self.anim = dat.g2(),
                 4 => self.resizeh = dat.g2(),
@@ -89,10 +87,17 @@ impl SpotType {
                 6 => self.angle = dat.g2(),
                 7 => self.ambient = dat.g1(),
                 8 => self.contrast = dat.g1(),
-                40..=49 => self.recol_s[(code - 40) as usize] = dat.g2() as u16,
-                50..=59 => self.recol_d[(code - 50) as usize] = dat.g2() as u16,
+                40..=59 => self.decode_recol(code, dat),
                 _ => eprintln!("Error unrecognised spotanim config code: {code}"),
             }
+        }
+    }
+
+    fn decode_recol(&mut self, code: i32, dat: &mut Packet) {
+        if code < 50 {
+            self.recol_s[(code - 40) as usize] = dat.g2() as u16;
+        } else {
+            self.recol_d[(code - 50) as usize] = dat.g2() as u16;
         }
     }
 

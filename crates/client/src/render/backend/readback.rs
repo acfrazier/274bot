@@ -292,20 +292,8 @@ pub fn begin_window_readback(
         Ok(prepared) => prepared,
         Err(error) => return Err((error, permit)),
     };
-    #[cfg(any(feature = "render-diagnostics", feature = "draw-memory-profile"))]
-    let submitted_at = {
-        READBACK_COUNTERS.submitted.fetch_add(1, Ordering::Relaxed);
-        Instant::now()
-    };
-    queue.submit([encoder.finish()]);
-    let storage = begin_map(device, buffer, permit);
     Ok(PendingWindowReadback {
-        core: PendingCore {
-            geometry: storage.permit.geometry,
-            storage: Some(storage),
-            #[cfg(any(feature = "render-diagnostics", feature = "draw-memory-profile"))]
-            submitted_at,
-        },
+        core: PendingCore::submit_and_map(device, queue, encoder, buffer, permit),
     })
 }
 
@@ -317,32 +305,41 @@ struct PendingCore {
 }
 
 impl PendingCore {
+    fn submit_and_map(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: wgpu::CommandEncoder,
+        buffer: wgpu::Buffer,
+        permit: ReadbackPermit,
+    ) -> Self {
+        #[cfg(any(feature = "render-diagnostics", feature = "draw-memory-profile"))]
+        let submitted_at = {
+            READBACK_COUNTERS.submitted.fetch_add(1, Ordering::Relaxed);
+            Instant::now()
+        };
+        queue.submit([encoder.finish()]);
+        let storage = begin_map(device, buffer, permit);
+        Self {
+            geometry: storage.permit.geometry,
+            storage: Some(storage),
+            #[cfg(any(feature = "render-diagnostics", feature = "draw-memory-profile"))]
+            submitted_at,
+        }
+    }
+
     fn poll(&mut self, now: Instant) -> Result<Option<CompletedPixels>, ReadbackError> {
-        let Some(storage) = self.storage.as_ref() else {
+        let Some(storage) = self.storage.as_mut() else {
             return Err(ReadbackError::Device);
         };
         if now >= storage.permit.deadline {
             self.quarantine();
             return Err(ReadbackError::Timeout);
         }
-        if self
-            .storage
-            .as_ref()
-            .expect("storage checked above")
-            .device
-            .poll(wgpu::PollType::Poll)
-            .is_err()
-        {
+        if storage.device.poll(wgpu::PollType::Poll).is_err() {
             self.quarantine();
             return Err(ReadbackError::Device);
         }
-        let completion = self
-            .storage
-            .as_mut()
-            .expect("storage checked above")
-            .completion
-            .try_recv();
-        match completion {
+        match storage.completion.try_recv() {
             Err(mpsc::TryRecvError::Empty) => Ok(None),
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.quarantine();
@@ -354,57 +351,38 @@ impl PendingCore {
             }
             Ok(Ok(())) => {
                 let storage = self.storage.take().expect("readback storage checked above");
-                let ReadbackStorage {
-                    buffer,
-                    completion: _,
-                    permit,
-                    padded_bytes_per_row,
-                    ..
-                } = storage;
-                let width_bytes = permit.geometry.width() as usize * 4;
-                let slice = buffer.slice(..);
-                let data = slice.get_mapped_range();
-                let mut rgba = Vec::new();
-                let copied = if rgba.try_reserve_exact(permit.raw_bytes).is_err() {
-                    Err(ReadbackError::Limit)
-                } else {
-                    let mut result = Ok(());
-                    for row in 0..permit.geometry.height() as usize {
-                        let Some(start) = row.checked_mul(padded_bytes_per_row as usize) else {
-                            result = Err(ReadbackError::Limit);
-                            break;
-                        };
-                        let Some(end) = start.checked_add(width_bytes) else {
-                            result = Err(ReadbackError::Limit);
-                            break;
-                        };
-                        let Some(bytes) = data.get(start..end) else {
-                            result = Err(ReadbackError::Device);
-                            break;
-                        };
-                        rgba.extend_from_slice(bytes);
-                    }
-                    result
-                };
-                drop(data);
-                buffer.unmap();
-                match copied {
-                    Ok(()) => {
-                        #[cfg(any(
-                            feature = "render-diagnostics",
-                            feature = "draw-memory-profile"
-                        ))]
-                        READBACK_COUNTERS.complete(
-                            u64::try_from(self.submitted_at.elapsed().as_nanos())
-                                .unwrap_or(u64::MAX),
-                        );
-                        Ok(Some(CompletedPixels { rgba, permit }))
-                    }
-                    Err(error) => {
-                        drop(permit);
-                        Err(error)
-                    }
-                }
+                self.finish_mapped_storage(storage)
+            }
+        }
+    }
+
+    fn finish_mapped_storage(
+        &self,
+        storage: ReadbackStorage,
+    ) -> Result<Option<CompletedPixels>, ReadbackError> {
+        let ReadbackStorage {
+            buffer,
+            completion: _,
+            permit,
+            padded_bytes_per_row,
+            ..
+        } = storage;
+        let slice = buffer.slice(..);
+        let data = slice.get_mapped_range();
+        let copied = copy_mapped_rows(&data, &permit, padded_bytes_per_row);
+        drop(data);
+        buffer.unmap();
+        match copied {
+            Ok(rgba) => {
+                #[cfg(any(feature = "render-diagnostics", feature = "draw-memory-profile"))]
+                READBACK_COUNTERS.complete(
+                    u64::try_from(self.submitted_at.elapsed().as_nanos()).unwrap_or(u64::MAX),
+                );
+                Ok(Some(CompletedPixels { rgba, permit }))
+            }
+            Err(error) => {
+                drop(permit);
+                Err(error)
             }
         }
     }
@@ -447,6 +425,27 @@ struct ReadbackStorage {
     permit: ReadbackPermit,
     padded_bytes_per_row: u32,
     device: wgpu::Device,
+}
+
+fn copy_mapped_rows(
+    data: &[u8],
+    permit: &ReadbackPermit,
+    padded_bytes_per_row: u32,
+) -> Result<Vec<u8>, ReadbackError> {
+    let width_bytes = permit.geometry.width() as usize * 4;
+    let mut rgba = Vec::new();
+    if rgba.try_reserve_exact(permit.raw_bytes).is_err() {
+        return Err(ReadbackError::Limit);
+    }
+    for row in 0..permit.geometry.height() as usize {
+        let start = row
+            .checked_mul(padded_bytes_per_row as usize)
+            .ok_or(ReadbackError::Limit)?;
+        let end = start.checked_add(width_bytes).ok_or(ReadbackError::Limit)?;
+        let bytes = data.get(start..end).ok_or(ReadbackError::Device)?;
+        rgba.extend_from_slice(bytes);
+    }
+    Ok(rgba)
 }
 
 fn prepare_copy(
@@ -533,54 +532,63 @@ impl ConsumerFrame {
         kind: super::present::ReadbackKind,
         permit: ReadbackPermit,
     ) -> Result<PendingReadback, (ReadbackError, Self, ReadbackPermit)> {
-        if self.retained.geometry != permit.geometry {
-            return Err((ReadbackError::Limit, self, permit));
-        }
-        if kind == super::present::ReadbackKind::ValidScene && !self.has_valid_scene() {
-            return Err((ReadbackError::InvalidScene, self, permit));
+        if let Err(error) = self.validate_readback_request(kind, &permit) {
+            return Err((error, self, permit));
         }
         let (buffer, encoder) =
             match prepare_copy(&self.retained.device, &self.retained.texture, &permit) {
                 Ok(prepared) => prepared,
                 Err(error) => return Err((error, self, permit)),
             };
-        let state = match self.retained.state.try_lock() {
-            Ok(state) => Some(state),
-            Err(std::sync::TryLockError::Poisoned(error)) => Some(error.into_inner()),
-            Err(std::sync::TryLockError::WouldBlock) => None,
+        let core = match self.submit_locked(buffer, encoder, permit) {
+            Ok(core) => core,
+            Err((error, permit)) => return Err((error, self, permit)),
         };
-        if state.is_none() {
-            drop(state);
-            drop(encoder);
-            drop(buffer);
-            return Err((ReadbackError::Busy, self, permit));
-        }
-        let state = state.expect("the contended branch returned its owners");
-        if !self.key_matches(&state) {
-            drop(state);
-            drop(encoder);
-            drop(buffer);
-            return Err((ReadbackError::StalePresent, self, permit));
-        }
-        #[cfg(any(feature = "render-diagnostics", feature = "draw-memory-profile"))]
-        let submitted_at = {
-            READBACK_COUNTERS.submitted.fetch_add(1, Ordering::Relaxed);
-            Instant::now()
-        };
-        self.retained.queue.submit([encoder.finish()]);
-        let storage = begin_map(&self.retained.device, buffer, permit);
-        drop(state);
         self.release_gate_resource_if_unregistered();
         Ok(PendingReadback {
-            core: PendingCore {
-                geometry: self.retained.geometry,
-                storage: Some(storage),
-                #[cfg(any(feature = "render-diagnostics", feature = "draw-memory-profile"))]
-                submitted_at,
-            },
+            core,
             token: self.present_token(),
             has_valid_scene: self.has_valid_scene(),
         })
+    }
+
+    fn validate_readback_request(
+        &self,
+        kind: super::present::ReadbackKind,
+        permit: &ReadbackPermit,
+    ) -> Result<(), ReadbackError> {
+        if self.retained.geometry != permit.geometry {
+            return Err(ReadbackError::Limit);
+        }
+        if kind == super::present::ReadbackKind::ValidScene && !self.has_valid_scene() {
+            return Err(ReadbackError::InvalidScene);
+        }
+        Ok(())
+    }
+
+    fn submit_locked(
+        &self,
+        buffer: wgpu::Buffer,
+        encoder: wgpu::CommandEncoder,
+        permit: ReadbackPermit,
+    ) -> Result<PendingCore, (ReadbackError, ReadbackPermit)> {
+        let state = match self.retained.state.try_lock() {
+            Ok(state) => state,
+            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return Err((ReadbackError::Busy, permit)),
+        };
+        if !self.key_matches(&state) {
+            return Err((ReadbackError::StalePresent, permit));
+        }
+        let core = PendingCore::submit_and_map(
+            &self.retained.device,
+            &self.retained.queue,
+            encoder,
+            buffer,
+            permit,
+        );
+        drop(state);
+        Ok(core)
     }
 }
 

@@ -7,7 +7,7 @@ use client::client::{Client, ClientConfig};
 use client::config::if_type::{ComponentType, IfType, IfTypeMut};
 use client::graphics::Pix8;
 use client::io::ClientProt;
-use client::render::backend::FrameOutput;
+use client::render::backend::{BackendKind, FrameOutput};
 use client::render::media::Media;
 use client::render::Renderer;
 
@@ -233,7 +233,7 @@ fn journal_read_open_paint_close_has_identical_r289_packets_when_hidden() {
             },
             ClientRevision::R289,
         );
-        let mut renderer = Renderer::new_prefer(false, false);
+        let mut renderer = Renderer::new_prefer(false, BackendKind::Cpu);
         client.ingame = true;
         client.scene_state = 2;
         client.active_icon = 3;

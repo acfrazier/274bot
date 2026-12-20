@@ -75,25 +75,66 @@ impl PrivateFrame {
     }
 }
 
-impl AnimFrame {
-    /// `AnimFrame.init(total)` from client-ts.
-    ///
-    /// Grow-only: a later client's `maininit` must not drop already-unpacked
-    /// frames (the store is process-wide).
-    pub fn init(total: i32) {
-        let mut s = store();
-        let need = total as usize + 1;
-        if s.list.len() < need {
-            s.list.resize(need, None);
-        }
-        if s.opaque.len() < need {
-            s.opaque.resize(need, true);
+struct TransformBuffers {
+    ti: [i32; 500],
+    tx: [i32; 500],
+    ty: [i32; 500],
+    tz: [i32; 500],
+}
+
+impl TransformBuffers {
+    fn new() -> Self {
+        Self {
+            ti: [0; 500],
+            tx: [0; 500],
+            ty: [0; 500],
+            tz: [0; 500],
         }
     }
 
-    /// `AnimFrame.unpack(data)` from client-ts; `data` is one OnDemand
-    /// "data" archive entry (the trailer holds the section lengths).
-    pub fn unpack(data: &[u8]) {
+    fn set_default(&mut self, index: usize, value: i32) {
+        self.ti[index] = value;
+        self.tx[index] = 0;
+        self.ty[index] = 0;
+        self.tz[index] = 0;
+    }
+
+    fn to_vecs(&self, count: usize) -> (Vec<i32>, Vec<i32>, Vec<i32>, Vec<i32>) {
+        (
+            self.ti[..count].to_vec(),
+            self.tx[..count].to_vec(),
+            self.ty[..count].to_vec(),
+            self.tz[..count].to_vec(),
+        )
+    }
+}
+
+struct TransformState {
+    last_group: i32,
+    current: usize,
+    buffers: TransformBuffers,
+}
+
+impl TransformState {
+    fn new() -> Self {
+        Self {
+            last_group: -1,
+            current: 0,
+            buffers: TransformBuffers::new(),
+        }
+    }
+}
+
+struct ArchivePackets {
+    head: Packet,
+    tran1: Packet,
+    tran2: Packet,
+    del: Packet,
+    base: Arc<AnimBase>,
+}
+
+impl ArchivePackets {
+    fn read(data: &[u8]) -> Self {
         let buf_len = data.len();
         let mut buf = Packet::new(data.to_vec());
         buf.pos = buf_len - 8;
@@ -127,11 +168,147 @@ impl AnimFrame {
         // separate base (no cross-archive interning).
         let base = Arc::new(AnimBase::new(&mut base_buf));
 
-        let total = head.g2();
-        let mut temp_ti = [0i32; 500];
-        let mut temp_tx = [0i32; 500];
-        let mut temp_ty = [0i32; 500];
-        let mut temp_tz = [0i32; 500];
+        Self {
+            head,
+            tran1,
+            tran2,
+            del,
+            base,
+        }
+    }
+}
+
+fn ensure_store_capacity(s: &mut PrivateStore, id: usize) {
+    let need = id + 1;
+    if s.list.len() < need {
+        s.list.resize(need, None);
+    }
+    if s.opaque.len() < need {
+        s.opaque.resize(need, true);
+    }
+}
+
+fn process_transform_group(
+    j: usize,
+    flags: i32,
+    base_type: &[u8],
+    state: &mut TransformState,
+    tran2: &mut Packet,
+) {
+    if flags == 0 {
+        return;
+    }
+
+    if base_type.get(j).copied().unwrap_or(0) as i32 != 0 {
+        let mut group = j as i32 - 1;
+        while group > state.last_group {
+            if base_type.get(group as usize).copied().unwrap_or(0) as i32 == 0 {
+                state.buffers.set_default(state.current, group);
+                state.current += 1;
+                break;
+            }
+            group -= 1;
+        }
+    }
+
+    let idx = state.current;
+    state.buffers.ti[idx] = j as i32;
+
+    let mut default_value = 0;
+    if base_type
+        .get(state.buffers.ti[idx] as usize)
+        .copied()
+        .unwrap_or(0) as i32
+        == crate::dash3d::AnimTransform::SCALE
+    {
+        default_value = 128;
+    }
+
+    state.buffers.tx[idx] = if flags & 0x1 == 0 {
+        default_value
+    } else {
+        tran2.gsmarts()
+    };
+    state.buffers.ty[idx] = if flags & 0x2 == 0 {
+        default_value
+    } else {
+        tran2.gsmarts()
+    };
+    state.buffers.tz[idx] = if flags & 0x4 == 0 {
+        default_value
+    } else {
+        tran2.gsmarts()
+    };
+
+    state.last_group = j as i32;
+    state.current += 1;
+}
+
+fn process_frame(
+    id: i32,
+    packets: &mut ArchivePackets,
+    state: &mut TransformState,
+    s: &mut PrivateStore,
+) {
+    state.last_group = -1;
+    state.current = 0;
+    ensure_store_capacity(s, id as usize);
+
+    let delay = packets.del.g1();
+    let base = Arc::clone(&packets.base);
+    let group_count = packets.head.g1();
+    let base_type = packets.base.r#type.as_deref().unwrap_or(&[]);
+
+    for j in 0..group_count as usize {
+        let flags = packets.tran1.g1();
+        process_transform_group(j, flags, base_type, state, &mut packets.tran2);
+
+        if flags > 0
+            && base_type.get(j).copied().unwrap_or(0) as i32
+                == crate::dash3d::AnimTransform::TRANSPARENCY
+        {
+            if let Some(opaque) = s.opaque.get_mut(id as usize) {
+                *opaque = false;
+            }
+        }
+    }
+
+    let (ti, tx, ty, tz) = state.buffers.to_vecs(state.current);
+    let frame = PrivateFrame {
+        delay,
+        base: Some(base),
+        size: state.current as i32,
+        ti: Some(ti),
+        tx: Some(tx),
+        ty: Some(ty),
+        tz: Some(tz),
+    };
+
+    s.list[id as usize] = Some(frame);
+}
+
+impl AnimFrame {
+    /// `AnimFrame.init(total)` from client-ts.
+    ///
+    /// Grow-only: a later client's `maininit` must not drop already-unpacked
+    /// frames (the store is process-wide).
+    pub fn init(total: i32) {
+        let mut s = store();
+        let need = total as usize + 1;
+        if s.list.len() < need {
+            s.list.resize(need, None);
+        }
+        if s.opaque.len() < need {
+            s.opaque.resize(need, true);
+        }
+    }
+
+    /// `AnimFrame.unpack(data)` from client-ts; `data` is one OnDemand
+    /// "data" archive entry (the trailer holds the section lengths).
+    pub fn unpack(data: &[u8]) {
+        let mut packets = ArchivePackets::read(data);
+        let total = packets.head.g2();
+        let mut state = TransformState::new();
 
         let mut s = store();
         // `total` is the number of frames in this archive entry, not the
@@ -142,95 +319,8 @@ impl AnimFrame {
         }
 
         for _ in 0..total {
-            let id = head.g2();
-            let need = id as usize + 1;
-            if s.list.len() < need {
-                s.list.resize(need, None);
-            }
-            if s.opaque.len() < need {
-                s.opaque.resize(need, true);
-            }
-            let mut frame = PrivateFrame {
-                delay: del.g1(),
-                base: Some(Arc::clone(&base)),
-                size: 0,
-                ti: None,
-                tx: None,
-                ty: None,
-                tz: None,
-            };
-
-            let group_count = head.g1();
-            let mut last_group: i32 = -1;
-            let mut current: usize = 0;
-
-            let base_type = base.r#type.as_deref().unwrap_or(&[]);
-            for j in 0..group_count as usize {
-                let flags = tran1.g1();
-                if flags > 0 {
-                    if base_type.get(j).copied().unwrap_or(0) as i32 != 0 {
-                        let mut group = j as i32 - 1;
-                        while group > last_group {
-                            if base_type.get(group as usize).copied().unwrap_or(0) as i32 == 0 {
-                                temp_ti[current] = group;
-                                temp_tx[current] = 0;
-                                temp_ty[current] = 0;
-                                temp_tz[current] = 0;
-                                current += 1;
-                                break;
-                            }
-                            group -= 1;
-                        }
-                    }
-
-                    temp_ti[current] = j as i32;
-
-                    let mut default_value = 0;
-                    if base_type
-                        .get(temp_ti[current] as usize)
-                        .copied()
-                        .unwrap_or(0) as i32
-                        == crate::dash3d::AnimTransform::SCALE
-                    {
-                        default_value = 128;
-                    }
-
-                    if flags & 0x1 == 0 {
-                        temp_tx[current] = default_value;
-                    } else {
-                        temp_tx[current] = tran2.gsmarts();
-                    }
-                    if flags & 0x2 == 0 {
-                        temp_ty[current] = default_value;
-                    } else {
-                        temp_ty[current] = tran2.gsmarts();
-                    }
-                    if flags & 0x4 == 0 {
-                        temp_tz[current] = default_value;
-                    } else {
-                        temp_tz[current] = tran2.gsmarts();
-                    }
-
-                    last_group = j as i32;
-                    current += 1;
-
-                    if base_type.get(j).copied().unwrap_or(0) as i32
-                        == crate::dash3d::AnimTransform::TRANSPARENCY
-                    {
-                        if let Some(opaque) = s.opaque.get_mut(id as usize) {
-                            *opaque = false;
-                        }
-                    }
-                }
-            }
-
-            frame.size = current as i32;
-            frame.ti = Some(temp_ti[..current].to_vec());
-            frame.tx = Some(temp_tx[..current].to_vec());
-            frame.ty = Some(temp_ty[..current].to_vec());
-            frame.tz = Some(temp_tz[..current].to_vec());
-
-            s.list[id as usize] = Some(frame);
+            let id = packets.head.g2();
+            process_frame(id, &mut packets, &mut state, &mut s);
         }
     }
 

@@ -107,6 +107,41 @@ pub fn decode_map_index(bytes: &[u8]) -> Result<Vec<MapIndexEntry>, MapCacheErro
     Ok(entries)
 }
 
+fn read_land_cell(input: &mut Cursor, plane: u8, x: u8, z: u8) -> Result<LandCell, MapCacheError> {
+    let mut cell = LandCell {
+        plane,
+        x,
+        z,
+        explicit_height: None,
+        flags: 0,
+        underlay: 0,
+        overlay: 0,
+        overlay_shape: 0,
+        overlay_rotation: 0,
+    };
+    loop {
+        let opcode = input.u8("land opcode")?;
+        match opcode {
+            0 => break,
+            1 => {
+                let height = input.u8("land height")?;
+                cell.explicit_height = Some(if height == 1 { 0 } else { height });
+                break;
+            }
+            2..=49 => {
+                // The native client reads this as g1b into a
+                // Uint8Array. Retaining its bits is equivalent.
+                cell.overlay = input.u8("land overlay")?;
+                cell.overlay_shape = (opcode - 2) / 4;
+                cell.overlay_rotation = (opcode - 2) & 3;
+            }
+            50..=81 => cell.flags = opcode - 49,
+            _ => cell.underlay = opcode - 81,
+        }
+    }
+    Ok(cell)
+}
+
 /// Allocation-free fidelity extraction of `ClientBuild::load_ground`'s opcode
 /// loop. Every one of the four 64x64 cells is visited in client stream order.
 pub fn visit_land(bytes: &[u8], mut visit: impl FnMut(LandCell)) -> Result<(), MapCacheError> {
@@ -114,37 +149,7 @@ pub fn visit_land(bytes: &[u8], mut visit: impl FnMut(LandCell)) -> Result<(), M
     for plane in 0..MAP_PLANES {
         for x in 0..MAP_SQUARE_SIZE {
             for z in 0..MAP_SQUARE_SIZE {
-                let mut cell = LandCell {
-                    plane,
-                    x,
-                    z,
-                    explicit_height: None,
-                    flags: 0,
-                    underlay: 0,
-                    overlay: 0,
-                    overlay_shape: 0,
-                    overlay_rotation: 0,
-                };
-                loop {
-                    let opcode = input.u8("land opcode")?;
-                    match opcode {
-                        0 => break,
-                        1 => {
-                            let height = input.u8("land height")?;
-                            cell.explicit_height = Some(if height == 1 { 0 } else { height });
-                            break;
-                        }
-                        2..=49 => {
-                            // The native client reads this as g1b into a
-                            // Uint8Array. Retaining its bits is equivalent.
-                            cell.overlay = input.u8("land overlay")?;
-                            cell.overlay_shape = (opcode - 2) / 4;
-                            cell.overlay_rotation = (opcode - 2) & 3;
-                        }
-                        50..=81 => cell.flags = opcode - 49,
-                        _ => cell.underlay = opcode - 81,
-                    }
-                }
+                let cell = read_land_cell(&mut input, plane, x, z)?;
                 visit(cell);
             }
         }

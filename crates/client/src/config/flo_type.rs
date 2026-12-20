@@ -89,48 +89,7 @@ impl FloType {
     }
 
     fn get_hsl(&mut self, rgb: i32, rng: &mut Random) {
-        let red = ((rgb >> 16) & 0xff) as f64 / 256.0;
-        let green = ((rgb >> 8) & 0xff) as f64 / 256.0;
-        let blue = (rgb & 0xff) as f64 / 256.0;
-
-        let mut min = red;
-        if green < red {
-            min = green;
-        }
-        if blue < min {
-            min = blue;
-        }
-
-        let mut max = red;
-        if green > red {
-            max = green;
-        }
-        if blue > max {
-            max = blue;
-        }
-
-        let mut h = 0.0;
-        let mut s = 0.0;
-        let l = (min + max) / 2.0;
-
-        if min != max {
-            if l < 0.5 {
-                s = (max - min) / (max + min);
-            }
-            if l >= 0.5 {
-                s = (max - min) / (2.0 - max - min);
-            }
-
-            if red == max {
-                h = (green - blue) / (max - min);
-            } else if green == max {
-                h = (blue - red) / (max - min) + 2.0;
-            } else if blue == max {
-                h = (red - green) / (max - min) + 4.0;
-            }
-        }
-
-        h /= 6.0;
+        let (h, s, l) = rgb_to_hsl(rgb);
 
         self.hue = (h * 256.0) as i32;
         self.saturation = (s * 256.0) as i32;
@@ -173,4 +132,37 @@ impl FloType {
         }
         ((hue / 4) << 10) + ((saturation / 32) << 7) + (lightness / 2)
     }
+}
+
+fn rgb_to_hsl(rgb: i32) -> (f64, f64, f64) {
+    let red = ((rgb >> 16) & 0xff) as f64 / 256.0;
+    let green = ((rgb >> 8) & 0xff) as f64 / 256.0;
+    let blue = (rgb & 0xff) as f64 / 256.0;
+
+    let min = red.min(green).min(blue);
+    let max = red.max(green).max(blue);
+
+    let mut h = 0.0;
+    let mut s = 0.0;
+    let l = (min + max) / 2.0;
+
+    if min != max {
+        if l < 0.5 {
+            s = (max - min) / (max + min);
+        }
+        if l >= 0.5 {
+            s = (max - min) / (2.0 - max - min);
+        }
+
+        if red == max {
+            h = (green - blue) / (max - min);
+        } else if green == max {
+            h = (blue - red) / (max - min) + 2.0;
+        } else if blue == max {
+            h = (red - green) / (max - min) + 4.0;
+        }
+    }
+
+    h /= 6.0;
+    (h, s, l)
 }

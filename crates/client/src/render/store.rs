@@ -75,6 +75,72 @@ fn reserve_shared_bytes_with_index(
     }
 }
 
+fn allocation_limit(budget: &ByteBudget) -> RenderLimit {
+    RenderLimit::new(budget.resource(), usize::MAX, budget.maximum())
+}
+
+fn ensure_index_budget_match<T>(
+    entries: &mut VecDeque<T>,
+    capacity_charge: &mut Option<BudgetCharge>,
+    stored_budget: &mut Option<ByteBudget>,
+    budget: &ByteBudget,
+) -> Result<(), RenderLimit> {
+    if stored_budget
+        .as_ref()
+        .is_some_and(|existing| !existing.same_budget(budget))
+    {
+        if !entries.is_empty() {
+            return Err(allocation_limit(budget));
+        }
+        let old = std::mem::take(entries);
+        drop(old);
+        *capacity_charge = None;
+        *stored_budget = None;
+    }
+    Ok(())
+}
+
+fn next_deque_capacity<T>(
+    len: usize,
+    capacity: usize,
+    budget: &ByteBudget,
+) -> Result<(usize, usize), RenderLimit> {
+    let minimum_capacity = len.checked_add(1).ok_or_else(|| allocation_limit(budget))?;
+    let new_capacity = capacity.max(1).saturating_mul(2).max(minimum_capacity);
+    let new_capacity_bytes = new_capacity
+        .checked_mul(std::mem::size_of::<T>())
+        .ok_or_else(|| allocation_limit(budget))?;
+    Ok((new_capacity, new_capacity_bytes))
+}
+
+fn install_grown_deque<T>(
+    entries: &mut VecDeque<T>,
+    capacity_charge: &mut Option<BudgetCharge>,
+    stored_budget: &mut Option<ByteBudget>,
+    new_capacity: usize,
+    mut new_charge: BudgetCharge,
+    budget: &ByteBudget,
+) -> Result<(), RenderLimit> {
+    let mut replacement = VecDeque::new();
+    replacement
+        .try_reserve_exact(new_capacity)
+        .map_err(|_| allocation_limit(budget))?;
+    if replacement.capacity() < new_capacity {
+        return Err(allocation_limit(budget));
+    }
+    let replacement_bytes = replacement
+        .capacity()
+        .checked_mul(std::mem::size_of::<T>())
+        .ok_or_else(|| allocation_limit(budget))?;
+    new_charge.resize(replacement_bytes)?;
+    replacement.append(entries);
+    let old_charge = capacity_charge.replace(new_charge);
+    *entries = replacement;
+    *stored_budget = Some(budget.clone());
+    drop(old_charge);
+    Ok(())
+}
+
 /// Ensure the byte-index can record a newly visible model before decoding or
 /// publishing it. The index capacity is charged as part of SharedModels.
 pub(crate) fn prepare_render_model_slot(
@@ -99,63 +165,29 @@ pub(crate) fn prepare_render_model_slot(
         }
     }
 
-    if index
-        .budget
-        .as_ref()
-        .is_some_and(|existing| !existing.same_budget(budget))
-    {
-        if !index.models.is_empty() {
-            return Err(RenderLimit::new(
-                budget.resource(),
-                usize::MAX,
-                budget.maximum(),
-            ));
-        }
-        let old_models = std::mem::take(&mut index.models);
-        drop(old_models);
-        index.capacity_charge = None;
-        index.budget = None;
-    }
+    let index = &mut *index;
+    ensure_index_budget_match(
+        &mut index.models,
+        &mut index.capacity_charge,
+        &mut index.budget,
+        budget,
+    )?;
 
     if index.models.len() == index.models.capacity() {
-        let minimum_capacity = index
-            .models
-            .len()
-            .checked_add(1)
-            .ok_or_else(|| RenderLimit::new(budget.resource(), usize::MAX, budget.maximum()))?;
-        let new_capacity = index
-            .models
-            .capacity()
-            .max(1)
-            .saturating_mul(2)
-            .max(minimum_capacity);
-        let new_capacity_bytes = new_capacity
-            .checked_mul(std::mem::size_of::<TrackedModel>())
-            .ok_or_else(|| RenderLimit::new(budget.resource(), usize::MAX, budget.maximum()))?;
-        let new_charge =
-            reserve_shared_bytes_with_index(store, budget, new_capacity_bytes, &mut index)?;
-        let mut replacement = VecDeque::new();
-        replacement
-            .try_reserve_exact(new_capacity)
-            .map_err(|_| RenderLimit::new(budget.resource(), usize::MAX, budget.maximum()))?;
-        if replacement.capacity() < new_capacity {
-            return Err(RenderLimit::new(
-                budget.resource(),
-                usize::MAX,
-                budget.maximum(),
-            ));
-        }
-        let replacement_bytes = replacement
-            .capacity()
-            .checked_mul(std::mem::size_of::<TrackedModel>())
-            .ok_or_else(|| RenderLimit::new(budget.resource(), usize::MAX, budget.maximum()))?;
-        let mut new_charge = new_charge;
-        new_charge.resize(replacement_bytes)?;
-        replacement.append(&mut index.models);
-        let old_charge = index.capacity_charge.replace(new_charge);
-        index.models = replacement;
-        drop(old_charge);
-        index.budget = Some(budget.clone());
+        let (new_capacity, new_capacity_bytes) = next_deque_capacity::<TrackedModel>(
+            index.models.len(),
+            index.models.capacity(),
+            budget,
+        )?;
+        let new_charge = reserve_shared_bytes_with_index(store, budget, new_capacity_bytes, index)?;
+        install_grown_deque(
+            &mut index.models,
+            &mut index.capacity_charge,
+            &mut index.budget,
+            new_capacity,
+            new_charge,
+            budget,
+        )?;
     }
     Ok(())
 }
@@ -224,14 +256,19 @@ fn evict_one_render_model(
     false
 }
 
+fn lock_existing_store() -> Option<std::sync::MutexGuard<'static, ModelStore>> {
+    let store_mutex = ModelStore::existing_instance()?;
+    Some(
+        store_mutex
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()),
+    )
+}
+
 /// Whether this exact model Arc is owned by the process-wide ModelStore or
 /// retained in its live weak index. This query never initializes either.
 pub(crate) fn model_is_shared_process_owner(model: &Arc<RenderModel>) -> bool {
-    let store = ModelStore::existing_instance().map(|store_mutex| {
-        store_mutex
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-    });
+    let store = lock_existing_store();
     let mut in_store = false;
     if let Some(store) = store.as_deref() {
         store.for_each_model_node(|_, cached, sentinel| {
@@ -257,15 +294,7 @@ pub(crate) fn model_is_shared_process_owner(model: &Arc<RenderModel>) -> bool {
         .any(|entry| entry.model.as_ptr() == pointer)
 }
 
-/// Return logical retained bytes for the process-wide shared model/sprite
-/// owners without using budget counters or allocating scratch storage.
-pub(crate) fn shared_render_bytes() -> (usize, usize) {
-    let Some(store_mutex) = ModelStore::existing_instance() else {
-        return (0, 0);
-    };
-    let store = store_mutex
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+fn shared_store_payload_bytes(store: &ModelStore) -> (usize, usize) {
     let (model_capacity_bytes, sprite_capacity_bytes) = store.allocation_capacity_bytes();
     let mut model_bytes = store
         .metadata_capacity_bytes()
@@ -273,16 +302,26 @@ pub(crate) fn shared_render_bytes() -> (usize, usize) {
     let mut sprite_bytes = sprite_capacity_bytes;
 
     store.for_each_model_node(|id, model, sentinel| {
-        if sentinel || !has_earlier_model_arc(&store, id, model) {
+        if sentinel || !has_earlier_model_arc(store, id, model) {
             model_bytes = model_bytes
                 .saturating_add(Model::shared_bytes_for_model(model).unwrap_or(usize::MAX));
         }
     });
     store.for_each_sprite_node(|id, sprite, sentinel| {
-        if sentinel || !has_earlier_sprite_arc(&store, id, sprite) {
+        if sentinel || !has_earlier_sprite_arc(store, id, sprite) {
             sprite_bytes = sprite_bytes.saturating_add(shared_sprite_payload_bytes(sprite));
         }
     });
+    (model_bytes, sprite_bytes)
+}
+
+/// Return logical retained bytes for the process-wide shared model/sprite
+/// owners without using budget counters or allocating scratch storage.
+pub(crate) fn shared_render_bytes() -> (usize, usize) {
+    let Some(store) = lock_existing_store() else {
+        return (0, 0);
+    };
+    let (mut model_bytes, mut sprite_bytes) = shared_store_payload_bytes(&store);
 
     let model_index = render_model_index()
         .lock()
@@ -469,60 +508,30 @@ pub(crate) fn prepare_render_sprite_slot(
     prune_dead_sprites(&mut index);
     reset_empty_sprite_index(&mut index);
 
-    if index
-        .budget
-        .as_ref()
-        .is_some_and(|existing| !existing.same_budget(budget))
-    {
-        if !index.sprites.is_empty() {
-            return Err(RenderLimit::new(
-                budget.resource(),
-                usize::MAX,
-                budget.maximum(),
-            ));
-        }
-        reset_empty_sprite_index(&mut index);
-    }
+    let index = &mut *index;
+    ensure_index_budget_match(
+        &mut index.sprites,
+        &mut index.capacity_charge,
+        &mut index.budget,
+        budget,
+    )?;
 
     if index.sprites.len() == index.sprites.capacity() {
-        let minimum_capacity = index
-            .sprites
-            .len()
-            .checked_add(1)
-            .ok_or_else(|| RenderLimit::new(budget.resource(), usize::MAX, budget.maximum()))?;
-        let new_capacity = index
-            .sprites
-            .capacity()
-            .max(1)
-            .saturating_mul(2)
-            .max(minimum_capacity);
-        let new_capacity_bytes = new_capacity
-            .checked_mul(std::mem::size_of::<TrackedSprite>())
-            .ok_or_else(|| RenderLimit::new(budget.resource(), usize::MAX, budget.maximum()))?;
+        let (new_capacity, new_capacity_bytes) = next_deque_capacity::<TrackedSprite>(
+            index.sprites.len(),
+            index.sprites.capacity(),
+            budget,
+        )?;
         let new_charge =
-            reserve_shared_sprite_bytes_with_index(store, budget, new_capacity_bytes, &mut index)?;
-        let mut replacement = VecDeque::new();
-        replacement
-            .try_reserve_exact(new_capacity)
-            .map_err(|_| RenderLimit::new(budget.resource(), usize::MAX, budget.maximum()))?;
-        if replacement.capacity() < new_capacity {
-            return Err(RenderLimit::new(
-                budget.resource(),
-                usize::MAX,
-                budget.maximum(),
-            ));
-        }
-        let replacement_bytes = replacement
-            .capacity()
-            .checked_mul(std::mem::size_of::<TrackedSprite>())
-            .ok_or_else(|| RenderLimit::new(budget.resource(), usize::MAX, budget.maximum()))?;
-        let mut new_charge = new_charge;
-        new_charge.resize(replacement_bytes)?;
-        replacement.append(&mut index.sprites);
-        let old_charge = index.capacity_charge.replace(new_charge);
-        index.sprites = replacement;
-        index.budget = Some(budget.clone());
-        drop(old_charge);
+            reserve_shared_sprite_bytes_with_index(store, budget, new_capacity_bytes, index)?;
+        install_grown_deque(
+            &mut index.sprites,
+            &mut index.capacity_charge,
+            &mut index.budget,
+            new_capacity,
+            new_charge,
+            budget,
+        )?;
     }
     Ok(())
 }

@@ -7,10 +7,12 @@ use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
 
 use crate::config::Cache;
 use crate::dash3d::model::RenderModel;
-use crate::dash3d::{AnimFrame, ClientPlayer, Model};
+use crate::dash3d::{AnimCopyFlags, AnimFrame, ClientPlayer, Model};
 use crate::datastruct::LruCache;
-use crate::io::{JagFile, Packet};
+use crate::io::JagFile;
 use crate::render::budget::{ByteBudget, RenderLimit};
+
+mod unpack;
 
 // Process-wide by design: an LRU of decoded, immutable models shared by
 // every client (the TS `IfType.modelCache` static). Cache bookkeeping, not
@@ -342,246 +344,7 @@ impl IfType {
     /// `IfTypeMut` carries the decoded initials (hide, text labels,
     /// colours, model ids, zero inv arrays) — the per-client live values.
     pub fn unpack(jag: &JagFile) -> UnpackedIfaces {
-        let Some(data) = jag.read("data") else {
-            return (Vec::new(), Vec::new());
-        };
-        let mut dat = Packet::new(data);
-        let mut layer = -1;
-        let _count = dat.g2();
-        let mut list: Vec<Option<Box<IfType>>> = Vec::new();
-        let mut mut_list: Vec<Option<Box<IfTypeMut>>> = Vec::new();
-        while dat.pos < dat.length() {
-            let mut id = dat.g2();
-            if id == 65535 {
-                layer = dat.g2();
-                id = dat.g2();
-            }
-            let mut com = IfType {
-                id,
-                layer_id: layer,
-                ..IfType::default()
-            };
-            let mut m = IfTypeMut::default();
-            com.r#type = dat.g1();
-            m.button_type = dat.g1();
-            com.client_code = dat.g2();
-            com.width = dat.g2();
-            com.height = dat.g2();
-            com.trans = dat.g1();
-
-            com.over_layer_id = dat.g1();
-            if com.over_layer_id == 0 {
-                com.over_layer_id = -1;
-            } else {
-                com.over_layer_id = ((com.over_layer_id - 1) << 8) + dat.g1();
-            }
-
-            let script_stack_count = dat.g1();
-            if script_stack_count > 0 {
-                let mut comparator = Vec::with_capacity(script_stack_count as usize);
-                let mut operand = Vec::with_capacity(script_stack_count as usize);
-                for _ in 0..script_stack_count {
-                    comparator.push(dat.g1());
-                    operand.push(dat.g2());
-                }
-                com.script_comparator = Some(comparator);
-                com.script_operand = Some(operand);
-            }
-
-            let script_count = dat.g1();
-            if script_count > 0 {
-                let mut scripts = Vec::with_capacity(script_count as usize);
-                for _ in 0..script_count {
-                    let opcode_count = dat.g2();
-                    let mut script = Vec::with_capacity(opcode_count as usize);
-                    for _ in 0..opcode_count {
-                        script.push(dat.g2());
-                    }
-                    scripts.push(script);
-                }
-                com.scripts = Some(scripts);
-            }
-
-            if com.r#type == ComponentType::TYPE_LAYER {
-                m.scroll_height = dat.g2();
-                m.hide = dat.g1() == 1;
-                let child_count = dat.g2();
-                let mut children = Vec::with_capacity(child_count as usize);
-                let mut child_x = Vec::with_capacity(child_count as usize);
-                let mut child_y = Vec::with_capacity(child_count as usize);
-                for _ in 0..child_count {
-                    children.push(dat.g2());
-                    child_x.push(dat.g2b());
-                    child_y.push(dat.g2b());
-                }
-                com.children = Some(children);
-                com.child_x = Some(child_x);
-                com.child_y = Some(child_y);
-            }
-
-            if com.r#type == ComponentType::TYPE_UNUSED {
-                dat.pos += 3;
-            }
-
-            if com.r#type == ComponentType::TYPE_INV {
-                m.link_obj_type = Some(vec![0; (com.width * com.height) as usize]);
-                m.link_obj_number = Some(vec![0; (com.width * com.height) as usize]);
-
-                com.obj_swap = dat.g1() == 1;
-                com.obj_ops = dat.g1() == 1;
-                com.obj_use = dat.g1() == 1;
-                com.obj_replace = dat.g1() == 1;
-
-                com.margin_x = dat.g1();
-                com.margin_y = dat.g1();
-
-                // Java allocates invBackgroundX/Y as `new int[20]`, so the
-                // x/y offsets are indexed by slot (missing slots stay 0).
-                let mut inv_background_x = vec![0; 20];
-                let mut inv_background_y = vec![0; 20];
-                let mut inv_background_name: Vec<Option<String>> = (0..20).map(|_| None).collect();
-                for slot in 0..20 {
-                    if dat.g1() == 1 {
-                        inv_background_x[slot] = dat.g2b();
-                        inv_background_y[slot] = dat.g2b();
-                        // Java depacks the sprite from the `media` jag here
-                        // (IfType.java 297-300); the Rust unpack holds only
-                        // the interface jag, so the "name,index" gjstr is
-                        // stored and depacked on demand by draw_interface.
-                        let s = dat.gjstr();
-                        if !s.is_empty() {
-                            inv_background_name[slot] = Some(s);
-                        }
-                    }
-                }
-                com.inv_background_x = Some(inv_background_x);
-                com.inv_background_y = Some(inv_background_y);
-                com.inv_background_name = Some(inv_background_name);
-
-                for i in 0..5 {
-                    let s = dat.gjstr();
-                    com.iop[i] = if s.is_empty() { None } else { Some(s) };
-                }
-            }
-
-            if com.r#type == ComponentType::TYPE_RECT {
-                com.fill = dat.g1() == 1;
-            }
-
-            if com.r#type == ComponentType::TYPE_TEXT || com.r#type == ComponentType::TYPE_UNUSED {
-                com.centre = dat.g1() == 1;
-                // fonts land with Task 14; keep the font-array index
-                com.font = dat.g1();
-                com.shadow = dat.g1() == 1;
-            }
-
-            if com.r#type == ComponentType::TYPE_TEXT {
-                m.text = dat.gjstr();
-                com.text2 = dat.gjstr();
-            }
-
-            if com.r#type == ComponentType::TYPE_UNUSED
-                || com.r#type == ComponentType::TYPE_RECT
-                || com.r#type == ComponentType::TYPE_TEXT
-            {
-                m.colour = dat.g4();
-            }
-
-            if com.r#type == ComponentType::TYPE_RECT || com.r#type == ComponentType::TYPE_TEXT {
-                com.colour2 = dat.g4();
-                com.colour_over = dat.g4();
-                com.colour2_over = dat.g4();
-            }
-
-            if com.r#type == ComponentType::TYPE_GRAPHIC {
-                // "name,index" as IfType.ts 251-262; the sprites themselves
-                // depack from the `media` jag on demand (draw_interface).
-                m.graphic_name = dat.gjstr();
-                com.graphic2_name = dat.gjstr();
-            }
-
-            if com.r#type == ComponentType::TYPE_MODEL {
-                let model = dat.g1();
-                if model != 0 {
-                    m.model1_type = 1;
-                    m.model1_id = ((model - 1) << 8) + dat.g1();
-                }
-
-                let active_model = dat.g1();
-                if active_model != 0 {
-                    com.model2_type = 1;
-                    com.model2_id = ((active_model - 1) << 8) + dat.g1();
-                }
-
-                m.model_anim = dat.g1();
-                if m.model_anim == 0 {
-                    m.model_anim = -1;
-                } else {
-                    m.model_anim = ((m.model_anim - 1) << 8) + dat.g1();
-                }
-
-                com.model_anim2 = dat.g1();
-                if com.model_anim2 == 0 {
-                    com.model_anim2 = -1;
-                } else {
-                    com.model_anim2 = ((com.model_anim2 - 1) << 8) + dat.g1();
-                }
-
-                m.model_zoom = dat.g2();
-                m.model_xan = dat.g2();
-                m.model_yan = dat.g2();
-            }
-
-            if com.r#type == ComponentType::TYPE_INV_TEXT {
-                m.link_obj_type = Some(vec![0; (com.width * com.height) as usize]);
-                m.link_obj_number = Some(vec![0; (com.width * com.height) as usize]);
-
-                com.centre = dat.g1() == 1;
-                // fonts land with Task 14; keep the font-array index
-                com.font = dat.g1();
-                com.shadow = dat.g1() == 1;
-                m.colour = dat.g4();
-                com.margin_x = dat.g2b();
-                com.margin_y = dat.g2b();
-
-                com.obj_ops = dat.g1() == 1;
-
-                for i in 0..5 {
-                    let s = dat.gjstr();
-                    com.iop[i] = if s.is_empty() { None } else { Some(s) };
-                }
-            }
-
-            if m.button_type == ButtonType::BUTTON_TARGET || com.r#type == ComponentType::TYPE_INV {
-                com.target_verb = dat.gjstr();
-                com.target_base = dat.gjstr();
-                com.target_mask = dat.g2();
-            }
-
-            if m.button_type == ButtonType::BUTTON_OK
-                || m.button_type == ButtonType::BUTTON_TOGGLE
-                || m.button_type == ButtonType::BUTTON_SELECT
-                || m.button_type == ButtonType::BUTTON_CONTINUE
-            {
-                com.button_text = dat.gjstr();
-                if com.button_text.is_empty() {
-                    com.button_text = match m.button_type {
-                        ButtonType::BUTTON_OK => "Ok".into(),
-                        ButtonType::BUTTON_TOGGLE => "Select".into(),
-                        ButtonType::BUTTON_SELECT => "Select".into(),
-                        _ => "Continue".into(),
-                    };
-                }
-            }
-
-            if list.len() <= id as usize {
-                list.resize(id as usize + 1, None);
-                mut_list.resize(id as usize + 1, None);
-            }
-            list[id as usize] = Some(Box::new(com));
-            mut_list[id as usize] = Some(Box::new(m));
-        }
-        (list, mut_list)
+        unpack::unpack(jag)
     }
 
     /// `getModel(type, id)` from Java IfType.java 482-506: the cached base
@@ -643,30 +406,7 @@ impl IfType {
             }
         }
 
-        let model = match r#type {
-            1 => Model::try_load_for_render(id, budget)?,
-            2 => {
-                if (id as usize) < cache.npcs.len() {
-                    cache.npc(id as usize).try_get_head_for_render(budget)?
-                } else {
-                    None
-                }
-            }
-            3 => match local_player {
-                Some(player) => player.try_get_head_model_for_render(cache, budget)?,
-                None => None,
-            },
-            4 => {
-                if (id as usize) < cache.objs.len() {
-                    cache
-                        .obj(id as usize)
-                        .try_get_model_unlit_for_render(cache, 50, budget)?
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        };
+        let model = load_model_for_render(cache, local_player, r#type, id, budget)?;
 
         if let Some(model) = &model {
             let cache_budget = crate::dash3d::model_source::shared_model_budget(budget);
@@ -687,6 +427,35 @@ impl IfType {
         if r#type != 4 {
             model_cache.put(model.into(), ((r#type as i64) << 16) + id as i64);
         }
+    }
+}
+
+fn load_model_for_render(
+    cache: &Cache,
+    local_player: Option<&ClientPlayer>,
+    r#type: i32,
+    id: i32,
+    budget: &ByteBudget,
+) -> Result<Option<RenderModel>, RenderLimit> {
+    match r#type {
+        1 => Model::try_load_for_render(id, budget),
+        2 => Ok(cache
+            .npcs
+            .get(id as usize)
+            .map(|npc| npc.try_get_head_for_render(budget))
+            .transpose()?
+            .flatten()),
+        3 => Ok(local_player
+            .map(|player| player.try_get_head_model_for_render(cache, budget))
+            .transpose()?
+            .flatten()),
+        4 => Ok(cache
+            .objs
+            .get(id as usize)
+            .map(|obj| obj.try_get_model_unlit_for_render(cache, 50, budget))
+            .transpose()?
+            .flatten()),
+        _ => Ok(None),
     }
 }
 
@@ -718,10 +487,12 @@ impl IfTypeView<'_> {
 
         let mut tmp = Model::copy_for_anim(
             &base,
-            true,
-            AnimFrame::animate_transparencies(primary)
-                && AnimFrame::animate_transparencies(secondary),
-            false,
+            AnimCopyFlags {
+                share_colours: true,
+                share_alpha: AnimFrame::animate_transparencies(primary)
+                    && AnimFrame::animate_transparencies(secondary),
+                share_vertices: false,
+            },
         );
         if primary != -1 || secondary != -1 {
             tmp.prepare_anim();
@@ -770,10 +541,12 @@ impl IfTypeView<'_> {
 
         let mut tmp = Model::try_copy_for_anim(
             &base,
-            true,
-            AnimFrame::animate_transparencies(primary)
-                && AnimFrame::animate_transparencies(secondary),
-            false,
+            AnimCopyFlags {
+                share_colours: true,
+                share_alpha: AnimFrame::animate_transparencies(primary)
+                    && AnimFrame::animate_transparencies(secondary),
+                share_vertices: false,
+            },
             budget,
         )?;
         if primary != -1 || secondary != -1 {

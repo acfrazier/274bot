@@ -173,167 +173,140 @@ pub struct Renderer {
 }
 
 #[cfg(feature = "render-test-hooks")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RenderTestRendererLayout {
-    pub scalar_state_bytes: usize,
-    pub cpu_surface_bytes: usize,
-    pub game_surface_bytes: usize,
-    pub title_surface_bytes: usize,
-    pub pix3d_game_bytes: usize,
-    pub texture_buffer_bytes: usize,
-    pub tile_occupancy_bytes: usize,
-    pub minimap_bytes: usize,
-    pub minimap_mask_bytes: usize,
-    pub active_map_function_slots: usize,
-    pub active_map_function_bytes: usize,
-    pub active_map_function_payload_bytes: usize,
-    pub image_runes_bytes: usize,
-    pub title_icon_bytes: usize,
-    pub title_flames_bytes: usize,
-    pub chat_slots: usize,
-    pub chat_text_capacity_bytes: usize,
-    pub max_chat_message_bytes: usize,
+mod test_layout;
+#[cfg(feature = "render-test-hooks")]
+pub use test_layout::{render_test_content_layout, RenderTestRendererLayout};
+
+#[derive(Clone, Copy)]
+struct SceneTraceSample {
+    state: i32,
+    camera: [i32; 5],
+    click: bool,
 }
 
-#[cfg(feature = "render-test-hooks")]
-pub fn render_test_content_layout(
-    media: &Media,
-    textures: Option<&crate::io::JagFile>,
-) -> Option<RenderTestRendererLayout> {
-    use crate::render::budget::vec_capacity_bytes;
+fn ground_trace_pending(client: &Client) -> bool {
+    client
+        .shell
+        .ground_trace
+        .as_ref()
+        .is_some_and(|t| t.active() && t.armed && !t.rendered)
+}
 
-    fn pixmap_bytes(width: i32, height: i32) -> Option<usize> {
-        let map = PixMap::new(width, height);
-        map.pixels
-            .capacity()
-            .checked_mul(std::mem::size_of::<i32>())
+fn capture_scene_trace_sample(client: &Client) -> SceneTraceSample {
+    let world = client.world.as_deref().expect(crate::render::RENDER_WORLD);
+    SceneTraceSample {
+        state: client.scene_state,
+        camera: [
+            client.cam_x,
+            client.cam_y,
+            client.cam_z,
+            client.cam_pitch,
+            client.cam_yaw,
+        ],
+        click: world.click,
     }
+}
 
-    fn pix8_bytes(sprite: &Pix8) -> Option<usize> {
-        sprite.data.capacity().checked_add(
-            sprite
-                .bpal
-                .capacity()
-                .checked_mul(std::mem::size_of::<i32>())?,
-        )
+fn record_scene_trace_event(client: &mut Client, sample: SceneTraceSample) {
+    let Some(t) = client
+        .shell
+        .ground_trace
+        .as_mut()
+        .filter(|t| t.active() && t.armed && !t.rendered)
+    else {
+        return;
+    };
+    let [camera_x, camera_y, camera_z, pitch, yaw] = sample.camera;
+    t.event(
+        "scene",
+        &[
+            ("state", sample.state as i64),
+            ("camera_x", camera_x as i64),
+            ("camera_y", camera_y as i64),
+            ("camera_z", camera_z as i64),
+            ("pitch", pitch as i64),
+            ("yaw", yaw as i64),
+            ("click", sample.click as i64),
+        ],
+    );
+}
+
+fn begin_scene_trace(client: &mut Client, host_render_active: bool) -> Option<SceneTraceSample> {
+    if !ground_trace_pending(client) {
+        return None;
     }
-
-    let applet_bytes = pixmap_bytes(
-        crate::client::client::APPLET_W,
-        crate::client::client::APPLET_H,
-    )?;
-    let game_dimensions = [
-        (512, 334),
-        (172, 156),
-        (190, 261),
-        (479, 96),
-        (496, 50),
-        (269, 37),
-        (249, 45),
-    ];
-    let game_surface_bytes = game_dimensions
-        .into_iter()
-        .map(|(width, height)| pixmap_bytes(width, height))
-        .try_fold(0usize, |total, bytes| total.checked_add(bytes?))?;
-    let title_dimensions = [
-        (128, 265),
-        (128, 265),
-        (509, 171),
-        (360, 132),
-        (360, 200),
-        (202, 238),
-        (203, 238),
-        (74, 94),
-        (75, 94),
-    ];
-    let title_surface_bytes = title_dimensions
-        .into_iter()
-        .map(|(width, height)| pixmap_bytes(width, height))
-        .try_fold(0usize, |total, bytes| total.checked_add(bytes?))?;
-
-    let mut pix3d = Pix3DDraw::default();
-    if let Some(textures) = textures {
-        pix3d.unpack_textures(textures);
+    let sample = capture_scene_trace_sample(client);
+    if host_render_active {
+        return Some(sample);
     }
-    pix3d.set_clipping(512, 334);
-    pix3d.init_pool(20);
-    pix3d.init_texture_palettes(0.8);
-    let pix3d_game_bytes = pix3d.retained_storage_bytes();
+    record_scene_trace_event(client, sample);
+    None
+}
 
-    let texture_buffer_bytes = vec_capacity_bytes(&vec![0i8; 128 * 128]);
-    let tile_occupancy_bytes =
-        vec_capacity_bytes(&vec![0i32; (BuildArea::SIZE * BuildArea::SIZE) as usize]);
-    let minimap_bytes = vec_capacity_bytes(&Pix32::new(512, 512).data);
-    let minimap_mask_bytes = [
-        vec_capacity_bytes(&vec![0i32; 33]),
-        vec_capacity_bytes(&vec![0i32; 33]),
-        vec_capacity_bytes(&vec![0i32; 151]),
-        vec_capacity_bytes(&vec![0i32; 151]),
-    ]
-    .into_iter()
-    .try_fold(0usize, usize::checked_add)?;
-    let active_map_function_slots = 1000usize;
-    let active_map_function_bytes = active_map_function_slots
-        .checked_mul(std::mem::size_of::<Option<Pix32>>())?
-        .checked_add(
-            active_map_function_slots
-                .checked_mul(std::mem::size_of::<i32>())?
-                .checked_mul(2)?,
-        )?;
-    let active_map_function_payload_bytes = active_map_function_slots.checked_mul(
-        media
-            .mapfunction
-            .iter()
-            .flatten()
-            .map(|sprite| vec_capacity_bytes(&sprite.data))
-            .max()
-            .unwrap_or(0),
-    )?;
+fn record_post_render_trace(client: &mut Client, scene_sample: Option<SceneTraceSample>) {
+    if !ground_trace_pending(client) {
+        return;
+    }
+    let world = client.world.as_deref().expect(crate::render::RENDER_WORLD);
+    let ground_x = world.ground_x;
+    let ground_z = world.ground_z;
+    let click = world.click;
+    let scene_state = client.scene_state;
+    let Some(t) = client
+        .shell
+        .ground_trace
+        .as_mut()
+        .filter(|t| t.active() && t.armed && !t.rendered)
+    else {
+        return;
+    };
+    if let Some(sample) = scene_sample {
+        let [camera_x, camera_y, camera_z, pitch, yaw] = sample.camera;
+        t.event(
+            "scene",
+            &[
+                ("state", sample.state as i64),
+                ("camera_x", camera_x as i64),
+                ("camera_y", camera_y as i64),
+                ("camera_z", camera_z as i64),
+                ("pitch", pitch as i64),
+                ("yaw", yaw as i64),
+                ("click", sample.click as i64),
+            ],
+        );
+    }
+    t.rendered = true;
+    t.event(
+        "post_render",
+        &[
+            ("x", ground_x as i64),
+            ("z", ground_z as i64),
+            ("click", click as i64),
+            ("scene", scene_state as i64),
+        ],
+    );
+    if ground_x == -1 {
+        t.complete("no_pick_first_render");
+    }
+}
 
-    let image_runes_bytes = vec_capacity_bytes(&media.runes).checked_add(
-        media
-            .runes
-            .iter()
-            .map(pix8_bytes)
-            .try_fold(0usize, |total, bytes| total.checked_add(bytes?))?,
-    )?;
-    let title_icon_bytes = [&media.titlebox, &media.titlebutton]
-        .into_iter()
-        .flatten()
-        .map(pix8_bytes)
-        .try_fold(0usize, |total, bytes| total.checked_add(bytes?))?;
-    let title_left = PixMap::new(128, 265);
-    let title_right = PixMap::new(128, 265);
-    let mut title_flames = crate::client::title_flames::TitleFlames::new(media.runes.clone());
-    title_flames.setup_fire(&title_left, &title_right);
-    let title_flames_bytes = title_flames.retained_storage_bytes();
-    let max_chat_message_bytes = crate::io::Packet::render_test_capacities()
-        .into_iter()
-        .max()?;
-    let mut chat = String::new();
-    chat.try_reserve_exact(max_chat_message_bytes).ok()?;
-    let chat_text_capacity_bytes = 50usize.checked_mul(chat.capacity())?;
-
-    Some(RenderTestRendererLayout {
-        scalar_state_bytes: std::mem::size_of::<Renderer>() + std::mem::size_of::<CpuBackend>(),
-        cpu_surface_bytes: applet_bytes.checked_add(game_surface_bytes.max(title_surface_bytes))?,
-        game_surface_bytes,
-        title_surface_bytes,
-        pix3d_game_bytes,
-        texture_buffer_bytes,
-        tile_occupancy_bytes,
-        minimap_bytes,
-        minimap_mask_bytes,
-        active_map_function_slots,
-        active_map_function_bytes,
-        active_map_function_payload_bytes,
-        image_runes_bytes,
-        title_icon_bytes,
-        title_flames_bytes,
-        chat_slots: 50,
-        chat_text_capacity_bytes,
-        max_chat_message_bytes,
-    })
+fn finish_scene_trace(
+    client: &mut Client,
+    host_render_active: bool,
+    progress: SceneProgress,
+    sample: Option<SceneTraceSample>,
+) {
+    if host_render_active {
+        if progress != SceneProgress::Rebuilt {
+            return;
+        }
+        let Some(sample) = sample else {
+            return;
+        };
+        record_post_render_trace(client, Some(sample));
+        return;
+    }
+    record_post_render_trace(client, None);
 }
 
 /// Takes `Renderer::backend` out of the struct for the duration of a frame
@@ -374,12 +347,19 @@ impl Renderer {
     /// fatal). Headless builds and tests never set the preference, so the
     /// CPU path stays the default and the fidelity path.
     pub fn new(lowmem: bool) -> Self {
-        Self::new_prefer(lowmem, prefer_gpu())
+        Self::new_prefer(
+            lowmem,
+            if prefer_gpu() {
+                BackendKind::Gpu
+            } else {
+                BackendKind::Cpu
+            },
+        )
     }
 
     /// Like [`Self::new`] but the GPU/CPU choice is per-slot, not the
     /// process `BOT_CPU` / `set_prefer_gpu` latch.
-    pub fn new_prefer(lowmem: bool, prefer_gpu: bool) -> Self {
+    pub fn new_prefer(lowmem: bool, prefer: BackendKind) -> Self {
         RENDERER_CONSTRUCTED.fetch_add(1, Ordering::Relaxed);
         let mut renderer = Renderer {
             world: RenderWorld::new(),
@@ -444,7 +424,7 @@ impl Renderer {
         };
         Pix3D::init_colour_table(0.8);
         renderer.pix3d.low_mem = lowmem;
-        renderer.backend = Some(if prefer_gpu {
+        renderer.backend = Some(if prefer == BackendKind::Gpu {
             match GpuBackend::try_new() {
                 Ok(backend) => Box::new(backend),
                 Err(_) => Box::new(CpuBackend::default()),
@@ -541,15 +521,8 @@ impl Renderer {
             .map_or(0, RenderBackend::retained_storage_bytes)
     }
 
-    /// Traverse actual capacities only when a diagnostic requests a census.
-    /// Shared process rows must be deduplicated by the caller, not summed for
-    /// every head. The slot adds its mailbox and retained nav input separately.
-    pub fn render_bytes(&self) -> RenderBytes {
+    fn cpu_surface_bytes(&self) -> usize {
         use crate::render::budget::vec_capacity_bytes as bytes;
-        let mut sample = self
-            .backend
-            .as_deref()
-            .map_or_else(RenderBytes::default, RenderBackend::render_bytes);
         let maps = [
             &self.image_title0,
             &self.image_title1,
@@ -568,19 +541,17 @@ impl Renderer {
             &self.area_backbase2,
             &self.area_backhmid1,
         ];
-        sample.cpu_surfaces = bytes(&self.draw_area.pixels)
+        bytes(&self.draw_area.pixels)
             + maps
                 .into_iter()
                 .flatten()
                 .map(|map| bytes(&map.pixels))
-                .sum::<usize>();
-        let (head_models, world_misc) = self.world.retained_render_bytes();
-        sample.head_models += head_models;
-        sample.head_misc += world_misc
-            + self.pix3d.retained_storage_bytes()
-            + bytes(&self.texture_buffer)
-            + bytes(&self.tile_last_occupied_cycle)
-            + bytes(&self.compass_mask_line_offsets)
+                .sum::<usize>()
+    }
+
+    fn minimap_and_map_function_bytes(&self) -> usize {
+        use crate::render::budget::vec_capacity_bytes as bytes;
+        bytes(&self.compass_mask_line_offsets)
             + bytes(&self.compass_mask_line_lengths)
             + bytes(&self.minimap_mask_line_offsets)
             + bytes(&self.minimap_mask_line_lengths)
@@ -594,9 +565,11 @@ impl Renderer {
                 .map(|pix| bytes(&pix.data))
                 .sum::<usize>()
             + self.minimap.as_ref().map_or(0, |pix| bytes(&pix.data))
-            + self.chats.iter().map(String::capacity).sum::<usize>()
-            + self.graphic_sprites.retained_bytes()
-            + bytes(&self.image_runes)
+    }
+
+    fn title_asset_bytes(&self) -> usize {
+        use crate::render::budget::vec_capacity_bytes as bytes;
+        bytes(&self.image_runes)
             + self
                 .image_runes
                 .iter()
@@ -610,7 +583,33 @@ impl Renderer {
             + self
                 .title_flames
                 .as_ref()
-                .map_or(0, |flames| flames.retained_storage_bytes());
+                .map_or(0, |flames| flames.retained_storage_bytes())
+    }
+
+    fn head_misc_bytes(&self, world_misc: usize) -> usize {
+        use crate::render::budget::vec_capacity_bytes as bytes;
+        world_misc
+            + self.pix3d.retained_storage_bytes()
+            + bytes(&self.texture_buffer)
+            + bytes(&self.tile_last_occupied_cycle)
+            + self.minimap_and_map_function_bytes()
+            + self.chats.iter().map(String::capacity).sum::<usize>()
+            + self.graphic_sprites.retained_bytes()
+            + self.title_asset_bytes()
+    }
+
+    /// Traverse actual capacities only when a diagnostic requests a census.
+    /// Shared process rows must be deduplicated by the caller, not summed for
+    /// every head. The slot adds its mailbox and retained nav input separately.
+    pub fn render_bytes(&self) -> RenderBytes {
+        let mut sample = self
+            .backend
+            .as_deref()
+            .map_or_else(RenderBytes::default, RenderBackend::render_bytes);
+        sample.cpu_surfaces = self.cpu_surface_bytes();
+        let (head_models, world_misc) = self.world.retained_render_bytes();
+        sample.head_models += head_models;
+        sample.head_misc += self.head_misc_bytes(world_misc);
         sample.capture += self
             .pix3d
             .capture
@@ -692,179 +691,15 @@ impl Renderer {
         let backend = guard.backend.as_mut().expect("render backend present");
         let renderer = &mut *guard.renderer;
         backend.begin(client, renderer, kind);
-        #[derive(Clone, Copy)]
-        struct SceneTraceSample {
-            state: i32,
-            camera: [i32; 5],
-            click: bool,
-        }
-
         let host_render_active = crate::render::backend::cpu::host_overlays_active();
-        let trace_sample = if host_render_active {
-            client
-                .shell
-                .ground_trace
-                .as_ref()
-                .filter(|t| t.active() && t.armed && !t.rendered)
-                .map(|_| SceneTraceSample {
-                    state: client.scene_state,
-                    camera: [
-                        client.cam_x,
-                        client.cam_y,
-                        client.cam_z,
-                        client.cam_pitch,
-                        client.cam_yaw,
-                    ],
-                    click: client
-                        .world
-                        .as_deref()
-                        .expect(crate::render::RENDER_WORLD)
-                        .click,
-                })
-        } else {
-            None
-        };
-        if !host_render_active {
-            if let Some(t) = client
-                .shell
-                .ground_trace
-                .as_mut()
-                .filter(|t| t.active() && t.armed && !t.rendered)
-            {
-                t.event(
-                    "scene",
-                    &[
-                        ("state", client.scene_state as i64),
-                        ("camera_x", client.cam_x as i64),
-                        ("camera_y", client.cam_y as i64),
-                        ("camera_z", client.cam_z as i64),
-                        ("pitch", client.cam_pitch as i64),
-                        ("yaw", client.cam_yaw as i64),
-                        (
-                            "click",
-                            client
-                                .world
-                                .as_deref()
-                                .expect(crate::render::RENDER_WORLD)
-                                .click as i64,
-                        ),
-                    ],
-                );
-            }
-        }
+        let trace_sample = begin_scene_trace(client, host_render_active);
         backend.scene(client, renderer, kind);
-        if host_render_active {
-            if backend.scene_progress() == SceneProgress::Rebuilt {
-                if let Some(sample) = trace_sample {
-                    if let Some(t) = client
-                        .shell
-                        .ground_trace
-                        .as_mut()
-                        .filter(|t| t.active() && t.armed && !t.rendered)
-                    {
-                        let [camera_x, camera_y, camera_z, pitch, yaw] = sample.camera;
-                        t.event(
-                            "scene",
-                            &[
-                                ("state", sample.state as i64),
-                                ("camera_x", camera_x as i64),
-                                ("camera_y", camera_y as i64),
-                                ("camera_z", camera_z as i64),
-                                ("pitch", pitch as i64),
-                                ("yaw", yaw as i64),
-                                ("click", sample.click as i64),
-                            ],
-                        );
-                        t.rendered = true;
-                        t.event(
-                            "post_render",
-                            &[
-                                (
-                                    "x",
-                                    client
-                                        .world
-                                        .as_deref()
-                                        .expect(crate::render::RENDER_WORLD)
-                                        .ground_x as i64,
-                                ),
-                                (
-                                    "z",
-                                    client
-                                        .world
-                                        .as_deref()
-                                        .expect(crate::render::RENDER_WORLD)
-                                        .ground_z as i64,
-                                ),
-                                (
-                                    "click",
-                                    client
-                                        .world
-                                        .as_deref()
-                                        .expect(crate::render::RENDER_WORLD)
-                                        .click as i64,
-                                ),
-                                ("scene", client.scene_state as i64),
-                            ],
-                        );
-                        if client
-                            .world
-                            .as_deref()
-                            .expect(crate::render::RENDER_WORLD)
-                            .ground_x
-                            == -1
-                        {
-                            t.complete("no_pick_first_render");
-                        }
-                    }
-                }
-            }
-        } else if let Some(t) = client
-            .shell
-            .ground_trace
-            .as_mut()
-            .filter(|t| t.active() && t.armed && !t.rendered)
-        {
-            t.rendered = true;
-            t.event(
-                "post_render",
-                &[
-                    (
-                        "x",
-                        client
-                            .world
-                            .as_deref()
-                            .expect(crate::render::RENDER_WORLD)
-                            .ground_x as i64,
-                    ),
-                    (
-                        "z",
-                        client
-                            .world
-                            .as_deref()
-                            .expect(crate::render::RENDER_WORLD)
-                            .ground_z as i64,
-                    ),
-                    (
-                        "click",
-                        client
-                            .world
-                            .as_deref()
-                            .expect(crate::render::RENDER_WORLD)
-                            .click as i64,
-                    ),
-                    ("scene", client.scene_state as i64),
-                ],
-            );
-            if client
-                .world
-                .as_deref()
-                .expect(crate::render::RENDER_WORLD)
-                .ground_x
-                == -1
-            {
-                t.complete("no_pick_first_render");
-            }
-        }
+        finish_scene_trace(
+            client,
+            host_render_active,
+            backend.scene_progress(),
+            trace_sample,
+        );
         backend.composite_scene(client, renderer, kind);
         backend.chrome(client, renderer, kind);
         let output = backend.finish(renderer);
@@ -902,7 +737,7 @@ mod owner_bytes_tests {
 
     #[test]
     fn chat_growth_checks_old_plus_new_and_reuses_warmed_storage() {
-        let mut renderer = Renderer::new_prefer(false, false);
+        let mut renderer = Renderer::new_prefer(false, BackendKind::Cpu);
         let budget = head_misc_budget(63);
         let baseline = renderer.render_bytes().head_misc();
         let _scope = budget.scope();
@@ -982,7 +817,7 @@ mod owner_bytes_tests {
             assert!(status.success());
             return;
         }
-        let mut renderer = Renderer::new_prefer(false, false);
+        let mut renderer = Renderer::new_prefer(false, BackendKind::Cpu);
         renderer.active_map_functions = Vec::new();
         renderer.image_runes = Vec::new();
         renderer.pix3d.texel_pool = None;

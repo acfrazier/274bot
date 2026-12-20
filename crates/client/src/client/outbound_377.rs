@@ -5,11 +5,36 @@
 //! in-game emitter uses the generated revision-377 packet descriptor, while
 //! the login wrapper is a raw, unencrypted handshake frame.
 
+#[cfg(test)]
 use super::client::Client;
-use crate::io::{ClientProt377, Packet};
-use crate::wordfilter::WordPack;
+#[cfg(test)]
+use crate::io::ClientProt377;
+use crate::io::Packet;
 use std::cell::Cell;
+#[cfg(test)]
 use std::collections::VecDeque;
+
+#[path = "outbound_377_actions.rs"]
+mod outbound_377_actions;
+#[path = "outbound_377_client.rs"]
+mod outbound_377_client;
+#[path = "outbound_377_input.rs"]
+mod outbound_377_input;
+#[path = "outbound_377_inventory.rs"]
+mod outbound_377_inventory;
+#[path = "outbound_377_messages.rs"]
+mod outbound_377_messages;
+
+use outbound_377_input::{camera_position_377, focus_377, mouse_click_377, mouse_move_377};
+
+pub(crate) use outbound_377_actions::*;
+#[cfg(test)]
+pub(crate) use outbound_377_client::{
+    anticheat_cyclelogic2_377, anticheat_cyclelogic4_377, anticheat_cyclelogic5_377,
+};
+pub(crate) use outbound_377_input::{event_synth_error_377, resume_p_namedialog_377};
+pub(crate) use outbound_377_inventory::*;
+pub(crate) use outbound_377_messages::*;
 
 /// Session input state copied from the Java 377 client's persistent fields.
 #[derive(Default)]
@@ -33,994 +58,6 @@ pub(crate) struct Outbound377 {
     name_dialog_open: bool,
     /// Set by revision-gated shared emitters before the session flush gate.
     pub(crate) unmapped: Cell<Option<i32>>,
-}
-
-impl Client {
-    /// Emit one revision-377 game-click step without probing stale local collision.
-    ///
-    /// The caller must have opened a door and checked that the destination is
-    /// an adjacent cardinal tile. Server collision still decides movement.
-    /// Other revisions and coordinates outside the unsigned wire range refuse
-    /// before writing a byte or advancing ISAAC.
-    pub fn write_pending_door_step_377(&mut self, absolute_x: i32, absolute_z: i32) -> bool {
-        if self.revision() != crate::io::ClientRevision::R377
-            || !(0..=i32::from(u16::MAX)).contains(&absolute_x)
-            || !(0..=i32::from(u16::MAX)).contains(&absolute_z)
-        {
-            return false;
-        }
-        movement_377(
-            &mut self.out,
-            0,
-            absolute_x,
-            absolute_z,
-            false,
-            std::iter::empty(),
-        )
-    }
-
-    /// Select Java 377's missing-wave `signlink.reporterror` behavior.
-    ///
-    /// Java defaults to reporting the wave id. Returns false and leaves the
-    /// state unchanged for clients using another revision.
-    pub fn set_synth_error_reporting_377(&mut self, enabled: bool) -> bool {
-        if !self.revision().is_377() {
-            return false;
-        }
-        self.outbound.r377_mut().synth_error_reporting_disabled = !enabled;
-        true
-    }
-
-    /// Java `OPOBJ2` counts every action, including a failed approach.
-    ///
-    /// Java: `Client.java:10333-10353`.
-    pub(crate) fn opobj2_packet_377(&mut self, object: i32, x: i32, z: i32) {
-        self.oplogic1 += 1;
-        if self.oplogic1 >= 120 {
-            self.out.p1_enc(ClientProt377::ANTICHEAT_OPLOGIC1.id);
-            self.out.p4(0);
-            self.oplogic1 = 0;
-        }
-        self.out.p1_enc(ClientProt377::OPOBJ2.id);
-        self.out.p2(x);
-        p2_alt2(&mut self.out, z);
-        p2_alt3(&mut self.out, object);
-    }
-
-    /// Java `OPHELD4` counts actions, not the legacy location counter.
-    ///
-    /// Java: `Client.java:9696-9708`.
-    pub(crate) fn opheld4_packet_377(&mut self, object: i32, slot: i32, component: i32) {
-        self.oplogic2 += 1;
-        if self.oplogic2 >= 62 {
-            self.out.p1_enc(ClientProt377::ANTICHEAT_OPLOGIC2.id);
-            self.out.p1(206);
-            self.oplogic2 = 0;
-        }
-        self.out.p1_enc(ClientProt377::OPHELD4.id);
-        p2_alt1(&mut self.out, slot);
-        p2_alt2(&mut self.out, object);
-        self.out.p2(component);
-    }
-
-    /// Java `OPNPC3` sums NPC slots after the entity guard and approach attempt.
-    ///
-    /// Java: `Client.java:9960-9978`.
-    pub(crate) fn opnpc3_packet_377(&mut self, npc_index: i32) {
-        self.oplogic3 += npc_index;
-        if self.oplogic3 >= 143 {
-            self.out.p1_enc(ClientProt377::ANTICHEAT_OPLOGIC3.id);
-            self.out.p4(0);
-            self.oplogic3 = 0;
-        }
-        opnpc3_377(&mut self.out, npc_index);
-    }
-
-    /// Java `OPHELD1` sums object IDs, not inventory slots or components.
-    ///
-    /// Java: `Client.java:9746-9758`.
-    pub(crate) fn opheld1_packet_377(&mut self, object: i32, slot: i32, component: i32) {
-        self.oplogic5 += object;
-        if self.oplogic5 >= 115 {
-            self.out.p1_enc(ClientProt377::ANTICHEAT_OPLOGIC5.id);
-            self.out.p1(125);
-            self.oplogic5 = 0;
-        }
-        self.out.p1_enc(ClientProt377::OPHELD1.id);
-        p2_alt2(&mut self.out, component);
-        p2_alt1(&mut self.out, slot);
-        p2_alt1(&mut self.out, object);
-    }
-
-    /// Java `getTopLevel`: count only while the camera pitch is below 310.
-    ///
-    /// Java: `Client.java:6227-6247`.
-    pub(crate) fn top_level_packet_377(&mut self, camera_pitch: i32) {
-        if camera_pitch >= 310 {
-            return;
-        }
-        self.outbound.r377_mut().cyclelogic1 += 1;
-        if self.outbound.r377_mut().cyclelogic1 > 1457 {
-            self.outbound.r377_mut().cyclelogic1 = 0;
-            let random_word = (crate::core::build::random_float() * 65536.0) as u16;
-            let random_byte1 = (crate::core::build::random_float() * 256.0) as u8;
-            let include_optional_word = (crate::core::build::random_float() * 2.0) as i32 == 0;
-            let random_byte2 = (crate::core::build::random_float() * 256.0) as u8;
-            anticheat_cyclelogic1_377(
-                &mut self.out,
-                random_word,
-                random_byte1,
-                include_optional_word,
-                random_byte2,
-            );
-        }
-    }
-
-    /// Java `pushProjectiles` increments on each call and emits every 52 calls.
-    ///
-    /// Java: `Client.java:6137-6171`.
-    pub(crate) fn projectiles_packet_377(&mut self) {
-        self.outbound.r377_mut().cyclelogic5 += 1;
-        if self.outbound.r377_mut().cyclelogic5 > 51 {
-            self.outbound.r377_mut().cyclelogic5 = 0;
-            anticheat_cyclelogic5_377(&mut self.out);
-        }
-    }
-
-    /// Java `draw3DEntityElements` counts only while the reboot timer is active.
-    ///
-    /// Java: `Client.java:6683-6698`.
-    pub(crate) fn system_update_packet_377(&mut self) {
-        if self.reboot_timer == 0 {
-            return;
-        }
-        self.outbound.r377_mut().cyclelogic3 += 1;
-        if self.outbound.r377_mut().cyclelogic3 > 112 {
-            self.outbound.r377_mut().cyclelogic3 = 0;
-            anticheat_cyclelogic3_377(&mut self.out);
-        }
-    }
-
-    /// Java `handleChatModeInput` returns unless the current click is left.
-    ///
-    /// Java: `Client.java:4512-4563`.
-    pub(crate) fn chat_mode_packet_377(&mut self) {
-        if self.shell.mouse_click_button != 1 {
-            return;
-        }
-        self.outbound.r377_mut().cyclelogic6 += 1;
-        if self.outbound.r377_mut().cyclelogic6 > 161 {
-            self.outbound.r377_mut().cyclelogic6 = 0;
-            anticheat_cyclelogic6_377(&mut self.out);
-        }
-    }
-
-    /// Java `mainredraw` increments this counter only inside `redrawFrame`.
-    ///
-    /// Java: `Client.java:5720-5747`.
-    pub(crate) fn redraw_frame_packet_377(&mut self) {
-        self.outbound.r377_mut().cyclelogic2 += 1;
-        if self.outbound.r377_mut().cyclelogic2 > 85 {
-            self.outbound.r377_mut().cyclelogic2 = 0;
-            anticheat_cyclelogic2_377(&mut self.out);
-        }
-    }
-
-    /// Java `createMinimap` increments after its minimap location drawing pass.
-    ///
-    /// Java: `Client.java:3708-3750`.
-    pub(crate) fn minimap_buffer_packet_377(&mut self) {
-        self.outbound.r377_mut().cyclelogic4 += 1;
-        if self.outbound.r377_mut().cyclelogic4 > 177 {
-            self.outbound.r377_mut().cyclelogic4 = 0;
-            anticheat_cyclelogic4_377(&mut self.out);
-        }
-    }
-}
-
-/// Emit Java `ANTICHEAT_CYCLELOGIC2` from the full-frame redraw counter.
-///
-/// Java: `Client.java:5742-5747`.
-fn anticheat_cyclelogic2_377(packet: &mut Packet) {
-    packet.p1_enc(ClientProt377::ANTICHEAT_CYCLELOGIC2.id);
-}
-
-/// Emit Java `ANTICHEAT_CYCLELOGIC4` from the completed minimap build.
-///
-/// Java: `Client.java:3744-3749`.
-fn anticheat_cyclelogic4_377(packet: &mut Packet) {
-    packet.p1_enc(ClientProt377::ANTICHEAT_CYCLELOGIC4.id);
-    packet.p3(2657152);
-}
-
-/// Emit Java's bodyless `ANTICHEAT_CYCLELOGIC5` after projectile processing.
-///
-/// Java: `Client.java:6166-6171`.
-fn anticheat_cyclelogic5_377(packet: &mut Packet) {
-    packet.p1_enc(ClientProt377::ANTICHEAT_CYCLELOGIC5.id);
-}
-
-impl Client {
-    /// Open Java 377's chatback mode-2 name prompt.
-    ///
-    /// Java: `Client.java:7478-7485`.
-    pub(crate) fn open_name_dialog_377(&mut self) {
-        self.social_input_open = false;
-        self.dialog_input_open = true;
-        self.dialog_input.clear();
-        self.outbound.r377_mut().name_dialog_open = true;
-        self.redraw_chat = true;
-    }
-
-    /// Open Java 377's amount prompt and leave name-dialog mode.
-    pub(crate) fn open_count_dialog_377(&mut self) {
-        self.social_input_open = false;
-        self.dialog_input_open = true;
-        self.dialog_input.clear();
-        self.clear_name_dialog_mode_377();
-        self.redraw_chat = true;
-    }
-    /// Clear the revision-377 name mode when another prompt or modal replaces it.
-    pub(crate) fn clear_name_dialog_mode_377(&mut self) {
-        if self.revision().is_377() {
-            self.outbound.r377_mut().name_dialog_open = false;
-        }
-    }
-
-    pub(crate) fn name_dialog_open_377(&self) -> bool {
-        self.revision().is_377() && self.dialog_input_open && self.outbound.r377().name_dialog_open
-    }
-
-    pub(crate) fn synth_error_reporting_enabled_377(&self) -> bool {
-        self.revision().is_377() && !self.outbound.r377().synth_error_reporting_disabled
-    }
-
-    /// Consume one Java 377 mode-2 name-dialog key.
-    ///
-    /// Java: `Client.java:4903-4923`.
-    pub(crate) fn consume_name_dialog_key_377(&mut self, key: i32) {
-        if (32..=122).contains(&key) && self.dialog_input.len() < 12 {
-            self.dialog_input
-                .push(char::from_u32(key as u32).expect("key range-checked to ASCII"));
-            self.redraw_chat = true;
-        }
-
-        if key == 8 && !self.dialog_input.is_empty() {
-            self.dialog_input.pop();
-            self.redraw_chat = true;
-        }
-
-        if key == 13 || key == 10 {
-            if !self.dialog_input.is_empty() {
-                resume_p_namedialog_377(&mut self.out, &self.dialog_input);
-            }
-            self.clear_name_dialog_mode_377();
-            self.dialog_input_open = false;
-            self.redraw_chat = true;
-        }
-    }
-
-    /// Reset the Java input fields after cold login acceptance.
-    ///
-    /// Java: `Client.java:2742-2746,2761-2762`.
-    pub(crate) fn cold_login_input_377(&mut self) {
-        self.outbound.r377_mut().last_click_time = 0;
-        self.outbound.r377_mut().duplicates = 0;
-        self.outbound.r377_mut().focus = true;
-        self.shell.focused = true;
-        self.shell.idle_cycles = 0;
-        if let Some(shared) = &self.shell.mouse_samples {
-            shared
-                .lock()
-                .expect("mouse samples lock poisoned")
-                .samples
-                .clear();
-        }
-    }
-
-    fn mouse_packet_377(&mut self) {
-        let tracked = self.mouse_tracked;
-        let click_button = self.shell.mouse_click_button;
-        if let Some(shared) = &self.shell.mouse_samples {
-            let mut recorder = shared.lock().expect("mouse samples lock poisoned");
-            mouse_move_377(
-                &mut self.out,
-                self.outbound.r377_mut(),
-                tracked,
-                click_button,
-                Some(&mut recorder.samples),
-            );
-        } else {
-            mouse_move_377(
-                &mut self.out,
-                self.outbound.r377_mut(),
-                tracked,
-                click_button,
-                None,
-            );
-        }
-    }
-
-    /// Emit the ordinary Java input packets for one in-game session pass.
-    ///
-    /// Java: `Client.java:3033-3159`.
-    pub(crate) fn input_packets_377(&mut self) {
-        self.mouse_packet_377();
-        if self.shell.mouse_click_button != 0 {
-            mouse_click_377(
-                &mut self.out,
-                self.outbound.r377_mut(),
-                self.shell.mouse_click_button,
-                self.shell.mouse_click_x,
-                self.shell.mouse_click_y,
-                self.shell.mouse_click_time,
-            );
-        }
-
-        self.outbound.r377_mut().camera_delay =
-            self.outbound.r377_mut().camera_delay.saturating_sub(1);
-        if self.shell.key_held[1..=4].contains(&1) {
-            self.outbound.r377_mut().camera_pending = true;
-        }
-        if self.outbound.r377_mut().camera_pending && self.outbound.r377_mut().camera_delay == 0 {
-            self.outbound.r377_mut().camera_delay = 20;
-            self.outbound.r377_mut().camera_pending = false;
-            camera_position_377(
-                &mut self.out,
-                self.orbit_camera_pitch,
-                self.orbit_camera_yaw,
-            );
-        }
-
-        if self.outbound.r377_mut().focus != self.shell.focused {
-            self.outbound.r377_mut().focus = self.shell.focused;
-            focus_377(&mut self.out, self.shell.focused);
-        }
-    }
-}
-
-/// Emit one variable-length Java movement packet body.
-///
-/// `kind` is Java `tryMove`'s type: 0 game click, 1 minimap click, 2 op click.
-/// The caller supplies at most 24 `(dx, dz)` waypoint deltas in wire order.
-/// For kind 1, the caller appends Java's 14-byte minimap suffix after this
-/// body. The length byte includes that suffix.
-///
-/// Java: `Client.java:7182-7206`.
-pub(crate) fn movement_377(
-    packet: &mut Packet,
-    kind: i32,
-    absolute_x: i32,
-    absolute_z: i32,
-    run: bool,
-    deltas: impl ExactSizeIterator<Item = (i32, i32)>,
-) -> bool {
-    let (opcode, suffix_length) = match kind {
-        0 => (ClientProt377::MOVE_GAMECLICK, 0),
-        1 => (ClientProt377::MOVE_MINIMAPCLICK, 14),
-        2 => (ClientProt377::MOVE_OPCLICK, 0),
-        _ => return false,
-    };
-    packet.p1_enc(opcode.id);
-    packet.p1((deltas.len() * 2 + 5 + suffix_length) as i32);
-    p2_alt3(packet, absolute_x);
-    packet.p1(i32::from(run));
-    p2_alt3(packet, absolute_z);
-    for (dx, dz) in deltas {
-        packet.p1(dx);
-        p1_alt3(packet, dz);
-    }
-    true
-}
-
-/// Java Client.java:10183-10189: x is big-endian with a biased low byte,
-/// followed by little-endian z and location ID.
-pub(crate) fn oploc1_377(packet: &mut Packet, x: i32, z: i32, location: i32) {
-    packet.p1_enc(ClientProt377::OPLOC1.id);
-    packet.p1(x >> 8);
-    packet.p1(x.wrapping_add(128));
-    p2_alt1(packet, z);
-    p2_alt1(packet, location);
-}
-/// Emit Java `OPLOC2`: location id, scene x, then transformed scene z.
-///
-/// Java: `Client.java:10386-10392`.
-pub(crate) fn oploc2_377(packet: &mut Packet, x: i32, z: i32, location: i32) {
-    packet.p1_enc(ClientProt377::OPLOC2.id);
-    packet.p2(location);
-    packet.p2(x);
-    p2_alt2(packet, z);
-}
-/// Emit Java `OPLOC3`: transformed scene z, location ID, then transformed x.
-///
-/// Java: `Client.java:10193-10198`.
-pub(crate) fn oploc3_377(packet: &mut Packet, x: i32, z: i32, location: i32) {
-    packet.p1_enc(ClientProt377::OPLOC3.id);
-    p2_alt2(packet, z);
-    p2_alt1(packet, location);
-    p2_alt3(packet, x);
-}
-
-/// Emit Java `OPLOC4`: scene x, transformed scene z, then location ID.
-///
-/// Java: `Client.java:10260-10265`.
-pub(crate) fn oploc4_377(packet: &mut Packet, x: i32, z: i32, location: i32) {
-    packet.p1_enc(ClientProt377::OPLOC4.id);
-    packet.p2(x);
-    p2_alt1(packet, z);
-    packet.p2(location);
-}
-
-/// Emit Java `OPLOC5`: transformed location ID and z, then scene x.
-///
-/// Java: `Client.java:10177-10182`.
-pub(crate) fn oploc5_377(packet: &mut Packet, x: i32, z: i32, location: i32) {
-    packet.p1_enc(ClientProt377::OPLOC5.id);
-    p2_alt1(packet, location);
-    p2_alt1(packet, z);
-    packet.p2(x);
-}
-
-/// Emit Java `OPLOCT`: spell, transformed location ID and x, then z.
-///
-/// Java: `Client.java:9981-9987`.
-pub(crate) fn oploct_377(packet: &mut Packet, x: i32, z: i32, location: i32, spell: i32) {
-    packet.p1_enc(ClientProt377::OPLOCT.id);
-    packet.p2(spell);
-    p2_alt1(packet, location);
-    p2_alt2(packet, x);
-    p2_alt1(packet, z);
-}
-
-/// Emit Java `OPOBJ3`: transformed object type, transformed scene x, then
-/// transformed scene z.
-///
-/// Java: `Client.java:10065-10070`.
-pub(crate) fn opobj3_377(packet: &mut Packet, object_type: i32, x: i32, z: i32) {
-    packet.p1_enc(ClientProt377::OPOBJ3.id);
-    p2_alt3(packet, object_type);
-    p2_alt3(packet, x);
-    p2_alt2(packet, z);
-}
-/// Emit Java `OPOBJ1`: transformed x, z, then transformed object ID.
-///
-/// Java: `Client.java:10041-10045`.
-pub(crate) fn opobj1_377(packet: &mut Packet, object_id: i32, x: i32, z: i32) {
-    packet.p1_enc(ClientProt377::OPOBJ1.id);
-    p2_alt2(packet, x);
-    packet.p2(z);
-    p2_alt3(packet, object_id);
-}
-
-/// Emit Java `OPOBJ4`: transformed object ID and z, then x.
-///
-/// Java: `Client.java:9851-9855`.
-pub(crate) fn opobj4_377(packet: &mut Packet, object_id: i32, x: i32, z: i32) {
-    packet.p1_enc(ClientProt377::OPOBJ4.id);
-    p2_alt2(packet, object_id);
-    p2_alt1(packet, z);
-    packet.p2(x);
-}
-
-/// Emit Java `OPOBJ5`: transformed object ID, transformed x, then z.
-///
-/// Java: `Client.java:10275-10279`.
-pub(crate) fn opobj5_377(packet: &mut Packet, object_id: i32, x: i32, z: i32) {
-    packet.p1_enc(ClientProt377::OPOBJ5.id);
-    p2_alt1(packet, object_id);
-    p2_alt2(packet, x);
-    packet.p2(z);
-}
-
-/// Emit Java `OPOBJT`: object, z, selected spell, then transformed x.
-///
-/// Java: `Client.java:10470-10476`.
-pub(crate) fn opobjt_377(packet: &mut Packet, object_id: i32, x: i32, z: i32, spell: i32) {
-    packet.p1_enc(ClientProt377::OPOBJT.id);
-    p2_alt1(packet, object_id);
-    packet.p2(z);
-    p2_alt1(packet, spell);
-    p2_alt3(packet, x);
-}
-
-/// Emit Java `OPOBJU`: selected slot/item, z/x, selected component, object.
-///
-/// Java: `Client.java:10306-10314`.
-pub(crate) fn opobju_377(
-    packet: &mut Packet,
-    object_id: i32,
-    x: i32,
-    z: i32,
-    selected_object: i32,
-    selected_slot: i32,
-    selected_component: i32,
-) {
-    packet.p1_enc(ClientProt377::OPOBJU.id);
-    p2_alt3(packet, selected_slot);
-    p2_alt2(packet, selected_object);
-    p2_alt3(packet, z);
-    p2_alt3(packet, x);
-    p2_alt1(packet, selected_component);
-    p2_alt1(packet, object_id);
-}
-
-/// Emit Java `ANTICHEAT_OPLOGIC4` before an OPOBJ3 at its threshold.
-///
-/// Java: `Client.java:10056-10064`.
-pub(crate) fn anticheat_oplogic4_377(packet: &mut Packet) {
-    packet.p1_enc(ClientProt377::ANTICHEAT_OPLOGIC4.id);
-    packet.p3(11257922);
-}
-
-/// Emit Java `OPLOCU`: selected item on a location.
-///
-/// Java: `Client.java:9770-9779`.
-pub(crate) fn oplocu_377(
-    packet: &mut Packet,
-    location: i32,
-    selected_interface: i32,
-    item_id: i32,
-    z: i32,
-    selected_slot: i32,
-    x: i32,
-) {
-    packet.p1_enc(ClientProt377::OPLOCU.id);
-    p2_alt1(packet, location);
-    p2_alt1(packet, selected_interface);
-    p2_alt1(packet, item_id);
-    p2_alt1(packet, z);
-    packet.p2(selected_slot);
-    p2_alt3(packet, x);
-}
-
-/// Emit Java `OPHELDU`: selected item on another inventory item.
-///
-/// Java: `Client.java:9922-9940`.
-pub(crate) fn opheldu_377(
-    packet: &mut Packet,
-    target_item_id: i32,
-    selected_slot: i32,
-    item_id: i32,
-    selected_interface: i32,
-    target_slot: i32,
-    target_interface: i32,
-) {
-    packet.p1_enc(ClientProt377::OPHELDU.id);
-    packet.p2(target_item_id);
-    p2_alt1(packet, selected_slot);
-    p2_alt1(packet, item_id);
-    p2_alt3(packet, selected_interface);
-    p2_alt2(packet, target_slot);
-    p2_alt2(packet, target_interface);
-}
-
-/// Emit Java `OPNPC1`: transformed NPC index.
-///
-/// Java: `Client.java:10456-10459`.
-pub(crate) fn opnpc1_377(packet: &mut Packet, index: i32) {
-    packet.p1_enc(ClientProt377::OPNPC1.id);
-    p2_alt1(packet, index);
-}
-
-/// Emit Java `OPNPC2` with its transformed NPC index.
-///
-/// Java: `Client.java:9733-9744`.
-pub(crate) fn opnpc2_377(packet: &mut Packet, npc_index: i32) {
-    packet.p1_enc(ClientProt377::OPNPC2.id);
-    p2_alt2(packet, npc_index);
-}
-/// Emit Java `OPNPC3` with the transformed NPC index.
-///
-/// Java: `Client.java:9975-9978`.
-pub(crate) fn opnpc3_377(packet: &mut Packet, npc_index: i32) {
-    packet.p1_enc(ClientProt377::OPNPC3.id);
-    p2_alt3(packet, npc_index);
-}
-/// Emit Java `OPNPC4`: transformed NPC index.
-///
-/// Java: `Client.java:9805-9808`.
-pub(crate) fn opnpc4_377(packet: &mut Packet, index: i32) {
-    packet.p1_enc(ClientProt377::OPNPC4.id);
-    p2_alt1(packet, index);
-}
-
-/// Emit Java `OPNPC5`: transformed NPC index.
-///
-/// Java: `Client.java:9996-9999`.
-pub(crate) fn opnpc5_377(packet: &mut Packet, index: i32) {
-    packet.p1_enc(ClientProt377::OPNPC5.id);
-    p2_alt1(packet, index);
-}
-
-/// Emit Java `OPNPCU`: NPC, selected item, selected component, selected slot.
-///
-/// Java: `Client.java:9882-9888`.
-pub(crate) fn opnpcu_377(
-    packet: &mut Packet,
-    index: i32,
-    selected_object: i32,
-    selected_slot: i32,
-    selected_component: i32,
-) {
-    packet.p1_enc(ClientProt377::OPNPCU.id);
-    packet.p2(index);
-    p2_alt1(packet, selected_object);
-    p2_alt3(packet, selected_component);
-    packet.p2(selected_slot);
-}
-
-/// Emit Java `OPNPCT`: transformed selected component, then transformed NPC index.
-///
-/// Java: `Client.java:10018-10030`.
-pub(crate) fn opnpct_377(packet: &mut Packet, component_id: i32, npc_index: i32) {
-    packet.p1_enc(ClientProt377::OPNPCT.id);
-    p2_alt2(packet, component_id);
-    p2_alt1(packet, npc_index);
-}
-
-/// Emit Java `OPPLAYER1`: transformed player index.
-///
-/// Java: `Client.java:9691-9694`.
-pub(crate) fn opplayer1_377(packet: &mut Packet, index: i32) {
-    packet.p1_enc(ClientProt377::OPPLAYER1.id);
-    p2_alt3(packet, index);
-}
-
-/// Emit Java `OPPLAYER2`: transformed player index.
-///
-/// Java: `Client.java:9910-9913`.
-pub(crate) fn opplayer2_377(packet: &mut Packet, index: i32) {
-    packet.p1_enc(ClientProt377::OPPLAYER2.id);
-    p2_alt2(packet, index);
-}
-
-/// Emit Java `OPPLAYER3`: transformed player index.
-///
-/// Java: `Client.java:10510-10513`.
-pub(crate) fn opplayer3_377(packet: &mut Packet, index: i32) {
-    packet.p1_enc(ClientProt377::OPPLAYER3.id);
-    p2_alt1(packet, index);
-}
-
-/// Emit Java `OPPLAYER4`: transformed player index.
-///
-/// Java: `Client.java:9818-9821`.
-pub(crate) fn opplayer4_377(packet: &mut Packet, index: i32) {
-    packet.p1_enc(ClientProt377::OPPLAYER4.id);
-    p2_alt1(packet, index);
-}
-
-/// Emit Java `OPPLAYER5`: transformed player index.
-///
-/// Java: `Client.java:9728-9731`.
-pub(crate) fn opplayer5_377(packet: &mut Packet, index: i32) {
-    packet.p1_enc(ClientProt377::OPPLAYER5.id);
-    p2_alt2(packet, index);
-}
-
-/// Emit Java `OPPLAYERT`: player index, then the transformed selected spell.
-///
-/// Java: `Client.java:10012-10016`.
-pub(crate) fn opplayert_377(packet: &mut Packet, index: i32, spell: i32) {
-    packet.p1_enc(ClientProt377::OPPLAYERT.id);
-    packet.p2(index);
-    p2_alt1(packet, spell);
-}
-
-/// Emit Java `OPPLAYERU`: selected item, slot, component, then player index.
-///
-/// Java: `Client.java:10289-10295`.
-pub(crate) fn opplayeru_377(
-    packet: &mut Packet,
-    index: i32,
-    selected_object: i32,
-    selected_slot: i32,
-    selected_component: i32,
-) {
-    packet.p1_enc(ClientProt377::OPPLAYERU.id);
-    p2_alt1(packet, selected_object);
-    p2_alt3(packet, selected_slot);
-    packet.p2(selected_component);
-    p2_alt2(packet, index);
-}
-
-/// Emit Java `OPHELD2` for one inventory object.
-///
-/// Java: `Client.java:9857-9873`.
-pub(crate) fn opheld2_377(packet: &mut Packet, object_id: i32, slot: i32, component_id: i32) {
-    packet.p1_enc(ClientProt377::OPHELD2.id);
-    p2_alt1(packet, component_id);
-    p2_alt1(packet, object_id);
-    p2_alt2(packet, slot);
-}
-/// Emit Java `OPHELD5` for dropping one inventory object.
-///
-/// Java: `Client.java:10141-10147`.
-pub(crate) fn opheld5_377(packet: &mut Packet, object_id: i32, slot: i32, component_id: i32) {
-    packet.p1_enc(ClientProt377::OPHELD5.id);
-    p2_alt1(packet, slot);
-    p2_alt3(packet, object_id);
-    p2_alt3(packet, component_id);
-}
-/// Emit Java `OPHELD3`: transformed slot and object, then component.
-///
-/// Java: `Client.java:10200-10215`.
-pub(crate) fn opheld3_377(packet: &mut Packet, object_id: i32, slot: i32, component: i32) {
-    packet.p1_enc(ClientProt377::OPHELD3.id);
-    p2_alt3(packet, slot);
-    p2_alt3(packet, object_id);
-    p2_alt1(packet, component);
-}
-
-/// Emit Java `OPHELDT`: spell, component, slot and object in transformed order.
-///
-/// Java: `Client.java:9943-9959`.
-pub(crate) fn opheldt_377(
-    packet: &mut Packet,
-    object_id: i32,
-    slot: i32,
-    component: i32,
-    spell: i32,
-) {
-    packet.p1_enc(ClientProt377::OPHELDT.id);
-    packet.p2(spell);
-    p2_alt2(packet, component);
-    p2_alt2(packet, slot);
-    p2_alt2(packet, object_id);
-}
-
-/// Emit Java `INV_BUTTON1`: transformed object id, component id, then slot.
-///
-/// Java: `Client.java:9780-9796`.
-pub(crate) fn inv_button1_377(packet: &mut Packet, object_id: i32, slot: i32, component_id: i32) {
-    packet.p1_enc(ClientProt377::INV_BUTTON1.id);
-    p2_alt2(packet, object_id);
-    packet.p2(component_id);
-    packet.p2(slot);
-}
-/// Emit Java `INV_BUTTON2` for shop Buy-1 / Sell-1.
-///
-/// Java: `Client.java:10101-10107`.
-pub(crate) fn inv_button2_377(packet: &mut Packet, object_id: i32, slot: i32, component_id: i32) {
-    packet.p1_enc(ClientProt377::INV_BUTTON2.id);
-    p2_alt2(packet, slot);
-    p2_alt1(packet, object_id);
-    p2_alt1(packet, component_id);
-}
-
-/// Emit Java `INV_BUTTON4` for the bank's Deposit-All / Withdraw-All option.
-///
-/// Java: `Client.java:10394-10410`.
-pub(crate) fn inv_button4_377(packet: &mut Packet, object_id: i32, slot: i32, component_id: i32) {
-    packet.p1_enc(ClientProt377::INV_BUTTON4.id);
-    p2_alt3(packet, component_id);
-    p2_alt1(packet, slot);
-    packet.p2(object_id);
-}
-/// Emit Java `INV_BUTTON3`: transformed object and slot, then component.
-///
-/// Java: `Client.java:10356-10371`.
-pub(crate) fn inv_button3_377(packet: &mut Packet, object_id: i32, slot: i32, component_id: i32) {
-    packet.p1_enc(ClientProt377::INV_BUTTON3.id);
-    p2_alt1(packet, object_id);
-    p2_alt3(packet, slot);
-    packet.p2(component_id);
-}
-
-/// Emit Java `INV_BUTTON5`: transformed slot and object, then component.
-///
-/// Java: `Client.java:10158-10174`.
-pub(crate) fn inv_button5_377(packet: &mut Packet, object_id: i32, slot: i32, component_id: i32) {
-    packet.p1_enc(ClientProt377::INV_BUTTON5.id);
-    p2_alt3(packet, slot);
-    p2_alt3(packet, object_id);
-    p2_alt1(packet, component_id);
-}
-
-/// Emit Java `INV_BUTTOND`: transformed destination, mode, component, source.
-///
-/// Java: `Client.java:3256-3262`.
-pub(crate) fn inv_buttond_377(
-    packet: &mut Packet,
-    component: i32,
-    source_slot: i32,
-    destination_slot: i32,
-    mode: i32,
-) {
-    packet.p1_enc(ClientProt377::INV_BUTTOND.id);
-    p2_alt3(packet, destination_slot);
-    packet.p1(mode.wrapping_add(128));
-    p2_alt2(packet, component);
-    p2_alt1(packet, source_slot);
-}
-
-/// Emit Java `RESUME_PAUSEBUTTON`: plain component id.
-///
-/// Java: `Client.java:10252-10256`.
-pub(crate) fn resume_pausebutton_377(packet: &mut Packet, component: i32) {
-    packet.p1_enc(ClientProt377::RESUME_PAUSEBUTTON.id);
-    packet.p2(component);
-}
-
-/// Emit Java `IDK_SAVEDESIGN` with the already selected wire gender.
-///
-/// Java: `Client.java:12030-12040`.
-pub(crate) fn idk_savedesign_377(
-    packet: &mut Packet,
-    wire_gender: i32,
-    parts: &[i32; 7],
-    colours: &[i32; 5],
-) {
-    packet.p1_enc(ClientProt377::IDK_SAVEDESIGN.id);
-    packet.p1(wire_gender);
-    for &part in parts {
-        packet.p1(part);
-    }
-    for &colour in colours {
-        packet.p1(colour);
-    }
-}
-
-/// Emit Java's bodyless `IDLE_TIMER` packet.
-///
-/// Java: `Client.java:3338-3345`.
-pub(crate) fn idle_timer_377(packet: &mut Packet) {
-    packet.p1_enc(ClientProt377::IDLE_TIMER.id);
-}
-
-/// Emit the Java `ANTICHEAT_CYCLELOGIC1` random payload.
-///
-/// Random values are supplied in Java draw order. `include_optional_word`
-/// represents the `(int) (Math.random() * 2.0D) == 0` branch.
-///
-/// Java: `Client.java:6227-6247`.
-pub(crate) fn anticheat_cyclelogic1_377(
-    packet: &mut Packet,
-    random_word: u16,
-    random_byte1: u8,
-    include_optional_word: bool,
-    random_byte2: u8,
-) {
-    packet.p1_enc(ClientProt377::ANTICHEAT_CYCLELOGIC1.id);
-    packet.p1(0);
-    let start = packet.pos;
-    packet.p1(219);
-    packet.p2(37745);
-    packet.p1(61);
-    packet.p2(43756);
-    packet.p2(i32::from(random_word));
-    packet.p1(i32::from(random_byte1));
-    packet.p2(51171);
-    if include_optional_word {
-        packet.p2(15808);
-    }
-    packet.p1(97);
-    packet.p1(i32::from(random_byte2));
-    packet.psize1((packet.pos - start) as i32);
-}
-
-/// Emit Java `ANTICHEAT_CYCLELOGIC3` with its four zero bytes.
-///
-/// Java: `Client.java:6692-6698`.
-pub(crate) fn anticheat_cyclelogic3_377(packet: &mut Packet) {
-    packet.p1_enc(ClientProt377::ANTICHEAT_CYCLELOGIC3.id);
-    packet.p4(0);
-}
-
-/// Emit Java `ANTICHEAT_CYCLELOGIC6` from chat-mode input.
-///
-/// This is not the unrelated arrival-clear callback used by the 274/289
-/// renderer path. Java emits `38304` from `handleChatModeInput`.
-///
-/// Java: `Client.java:4557-4563`.
-pub(crate) fn anticheat_cyclelogic6_377(packet: &mut Packet) {
-    packet.p1_enc(ClientProt377::ANTICHEAT_CYCLELOGIC6.id);
-    packet.p2(38304);
-}
-
-fn mouse_move_377(
-    packet: &mut Packet,
-    state: &mut Outbound377,
-    tracked: bool,
-    click_button: i32,
-    mut samples: Option<&mut VecDeque<(i32, i32)>>,
-) {
-    if !tracked {
-        if let Some(samples) = samples {
-            samples.clear();
-        }
-        return;
-    }
-    let sample_count = samples.as_ref().map_or(0, |samples| samples.len());
-    if click_button == 0 && sample_count < 40 {
-        return;
-    }
-
-    packet.p1_enc(ClientProt377::EVENT_MOUSE_MOVE.id);
-    packet.p1(0);
-    let start = packet.pos;
-    // Java's inverted Client.java:3044 predicate is a bug; bound the body on
-    // purpose, matching Client.ts:2317 and keeping psize1 within one byte.
-    if let Some(samples) = samples.as_mut() {
-        while packet.pos - start < 240 {
-            let Some((raw_x, raw_y)) = samples.pop_front() else {
-                break;
-            };
-            let (x, y, coordinate) = if (raw_x, raw_y) == (-1, -1) {
-                (-1, -1, 524287)
-            } else {
-                let x = raw_x.clamp(0, 764);
-                let y = raw_y.clamp(0, 502);
-                (x, y, y * 765 + x)
-            };
-            if (x, y) == (state.mouse_x, state.mouse_y) {
-                state.duplicates = (state.duplicates + 1).min(2047);
-                continue;
-            }
-            let dx = x - state.mouse_x;
-            let dy = y - state.mouse_y;
-            state.mouse_x = x;
-            state.mouse_y = y;
-            if state.duplicates < 8 && (-32..=31).contains(&dx) && (-32..=31).contains(&dy) {
-                packet.p2((state.duplicates << 12) + ((dx + 32) << 6) + dy + 32);
-            } else if state.duplicates < 8 {
-                packet.p3((state.duplicates << 19) + 8388608 + coordinate);
-            } else {
-                packet.p4((state.duplicates << 19) - 1073741824 + coordinate);
-            }
-            state.duplicates = 0;
-        }
-    }
-    packet.psize1((packet.pos - start) as i32);
-}
-
-fn mouse_click_377(
-    packet: &mut Packet,
-    state: &mut Outbound377,
-    button: i32,
-    x: i32,
-    y: i32,
-    click_time: i64,
-) {
-    let elapsed = ((click_time - state.last_click_time) / 50).min(4095) as i32;
-    state.last_click_time = click_time;
-    let x = x.clamp(0, 764);
-    let y = y.clamp(0, 502);
-    let coordinate = y * 765 + x;
-    let button = i32::from(button == 2);
-    packet.p1_enc(ClientProt377::EVENT_MOUSE_CLICK.id);
-    packet.p4(elapsed
-        .wrapping_shl(20)
-        .wrapping_add(button.wrapping_shl(19))
-        .wrapping_add(coordinate));
-}
-
-fn camera_position_377(packet: &mut Packet, pitch: i32, yaw: i32) {
-    packet.p1_enc(ClientProt377::EVENT_CAMERA_POSITION.id);
-    p2_alt1(packet, pitch);
-    p2_alt1(packet, yaw);
-}
-
-fn focus_377(packet: &mut Packet, focused: bool) {
-    packet.p1_enc(ClientProt377::EVENT_APPLET_FOCUS.id);
-    packet.p1(i32::from(focused));
-}
-
-/// Emit Java's `RESUME_P_NAMEDIALOG` response (206), with a base-37 name.
-///
-/// Java: `Client.java:4914-4919`.
-pub(crate) fn resume_p_namedialog_377(packet: &mut Packet, name: &str) {
-    packet.p1_enc(ClientProt377::RESUME_P_NAMEDIALOG.id);
-    let name_hash = crate::util::JString::to_userhash(name);
-    packet.p8(i64::try_from(name_hash).expect("12-character base-37 names fit in i64"));
-}
-
-/// Emit Java's `EVENT_SYNTH_ERROR` reporting-enabled or disabled form.
-///
-/// Java: `Client.java:3841-3850`.
-pub(crate) fn event_synth_error_377(packet: &mut Packet, wave_id: i32, report_wave_id: bool) {
-    packet.p1_enc(ClientProt377::EVENT_SYNTH_ERROR.id);
-    packet.p2(if report_wave_id { wave_id & 0x7fff } else { -1 });
 }
 
 fn p1_alt3(packet: &mut Packet, value: i32) {
@@ -1049,185 +86,6 @@ fn p1_alt2(packet: &mut Packet, value: i32) {
     packet.p1(value.wrapping_neg());
 }
 
-fn strip_ascii_prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    text.get(..prefix.len())
-        .filter(|candidate| candidate.eq_ignore_ascii_case(prefix))?;
-    text.get(prefix.len()..)
-}
-
-/// Parse Java 377's single colour prefix, then its single text-effect prefix.
-///
-/// Java: `Client.java:4976-5034`.
-pub(crate) fn public_chat_prefixes_377(mut text: &str) -> (i32, i32, &str) {
-    let mut colour = 0;
-    for (prefix, value) in [
-        ("yellow:", 0),
-        ("red:", 1),
-        ("green:", 2),
-        ("cyan:", 3),
-        ("purple:", 4),
-        ("white:", 5),
-        ("flash1:", 6),
-        ("flash2:", 7),
-        ("flash3:", 8),
-        ("glow1:", 9),
-        ("glow2:", 10),
-        ("glow3:", 11),
-    ] {
-        if let Some(rest) = strip_ascii_prefix(text, prefix) {
-            colour = value;
-            text = rest;
-            break;
-        }
-    }
-
-    let mut effect = 0;
-    for (prefix, value) in [
-        ("wave:", 1),
-        ("wave2:", 2),
-        ("shake:", 3),
-        ("scroll:", 4),
-        ("slide:", 5),
-    ] {
-        if let Some(rest) = strip_ascii_prefix(text, prefix) {
-            effect = value;
-            text = rest;
-            break;
-        }
-    }
-    (colour, effect, text)
-}
-
-/// Emit Java 377 public chat with its transformed colour and effect bytes.
-///
-/// Java: `Client.java:5037-5046`.
-pub(crate) fn message_public_377(packet: &mut Packet, colour: i32, effect: i32, text: &str) {
-    packet.p1_enc(ClientProt377::MESSAGE_PUBLIC.id);
-    packet.p1(0);
-    let start = packet.pos;
-    p1_alt2(packet, colour);
-    p1_alt1(packet, effect);
-    WordPack::pack(packet, text);
-    packet.psize1((packet.pos - start) as i32);
-}
-
-/// Emit Java 377 private chat with its base-37 recipient and packed body.
-///
-/// Java: `Client.java:4841-4847`.
-pub(crate) fn message_private_377(packet: &mut Packet, recipient: i64, text: &str) {
-    packet.p1_enc(ClientProt377::MESSAGE_PRIVATE.id);
-    packet.p1(0);
-    let start = packet.pos;
-    packet.p8(recipient);
-    WordPack::pack(packet, text);
-    packet.psize1((packet.pos - start) as i32);
-}
-
-/// Emit Java `CLIENT_CHEAT`: UTF-16-unit length and low-byte string units.
-///
-/// Java: `Client.java:4971-4975`, `Packet.java:148-151`.
-pub(crate) fn client_cheat_377(packet: &mut Packet, command: &str) {
-    packet.p1_enc(ClientProt377::CLIENT_CHEAT.id);
-    packet.p1(0);
-    let start = packet.pos;
-    for unit in command.encode_utf16() {
-        packet.p1(i32::from(unit));
-    }
-    packet.p1(10);
-    packet.psize1((packet.pos - start) as i32);
-}
-
-/// Emit Java 377 report-abuse rule selection and mute flag.
-///
-/// Java: `Client.java:12049-12053`.
-pub(crate) fn send_snapshot_377(packet: &mut Packet, userhash: i64, reason: i32, mute: bool) {
-    packet.p1_enc(ClientProt377::SEND_SNAPSHOT.id);
-    packet.p8(userhash);
-    packet.p1(reason);
-    packet.p1(if mute { 1 } else { 0 });
-}
-
-/// Build the RSA plaintext login block with the caller's revision-377 UID.
-///
-/// The block layout is the same as the existing `Client::write_login_block`;
-/// the explicit UID lets the caller supply the Java `signlink.uid` value.
-/// Apply `Packet::rsaenc` after writing this block.
-///
-/// Java: `Client.java:2701-2710`.
-pub(crate) fn write_login_block(
-    block: &mut Packet,
-    seed: [i32; 4],
-    uid: i32,
-    username: &str,
-    password: &str,
-) {
-    block.pos = 0;
-    block.p1(10);
-    for seed_word in seed {
-        block.p4(seed_word);
-    }
-    block.p4(uid);
-    block.pjstr(username);
-    block.pjstr(password);
-}
-
-/// Build the 377 login wrapper around the already RSA-encoded login block.
-///
-/// `rsa_block` is the source of the appended ciphertext and must have had
-/// `rsaenc` applied already. The wrapper packet is an ordinary, unobserved
-/// `Packet`; it is not an ISAAC-framed game packet.
-///
-/// Java: `Client.java:2711-2724`.
-pub(crate) fn write_login_wrapper(
-    wrapper: &mut Packet,
-    reconnect: bool,
-    low_mem: bool,
-    checksums: &[i32; 9],
-    rsa_block: &Packet,
-) {
-    wrapper.pos = 0;
-    wrapper.p1(if reconnect { 18 } else { 16 });
-    wrapper.p1((rsa_block.pos + 40) as i32);
-    wrapper.p1(255);
-    wrapper.p2(377);
-    wrapper.p1(i32::from(low_mem));
-    for &checksum in checksums {
-        wrapper.p4(checksum);
-    }
-    wrapper.pdata(rsa_block.data(), 0, rsa_block.pos);
-}
-
-/// Emit the revision-377 `NO_TIMEOUT` packet (opcode 40, empty body).
-/// Java: `Client.java:3407-3410`; during `buildScene`, `3527-3547`,
-/// `3569-3570`, and `3623-3631`.
-pub(crate) fn no_timeout(packet: &mut Packet) {
-    packet.p1_enc(ClientProt377::NO_TIMEOUT.id);
-}
-
-/// Emit `MAP_BUILD_COMPLETE` after a successful scene build (opcode 6).
-/// Java: `Client.java:3496-3501`.
-pub(crate) fn map_build_complete(packet: &mut Packet) {
-    packet.p1_enc(ClientProt377::MAP_BUILD_COMPLETE.id);
-}
-
-/// Emit the `IF_BUTTON` frame for the selected interface component.
-/// The caller must preserve Java's `clientButton` gate: this is used for the
-/// logout button only when the client-code handler arms `logoutTimer` and
-/// allows the click to be sent.
-///
-/// Java emits the interface click at `Client.java:9890-9893`.
-pub(crate) fn if_button(packet: &mut Packet, component_id: i32) {
-    packet.p1_enc(ClientProt377::IF_BUTTON.id);
-    packet.p2(component_id);
-}
-
-/// Emit Java's bodyless `CLOSE_MODAL` packet from `closeInterfaces`.
-///
-/// Java: `Client.java:4567-4596`.
-pub(crate) fn close_modal_377(packet: &mut Packet) {
-    packet.p1_enc(ClientProt377::CLOSE_MODAL.id);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1253,8 +111,10 @@ mod tests {
             let mut wrapper = Packet::alloc(1);
             write_login_wrapper(
                 &mut wrapper,
-                reconnect,
-                reconnect,
+                LoginWrapperMode {
+                    reconnect,
+                    low_mem: reconnect,
+                },
                 &std::array::from_fn(|i| 0x1020_3040 + i as i32),
                 &block,
             );
@@ -1404,7 +264,15 @@ mod tests {
         ];
         let mut wrapper = Packet::alloc(1);
 
-        write_login_wrapper(&mut wrapper, false, true, &checksums, &rsa_block);
+        write_login_wrapper(
+            &mut wrapper,
+            LoginWrapperMode {
+                reconnect: false,
+                low_mem: true,
+            },
+            &checksums,
+            &rsa_block,
+        );
 
         assert_eq!(
             &wrapper.data()[..wrapper.pos],
@@ -1424,7 +292,15 @@ mod tests {
         rsa_block.p1(0xaa);
         let mut wrapper = Packet::alloc(1);
 
-        write_login_wrapper(&mut wrapper, true, false, &[0; 9], &rsa_block);
+        write_login_wrapper(
+            &mut wrapper,
+            LoginWrapperMode {
+                reconnect: true,
+                low_mem: false,
+            },
+            &[0; 9],
+            &rsa_block,
+        );
 
         assert_eq!(&wrapper.data()[..2], &[0x12, 0x29]);
         assert_eq!(&wrapper.data()[2..6], &[0xff, 0x01, 0x79, 0x00]);
@@ -1464,7 +340,17 @@ mod tests {
     #[test]
     fn use_held_on_held_matches_java_377_literal() {
         let mut packet = Packet::alloc_outbound(1);
-        opheldu_377(&mut packet, 0x1234, 0x2345, 0x3456, 0x4567, 0x5678, 0x6789);
+        opheldu_377(
+            &mut packet,
+            OpHeldU377 {
+                target_item_id: 0x1234,
+                selected_slot: 0x2345,
+                item_id: 0x3456,
+                selected_interface: 0x4567,
+                target_slot: 0x5678,
+                target_interface: 0x6789,
+            },
+        );
 
         assert_eq!(
             &packet.data()[..packet.pos],
@@ -1476,7 +362,17 @@ mod tests {
     #[test]
     fn use_held_on_location_matches_java_377_literal() {
         let mut packet = Packet::alloc_outbound(1);
-        oplocu_377(&mut packet, 0x1234, 0x2345, 0x3456, 0x4567, 0x5678, 0x6789);
+        oplocu_377(
+            &mut packet,
+            OpLocU377 {
+                location: 0x1234,
+                selected_interface: 0x2345,
+                item_id: 0x3456,
+                z: 0x4567,
+                selected_slot: 0x5678,
+                x: 0x6789,
+            },
+        );
 
         assert_eq!(
             &packet.data()[..packet.pos],
@@ -1567,7 +463,17 @@ mod tests {
         );
 
         packet.pos = 0;
-        opobju_377(&mut packet, 0x1234, 0x2345, 0x3456, 0x5678, 0x6789, 0x789a);
+        opobju_377(
+            &mut packet,
+            OpObjU377 {
+                object_id: 0x1234,
+                x: 0x2345,
+                z: 0x3456,
+                selected_object: 0x5678,
+                selected_slot: 0x6789,
+                selected_component: 0x789a,
+            },
+        );
         assert_eq!(
             &packet.data()[..packet.pos],
             &[211, 0x09, 0x67, 0x56, 0xf8, 0xd6, 0x34, 0xc5, 0x23, 0x9a, 0x78, 0x34, 0x12]

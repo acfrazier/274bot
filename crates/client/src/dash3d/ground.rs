@@ -7,6 +7,7 @@
 // render-only `Ground`/`QuickGround` mesh. Unheaded builds store only this
 // compact stamp (17 i32s, no heap); the renderer materializes the mesh from
 // it on first paint after a build.
+use crate::dash3d::quick_ground::QuickGroundColours;
 use crate::dash3d::{QuickGround, Square, TerrainOverlayShape};
 //
 // `Clone` is for the render pass: `World::fill` hands the tile's ground to
@@ -84,6 +85,276 @@ pub struct Ground {
     pub overlay_rotation: i32,
 }
 
+#[derive(Default)]
+struct GroundVertices {
+    vertex_x: [i32; GROUND_MAX],
+    vertex_y: [i32; GROUND_MAX],
+    vertex_z: [i32; GROUND_MAX],
+    vertex_count: u8,
+    primary_colours: [i32; GROUND_MAX],
+    secondary_colours: [i32; GROUND_MAX],
+    flat: bool,
+}
+
+#[derive(Default)]
+struct GroundFaces {
+    face_colour_a: [i32; GROUND_MAX],
+    face_colour_b: [i32; GROUND_MAX],
+    face_colour_c: [i32; GROUND_MAX],
+    face_vertex_a: [i32; GROUND_MAX],
+    face_vertex_b: [i32; GROUND_MAX],
+    face_vertex_c: [i32; GROUND_MAX],
+    face_count: u8,
+    face_texture: Option<[i32; GROUND_MAX]>,
+}
+
+struct GroundFaceInput {
+    colour: i32,
+    a: i32,
+    b: i32,
+    c: i32,
+}
+
+impl GroundVertices {
+    fn new(x: i32, z: i32, stamp: &GroundStamp) -> Self {
+        let points = DEF_SHAPE_P[stamp.shape as usize];
+        let mut vertices = Self::default();
+        debug_assert!(points.len() <= GROUND_MAX);
+        let scene_x = x * FULL_SQUARE;
+        let scene_z = z * FULL_SQUARE;
+        for (v, &point) in points.iter().enumerate() {
+            let point_type = rotate_point_type(point, stamp.rotation);
+            let vertex = vertex_for_point(point_type, scene_x, scene_z, stamp);
+            vertices.vertex_x[v] = vertex[0];
+            vertices.vertex_y[v] = vertex[2];
+            vertices.vertex_z[v] = vertex[1];
+            vertices.primary_colours[v] = vertex[3];
+            vertices.secondary_colours[v] = vertex[4];
+        }
+        vertices.vertex_count = points.len() as u8;
+        vertices.flat = !(stamp.height_sw != stamp.height_se
+            || stamp.height_sw != stamp.height_ne
+            || stamp.height_sw != stamp.height_nw);
+        vertices
+    }
+}
+
+impl GroundFaces {
+    fn new(stamp: &GroundStamp, vertices: &GroundVertices) -> Self {
+        let paths = DEF_SHAPE_F[stamp.shape as usize];
+        let face_count = paths.len() / 4;
+        let mut faces = Self::default();
+        debug_assert!(face_count <= GROUND_MAX);
+        faces.face_count = face_count as u8;
+        faces.face_texture = if stamp.texture != -1 {
+            Some([0i32; GROUND_MAX])
+        } else {
+            None
+        };
+        for (t, path) in paths.as_chunks::<4>().0.iter().enumerate() {
+            faces.build_face(
+                t,
+                GroundFaceInput {
+                    colour: path[0] as i32,
+                    a: rotate_face_vertex(path[1], stamp.rotation),
+                    b: rotate_face_vertex(path[2], stamp.rotation),
+                    c: rotate_face_vertex(path[3], stamp.rotation),
+                },
+                stamp,
+                vertices,
+            );
+        }
+        faces
+    }
+
+    fn build_face(
+        &mut self,
+        t: usize,
+        input: GroundFaceInput,
+        stamp: &GroundStamp,
+        vertices: &GroundVertices,
+    ) {
+        self.face_vertex_a[t] = input.a;
+        self.face_vertex_b[t] = input.b;
+        self.face_vertex_c[t] = input.c;
+        if input.colour == 0 {
+            self.face_colour_a[t] = vertices.primary_colours[input.a as usize];
+            self.face_colour_b[t] = vertices.primary_colours[input.b as usize];
+            self.face_colour_c[t] = vertices.primary_colours[input.c as usize];
+            if let Some(texture) = self.face_texture.as_mut() {
+                texture[t] = -1;
+            }
+        } else {
+            self.face_colour_a[t] = vertices.secondary_colours[input.a as usize];
+            self.face_colour_b[t] = vertices.secondary_colours[input.b as usize];
+            self.face_colour_c[t] = vertices.secondary_colours[input.c as usize];
+            if let Some(texture) = self.face_texture.as_mut() {
+                texture[t] = stamp.texture;
+            }
+        }
+    }
+}
+
+fn rotate_face_vertex(vertex: i8, rotation: i32) -> i32 {
+    let vertex = vertex as i32;
+    if vertex < 4 {
+        (vertex - rotation) & 0x3
+    } else {
+        vertex
+    }
+}
+
+fn rotate_point_type(point: i8, rotation: i32) -> i32 {
+    let mut point_type = point as i32;
+    if point_type & 0x1 == 0 && point_type <= 8 {
+        point_type = ((point_type - rotation - rotation - 1) & 0x7) + 1;
+    }
+    if point_type > 8 && point_type <= 12 {
+        point_type = ((point_type - rotation - 9) & 0x3) + 9;
+    }
+    if point_type > 12 && point_type <= 16 {
+        point_type = ((point_type - rotation - 13) & 0x3) + 13;
+    }
+    point_type
+}
+
+fn vertex_for_point(point_type: i32, scene_x: i32, scene_z: i32, stamp: &GroundStamp) -> [i32; 5] {
+    if matches!(point_type, 2 | 4 | 6 | 8 | 9 | 10 | 11 | 12) {
+        edge_vertex(point_type, scene_x, scene_z, stamp)
+    } else {
+        corner_vertex(point_type, scene_x, scene_z, stamp)
+    }
+}
+
+fn corner_vertex(point_type: i32, scene_x: i32, scene_z: i32, stamp: &GroundStamp) -> [i32; 5] {
+    match point_type {
+        1 => [
+            scene_x,
+            scene_z,
+            stamp.height_sw,
+            stamp.colour_sw,
+            stamp.colour2_sw,
+        ],
+        3 => [
+            scene_x + FULL_SQUARE,
+            scene_z,
+            stamp.height_se,
+            stamp.colour_se,
+            stamp.colour2_se,
+        ],
+        5 => [
+            scene_x + FULL_SQUARE,
+            scene_z + FULL_SQUARE,
+            stamp.height_ne,
+            stamp.colour_ne,
+            stamp.colour2_ne,
+        ],
+        7 => [
+            scene_x,
+            scene_z + FULL_SQUARE,
+            stamp.height_nw,
+            stamp.colour_nw,
+            stamp.colour2_nw,
+        ],
+        13 => [
+            scene_x + CORNER_SMALL,
+            scene_z + CORNER_SMALL,
+            stamp.height_sw,
+            stamp.colour_sw,
+            stamp.colour2_sw,
+        ],
+        14 => [
+            scene_x + CORNER_BIG,
+            scene_z + CORNER_SMALL,
+            stamp.height_se,
+            stamp.colour_se,
+            stamp.colour2_se,
+        ],
+        15 => [
+            scene_x + CORNER_BIG,
+            scene_z + CORNER_BIG,
+            stamp.height_ne,
+            stamp.colour_ne,
+            stamp.colour2_ne,
+        ],
+        _ => [
+            scene_x + CORNER_SMALL,
+            scene_z + CORNER_BIG,
+            stamp.height_nw,
+            stamp.colour_nw,
+            stamp.colour2_nw,
+        ],
+    }
+}
+
+fn edge_vertex(point_type: i32, scene_x: i32, scene_z: i32, stamp: &GroundStamp) -> [i32; 5] {
+    match point_type {
+        2 => [
+            scene_x + HALF_SQUARE,
+            scene_z,
+            (stamp.height_sw + stamp.height_se) >> 1,
+            (stamp.colour_sw + stamp.colour_se) >> 1,
+            (stamp.colour2_sw + stamp.colour2_se) >> 1,
+        ],
+        4 => [
+            scene_x + FULL_SQUARE,
+            scene_z + HALF_SQUARE,
+            (stamp.height_se + stamp.height_ne) >> 1,
+            (stamp.colour_se + stamp.colour_ne) >> 1,
+            (stamp.colour2_se + stamp.colour2_ne) >> 1,
+        ],
+        6 => [
+            scene_x + HALF_SQUARE,
+            scene_z + FULL_SQUARE,
+            (stamp.height_ne + stamp.height_nw) >> 1,
+            (stamp.colour_ne + stamp.colour_nw) >> 1,
+            (stamp.colour2_ne + stamp.colour2_nw) >> 1,
+        ],
+        8 => [
+            scene_x,
+            scene_z + HALF_SQUARE,
+            (stamp.height_nw + stamp.height_sw) >> 1,
+            (stamp.colour_nw + stamp.colour_sw) >> 1,
+            (stamp.colour2_nw + stamp.colour2_sw) >> 1,
+        ],
+        9 => [
+            scene_x + HALF_SQUARE,
+            scene_z + CORNER_SMALL,
+            (stamp.height_sw + stamp.height_se) >> 1,
+            (stamp.colour_sw + stamp.colour_se) >> 1,
+            (stamp.colour2_sw + stamp.colour2_se) >> 1,
+        ],
+        10 => [
+            scene_x + CORNER_BIG,
+            scene_z + HALF_SQUARE,
+            (stamp.height_se + stamp.height_ne) >> 1,
+            (stamp.colour_se + stamp.colour_ne) >> 1,
+            (stamp.colour2_se + stamp.colour2_ne) >> 1,
+        ],
+        11 => [
+            scene_x + HALF_SQUARE,
+            scene_z + CORNER_BIG,
+            (stamp.height_ne + stamp.height_nw) >> 1,
+            (stamp.colour_ne + stamp.colour_nw) >> 1,
+            (stamp.colour2_ne + stamp.colour2_nw) >> 1,
+        ],
+        12 => [
+            scene_x + CORNER_SMALL,
+            scene_z + HALF_SQUARE,
+            (stamp.height_nw + stamp.height_sw) >> 1,
+            (stamp.colour_nw + stamp.colour_sw) >> 1,
+            (stamp.colour2_nw + stamp.colour2_sw) >> 1,
+        ],
+        _ => [
+            scene_x + CORNER_SMALL,
+            scene_z + HALF_SQUARE,
+            (stamp.height_nw + stamp.height_sw) >> 1,
+            (stamp.colour_nw + stamp.colour_sw) >> 1,
+            (stamp.colour2_nw + stamp.colour2_sw) >> 1,
+        ],
+    }
+}
+
 impl Ground {
     pub fn vertices(&self) -> usize {
         self.vertex_count as usize
@@ -96,245 +367,26 @@ impl Ground {
     /// The TS `Ground` constructor for tile `x`, `z`; `stamp` carries the
     /// overlay shape, rotation, texture, corner heights and colours.
     pub fn new(x: i32, z: i32, stamp: GroundStamp) -> Self {
-        let GroundStamp {
-            shape,
-            rotation,
-            texture,
-            height_sw,
-            height_se,
-            height_ne,
-            height_nw,
-            colour_sw,
-            colour_se,
-            colour_ne,
-            colour_nw,
-            colour2_sw,
-            colour2_se,
-            colour2_ne,
-            colour2_nw,
-            overlay,
-            underlay,
-        } = stamp;
-        let flat = !(height_sw != height_se || height_sw != height_ne || height_sw != height_nw);
-        let overlay_shape = shape;
-        let overlay_rotation = rotation;
-        let minimap_overlay = overlay;
-        let minimap_underlay = underlay;
-
-        let points = DEF_SHAPE_P[shape as usize];
-        let vertex_count = points.len();
-        debug_assert!(vertex_count <= GROUND_MAX);
-        let mut vertex_x = [0i32; GROUND_MAX];
-        let mut vertex_y = [0i32; GROUND_MAX];
-        let mut vertex_z = [0i32; GROUND_MAX];
-        let mut primary_colours = [0i32; GROUND_MAX];
-        let mut secondary_colours = [0i32; GROUND_MAX];
-
-        let scene_x = x * FULL_SQUARE;
-        let scene_z = z * FULL_SQUARE;
-
-        for (v, &point) in points.iter().enumerate() {
-            let mut r#type = point as i32;
-
-            if r#type & 0x1 == 0 && r#type <= 8 {
-                r#type = ((r#type - rotation - rotation - 1) & 0x7) + 1;
-            }
-            if r#type > 8 && r#type <= 12 {
-                r#type = ((r#type - rotation - 9) & 0x3) + 9;
-            }
-            if r#type > 12 && r#type <= 16 {
-                r#type = ((r#type - rotation - 13) & 0x3) + 13;
-            }
-
-            let (px, pz, py, colour1, colour2) = match r#type {
-                1 => (scene_x, scene_z, height_sw, colour_sw, colour2_sw),
-                2 => (
-                    scene_x + HALF_SQUARE,
-                    scene_z,
-                    (height_sw + height_se) >> 1,
-                    (colour_sw + colour_se) >> 1,
-                    (colour2_sw + colour2_se) >> 1,
-                ),
-                3 => (
-                    scene_x + FULL_SQUARE,
-                    scene_z,
-                    height_se,
-                    colour_se,
-                    colour2_se,
-                ),
-                4 => (
-                    scene_x + FULL_SQUARE,
-                    scene_z + HALF_SQUARE,
-                    (height_se + height_ne) >> 1,
-                    (colour_se + colour_ne) >> 1,
-                    (colour2_se + colour2_ne) >> 1,
-                ),
-                5 => (
-                    scene_x + FULL_SQUARE,
-                    scene_z + FULL_SQUARE,
-                    height_ne,
-                    colour_ne,
-                    colour2_ne,
-                ),
-                6 => (
-                    scene_x + HALF_SQUARE,
-                    scene_z + FULL_SQUARE,
-                    (height_ne + height_nw) >> 1,
-                    (colour_ne + colour_nw) >> 1,
-                    (colour2_ne + colour2_nw) >> 1,
-                ),
-                7 => (
-                    scene_x,
-                    scene_z + FULL_SQUARE,
-                    height_nw,
-                    colour_nw,
-                    colour2_nw,
-                ),
-                8 => (
-                    scene_x,
-                    scene_z + HALF_SQUARE,
-                    (height_nw + height_sw) >> 1,
-                    (colour_nw + colour_sw) >> 1,
-                    (colour2_nw + colour2_sw) >> 1,
-                ),
-                9 => (
-                    scene_x + HALF_SQUARE,
-                    scene_z + CORNER_SMALL,
-                    (height_sw + height_se) >> 1,
-                    (colour_sw + colour_se) >> 1,
-                    (colour2_sw + colour2_se) >> 1,
-                ),
-                10 => (
-                    scene_x + CORNER_BIG,
-                    scene_z + HALF_SQUARE,
-                    (height_se + height_ne) >> 1,
-                    (colour_se + colour_ne) >> 1,
-                    (colour2_se + colour2_ne) >> 1,
-                ),
-                11 => (
-                    scene_x + HALF_SQUARE,
-                    scene_z + CORNER_BIG,
-                    (height_ne + height_nw) >> 1,
-                    (colour_ne + colour_nw) >> 1,
-                    (colour2_ne + colour2_nw) >> 1,
-                ),
-                12 => (
-                    scene_x + CORNER_SMALL,
-                    scene_z + HALF_SQUARE,
-                    (height_nw + height_sw) >> 1,
-                    (colour_nw + colour_sw) >> 1,
-                    (colour2_nw + colour2_sw) >> 1,
-                ),
-                13 => (
-                    scene_x + CORNER_SMALL,
-                    scene_z + CORNER_SMALL,
-                    height_sw,
-                    colour_sw,
-                    colour2_sw,
-                ),
-                14 => (
-                    scene_x + CORNER_BIG,
-                    scene_z + CORNER_SMALL,
-                    height_se,
-                    colour_se,
-                    colour2_se,
-                ),
-                15 => (
-                    scene_x + CORNER_BIG,
-                    scene_z + CORNER_BIG,
-                    height_ne,
-                    colour_ne,
-                    colour2_ne,
-                ),
-                _ => (
-                    scene_x + CORNER_SMALL,
-                    scene_z + CORNER_BIG,
-                    height_nw,
-                    colour_nw,
-                    colour2_nw,
-                ),
-            };
-
-            vertex_x[v] = px;
-            vertex_y[v] = py;
-            vertex_z[v] = pz;
-            primary_colours[v] = colour1;
-            secondary_colours[v] = colour2;
-        }
-
-        let paths = DEF_SHAPE_F[shape as usize];
-        let face_count = paths.len() / 4;
-        debug_assert!(face_count <= GROUND_MAX);
-        let mut face_vertex_a = [0i32; GROUND_MAX];
-        let mut face_vertex_b = [0i32; GROUND_MAX];
-        let mut face_vertex_c = [0i32; GROUND_MAX];
-        let mut face_colour_a = [0i32; GROUND_MAX];
-        let mut face_colour_b = [0i32; GROUND_MAX];
-        let mut face_colour_c = [0i32; GROUND_MAX];
-
-        let mut face_texture = if texture != -1 {
-            Some([0i32; GROUND_MAX])
-        } else {
-            None
-        };
-
-        let mut index = 0;
-        for t in 0..face_count {
-            let colour = paths[index] as i32;
-            let mut a = paths[index + 1] as i32;
-            let mut b = paths[index + 2] as i32;
-            let mut c = paths[index + 3] as i32;
-            index += 4;
-
-            if a < 4 {
-                a = (a - rotation) & 0x3;
-            }
-            if b < 4 {
-                b = (b - rotation) & 0x3;
-            }
-            if c < 4 {
-                c = (c - rotation) & 0x3;
-            }
-
-            face_vertex_a[t] = a;
-            face_vertex_b[t] = b;
-            face_vertex_c[t] = c;
-
-            if colour == 0 {
-                face_colour_a[t] = primary_colours[a as usize];
-                face_colour_b[t] = primary_colours[b as usize];
-                face_colour_c[t] = primary_colours[c as usize];
-                if let Some(ft) = face_texture.as_mut() {
-                    ft[t] = -1;
-                }
-            } else {
-                face_colour_a[t] = secondary_colours[a as usize];
-                face_colour_b[t] = secondary_colours[b as usize];
-                face_colour_c[t] = secondary_colours[c as usize];
-                if let Some(ft) = face_texture.as_mut() {
-                    ft[t] = texture;
-                }
-            }
-        }
-
+        let vertices = GroundVertices::new(x, z, &stamp);
+        let faces = GroundFaces::new(&stamp, &vertices);
         Ground {
-            vertex_x,
-            vertex_y,
-            vertex_z,
-            vertex_count: vertex_count as u8,
-            face_colour_a,
-            face_colour_b,
-            face_colour_c,
-            face_vertex_a,
-            face_vertex_b,
-            face_vertex_c,
-            face_count: face_count as u8,
-            face_texture,
-            flat,
-            minimap_underlay,
-            minimap_overlay,
-            overlay_shape,
-            overlay_rotation,
+            vertex_x: vertices.vertex_x,
+            vertex_y: vertices.vertex_y,
+            vertex_z: vertices.vertex_z,
+            vertex_count: vertices.vertex_count,
+            face_colour_a: faces.face_colour_a,
+            face_colour_b: faces.face_colour_b,
+            face_colour_c: faces.face_colour_c,
+            face_vertex_a: faces.face_vertex_a,
+            face_vertex_b: faces.face_vertex_b,
+            face_vertex_c: faces.face_vertex_c,
+            face_count: faces.face_count,
+            face_texture: faces.face_texture,
+            flat: vertices.flat,
+            minimap_underlay: stamp.underlay,
+            minimap_overlay: stamp.overlay,
+            overlay_shape: stamp.shape,
+            overlay_rotation: stamp.rotation,
         }
     }
 }
@@ -399,14 +451,24 @@ impl GroundStamp {
         } = *self;
         if shape == TerrainOverlayShape::PLAIN {
             tile.quick_ground = Some(QuickGround::new(
-                colour_sw, colour_se, colour_ne, colour_nw, -1, overlay, false,
+                QuickGroundColours {
+                    sw: colour_sw,
+                    se: colour_se,
+                    ne: colour_ne,
+                    nw: colour_nw,
+                },
+                -1,
+                overlay,
+                false,
             ));
         } else if shape == TerrainOverlayShape::DIAGONAL {
             tile.quick_ground = Some(QuickGround::new(
-                colour2_sw,
-                colour2_se,
-                colour2_ne,
-                colour2_nw,
+                QuickGroundColours {
+                    sw: colour2_sw,
+                    se: colour2_se,
+                    ne: colour2_ne,
+                    nw: colour2_nw,
+                },
                 texture,
                 underlay,
                 height_sw == height_se && height_sw == height_ne && height_sw == height_nw,

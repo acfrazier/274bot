@@ -238,143 +238,201 @@ pub enum ZoneOperation377 {
 
 impl ZoneOperation377 {
     fn decode(opcode: u8, p: &mut PacketReader377<'_>) -> Result<Self, PacketError377> {
-        let operation = match opcode {
-            203 => {
-                let location = p.g2()?;
-                let info = p.g1()?;
-                let (shape, angle) = shape_angle(info, p)?;
-                let west = p.g1b_alt2()?;
-                let tile = zone_tile(p.g1_alt1()?);
-                let east = p.g1b_alt1()?;
-                let end_cycle = p.g2_alt2()?;
-                let player_slot = p.g2_alt1()?;
-                let north = p.g1b()?;
-                let south = p.g1b_alt1()?;
-                let start_cycle = p.g2()?;
-                if !(0..2048).contains(&player_slot) {
-                    return Err(p.invalid("zone merge player slot"));
-                }
-                Self::LocMerge {
-                    tile,
-                    shape,
-                    angle,
-                    location,
-                    min_x_offset: west.min(east),
-                    max_x_offset: west.max(east),
-                    min_z_offset: north.min(south),
-                    max_z_offset: north.max(south),
-                    player_slot,
-                    start_cycle,
-                    end_cycle,
-                }
-            }
-            106 => Self::ObjectReveal {
-                tile: zone_tile(p.g1_alt1()?),
-                count: p.g2_alt3()?,
-                object: p.g2_alt2()?,
-                receiver_id: p.g2_alt2()?,
-            },
-            142 => {
-                let sequence = p.g2()?;
-                let info = p.g1_alt1()?;
-                let (shape, angle) = shape_angle(info, p)?;
-                // Client.java:8703-8705 changes layer-2 shape 11 to 10 before creating the animation.
-                let shape = if shape == 11 { 10 } else { shape };
-                Self::LocAnim {
-                    tile: zone_tile(p.g1()?),
-                    shape,
-                    angle,
-                    sequence,
-                }
-            }
-            107 => Self::ObjAdd {
-                object: p.g2()?,
-                tile: zone_tile(p.g1_alt2()?),
-                count: p.g2_alt2()?,
-            },
-            121 => {
-                let tile = zone_tile(p.g1()?);
-                let object = p.g2()? & 0x7fff;
-                Self::ObjCount {
-                    tile,
-                    object,
-                    old_count: p.g2()?,
-                    new_count: p.g2()?,
-                }
-            }
-            181 => {
-                let tile = zone_tile(p.g1()?);
-                let destination_x_offset = p.g1b()?;
-                let destination_z_offset = p.g1b()?;
-                let target = p.g2b()?;
-                let spotanim_id = p.g2()?;
-                let source_height = p.g1()? * 4;
-                let destination_height = p.g1()? * 4;
-                let start_delay = p.g2()?;
-                let end_delay = p.g2()?;
-                let peak = p.g1()?;
-                let arc = p.g1()?;
-                if spotanim_id != 65_535 && !(-2_048..=16_384).contains(&target) {
-                    return Err(p.invalid("zone projectile target"));
-                }
-                Self::MapProjAnim {
-                    tile,
-                    destination_x_offset,
-                    destination_z_offset,
-                    target,
-                    spotanim: (spotanim_id != 65_535).then_some(spotanim_id),
-                    source_height,
-                    destination_height,
-                    start_delay,
-                    end_delay,
-                    peak,
-                    arc,
-                }
-            }
-            41 => {
-                let tile = zone_tile(p.g1()?);
-                let sound = p.g2()?;
-                let packed = p.g1()?;
-                Self::SoundArea {
-                    tile,
-                    sound,
-                    radius: (packed >> 4) & 0xf,
-                    loops: packed & 0x7,
-                }
-            }
-            59 => Self::MapAnim {
-                tile: zone_tile(p.g1()?),
-                spotanim: p.g2()?,
-                height: p.g1()?,
-                delay: p.g2()?,
-            },
-            152 => {
-                let info = p.g1_alt2()?;
-                let (shape, angle) = shape_angle(info, p)?;
-                let location = p.g2_alt3()?;
-                let tile = zone_tile(p.g1_alt1()?);
-                Self::LocAddChange {
-                    tile,
-                    shape,
-                    angle,
-                    location,
-                }
-            }
-            208 => Self::ObjDel {
-                object: p.g2_alt2()? & 0x7fff,
-                tile: zone_tile(p.g1_alt1()?),
-            },
-            88 => {
-                let tile = zone_tile(p.g1_alt3()?);
-                let info = p.g1_alt3()?;
-                let (shape, angle) = shape_angle(info, p)?;
-                Self::LocDel { tile, shape, angle }
-            }
-            _ => return Err(p.error(PacketErrorKind377::UnknownOpcode)),
-        };
-        Ok(operation)
+        decode_simple(opcode, p)
+            .or_else(|| decode_complex(opcode, p))
+            .unwrap_or_else(|| Err(p.error(PacketErrorKind377::UnknownOpcode)))
     }
+}
 
+fn decode_simple<'a>(
+    opcode: u8,
+    p: &mut PacketReader377<'a>,
+) -> Option<Result<ZoneOperation377, PacketError377>> {
+    let result = match opcode {
+        203 => decode_loc_merge(p),
+        106 => decode_object_reveal(p),
+        142 => decode_loc_anim(p),
+        107 => decode_obj_add(p),
+        121 => decode_obj_count(p),
+        _ => return None,
+    };
+    Some(result)
+}
+
+fn decode_complex<'a>(
+    opcode: u8,
+    p: &mut PacketReader377<'a>,
+) -> Option<Result<ZoneOperation377, PacketError377>> {
+    let result = match opcode {
+        181 => decode_map_proj_anim(p),
+        41 => decode_sound_area(p),
+        59 => decode_map_anim(p),
+        152 => decode_loc_add_change(p),
+        208 => decode_obj_del(p),
+        88 => decode_loc_del(p),
+        _ => return None,
+    };
+    Some(result)
+}
+
+impl ZoneOperation377 {}
+
+fn decode_loc_merge<'a>(p: &mut PacketReader377<'a>) -> Result<ZoneOperation377, PacketError377> {
+    let location = p.g2()?;
+    let info = p.g1()?;
+    let (shape, angle) = shape_angle(info, p)?;
+    let west = p.g1b_alt2()?;
+    let tile = zone_tile(p.g1_alt1()?);
+    let east = p.g1b_alt1()?;
+    let end_cycle = p.g2_alt2()?;
+    let player_slot = p.g2_alt1()?;
+    let north = p.g1b()?;
+    let south = p.g1b_alt1()?;
+    let start_cycle = p.g2()?;
+    if !(0..2048).contains(&player_slot) {
+        return Err(p.invalid("zone merge player slot"));
+    }
+    Ok(ZoneOperation377::LocMerge {
+        tile,
+        shape,
+        angle,
+        location,
+        min_x_offset: west.min(east),
+        max_x_offset: west.max(east),
+        min_z_offset: north.min(south),
+        max_z_offset: north.max(south),
+        player_slot,
+        start_cycle,
+        end_cycle,
+    })
+}
+
+fn decode_object_reveal<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<ZoneOperation377, PacketError377> {
+    Ok(ZoneOperation377::ObjectReveal {
+        tile: zone_tile(p.g1_alt1()?),
+        count: p.g2_alt3()?,
+        object: p.g2_alt2()?,
+        receiver_id: p.g2_alt2()?,
+    })
+}
+
+fn decode_loc_anim<'a>(p: &mut PacketReader377<'a>) -> Result<ZoneOperation377, PacketError377> {
+    let sequence = p.g2()?;
+    let info = p.g1_alt1()?;
+    let (shape, angle) = shape_angle(info, p)?;
+    let shape = if shape == 11 { 10 } else { shape };
+    Ok(ZoneOperation377::LocAnim {
+        tile: zone_tile(p.g1()?),
+        shape,
+        angle,
+        sequence,
+    })
+}
+
+fn decode_obj_add<'a>(p: &mut PacketReader377<'a>) -> Result<ZoneOperation377, PacketError377> {
+    Ok(ZoneOperation377::ObjAdd {
+        object: p.g2()?,
+        tile: zone_tile(p.g1_alt2()?),
+        count: p.g2_alt2()?,
+    })
+}
+
+fn decode_obj_count<'a>(p: &mut PacketReader377<'a>) -> Result<ZoneOperation377, PacketError377> {
+    let tile = zone_tile(p.g1()?);
+    let object = p.g2()? & 0x7fff;
+    Ok(ZoneOperation377::ObjCount {
+        tile,
+        object,
+        old_count: p.g2()?,
+        new_count: p.g2()?,
+    })
+}
+
+fn decode_map_proj_anim<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<ZoneOperation377, PacketError377> {
+    let tile = zone_tile(p.g1()?);
+    let destination_x_offset = p.g1b()?;
+    let destination_z_offset = p.g1b()?;
+    let target = p.g2b()?;
+    let spotanim_id = p.g2()?;
+    let source_height = p.g1()? * 4;
+    let destination_height = p.g1()? * 4;
+    let start_delay = p.g2()?;
+    let end_delay = p.g2()?;
+    let peak = p.g1()?;
+    let arc = p.g1()?;
+    if spotanim_id != 65_535 && !(-2_048..=16_384).contains(&target) {
+        return Err(p.invalid("zone projectile target"));
+    }
+    Ok(ZoneOperation377::MapProjAnim {
+        tile,
+        destination_x_offset,
+        destination_z_offset,
+        target,
+        spotanim: (spotanim_id != 65_535).then_some(spotanim_id),
+        source_height,
+        destination_height,
+        start_delay,
+        end_delay,
+        peak,
+        arc,
+    })
+}
+
+fn decode_sound_area<'a>(p: &mut PacketReader377<'a>) -> Result<ZoneOperation377, PacketError377> {
+    let tile = zone_tile(p.g1()?);
+    let sound = p.g2()?;
+    let packed = p.g1()?;
+    Ok(ZoneOperation377::SoundArea {
+        tile,
+        sound,
+        radius: (packed >> 4) & 0xf,
+        loops: packed & 0x7,
+    })
+}
+
+fn decode_map_anim<'a>(p: &mut PacketReader377<'a>) -> Result<ZoneOperation377, PacketError377> {
+    Ok(ZoneOperation377::MapAnim {
+        tile: zone_tile(p.g1()?),
+        spotanim: p.g2()?,
+        height: p.g1()?,
+        delay: p.g2()?,
+    })
+}
+
+fn decode_loc_add_change<'a>(
+    p: &mut PacketReader377<'a>,
+) -> Result<ZoneOperation377, PacketError377> {
+    let info = p.g1_alt2()?;
+    let (shape, angle) = shape_angle(info, p)?;
+    let location = p.g2_alt3()?;
+    let tile = zone_tile(p.g1_alt1()?);
+    Ok(ZoneOperation377::LocAddChange {
+        tile,
+        shape,
+        angle,
+        location,
+    })
+}
+
+fn decode_obj_del<'a>(p: &mut PacketReader377<'a>) -> Result<ZoneOperation377, PacketError377> {
+    Ok(ZoneOperation377::ObjDel {
+        object: p.g2_alt2()? & 0x7fff,
+        tile: zone_tile(p.g1_alt1()?),
+    })
+}
+
+fn decode_loc_del<'a>(p: &mut PacketReader377<'a>) -> Result<ZoneOperation377, PacketError377> {
+    let tile = zone_tile(p.g1_alt3()?);
+    let info = p.g1_alt3()?;
+    let (shape, angle) = shape_angle(info, p)?;
+    Ok(ZoneOperation377::LocDel { tile, shape, angle })
+}
+
+impl ZoneOperation377 {
     fn validate(&self, context: &impl PacketContext377) -> Result<(), PacketErrorKind377> {
         use ReferenceKind377 as R;
         match self {
@@ -392,11 +450,7 @@ impl ZoneOperation377 {
                 ..
             } => {
                 require_reference(context, R::Object, *object)?;
-                if *receiver_id == 65_535 {
-                    Ok(())
-                } else {
-                    require_reference(context, R::Player, *receiver_id)
-                }
+                validate_optional_player(context, *receiver_id)
             }
             Self::LocAnim { sequence, .. } => require_reference(context, R::Sequence, *sequence),
             Self::ObjAdd { object, .. }
@@ -404,20 +458,7 @@ impl ZoneOperation377 {
             | Self::ObjDel { object, .. } => require_reference(context, R::Object, *object),
             Self::MapProjAnim {
                 target, spotanim, ..
-            } => {
-                if let Some(spotanim) = spotanim {
-                    require_reference(context, R::Spotanim, *spotanim)?;
-                    if *target > 0 {
-                        require_reference(context, R::NpcSlot, *target - 1)
-                    } else if *target < 0 {
-                        require_reference(context, R::Player, -(*target) - 1)
-                    } else {
-                        Ok(())
-                    }
-                } else {
-                    Ok(())
-                }
-            }
+            } => validate_projectile(context, *target, *spotanim),
             Self::SoundArea { sound, .. } => require_reference(context, R::Sound, *sound),
             Self::MapAnim { spotanim, .. } => require_reference(context, R::Spotanim, *spotanim),
             Self::LocAddChange { location, .. } => {
@@ -425,6 +466,35 @@ impl ZoneOperation377 {
             }
             Self::LocDel { .. } => Ok(()),
         }
+    }
+}
+
+fn validate_optional_player(
+    context: &impl PacketContext377,
+    receiver_id: i32,
+) -> Result<(), PacketErrorKind377> {
+    if receiver_id == 65_535 {
+        Ok(())
+    } else {
+        require_reference(context, ReferenceKind377::Player, receiver_id)
+    }
+}
+
+fn validate_projectile(
+    context: &impl PacketContext377,
+    target: i32,
+    spotanim: Option<i32>,
+) -> Result<(), PacketErrorKind377> {
+    let Some(spotanim) = spotanim else {
+        return Ok(());
+    };
+    require_reference(context, ReferenceKind377::Spotanim, spotanim)?;
+    if target > 0 {
+        require_reference(context, ReferenceKind377::NpcSlot, target - 1)
+    } else if target < 0 {
+        require_reference(context, ReferenceKind377::Player, -target - 1)
+    } else {
+        Ok(())
     }
 }
 

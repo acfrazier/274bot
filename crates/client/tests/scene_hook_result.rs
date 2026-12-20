@@ -23,7 +23,7 @@ use client::render::backend::gpu::{
     test_hooks::{self, SceneTestPoint, ScopedSceneTestHook},
     SceneAdmission, SceneSubmit,
 };
-use client::render::backend::{FrameOutput, SceneProgress};
+use client::render::backend::{BackendKind, FrameOutput, SceneProgress};
 use client::render::media::Media;
 use client::render::Renderer;
 
@@ -1509,7 +1509,7 @@ fn standalone_cpu_keeps_legacy_freeze_without_clean_copy() {
     let _standalone = HostOverlayScope::enter(false);
     let mut client = empty_client();
     prepare_cpu_scene(&mut client);
-    let mut renderer = Renderer::new_prefer(false, false);
+    let mut renderer = Renderer::new_prefer(false, BackendKind::Cpu);
     let live = cpu_frame(renderer.mainredraw(&mut client));
     assert!(renderer.has_valid_scene());
     assert_eq!(renderer.retained_storage_allocations(), 0);
@@ -1546,8 +1546,8 @@ fn cpu_distinct_heads_retain_independent_clean_scenes() {
     let mut second_client = empty_client();
     prepare_cpu_scene(&mut first_client);
     prepare_cpu_scene_with_colour(&mut second_client, 40300);
-    let mut first = Renderer::new_prefer(false, false);
-    let mut second = Renderer::new_prefer(false, false);
+    let mut first = Renderer::new_prefer(false, BackendKind::Cpu);
+    let mut second = Renderer::new_prefer(false, BackendKind::Cpu);
     for _ in 0..3 {
         let _ = cpu_frame(first.mainredraw(&mut first_client));
         let _ = cpu_frame(second.mainredraw(&mut second_client));
@@ -1592,7 +1592,7 @@ fn cpu_resource_failure_publishes_clean_scene_with_current_overlays_and_fault() 
     let _host = HostOverlayScope::enter(true);
     let mut client = empty_client();
     prepare_cpu_scene(&mut client);
-    let mut renderer = Renderer::new_prefer(false, false);
+    let mut renderer = Renderer::new_prefer(false, BackendKind::Cpu);
     let baseline = cpu_frame(renderer.mainredraw(&mut client));
     assert!(renderer.has_valid_scene());
     assert_eq!(renderer.render_fault(), None);
@@ -1655,7 +1655,7 @@ fn cpu_nav_input_refusal_keeps_current_overlays_on_the_retained_scene() {
     let _host = HostOverlayScope::enter(true);
     let mut client = empty_client();
     prepare_cpu_scene(&mut client);
-    let mut renderer = Renderer::new_prefer(false, false);
+    let mut renderer = Renderer::new_prefer(false, BackendKind::Cpu);
     let _ = cpu_frame(renderer.mainredraw(&mut client));
     let scene_cycle = renderer.scene_cycle;
     let fault = RenderLimit::new(RenderResource::NavInput, 2, 1);
@@ -1683,7 +1683,7 @@ fn cpu_nav_input_refusal_without_a_scene_publishes_pending_scene_and_overlays() 
     let mut client = empty_client();
     prepare_cpu_scene(&mut client);
     client.scene_state = 0;
-    let mut renderer = Renderer::new_prefer(false, false);
+    let mut renderer = Renderer::new_prefer(false, BackendKind::Cpu);
     let _ = cpu_frame(renderer.mainredraw(&mut client));
     let (font, splash_x, splash_y) = loading_font();
     let mut media = Media::empty();

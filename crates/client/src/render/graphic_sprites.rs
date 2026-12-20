@@ -160,13 +160,10 @@ impl GraphicSpriteCache {
         Pix32::depack(&jag, name, index)
     }
 
-    fn load_scoped(
+    fn media_path_scoped(
         cache_dir: &str,
-        name: &str,
-        index: i32,
         scratch_budget: &ByteBudget,
-        retained_budget: &ByteBudget,
-    ) -> Result<Option<(Pix32, BudgetCharge)>, RenderLimit> {
+    ) -> Result<(String, BudgetCharge), RenderLimit> {
         let separator = usize::from(!cache_dir.is_empty() && !cache_dir.ends_with('/'));
         let path_len = cache_dir
             .len()
@@ -183,8 +180,14 @@ impl GraphicSpriteCache {
         }
         path.push_str("media");
         path_charge.resize(path.capacity())?;
+        Ok((path, path_charge))
+    }
 
-        let mut file = match File::open(&path) {
+    fn read_media_scoped(
+        path: &str,
+        scratch_budget: &ByteBudget,
+    ) -> Result<Option<(Vec<u8>, BudgetCharge)>, RenderLimit> {
+        let mut file = match File::open(path) {
             Ok(file) => file,
             Err(_) => return Ok(None),
         };
@@ -203,6 +206,20 @@ impl GraphicSpriteCache {
             return Ok(None);
         }
         source_charge.resize(source.capacity())?;
+        Ok(Some((source, source_charge)))
+    }
+
+    fn load_scoped(
+        cache_dir: &str,
+        name: &str,
+        index: i32,
+        scratch_budget: &ByteBudget,
+        retained_budget: &ByteBudget,
+    ) -> Result<Option<(Pix32, BudgetCharge)>, RenderLimit> {
+        let (path, _path_charge) = Self::media_path_scoped(cache_dir, scratch_budget)?;
+        let Some((source, _source_charge)) = Self::read_media_scoped(&path, scratch_budget)? else {
+            return Ok(None);
+        };
 
         let jag = JagFile::new_render(source, scratch_budget)?;
         Pix32::depack_render(&jag, name, index, scratch_budget, retained_budget)

@@ -5,6 +5,8 @@
 //! `Client.ifaces`. The per-request model/sprite methods (`getModel`,
 //! `getSprite`, ...) need `dash3d`/`graphics` and land with Tasks 14/15.
 
+mod decode_helpers;
+
 pub mod config_377;
 pub mod flo_type;
 pub mod idk_type;

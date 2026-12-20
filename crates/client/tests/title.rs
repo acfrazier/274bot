@@ -124,7 +124,7 @@ fn gpu_title_flames_animate_first_boot_and_after_logout() {
     if std::env::var("SKIP_GPU").ok().as_deref() == Some("1") {
         return;
     }
-    let mut r = Renderer::new_prefer(false, true);
+    let mut r = Renderer::new_prefer(false, BackendKind::Gpu);
     if r.backend_kind() != BackendKind::Gpu {
         eprintln!("no adapter on this machine; GPU title flame test skips");
         return;
@@ -201,9 +201,9 @@ fn title_flames_keep_java_rate_after_logout() {
 /// and prepare_title must recreate all nine, including on a second roundtrip.
 #[test]
 fn title_regions_are_released_on_login_and_rebuilt_on_logout() {
-    for prefer_gpu in [false, true] {
-        let mut r = Renderer::new_prefer(false, prefer_gpu);
-        if prefer_gpu && r.backend_kind() != BackendKind::Gpu {
+    for prefer in [BackendKind::Cpu, BackendKind::Gpu] {
+        let mut r = Renderer::new_prefer(false, prefer);
+        if prefer == BackendKind::Gpu && r.backend_kind() != BackendKind::Gpu {
             eprintln!("no adapter on this machine; GPU title region test skips");
             continue;
         }

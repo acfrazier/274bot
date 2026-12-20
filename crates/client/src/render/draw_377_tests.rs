@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use super::Renderer;
 use crate::client::client::Client;
 use crate::client::config::ClientConfig;
 use crate::config::if_type::{ButtonType, ComponentType, IfType, IfTypeMut};
@@ -9,8 +8,9 @@ use crate::core::build::Placement;
 use crate::dash3d::{ClientNpc, ClientPlayer};
 use crate::graphics::{Pix32, Pix8, PixFont, PixMap};
 use crate::io::ClientRevision;
-use crate::render::backend::FrameOutput;
+use crate::render::backend::{BackendKind, FrameOutput};
 use crate::render::media::{Media, Media377};
+use crate::render::Renderer;
 
 const FULLSCREEN_ROOT: i32 = 500;
 
@@ -68,7 +68,7 @@ fn solid_test_font() -> PixFont {
 fn chat_mode_strip(revision: ClientRevision) -> Vec<i32> {
     let mut client = client(revision, Cache::default());
     client.redraw_chat_mode = true;
-    let mut renderer = Renderer::new_prefer(false, false);
+    let mut renderer = Renderer::new_prefer(false, BackendKind::Cpu);
     renderer.prepare_game(&mut client);
     let mut media = Media::empty();
     media.p12 = Some(solid_test_font());
@@ -102,7 +102,7 @@ fn fullscreen_377_draws_both_layers_across_the_765_by_503_frame() {
     client.fullscreen_interface_id_1 = FULLSCREEN_ROOT + 100;
     client.scene_state = 2;
 
-    let mut renderer = Renderer::new_prefer(false, false);
+    let mut renderer = Renderer::new_prefer(false, BackendKind::Cpu);
     renderer.media = Arc::new(Media::empty());
     renderer.draw_area.pixels.fill(0xabcdef);
     let FrameOutput::PixMap(frame) = renderer.game_draw(&mut client) else {

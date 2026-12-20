@@ -350,36 +350,7 @@ mod window {
                     self.shell.apply_mouse_move(-1, -1);
                 }
                 WindowEvent::MouseInput { state, button, .. } => {
-                    if state == ElementState::Pressed
-                        && matches!(button, MouseButton::Left | MouseButton::Right)
-                    {
-                        if let Some(t) = &mut self.shell.ground_trace {
-                            let size = self.window.inner_size();
-                            let scale = self.window.scale_factor();
-                            t.native = Some([
-                                self.cursor.0 as i64,
-                                self.cursor.1 as i64,
-                                size.width as i64,
-                                size.height as i64,
-                                (scale * 1_000_000.0).round() as i64,
-                                (size.width as f64 / scale * 1000.0).round() as i64,
-                                (size.height as f64 / scale * 1000.0).round() as i64,
-                            ]);
-                        }
-                    }
-                    // Java buttons: 1 left, 2 right (GameShell.ts 152-167).
-                    match (state, button) {
-                        (ElementState::Pressed, MouseButton::Left) => {
-                            self.shell.apply_mouse_down(1, self.cursor.0, self.cursor.1);
-                        }
-                        (ElementState::Pressed, MouseButton::Right) => {
-                            self.shell.apply_mouse_down(2, self.cursor.0, self.cursor.1);
-                        }
-                        (ElementState::Released, MouseButton::Left | MouseButton::Right) => {
-                            self.shell.apply_mouse_up();
-                        }
-                        _ => {}
-                    }
+                    self.handle_mouse_input(state, button);
                 }
                 WindowEvent::KeyboardInput { event, .. } => self.key_event(event),
                 WindowEvent::Focused(focused) => self.shell.apply_focus(focused),
@@ -389,6 +360,42 @@ mod window {
     }
 
     impl PollApp<'_> {
+        fn handle_mouse_input(&mut self, state: ElementState, button: MouseButton) {
+            if state == ElementState::Pressed
+                && matches!(button, MouseButton::Left | MouseButton::Right)
+            {
+                self.update_ground_trace();
+            }
+            match (state, button) {
+                (ElementState::Pressed, MouseButton::Left) => {
+                    self.shell.apply_mouse_down(1, self.cursor.0, self.cursor.1);
+                }
+                (ElementState::Pressed, MouseButton::Right) => {
+                    self.shell.apply_mouse_down(2, self.cursor.0, self.cursor.1);
+                }
+                (ElementState::Released, MouseButton::Left | MouseButton::Right) => {
+                    self.shell.apply_mouse_up();
+                }
+                _ => {}
+            }
+        }
+
+        fn update_ground_trace(&mut self) {
+            if let Some(t) = &mut self.shell.ground_trace {
+                let size = self.window.inner_size();
+                let scale = self.window.scale_factor();
+                t.native = Some([
+                    self.cursor.0 as i64,
+                    self.cursor.1 as i64,
+                    size.width as i64,
+                    size.height as i64,
+                    (scale * 1_000_000.0).round() as i64,
+                    (size.width as f64 / scale * 1000.0).round() as i64,
+                    (size.height as f64 / scale * 1000.0).round() as i64,
+                ]);
+            }
+        }
+
         fn key_event(&mut self, event: KeyEvent) {
             let Some(name) = dom_key(&event.logical_key) else {
                 return;
@@ -406,24 +413,22 @@ mod window {
     fn dom_key(key: &Key) -> Option<String> {
         match key {
             Key::Character(c) => Some(c.to_string()),
-            Key::Named(named) => {
-                let name = match named {
-                    NamedKey::ArrowLeft => "ArrowLeft",
-                    NamedKey::ArrowRight => "ArrowRight",
-                    NamedKey::ArrowUp => "ArrowUp",
-                    NamedKey::ArrowDown => "ArrowDown",
-                    // winit 0.30 has no NamedKey::NumpadEnter (keyboard-types
-                    // 0.7 moved numpad keys to KeyCode); NamedKey::Enter also
-                    // covers the Mac numpad Return key per the winit docs.
-                    NamedKey::Enter => "Enter",
-                    NamedKey::Backspace => "Backspace",
-                    NamedKey::Tab => "Tab",
-                    NamedKey::Space => " ",
-                    NamedKey::Escape => "Escape",
-                    _ => return None,
-                };
-                Some(name.to_string())
-            }
+            Key::Named(named) => dom_named_key(named).map(|s| s.to_string()),
+            _ => None,
+        }
+    }
+
+    fn dom_named_key(named: &NamedKey) -> Option<&'static str> {
+        match named {
+            NamedKey::ArrowLeft => Some("ArrowLeft"),
+            NamedKey::ArrowRight => Some("ArrowRight"),
+            NamedKey::ArrowUp => Some("ArrowUp"),
+            NamedKey::ArrowDown => Some("ArrowDown"),
+            NamedKey::Enter => Some("Enter"),
+            NamedKey::Backspace => Some("Backspace"),
+            NamedKey::Tab => Some("Tab"),
+            NamedKey::Space => Some(" "),
+            NamedKey::Escape => Some("Escape"),
             _ => None,
         }
     }

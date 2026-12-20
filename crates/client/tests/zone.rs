@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use client::client::{Client, ClientBuild, ClientConfig};
 use client::config::{Cache, CornerHeights, LocType, SeqType, SpotType};
-use client::core::build::{DecorGeometry, LocInstance, Placement, SceneryFootprint};
+use client::core::build::{DecorGeometry, LocChangeSpec, LocInstance, Placement, SceneryFootprint};
 use client::dash3d::{ClientObj, LocChange, ProjLaunch};
 use client::datastruct::LinkList;
 use client::io::{Packet, ServerProt};
@@ -23,7 +23,7 @@ use client::core::world::LevelHeightmaps;
 use client::core::World;
 use client::dash3d::{
     AnimFrame, BuildArea, ClientEntity, ClientPlayer, ClientProj, CollisionMap, LocShape,
-    MapSpotAnim, Model, SceneModel,
+    MapSpotAnim, MapSpotAnimSpec, Model, SceneModel,
 };
 
 #[test]
@@ -71,7 +71,15 @@ fn client_proj_set_target_places_startpos_along_delta() {
 #[test]
 fn map_spot_anim_start_cycle_is_cycle_plus_delay() {
     let _r = Renderer::new(false);
-    let s = MapSpotAnim::new(0, 0, 64, 64, 0, 10, 5);
+    let s = MapSpotAnim::new(MapSpotAnimSpec {
+        id: 0,
+        level: 0,
+        x: 64,
+        z: 64,
+        y: 0,
+        cycle: 10,
+        delay: 5,
+    });
     assert_eq!(s.start_cycle, 15);
     assert!(!s.anim_complete);
 }
@@ -360,16 +368,18 @@ fn change_loc_unchecked_wall_straight_with_anim_sets_wall() {
         &mut world,
         Some(&mut cmap),
         &groundh,
-        LocInstance {
-            level: 0,
-            x: 2,
-            z: 2,
-            id: 0,
-            shape: LocShape::WALL_STRAIGHT,
-            angle: 0,
+        LocChangeSpec {
+            placed: LocInstance {
+                level: 0,
+                x: 2,
+                z: 2,
+                id: 0,
+                shape: LocShape::WALL_STRAIGHT,
+                angle: 0,
+            },
+            true_level: 0,
+            loop_cycle: 0,
         },
-        0,
-        0,
     );
     // The animated model is materialised lazily on the render side.
     let mut rw = RenderWorld::new();

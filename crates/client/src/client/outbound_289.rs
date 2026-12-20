@@ -50,19 +50,11 @@ impl Client {
         self.out.p1(0);
         let start = self.out.pos;
         let state = self.outbound.legacy();
-        // Authorized correction to J:5829's reversed cursor subtraction:
-        // test the forward budget before each whole sample, retaining leftovers.
         while self.out.pos - start < 240 {
             let Some((raw_x, raw_y)) = recorder.samples.pop_front() else {
                 break;
             };
-            let (x, y, coordinate) = if (raw_x, raw_y) == (-1, -1) {
-                (-1, -1, 524287)
-            } else {
-                let x = raw_x.clamp(0, 764);
-                let y = raw_y.clamp(0, 502);
-                (x, y, y * 765 + x)
-            };
+            let (x, y, coordinate) = mouse_coordinate(raw_x, raw_y);
             if (x, y) == (state.mouse_x, state.mouse_y) {
                 state.duplicates = (state.duplicates + 1).min(2047);
                 continue;
@@ -71,20 +63,40 @@ impl Client {
             let dy = y - state.mouse_y;
             state.mouse_x = x;
             state.mouse_y = y;
-            if state.duplicates < 8 && (-32..=31).contains(&dx) && (-32..=31).contains(&dy) {
-                self.out
-                    .p2((state.duplicates << 12) + ((dx + 32) << 6) + dy + 32);
-            } else if state.duplicates < 8 {
-                self.out.p3((state.duplicates << 19) + coordinate + 8388608);
-            } else {
-                self.out
-                    .p4((state.duplicates << 19) + coordinate - 1073741824);
-            }
+            write_mouse_sample(&mut self.out, state.duplicates, dx, dy, coordinate);
             state.duplicates = 0;
         }
         self.out.psize1((self.out.pos - start) as i32);
     }
+}
 
+fn mouse_coordinate(raw_x: i32, raw_y: i32) -> (i32, i32, i32) {
+    if (raw_x, raw_y) == (-1, -1) {
+        (-1, -1, 524287)
+    } else {
+        let x = raw_x.clamp(0, 764);
+        let y = raw_y.clamp(0, 502);
+        (x, y, y * 765 + x)
+    }
+}
+
+fn write_mouse_sample(
+    out: &mut crate::io::Packet,
+    duplicates: i32,
+    dx: i32,
+    dy: i32,
+    coordinate: i32,
+) {
+    if duplicates < 8 && (-32..=31).contains(&dx) && (-32..=31).contains(&dy) {
+        out.p2((duplicates << 12) + ((dx + 32) << 6) + dy + 32);
+    } else if duplicates < 8 {
+        out.p3((duplicates << 19) + coordinate + 8388608);
+    } else {
+        out.p4((duplicates << 19) + coordinate - 1073741824);
+    }
+}
+
+impl Client {
     pub(crate) fn input_packets_289(&mut self) {
         self.mouse_packet_289();
         // J:5882-5907: snapshot before drag/tutorial/menu consume the click.

@@ -110,12 +110,16 @@ pub struct Media {
     pub sprites_377: Option<Media377>,
 }
 
+enum FlipAxis {
+    Horizontal,
+    Vertical,
+    Both,
+}
+
 impl Media {
-    /// Actual immutable payload capacities. The Arc allocation is a process
-    /// owner; a renderer only holds a pointer to it.
-    pub(crate) fn retained_storage_bytes(&self) -> usize {
+    fn retained_pix32_bytes(&self) -> usize {
         use crate::render::budget::vec_capacity_bytes as bytes;
-        let pixels32 = [
+        [
             &self.title_dat,
             &self.title_dat_flipped,
             &self.logo,
@@ -135,8 +139,12 @@ impl Media {
         .chain(&self.mapfunction)
         .flatten()
         .map(|pix| bytes(&pix.data))
-        .sum::<usize>();
-        let pixels8 = [
+        .sum()
+    }
+
+    fn retained_pix8_bytes(&self) -> usize {
+        use crate::render::budget::vec_capacity_bytes as bytes;
+        [
             &self.titlebox,
             &self.titlebutton,
             &self.invback,
@@ -165,8 +173,12 @@ impl Media {
         .flatten()
         .chain(&self.runes)
         .map(|pix| bytes(&pix.data) + bytes(&pix.bpal))
-        .sum::<usize>();
-        let surfaces = [
+        .sum()
+    }
+
+    fn retained_surface_bytes(&self) -> usize {
+        use crate::render::budget::vec_capacity_bytes as bytes;
+        [
             &self.area_backleft1,
             &self.area_backleft2,
             &self.area_backright1,
@@ -180,18 +192,28 @@ impl Media {
         .into_iter()
         .flatten()
         .map(|pix| bytes(&pix.pixels))
-        .sum::<usize>();
-        let fonts = [&self.p11, &self.p12, &self.b12, &self.q8]
+        .sum()
+    }
+
+    fn retained_font_bytes(&self) -> usize {
+        use crate::render::budget::vec_capacity_bytes as bytes;
+        [&self.p11, &self.p12, &self.b12, &self.q8]
             .into_iter()
             .flatten()
             .map(|font| bytes(&font.char_mask) + font.char_mask.iter().map(bytes).sum::<usize>())
-            .sum::<usize>();
+            .sum()
+    }
+
+    /// Actual immutable payload capacities. The Arc allocation is a process
+    /// owner; a renderer only holds a pointer to it.
+    pub(crate) fn retained_storage_bytes(&self) -> usize {
+        use crate::render::budget::vec_capacity_bytes as bytes;
         std::mem::size_of::<Self>()
             + 2 * std::mem::size_of::<usize>()
-            + pixels32
-            + pixels8
-            + surfaces
-            + fonts
+            + self.retained_pix32_bytes()
+            + self.retained_pix8_bytes()
+            + self.retained_surface_bytes()
+            + self.retained_font_bytes()
             + bytes(&self.runes)
             + bytes(&self.mapscene)
             + bytes(&self.mapfunction)
@@ -207,16 +229,22 @@ impl Media {
         Self::process_storage_bytes_with(Some(self))
     }
 
+    fn same_media_ptr(arc: Option<&Arc<Self>>, target: Option<&Self>) -> bool {
+        match (arc, target) {
+            (Some(media), Some(extra)) => std::ptr::eq(media.as_ref(), extra),
+            _ => false,
+        }
+    }
+
     fn process_storage_bytes_with(extra: Option<&Self>) -> usize {
         let empty = EMPTY_MEDIA.get();
-        let mut counted_extra = extra
-            .is_some_and(|extra| empty.is_some_and(|media| std::ptr::eq(media.as_ref(), extra)));
+        let mut counted_extra = Self::same_media_ptr(empty, extra);
         let mut total = empty.map_or(0, |media| media.retained_storage_bytes());
         if let Some(cell) = PROCESS_MEDIA.get() {
             let guard = cell.lock().unwrap_or_else(|error| error.into_inner());
             if let Some((dir, _revision, media)) = guard.as_ref() {
                 total += dir.capacity();
-                counted_extra |= extra.is_some_and(|extra| std::ptr::eq(media.as_ref(), extra));
+                counted_extra |= Self::same_media_ptr(Some(media), extra);
                 if empty.is_none_or(|empty| !Arc::ptr_eq(empty, media)) {
                     total += media.retained_storage_bytes();
                 }
@@ -323,162 +351,161 @@ impl Media {
         if revision.is_377() {
             media.sprites_377 = Some(Media377::empty());
         }
-
-        // Fonts + title content from the `title` jag, loaded once (TS
-        // `maininit` 848 loads the four fonts before both title and game
-        // draw). The `catch_unwind` is the pre-existing corrupt-jag guard
-        // (`try_title_jag`). The title regions themselves stay per-head
-        // (the torch flames paint into them); they re-plot from the shared
-        // decodes below.
-        if let Ok(bytes) = std::fs::read(format!("{cache_dir}/title")) {
-            if let Ok(jag) =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| JagFile::new(bytes)))
-            {
-                media.p11 = PixFont::depack(&jag, "p11_full", false);
-                media.p12 = PixFont::depack(&jag, "p12_full", false);
-                media.b12 = PixFont::depack(&jag, "b12_full", false);
-                media.q8 = PixFont::depack(&jag, "q8_full", true);
-                // `loadTitleBackground`: the tiled JPEG (plus the mirrored
-                // copy for the second pass) and the logo.
-                if let Some(background) = Pix32::from_jpeg(&jag, "title.dat") {
-                    let mut flipped = background.clone();
-                    flipped.hflip();
-                    media.title_dat = Some(background);
-                    media.title_dat_flipped = Some(flipped);
-                }
-                media.logo = Pix32::depack(&jag, "logo", 0);
-                // `loadTitleImages`: the titlebox/titlebutton sprites and
-                // the 12 runes (`fl_icon` param default 0 → sprites 0..11).
-                media.titlebox = Pix8::depack(&jag, "titlebox", 0);
-                media.titlebutton = Pix8::depack(&jag, "titlebutton", 0);
-                for i in 0..12 {
-                    if let Some(rune) = Pix8::depack(&jag, "runes", i) {
-                        media.runes.push(rune);
-                    }
-                }
-            }
-        }
-
-        // The `media` jag sprites (TS prepareGame 2001 / maininit).
-        if let Ok(bytes) = std::fs::read(format!("{cache_dir}/media")) {
-            let jag = JagFile::new(bytes);
-            media.invback = Pix8::depack(&jag, "invback", 0);
-            media.scrollbar1 = Pix8::depack(&jag, "scrollbar", 0);
-            media.scrollbar2 = Pix8::depack(&jag, "scrollbar", 1);
-            media.chatback = Pix8::depack(&jag, "chatback", 0);
-            media.backbase1 = Pix8::depack(&jag, "backbase1", 0);
-            media.backbase2 = Pix8::depack(&jag, "backbase2", 0);
-            media.backhmid1 = Pix8::depack(&jag, "backhmid1", 0);
-            for i in 0..13 {
-                media.sideicons[i] = Pix8::depack(&jag, "sideicons", i as i32);
-            }
-            // `modIcons` as Java 5353-5355 / TS 1095-1097.
-            for i in 0..2 {
-                media.mod_icons[i] = Pix8::depack(&jag, "mod_icons", i as i32);
-            }
-            // TS 1056-1058: the click-crosshair frames are Pix32, not Pix8.
-            for i in 0..8 {
-                media.cross[i] = Pix32::depack(&jag, "cross", i as i32);
-            }
-            // redstone1..2hv as Client.ts 1068-1093: the flipped copies are
-            // fresh depacks of the base sprite, hflip/vflip'd in place.
-            media.redstone1 = Pix8::depack(&jag, "redstone1", 0);
-            media.redstone2 = Pix8::depack(&jag, "redstone2", 0);
-            media.redstone3 = Pix8::depack(&jag, "redstone3", 0);
-            media.redstone1h = media.redstone1.clone();
-            if let Some(s) = media.redstone1h.as_mut() {
-                s.hflip();
-            }
-            media.redstone2h = media.redstone2.clone();
-            if let Some(s) = media.redstone2h.as_mut() {
-                s.hflip();
-            }
-            media.redstone1v = media.redstone1.clone();
-            if let Some(s) = media.redstone1v.as_mut() {
-                s.vflip();
-            }
-            media.redstone2v = media.redstone2.clone();
-            if let Some(s) = media.redstone2v.as_mut() {
-                s.vflip();
-            }
-            media.redstone3v = media.redstone3.clone();
-            if let Some(s) = media.redstone3v.as_mut() {
-                s.vflip();
-            }
-            media.redstone1hv = media.redstone1.clone();
-            if let Some(s) = media.redstone1hv.as_mut() {
-                s.hflip();
-            }
-            if let Some(s) = media.redstone1hv.as_mut() {
-                s.vflip();
-            }
-            media.redstone2hv = media.redstone2.clone();
-            if let Some(s) = media.redstone2hv.as_mut() {
-                s.hflip();
-            }
-            if let Some(s) = media.redstone2hv.as_mut() {
-                s.vflip();
-            }
-            media.area_backleft1 = Self::chrome_area(&jag, "backleft1");
-            media.area_backleft2 = Self::chrome_area(&jag, "backleft2");
-            media.area_backright1 = Self::chrome_area(&jag, "backright1");
-            media.area_backright2 = Self::chrome_area(&jag, "backright2");
-            media.area_backtop1 = Self::chrome_area(&jag, "backtop1");
-            media.area_backvmid1 = Self::chrome_area(&jag, "backvmid1");
-            media.area_backvmid2 = Self::chrome_area(&jag, "backvmid2");
-            media.area_backvmid3 = Self::chrome_area(&jag, "backvmid3");
-            media.area_backhmid2 = Self::chrome_area(&jag, "backhmid2");
-
-            // Minimap sprites (TS maininit 1006-1063).
-            media.mapback = Pix8::depack(&jag, "mapback", 0);
-            media.compass = Pix32::depack(&jag, "compass", 0);
-            media.mapedge = Pix32::depack(&jag, "mapedge", 0);
-            if let Some(edge) = media.mapedge.as_mut() {
-                edge.trim();
-            }
-            media.mapmarker1 = Pix32::depack(&jag, "mapmarker", 0);
-            media.mapmarker2 = Pix32::depack(&jag, "mapmarker", 1);
-            media.mapdots1 = Pix32::depack(&jag, "mapdots", 0);
-            media.mapdots2 = Pix32::depack(&jag, "mapdots", 1);
-            media.mapdots3 = Pix32::depack(&jag, "mapdots", 2);
-            media.mapdots4 = Pix32::depack(&jag, "mapdots", 3);
-
-            if revision.is_377() {
-                media.sprites_377 = Some(Media377::depack(&jag));
-            } else {
-                for (i, slot) in media.mapscene.iter_mut().enumerate() {
-                    let Some(sprite) = Pix8::depack(&jag, "mapscene", i as i32) else {
-                        break;
-                    };
-                    *slot = Some(sprite);
-                }
-                for (i, slot) in media.mapfunction.iter_mut().enumerate() {
-                    let Some(sprite) = Pix32::depack(&jag, "mapfunction", i as i32) else {
-                        break;
-                    };
-                    *slot = Some(sprite);
-                }
-            }
-
-            // Java377 loads five hitmarks; legacy loaders retain their 20
-            // attempts. The 377 client does not load the bare headicons set.
-            let hitmark_count = if revision.is_377() { 5 } else { 20 };
-            for i in 0..hitmark_count {
-                media.hitmarks[i] = Pix32::depack(&jag, "hitmarks", i as i32);
-            }
-            if !revision.is_377() {
-                for i in 0..20 {
-                    media.headicons[i] = Pix32::depack(&jag, "headicons", i as i32);
-                }
-            }
-            if revision.is_377() {
-                for i in 0..6 {
-                    media.headicons_hint[i] = Pix32::depack(&jag, "headicons_hint", i as i32);
-                }
-            }
-        }
-
+        media.depack_title(cache_dir);
+        media.depack_media(cache_dir, revision);
         media
+    }
+
+    fn depack_title(&mut self, cache_dir: &str) {
+        let Ok(bytes) = std::fs::read(format!("{cache_dir}/title")) else {
+            return;
+        };
+        let Ok(jag) =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| JagFile::new(bytes)))
+        else {
+            return;
+        };
+        self.p11 = PixFont::depack(&jag, "p11_full", false);
+        self.p12 = PixFont::depack(&jag, "p12_full", false);
+        self.b12 = PixFont::depack(&jag, "b12_full", false);
+        self.q8 = PixFont::depack(&jag, "q8_full", true);
+        if let Some(background) = Pix32::from_jpeg(&jag, "title.dat") {
+            let mut flipped = background.clone();
+            flipped.hflip();
+            self.title_dat = Some(background);
+            self.title_dat_flipped = Some(flipped);
+        }
+        self.logo = Pix32::depack(&jag, "logo", 0);
+        self.titlebox = Pix8::depack(&jag, "titlebox", 0);
+        self.titlebutton = Pix8::depack(&jag, "titlebutton", 0);
+        for i in 0..12 {
+            if let Some(rune) = Pix8::depack(&jag, "runes", i) {
+                self.runes.push(rune);
+            }
+        }
+    }
+
+    fn depack_media(&mut self, cache_dir: &str, revision: ClientRevision) {
+        let Ok(bytes) = std::fs::read(format!("{cache_dir}/media")) else {
+            return;
+        };
+        let jag = JagFile::new(bytes);
+        self.depack_interface_sprites(&jag);
+        self.depack_redstone(&jag);
+        self.depack_chrome_areas(&jag);
+        self.depack_minimap_sprites(&jag);
+        self.depack_map_icons(&jag, revision);
+        self.depack_combat_icons(&jag, revision);
+    }
+
+    fn depack_interface_sprites(&mut self, jag: &JagFile) {
+        self.invback = Pix8::depack(jag, "invback", 0);
+        self.scrollbar1 = Pix8::depack(jag, "scrollbar", 0);
+        self.scrollbar2 = Pix8::depack(jag, "scrollbar", 1);
+        self.chatback = Pix8::depack(jag, "chatback", 0);
+        self.backbase1 = Pix8::depack(jag, "backbase1", 0);
+        self.backbase2 = Pix8::depack(jag, "backbase2", 0);
+        self.backhmid1 = Pix8::depack(jag, "backhmid1", 0);
+        for i in 0..13 {
+            self.sideicons[i] = Pix8::depack(jag, "sideicons", i as i32);
+        }
+        for i in 0..2 {
+            self.mod_icons[i] = Pix8::depack(jag, "mod_icons", i as i32);
+        }
+        for i in 0..8 {
+            self.cross[i] = Pix32::depack(jag, "cross", i as i32);
+        }
+    }
+
+    fn cloned_flip(base: &Option<Pix8>, axis: FlipAxis) -> Option<Pix8> {
+        let mut sprite = base.clone();
+        if let Some(s) = sprite.as_mut() {
+            match axis {
+                FlipAxis::Horizontal => s.hflip(),
+                FlipAxis::Vertical => s.vflip(),
+                FlipAxis::Both => {
+                    s.hflip();
+                    s.vflip();
+                }
+            }
+        }
+        sprite
+    }
+
+    fn depack_redstone(&mut self, jag: &JagFile) {
+        self.redstone1 = Pix8::depack(jag, "redstone1", 0);
+        self.redstone2 = Pix8::depack(jag, "redstone2", 0);
+        self.redstone3 = Pix8::depack(jag, "redstone3", 0);
+        self.redstone1h = Self::cloned_flip(&self.redstone1, FlipAxis::Horizontal);
+        self.redstone2h = Self::cloned_flip(&self.redstone2, FlipAxis::Horizontal);
+        self.redstone1v = Self::cloned_flip(&self.redstone1, FlipAxis::Vertical);
+        self.redstone2v = Self::cloned_flip(&self.redstone2, FlipAxis::Vertical);
+        self.redstone3v = Self::cloned_flip(&self.redstone3, FlipAxis::Vertical);
+        self.redstone1hv = Self::cloned_flip(&self.redstone1, FlipAxis::Both);
+        self.redstone2hv = Self::cloned_flip(&self.redstone2, FlipAxis::Both);
+    }
+
+    fn depack_chrome_areas(&mut self, jag: &JagFile) {
+        self.area_backleft1 = Self::chrome_area(jag, "backleft1");
+        self.area_backleft2 = Self::chrome_area(jag, "backleft2");
+        self.area_backright1 = Self::chrome_area(jag, "backright1");
+        self.area_backright2 = Self::chrome_area(jag, "backright2");
+        self.area_backtop1 = Self::chrome_area(jag, "backtop1");
+        self.area_backvmid1 = Self::chrome_area(jag, "backvmid1");
+        self.area_backvmid2 = Self::chrome_area(jag, "backvmid2");
+        self.area_backvmid3 = Self::chrome_area(jag, "backvmid3");
+        self.area_backhmid2 = Self::chrome_area(jag, "backhmid2");
+    }
+
+    fn depack_minimap_sprites(&mut self, jag: &JagFile) {
+        self.mapback = Pix8::depack(jag, "mapback", 0);
+        self.compass = Pix32::depack(jag, "compass", 0);
+        self.mapedge = Pix32::depack(jag, "mapedge", 0);
+        if let Some(edge) = self.mapedge.as_mut() {
+            edge.trim();
+        }
+        self.mapmarker1 = Pix32::depack(jag, "mapmarker", 0);
+        self.mapmarker2 = Pix32::depack(jag, "mapmarker", 1);
+        self.mapdots1 = Pix32::depack(jag, "mapdots", 0);
+        self.mapdots2 = Pix32::depack(jag, "mapdots", 1);
+        self.mapdots3 = Pix32::depack(jag, "mapdots", 2);
+        self.mapdots4 = Pix32::depack(jag, "mapdots", 3);
+    }
+
+    fn depack_map_icons(&mut self, jag: &JagFile, revision: ClientRevision) {
+        if revision.is_377() {
+            self.sprites_377 = Some(Media377::depack(jag));
+            return;
+        }
+        for (i, slot) in self.mapscene.iter_mut().enumerate() {
+            let Some(sprite) = Pix8::depack(jag, "mapscene", i as i32) else {
+                break;
+            };
+            *slot = Some(sprite);
+        }
+        for (i, slot) in self.mapfunction.iter_mut().enumerate() {
+            let Some(sprite) = Pix32::depack(jag, "mapfunction", i as i32) else {
+                break;
+            };
+            *slot = Some(sprite);
+        }
+    }
+
+    fn depack_combat_icons(&mut self, jag: &JagFile, revision: ClientRevision) {
+        let hitmark_count = if revision.is_377() { 5 } else { 20 };
+        for i in 0..hitmark_count {
+            self.hitmarks[i] = Pix32::depack(jag, "hitmarks", i as i32);
+        }
+        if !revision.is_377() {
+            for i in 0..20 {
+                self.headicons[i] = Pix32::depack(jag, "headicons", i as i32);
+            }
+        }
+        if revision.is_377() {
+            for i in 0..6 {
+                self.headicons_hint[i] = Pix32::depack(jag, "headicons_hint", i as i32);
+            }
+        }
     }
 
     /// TS 1098 construction for the `areaBack*` strips: a `PixMap` at the

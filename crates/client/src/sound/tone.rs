@@ -409,53 +409,29 @@ impl Tone {
         tone
     }
 
-    /// `generate(sampleCount, length)` from TS; `scratch` is the shared
-    /// `Tone.buf` (22050 * 10 samples) and holds the result.
-    pub fn generate<'a>(
-        &mut self,
-        sample_count: i32,
-        length: i32,
-        scratch: &'a mut [i32],
-    ) -> &'a [i32] {
-        for sample in 0..sample_count as usize {
-            scratch_set(scratch, sample, 0);
-        }
-
-        if length < 10 {
-            return scratch;
-        }
-
-        let samples_per_step = sample_count as f64 / length as f64;
-
-        self.frequency_base.gen_init();
-        self.amplitude_base.gen_init();
-
-        let mut frequency_start = 0i32;
-        let mut frequency_duration = 0i32;
-        let mut frequency_form = 0i32;
-        if let (Some(rate), Some(range)) =
-            (&mut self.frequency_mod_rate, &mut self.frequency_mod_range)
-        {
+    fn init_mod_params(
+        rate: &mut Option<Envelope>,
+        range: &mut Option<Envelope>,
+        samples_per_step: f64,
+    ) -> ModParams {
+        if let (Some(rate), Some(range)) = (rate, range) {
             rate.gen_init();
             range.gen_init();
-            frequency_form = rate.form;
-            frequency_start = (((rate.end - rate.start) as f64 * 32.768) / samples_per_step) as i32;
-            frequency_duration = (rate.start as f64 * 32.768 / samples_per_step) as i32;
+            ModParams {
+                start: (((rate.end - rate.start) as f64 * 32.768) / samples_per_step) as i32,
+                duration: (rate.start as f64 * 32.768 / samples_per_step) as i32,
+                form: rate.form,
+            }
+        } else {
+            ModParams {
+                start: 0,
+                duration: 0,
+                form: 0,
+            }
         }
+    }
 
-        let mut amplitude_start = 0i32;
-        let mut amplitude_duration = 0i32;
-        let mut amplitude_form = 0i32;
-        if let (Some(rate), Some(range)) =
-            (&mut self.amplitude_mod_rate, &mut self.amplitude_mod_range)
-        {
-            rate.gen_init();
-            range.gen_init();
-            amplitude_form = rate.form;
-            amplitude_start = (((rate.end - rate.start) as f64 * 32.768) / samples_per_step) as i32;
-            amplitude_duration = (rate.start as f64 * 32.768 / samples_per_step) as i32;
-        }
-
+    fn init_harmonics(&mut self, samples_per_step: f64) {
         for harmonic in 0..5 {
             if self.harmonic_volume[harmonic] != 0 {
                 self.f_pos[harmonic] = 0;
@@ -471,57 +447,68 @@ impl Tone {
                     (self.frequency_base.start as f64 * 32.768 / samples_per_step) as i32;
             }
         }
+    }
 
-        let mut frequency_phase = 0i32;
-        let mut amplitude_phase = 0i32;
-        for sample in 0..sample_count as usize {
-            let mut frequency = self.frequency_base.gen_next(sample_count);
-            let mut amplitude = self.amplitude_base.gen_next(sample_count);
+    fn generate_sample(
+        &mut self,
+        sample: usize,
+        sample_count: i32,
+        frequency_params: &ModParams,
+        amplitude_params: &ModParams,
+        state: &mut SampleState,
+        scratch: &mut [i32],
+    ) {
+        let mut frequency = self.frequency_base.gen_next(sample_count);
+        let mut amplitude = self.amplitude_base.gen_next(sample_count);
 
-            if let (Some(rate), Some(range)) =
-                (&mut self.frequency_mod_rate, &mut self.frequency_mod_range)
-            {
-                let rate = rate.gen_next(sample_count);
-                let range = range.gen_next(sample_count);
-                frequency += self.wave_func(range, frequency_phase, frequency_form) >> 1;
-                frequency_phase = frequency_phase.wrapping_add(
-                    ((rate.wrapping_mul(frequency_start)) >> 16).wrapping_add(frequency_duration),
-                );
-            }
+        if let (Some(rate), Some(range)) =
+            (&mut self.frequency_mod_rate, &mut self.frequency_mod_range)
+        {
+            let rate_val = rate.gen_next(sample_count);
+            let range_val = range.gen_next(sample_count);
+            frequency +=
+                self.wave_func(range_val, state.frequency_phase, frequency_params.form) >> 1;
+            state.frequency_phase = state.frequency_phase.wrapping_add(
+                ((rate_val.wrapping_mul(frequency_params.start)) >> 16)
+                    .wrapping_add(frequency_params.duration),
+            );
+        }
 
-            if let (Some(rate), Some(range)) =
-                (&mut self.amplitude_mod_rate, &mut self.amplitude_mod_range)
-            {
-                let rate = rate.gen_next(sample_count);
-                let range = range.gen_next(sample_count);
-                amplitude = (amplitude.wrapping_mul(
-                    (self.wave_func(range, amplitude_phase, amplitude_form) >> 1)
-                        .wrapping_add(32768),
-                )) >> 15;
-                amplitude_phase = amplitude_phase.wrapping_add(
-                    ((rate.wrapping_mul(amplitude_start)) >> 16).wrapping_add(amplitude_duration),
-                );
-            }
+        if let (Some(rate), Some(range)) =
+            (&mut self.amplitude_mod_rate, &mut self.amplitude_mod_range)
+        {
+            let rate_val = rate.gen_next(sample_count);
+            let range_val = range.gen_next(sample_count);
+            amplitude = (amplitude.wrapping_mul(
+                (self.wave_func(range_val, state.amplitude_phase, amplitude_params.form) >> 1)
+                    .wrapping_add(32768),
+            )) >> 15;
+            state.amplitude_phase = state.amplitude_phase.wrapping_add(
+                ((rate_val.wrapping_mul(amplitude_params.start)) >> 16)
+                    .wrapping_add(amplitude_params.duration),
+            );
+        }
 
-            for harmonic in 0..5 {
-                if self.harmonic_volume[harmonic] != 0 {
-                    let position = sample as i32 + self.f_del[harmonic];
-                    if position < sample_count {
-                        let value = self.wave_func(
-                            (amplitude.wrapping_mul(self.f_amp[harmonic])) >> 15,
-                            self.f_pos[harmonic],
-                            self.frequency_base.form,
-                        );
-                        scratch_add(scratch, position as usize, value);
-                        self.f_pos[harmonic] = self.f_pos[harmonic].wrapping_add(
-                            ((frequency.wrapping_mul(self.f_multi[harmonic])) >> 16)
-                                .wrapping_add(self.f_offset[harmonic]),
-                        );
-                    }
+        for harmonic in 0..5 {
+            if self.harmonic_volume[harmonic] != 0 {
+                let position = sample as i32 + self.f_del[harmonic];
+                if position < sample_count {
+                    let value = self.wave_func(
+                        (amplitude.wrapping_mul(self.f_amp[harmonic])) >> 15,
+                        self.f_pos[harmonic],
+                        self.frequency_base.form,
+                    );
+                    scratch_add(scratch, position as usize, value);
+                    self.f_pos[harmonic] = self.f_pos[harmonic].wrapping_add(
+                        ((frequency.wrapping_mul(self.f_multi[harmonic])) >> 16)
+                            .wrapping_add(self.f_offset[harmonic]),
+                    );
                 }
             }
         }
+    }
 
+    fn apply_release_attack(&mut self, sample_count: i32, scratch: &mut [i32]) {
         if let (Some(release), Some(attack)) = (&mut self.release, &mut self.attack) {
             release.gen_init();
             attack.gen_init();
@@ -554,7 +541,9 @@ impl Tone {
                 }
             }
         }
+    }
 
+    fn apply_reverb(&self, sample_count: i32, samples_per_step: f64, scratch: &mut [i32]) {
         if self.reverb_delay > 0 && self.reverb_volume > 0 {
             let start = (self.reverb_delay as f64 * samples_per_step) as i32;
 
@@ -565,111 +554,183 @@ impl Tone {
                 scratch_add(scratch, sample, value);
             }
         }
+    }
 
-        if self.filter.pairs[0] > 0 || self.filter.pairs[1] > 0 {
-            self.filter_range.gen_init();
+    fn filter_sample(
+        &self,
+        scratch: &[i32],
+        sample: i32,
+        coeff0: i32,
+        coeff1: i32,
+        tail_mode: bool,
+        sample_count: i32,
+    ) -> i32 {
+        let mut value = if tail_mode {
+            0
+        } else {
+            mul_shift16(
+                scratch_get(scratch, (sample + coeff0) as usize),
+                self.filter.reduce_coeff_int(),
+            )
+        };
 
-            let mut range = self.filter_range.gen_next(sample_count + 1);
-            let mut coeff0 = self.filter.calculate_coeffs(0, range as f64 / 65536.0);
-            let mut coeff1 = self.filter.calculate_coeffs(1, range as f64 / 65536.0);
-
-            if sample_count >= coeff0 + coeff1 {
-                let mut sample = 0i32;
-                let mut limit = coeff1;
-
-                if coeff1 > sample_count - coeff0 {
-                    limit = sample_count - coeff0;
-                }
-
-                while sample < limit {
-                    let mut value = mul_shift16(
-                        scratch_get(scratch, (sample + coeff0) as usize),
-                        self.filter.reduce_coeff_int(),
-                    );
-
-                    for i in 0..coeff0 {
-                        value = value.wrapping_add(mul_shift16(
-                            scratch_get(scratch, (sample + coeff0 - i - 1) as usize),
-                            self.filter.coeff_int(0, i as usize),
-                        ));
-                    }
-
-                    for i in 0..sample {
-                        value = value.wrapping_sub(mul_shift16(
-                            scratch_get(scratch, (sample - i - 1) as usize),
-                            self.filter.coeff_int(1, i as usize),
-                        ));
-                    }
-
-                    scratch_set(scratch, sample as usize, value);
-                    range = self.filter_range.gen_next(sample_count + 1);
-                    sample += 1;
-                }
-
-                const STEP: i32 = 128;
-                let mut next = STEP;
-
-                loop {
-                    if next > sample_count - coeff0 {
-                        next = sample_count - coeff0;
-                    }
-
-                    while sample < next {
-                        let mut value = mul_shift16(
-                            scratch_get(scratch, (sample + coeff0) as usize),
-                            self.filter.reduce_coeff_int(),
-                        );
-
-                        for i in 0..coeff0 {
-                            value = value.wrapping_add(mul_shift16(
-                                scratch_get(scratch, (sample + coeff0 - i - 1) as usize),
-                                self.filter.coeff_int(0, i as usize),
-                            ));
-                        }
-
-                        for i in 0..coeff1 {
-                            value = value.wrapping_sub(mul_shift16(
-                                scratch_get(scratch, (sample - i - 1) as usize),
-                                self.filter.coeff_int(1, i as usize),
-                            ));
-                        }
-
-                        scratch_set(scratch, sample as usize, value);
-                        range = self.filter_range.gen_next(sample_count + 1);
-                        sample += 1;
-                    }
-
-                    if sample >= sample_count - coeff0 {
-                        while sample < sample_count {
-                            let mut value = 0i32;
-
-                            for i in (sample + coeff0 - sample_count)..coeff0 {
-                                value = value.wrapping_add(mul_shift16(
-                                    scratch_get(scratch, (sample + coeff0 - i - 1) as usize),
-                                    self.filter.coeff_int(0, i as usize),
-                                ));
-                            }
-
-                            for i in 0..coeff1 {
-                                value = value.wrapping_sub(mul_shift16(
-                                    scratch_get(scratch, (sample - i - 1) as usize),
-                                    self.filter.coeff_int(1, i as usize),
-                                ));
-                            }
-
-                            scratch_set(scratch, sample as usize, value);
-                            self.filter_range.gen_next(sample_count + 1);
-                            sample += 1;
-                        }
-                        break;
-                    }
-
-                    coeff0 = self.filter.calculate_coeffs(0, range as f64 / 65536.0);
-                    coeff1 = self.filter.calculate_coeffs(1, range as f64 / 65536.0);
-                    next += STEP;
-                }
-            }
+        let start = if tail_mode {
+            sample + coeff0 - sample_count
+        } else {
+            0
+        };
+        for i in start..coeff0 {
+            value = value.wrapping_add(mul_shift16(
+                scratch_get(scratch, (sample + coeff0 - i - 1) as usize),
+                self.filter.coeff_int(0, i as usize),
+            ));
         }
+
+        let sub_limit = if tail_mode { coeff1 } else { sample };
+        for i in 0..sub_limit {
+            value = value.wrapping_sub(mul_shift16(
+                scratch_get(scratch, (sample - i - 1) as usize),
+                self.filter.coeff_int(1, i as usize),
+            ));
+        }
+
+        value
+    }
+
+    fn filter_advance_range(&mut self, state: &mut FilterState, sample_count: i32) {
+        state.range = self.filter_range.gen_next(sample_count + 1);
+        state.coeff0 = self
+            .filter
+            .calculate_coeffs(0, state.range as f64 / 65536.0);
+        state.coeff1 = self
+            .filter
+            .calculate_coeffs(1, state.range as f64 / 65536.0);
+    }
+
+    fn filter_process_range(
+        &mut self,
+        state: &mut FilterState,
+        scratch: &mut [i32],
+        limit: i32,
+        sample_count: i32,
+        tail_mode: bool,
+    ) {
+        while state.sample < limit {
+            let value = self.filter_sample(
+                scratch,
+                state.sample,
+                state.coeff0,
+                state.coeff1,
+                tail_mode,
+                sample_count,
+            );
+            scratch_set(scratch, state.sample as usize, value);
+            if tail_mode {
+                self.filter_range.gen_next(sample_count + 1);
+            } else {
+                state.range = self.filter_range.gen_next(sample_count + 1);
+            }
+            state.sample += 1;
+        }
+    }
+
+    fn apply_filter(&mut self, sample_count: i32, scratch: &mut [i32]) {
+        if self.filter.pairs[0] == 0 && self.filter.pairs[1] == 0 {
+            return;
+        }
+        self.filter_range.gen_init();
+
+        let mut state = FilterState {
+            range: self.filter_range.gen_next(sample_count + 1),
+            coeff0: 0,
+            coeff1: 0,
+            sample: 0,
+        };
+        self.filter_advance_range(&mut state, sample_count);
+
+        if sample_count < state.coeff0 + state.coeff1 {
+            return;
+        }
+
+        let mut limit = state.coeff1;
+        if state.coeff1 > sample_count - state.coeff0 {
+            limit = sample_count - state.coeff0;
+        }
+
+        self.filter_process_range(&mut state, scratch, limit, sample_count, false);
+
+        const STEP: i32 = 128;
+        let mut next = STEP;
+
+        loop {
+            if next > sample_count - state.coeff0 {
+                next = sample_count - state.coeff0;
+            }
+
+            self.filter_process_range(&mut state, scratch, next, sample_count, false);
+
+            if state.sample >= sample_count - state.coeff0 {
+                self.filter_process_range(&mut state, scratch, sample_count, sample_count, true);
+                break;
+            }
+
+            self.filter_advance_range(&mut state, sample_count);
+            next += STEP;
+        }
+    }
+
+    /// `generate(sampleCount, length)` from TS; `scratch` is the shared
+    /// `Tone.buf` (22050 * 10 samples) and holds the result.
+    pub fn generate<'a>(
+        &mut self,
+        sample_count: i32,
+        length: i32,
+        scratch: &'a mut [i32],
+    ) -> &'a [i32] {
+        for sample in 0..sample_count as usize {
+            scratch_set(scratch, sample, 0);
+        }
+
+        if length < 10 {
+            return scratch;
+        }
+
+        let samples_per_step = sample_count as f64 / length as f64;
+
+        self.frequency_base.gen_init();
+        self.amplitude_base.gen_init();
+
+        let frequency_params = Self::init_mod_params(
+            &mut self.frequency_mod_rate,
+            &mut self.frequency_mod_range,
+            samples_per_step,
+        );
+        let amplitude_params = Self::init_mod_params(
+            &mut self.amplitude_mod_rate,
+            &mut self.amplitude_mod_range,
+            samples_per_step,
+        );
+
+        self.init_harmonics(samples_per_step);
+
+        let mut state = SampleState {
+            frequency_phase: 0,
+            amplitude_phase: 0,
+        };
+        for sample in 0..sample_count as usize {
+            self.generate_sample(
+                sample,
+                sample_count,
+                &frequency_params,
+                &amplitude_params,
+                &mut state,
+                scratch,
+            );
+        }
+
+        self.apply_release_attack(sample_count, scratch);
+        self.apply_reverb(sample_count, samples_per_step, scratch);
+        self.apply_filter(sample_count, scratch);
 
         for v in scratch.iter_mut().take(sample_count as usize) {
             *v = (*v).clamp(-32768, 32767);
@@ -695,6 +756,24 @@ impl Tone {
             _ => 0,
         }
     }
+}
+
+struct ModParams {
+    start: i32,
+    duration: i32,
+    form: i32,
+}
+
+struct SampleState {
+    frequency_phase: i32,
+    amplitude_phase: i32,
+}
+
+struct FilterState {
+    range: i32,
+    coeff0: i32,
+    coeff1: i32,
+    sample: i32,
 }
 
 /// `mulShift16(a, b)` from JsUtil: `((a * b) >> 16) | 0`.

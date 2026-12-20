@@ -30,6 +30,12 @@ pub struct ClientSessionConfig {
     pub map_archive: Option<Arc<PreparedMapArchive>>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ClientConfigFlags {
+    pub members: bool,
+    pub lowmem: bool,
+}
+
 /// Immutable connection and resource identity shared by every slot in a session.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ClientSessionProfile {
@@ -53,7 +59,7 @@ pub struct ClientSessionProfile {
 }
 
 impl ClientSessionProfile {
-    pub fn new(config: ClientSessionConfig) -> Result<Self, String> {
+    fn validate_endpoints(config: &ClientSessionConfig) -> Result<(), String> {
         if config.game_host.trim().is_empty() {
             return Err("game_host must not be empty".into());
         }
@@ -66,6 +72,10 @@ impl ClientSessionProfile {
         if config.asset_port == 0 {
             return Err("asset_port must not be zero".into());
         }
+        Ok(())
+    }
+
+    fn validate_paths(config: &ClientSessionConfig) -> Result<(), String> {
         if config.cache_dir.as_os_str().is_empty() {
             return Err("cache_dir must not be empty".into());
         }
@@ -89,6 +99,10 @@ impl ClientSessionProfile {
         if config.unpack_dir.as_os_str().is_empty() {
             return Err("unpack_dir must not be empty".into());
         }
+        Ok(())
+    }
+
+    fn validate_content(config: &ClientSessionConfig) -> Result<(), String> {
         if config.content_id.is_empty() {
             return Err("content_id must not be empty".into());
         }
@@ -99,6 +113,10 @@ impl ClientSessionProfile {
                 return Err("prepared maps do not match the session binding".into());
             }
         }
+        Ok(())
+    }
+
+    fn parse_rsa_values(config: &ClientSessionConfig) -> Result<(BigUint, BigUint), String> {
         let rsa_modulus_value = BigUint::from_str(&config.rsa_modulus)
             .map_err(|_| "RSA modulus must be a positive decimal integer".to_string())?;
         if rsa_modulus_value == BigUint::from(0u8) {
@@ -109,6 +127,14 @@ impl ClientSessionProfile {
         if rsa_exponent_value == BigUint::from(0u8) {
             return Err("RSA exponent must be a positive decimal integer".into());
         }
+        Ok((rsa_modulus_value, rsa_exponent_value))
+    }
+
+    pub fn new(config: ClientSessionConfig) -> Result<Self, String> {
+        Self::validate_endpoints(&config)?;
+        Self::validate_paths(&config)?;
+        Self::validate_content(&config)?;
+        let (rsa_modulus_value, rsa_exponent_value) = Self::parse_rsa_values(&config)?;
 
         Ok(Self {
             revision: config.revision,
@@ -216,7 +242,7 @@ impl ClientSessionProfile {
         })
     }
 
-    pub fn client_config(&self, members: bool, lowmem: bool) -> ClientConfig {
+    pub fn client_config(&self, flags: ClientConfigFlags) -> ClientConfig {
         ClientConfig {
             host: self.game_host.clone(),
             port: self.game_port,
@@ -225,8 +251,8 @@ impl ClientSessionProfile {
                 .to_str()
                 .expect("validated UTF-8 cache_dir")
                 .to_string(),
-            members,
-            lowmem,
+            members: flags.members,
+            lowmem: flags.lowmem,
         }
     }
 

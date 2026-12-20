@@ -18,7 +18,8 @@ pub use crate::core::build::ClientBuild;
 pub use crate::io::{ClientRevision, ServerProt289, SERVER_PROT_SIZES_289};
 pub use client::{
     CheatAdmission, CheatRefusal, CheatSend, Client, ClientAdoptionError, ClientGens, ClientNpc,
-    ClientPlayer, DerivedSlot, GroundObjects, Scrollbar, APPLET_H, APPLET_W,
+    ClientPlayer, DerivedSlot, GroundObjects, JagFileSpec, Scrollbar, TryMoveArgs, APPLET_H,
+    APPLET_W,
 };
 pub mod config;
 pub use config::ClientConfig;

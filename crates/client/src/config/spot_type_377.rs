@@ -45,29 +45,38 @@ impl SpotType377 {
         };
         loop {
             let code = dat.g1()?;
-            match code {
-                0 => return Ok(spot),
-                1 => spot.model = dat.g2()?,
-                2 => spot.anim = dat.g2()?,
-                4 => spot.resizeh = dat.g2()?,
-                5 => spot.resizev = dat.g2()?,
-                6 => spot.orientation = dat.g2()?,
-                7 => spot.ambient = dat.g1()?,
-                8 => spot.contrast = dat.g1()?,
-                40..=49 => {
-                    let slot = spot.recol_s.get_mut((code - 40) as usize).ok_or_else(|| {
-                        dat.error(DecodeErrorKind377::InvalidValue("spotanim recolour slot"))
-                    })?;
-                    *slot = dat.g2()?;
-                }
-                50..=59 => {
-                    let slot = spot.recol_d.get_mut((code - 50) as usize).ok_or_else(|| {
-                        dat.error(DecodeErrorKind377::InvalidValue("spotanim recolour slot"))
-                    })?;
-                    *slot = dat.g2()?;
-                }
-                _ => return Err(dat.unknown(code)),
+            if code == 0 {
+                return Ok(spot);
             }
+            spot.decode_opcode(code, dat)?;
         }
+    }
+
+    fn decode_opcode(&mut self, code: i32, dat: &mut Reader377<'_>) -> Result<(), DecodeError377> {
+        match code {
+            1 => self.model = dat.g2()?,
+            2 => self.anim = dat.g2()?,
+            4 => self.resizeh = dat.g2()?,
+            5 => self.resizev = dat.g2()?,
+            6 => self.orientation = dat.g2()?,
+            7 => self.ambient = dat.g1()?,
+            8 => self.contrast = dat.g1()?,
+            40..=59 => self.decode_recol(code, dat)?,
+            _ => return Err(dat.unknown(code)),
+        }
+        Ok(())
+    }
+
+    fn decode_recol(&mut self, code: i32, dat: &mut Reader377<'_>) -> Result<(), DecodeError377> {
+        let (slots, index) = if code < 50 {
+            (&mut self.recol_s, (code - 40) as usize)
+        } else {
+            (&mut self.recol_d, (code - 50) as usize)
+        };
+        let slot = slots
+            .get_mut(index)
+            .ok_or_else(|| dat.error(DecodeErrorKind377::InvalidValue("spotanim recolour slot")))?;
+        *slot = dat.g2()?;
+        Ok(())
     }
 }

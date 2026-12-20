@@ -17,7 +17,7 @@ use client::client::{Client, ClientConfig, ClientPlayer, ClientRevision};
 use client::config::{Cache, IfType, IfTypeMut};
 use client::core::region_cache::LocWord;
 use client::core::World;
-use client::dash3d::{ClientProj, LocLayer, MapSpotAnim, ProjLaunch};
+use client::dash3d::{ClientProj, LocLayer, MapSpotAnim, MapSpotAnimSpec, ProjLaunch};
 use client::io::{JagFile, Packet, ServerProt289};
 use client::render::Renderer;
 
@@ -530,8 +530,15 @@ fn headless_hosted_animations_advance_without_hydrating_the_world() {
     proj.velocity_x = 2.0;
     proj.velocity_z = -3.0;
     c.projectiles.push(proj);
-    c.spotanims
-        .push(MapSpotAnim::new(spot, level, 3392, 3392, 0, cycle, 0));
+    c.spotanims.push(MapSpotAnim::new(MapSpotAnimSpec {
+        id: spot,
+        level,
+        x: 3392,
+        z: 3392,
+        y: 0,
+        cycle,
+        delay: 0,
+    }));
 
     c.advance_hosted_animations(false);
 

@@ -84,8 +84,15 @@ impl Conn {
 /// What one non-blocking pass of [`HttpFetch::advance`] got to.
 enum Advance {
     Done(Vec<u8>),
+    Continue,
     /// The socket must become ready for this before the fetch can go on.
     Blocked(Readiness),
+}
+
+enum Wait {
+    Continue,
+    Pending,
+    Done(Vec<u8>),
 }
 
 const FAILED: AssetFetchError = AssetFetchError::Connection;
@@ -137,36 +144,57 @@ impl HttpFetch {
         }
     }
 
+    fn advance_connect(&mut self, until: Instant) -> Result<bool, AssetFetchError> {
+        let State::Connecting(connect) = &mut self.state else {
+            return Ok(false);
+        };
+        match connect.poll(until) {
+            Ok(Some(socket)) => self.connected(socket)?,
+            Ok(None) => return Ok(true),
+            Err(_) => return Err(self.fail()),
+        }
+        Ok(false)
+    }
+
+    fn wait_for_socket(
+        &mut self,
+        ready: Readiness,
+        until: Instant,
+    ) -> Result<Wait, AssetFetchError> {
+        let now = Instant::now();
+        let quiet_at = self.progress_at.map(|at| at + self.quiet_limit);
+        if quiet_at.is_some_and(|quiet_at| now >= quiet_at) {
+            return self.quiet().map(Wait::Done);
+        }
+        if now >= until {
+            return Ok(Wait::Pending);
+        }
+        let wake = quiet_at.map_or(until, |quiet_at| quiet_at.min(until));
+        if let Some(socket) = self.socket() {
+            if park_until_ready(socket, ready, wake.saturating_duration_since(now)) {
+                self.progress_at = Some(Instant::now());
+            }
+        }
+        Ok(Wait::Continue)
+    }
+
     /// Go on with the fetch until `until`. `Ok(Some)` is the response body;
     /// `Ok(None)` means the fetch is still in flight at `until`. After an
     /// error the fetch is over.
     pub(super) fn poll(&mut self, until: Instant) -> Result<Option<Vec<u8>>, AssetFetchError> {
         loop {
-            if let State::Connecting(connect) = &mut self.state {
-                match connect.poll(until) {
-                    Ok(Some(socket)) => self.connected(socket)?,
-                    Ok(None) => return Ok(None),
-                    Err(_) => return Err(self.fail()),
-                }
-                continue;
+            if self.advance_connect(until)? {
+                return Ok(None);
             }
             let ready = match self.advance()? {
                 Advance::Done(body) => return Ok(Some(body)),
+                Advance::Continue => continue,
                 Advance::Blocked(ready) => ready,
             };
-            let now = Instant::now();
-            let quiet_at = self.progress_at.map(|at| at + self.quiet_limit);
-            if quiet_at.is_some_and(|quiet_at| now >= quiet_at) {
-                return self.quiet().map(Some);
-            }
-            if now >= until {
-                return Ok(None);
-            }
-            let wake = quiet_at.map_or(until, |quiet_at| quiet_at.min(until));
-            if let Some(socket) = self.socket() {
-                if park_until_ready(socket, ready, wake.saturating_duration_since(now)) {
-                    self.progress_at = Some(Instant::now());
-                }
+            match self.wait_for_socket(ready, until)? {
+                Wait::Continue => {}
+                Wait::Pending => return Ok(None),
+                Wait::Done(body) => return Ok(Some(body)),
             }
         }
     }
@@ -213,92 +241,116 @@ impl HttpFetch {
         Ok(())
     }
 
+    fn handshake_ready(tls: &TlsStream<TcpStream>) -> Readiness {
+        if tls.conn.wants_write() {
+            Readiness::Write
+        } else {
+            Readiness::Read
+        }
+    }
+
+    fn advance_handshake(
+        &mut self,
+        mut tls: Box<TlsStream<TcpStream>>,
+    ) -> Result<Advance, AssetFetchError> {
+        match tls.conn.complete_io(&mut tls.sock) {
+            Ok(_) if !tls.conn.is_handshaking() => {
+                self.state = State::Sending {
+                    conn: Conn::Tls(tls),
+                    sent: 0,
+                };
+            }
+            Ok(_) => {
+                let ready = Self::handshake_ready(&tls);
+                self.state = State::Handshaking(tls);
+                return Ok(Advance::Blocked(ready));
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                self.state = State::Handshaking(tls);
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                let ready = Self::handshake_ready(&tls);
+                self.state = State::Handshaking(tls);
+                return Ok(Advance::Blocked(ready));
+            }
+            Err(_) => return Err(FAILED),
+        }
+        Ok(Advance::Continue)
+    }
+
+    fn advance_send(
+        &mut self,
+        mut conn: Conn,
+        mut sent: usize,
+    ) -> Result<Advance, AssetFetchError> {
+        match conn.write(&self.request[sent..]) {
+            Ok(0) => return Err(FAILED),
+            Ok(n) => {
+                sent += n;
+                self.state = if sent == self.request.len() {
+                    State::Receiving {
+                        conn,
+                        response: Vec::new(),
+                    }
+                } else {
+                    State::Sending { conn, sent }
+                };
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                self.state = State::Sending { conn, sent };
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                self.state = State::Sending { conn, sent };
+                return Ok(Advance::Blocked(Readiness::Write));
+            }
+            Err(_) => return Err(FAILED),
+        }
+        Ok(Advance::Continue)
+    }
+
+    fn finish_response(&self, response: &[u8], end: ReplyEnd) -> Result<Advance, AssetFetchError> {
+        reply_body(response, end, self.proof).map(Advance::Done)
+    }
+
+    fn advance_receive(
+        &mut self,
+        mut conn: Conn,
+        mut response: Vec<u8>,
+    ) -> Result<Advance, AssetFetchError> {
+        let mut chunk = [0u8; 16 * 1024];
+        match conn.read(&mut chunk) {
+            Ok(0) => self.finish_response(&response, ReplyEnd::Closed),
+            Ok(n) => {
+                response.extend_from_slice(&chunk[..n]);
+                self.progress_at = Some(Instant::now());
+                self.state = State::Receiving { conn, response };
+                Ok(Advance::Continue)
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                self.state = State::Receiving { conn, response };
+                Ok(Advance::Continue)
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                self.state = State::Receiving { conn, response };
+                Ok(Advance::Blocked(Readiness::Read))
+            }
+            Err(_) => self.finish_response(&response, ReplyEnd::Broken),
+        }
+    }
+
     /// Do every part of the fetch that needs no wait.
     fn advance(&mut self) -> Result<Advance, AssetFetchError> {
         loop {
-            match std::mem::replace(&mut self.state, State::Failed) {
-                State::Handshaking(mut tls) => match tls.conn.complete_io(&mut tls.sock) {
-                    Ok(_) if !tls.conn.is_handshaking() => {
-                        self.state = State::Sending {
-                            conn: Conn::Tls(tls),
-                            sent: 0,
-                        };
-                    }
-                    Ok(_) => {
-                        let ready = if tls.conn.wants_write() {
-                            Readiness::Write
-                        } else {
-                            Readiness::Read
-                        };
-                        self.state = State::Handshaking(tls);
-                        return Ok(Advance::Blocked(ready));
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {
-                        self.state = State::Handshaking(tls);
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                        let ready = if tls.conn.wants_write() {
-                            Readiness::Write
-                        } else {
-                            Readiness::Read
-                        };
-                        self.state = State::Handshaking(tls);
-                        return Ok(Advance::Blocked(ready));
-                    }
-                    Err(_) => return Err(FAILED),
-                },
-                State::Sending { mut conn, mut sent } => match conn.write(&self.request[sent..]) {
-                    Ok(0) => return Err(FAILED),
-                    Ok(n) => {
-                        sent += n;
-                        self.state = if sent == self.request.len() {
-                            State::Receiving {
-                                conn,
-                                response: Vec::new(),
-                            }
-                        } else {
-                            State::Sending { conn, sent }
-                        };
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {
-                        self.state = State::Sending { conn, sent };
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                        self.state = State::Sending { conn, sent };
-                        return Ok(Advance::Blocked(Readiness::Write));
-                    }
-                    Err(_) => return Err(FAILED),
-                },
-                State::Receiving {
-                    mut conn,
-                    mut response,
-                } => {
-                    let mut chunk = [0u8; 16 * 1024];
-                    match conn.read(&mut chunk) {
-                        Ok(0) => {
-                            return reply_body(&response, ReplyEnd::Closed, self.proof)
-                                .map(Advance::Done);
-                        }
-                        Ok(n) => {
-                            response.extend_from_slice(&chunk[..n]);
-                            self.progress_at = Some(Instant::now());
-                            self.state = State::Receiving { conn, response };
-                        }
-                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {
-                            self.state = State::Receiving { conn, response };
-                        }
-                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                            self.state = State::Receiving { conn, response };
-                            return Ok(Advance::Blocked(Readiness::Read));
-                        }
-                        Err(_) => {
-                            return reply_body(&response, ReplyEnd::Broken, self.proof)
-                                .map(Advance::Done);
-                        }
-                    }
-                }
+            let advanced = match std::mem::replace(&mut self.state, State::Failed) {
+                State::Handshaking(tls) => self.advance_handshake(tls)?,
+                State::Sending { conn, sent } => self.advance_send(conn, sent)?,
+                State::Receiving { conn, response } => self.advance_receive(conn, response)?,
                 State::Failed => return Err(FAILED),
                 State::Connecting(_) => unreachable!("poll connects before it advances"),
+            };
+            match advanced {
+                Advance::Continue => continue,
+                Advance::Done(_) | Advance::Blocked(_) => return Ok(advanced),
             }
         }
     }

@@ -12,6 +12,8 @@
 
 use super::ClientProt;
 
+mod tables;
+
 /// Named 289 outbound opcodes. Public 274 [`ClientProt`] constants stay
 /// unchanged; sessions select this table only when `ClientRevision::R289`.
 pub struct ClientProt289;
@@ -153,112 +155,14 @@ pub fn map_client_prot(revision: super::ClientRevision, p274: ClientProt) -> Cli
     use super::ClientRevision;
     match revision {
         ClientRevision::R274 => p274,
-        ClientRevision::R377 => match p274.id {
-            x if x == ClientProt::NO_TIMEOUT.id => super::ClientProt377::NO_TIMEOUT,
-            x if x == ClientProt::MAP_BUILD_COMPLETE.id => super::ClientProt377::MAP_BUILD_COMPLETE,
-            x if x == ClientProt::IF_BUTTON.id => super::ClientProt377::IF_BUTTON,
-            x if x == ClientProt::IDLE_TIMER.id => super::ClientProt377::IDLE_TIMER,
-            x if x == ClientProt::RESUME_PAUSEBUTTON.id => super::ClientProt377::RESUME_PAUSEBUTTON,
-            x if x == ClientProt::CLOSE_MODAL.id => super::ClientProt377::CLOSE_MODAL,
-            x if x == ClientProt::RESUME_P_COUNTDIALOG.id => {
-                super::ClientProt377::RESUME_P_COUNTDIALOG
-            }
-            x if x == ClientProt::TUT_CLICKSIDE.id => super::ClientProt377::TUT_CLICKSIDE,
-            x if x == ClientProt::IDK_SAVEDESIGN.id => super::ClientProt377::IDK_SAVEDESIGN,
-            x if x == ClientProt::CHAT_SETMODE.id => super::ClientProt377::CHAT_SETMODE,
-            x if x == ClientProt::FRIENDLIST_ADD.id => super::ClientProt377::FRIENDLIST_ADD,
-            x if x == ClientProt::FRIENDLIST_DEL.id => super::ClientProt377::FRIENDLIST_DEL,
-            x if x == ClientProt::IGNORELIST_ADD.id => super::ClientProt377::IGNORELIST_ADD,
-            x if x == ClientProt::IGNORELIST_DEL.id => super::ClientProt377::IGNORELIST_DEL,
-            x if x == ClientProt::CLIENT_CHEAT.id => super::ClientProt377::CLIENT_CHEAT,
-            _ => ClientProt { id: -1, length: 0 },
-        },
-        ClientRevision::R289 => match p274.id {
-            x if x == ClientProt::NO_TIMEOUT.id => ClientProt289::NO_TIMEOUT,
-            x if x == ClientProt::IDLE_TIMER.id => ClientProt289::IDLE_TIMER,
-            x if x == ClientProt::EVENT_MOUSE_CLICK.id => ClientProt289::EVENT_MOUSE_CLICK,
-            x if x == ClientProt::EVENT_MOUSE_MOVE.id => ClientProt289::EVENT_MOUSE_MOVE,
-            x if x == ClientProt::EVENT_APPLET_FOCUS.id => ClientProt289::EVENT_APPLET_FOCUS,
-            x if x == ClientProt::EVENT_CAMERA_POSITION.id => ClientProt289::EVENT_CAMERA_POSITION,
-            x if x == ClientProt::ANTICHEAT_OPLOGIC1.id => ClientProt289::ANTICHEAT_OPLOGIC1,
-            x if x == ClientProt::ANTICHEAT_OPLOGIC2.id => ClientProt289::ANTICHEAT_OPLOGIC2,
-            x if x == ClientProt::ANTICHEAT_OPLOGIC3.id => ClientProt289::ANTICHEAT_OPLOGIC3,
-            x if x == ClientProt::ANTICHEAT_OPLOGIC4.id => ClientProt289::ANTICHEAT_OPLOGIC4,
-            x if x == ClientProt::ANTICHEAT_OPLOGIC5.id => ClientProt289::ANTICHEAT_OPLOGIC5,
-            x if x == ClientProt::ANTICHEAT_OPLOGIC6.id => ClientProt289::ANTICHEAT_OPLOGIC6,
-            x if x == ClientProt::ANTICHEAT_OPLOGIC7.id => ClientProt289::ANTICHEAT_OPLOGIC7,
-            x if x == ClientProt::ANTICHEAT_OPLOGIC8.id => ClientProt289::ANTICHEAT_OPLOGIC8,
-            x if x == ClientProt::ANTICHEAT_OPLOGIC9.id => ClientProt289::ANTICHEAT_OPLOGIC9,
-            x if x == ClientProt::ANTICHEAT_CYCLELOGIC1.id => ClientProt289::ANTICHEAT_CYCLELOGIC1,
-            x if x == ClientProt::ANTICHEAT_CYCLELOGIC2.id => ClientProt289::ANTICHEAT_CYCLELOGIC2,
-            x if x == ClientProt::ANTICHEAT_CYCLELOGIC3.id => ClientProt289::ANTICHEAT_CYCLELOGIC3,
-            x if x == ClientProt::ANTICHEAT_CYCLELOGIC4.id => ClientProt289::ANTICHEAT_CYCLELOGIC4,
-            x if x == ClientProt::ANTICHEAT_CYCLELOGIC5.id => ClientProt289::ANTICHEAT_CYCLELOGIC5,
-            x if x == ClientProt::ANTICHEAT_CYCLELOGIC6.id => ClientProt289::ANTICHEAT_CYCLELOGIC6,
-            x if x == ClientProt::ANTICHEAT_CYCLELOGIC7.id => ClientProt289::ANTICHEAT_CYCLELOGIC7,
-            x if x == ClientProt::OPOBJ1.id => ClientProt289::OPOBJ1,
-            x if x == ClientProt::OPOBJ2.id => ClientProt289::OPOBJ2,
-            x if x == ClientProt::OPOBJ3.id => ClientProt289::OPOBJ3,
-            x if x == ClientProt::OPOBJ4.id => ClientProt289::OPOBJ4,
-            x if x == ClientProt::OPOBJ5.id => ClientProt289::OPOBJ5,
-            x if x == ClientProt::OPOBJT.id => ClientProt289::OPOBJT,
-            x if x == ClientProt::OPOBJU.id => ClientProt289::OPOBJU,
-            x if x == ClientProt::OPNPC1.id => ClientProt289::OPNPC1,
-            x if x == ClientProt::OPNPC2.id => ClientProt289::OPNPC2,
-            x if x == ClientProt::OPNPC3.id => ClientProt289::OPNPC3,
-            x if x == ClientProt::OPNPC4.id => ClientProt289::OPNPC4,
-            x if x == ClientProt::OPNPC5.id => ClientProt289::OPNPC5,
-            x if x == ClientProt::OPNPCT.id => ClientProt289::OPNPCT,
-            x if x == ClientProt::OPNPCU.id => ClientProt289::OPNPCU,
-            x if x == ClientProt::OPLOC1.id => ClientProt289::OPLOC1,
-            x if x == ClientProt::OPLOC2.id => ClientProt289::OPLOC2,
-            x if x == ClientProt::OPLOC3.id => ClientProt289::OPLOC3,
-            x if x == ClientProt::OPLOC4.id => ClientProt289::OPLOC4,
-            x if x == ClientProt::OPLOC5.id => ClientProt289::OPLOC5,
-            x if x == ClientProt::OPLOCT.id => ClientProt289::OPLOCT,
-            x if x == ClientProt::OPLOCU.id => ClientProt289::OPLOCU,
-            x if x == ClientProt::OPPLAYER1.id => ClientProt289::OPPLAYER1,
-            x if x == ClientProt::OPPLAYER2.id => ClientProt289::OPPLAYER2,
-            x if x == ClientProt::OPPLAYER3.id => ClientProt289::OPPLAYER3,
-            x if x == ClientProt::OPPLAYER4.id => ClientProt289::OPPLAYER4,
-            x if x == ClientProt::OPPLAYER5.id => ClientProt289::OPPLAYER5,
-            x if x == ClientProt::OPPLAYERT.id => ClientProt289::OPPLAYERT,
-            x if x == ClientProt::OPPLAYERU.id => ClientProt289::OPPLAYERU,
-            x if x == ClientProt::OPHELD1.id => ClientProt289::OPHELD1,
-            x if x == ClientProt::OPHELD2.id => ClientProt289::OPHELD2,
-            x if x == ClientProt::OPHELD3.id => ClientProt289::OPHELD3,
-            x if x == ClientProt::OPHELD4.id => ClientProt289::OPHELD4,
-            x if x == ClientProt::OPHELD5.id => ClientProt289::OPHELD5,
-            x if x == ClientProt::OPHELDT.id => ClientProt289::OPHELDT,
-            x if x == ClientProt::OPHELDU.id => ClientProt289::OPHELDU,
-            x if x == ClientProt::INV_BUTTON1.id => ClientProt289::INV_BUTTON1,
-            x if x == ClientProt::INV_BUTTON2.id => ClientProt289::INV_BUTTON2,
-            x if x == ClientProt::INV_BUTTON3.id => ClientProt289::INV_BUTTON3,
-            x if x == ClientProt::INV_BUTTON4.id => ClientProt289::INV_BUTTON4,
-            x if x == ClientProt::INV_BUTTON5.id => ClientProt289::INV_BUTTON5,
-            x if x == ClientProt::IF_BUTTON.id => ClientProt289::IF_BUTTON,
-            x if x == ClientProt::RESUME_PAUSEBUTTON.id => ClientProt289::RESUME_PAUSEBUTTON,
-            x if x == ClientProt::CLOSE_MODAL.id => ClientProt289::CLOSE_MODAL,
-            x if x == ClientProt::RESUME_P_COUNTDIALOG.id => ClientProt289::RESUME_P_COUNTDIALOG,
-            x if x == ClientProt::TUT_CLICKSIDE.id => ClientProt289::TUT_CLICKSIDE,
-            x if x == ClientProt::MAP_BUILD_COMPLETE.id => ClientProt289::MAP_BUILD_COMPLETE,
-            x if x == ClientProt::MOVE_OPCLICK.id => ClientProt289::MOVE_OPCLICK,
-            x if x == ClientProt::REPORT_ABUSE.id => ClientProt289::SEND_SNAPSHOT,
-            x if x == ClientProt::MOVE_MINIMAPCLICK.id => ClientProt289::MOVE_MINIMAPCLICK,
-            x if x == ClientProt::INV_BUTTOND.id => ClientProt289::INV_BUTTOND,
-            x if x == ClientProt::IGNORELIST_DEL.id => ClientProt289::IGNORELIST_DEL,
-            x if x == ClientProt::IGNORELIST_ADD.id => ClientProt289::IGNORELIST_ADD,
-            x if x == ClientProt::IDK_SAVEDESIGN.id => ClientProt289::IDK_SAVEDESIGN,
-            x if x == ClientProt::CHAT_SETMODE.id => ClientProt289::CHAT_SETMODE,
-            x if x == ClientProt::MESSAGE_PRIVATE.id => ClientProt289::MESSAGE_PRIVATE,
-            x if x == ClientProt::FRIENDLIST_DEL.id => ClientProt289::FRIENDLIST_DEL,
-            x if x == ClientProt::FRIENDLIST_ADD.id => ClientProt289::FRIENDLIST_ADD,
-            x if x == ClientProt::CLIENT_CHEAT.id => ClientProt289::CLIENT_CHEAT,
-            x if x == ClientProt::MESSAGE_PUBLIC.id => ClientProt289::MESSAGE_PUBLIC,
-            x if x == ClientProt::MOVE_GAMECLICK.id => ClientProt289::MOVE_GAMECLICK,
-            other => panic!(
-                "R289 outbound fail-closed: no stage-3 mapping for 274 ClientProt id {other}"
-            ),
-        },
+        ClientRevision::R377 => {
+            tables::map_377(p274.id).unwrap_or(ClientProt { id: -1, length: 0 })
+        }
+        ClientRevision::R289 => tables::map_289(p274.id).unwrap_or_else(|| {
+            panic!(
+                "R289 outbound fail-closed: no stage-3 mapping for 274 ClientProt id {}",
+                p274.id
+            )
+        }),
     }
 }

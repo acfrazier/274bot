@@ -299,7 +299,10 @@ pub fn prepare_client_with_profile(
     ifaces: Arc<Vec<Option<Box<IfType>>>>,
     ifaces_mut: impl Into<Arc<Vec<Option<Arc<IfTypeMut>>>>>,
 ) -> Result<Client, String> {
-    let config = profile.client_config(flags.members, flags.lowmem);
+    let config = profile.client_config(client_adapter::ClientConfigFlags {
+        members: flags.members,
+        lowmem: flags.lowmem,
+    });
     let mut client = Client::from_shared_with_profile(config, cache, ifaces, ifaces_mut, profile)?;
     client.set_login_uid(uid);
     client.set_render_world_wanted(false);

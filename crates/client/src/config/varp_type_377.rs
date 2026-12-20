@@ -46,32 +46,55 @@ impl VarpType377 {
         let mut varp = Self::default();
         loop {
             let code = dat.g1()?;
-            match code {
-                0 => return Ok(varp),
-                1 => varp.code1 = dat.g1()?,
-                2 => varp.code2 = dat.g1()?,
-                3 => {
-                    varp.tracked = true;
-                    tracked_ids.push(dat.record);
-                }
-                4 => varp.code4 = false,
-                5 => varp.clientcode = dat.g2()?,
-                6 => varp.code6 = true,
-                7 => varp.code7 = dat.g4()?,
-                8 => {
-                    varp.scope = 1;
-                    varp.transmit = true;
-                }
-                10 => varp.debugname = Some(dat.gjstr()?),
-                11 => varp.transmit = true,
-                12 => varp.code12 = dat.g4()?,
-                13 => {
-                    varp.scope = 2;
-                    varp.transmit = true;
-                }
-                14 => varp.code14 = false,
-                _ => return Err(dat.unknown(code)),
+            if code == 0 {
+                return Ok(varp);
             }
+            varp.decode_opcode(code, dat, tracked_ids)?;
         }
+    }
+
+    fn decode_opcode(
+        &mut self,
+        code: i32,
+        dat: &mut Reader377<'_>,
+        tracked_ids: &mut Vec<usize>,
+    ) -> Result<(), DecodeError377> {
+        match code {
+            1 => self.code1 = dat.g1()?,
+            2 => self.code2 = dat.g1()?,
+            3 => {
+                self.tracked = true;
+                tracked_ids.push(dat.record);
+            }
+            4 => self.code4 = false,
+            5 => self.clientcode = dat.g2()?,
+            6 => self.code6 = true,
+            7 => self.code7 = dat.g4()?,
+            _ => self.decode_extended_opcode(code, dat)?,
+        }
+        Ok(())
+    }
+
+    fn decode_extended_opcode(
+        &mut self,
+        code: i32,
+        dat: &mut Reader377<'_>,
+    ) -> Result<(), DecodeError377> {
+        match code {
+            8 => {
+                self.scope = 1;
+                self.transmit = true;
+            }
+            10 => self.debugname = Some(dat.gjstr()?),
+            11 => self.transmit = true,
+            12 => self.code12 = dat.g4()?,
+            13 => {
+                self.scope = 2;
+                self.transmit = true;
+            }
+            14 => self.code14 = false,
+            _ => return Err(dat.unknown(code)),
+        }
+        Ok(())
     }
 }

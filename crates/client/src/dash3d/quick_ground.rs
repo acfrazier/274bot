@@ -12,21 +12,21 @@ pub struct QuickGround {
     pub flat: bool,
 }
 
+#[derive(Clone, Copy)]
+pub struct QuickGroundColours {
+    pub sw: i32,
+    pub se: i32,
+    pub ne: i32,
+    pub nw: i32,
+}
+
 impl QuickGround {
-    pub fn new(
-        colour_sw: i32,
-        colour_se: i32,
-        colour_ne: i32,
-        colour_nw: i32,
-        texture: i32,
-        minimap_rgb: i32,
-        flat: bool,
-    ) -> Self {
+    pub fn new(colours: QuickGroundColours, texture: i32, minimap_rgb: i32, flat: bool) -> Self {
         QuickGround {
-            colour_sw,
-            colour_se,
-            colour_ne,
-            colour_nw,
+            colour_sw: colours.sw,
+            colour_se: colours.se,
+            colour_ne: colours.ne,
+            colour_nw: colours.nw,
             texture,
             minimap_rgb,
             flat,

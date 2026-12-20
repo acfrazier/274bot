@@ -50,7 +50,7 @@ fn animation_state_at_first_draw(hosted: bool) -> Vec<u64> {
     use client::client::{ClientNpc, ClientPlayer};
     use client::config::if_type::{ComponentType, IfType, IfTypeMut};
     use client::config::{Cache, SeqType, SpotType};
-    use client::dash3d::{ClientProj, MapSpotAnim, ProjLaunch};
+    use client::dash3d::{ClientProj, MapSpotAnim, MapSpotAnimSpec, ProjLaunch};
     use std::sync::Arc;
 
     let mut c = client();
@@ -74,11 +74,25 @@ fn animation_state_at_first_draw(hosted: bool) -> Vec<u64> {
     c.minimap_level = c.minusedlevel;
     c.local_player = Some(ClientPlayer::at(50, 50));
     c.npc[7] = Some(Box::new(ClientNpc::at(52, 50)));
-    c.spotanims
-        .push(MapSpotAnim::new(0, 0, 6464, 6464, 0, 0, 10));
+    c.spotanims.push(MapSpotAnim::new(MapSpotAnimSpec {
+        id: 0,
+        level: 0,
+        x: 6464,
+        z: 6464,
+        y: 0,
+        cycle: 0,
+        delay: 10,
+    }));
     // Wrong-level and already-expired effects must be pruned too.
-    c.spotanims
-        .push(MapSpotAnim::new(0, 1, 6464, 6464, 0, 0, 0));
+    c.spotanims.push(MapSpotAnim::new(MapSpotAnimSpec {
+        id: 0,
+        level: 1,
+        x: 6464,
+        z: 6464,
+        y: 0,
+        cycle: 0,
+        delay: 0,
+    }));
     let mut projectile = ClientProj::new(
         0,
         0,

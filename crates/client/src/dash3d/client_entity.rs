@@ -141,30 +141,14 @@ impl ClientEntity {
 
     /// `teleport(jump, x, z)` from client-ts.
     pub fn teleport(&mut self, cache: &Cache, jump: bool, x: i32, z: i32) {
-        if self.primary_anim != -1
-            && cache.seq(self.primary_anim as usize).postanim_move == POSTANIM_ABORTANIM
-        {
-            self.primary_anim = -1;
-        }
+        self.abort_primary_anim(cache);
 
         if !jump {
             let dx = x - self.route_x[0];
             let dz = z - self.route_z[0];
 
             if (-8..=8).contains(&dx) && (-8..=8).contains(&dz) {
-                if self.route_length < 9 {
-                    self.route_length += 1;
-                }
-
-                for i in (1..=self.route_length as usize).rev() {
-                    self.route_x[i] = self.route_x[i - 1];
-                    self.route_z[i] = self.route_z[i - 1];
-                    self.route_run[i] = self.route_run[i - 1];
-                }
-
-                self.route_x[0] = x;
-                self.route_z[0] = z;
-                self.route_run[0] = false;
+                self.push_route(x, z, false);
                 return;
             }
         }
@@ -176,6 +160,30 @@ impl ClientEntity {
         self.route_z[0] = z;
         self.x = self.route_x[0] * 128 + self.size * 64;
         self.z = self.route_z[0] * 128 + self.size * 64;
+    }
+
+    fn abort_primary_anim(&mut self, cache: &Cache) {
+        if self.primary_anim != -1
+            && cache.seq(self.primary_anim as usize).postanim_move == POSTANIM_ABORTANIM
+        {
+            self.primary_anim = -1;
+        }
+    }
+
+    fn push_route(&mut self, x: i32, z: i32, running: bool) {
+        if self.route_length < 9 {
+            self.route_length += 1;
+        }
+
+        for i in (1..=self.route_length as usize).rev() {
+            self.route_x[i] = self.route_x[i - 1];
+            self.route_z[i] = self.route_z[i - 1];
+            self.route_run[i] = self.route_run[i - 1];
+        }
+
+        self.route_x[0] = x;
+        self.route_z[0] = z;
+        self.route_run[0] = running;
     }
 
     /// `moveCode(running, direction)` from client-ts.
@@ -207,25 +215,8 @@ impl ClientEntity {
             _ => {}
         }
 
-        if self.primary_anim != -1
-            && cache.seq(self.primary_anim as usize).postanim_move == POSTANIM_ABORTANIM
-        {
-            self.primary_anim = -1;
-        }
-
-        if self.route_length < 9 {
-            self.route_length += 1;
-        }
-
-        for i in (1..=self.route_length as usize).rev() {
-            self.route_x[i] = self.route_x[i - 1];
-            self.route_z[i] = self.route_z[i - 1];
-            self.route_run[i] = self.route_run[i - 1];
-        }
-
-        self.route_x[0] = next_x;
-        self.route_z[0] = next_z;
-        self.route_run[0] = running;
+        self.abort_primary_anim(cache);
+        self.push_route(next_x, next_z, running);
     }
 
     /// `abortRoute()` from client-ts.
@@ -234,36 +225,24 @@ impl ClientEntity {
         self.preanim_route_length = 0;
     }
 
-    /// `routeMove(e)` from Java (`Client.java` 10639): advance one 20 ms
-    /// step toward the route head `route[routeLength - 1]`. Speed is 4 (2
-    /// while turning), 6/8 for longer routes, doubled when the head segment
-    /// is a run; the walk/run anim id is picked from the yaw-delta octants.
-    pub fn route_move(&mut self, cache: &Cache) {
-        self.secondary_anim = self.readyanim;
-        if self.route_length == 0 {
-            self.anim_delay_move = 0;
-            return;
+    fn should_delay_route(&self, cache: &Cache) -> bool {
+        if self.primary_anim == -1 || self.primary_anim_delay != 0 {
+            return false;
         }
-        if self.primary_anim != -1 && self.primary_anim_delay == 0 {
-            let seq = cache.seq(self.primary_anim as usize);
-            if self.preanim_route_length > 0 && seq.preanim_move == PREANIM_DELAYMOVE {
-                self.anim_delay_move += 1;
-                return;
-            }
-            if self.preanim_route_length <= 0 && seq.postanim_move == POSTANIM_DELAYMOVE {
-                self.anim_delay_move += 1;
-                return;
-            }
-        }
-        let x = self.x;
-        let z = self.z;
-        let dest_x = self.route_x[self.route_length as usize - 1] * 128 + self.size * 64;
-        let dest_z = self.route_z[self.route_length as usize - 1] * 128 + self.size * 64;
-        if dest_x - x > 256 || dest_x - x < -256 || dest_z - z > 256 || dest_z - z < -256 {
-            self.x = dest_x;
-            self.z = dest_z;
-            return;
-        }
+        let seq = cache.seq(self.primary_anim as usize);
+        (self.preanim_route_length > 0 && seq.preanim_move == PREANIM_DELAYMOVE)
+            || (self.preanim_route_length <= 0 && seq.postanim_move == POSTANIM_DELAYMOVE)
+    }
+
+    fn route_destination(&self) -> (i32, i32) {
+        let idx = self.route_length as usize - 1;
+        (
+            self.route_x[idx] * 128 + self.size * 64,
+            self.route_z[idx] * 128 + self.size * 64,
+        )
+    }
+
+    fn update_dst_yaw(&mut self, x: i32, z: i32, dest_x: i32, dest_z: i32) {
         if x < dest_x {
             if z < dest_z {
                 self.dst_yaw = 1280;
@@ -285,6 +264,9 @@ impl ClientEntity {
         } else {
             self.dst_yaw = 0;
         }
+    }
+
+    fn update_walk_anim(&mut self) {
         let mut delta_yaw = (self.dst_yaw - self.yaw) & 0x7ff;
         if delta_yaw > 1024 {
             delta_yaw -= 2048;
@@ -301,6 +283,9 @@ impl ClientEntity {
             seq_id = self.walkanim;
         }
         self.secondary_anim = seq_id;
+    }
+
+    fn update_move_speed(&mut self) -> i32 {
         let mut move_speed = 4;
         if self.yaw != self.dst_yaw && self.face_entity == -1 && self.turnspeed != 0 {
             move_speed = 2;
@@ -318,31 +303,59 @@ impl ClientEntity {
         if self.route_run[self.route_length as usize - 1] {
             move_speed <<= 1;
         }
+        move_speed
+    }
+
+    fn step_toward(current: i32, dest: i32, speed: i32) -> i32 {
+        if current < dest {
+            let next = current + speed;
+            if next > dest {
+                dest
+            } else {
+                next
+            }
+        } else if current > dest {
+            let next = current - speed;
+            if next < dest {
+                dest
+            } else {
+                next
+            }
+        } else {
+            current
+        }
+    }
+
+    /// `routeMove(e)` from Java (`Client.java` 10639): advance one 20 ms
+    /// step toward the route head `route[routeLength - 1]`. Speed is 4 (2
+    /// while turning), 6/8 for longer routes, doubled when the head segment
+    /// is a run; the walk/run anim id is picked from the yaw-delta octants.
+    pub fn route_move(&mut self, cache: &Cache) {
+        self.secondary_anim = self.readyanim;
+        if self.route_length == 0 {
+            self.anim_delay_move = 0;
+            return;
+        }
+        if self.should_delay_route(cache) {
+            self.anim_delay_move += 1;
+            return;
+        }
+        let x = self.x;
+        let z = self.z;
+        let (dest_x, dest_z) = self.route_destination();
+        if dest_x - x > 256 || dest_x - x < -256 || dest_z - z > 256 || dest_z - z < -256 {
+            self.x = dest_x;
+            self.z = dest_z;
+            return;
+        }
+        self.update_dst_yaw(x, z, dest_x, dest_z);
+        self.update_walk_anim();
+        let move_speed = self.update_move_speed();
         if move_speed >= 8 && self.secondary_anim == self.walkanim && self.runanim != -1 {
             self.secondary_anim = self.runanim;
         }
-        if x < dest_x {
-            self.x += move_speed;
-            if self.x > dest_x {
-                self.x = dest_x;
-            }
-        } else if x > dest_x {
-            self.x -= move_speed;
-            if self.x < dest_x {
-                self.x = dest_x;
-            }
-        }
-        if z < dest_z {
-            self.z += move_speed;
-            if self.z > dest_z {
-                self.z = dest_z;
-            }
-        } else if z > dest_z {
-            self.z -= move_speed;
-            if self.z < dest_z {
-                self.z = dest_z;
-            }
-        }
+        self.x = Self::step_toward(x, dest_x, move_speed);
+        self.z = Self::step_toward(z, dest_z, move_speed);
         if self.x == dest_x && self.z == dest_z {
             self.route_length -= 1;
             if self.preanim_route_length > 0 {
@@ -351,78 +364,97 @@ impl ClientEntity {
         }
     }
 
+    fn advance_secondary_anim(&mut self, cache: &Cache) {
+        if self.secondary_anim == -1 {
+            return;
+        }
+        let seq = cache.seq(self.secondary_anim as usize);
+        self.secondary_anim_cycle += 1;
+        if self.secondary_anim_frame < seq.num_frames
+            && self.secondary_anim_cycle > seq.get_delay(self.secondary_anim_frame)
+        {
+            self.secondary_anim_cycle = 0;
+            self.secondary_anim_frame += 1;
+        }
+        if self.secondary_anim_frame >= seq.num_frames {
+            self.secondary_anim_cycle = 0;
+            self.secondary_anim_frame = 0;
+        }
+    }
+
+    fn advance_spotanim(&mut self, cache: &Cache, loop_cycle: i32) {
+        if self.spotanim_id == -1 || loop_cycle < self.spotanim_last_cycle {
+            return;
+        }
+        if self.spotanim_frame < 0 {
+            self.spotanim_frame = 0;
+        }
+        if let Some(seq_id) = cache.spot(self.spotanim_id as usize).seq {
+            let seq = cache.seq(seq_id);
+            self.spotanim_cycle += 1;
+            while self.spotanim_frame < seq.num_frames
+                && self.spotanim_cycle > seq.get_delay(self.spotanim_frame)
+            {
+                self.spotanim_cycle -= seq.get_delay(self.spotanim_frame);
+                self.spotanim_frame += 1;
+            }
+            if self.spotanim_frame >= seq.num_frames
+                && (self.spotanim_frame < 0 || self.spotanim_frame >= seq.num_frames)
+            {
+                self.spotanim_id = -1;
+            }
+        }
+    }
+
+    fn should_hold_primary_anim(&self, cache: &Cache, loop_cycle: i32) -> bool {
+        if self.primary_anim == -1 || self.primary_anim_delay > 1 {
+            return false;
+        }
+        let seq = cache.seq(self.primary_anim as usize);
+        seq.preanim_move == PREANIM_DELAYANIM
+            && self.preanim_route_length > 0
+            && self.exact_move_start <= loop_cycle
+            && self.exact_move_end < loop_cycle
+    }
+
+    fn advance_primary_anim(&mut self, cache: &Cache) {
+        if self.primary_anim == -1 || self.primary_anim_delay != 0 {
+            return;
+        }
+        let seq = cache.seq(self.primary_anim as usize);
+        self.primary_anim_cycle += 1;
+        while self.primary_anim_frame < seq.num_frames
+            && self.primary_anim_cycle > seq.get_delay(self.primary_anim_frame)
+        {
+            self.primary_anim_cycle -= seq.get_delay(self.primary_anim_frame);
+            self.primary_anim_frame += 1;
+        }
+        if self.primary_anim_frame >= seq.num_frames {
+            self.primary_anim_frame -= seq.loops;
+            self.primary_anim_loop += 1;
+            if self.primary_anim_loop >= seq.maxloops {
+                self.primary_anim = -1;
+            }
+            if self.primary_anim_frame < 0 || self.primary_anim_frame >= seq.num_frames {
+                self.primary_anim = -1;
+            }
+        }
+        self.needs_forward_draw_padding = seq.reachforward;
+    }
+
     /// `entityAnim(e)` from Java (`Client.java` 10813): advance the
     /// secondary (walk/run), spotanim, and primary animation frame cycles.
     /// The primary `preanim_move == DELAYANIM` hold keeps the pose during
     /// an exact move.
     pub fn entity_anim(&mut self, cache: &Cache, loop_cycle: i32) {
         self.needs_forward_draw_padding = false;
-        if self.secondary_anim != -1 {
-            let seq = cache.seq(self.secondary_anim as usize);
-            self.secondary_anim_cycle += 1;
-            if self.secondary_anim_frame < seq.num_frames
-                && self.secondary_anim_cycle > seq.get_delay(self.secondary_anim_frame)
-            {
-                self.secondary_anim_cycle = 0;
-                self.secondary_anim_frame += 1;
-            }
-            if self.secondary_anim_frame >= seq.num_frames {
-                self.secondary_anim_cycle = 0;
-                self.secondary_anim_frame = 0;
-            }
+        self.advance_secondary_anim(cache);
+        self.advance_spotanim(cache, loop_cycle);
+        if self.should_hold_primary_anim(cache, loop_cycle) {
+            self.primary_anim_delay = 1;
+            return;
         }
-        if self.spotanim_id != -1 && loop_cycle >= self.spotanim_last_cycle {
-            if self.spotanim_frame < 0 {
-                self.spotanim_frame = 0;
-            }
-            if let Some(seq_id) = cache.spot(self.spotanim_id as usize).seq {
-                let seq = cache.seq(seq_id);
-                self.spotanim_cycle += 1;
-                while self.spotanim_frame < seq.num_frames
-                    && self.spotanim_cycle > seq.get_delay(self.spotanim_frame)
-                {
-                    self.spotanim_cycle -= seq.get_delay(self.spotanim_frame);
-                    self.spotanim_frame += 1;
-                }
-                if self.spotanim_frame >= seq.num_frames
-                    && (self.spotanim_frame < 0 || self.spotanim_frame >= seq.num_frames)
-                {
-                    self.spotanim_id = -1;
-                }
-            }
-        }
-        if self.primary_anim != -1 && self.primary_anim_delay <= 1 {
-            let seq = cache.seq(self.primary_anim as usize);
-            if seq.preanim_move == PREANIM_DELAYANIM
-                && self.preanim_route_length > 0
-                && self.exact_move_start <= loop_cycle
-                && self.exact_move_end < loop_cycle
-            {
-                self.primary_anim_delay = 1;
-                return;
-            }
-        }
-        if self.primary_anim != -1 && self.primary_anim_delay == 0 {
-            let seq = cache.seq(self.primary_anim as usize);
-            self.primary_anim_cycle += 1;
-            while self.primary_anim_frame < seq.num_frames
-                && self.primary_anim_cycle > seq.get_delay(self.primary_anim_frame)
-            {
-                self.primary_anim_cycle -= seq.get_delay(self.primary_anim_frame);
-                self.primary_anim_frame += 1;
-            }
-            if self.primary_anim_frame >= seq.num_frames {
-                self.primary_anim_frame -= seq.loops;
-                self.primary_anim_loop += 1;
-                if self.primary_anim_loop >= seq.maxloops {
-                    self.primary_anim = -1;
-                }
-                if self.primary_anim_frame < 0 || self.primary_anim_frame >= seq.num_frames {
-                    self.primary_anim = -1;
-                }
-            }
-            self.needs_forward_draw_padding = seq.reachforward;
-        }
+        self.advance_primary_anim(cache);
         if self.primary_anim_delay > 0 {
             self.primary_anim_delay -= 1;
         }

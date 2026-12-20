@@ -186,13 +186,13 @@ pub(super) fn try_build_nav_debug_paint(
         label_bytes,
     )?;
     builder.set_colors(colors);
-    builder.set_visibility(
-        settings.collision_fill,
-        settings.nsew_labels,
-        settings.show_nav_path,
-        show_trail,
-        settings.show_nav_path && settings.hop_labels,
-    );
+    builder.set_visibility(NavDebugVisibility {
+        collision: settings.collision_fill,
+        nsew: settings.nsew_labels,
+        path: settings.show_nav_path,
+        trail: show_trail,
+        hulls: settings.show_nav_path && settings.hop_labels,
+    });
     builder.set_click(if settings.show_nav_path {
         facts
             .click

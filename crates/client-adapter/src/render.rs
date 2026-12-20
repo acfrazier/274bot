@@ -22,10 +22,7 @@ pub struct Renderer(client::render::Renderer);
 impl Renderer {
     /// Build a renderer on `prefer`; a GPU preference falls back to the CPU backend when unavailable.
     pub fn new_prefer(lowmem: bool, prefer: BackendKind) -> Self {
-        Self(client::render::Renderer::new_prefer(
-            lowmem,
-            prefer == BackendKind::Gpu,
-        ))
+        Self(client::render::Renderer::new_prefer(lowmem, prefer))
     }
 
     /// Mutably borrow the underlying `client::render::Renderer` (test fixtures only).

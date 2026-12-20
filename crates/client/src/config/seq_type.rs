@@ -70,51 +70,62 @@ impl SeqType {
     fn decode(&mut self, dat: &mut Packet) {
         loop {
             let code = dat.g1();
-            if code == 0 {
-                break;
-            }
             match code {
-                1 => {
-                    // Int16Array assignment wraps g2 values to signed
-                    self.num_frames = dat.g1();
-                    let mut frames = Vec::with_capacity(self.num_frames as usize);
-                    let mut iframes = Vec::with_capacity(self.num_frames as usize);
-                    let mut delay = Vec::with_capacity(self.num_frames as usize);
-                    for _ in 0..self.num_frames {
-                        frames.push(dat.g2() as i16 as i32);
-                        iframes.push(dat.g2() as i16 as i32);
-                        delay.push(dat.g2() as i16 as i32);
-                    }
-                    self.frames = Some(frames);
-                    self.iframes = Some(iframes);
-                    self.delay = Some(delay);
-                }
+                0 => break,
+                1 => self.decode_frames(dat),
                 2 => self.loops = dat.g2(),
-                3 => {
-                    let count = dat.g1();
-                    let mut walkmerge = Vec::with_capacity(count as usize + 1);
-                    for _ in 0..count {
-                        walkmerge.push(dat.g1());
-                    }
-                    walkmerge.push(9999999);
-                    self.walkmerge = Some(walkmerge);
-                }
+                3 => self.decode_walkmerge(dat),
                 4 => self.reachforward = true,
                 5 => self.priority = dat.g1(),
                 6 => self.replaceheldleft = dat.g2(),
-                7 => self.replaceheldright = dat.g2(),
-                8 => self.maxloops = dat.g1(),
-                9 => self.preanim_move = dat.g1(),
-                10 => self.postanim_move = dat.g1(),
-                11 => self.duplicatebehaviour = dat.g1(),
-                // Java 289 SeqType.java:154-155 stores but never reads this g4.
-                12 => {
-                    let _ = dat.g4();
-                }
-                _ => eprintln!("Error unrecognised seq config code: {code}"),
+                _ => self.decode_playback_opcode(code, dat),
             }
         }
+        self.finish_decode();
+    }
 
+    fn decode_playback_opcode(&mut self, code: i32, dat: &mut Packet) {
+        match code {
+            7 => self.replaceheldright = dat.g2(),
+            8 => self.maxloops = dat.g1(),
+            9 => self.preanim_move = dat.g1(),
+            10 => self.postanim_move = dat.g1(),
+            11 => self.duplicatebehaviour = dat.g1(),
+            // Java 289 SeqType.java:154-155 stores but never reads this g4.
+            12 => {
+                let _ = dat.g4();
+            }
+            _ => eprintln!("Error unrecognised seq config code: {code}"),
+        }
+    }
+
+    fn decode_frames(&mut self, dat: &mut Packet) {
+        // Int16Array assignment wraps g2 values to signed
+        self.num_frames = dat.g1();
+        let mut frames = Vec::with_capacity(self.num_frames as usize);
+        let mut iframes = Vec::with_capacity(self.num_frames as usize);
+        let mut delay = Vec::with_capacity(self.num_frames as usize);
+        for _ in 0..self.num_frames {
+            frames.push(dat.g2() as i16 as i32);
+            iframes.push(dat.g2() as i16 as i32);
+            delay.push(dat.g2() as i16 as i32);
+        }
+        self.frames = Some(frames);
+        self.iframes = Some(iframes);
+        self.delay = Some(delay);
+    }
+
+    fn decode_walkmerge(&mut self, dat: &mut Packet) {
+        let count = dat.g1();
+        let mut walkmerge = Vec::with_capacity(count as usize + 1);
+        for _ in 0..count {
+            walkmerge.push(dat.g1());
+        }
+        walkmerge.push(9999999);
+        self.walkmerge = Some(walkmerge);
+    }
+
+    fn finish_decode(&mut self) {
         if self.num_frames == 0 {
             self.num_frames = 1;
             self.frames = Some(vec![-1]);

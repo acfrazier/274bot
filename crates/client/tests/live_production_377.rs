@@ -912,19 +912,14 @@ fn walk_waypoint(
         .expect("loaded scene has a local player to walk");
     let (x, z) = (player.route_x[0], player.route_z[0]);
     assert!(
-        c.tryMove(
-            x,
-            z,
-            requested.0 - c.map_build_base_x,
-            requested.1 - c.map_build_base_z,
-            true,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        ),
+        c.tryMove(client::TryMoveArgs {
+            src_x: x,
+            src_z: z,
+            dx: requested.0 - c.map_build_base_x,
+            dz: requested.1 - c.map_build_base_z,
+            try_nearest: true,
+            ..client::TryMoveArgs::default()
+        }),
         "production pathfinder from {before:?} to {requested:?}, plane={}, base=({},{})",
         c.minusedlevel,
         c.map_build_base_x,

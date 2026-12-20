@@ -17,6 +17,12 @@ impl BuildArea {
 
 const SIZE: i32 = BuildArea::SIZE;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WallOp {
+    Add,
+    Remove,
+}
+
 /// The loc [`CollisionMap::test_loc`] approaches: its south-west tile, its
 /// size in tiles and the `forceapproach` mask of [`DirectionFlag`] sides a
 /// route may not arrive from.
@@ -27,6 +33,14 @@ pub struct LocTarget {
     pub size_x: i32,
     pub size_z: i32,
     pub forceapproach: i32,
+}
+#[derive(Clone, Copy)]
+struct LocRegion {
+    tile_x: i32,
+    tile_z: i32,
+    size_x: i32,
+    size_z: i32,
+    angle: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,61 +98,83 @@ impl CollisionMap {
         self.flags[x][z] &= !CollisionFlag::WR_GRND;
     }
 
-    pub fn add_loc(
-        &mut self,
+    fn loc_flags(blockrange: bool) -> i32 {
+        let mut flags = CollisionFlag::WALK_SCENERY;
+        if blockrange {
+            flags |= CollisionFlag::VIS_SCENERY;
+        }
+        flags
+    }
+
+    fn loc_region(
+        &self,
         tile_x: i32,
         tile_z: i32,
         mut size_x: i32,
         mut size_z: i32,
         angle: i32,
-        blockrange: bool,
-    ) {
-        let mut flags = CollisionFlag::WALK_SCENERY;
-        if blockrange {
-            flags |= CollisionFlag::VIS_SCENERY;
-        }
-
+    ) -> (i32, i32, i32, i32) {
         let x = tile_x - self.start_x;
         let z = tile_z - self.start_z;
-
         if angle == LocAngle::NORTH || angle == LocAngle::SOUTH {
             std::mem::swap(&mut size_x, &mut size_z);
         }
+        (x, z, size_x, size_z)
+    }
 
-        for tx in x..x + size_x {
-            if !(tx >= 0 && tx < self.size_x) {
-                continue;
-            }
-            for tz in z..z + size_z {
-                if !(tz >= 0 && tz < self.size_z) {
-                    continue;
-                }
-                self.add_cmap(tx, tz, flags);
-            }
-        }
+    pub fn add_loc(
+        &mut self,
+        tile_x: i32,
+        tile_z: i32,
+        size_x: i32,
+        size_z: i32,
+        angle: i32,
+        blockrange: bool,
+    ) {
+        self.update_loc(
+            LocRegion {
+                tile_x,
+                tile_z,
+                size_x,
+                size_z,
+                angle,
+            },
+            blockrange,
+            WallOp::Add,
+        );
     }
 
     pub fn del_loc(
         &mut self,
         tile_x: i32,
         tile_z: i32,
-        mut size_x: i32,
-        mut size_z: i32,
+        size_x: i32,
+        size_z: i32,
         angle: i32,
         blockrange: bool,
     ) {
-        let mut flags = CollisionFlag::WALK_SCENERY;
-        if blockrange {
-            flags |= CollisionFlag::VIS_SCENERY;
-        }
+        self.update_loc(
+            LocRegion {
+                tile_x,
+                tile_z,
+                size_x,
+                size_z,
+                angle,
+            },
+            blockrange,
+            WallOp::Remove,
+        );
+    }
 
-        let x = tile_x - self.start_x;
-        let z = tile_z - self.start_z;
-
-        if angle == LocAngle::NORTH || angle == LocAngle::SOUTH {
-            std::mem::swap(&mut size_x, &mut size_z);
-        }
-
+    fn update_loc(&mut self, region: LocRegion, blockrange: bool, op: WallOp) {
+        let flags = Self::loc_flags(blockrange);
+        let (x, z, size_x, size_z) = self.loc_region(
+            region.tile_x,
+            region.tile_z,
+            region.size_x,
+            region.size_z,
+            region.angle,
+        );
         for tx in x..x + size_x {
             if !(tx >= 0 && tx < self.size_x) {
                 continue;
@@ -147,203 +183,202 @@ impl CollisionMap {
                 if !(tz >= 0 && tz < self.size_z) {
                     continue;
                 }
-                self.rem_cmap(tx, tz, flags);
+                self.set_cmap(tx, tz, flags, op);
             }
+        }
+    }
+
+    fn wall_flags(blockrange: bool) -> [i32; 8] {
+        if blockrange {
+            [
+                CollisionFlag::V_W,
+                CollisionFlag::V_E,
+                CollisionFlag::V_N,
+                CollisionFlag::V_S,
+                CollisionFlag::V_NW,
+                CollisionFlag::V_SE,
+                CollisionFlag::V_NE,
+                CollisionFlag::V_SW,
+            ]
+        } else {
+            [
+                CollisionFlag::W_W,
+                CollisionFlag::W_E,
+                CollisionFlag::W_N,
+                CollisionFlag::W_S,
+                CollisionFlag::W_NW,
+                CollisionFlag::W_SE,
+                CollisionFlag::W_NE,
+                CollisionFlag::W_SW,
+            ]
+        }
+    }
+
+    fn set_cmap(&mut self, x: i32, z: i32, flags: i32, op: WallOp) {
+        if op == WallOp::Add {
+            self.add_cmap(x, z, flags);
+        } else {
+            self.rem_cmap(x, z, flags);
+        }
+    }
+
+    fn update_straight_wall(&mut self, x: i32, z: i32, angle: i32, f: &[i32; 8], op: WallOp) {
+        let (a, b, c, d) = match angle {
+            LocAngle::WEST => (x, z, x - 1, z),
+            LocAngle::NORTH => (x, z, x, z + 1),
+            LocAngle::EAST => (x, z, x + 1, z),
+            LocAngle::SOUTH => (x, z, x, z - 1),
+            _ => return,
+        };
+        let (flags1, flags2) = match angle {
+            LocAngle::WEST => (f[0], f[1]),
+            LocAngle::NORTH => (f[2], f[3]),
+            LocAngle::EAST => (f[1], f[0]),
+            LocAngle::SOUTH => (f[3], f[2]),
+            _ => return,
+        };
+        self.set_cmap(a, b, flags1, op);
+        self.set_cmap(c, d, flags2, op);
+    }
+
+    fn update_corner_wall(&mut self, x: i32, z: i32, angle: i32, f: &[i32; 8], op: WallOp) {
+        let (a, b, c, d, flags1, flags2) = match angle {
+            LocAngle::WEST => (x, z, x - 1, z + 1, f[4], f[5]),
+            LocAngle::NORTH => (x, z, x + 1, z + 1, f[6], f[7]),
+            LocAngle::EAST => (x, z, x + 1, z - 1, f[5], f[4]),
+            LocAngle::SOUTH => (x, z, x - 1, z - 1, f[7], f[6]),
+            _ => return,
+        };
+        self.set_cmap(a, b, flags1, op);
+        self.set_cmap(c, d, flags2, op);
+    }
+
+    fn update_l_wall(&mut self, x: i32, z: i32, angle: i32, f: &[i32; 8], op: WallOp) {
+        let (a, b, c, d, e, g, flags1, flags2, flags3) = match angle {
+            LocAngle::WEST => (x, z, x - 1, z, x, z + 1, f[2] | f[0], f[1], f[3]),
+            LocAngle::NORTH => (x, z, x, z + 1, x + 1, z, f[2] | f[1], f[3], f[0]),
+            LocAngle::EAST => (x, z, x + 1, z, x, z - 1, f[3] | f[1], f[0], f[2]),
+            LocAngle::SOUTH => (x, z, x, z - 1, x - 1, z, f[3] | f[0], f[2], f[1]),
+            _ => return,
+        };
+        self.set_cmap(a, b, flags1, op);
+        self.set_cmap(c, d, flags2, op);
+        self.set_cmap(e, g, flags3, op);
+    }
+
+    fn update_wall(
+        &mut self,
+        tile_x: i32,
+        tile_z: i32,
+        shape: i32,
+        angle: i32,
+        blockrange: bool,
+        op: WallOp,
+    ) {
+        let x = tile_x - self.start_x;
+        let z = tile_z - self.start_z;
+        let f = Self::wall_flags(blockrange);
+
+        if shape == LocShape::WALL_STRAIGHT {
+            self.update_straight_wall(x, z, angle, &f, op);
+        } else if shape == LocShape::WALL_DIAGONAL_CORNER || shape == LocShape::WALL_SQUARE_CORNER {
+            self.update_corner_wall(x, z, angle, &f, op);
+        } else if shape == LocShape::WALL_L {
+            self.update_l_wall(x, z, angle, &f, op);
+        }
+
+        if blockrange {
+            self.update_wall(tile_x, tile_z, shape, angle, false, op);
         }
     }
 
     pub fn add_wall(&mut self, tile_x: i32, tile_z: i32, shape: i32, angle: i32, blockrange: bool) {
-        let x = tile_x - self.start_x;
-        let z = tile_z - self.start_z;
-
-        let west = if blockrange {
-            CollisionFlag::V_W
-        } else {
-            CollisionFlag::W_W
-        };
-        let east = if blockrange {
-            CollisionFlag::V_E
-        } else {
-            CollisionFlag::W_E
-        };
-        let north = if blockrange {
-            CollisionFlag::V_N
-        } else {
-            CollisionFlag::W_N
-        };
-        let south = if blockrange {
-            CollisionFlag::V_S
-        } else {
-            CollisionFlag::W_S
-        };
-        let north_west = if blockrange {
-            CollisionFlag::V_NW
-        } else {
-            CollisionFlag::W_NW
-        };
-        let south_east = if blockrange {
-            CollisionFlag::V_SE
-        } else {
-            CollisionFlag::W_SE
-        };
-        let north_east = if blockrange {
-            CollisionFlag::V_NE
-        } else {
-            CollisionFlag::W_NE
-        };
-        let south_west = if blockrange {
-            CollisionFlag::V_SW
-        } else {
-            CollisionFlag::W_SW
-        };
-
-        if shape == LocShape::WALL_STRAIGHT {
-            if angle == LocAngle::WEST {
-                self.add_cmap(x, z, west);
-                self.add_cmap(x - 1, z, east);
-            } else if angle == LocAngle::NORTH {
-                self.add_cmap(x, z, north);
-                self.add_cmap(x, z + 1, south);
-            } else if angle == LocAngle::EAST {
-                self.add_cmap(x, z, east);
-                self.add_cmap(x + 1, z, west);
-            } else if angle == LocAngle::SOUTH {
-                self.add_cmap(x, z, south);
-                self.add_cmap(x, z - 1, north);
-            }
-        } else if shape == LocShape::WALL_DIAGONAL_CORNER || shape == LocShape::WALL_SQUARE_CORNER {
-            if angle == LocAngle::WEST {
-                self.add_cmap(x, z, north_west);
-                self.add_cmap(x - 1, z + 1, south_east);
-            } else if angle == LocAngle::NORTH {
-                self.add_cmap(x, z, north_east);
-                self.add_cmap(x + 1, z + 1, south_west);
-            } else if angle == LocAngle::EAST {
-                self.add_cmap(x, z, south_east);
-                self.add_cmap(x + 1, z - 1, north_west);
-            } else if angle == LocAngle::SOUTH {
-                self.add_cmap(x, z, south_west);
-                self.add_cmap(x - 1, z - 1, north_east);
-            }
-        } else if shape == LocShape::WALL_L {
-            if angle == LocAngle::WEST {
-                self.add_cmap(x, z, north | west);
-                self.add_cmap(x - 1, z, east);
-                self.add_cmap(x, z + 1, south);
-            } else if angle == LocAngle::NORTH {
-                self.add_cmap(x, z, north | east);
-                self.add_cmap(x, z + 1, south);
-                self.add_cmap(x + 1, z, west);
-            } else if angle == LocAngle::EAST {
-                self.add_cmap(x, z, south | east);
-                self.add_cmap(x + 1, z, west);
-                self.add_cmap(x, z - 1, north);
-            } else if angle == LocAngle::SOUTH {
-                self.add_cmap(x, z, south | west);
-                self.add_cmap(x, z - 1, north);
-                self.add_cmap(x - 1, z, east);
-            }
-        }
-        if blockrange {
-            self.add_wall(tile_x, tile_z, shape, angle, false);
-        }
+        self.update_wall(tile_x, tile_z, shape, angle, blockrange, WallOp::Add);
     }
 
     pub fn del_wall(&mut self, tile_x: i32, tile_z: i32, shape: i32, angle: i32, blockrange: bool) {
-        let x = tile_x - self.start_x;
-        let z = tile_z - self.start_z;
+        self.update_wall(tile_x, tile_z, shape, angle, blockrange, WallOp::Remove);
+    }
 
-        let west = if blockrange {
-            CollisionFlag::V_W
-        } else {
-            CollisionFlag::W_W
-        };
-        let east = if blockrange {
-            CollisionFlag::V_E
-        } else {
-            CollisionFlag::W_E
-        };
-        let north = if blockrange {
-            CollisionFlag::V_N
-        } else {
-            CollisionFlag::W_N
-        };
-        let south = if blockrange {
-            CollisionFlag::V_S
-        } else {
-            CollisionFlag::W_S
-        };
-        let north_west = if blockrange {
-            CollisionFlag::V_NW
-        } else {
-            CollisionFlag::W_NW
-        };
-        let south_east = if blockrange {
-            CollisionFlag::V_SE
-        } else {
-            CollisionFlag::W_SE
-        };
-        let north_east = if blockrange {
-            CollisionFlag::V_NE
-        } else {
-            CollisionFlag::W_NE
-        };
-        let south_west = if blockrange {
-            CollisionFlag::V_SW
-        } else {
-            CollisionFlag::W_SW
-        };
+    fn source_open(&self, sx: i32, sz: i32, mask: i32) -> bool {
+        (self.flags[sx as usize][sz as usize] & mask) == CollisionFlag::_OPEN
+    }
 
-        if shape == LocShape::WALL_STRAIGHT {
-            if angle == LocAngle::WEST {
-                self.rem_cmap(x, z, west);
-                self.rem_cmap(x - 1, z, east);
-            } else if angle == LocAngle::NORTH {
-                self.rem_cmap(x, z, north);
-                self.rem_cmap(x, z + 1, south);
-            } else if angle == LocAngle::EAST {
-                self.rem_cmap(x, z, east);
-                self.rem_cmap(x + 1, z, west);
-            } else if angle == LocAngle::SOUTH {
-                self.rem_cmap(x, z, south);
-                self.rem_cmap(x, z - 1, north);
+    fn test_straight_wall(&self, sx: i32, sz: i32, dx: i32, dz: i32, angle: i32) -> bool {
+        self.test_orthogonal_wall(sx, sz, dx, dz, angle, false)
+    }
+
+    fn test_l_wall(&self, sx: i32, sz: i32, dx: i32, dz: i32, angle: i32) -> bool {
+        self.test_orthogonal_wall(sx, sz, dx, dz, angle, true)
+    }
+
+    fn test_orthogonal_wall(
+        &self,
+        sx: i32,
+        sz: i32,
+        dx: i32,
+        dz: i32,
+        angle: i32,
+        l_wall: bool,
+    ) -> bool {
+        let ox = sx - dx;
+        let oz = sz - dz;
+        match angle {
+            LocAngle::WEST => {
+                (ox == -1 && oz == 0)
+                    || (ox == 0
+                        && oz == 1
+                        && (l_wall || self.source_open(sx, sz, CollisionFlag::PL_WALK_S)))
+                    || (ox == 0 && oz == -1 && self.source_open(sx, sz, CollisionFlag::PL_WALK_N))
+                    || (l_wall
+                        && ox == 1
+                        && oz == 0
+                        && self.source_open(sx, sz, CollisionFlag::PL_WALK_W))
             }
-        } else if shape == LocShape::WALL_DIAGONAL_CORNER || shape == LocShape::WALL_SQUARE_CORNER {
-            if angle == LocAngle::WEST {
-                self.rem_cmap(x, z, north_west);
-                self.rem_cmap(x - 1, z + 1, south_east);
-            } else if angle == LocAngle::NORTH {
-                self.rem_cmap(x, z, north_east);
-                self.rem_cmap(x + 1, z + 1, south_west);
-            } else if angle == LocAngle::EAST {
-                self.rem_cmap(x, z, south_east);
-                self.rem_cmap(x + 1, z - 1, north_west);
-            } else if angle == LocAngle::SOUTH {
-                self.rem_cmap(x, z, south_west);
-                self.rem_cmap(x - 1, z - 1, north_east);
+            LocAngle::NORTH => {
+                (ox == 0 && oz == 1)
+                    || (ox == -1 && oz == 0 && self.source_open(sx, sz, CollisionFlag::PL_WALK_E))
+                    || (ox == 1
+                        && oz == 0
+                        && (l_wall || self.source_open(sx, sz, CollisionFlag::PL_WALK_W)))
+                    || (l_wall
+                        && ox == 0
+                        && oz == -1
+                        && self.source_open(sx, sz, CollisionFlag::PL_WALK_N))
             }
-        } else if shape == LocShape::WALL_L {
-            if angle == LocAngle::WEST {
-                self.rem_cmap(x, z, north | west);
-                self.rem_cmap(x - 1, z, east);
-                self.rem_cmap(x, z + 1, south);
-            } else if angle == LocAngle::NORTH {
-                self.rem_cmap(x, z, north | east);
-                self.rem_cmap(x, z + 1, south);
-                self.rem_cmap(x + 1, z, west);
-            } else if angle == LocAngle::EAST {
-                self.rem_cmap(x, z, south | east);
-                self.rem_cmap(x + 1, z, west);
-                self.rem_cmap(x, z - 1, north);
-            } else if angle == LocAngle::SOUTH {
-                self.rem_cmap(x, z, south | west);
-                self.rem_cmap(x, z - 1, north);
-                self.rem_cmap(x - 1, z, east);
+            LocAngle::EAST => {
+                (ox == 1 && oz == 0)
+                    || (l_wall
+                        && ox == -1
+                        && oz == 0
+                        && self.source_open(sx, sz, CollisionFlag::PL_WALK_E))
+                    || (ox == 0 && oz == 1 && self.source_open(sx, sz, CollisionFlag::PL_WALK_S))
+                    || (ox == 0
+                        && oz == -1
+                        && (l_wall || self.source_open(sx, sz, CollisionFlag::PL_WALK_N)))
             }
+            LocAngle::SOUTH => {
+                (ox == 0 && oz == -1)
+                    || (l_wall && ox == -1 && oz == 0)
+                    || (l_wall
+                        && ox == 0
+                        && oz == 1
+                        && self.source_open(sx, sz, CollisionFlag::PL_WALK_S))
+                    || (!l_wall
+                        && ox == -1
+                        && oz == 0
+                        && self.source_open(sx, sz, CollisionFlag::PL_WALK_E))
+                    || (ox == 1 && oz == 0 && self.source_open(sx, sz, CollisionFlag::PL_WALK_W))
+            }
+            _ => false,
         }
-        if blockrange {
-            self.del_wall(tile_x, tile_z, shape, angle, false);
-        }
+    }
+
+    fn test_diagonal_wall(&self, sx: i32, sz: i32, dx: i32, dz: i32) -> bool {
+        (sx == dx && sz == dz + 1 && self.source_open(sx, sz, CollisionFlag::W_S))
+            || (sx == dx && sz == dz - 1 && self.source_open(sx, sz, CollisionFlag::W_N))
+            || (sx == dx - 1 && sz == dz && self.source_open(sx, sz, CollisionFlag::W_E))
+            || (sx == dx + 1 && sz == dz && self.source_open(sx, sz, CollisionFlag::W_W))
     }
 
     pub fn test_wall(
@@ -363,62 +398,37 @@ impl CollisionMap {
         let sz = src_z - self.start_z;
         let dx = dst_x - self.start_x;
         let dz = dst_z - self.start_z;
-        // Like the TS `&&` chains, the source flags are read only once the
-        // source is known to neighbour the destination.
-        let source_open =
-            |mask: i32| (self.flags[sx as usize][sz as usize] & mask) == CollisionFlag::_OPEN;
 
         if shape == LocShape::WALL_STRAIGHT {
-            if angle == LocAngle::WEST {
-                (sx == dx - 1 && sz == dz)
-                    || (sx == dx && sz == dz + 1 && source_open(CollisionFlag::PL_WALK_S))
-                    || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::PL_WALK_N))
-            } else if angle == LocAngle::NORTH {
-                (sx == dx && sz == dz + 1)
-                    || (sx == dx - 1 && sz == dz && source_open(CollisionFlag::PL_WALK_E))
-                    || (sx == dx + 1 && sz == dz && source_open(CollisionFlag::PL_WALK_W))
-            } else if angle == LocAngle::EAST {
-                (sx == dx + 1 && sz == dz)
-                    || (sx == dx && sz == dz + 1 && source_open(CollisionFlag::PL_WALK_S))
-                    || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::PL_WALK_N))
-            } else if angle == LocAngle::SOUTH {
-                (sx == dx && sz == dz - 1)
-                    || (sx == dx - 1 && sz == dz && source_open(CollisionFlag::PL_WALK_E))
-                    || (sx == dx + 1 && sz == dz && source_open(CollisionFlag::PL_WALK_W))
-            } else {
-                false
-            }
+            self.test_straight_wall(sx, sz, dx, dz, angle)
         } else if shape == LocShape::WALL_L {
-            if angle == LocAngle::WEST {
-                (sx == dx - 1 && sz == dz)
-                    || (sx == dx && sz == dz + 1)
-                    || (sx == dx + 1 && sz == dz && source_open(CollisionFlag::PL_WALK_W))
-                    || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::PL_WALK_N))
-            } else if angle == LocAngle::NORTH {
-                (sx == dx - 1 && sz == dz && source_open(CollisionFlag::PL_WALK_E))
-                    || (sx == dx && sz == dz + 1)
-                    || (sx == dx + 1 && sz == dz)
-                    || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::PL_WALK_N))
-            } else if angle == LocAngle::EAST {
-                (sx == dx - 1 && sz == dz && source_open(CollisionFlag::PL_WALK_E))
-                    || (sx == dx && sz == dz + 1 && source_open(CollisionFlag::PL_WALK_S))
-                    || (sx == dx + 1 && sz == dz)
-                    || (sx == dx && sz == dz - 1)
-            } else if angle == LocAngle::SOUTH {
-                (sx == dx - 1 && sz == dz)
-                    || (sx == dx && sz == dz + 1 && source_open(CollisionFlag::PL_WALK_S))
-                    || (sx == dx + 1 && sz == dz && source_open(CollisionFlag::PL_WALK_W))
-                    || (sx == dx && sz == dz - 1)
-            } else {
-                false
-            }
+            self.test_l_wall(sx, sz, dx, dz, angle)
         } else if shape == LocShape::WALL_DIAGONAL {
-            (sx == dx && sz == dz + 1 && source_open(CollisionFlag::W_S))
-                || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::W_N))
-                || (sx == dx - 1 && sz == dz && source_open(CollisionFlag::W_E))
-                || (sx == dx + 1 && sz == dz && source_open(CollisionFlag::W_W))
+            self.test_diagonal_wall(sx, sz, dx, dz)
         } else {
             false
+        }
+    }
+
+    fn test_w_decor_diagonal(&self, sx: i32, sz: i32, dx: i32, dz: i32, angle: i32) -> bool {
+        match angle {
+            LocAngle::WEST => {
+                (sx == dx + 1 && sz == dz && self.source_open(sx, sz, CollisionFlag::W_W))
+                    || (sx == dx && sz == dz - 1 && self.source_open(sx, sz, CollisionFlag::W_N))
+            }
+            LocAngle::NORTH => {
+                (sx == dx - 1 && sz == dz && self.source_open(sx, sz, CollisionFlag::W_E))
+                    || (sx == dx && sz == dz - 1 && self.source_open(sx, sz, CollisionFlag::W_N))
+            }
+            LocAngle::EAST => {
+                (sx == dx - 1 && sz == dz && self.source_open(sx, sz, CollisionFlag::W_E))
+                    || (sx == dx && sz == dz + 1 && self.source_open(sx, sz, CollisionFlag::W_S))
+            }
+            LocAngle::SOUTH => {
+                (sx == dx + 1 && sz == dz && self.source_open(sx, sz, CollisionFlag::W_W))
+                    || (sx == dx && sz == dz + 1 && self.source_open(sx, sz, CollisionFlag::W_S))
+            }
+            _ => false,
         }
     }
 
@@ -440,38 +450,15 @@ impl CollisionMap {
         let dx = dst_x - self.start_x;
         let dz = dst_z - self.start_z;
 
-        // Like the TS `&&` chains, the source flags are read only once the
-        // source is known to neighbour the destination.
-        let source_open =
-            |mask: i32| (self.flags[sx as usize][sz as usize] & mask) == CollisionFlag::_OPEN;
-
         if shape == LocShape::WALLDECOR_DIAGONAL_OFFSET
             || shape == LocShape::WALLDECOR_DIAGONAL_NOOFFSET
         {
             if shape == LocShape::WALLDECOR_DIAGONAL_NOOFFSET {
                 angle = (angle + 2) & 0x3;
             }
-
-            if angle == LocAngle::WEST {
-                (sx == dx + 1 && sz == dz && source_open(CollisionFlag::W_W))
-                    || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::W_N))
-            } else if angle == LocAngle::NORTH {
-                (sx == dx - 1 && sz == dz && source_open(CollisionFlag::W_E))
-                    || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::W_N))
-            } else if angle == LocAngle::EAST {
-                (sx == dx - 1 && sz == dz && source_open(CollisionFlag::W_E))
-                    || (sx == dx && sz == dz + 1 && source_open(CollisionFlag::W_S))
-            } else if angle == LocAngle::SOUTH {
-                (sx == dx + 1 && sz == dz && source_open(CollisionFlag::W_W))
-                    || (sx == dx && sz == dz + 1 && source_open(CollisionFlag::W_S))
-            } else {
-                false
-            }
+            self.test_w_decor_diagonal(sx, sz, dx, dz, angle)
         } else if shape == LocShape::WALLDECOR_DIAGONAL_BOTH {
-            (sx == dx && sz == dz + 1 && source_open(CollisionFlag::W_S))
-                || (sx == dx && sz == dz - 1 && source_open(CollisionFlag::W_N))
-                || (sx == dx - 1 && sz == dz && source_open(CollisionFlag::W_E))
-                || (sx == dx + 1 && sz == dz && source_open(CollisionFlag::W_W))
+            self.test_diagonal_wall(sx, sz, dx, dz)
         } else {
             false
         }

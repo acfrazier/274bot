@@ -248,7 +248,14 @@ fn map_client_prot_r274_identity_r289_remap() {
 fn r289_try_move_writes_move_gameclick_234() {
     let mut c = client_289();
     // no Isaac → p1_enc is plain opcode
-    assert!(c.tryMove(5, 5, 10, 10, true, 0, 0, 0, 0, 0, 0));
+    assert!(c.tryMove(client::TryMoveArgs {
+        src_x: 5,
+        src_z: 5,
+        dx: 10,
+        dz: 10,
+        try_nearest: true,
+        ..client::TryMoveArgs::default()
+    }));
     let d = c.out.data();
     assert_eq!(d[0], 234, "MOVE_GAMECLICK 289");
     assert_eq!(d[1], 5, "size 2*1+3");
@@ -260,7 +267,14 @@ fn r289_try_move_writes_move_gameclick_234() {
 #[test]
 fn r274_try_move_still_writes_move_gameclick_207() {
     let mut c = client_274();
-    assert!(c.tryMove(5, 5, 10, 10, true, 0, 0, 0, 0, 0, 0));
+    assert!(c.tryMove(client::TryMoveArgs {
+        src_x: 5,
+        src_z: 5,
+        dx: 10,
+        dz: 10,
+        try_nearest: true,
+        ..client::TryMoveArgs::default()
+    }));
     assert_eq!(c.out.data()[0], ClientProt::MOVE_GAMECLICK.id as u8);
 }
 
@@ -682,7 +696,14 @@ fn offline_replay_logout_then_action_then_fail_closed_scene() {
     c.ingame = true;
     c.out.pos = 0;
     c.local_player = Some(ClientPlayer::at(5, 5));
-    assert!(c.tryMove(5, 5, 8, 8, true, 0, 0, 0, 0, 0, 0));
+    assert!(c.tryMove(client::TryMoveArgs {
+        src_x: 5,
+        src_z: 5,
+        dx: 8,
+        dz: 8,
+        try_nearest: true,
+        ..client::TryMoveArgs::default()
+    }));
     assert_eq!(c.out.data()[0], 234);
 
     // NPC action
@@ -749,7 +770,14 @@ fn offline_replay_inventory_full_then_walk_action() {
     c.ingame = true;
     c.local_player = Some(ClientPlayer::at(1, 1));
     c.out.pos = 0;
-    assert!(c.tryMove(1, 1, 2, 2, true, 0, 0, 0, 0, 0, 0));
+    assert!(c.tryMove(client::TryMoveArgs {
+        src_x: 1,
+        src_z: 1,
+        dx: 2,
+        dz: 2,
+        try_nearest: true,
+        ..client::TryMoveArgs::default()
+    }));
     assert_eq!(c.out.data()[0], ClientProt289::MOVE_GAMECLICK.id as u8);
 }
 
@@ -758,7 +786,14 @@ fn offline_replay_inventory_full_then_walk_action() {
 fn r289_try_move_with_isaac_encodes_opcode_only() {
     let mut c = client_289();
     c.out.random = Some(Isaac::new(&[1, 2, 3, 4]));
-    assert!(c.tryMove(5, 5, 10, 10, true, 0, 0, 0, 0, 0, 0));
+    assert!(c.tryMove(client::TryMoveArgs {
+        src_x: 5,
+        src_z: 5,
+        dx: 10,
+        dz: 10,
+        try_nearest: true,
+        ..client::TryMoveArgs::default()
+    }));
     let enc = (234i32.wrapping_add(-621246914)) as u8;
     assert_eq!(c.out.data()[0], enc);
     assert_eq!(&c.out.data()[1..7], &[5, 0, 0, 10, 0, 10]);

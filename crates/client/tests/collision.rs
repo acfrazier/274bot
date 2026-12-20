@@ -115,7 +115,14 @@ fn walk_route_avoids_blocked_tile() {
     c.out.random = Some(client::io::Isaac::new(&[1, 2, 3, 4]));
     // block the direct diagonal crossing tile (6,6); the BFS must detour
     c.collision_mut(0).block_ground(6, 6);
-    assert!(c.tryMove(5, 5, 7, 7, true, 0, 0, 0, 0, 0, 0));
+    assert!(c.tryMove(client::TryMoveArgs {
+        src_x: 5,
+        src_z: 5,
+        dx: 7,
+        dz: 7,
+        try_nearest: true,
+        ..client::TryMoveArgs::default()
+    }));
     assert!(c.out.pos > 0);
 }
 
@@ -139,14 +146,33 @@ fn scenery_blocked_tile_not_arrived_at() {
     );
 
     // plain walk click onto the loc tile from the adjacent open tile: no route
-    assert!(!c.tryMove(9, 10, 10, 10, false, 0, 0, 0, 0, 0, 0));
+    assert!(!c.tryMove(client::TryMoveArgs {
+        src_x: 9,
+        src_z: 10,
+        dx: 10,
+        dz: 10,
+        ..client::TryMoveArgs::default()
+    }));
 
     // walking to the open tile next to the loc arrives there, not on the loc
-    assert!(c.tryMove(8, 10, 9, 10, false, 0, 0, 0, 0, 0, 0));
+    assert!(c.tryMove(client::TryMoveArgs {
+        src_x: 8,
+        src_z: 10,
+        dx: 9,
+        dz: 10,
+        ..client::TryMoveArgs::default()
+    }));
     assert_eq!((c.minimap_flag_x, c.minimap_flag_z), (9, 10));
 
     // nearest-tile fallback (minimap / loc-op click) must not hop onto the loc
-    assert!(c.tryMove(9, 10, 10, 10, true, 0, 0, 0, 0, 0, 0));
+    assert!(c.tryMove(client::TryMoveArgs {
+        src_x: 9,
+        src_z: 10,
+        dx: 10,
+        dz: 10,
+        try_nearest: true,
+        ..client::TryMoveArgs::default()
+    }));
     assert_eq!((c.minimap_flag_x, c.minimap_flag_z), (9, 10));
 }
 

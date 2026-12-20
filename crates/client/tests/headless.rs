@@ -237,7 +237,14 @@ fn headless_client_core_runs_sim_without_renderer() {
     assert_eq!(c.world.as_deref().unwrap().click_y, 76);
     c.out.pos = 0;
     assert!(
-        c.tryMove(10, 10, 12, 10, false, 0, 0, 0, 0, 0, 2),
+        c.tryMove(client::TryMoveArgs {
+            src_x: 10,
+            src_z: 10,
+            dx: 12,
+            dz: 10,
+            move_type: 2,
+            ..client::TryMoveArgs::default()
+        }),
         "tryMove must route on the sim collision map"
     );
     assert!(

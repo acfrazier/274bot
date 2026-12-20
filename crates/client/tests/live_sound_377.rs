@@ -52,7 +52,10 @@ fn bound_highmem_constructor_login_scene2_and_server_logout() {
     // host-play SharedClientTemplate::prepare_client(uid, false) reaches this
     // same bound constructor over the high-memory 377 tables. No sound bypass.
     let mut client = Client::from_shared_with_profile(
-        profile.client_config(true, false),
+        profile.client_config(client::ClientConfigFlags {
+            members: true,
+            lowmem: false,
+        }),
         Arc::new(tables.cache),
         Arc::new(tables.ifaces),
         tables.ifaces_mut,
