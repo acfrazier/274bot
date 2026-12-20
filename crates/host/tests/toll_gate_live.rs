@@ -432,7 +432,7 @@ fn toll_gate_live_refuses_without_coins() {
         dest,
         ticks: 1.0,
         legs: vec![Leg::Transport {
-            edge: Box::new(edge),
+            edge: std::sync::Arc::new(edge),
         }],
     };
     let mut traveller = Traveller::new();

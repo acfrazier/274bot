@@ -303,11 +303,12 @@ impl FollowRun {
     ) -> HopPoll {
         let here = here(snapshot);
         let edge = match &hop.leg {
-            Leg::Transport { edge } => edge.clone(),
+            Leg::Transport { edge } => std::sync::Arc::clone(edge),
             Leg::Walk { .. } | Leg::Operate { .. } => {
                 unreachable!("transport hop holds a transport leg")
             }
         };
+        let edge = edge.as_ref();
         if api::hostlog::debug_enabled() {
             api::host_log!(
                 Category::NavTrace,
@@ -317,10 +318,10 @@ impl FollowRun {
                 hop.troll,
                 hop.ticks_waited.get(),
                 edge.loc_id,
-                edge_loc_open(snapshot, &edge),
+                edge_loc_open(snapshot, edge),
             );
         }
-        if let Some(outcome) = self.drive_hop_dialogue(d, snapshot, hop, &edge, options) {
+        if let Some(outcome) = self.drive_hop_dialogue(d, snapshot, hop, edge, options) {
             return HopPoll::Keep(Poll::Terminal(outcome));
         }
         self.settle_wait(d, snapshot, hop, options, essence)
@@ -335,28 +336,26 @@ impl FollowRun {
         essence: &mut Option<EssenceSession>,
     ) -> HopPoll {
         let here = here(snapshot);
-        let npc_hop = matches!(&hop.leg, Leg::Transport { edge } if npc_backed(edge));
-        let edge = Box::new(transport_edge_of(hop).clone());
+        let npc_hop = matches!(&hop.leg, Leg::Transport { edge } if npc_backed(edge.as_ref()));
+        let edge = transport_edge_of(hop);
         let hop_seq = hop.chat_seq;
         let hop_dialog_started = hop.npc_recovery.dialog_started;
         let arrived_arm = build_arrived_arm(snapshot, hop, edge, self.close_enough, options);
-        let arms: [(&str, Evidence<'static>); 2] = [
-            ("arrived", arrived_arm),
-            (
-                "unreachable",
-                Box::new(move |now: &ReadContext<'_>, _before: &ReadContext<'_>| {
-                    if npc_hop && hop_dialog_started {
-                        return false;
-                    }
-                    Query::new(now.chat())
-                        .since(hop_seq)
-                        .text_contains(&["i can't reach that"])
-                        .exists()
-                }),
-            ),
-        ];
-        let mut settle = Settle::new(
-            SettleOptions {
+        let arrived_fn =
+            move |now: &ReadContext<'_>, _before: &ReadContext<'_>| arrived_arm.eval(now);
+        let unreachable_fn = move |now: &ReadContext<'_>, _before: &ReadContext<'_>| {
+            if npc_hop && hop_dialog_started {
+                return false;
+            }
+            Query::new(now.chat())
+                .since(hop_seq)
+                .text_contains(&["i can't reach that"])
+                .exists()
+        };
+        let arms: [(&str, api::settle::EvidenceRef<'_>); 2] =
+            [("arrived", &arrived_fn), ("unreachable", &unreachable_fn)];
+        let mut settle = Settle::new_ref(
+            api::settle::SettleOptionsRef {
                 arms: &arms,
                 budget_ticks: u32::MAX,
                 budget_ms: None,

@@ -39,15 +39,47 @@ pub(super) fn dest_dialog_choice(
         .unwrap_or(NPC_RIDE_CHOICE)
 }
 
-/// Joined chat option texts: a new dest-list page is a different key
-/// than the spirit-tree "Where can I go?" gate that opened it.
-pub(super) fn chat_page_key(snapshot: &GameSnapshot) -> String {
-    snapshot
-        .chat_options()
-        .iter()
-        .map(|o| o.text.as_str())
-        .collect::<Vec<_>>()
-        .join("\n")
+/// A page identity borrowed from the live snapshot, compared against the
+/// stored `dialog_page` string without materializing the joined key.
+#[derive(Clone, Copy)]
+pub(super) enum PageKeyRef<'a> {
+    Chat(&'a [api::snapshot::ChatOptionView]),
+    Glider(i32),
+}
+
+impl<'a> PageKeyRef<'a> {
+    pub(super) fn matches(self, stored: &str) -> bool {
+        match self {
+            Self::Chat(options) => {
+                let mut cursor = 0;
+                for (index, option) in options.iter().enumerate() {
+                    if index > 0 {
+                        if !stored[cursor..].starts_with('\n') {
+                            return false;
+                        }
+                        cursor += 1;
+                    }
+                    if !stored[cursor..].starts_with(option.text.as_str()) {
+                        return false;
+                    }
+                    cursor += option.text.len();
+                }
+                cursor == stored.len()
+            }
+            Self::Glider(com) => stored == format!("if:{com}").as_str(),
+        }
+    }
+
+    pub(super) fn materialize(self) -> String {
+        match self {
+            Self::Chat(options) => options
+                .iter()
+                .map(|o| o.text.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Self::Glider(com) => format!("if:{com}"),
+        }
+    }
 }
 
 /// The chat choice this hop presses on the current option page.

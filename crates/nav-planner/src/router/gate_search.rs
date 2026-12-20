@@ -118,7 +118,7 @@ pub fn find_actionable_quest_gates(
                 continue;
             }
             let leg = u16::try_from(leg_index).ok()?;
-            let crossing = crossing_id(edge)?;
+            let crossing = crossing_id(edge.as_ref())?;
             actionable.push(ActionableGate {
                 gate: gate.clone(),
                 truth,

@@ -10,7 +10,7 @@ pub(super) use api::interact::{
     press, ActionSpec, Driver, Interactions, OpTarget, SendReason, SendResult,
 };
 pub(super) use api::query::{ChatQueryExt, Query, SceneQuery};
-pub(super) use api::settle::{arrived, Evidence, Outcome, Settle, SettleOptions};
+pub(super) use api::settle::{Outcome, Settle};
 pub(super) use api::snapshot::{
     GameSnapshot, LocView, NpcView, ReadContext, WidgetView, WorldTile,
 };

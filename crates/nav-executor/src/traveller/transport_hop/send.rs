@@ -148,26 +148,27 @@ impl FollowRun {
                     && !edge_loc_open(snapshot, edge)
                     && observed_web_cut_failure(snapshot, hop.chat_seq) =>
             {
-                edge.clone()
+                std::sync::Arc::clone(edge)
             }
             _ => return None,
         };
-        let Some(target) = find_transport_target_instance(snapshot, &edge, hop.npc_index) else {
-            return self.web_target_missing(snapshot, hop, &edge, here, options);
+        let edge = edge.as_ref();
+        let Some(target) = find_transport_target_instance(snapshot, edge, hop.npc_index) else {
+            return self.web_target_missing(snapshot, hop, edge, here, options);
         };
-        let action =
-            match current_web_action(snapshot, &edge, options.edges, options.quest_evidence) {
-                Ok(action) => action,
-                Err(reason) => {
-                    fire_leg(options, &hop.leg, LegPhase::Failed);
-                    return Some(Poll::Terminal(web_action_failure(
-                        here,
-                        self.leg_index,
-                        &edge,
-                        reason,
-                    )));
-                }
-            };
+        let action = match current_web_action(snapshot, edge, options.edges, options.quest_evidence)
+        {
+            Ok(action) => action,
+            Err(reason) => {
+                fire_leg(options, &hop.leg, LegPhase::Failed);
+                return Some(Poll::Terminal(web_action_failure(
+                    here,
+                    self.leg_index,
+                    edge,
+                    reason,
+                )));
+            }
+        };
         hop.open_sent_tick = Some(snapshot.tick());
         let poll = self.resend_transport(
             d,
@@ -220,28 +221,19 @@ impl FollowRun {
             Poll::LegDone => {}
         }
         let edge = match &hop.leg {
-            Leg::Transport { edge } => edge.clone(),
+            Leg::Transport { edge } => std::sync::Arc::clone(edge),
             Leg::Walk { .. } | Leg::Operate { .. } => {
                 unreachable!("transport hop holds a transport leg")
             }
         };
-        if edge.kind == TransportKind::Door && edge_loc_open(snapshot, &edge) {
+        let edge = edge.as_ref();
+        if edge.kind == TransportKind::Door && edge_loc_open(snapshot, edge) {
             return Poll::Watching;
         }
-        let Some(target) = find_transport_target_instance(snapshot, &edge, hop.npc_index) else {
-            return self.loc_target_missing(snapshot, hop, &edge, here, options);
+        let Some(target) = find_transport_target_instance(snapshot, edge, hop.npc_index) else {
+            return self.loc_target_missing(snapshot, hop, edge, here, options);
         };
-        self.send_loc_action(
-            d,
-            snapshot,
-            hop,
-            SendTarget {
-                edge: &edge,
-                target,
-                here,
-            },
-            options,
-        )
+        self.send_loc_action(d, snapshot, hop, SendTarget { edge, target, here }, options)
     }
 
     fn loc_target_missing(
@@ -467,12 +459,10 @@ impl FollowRun {
         options: &mut TravelOptions<'_>,
     ) -> Poll {
         let ready = facts.ready;
-        let arms: [(&str, Evidence<'static>); 1] = [(
-            "arrived",
-            Box::new(move |_now: &ReadContext<'_>, _before: &ReadContext<'_>| ready),
-        )];
-        let mut settle = Settle::new(
-            SettleOptions {
+        let arrived_fn = move |_now: &ReadContext<'_>, _before: &ReadContext<'_>| ready;
+        let arms: [(&str, api::settle::EvidenceRef<'_>); 1] = [("arrived", &arrived_fn)];
+        let mut settle = Settle::new_ref(
+            api::settle::SettleOptionsRef {
                 arms: &arms,
                 budget_ticks: u32::MAX,
                 budget_ms: None,

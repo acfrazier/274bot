@@ -5,6 +5,10 @@
 //! watching. The host drives the polls per tick; nothing here blocks.
 //! `Refused` is produced by `Interactions`, never by `poll`.
 
+#[cfg(test)]
+#[path = "settle_tests.rs"]
+mod tests;
+
 use crate::interact::SendReason;
 use crate::query::{ChatQueryExt, EntityQueryExt, ItemQueryExt, Query, StatQueryExt};
 use crate::snapshot::{
@@ -47,14 +51,56 @@ pub struct SettleOptions<'a> {
     pub budget_ms: Option<u64>,
 }
 
+/// A borrowed arm predicate: a stack closure the caller owns, checked by
+/// reference instead of through a boxed `Evidence`.
+pub type EvidenceRef<'a> = &'a (dyn Fn(&ReadContext<'_>, &ReadContext<'_>) -> bool + 'a);
+
+/// Borrowed settle watch options: stack arms plus the tick/ms budget.
+/// [`Settle::new_ref`] polls these through the same core as
+/// [`Settle::new`], without boxing any per-poll closure.
+pub struct SettleOptionsRef<'a> {
+    pub arms: &'a [(&'a str, EvidenceRef<'a>)],
+    pub budget_ticks: u32,
+    pub budget_ms: Option<u64>,
+}
+
 /// A pollable settle: one [`Settle::poll`] step per call. `before` is
 /// fixed at construction; the watch ends with the first matched arm, a
 /// disconnect, or the tick/ms budget.
 pub struct Settle<'a> {
-    options: SettleOptions<'a>,
+    source: ArmSource<'a>,
     before: ReadContext<'a>,
     start_tick: u64,
     deadline_ms: Option<u64>,
+}
+
+enum ArmSource<'a> {
+    Boxed(SettleOptions<'a>),
+    Borrowed(SettleOptionsRef<'a>),
+}
+
+impl<'a> ArmSource<'a> {
+    fn budget(&self) -> (u32, Option<u64>) {
+        match self {
+            Self::Boxed(options) => (options.budget_ticks, options.budget_ms),
+            Self::Borrowed(options) => (options.budget_ticks, options.budget_ms),
+        }
+    }
+
+    fn first_match(&self, now: &ReadContext<'a>, before: &ReadContext<'a>) -> Option<&'a str> {
+        match self {
+            Self::Boxed(options) => options
+                .arms
+                .iter()
+                .find(|(_, evidence)| evidence(now, before))
+                .map(|(arm, _)| *arm),
+            Self::Borrowed(options) => options
+                .arms
+                .iter()
+                .find(|(_, evidence)| evidence(now, before))
+                .map(|(arm, _)| *arm),
+        }
+    }
 }
 
 /// The live-tick length and the wall-clock backstop multiplier (the m8aq
@@ -64,13 +110,23 @@ const BACKSTOP_MULTIPLIER: u64 = 4;
 
 impl<'a> Settle<'a> {
     pub fn new(options: SettleOptions<'a>, before: ReadContext<'a>) -> Self {
+        Self::from_source(ArmSource::Boxed(options), before)
+    }
+
+    /// Build from borrowed arms, sharing the [`Settle::new`] poll core
+    /// without boxing any arm closure.
+    pub fn new_ref(options: SettleOptionsRef<'a>, before: ReadContext<'a>) -> Self {
+        Self::from_source(ArmSource::Borrowed(options), before)
+    }
+
+    fn from_source(source: ArmSource<'a>, before: ReadContext<'a>) -> Self {
         let start_tick = before.tick() as u64;
-        let budget_ms = options
-            .budget_ms
-            .unwrap_or(options.budget_ticks as u64 * LIVE_TICK_MS * BACKSTOP_MULTIPLIER);
+        let (budget_ticks, budget_ms) = source.budget();
+        let budget_ms =
+            budget_ms.unwrap_or(budget_ticks as u64 * LIVE_TICK_MS * BACKSTOP_MULTIPLIER);
         let deadline_ms = now_ms().map(|now| now + budget_ms);
         Settle {
-            options,
+            source,
             before,
             start_tick,
             deadline_ms,
@@ -82,15 +138,13 @@ impl<'a> Settle<'a> {
     /// while still watching.
     pub fn poll(&mut self, now: ReadContext<'a>) -> Option<Outcome<'a>> {
         let tick = now.tick() as u64;
-        for (arm, evidence) in self.options.arms {
-            if evidence(&now, &self.before) {
-                return Some(Outcome::Matched {
-                    arm,
-                    now,
-                    before: self.before,
-                    tick,
-                });
-            }
+        if let Some(arm) = self.source.first_match(&now, &self.before) {
+            return Some(Outcome::Matched {
+                arm,
+                now,
+                before: self.before,
+                tick,
+            });
         }
         if !now.attached() || !now.ingame() {
             return Some(Outcome::Expired {
@@ -100,7 +154,7 @@ impl<'a> Settle<'a> {
             });
         }
         let over_ticks =
-            (now.tick() as u64).saturating_sub(self.start_tick) >= self.options.budget_ticks as u64;
+            (now.tick() as u64).saturating_sub(self.start_tick) >= self.source.budget().0 as u64;
         let over_ms = self.deadline_ms.is_some_and(past_deadline);
         if over_ticks || over_ms {
             return Some(Outcome::Expired {

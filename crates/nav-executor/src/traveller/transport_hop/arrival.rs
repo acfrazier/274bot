@@ -45,139 +45,209 @@ pub(crate) fn web_action_failure(
     }
 }
 
-/// Build the positional/evidence predicate that proves a transport hop arrived.
+/// The positional/evidence predicate that proves a transport hop arrived,
+/// copied onto the stack as the fields each branch reads.
+pub(crate) enum ArrivedArm {
+    CrossingPass {
+        seen: bool,
+        landing: WorldTile,
+    },
+    Radius {
+        to: WorldTile,
+        radius: i32,
+    },
+    DoorDir {
+        at: WorldTile,
+        to: WorldTile,
+        dir: Option<DoorDir>,
+        close_enough: i32,
+    },
+    DoorDirNone {
+        at: WorldTile,
+        to: WorldTile,
+        close_enough: i32,
+    },
+    EssenceEntry,
+    EssenceExit {
+        to: WorldTile,
+    },
+    PlayerDelta {
+        landing: Option<(WorldTile, WorldTile)>,
+        close_enough: i32,
+    },
+    Vertical {
+        footprint: (WorldTile, i32, i32),
+        radius: i32,
+        dest_level: i32,
+    },
+}
+
+impl ArrivedArm {
+    pub(crate) fn eval(&self, now: &ReadContext<'_>) -> bool {
+        match *self {
+            Self::CrossingPass { seen, landing } => seen && now.world_tile() == Some(landing),
+            Self::Radius { to, radius } => now.world_tile().is_some_and(|here| {
+                here.level == to.level && (here.x - to.x).abs().max((here.z - to.z).abs()) <= radius
+            }),
+            Self::DoorDir {
+                at,
+                to,
+                dir,
+                close_enough,
+            } => now.world_tile().is_some_and(|here| {
+                here.level == to.level
+                    && door_crossed_tiles(at, to, dir, here)
+                    && (here.x - to.x).abs().max((here.z - to.z).abs()) <= close_enough
+            }),
+            Self::DoorDirNone {
+                at,
+                to,
+                close_enough,
+            } => now
+                .world_tile()
+                .is_some_and(|here| door_dir_none_arrived_tiles(at, to, here, close_enough)),
+            Self::EssenceEntry => now.world_tile().is_some_and(in_essence_mine),
+            Self::EssenceExit { to } => now.world_tile().is_some_and(|here| {
+                here.level == to.level
+                    && (here.x - to.x).abs().max((here.z - to.z).abs())
+                        <= ESSENCE_MINE_EXIT_ARRIVE_RADIUS
+            }),
+            Self::PlayerDelta {
+                landing,
+                close_enough,
+            } => {
+                let Some((sent, to)) = landing else {
+                    return false;
+                };
+                now.world_tile().is_some_and(|here| {
+                    here != sent
+                        && here.level == to.level
+                        && (here.x - to.x).abs().max((here.z - to.z).abs()) <= close_enough
+                })
+            }
+            Self::Vertical {
+                footprint,
+                radius,
+                dest_level,
+            } => {
+                let (origin, width, length) = footprint;
+                now.world_tile().is_some_and(|here| {
+                    here.level == dest_level
+                        && (origin.x - radius..=origin.x + width - 1 + radius).contains(&here.x)
+                        && (origin.z - radius..=origin.z + length - 1 + radius).contains(&here.z)
+                })
+            }
+        }
+    }
+}
+
 pub(crate) fn build_arrived_arm(
     snapshot: &GameSnapshot,
     hop: &TransportHop,
-    edge: Box<TransportEdge>,
+    edge: &TransportEdge,
     close_enough: i32,
     options: &TravelOptions<'_>,
-) -> Evidence<'static> {
-    crossing_pass_arm(snapshot, hop, &edge, options)
-        .or_else(|| takeoff_arm(&edge))
-        .or_else(|| door_dir_arm(&edge, close_enough))
-        .or_else(|| door_dir_none_arm(&edge, close_enough))
-        .or_else(|| essence_entry_arm(&edge))
-        .or_else(|| essence_exit_arm(&edge))
-        .or_else(|| teleport_arm(&edge))
-        .or_else(|| glider_arm(&edge))
-        .or_else(|| player_delta_arm(hop, &edge, close_enough))
-        .or_else(|| vertical_arm(hop, &edge, close_enough))
-        .or_else(|| far_landing_arm(&edge))
-        .or_else(|| cellar_arm(&edge, close_enough))
-        .unwrap_or_else(|| arrived(edge.to, close_enough))
+) -> ArrivedArm {
+    if let Some((seen, landing)) = crossing_pass_fact(snapshot, hop, edge, options) {
+        return ArrivedArm::CrossingPass { seen, landing };
+    }
+    if edge.takeoff.is_some() {
+        return ArrivedArm::Radius {
+            to: edge.to,
+            radius: 0,
+        };
+    }
+    if edge.kind == TransportKind::Door && edge.dir.is_some() {
+        return ArrivedArm::DoorDir {
+            at: edge.at,
+            to: edge.to,
+            dir: edge.dir,
+            close_enough,
+        };
+    }
+    if edge.kind == TransportKind::Door {
+        return ArrivedArm::DoorDirNone {
+            at: edge.at,
+            to: edge.to,
+            close_enough,
+        };
+    }
+    if is_essence_entry_edge(edge) {
+        return ArrivedArm::EssenceEntry;
+    }
+    if edge.kind == TransportKind::EssenceExit {
+        return ArrivedArm::EssenceExit { to: edge.to };
+    }
+    if edge.kind == TransportKind::Teleport {
+        return ArrivedArm::Radius {
+            to: edge.to,
+            radius: TELEPORT_ARRIVE_RADIUS,
+        };
+    }
+    if edge.kind == TransportKind::Glider {
+        return ArrivedArm::Radius {
+            to: edge.to,
+            radius: GLIDER_ARRIVE_RADIUS,
+        };
+    }
+    if edge.player_delta.is_some() {
+        return ArrivedArm::PlayerDelta {
+            landing: player_delta_landing(hop, edge),
+            close_enough,
+        };
+    }
+    if let Some(arm) = vertical_fact(hop, edge, close_enough) {
+        return arm;
+    }
+    if let Some(radius) = edge.far_landing_arrival_radius() {
+        return ArrivedArm::Radius {
+            to: edge.to,
+            radius,
+        };
+    }
+    if (edge.to.z - edge.at.z).abs() == CELLAR_SHIFT && edge.to.level == edge.at.level {
+        return ArrivedArm::Radius {
+            to: edge.to,
+            radius: CELLAR_ARRIVE_RADIUS.max(close_enough),
+        };
+    }
+    ArrivedArm::Radius {
+        to: edge.to,
+        radius: close_enough,
+    }
 }
 
-fn crossing_pass_arm(
+fn crossing_pass_fact(
     snapshot: &GameSnapshot,
     hop: &TransportHop,
     edge: &TransportEdge,
     options: &TravelOptions<'_>,
-) -> Option<Evidence<'static>> {
+) -> Option<(bool, WorldTile)> {
     let pass = crossing_pass(edge, options)?;
-    let landing = pass.landing;
-    let message = pass.message.clone();
-    let pass_message_seen = snapshot
+    let seen = snapshot
         .chat_lines()
         .iter()
-        .any(|line| line.sequence > hop.chat_seq && line.text.contains(message.as_ref()));
-    Some(Box::new(
-        move |now: &ReadContext<'_>, _before: &ReadContext<'_>| {
-            pass_message_seen && now.world_tile() == Some(landing)
-        },
-    ))
+        .any(|line| line.sequence > hop.chat_seq && line.text.contains(pass.message.as_ref()));
+    Some((seen, pass.landing))
 }
 
-fn takeoff_arm(edge: &TransportEdge) -> Option<Evidence<'static>> {
-    if edge.takeoff.is_some() {
-        Some(arrived(edge.to, 0))
-    } else {
-        None
-    }
-}
-
-fn door_dir_arm(edge: &TransportEdge, close_enough: i32) -> Option<Evidence<'static>> {
-    if edge.kind != TransportKind::Door || edge.dir.is_none() {
-        return None;
-    }
-    let edge = edge.clone();
-    Some(Box::new(
-        move |now: &ReadContext<'_>, _before: &ReadContext<'_>| {
-            door_dir_arrived(&edge, now, close_enough)
-        },
-    ))
-}
-
-fn door_dir_arrived(edge: &TransportEdge, now: &ReadContext<'_>, close_enough: i32) -> bool {
-    let Some(here) = now.world_tile() else {
-        return false;
-    };
-    here.level == edge.to.level
-        && door_crossed(edge, here)
-        && (here.x - edge.to.x).abs().max((here.z - edge.to.z).abs()) <= close_enough
-}
-
-fn door_dir_none_arm(edge: &TransportEdge, close_enough: i32) -> Option<Evidence<'static>> {
-    if edge.kind != TransportKind::Door || edge.dir.is_some() {
-        return None;
-    }
-    let edge = edge.clone();
-    Some(Box::new(
-        move |now: &ReadContext<'_>, _before: &ReadContext<'_>| {
-            door_dir_none_tile_arrived(&edge, now, close_enough)
-        },
-    ))
-}
-
-fn door_dir_none_tile_arrived(
+fn vertical_fact(
+    hop: &TransportHop,
     edge: &TransportEdge,
-    now: &ReadContext<'_>,
     close_enough: i32,
-) -> bool {
-    now.world_tile()
-        .is_some_and(|here| door_dir_none_arrived(edge, here, close_enough))
-}
-
-fn essence_entry_arm(edge: &TransportEdge) -> Option<Evidence<'static>> {
-    if !is_essence_entry_edge(edge) {
+) -> Option<ArrivedArm> {
+    let vertical = matches!(edge.kind, TransportKind::Ladder | TransportKind::Stairs)
+        && edge.at.level != edge.to.level
+        && edge.at.x == edge.to.x
+        && edge.at.z == edge.to.z;
+    if !vertical {
         return None;
     }
-    Some(Box::new(
-        |now: &ReadContext<'_>, _before: &ReadContext<'_>| {
-            now.world_tile().is_some_and(in_essence_mine)
-        },
-    ))
-}
-
-fn essence_exit_arm(edge: &TransportEdge) -> Option<Evidence<'static>> {
-    if edge.kind != TransportKind::EssenceExit {
-        return None;
-    }
-    let to = edge.to;
-    Some(Box::new(
-        move |now: &ReadContext<'_>, _before: &ReadContext<'_>| essence_exit_arrived(to, now),
-    ))
-}
-
-fn essence_exit_arrived(to: WorldTile, now: &ReadContext<'_>) -> bool {
-    now.world_tile().is_some_and(|t| {
-        t.level == to.level
-            && (t.x - to.x).abs().max((t.z - to.z).abs()) <= ESSENCE_MINE_EXIT_ARRIVE_RADIUS
+    Some(ArrivedArm::Vertical {
+        footprint: hop.arrival_footprint.unwrap_or((edge.at, 1, 1)),
+        radius: VERTICAL_ARRIVE_RADIUS.max(close_enough),
+        dest_level: edge.to.level,
     })
-}
-
-fn teleport_arm(edge: &TransportEdge) -> Option<Evidence<'static>> {
-    if edge.kind != TransportKind::Teleport {
-        return None;
-    }
-    Some(arrived(edge.to, TELEPORT_ARRIVE_RADIUS))
-}
-
-fn glider_arm(edge: &TransportEdge) -> Option<Evidence<'static>> {
-    if edge.kind != TransportKind::Glider {
-        return None;
-    }
-    Some(arrived(edge.to, GLIDER_ARRIVE_RADIUS))
 }
 
 fn player_delta_landing(
@@ -189,81 +259,37 @@ fn player_delta_landing(
     Some((sent, to))
 }
 
-fn player_delta_arm(
-    hop: &TransportHop,
-    edge: &TransportEdge,
-    close_enough: i32,
-) -> Option<Evidence<'static>> {
-    edge.player_delta?;
-    let landing = player_delta_landing(hop, edge);
-    Some(Box::new(
-        move |now: &ReadContext<'_>, _before: &ReadContext<'_>| {
-            player_delta_arrived(landing, now, close_enough)
-        },
-    ))
+fn door_crossed_tiles(at: WorldTile, to: WorldTile, dir: Option<DoorDir>, here: WorldTile) -> bool {
+    let on_loc_side = to == at;
+    match dir {
+        Some(DoorDir::N) => here.z > at.z || (on_loc_side && here.z == at.z),
+        Some(DoorDir::S) => here.z < at.z || (on_loc_side && here.z == at.z),
+        Some(DoorDir::E) => here.x > at.x || (on_loc_side && here.x == at.x),
+        Some(DoorDir::W) => here.x < at.x || (on_loc_side && here.x == at.x),
+        None => true,
+    }
 }
 
-fn player_delta_arrived(
-    landing: Option<(WorldTile, WorldTile)>,
-    now: &ReadContext<'_>,
+fn door_dir_none_arrived_tiles(
+    at: WorldTile,
+    to: WorldTile,
+    here: WorldTile,
     close_enough: i32,
 ) -> bool {
-    let Some((sent, to)) = landing else {
+    if here.level != to.level {
         return false;
+    }
+    let to_gap = (here.x - to.x).abs().max((here.z - to.z).abs());
+    let hop_span = if at.level == to.level {
+        (at.x - to.x).abs().max((at.z - to.z).abs())
+    } else {
+        i32::MAX
     };
-    now.world_tile().is_some_and(|here| {
-        here != sent
-            && here.level == to.level
-            && (here.x - to.x).abs().max((here.z - to.z).abs()) <= close_enough
-    })
-}
-
-fn vertical_arm(
-    hop: &TransportHop,
-    edge: &TransportEdge,
-    close_enough: i32,
-) -> Option<Evidence<'static>> {
-    let vertical = matches!(edge.kind, TransportKind::Ladder | TransportKind::Stairs)
-        && edge.at.level != edge.to.level
-        && edge.at.x == edge.to.x
-        && edge.at.z == edge.to.z;
-    if !vertical {
-        return None;
+    if hop_span <= close_enough {
+        here == to
+    } else {
+        to_gap <= close_enough
     }
-    let (origin, width, length) = hop.arrival_footprint.unwrap_or((edge.at, 1, 1));
-    let radius = VERTICAL_ARRIVE_RADIUS.max(close_enough);
-    let dest_level = edge.to.level;
-    Some(Box::new(
-        move |now: &ReadContext<'_>, _before: &ReadContext<'_>| {
-            vertical_arrived((origin, width, length), radius, dest_level, now)
-        },
-    ))
-}
-
-fn vertical_arrived(
-    footprint: (WorldTile, i32, i32),
-    radius: i32,
-    dest_level: i32,
-    now: &ReadContext<'_>,
-) -> bool {
-    let (origin, width, length) = footprint;
-    now.world_tile().is_some_and(|here| {
-        here.level == dest_level
-            && (origin.x - radius..=origin.x + width - 1 + radius).contains(&here.x)
-            && (origin.z - radius..=origin.z + length - 1 + radius).contains(&here.z)
-    })
-}
-
-fn far_landing_arm(edge: &TransportEdge) -> Option<Evidence<'static>> {
-    let radius = edge.far_landing_arrival_radius()?;
-    Some(arrived(edge.to, radius))
-}
-
-fn cellar_arm(edge: &TransportEdge, close_enough: i32) -> Option<Evidence<'static>> {
-    if (edge.to.z - edge.at.z).abs() != CELLAR_SHIFT || edge.to.level != edge.at.level {
-        return None;
-    }
-    Some(arrived(edge.to, CELLAR_ARRIVE_RADIUS.max(close_enough)))
 }
 
 /// The door's own tile: the edge's `at` — in the new edge model `at` IS
@@ -279,14 +305,7 @@ pub(crate) fn door_tile(edge: &TransportEdge) -> WorldTile {
 /// crossings retain the strict half-plane test; proximity alone must
 /// never count a near-side approach as a completed hop.
 pub(crate) fn door_crossed(edge: &TransportEdge, here: WorldTile) -> bool {
-    let on_loc_side = edge.to == edge.at;
-    match edge.dir {
-        Some(DoorDir::N) => here.z > edge.at.z || (on_loc_side && here.z == edge.at.z),
-        Some(DoorDir::S) => here.z < edge.at.z || (on_loc_side && here.z == edge.at.z),
-        Some(DoorDir::E) => here.x > edge.at.x || (on_loc_side && here.x == edge.at.x),
-        Some(DoorDir::W) => here.x < edge.at.x || (on_loc_side && here.x == edge.at.x),
-        None => true,
-    }
+    door_crossed_tiles(edge.at, edge.to, edge.dir, here)
 }
 
 /// Whether an Open left the player on the door's own tile `at` with `to`
@@ -316,22 +335,7 @@ pub(crate) fn door_dir_none_arrived(
     here: WorldTile,
     close_enough: i32,
 ) -> bool {
-    if here.level != edge.to.level {
-        return false;
-    }
-    let to_gap = (here.x - edge.to.x).abs().max((here.z - edge.to.z).abs());
-    let hop_span = if edge.at.level == edge.to.level {
-        (edge.at.x - edge.to.x)
-            .abs()
-            .max((edge.at.z - edge.to.z).abs())
-    } else {
-        i32::MAX
-    };
-    if hop_span <= close_enough {
-        here == edge.to
-    } else {
-        to_gap <= close_enough
-    }
+    door_dir_none_arrived_tiles(edge.at, edge.to, here, close_enough)
 }
 
 pub(crate) fn conditioned_landing(

@@ -184,7 +184,7 @@ fn cart_shape() -> TransportEdge {
 fn npc_hop(edge: &TransportEdge, tick: u32) -> TransportHop {
     let mut hop = TransportHop::new(
         Leg::Transport {
-            edge: Box::new(edge.clone()),
+            edge: std::sync::Arc::new(edge.clone()),
         },
         edge.to,
         WorldTile {
@@ -217,7 +217,7 @@ fn npc_run(budget: u32, edge: &TransportEdge) -> (FollowRun, TravelOptions<'stat
     let run = FollowRun::start(
         Route {
             legs: vec![Leg::Transport {
-                edge: Box::new(edge.clone()),
+                edge: std::sync::Arc::new(edge.clone()),
             }],
             dest: edge.to,
             ticks: 1.0,
@@ -419,7 +419,7 @@ fn fallback_doors_select_only_unique_safe_answers() {
         (1814, "Yes I'm brave."),
     ] {
         let leg = Leg::Transport {
-            edge: Box::new(TransportEdge {
+            edge: std::sync::Arc::new(TransportEdge {
                 kind: TransportKind::Door,
                 loc_id,
                 ..npc_edge()
@@ -451,7 +451,7 @@ fn shanks_needs_both_destinations_and_gliders_need_a_known_pad() {
         edge.clone(),
     ];
     let leg = Leg::Transport {
-        edge: Box::new(edge.clone()),
+        edge: std::sync::Arc::new(edge.clone()),
     };
     let page = choices(&[
         "Khazard Port please.",
@@ -616,7 +616,7 @@ fn chance_dialogue_retries_after_failure_line_and_succeeds_on_second_attempt() {
     let mut run = FollowRun::start(
         Route {
             legs: vec![Leg::Transport {
-                edge: Box::new(edge.clone()),
+                edge: std::sync::Arc::new(edge.clone()),
             }],
             dest: edge.to,
             ticks: 4.0,
@@ -728,7 +728,7 @@ fn chance_dialogue_stops_retrying_when_hitpoints_would_not_survive_failure_damag
     let mut run = FollowRun::start(
         Route {
             legs: vec![Leg::Transport {
-                edge: Box::new(edge.clone()),
+                edge: std::sync::Arc::new(edge.clone()),
             }],
             dest: edge.to,
             ticks: 4.0,

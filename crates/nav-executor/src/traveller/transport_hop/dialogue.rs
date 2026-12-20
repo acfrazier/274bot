@@ -184,8 +184,12 @@ impl FollowRun {
         let here = here(snapshot);
         let dialogue = crossing_dialogue(state.edge, options);
         let mut ix = Interactions::new(snapshot, d);
-        let page = chat_page_key(snapshot);
-        if hop.dialog_page.as_deref() == Some(page.as_str()) {
+        let page = PageKeyRef::Chat(snapshot.chat_options());
+        if hop
+            .dialog_page
+            .as_deref()
+            .is_some_and(|stored| page.matches(stored))
+        {
             return None;
         }
         let choice = match (dialogue, state.answer) {
@@ -218,7 +222,7 @@ impl FollowRun {
             });
         }
         if matches!(ix.answer_choice(choice), SendResult::Sent { .. }) {
-            hop.dialog_page = Some(page);
+            hop.dialog_page = Some(page.materialize());
             if state.answer.is_some_and(ends_with_choice) {
                 self.dialogue.finished = true;
             }
@@ -244,8 +248,12 @@ impl FollowRun {
         let Some(com) = dest_map_component(edge) else {
             return;
         };
-        let page = format!("if:{com}");
-        if hop.dialog_page.as_deref() == Some(page.as_str()) {
+        let page = PageKeyRef::Glider(com);
+        if hop
+            .dialog_page
+            .as_deref()
+            .is_some_and(|stored| page.matches(stored))
+        {
             return;
         }
         let Some(widget) = snapshot.widgets().iter().find(|w| w.component_id == com) else {
@@ -253,7 +261,7 @@ impl FollowRun {
         };
         let mut ix = Interactions::new(snapshot, d);
         if matches!(ix.press(widget), SendResult::Sent { .. }) {
-            hop.dialog_page = Some(page);
+            hop.dialog_page = Some(page.materialize());
             api::host_log!(
                 Category::NavEvent,
                 Level::Info,
@@ -292,7 +300,9 @@ impl FollowRun {
         }
         self.dialogue.clicks += 1;
         self.dialogue.finished = false;
-        self.requeue_transport(Leg::Transport { edge: edge.clone() });
+        self.requeue_transport(Leg::Transport {
+            edge: std::sync::Arc::clone(edge),
+        });
         api::host_log!(
             Category::NavEvent,
             Level::Info,
@@ -332,7 +342,8 @@ impl FollowRun {
         if !matches_failure_line(answer, snapshot.chat_lines(), hop.chat_seq) {
             return None;
         }
-        let edge = edge.clone();
+        let edge = std::sync::Arc::clone(edge);
+        let edge = edge.as_ref();
         let tries = hop.tries.max(1);
         if tries >= MAX_CHANCE_DIALOGUE_TRIES
             || !safe_for_chance_damage(snapshot, retry.failure_damage)
@@ -340,7 +351,7 @@ impl FollowRun {
             fire_leg(options, &hop.leg, LegPhase::Failed);
             return Some(Poll::Terminal(hop_stalled(here, hop)));
         }
-        let target = find_transport_target_instance(snapshot, &edge, hop.npc_index)?;
+        let target = find_transport_target_instance(snapshot, edge, hop.npc_index)?;
         hop.dialog_page = None;
         self.dialogue.finished = false;
         let poll = self.resend_transport(
@@ -350,7 +361,7 @@ impl FollowRun {
             options,
             ResendOp {
                 target,
-                action: &edge,
+                action: edge,
             },
         );
         if matches!(poll, Poll::Watching) {

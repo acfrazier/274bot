@@ -1,6 +1,9 @@
 use super::*;
 
 mod arrival;
+#[cfg(test)]
+#[path = "transport_hop/arrival_tests.rs"]
+mod arrival_tests;
 mod dialogue;
 mod dialogue_match;
 mod doors;

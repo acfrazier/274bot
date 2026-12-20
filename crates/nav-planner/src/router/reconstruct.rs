@@ -98,7 +98,7 @@ fn start_walk_run(reconstruction: &mut PackedReconstruction, tile: WorldTile) {
 fn push_transport_leg(reconstruction: &mut PackedReconstruction, edge: TransportEdge) {
     reconstruction.ticks += edge.ticks as f64;
     reconstruction.legs_rev.push(Leg::Transport {
-        edge: Box::new(edge),
+        edge: std::sync::Arc::new(edge),
     });
 }
 

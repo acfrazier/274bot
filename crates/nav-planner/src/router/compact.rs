@@ -7,12 +7,12 @@ use super::*;
 /// One leg of a route: a walk run or one transport crossing. Consecutive
 /// walk tiles collapse into a single `Walk` leg; each transport edge is
 /// its own `Transport` leg.
-/// Transport payloads are boxed only when reconstructing a route, keeping
-/// ordinary walk legs small as transport facts grow.
+/// Transport payloads are shared by `Arc` when reconstructing a route,
+/// keeping ordinary walk legs small as transport facts grow.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Leg {
     Walk { tiles: Vec<WorldTile> },
-    Transport { edge: Box<TransportEdge> },
+    Transport { edge: std::sync::Arc<TransportEdge> },
     Operate { action: Box<OperateAction> },
 }
 
@@ -325,7 +325,7 @@ impl CompactRoute {
                     )
                 };
                 Leg::Transport {
-                    edge: Box::new(edge),
+                    edge: std::sync::Arc::new(edge),
                 }
             }
         })

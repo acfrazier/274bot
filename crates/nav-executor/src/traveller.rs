@@ -7,6 +7,9 @@
 mod blocked;
 mod deps;
 mod dialog;
+#[cfg(test)]
+#[path = "traveller/dialog_tests.rs"]
+mod dialog_tests;
 mod door_crossing;
 mod hop_types;
 mod npc_hop;
