@@ -2,6 +2,7 @@ use std::net::SocketAddr;
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
+use client::client::client::seed_entity_arrays;
 use client::client::{Client, ClientConfig, ClientRevision};
 use client::config::{Cache, IfType, IfTypeMut};
 
@@ -71,7 +72,9 @@ impl IsolatedClient {
         config.cache_dir = environment.cache_dir();
         environment.game_host().clone_into(&mut config.host);
         config.port = environment.game_port();
-        let client = Client::from_shared_with_revision(config, cache, ifaces, ifaces_mut, revision);
+        let mut client =
+            Client::from_shared_with_revision(config, cache, ifaces, ifaces_mut, revision);
+        seed_entity_arrays(&mut client);
         Self {
             client,
             _environment: environment,
@@ -86,7 +89,8 @@ impl IsolatedClient {
         environment.game_host().clone_into(&mut config.host);
         config.port = environment.game_port();
         let (http_port, _) = environment.http_endpoint();
-        let client = Client::new_with_revision_and_http_port(config, revision, http_port);
+        let mut client = Client::new_with_revision_and_http_port(config, revision, http_port);
+        seed_entity_arrays(&mut client);
         Self {
             client,
             _environment: environment,

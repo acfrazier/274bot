@@ -211,7 +211,7 @@ fn normal(zone_x: i32, zone_z: i32) -> Vec<u8> {
     ]
 }
 
-fn land(flags: u8, floors: bool) -> Vec<u8> {
+fn land(flags: u8, floors: bool) -> Arc<[u8]> {
     let mut bytes = Vec::new();
     for plane in 0..4 {
         for x in 0..64 {
@@ -229,7 +229,7 @@ fn land(flags: u8, floors: bool) -> Vec<u8> {
             }
         }
     }
-    bytes
+    bytes.into()
 }
 
 fn smart(bytes: &mut Vec<u8>, value: i32) {
@@ -240,7 +240,7 @@ fn smart(bytes: &mut Vec<u8>, value: i32) {
     }
 }
 
-fn locations(positions: &[(i32, i32, i32)]) -> Vec<u8> {
+fn locations(positions: &[(i32, i32, i32)]) -> Arc<[u8]> {
     let mut bytes = vec![1]; // Location 0.
     let mut previous = 0;
     for &(plane, x, z) in positions {
@@ -250,7 +250,7 @@ fn locations(positions: &[(i32, i32, i32)]) -> Vec<u8> {
         previous = position;
     }
     bytes.extend_from_slice(&[0, 0]);
-    bytes
+    bytes.into()
 }
 
 fn synchronize_player(c: &mut Client) {

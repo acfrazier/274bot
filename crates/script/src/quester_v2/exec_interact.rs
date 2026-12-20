@@ -38,10 +38,16 @@ pub struct TalkExec {
     pub until_dialog: Option<String>,
     pub until_item: Option<String>,
     pub item_attempts: u8,
-    pub clicked_tick: Option<u64>,
+    pub clicked_tick: Option<TalkClick>,
     pub arrived_tick: Option<u64>,
     pub retries: u8,
     pub(super) emit: PendingEmit,
+}
+
+#[derive(Clone, Copy)]
+pub struct TalkClick {
+    pub tick: u64,
+    pub chat_seq: i32,
 }
 
 pub struct InteractExec {
@@ -83,12 +89,15 @@ impl TalkExec {
         if self.poll_busy_emit(actions, cx, selected)? {
             return Ok(idle_working());
         }
+        if self.recover_cant_reach(cx, selected)? {
+            return Ok(idle_working());
+        }
         if self.dialogue.is_some() {
             return self.poll_dialogue(actions, cx, selected);
         }
         let goal = ApproachGoal {
             tile: self.tile,
-            radius: self.radius,
+            radius: self.radius.min(1),
             require_reach: true,
             loc_id: None,
         };
@@ -104,6 +113,35 @@ impl TalkExec {
         }
         self.try_talk_npc(actions, cx, selected)?;
         Ok(idle_working())
+    }
+
+    fn recover_cant_reach(
+        &mut self,
+        cx: &ActionContext<'_>,
+        selected: &SelectedGameData,
+    ) -> Result<bool, ActionError> {
+        let Some(click) = self.clicked_tick else {
+            return Ok(false);
+        };
+        if !saw_cant_reach(cx, click.chat_seq) {
+            return Ok(false);
+        }
+        self.clicked_tick = None;
+        self.dialogue = None;
+        let snap = cx.snapshot();
+        if let Some(npc) = find_npc(
+            &snap,
+            Some(selected),
+            self.npc.as_deref().unwrap_or(""),
+            self.npc_id,
+            self.tile,
+        ) {
+            self.tile = Some(npc.tile);
+        }
+        self.approach.reset();
+        self.radius = self.radius.min(1);
+        self.record_retry_and_tighten(&snap, selected, "talk target unreachable")?;
+        Ok(true)
     }
 
     fn poll_busy_emit(
@@ -213,7 +251,7 @@ impl TalkExec {
         }
         let tick = cx.evidence().tick;
         let arrived = *self.arrived_tick.get_or_insert(tick);
-        if self.clicked_tick == Some(tick) {
+        if self.clicked_tick.is_some_and(|click| click.tick == tick) {
             return Ok(());
         }
         let npc_name = self.npc.as_deref().unwrap_or_default();
@@ -226,7 +264,10 @@ impl TalkExec {
             return Ok(());
         };
         if self.emit.send(actions, cx, req) {
-            self.clicked_tick = Some(tick);
+            self.clicked_tick = Some(TalkClick {
+                tick,
+                chat_seq: latest_chat_seq(&cx.snapshot()),
+            });
         }
         Ok(())
     }
@@ -610,6 +651,10 @@ fn drop_junk_req(
         target_item_id: Some(item.def.id),
     })
 }
+
+#[cfg(test)]
+#[path = "exec_interact_tests.rs"]
+mod tests;
 
 fn chat_matches_since(snapshot: &SnapshotView<'_>, needle: &str, since_seq: i32) -> bool {
     let Some(lines) = snapshot.chat_lines(since_seq) else {

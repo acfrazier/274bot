@@ -24,7 +24,10 @@ impl Client {
             self.local_player = Some(local);
         }
         for i in 0..self.player_count as usize {
-            let index = self.player_ids[i] as usize;
+            let Some(index) = self.player_ids.get(i).copied() else {
+                break;
+            };
+            let index = index as usize;
             let Some(mut player) = self.players.get_mut(index).and_then(|slot| slot.take()) else {
                 continue;
             };
@@ -34,7 +37,7 @@ impl Client {
                 z: player.entity.z,
             };
             self.move_entity(false, &mut player.entity, Some(target));
-            self.players[index] = Some(player);
+            set_slot(&mut self.players, index, MAX_PLAYER_COUNT, Some(player));
         }
     }
 
@@ -43,13 +46,19 @@ impl Client {
             Self::timeout_entity_chat(&mut player.entity);
         }
         for i in 0..self.player_count as usize {
-            let index = self.player_ids[i] as usize;
+            let Some(index) = self.player_ids.get(i).copied() else {
+                break;
+            };
+            let index = index as usize;
             if let Some(player) = self.players.get_mut(index).and_then(|p| p.as_mut()) {
                 Self::timeout_entity_chat(&mut player.entity);
             }
         }
         for i in 0..self.npc_count as usize {
-            let index = self.npc_ids[i] as usize;
+            let Some(index) = self.npc_ids.get(i).copied() else {
+                break;
+            };
+            let index = index as usize;
             if let Some(npc) = self.npc.get_mut(index).and_then(|n| n.as_mut()) {
                 Self::timeout_entity_chat(&mut npc.entity);
             }
@@ -67,7 +76,10 @@ impl Client {
 
     pub fn move_npcs(&mut self) {
         for i in 0..self.npc_count as usize {
-            let index = self.npc_ids[i] as usize;
+            let Some(index) = self.npc_ids.get(i).copied() else {
+                break;
+            };
+            let index = index as usize;
             let Some(mut npc) = self.npc.get_mut(index).and_then(|slot| slot.take()) else {
                 continue;
             };
@@ -77,7 +89,7 @@ impl Client {
                 z: npc.entity.z,
             };
             self.move_entity(false, &mut npc.entity, Some(target));
-            self.npc[index] = Some(npc);
+            set_slot(&mut self.npc, index, MAX_NPC_COUNT, Some(npc));
         }
     }
 

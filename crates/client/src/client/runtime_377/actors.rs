@@ -64,9 +64,16 @@ impl Client {
     fn collect_player_removals(&mut self, info: &PlayerInfo377<'_>) {
         self.entity_removal_count = 0;
         for ordinal in 0..self.player_count as usize {
+            let Some(id) = self.player_ids.get(ordinal).copied() else {
+                break;
+            };
             if ordinal >= info.old_visible_count || info.old_visible[ordinal].removed {
-                self.entity_removal_ids[self.entity_removal_count as usize] =
-                    self.player_ids[ordinal];
+                set_indexed_i32(
+                    &mut self.entity_removal_ids,
+                    self.entity_removal_count as usize,
+                    REMOVAL_CAPACITY,
+                    id,
+                );
                 self.entity_removal_count += 1;
             }
         }
@@ -77,14 +84,18 @@ impl Client {
     fn compact_old_visible_players(&mut self, info: &PlayerInfo377<'_>, cycle: i32) -> usize {
         let mut count = 0;
         for (ordinal, update) in info.old_visible.iter().enumerate() {
-            let id = self.player_ids[ordinal] as usize;
+            let Some(id) = self.player_ids.get(ordinal).copied() else {
+                break;
+            };
+            let id = id as usize;
             if update.removed {
                 continue;
             }
-            self.player_ids[count] = id as i32;
+            set_indexed_i32(&mut self.player_ids, count, MAX_PLAYER_COUNT, id as i32);
             count += 1;
-            self.players[id]
-                .as_mut()
+            self.players
+                .get_mut(id)
+                .and_then(|p| p.as_mut())
                 .expect("preflight checked every old visible player")
                 .cycle = cycle;
             if let Some(movement) = &update.movement {
@@ -99,20 +110,31 @@ impl Client {
     fn add_new_players(&mut self, info: &PlayerInfo377<'_>, mut count: usize, cycle: i32) -> usize {
         for addition in &info.additions {
             let id = addition.index as usize;
-            let player = self.players[id].get_or_insert_with(|| {
-                let mut player = Box::<ClientPlayer>::default();
-                if let Some(raw) = &self.player_appearance_buffer[id] {
-                    let appearance =
-                        crate::client::packet_377::player_info_377::decode_cached_appearance_377(
-                            raw.data(),
-                        )
-                        .expect("previously validated 377 appearance");
-                    apply_appearance_377(&mut player, &appearance, &self.cache);
-                }
-                player
-            });
+            if id >= MAX_PLAYER_COUNT {
+                continue;
+            }
+            let Some(slot) = ensure_slot(&mut self.players, id, MAX_PLAYER_COUNT, || {
+                Box::new(ClientPlayer::default())
+            }) else {
+                continue;
+            };
+            let Some(player) = slot.as_mut() else {
+                continue;
+            };
+            if let Some(raw) = self
+                .player_appearance_buffer
+                .get(id)
+                .and_then(|p| p.as_ref())
+            {
+                let appearance =
+                    crate::client::packet_377::player_info_377::decode_cached_appearance_377(
+                        raw.data(),
+                    )
+                    .expect("previously validated 377 appearance");
+                apply_appearance_377(player, &appearance, &self.cache);
+            }
             player.cycle = cycle;
-            self.player_ids[count] = id as i32;
+            set_indexed_i32(&mut self.player_ids, count, MAX_PLAYER_COUNT, id as i32);
             count += 1;
             self.move_actor_377(false, id, &addition.movement);
         }
@@ -133,12 +155,17 @@ impl Client {
     /// a cycle bump (i.e. were not re-added or moved this frame).
     fn remove_stale_players(&mut self, cycle: i32) {
         for ordinal in 0..self.entity_removal_count as usize {
-            let id = self.entity_removal_ids[ordinal] as usize;
-            if self.players[id]
-                .as_ref()
+            let Some(id) = self.entity_removal_ids.get(ordinal).copied() else {
+                break;
+            };
+            let id = id as usize;
+            if self
+                .players
+                .get(id)
+                .and_then(|p| p.as_ref())
                 .is_some_and(|player| player.cycle != cycle)
             {
-                self.players[id] = None;
+                set_slot(&mut self.players, id, MAX_PLAYER_COUNT, None);
             }
         }
     }
@@ -166,8 +193,16 @@ impl Client {
     fn collect_npc_removals(&mut self, info: &NpcInfo377<'_>) {
         self.entity_removal_count = 0;
         for ordinal in 0..self.npc_count as usize {
+            let Some(id) = self.npc_ids.get(ordinal).copied() else {
+                break;
+            };
             if ordinal >= info.old_visible_count || info.old_visible[ordinal].removed {
-                self.entity_removal_ids[self.entity_removal_count as usize] = self.npc_ids[ordinal];
+                set_indexed_i32(
+                    &mut self.entity_removal_ids,
+                    self.entity_removal_count as usize,
+                    REMOVAL_CAPACITY,
+                    id,
+                );
                 self.entity_removal_count += 1;
             }
         }
@@ -178,14 +213,18 @@ impl Client {
     fn compact_old_visible_npcs(&mut self, info: &NpcInfo377<'_>, cycle: i32) -> usize {
         let mut count = 0;
         for (ordinal, update) in info.old_visible.iter().enumerate() {
-            let id = self.npc_ids[ordinal] as usize;
+            let Some(id) = self.npc_ids.get(ordinal).copied() else {
+                break;
+            };
+            let id = id as usize;
             if update.removed {
                 continue;
             }
-            self.npc_ids[count] = id as i32;
+            set_indexed_i32(&mut self.npc_ids, count, MAX_NPC_COUNT, id as i32);
             count += 1;
-            self.npc[id]
-                .as_mut()
+            self.npc
+                .get_mut(id)
+                .and_then(|n| n.as_mut())
                 .expect("preflight checked every old visible NPC")
                 .cycle = cycle;
             if let Some(movement) = &update.movement {
@@ -200,10 +239,15 @@ impl Client {
     fn add_new_npcs(&mut self, info: &NpcInfo377<'_>, mut count: usize, cycle: i32) -> usize {
         for addition in &info.additions {
             let id = addition.index as usize;
-            let npc = self.npc[id].get_or_insert_with(Box::<ClientNpc>::default);
+            let Some(npc) = ensure_slot(&mut self.npc, id, MAX_NPC_COUNT, || {
+                Box::new(ClientNpc::default())
+            })
+            .and_then(|slot| slot.as_mut()) else {
+                continue;
+            };
             bind_npc_377(npc, addition.definition_id as usize, &self.cache);
             npc.cycle = cycle;
-            self.npc_ids[count] = id as i32;
+            set_indexed_i32(&mut self.npc_ids, count, MAX_NPC_COUNT, id as i32);
             count += 1;
             self.move_actor_377(true, id, &addition.movement);
         }
@@ -224,9 +268,17 @@ impl Client {
     /// cycle bump.
     fn remove_stale_npcs(&mut self, cycle: i32) {
         for ordinal in 0..self.entity_removal_count as usize {
-            let id = self.entity_removal_ids[ordinal] as usize;
-            if self.npc[id].as_ref().is_some_and(|npc| npc.cycle != cycle) {
-                self.npc[id] = None;
+            let Some(id) = self.entity_removal_ids.get(ordinal).copied() else {
+                break;
+            };
+            let id = id as usize;
+            if self
+                .npc
+                .get(id)
+                .and_then(|n| n.as_ref())
+                .is_some_and(|npc| npc.cycle != cycle)
+            {
+                set_slot(&mut self.npc, id, MAX_NPC_COUNT, None);
             }
         }
     }
@@ -251,11 +303,21 @@ impl Client {
             .expect("preflight checked the local player");
         let cache = &self.cache;
         let entity = if npc {
-            &mut self.npc[id].as_mut().expect(VISIBLE_ACTOR_377).entity
+            &mut self
+                .npc
+                .get_mut(id)
+                .and_then(|n| n.as_mut())
+                .expect(VISIBLE_ACTOR_377)
+                .entity
         } else if id == LOCAL_PLAYER_INDEX as usize {
             &mut self.local_player.as_mut().expect(VISIBLE_ACTOR_377).entity
         } else {
-            &mut self.players[id].as_mut().expect(VISIBLE_ACTOR_377).entity
+            &mut self
+                .players
+                .get_mut(id)
+                .and_then(|p| p.as_mut())
+                .expect(VISIBLE_ACTOR_377)
+                .entity
         };
         match *movement {
             ActorMovement377::Step {
@@ -283,7 +345,10 @@ impl Client {
         if id == LOCAL_PLAYER_INDEX as usize {
             self.local_player.as_mut().expect(VISIBLE_ACTOR_377)
         } else {
-            self.players[id].as_deref_mut().expect(VISIBLE_ACTOR_377)
+            self.players
+                .get_mut(id)
+                .and_then(|p| p.as_deref_mut())
+                .expect(VISIBLE_ACTOR_377)
         }
     }
 
@@ -295,8 +360,12 @@ impl Client {
             P::Appearance(appearance) => {
                 let cache = self.cache.clone();
                 apply_appearance_377(self.player_377(id), appearance, &cache);
-                self.player_appearance_buffer[id] =
-                    Some(Box::new(Packet::new(appearance.raw.wire.to_vec())));
+                set_slot(
+                    &mut self.player_appearance_buffer,
+                    id,
+                    MAX_PLAYER_COUNT,
+                    Some(Box::new(Packet::new(appearance.raw.wire.to_vec()))),
+                );
                 false
             }
             P::Animation { sequence, delay } => {
@@ -475,7 +544,11 @@ impl Client {
     /// Apply one NPC update block.
     pub(super) fn npc_block_377(&mut self, id: usize, block: &N<'_>) {
         let cycle = self.loop_cycle;
-        let npc = self.npc[id].as_mut().expect(VISIBLE_ACTOR_377);
+        let npc = self
+            .npc
+            .get_mut(id)
+            .and_then(|n| n.as_mut())
+            .expect(VISIBLE_ACTOR_377);
         match block {
             N::ChangeType { definition_id } => {
                 bind_npc_377(npc, *definition_id as usize, &self.cache)

@@ -207,9 +207,9 @@ fn client(content: &Content, centre: (i32, i32), lowmem: bool, world: bool) -> C
             c.map_build_ground_file.push(land);
             c.map_build_location_file.push(loc);
             c.map_build_ground_data
-                .push(content.maps.get(&land).cloned());
+                .push(content.maps.get(&land).cloned().map(Arc::from));
             c.map_build_location_data
-                .push(content.maps.get(&loc).cloned());
+                .push(content.maps.get(&loc).cloned().map(Arc::from));
         }
     }
     c.scene_state = 1;
@@ -480,7 +480,7 @@ fn second_bot_in_a_region_shares_its_base_and_focus_flips_leak_nothing() {
         .iter()
         .chain(&second.map_build_location_data)
         .flatten()
-        .map(Vec::capacity)
+        .map(|bytes| bytes.len())
         .sum();
     assert!(
         (second_bot as usize).saturating_sub(parked) <= 960 * 1024,

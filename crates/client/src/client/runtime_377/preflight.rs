@@ -147,7 +147,10 @@ impl Client {
         if self.local_player.is_none() {
             return Err("377 player frame without local player".into());
         }
-        for &id in &self.player_ids[..info.old_visible_count] {
+        let Some(ids) = self.player_ids.get(..info.old_visible_count) else {
+            return Err("377 player frame exceeds visible list".into());
+        };
+        for &id in ids {
             if self.players.get(id as usize).is_none_or(Option::is_none) {
                 return Err(format!("377 missing visible player {id}"));
             }
@@ -170,7 +173,10 @@ impl Client {
         if self.local_player.is_none() {
             return Err("377 NPC frame without local player".into());
         }
-        for &id in &self.npc_ids[..info.old_visible_count] {
+        let Some(ids) = self.npc_ids.get(..info.old_visible_count) else {
+            return Err("377 npc frame exceeds visible list".into());
+        };
+        for &id in ids {
             if self.npc.get(id as usize).is_none_or(Option::is_none) {
                 return Err(format!("377 missing visible NPC {id}"));
             }

@@ -267,7 +267,11 @@ pub(crate) fn ardy_cakes_scenario() -> Scenario {
             arm,
             Proof::ArrivedNear { x, z, .. } if x == ARDY_BANK.x && z == ARDY_BANK.z
         );
-        let mut step = bank_fletcher_watch(step_name, arm);
+        let mut step = if matches!(arm, Proof::ItemIdAny { .. }) {
+            bank_fletcher_watch_with_ticks(step_name, arm, ARDY_CAKES_BANK_WATCH_TICKS)
+        } else {
+            bank_fletcher_watch(step_name, arm)
+        };
         if bank_arrival {
             step.wait.budget_ticks = ARDY_CAKES_BANK_WATCH_TICKS;
         }

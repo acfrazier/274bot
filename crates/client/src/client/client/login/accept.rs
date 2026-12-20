@@ -146,7 +146,12 @@ fn reset_cold_login_state(client: &mut Client) {
     client.player_op = Default::default();
     client.player_op_priority = Default::default();
     let player = ClientPlayer::default();
-    client.players[LOCAL_PLAYER_INDEX as usize] = Some(Box::new(player.clone()));
+    set_slot(
+        &mut client.players,
+        LOCAL_PLAYER_INDEX as usize,
+        MAX_PLAYER_COUNT,
+        Some(Box::new(player.clone())),
+    );
     client.local_player = Some(player);
     finish_session(client);
 }

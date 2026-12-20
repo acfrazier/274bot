@@ -15,6 +15,8 @@ use crate::core::region_cache::LocWord;
 mod build;
 #[path = "scene_residency/loc_changes.rs"]
 mod loc_changes;
+#[path = "scene_residency/map_bytes_cache.rs"]
+mod map_bytes_cache;
 #[path = "scene_residency/objects.rs"]
 mod objects;
 #[path = "scene_residency/overlay.rs"]
@@ -26,5 +28,6 @@ mod residency;
 #[path = "scene_residency/types.rs"]
 mod types;
 
+pub(in crate::client::client) use map_bytes_cache::intern_map_square_bytes;
 pub use types::{DerivedSlot, GroundObjects};
 pub(in crate::client::client) use types::{LocSlot, TryMoveScratch};

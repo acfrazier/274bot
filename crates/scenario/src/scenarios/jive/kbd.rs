@@ -26,6 +26,7 @@ pub(crate) fn jive_kbd_scenario() -> Scenario {
         "givebank chaosrune 5000",
         "givebank firerune 500",
         "givebank 4dose2antipoison 20",
+        "givebank 4dose1antidragon 20",
         "givebank staff_of_fire 1",
         "givebank antidragonbreathshield 1",
         "givebank lawrune 200",
@@ -35,6 +36,7 @@ pub(crate) fn jive_kbd_scenario() -> Scenario {
         "give chaosrune 300",
         "give firerune 20",
         "give 4dose2antipoison 1",
+        "give 4dose1antidragon 1",
         "give lobster 20",
         "give lawrune 6",
     ] {
@@ -144,6 +146,7 @@ pub(crate) fn jive_kbd_scenario() -> Scenario {
 }
 
 const JIVE_KBD_INJECT: &[ScriptSettingInject] = &[
+    inj_bool("allow_wilderness", true),
     inj_str("loadout", JIVE_FOOD_LOADOUT),
     inj_str("combatStyle", "mage"),
     inj_str("staff", "Staff of fire"),

@@ -1,4 +1,5 @@
 //! The loc rows a snapshot publishes, shared by every snapshot of one client.
+use super::super::super::loc_cache;
 use super::super::*;
 use super::{api_layer, loc_view, LocViewRequest, LocWord, SceneSquare};
 use std::sync::Arc;
@@ -56,6 +57,21 @@ impl Snap<'_> {
             return;
         }
         if let Some(rows) = shared_rows(client, key) {
+            self.loc = rows;
+            return;
+        }
+        if let Some(global) = loc_cache::global_key(client, key) {
+            if let Some(rows) = loc_cache::lookup(&global) {
+                client.derived.set(rows.clone());
+                self.loc = rows;
+                return;
+            }
+            let rows = Arc::new(LocRows {
+                key: Some(key),
+                rows: build_rows(client, key),
+            });
+            loc_cache::insert(global, rows.clone());
+            client.derived.set(rows.clone());
             self.loc = rows;
             return;
         }

@@ -58,7 +58,9 @@ impl Renderer {
             };
             (player, crate::client::client::LOCAL_PLAYER_INDEX << 14)
         } else {
-            let player_id = client.player_ids[index];
+            let Some(&player_id) = client.player_ids.get(index) else {
+                return Ok(());
+            };
             let Some(player) = client
                 .players
                 .get_mut(player_id as usize)
@@ -192,7 +194,9 @@ impl Renderer {
         alwaysontop: bool,
     ) -> Result<(), RenderLimit> {
         for i in 0..client.npc_count as usize {
-            let npc_id = client.npc_ids[i];
+            let Some(&npc_id) = client.npc_ids.get(i) else {
+                break;
+            };
             let typecode = (npc_id << 14) + 0x2000_0000;
             let Some(npc) = client
                 .npc

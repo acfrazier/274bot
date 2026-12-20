@@ -38,7 +38,7 @@ impl Client {
         if index == LOCAL_PLAYER_INDEX as usize {
             self.local_player.as_mut()
         } else {
-            self.players[index].as_deref_mut()
+            self.players.get_mut(index).and_then(|p| p.as_deref_mut())
         }
     }
 
@@ -46,7 +46,7 @@ impl Client {
         if index == LOCAL_PLAYER_INDEX as usize {
             self.local_player.as_ref()
         } else {
-            self.players[index].as_deref()
+            self.players.get(index).and_then(|p| p.as_deref())
         }
     }
 
@@ -60,7 +60,12 @@ impl Client {
             appearance.pos = 0;
             player.set_appearance(&mut appearance, &cache);
         }
-        self.player_appearance_buffer[index] = Some(appearance);
+        set_slot(
+            &mut self.player_appearance_buffer,
+            index,
+            MAX_PLAYER_COUNT,
+            Some(appearance),
+        );
     }
 
     fn decode_extended_animation(&mut self, index: usize, buf: &mut Packet) {

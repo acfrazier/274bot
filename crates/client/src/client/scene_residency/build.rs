@@ -3,6 +3,7 @@
 //! `map_build` keeps a 3D world only when wanted; the simulation reads the
 //! base plus the client's loc overlay.
 use std::borrow::Cow;
+use std::hash::{Hash as _, Hasher as _};
 
 use super::types::*;
 use super::*;
@@ -48,7 +49,7 @@ impl Client {
             } else {
                 0
             },
-            data_digest: RegionKey::digest(
+            data_digest: Self::map_data_digest(
                 &self.map_build_index,
                 &self.map_build_ground_file,
                 &self.map_build_location_file,
@@ -58,23 +59,48 @@ impl Client {
         })
     }
 
+    fn map_data_digest(
+        index: &[i32],
+        ground_file: &[i32],
+        location_file: &[i32],
+        ground: &[Option<Arc<[u8]>>],
+        location: &[Option<Arc<[u8]>>],
+    ) -> u64 {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        index.hash(&mut hasher);
+        ground_file.hash(&mut hasher);
+        location_file.hash(&mut hasher);
+        ground.hash(&mut hasher);
+        location.hash(&mut hasher);
+        hasher.finish()
+    }
     fn map_archive(&self) -> Option<&Arc<crate::unpack::PreparedMapArchive>> {
         self.session_profile.as_ref()?.map_archive()
     }
 
-    fn read_map_files(&self, files: &[i32]) -> Vec<Option<Vec<u8>>> {
+    fn read_archive_square(
+        archive: &crate::unpack::PreparedMapArchive,
+        revision: ClientRevision,
+        is_location: bool,
+        file: i32,
+    ) -> Option<Arc<[u8]>> {
+        if file == -1 {
+            return None;
+        }
+        archive
+            .read(file)
+            .ok()
+            .flatten()
+            .map(|bytes| intern_map_square_bytes(revision, is_location, file, bytes))
+    }
+
+    fn read_map_files(&self, files: &[i32], is_location: bool) -> Vec<Option<Arc<[u8]>>> {
         let Some(archive) = self.map_archive() else {
             return vec![None; files.len()];
         };
         files
             .iter()
-            .map(|&file| {
-                if file == -1 {
-                    None
-                } else {
-                    archive.read(file).ok().flatten()
-                }
-            })
+            .map(|&file| Self::read_archive_square(archive, self.revision, is_location, file))
             .collect()
     }
 
@@ -87,8 +113,8 @@ impl Client {
                 location: Cow::Borrowed(&self.map_build_location_data),
             };
         }
-        let ground = self.read_map_files(&self.map_build_ground_file);
-        let location = self.read_map_files(&self.map_build_location_file);
+        let ground = self.read_map_files(&self.map_build_ground_file, false);
+        let location = self.read_map_files(&self.map_build_location_file, true);
         SquareData {
             ground: Cow::Owned(ground),
             location: Cow::Owned(location),

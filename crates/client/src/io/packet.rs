@@ -456,6 +456,7 @@ mod outbound_memory_tests {
             },
             revision,
         );
+        crate::client::client::seed_entity_arrays(&mut client);
         client.ingame = true;
         client.local_player = Some(ClientPlayer::at(5, 5));
         client.npc[7] = Some(Box::new(ClientNpc::at(5, 5)));

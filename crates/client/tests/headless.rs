@@ -73,7 +73,7 @@ fn stub_server(listener: TcpListener, close: mpsc::Receiver<()>) {
 
 /// One 64×64×4 map square of opcode-0 tiles: level-0 heights fall back to
 /// the perlin terrain, deeper levels step down 240 per level.
-fn perlin_ground() -> Vec<u8> {
+fn perlin_ground() -> Arc<[u8]> {
     let mut map = Packet::alloc(2);
     for _level in 0..4 {
         for _x in 0..64 {
@@ -82,7 +82,7 @@ fn perlin_ground() -> Vec<u8> {
             }
         }
     }
-    map.data().to_vec()
+    Arc::from(map.data())
 }
 
 /// A two-loc `.loc` stream for the centre square (region 6,6 → x_offset 32
@@ -90,12 +90,12 @@ fn perlin_ground() -> Vec<u8> {
 /// 1 a centrepiece (shape 10) at raw (10,10) → stx/stz 42. Both `anim` locs
 /// place without a model table, and the centrepiece is non-shadow so the
 /// documented sim-side shadow-radius decode stays off.
-fn loc_stream() -> Vec<u8> {
-    vec![
+fn loc_stream() -> Arc<[u8]> {
+    Arc::from(vec![
         0x01, 0x82, 0x09, 0x00, 0x00, // deltaId 1 → loc 0 at raw (8,8); info 0 = wall
         0x01, 0x82, 0x8b, 0x28, 0x00,
         0x00, // deltaId 1 → loc 1 at raw (10,10); info 0x28 = centrepiece
-    ]
+    ])
 }
 
 /// The typecode `addLoc` computes for a placement: `x + (z<<7) + (id<<14)

@@ -489,8 +489,11 @@ impl GpuBackend {
         if let Some(captured) = captured.filter(|_| did_submit) {
             r.texture_run_anims(core, captured.cycle);
             core.pick_count = r.pix3d.picked_count;
-            core.pick_typecodes
-                .copy_from_slice(&r.pix3d.picked_entity_typecode);
+            crate::client::client::copy_indexed_i32(
+                &mut core.pick_typecodes,
+                crate::client::client::PICK_CAPACITY,
+                &r.pix3d.picked_entity_typecode,
+            );
             prepared.mark_submitted();
             if admission == SceneAdmission::Rebuild {
                 self.last_rebuild_camera = Some(captured.rebuild_camera);

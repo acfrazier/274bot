@@ -493,7 +493,7 @@ fn merge_player(c: &Client, pid: i32) -> Option<&ClientPlayer> {
     if pid == c.self_slot {
         c.local_player.as_ref()
     } else {
-        c.players[pid as usize].as_deref()
+        c.players.get(pid as usize).and_then(|p| p.as_deref())
     }
 }
 
@@ -501,7 +501,9 @@ fn merge_player_mut(c: &mut Client, pid: i32) -> Option<&mut ClientPlayer> {
     if pid == c.self_slot {
         c.local_player.as_mut()
     } else {
-        c.players[pid as usize].as_deref_mut()
+        c.players
+            .get_mut(pid as usize)
+            .and_then(|p| p.as_deref_mut())
     }
 }
 

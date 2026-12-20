@@ -308,6 +308,7 @@ fn client(revision: ClientRevision, cache: Cache) -> Client {
         Arc::new(Vec::new()),
         revision,
     );
+    crate::client::client::seed_entity_arrays(&mut client);
     client.ingame = true;
     client.cam_x = 0;
     client.cam_y = 0;

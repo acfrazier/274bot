@@ -72,7 +72,10 @@ impl Client {
             ));
             let mut found = false;
             for i in 0..self.player_count as usize {
-                let index = self.player_ids[i] as usize;
+                let Some(index) = self.player_ids.get(i).copied() else {
+                    break;
+                };
+                let index = index as usize;
                 let player_route = self
                     .players
                     .get(index)

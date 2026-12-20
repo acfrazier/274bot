@@ -12,13 +12,13 @@ pub(super) struct EntityParts {
 
 fn entity_parts() -> EntityParts {
     EntityParts {
-        players: vec![None; MAX_PLAYER_COUNT],
-        npc: vec![None; MAX_NPC_COUNT],
-        player_ids: vec![0; MAX_PLAYER_COUNT],
-        npc_ids: vec![0; MAX_NPC_COUNT],
-        entity_removal_ids: vec![0; 1000],
-        entity_update_ids: vec![0; MAX_PLAYER_COUNT],
-        player_appearance_buffer: (0..MAX_PLAYER_COUNT).map(|_| None).collect(),
+        players: Vec::new(),
+        npc: Vec::new(),
+        player_ids: Vec::new(),
+        npc_ids: Vec::new(),
+        entity_removal_ids: Vec::new(),
+        entity_update_ids: Vec::new(),
+        player_appearance_buffer: Vec::new(),
     }
 }
 
@@ -80,8 +80,8 @@ pub(super) struct MapParts {
     pub(super) map_build_index: Vec<i32>,
     pub(super) map_build_ground_file: Vec<i32>,
     pub(super) map_build_location_file: Vec<i32>,
-    pub(super) map_build_ground_data: Vec<Option<Vec<u8>>>,
-    pub(super) map_build_location_data: Vec<Option<Vec<u8>>>,
+    pub(super) map_build_ground_data: Vec<Option<Arc<[u8]>>>,
+    pub(super) map_build_location_data: Vec<Option<Arc<[u8]>>>,
 }
 
 fn map_parts() -> MapParts {
@@ -186,7 +186,7 @@ pub(super) fn defaults() -> DefaultParts {
         try_move_path: Vec::new(),
         player_op: Default::default(),
         player_op_priority: Default::default(),
-        pick_typecodes: vec![0; 1000],
+        pick_typecodes: Vec::new(),
         fetch_retry_wait: Duration::from_secs(5),
         chat_interface: IfTypeMut::default(),
         gens: ClientGens::default(),

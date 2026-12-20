@@ -7,6 +7,10 @@ pub(crate) const MAX_NPC_COUNT: usize = 16384;
 
 pub(crate) const MENU_CAPACITY: usize = 500;
 
+pub(crate) const REMOVAL_CAPACITY: usize = 1000;
+
+pub(crate) const PICK_CAPACITY: usize = 1000;
+
 // Login version word comes from `self.revision.as_i32()` (274 default / 289 profile).
 
 /// Client code of the red "Click here to logout" control; `clientButton`

@@ -30,9 +30,10 @@ pub(super) fn overlay_entity<'a>(
         });
     }
     if index < player_count {
+        let &player_id = client.player_ids.get(index as usize)?;
         let player = client
             .players
-            .get(client.player_ids[index as usize] as usize)
+            .get(player_id as usize)
             .and_then(|player| player.as_ref())?;
         return Some(OverlayEntity {
             entity: &player.entity,
@@ -44,9 +45,10 @@ pub(super) fn overlay_entity<'a>(
             npc_type: None,
         });
     }
+    let &npc_id = client.npc_ids.get((index - player_count) as usize)?;
     let npc = client
         .npc
-        .get(client.npc_ids[(index - player_count) as usize] as usize)
+        .get(npc_id as usize)
         .and_then(|npc| npc.as_ref())?;
     Some(OverlayEntity {
         entity: &npc.entity,

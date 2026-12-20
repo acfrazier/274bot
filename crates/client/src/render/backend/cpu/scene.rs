@@ -316,8 +316,11 @@ fn draw_scene_overlays(
     // consumes the picks in the same pass (task-2b fix round 1; the old
     // end-of-frame copy was one frame stale).
     core.pick_count = r.pix3d.picked_count;
-    core.pick_typecodes
-        .copy_from_slice(&r.pix3d.picked_entity_typecode);
+    crate::client::client::copy_indexed_i32(
+        &mut core.pick_typecodes,
+        crate::client::client::PICK_CAPACITY,
+        &r.pix3d.picked_entity_typecode,
+    );
     r.other_overlays(core)?;
 
     // TS 4252-4257: restore the pre-jitter eye.

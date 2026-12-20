@@ -28,7 +28,9 @@ impl Renderer {
         player_count: i32,
         surface: &mut Pix2D,
     ) {
-        let npc_id = client.npc_ids[(index - player_count) as usize];
+        let Some(&npc_id) = client.npc_ids.get((index - player_count) as usize) else {
+            return;
+        };
         if let Some(npc_type) = view.npc_type {
             self.draw_npc_headicon(client, view.entity, npc_type, surface);
         }
@@ -90,7 +92,7 @@ impl Renderer {
         };
         if index >= 0
             && client.hint_type == 10
-            && client.hint_player == client.player_ids[index as usize]
+            && client.player_ids.get(index as usize) == Some(&client.hint_player)
         {
             self.draw_player_hint(client, view.entity, y, surface);
         }

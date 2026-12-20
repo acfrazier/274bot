@@ -8,6 +8,7 @@ pub(crate) use client_imports::*;
 pub(crate) use constants::*;
 pub(crate) use construction_state::*;
 pub(crate) use core::*;
+pub use helpers::seed_entity_arrays;
 pub(crate) use helpers::*;
 
 pub struct Client {
@@ -301,8 +302,8 @@ pub struct Client {
     pub map_build_index: Vec<i32>,
     pub map_build_ground_file: Vec<i32>,
     pub map_build_location_file: Vec<i32>,
-    pub map_build_ground_data: Vec<Option<Vec<u8>>>,
-    pub map_build_location_data: Vec<Option<Vec<u8>>>,
+    pub map_build_ground_data: Vec<Option<Arc<[u8]>>>,
+    pub map_build_location_data: Vec<Option<Arc<[u8]>>>,
 
     pub use_mode: i32,
     pub target_mode: i32,
@@ -690,7 +691,7 @@ mod scene_residency;
 #[path = "zone_289.rs"]
 mod zone_289;
 
-use scene_residency::LocSlot;
+use scene_residency::{intern_map_square_bytes, LocSlot};
 pub use scene_residency::{DerivedSlot, GroundObjects};
 mod action_items;
 mod action_locs;
@@ -710,6 +711,9 @@ mod construction_state;
 mod core;
 mod entities;
 mod entities_npc;
+#[cfg(test)]
+#[path = "entity_arrays_tests.rs"]
+mod entity_arrays_tests;
 mod helpers;
 mod ifaces;
 mod init;

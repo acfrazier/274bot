@@ -16,12 +16,13 @@ impl Client {
         self.get_npc_pos_extended(buf);
 
         for i in 0..self.entity_removal_count as usize {
-            let index = self.entity_removal_ids[i] as usize;
-            if index < self.npc.len() {
-                if let Some(npc) = &self.npc[index] {
-                    if npc.cycle != self.loop_cycle {
-                        self.npc[index] = None;
-                    }
+            let Some(index) = self.entity_removal_ids.get(i).copied() else {
+                break;
+            };
+            let index = index as usize;
+            if let Some(npc) = self.npc.get(index).and_then(|n| n.as_ref()) {
+                if npc.cycle != self.loop_cycle {
+                    set_slot(&mut self.npc, index, MAX_NPC_COUNT, None);
                 }
             }
         }
@@ -37,7 +38,10 @@ impl Client {
         }
 
         for i in 0..self.npc_count as usize {
-            let index = self.npc_ids[i] as usize;
+            let Some(index) = self.npc_ids.get(i).copied() else {
+                break;
+            };
+            let index = index as usize;
             if self.npc.get(index).is_none_or(|n| n.is_none()) {
                 eprintln!(
                     "T2 - {} null entry in npc list - pos:{} size:{}",
@@ -71,13 +75,24 @@ impl Client {
             return;
         }
         for i in count as usize..self.npc_count as usize {
-            self.entity_removal_ids[self.entity_removal_count as usize] = self.npc_ids[i];
+            let Some(id) = self.npc_ids.get(i).copied() else {
+                break;
+            };
+            set_indexed_i32(
+                &mut self.entity_removal_ids,
+                self.entity_removal_count as usize,
+                REMOVAL_CAPACITY,
+                id,
+            );
             self.entity_removal_count += 1;
         }
     }
 
     fn decode_npc_old_vis(&mut self, i: usize, buf: &mut Packet) {
-        let index = self.npc_ids[i] as usize;
+        let Some(index) = self.npc_ids.get(i).copied() else {
+            return;
+        };
+        let index = index as usize;
         if buf.gbit(1) == 0 {
             self.retain_npc(index);
             return;
@@ -90,7 +105,7 @@ impl Client {
             1 => {
                 self.retain_npc(index);
                 let walk_dir = buf.gbit(3);
-                if let Some(npc) = self.npc[index].as_mut() {
+                if let Some(npc) = self.npc.get_mut(index).and_then(|n| n.as_mut()) {
                     npc.move_code(&self.cache, false, walk_dir);
                 }
                 self.read_npc_extended_update(index, buf);
@@ -98,33 +113,42 @@ impl Client {
             2 => {
                 self.retain_npc(index);
                 let walk_dir = buf.gbit(3);
-                if let Some(npc) = self.npc[index].as_mut() {
+                if let Some(npc) = self.npc.get_mut(index).and_then(|n| n.as_mut()) {
                     npc.move_code(&self.cache, true, walk_dir);
                 }
                 let run_dir = buf.gbit(3);
-                if let Some(npc) = self.npc[index].as_mut() {
+                if let Some(npc) = self.npc.get_mut(index).and_then(|n| n.as_mut()) {
                     npc.move_code(&self.cache, true, run_dir);
                 }
                 self.read_npc_extended_update(index, buf);
             }
             _ => {
-                self.entity_removal_ids[self.entity_removal_count as usize] = index as i32;
+                set_indexed_i32(
+                    &mut self.entity_removal_ids,
+                    self.entity_removal_count as usize,
+                    REMOVAL_CAPACITY,
+                    index as i32,
+                );
                 self.entity_removal_count += 1;
             }
         }
     }
 
     fn retain_npc(&mut self, index: usize) {
-        self.npc_ids[self.npc_count as usize] = index as i32;
+        set_indexed_i32(
+            &mut self.npc_ids,
+            self.npc_count as usize,
+            MAX_NPC_COUNT,
+            index as i32,
+        );
         self.npc_count += 1;
-        if let Some(npc) = self.npc[index].as_mut() {
+        if let Some(npc) = self.npc.get_mut(index).and_then(|n| n.as_mut()) {
             npc.cycle = self.loop_cycle;
         }
     }
 
     fn mark_npc_update(&mut self, index: usize) {
-        self.entity_update_ids[self.entity_update_count as usize] = index as i32;
-        self.entity_update_count += 1;
+        self.mark_update(index);
     }
 
     fn read_npc_extended_update(&mut self, index: usize, buf: &mut Packet) {
@@ -140,7 +164,9 @@ impl Client {
                 break;
             }
             let index = index as usize;
-            self.npc[index].get_or_insert_with(|| Box::new(ClientNpc::default()));
+            ensure_slot(&mut self.npc, index, MAX_NPC_COUNT, || {
+                Box::new(ClientNpc::default())
+            });
             self.retain_npc(index);
             self.set_npc_type_from_bits(index, buf);
             self.move_new_npc(index, buf);
@@ -151,7 +177,7 @@ impl Client {
 
     fn set_npc_type_from_bits(&mut self, index: usize, buf: &mut Packet) {
         let type_id = buf.gbit(11);
-        if let Some(npc) = self.npc[index].as_mut() {
+        if let Some(npc) = self.npc.get_mut(index).and_then(|n| n.as_mut()) {
             if type_id >= 0 && (type_id as usize) < self.cache.npcs.len() {
                 let r#type = self.cache.npc(type_id as usize);
                 npc.r#type = Some(type_id as usize);
@@ -181,7 +207,7 @@ impl Client {
         }
         let jump = buf.gbit(1);
         if let Some(local) = &self.local_player {
-            if let Some(npc) = self.npc[index].as_mut() {
+            if let Some(npc) = self.npc.get_mut(index).and_then(|n| n.as_mut()) {
                 npc.teleport(
                     &self.cache,
                     jump == 1,
@@ -194,8 +220,11 @@ impl Client {
 
     pub(crate) fn get_npc_pos_extended(&mut self, buf: &mut Packet) {
         for i in 0..self.entity_update_count as usize {
-            let id = self.entity_update_ids[i] as usize;
-            if self.npc[id].is_none() {
+            let Some(id) = self.entity_update_ids.get(i).copied() else {
+                break;
+            };
+            let id = id as usize;
+            if self.npc.get(id).is_none_or(|n| n.is_none()) {
                 continue;
             }
             let mask = buf.g1();

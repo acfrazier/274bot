@@ -1444,6 +1444,7 @@ fn busy_ship_glider_modal_minimenu_layers_are_current() {
         members: true,
         lowmem: false,
     });
+    crate::client::client::seed_entity_arrays(&mut core);
     renderer.prepare_game(&mut core);
     renderer.media = std::sync::Arc::new(media);
     install_ship_glider_modal_fixture(&mut core);
@@ -1586,6 +1587,7 @@ fn cpu_freeze_ship_glider_modal_minimenu_layers_are_current() {
         members: true,
         lowmem: false,
     });
+    crate::client::client::seed_entity_arrays(&mut core);
     renderer.prepare_game(&mut core);
     renderer.media = std::sync::Arc::new(media);
     install_ship_glider_modal_fixture(&mut core);

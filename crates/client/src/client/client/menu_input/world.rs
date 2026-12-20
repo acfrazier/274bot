@@ -35,7 +35,10 @@ impl Client {
         }
         let mut last_typecode = -1i32;
         for picked in 0..self.pick_count {
-            let pick = WorldPick::new(self.pick_typecodes[picked as usize]);
+            let Some(&typecode) = self.pick_typecodes.get(picked as usize) else {
+                break;
+            };
+            let pick = WorldPick::new(typecode);
             if pick.typecode == last_typecode {
                 continue;
             }
@@ -138,7 +141,9 @@ impl Client {
 
     fn add_stacked_npc_options(&mut self, pick: WorldPick, npc_x: i32, npc_z: i32) {
         for i in 0..self.npc_count {
-            let id = self.npc_ids[i as usize];
+            let Some(id) = self.npc_ids.get(i as usize).copied() else {
+                break;
+            };
             if id == pick.type_id {
                 continue;
             }
@@ -183,7 +188,9 @@ impl Client {
 
     fn add_player_tile_npcs(&mut self, pick: WorldPick, player_x: i32, player_z: i32) {
         for i in 0..self.npc_count {
-            let id = self.npc_ids[i as usize];
+            let Some(id) = self.npc_ids.get(i as usize).copied() else {
+                break;
+            };
             let Some((other_type, other_x, other_z)) = self
                 .npc
                 .get(id as usize)
@@ -209,7 +216,9 @@ impl Client {
 
     fn add_tile_players(&mut self, pick: WorldPick, player_x: i32, player_z: i32) {
         for i in 0..self.player_count {
-            let id = self.player_ids[i as usize];
+            let Some(id) = self.player_ids.get(i as usize).copied() else {
+                break;
+            };
             if id == pick.type_id {
                 continue;
             }

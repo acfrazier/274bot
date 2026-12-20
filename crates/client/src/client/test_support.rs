@@ -1,3 +1,4 @@
+use crate::client::client::seed_entity_arrays;
 use crate::client::{Client, ClientConfig, ClientRevision};
 use crate::test_support::IsolatedEnvironment;
 use std::net::SocketAddr;
@@ -20,7 +21,8 @@ pub(crate) fn isolated_client_with_game_server(
     config.port = environment.game_port();
     config.cache_dir = environment.cache_dir();
     let (http_port, _) = environment.http_endpoint();
-    let client = Client::new_with_revision_and_http_port(config, revision, http_port);
+    let mut client = Client::new_with_revision_and_http_port(config, revision, http_port);
+    seed_entity_arrays(&mut client);
     (client, environment)
 }
 

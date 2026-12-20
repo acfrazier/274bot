@@ -15,12 +15,13 @@ impl Client {
         self.get_player_pos_extended(buf);
 
         for i in 0..self.entity_removal_count as usize {
-            let index = self.entity_removal_ids[i] as usize;
-            if index < self.players.len() {
-                if let Some(player) = &self.players[index] {
-                    if player.cycle != self.loop_cycle {
-                        self.players[index] = None;
-                    }
+            let Some(index) = self.entity_removal_ids.get(i).copied() else {
+                break;
+            };
+            let index = index as usize;
+            if let Some(player) = self.players.get(index).and_then(|p| p.as_ref()) {
+                if player.cycle != self.loop_cycle {
+                    set_slot(&mut self.players, index, MAX_PLAYER_COUNT, None);
                 }
             }
         }
@@ -36,7 +37,10 @@ impl Client {
         }
 
         for i in 0..self.player_count as usize {
-            let index = self.player_ids[i] as usize;
+            let Some(index) = self.player_ids.get(i).copied() else {
+                break;
+            };
+            let index = index as usize;
             if self.players.get(index).is_none_or(|p| p.is_none()) {
                 eprintln!(
                     "T2 - {} null entry in pl list - pos:{} size:{}",
@@ -105,7 +109,16 @@ impl Client {
     }
 
     fn mark_entity_update(&mut self, index: usize) {
-        self.entity_update_ids[self.entity_update_count as usize] = index as i32;
+        self.mark_update(index);
+    }
+
+    pub(crate) fn mark_update(&mut self, index: usize) {
+        set_indexed_i32(
+            &mut self.entity_update_ids,
+            self.entity_update_count as usize,
+            MAX_PLAYER_COUNT,
+            index as i32,
+        );
         self.entity_update_count += 1;
     }
 
@@ -129,13 +142,24 @@ impl Client {
             return;
         }
         for i in count as usize..self.player_count as usize {
-            self.entity_removal_ids[self.entity_removal_count as usize] = self.player_ids[i];
+            let Some(id) = self.player_ids.get(i).copied() else {
+                break;
+            };
+            set_indexed_i32(
+                &mut self.entity_removal_ids,
+                self.entity_removal_count as usize,
+                REMOVAL_CAPACITY,
+                id,
+            );
             self.entity_removal_count += 1;
         }
     }
 
     fn decode_player_old_vis(&mut self, i: usize, buf: &mut Packet) {
-        let index = self.player_ids[i] as usize;
+        let Some(index) = self.player_ids.get(i).copied() else {
+            return;
+        };
+        let index = index as usize;
         if buf.gbit(1) == 0 {
             self.retain_player(index);
             return;
@@ -148,7 +172,7 @@ impl Client {
             1 => {
                 self.retain_player(index);
                 let walk_dir = buf.gbit(3);
-                if let Some(player) = self.players[index].as_mut() {
+                if let Some(player) = self.players.get_mut(index).and_then(|p| p.as_mut()) {
                     player.move_code(&self.cache, false, walk_dir);
                 }
                 self.read_extended_update(index, buf);
@@ -156,26 +180,36 @@ impl Client {
             2 => {
                 self.retain_player(index);
                 let walk_dir = buf.gbit(3);
-                if let Some(player) = self.players[index].as_mut() {
+                if let Some(player) = self.players.get_mut(index).and_then(|p| p.as_mut()) {
                     player.move_code(&self.cache, true, walk_dir);
                 }
                 let run_dir = buf.gbit(3);
-                if let Some(player) = self.players[index].as_mut() {
+                if let Some(player) = self.players.get_mut(index).and_then(|p| p.as_mut()) {
                     player.move_code(&self.cache, true, run_dir);
                 }
                 self.read_extended_update(index, buf);
             }
             _ => {
-                self.entity_removal_ids[self.entity_removal_count as usize] = index as i32;
+                set_indexed_i32(
+                    &mut self.entity_removal_ids,
+                    self.entity_removal_count as usize,
+                    REMOVAL_CAPACITY,
+                    index as i32,
+                );
                 self.entity_removal_count += 1;
             }
         }
     }
 
     fn retain_player(&mut self, index: usize) {
-        self.player_ids[self.player_count as usize] = index as i32;
+        set_indexed_i32(
+            &mut self.player_ids,
+            self.player_count as usize,
+            MAX_PLAYER_COUNT,
+            index as i32,
+        );
         self.player_count += 1;
-        if let Some(player) = self.players[index].as_mut() {
+        if let Some(player) = self.players.get_mut(index).and_then(|p| p.as_mut()) {
             player.cycle = self.loop_cycle;
         }
     }
@@ -202,14 +236,26 @@ impl Client {
     }
 
     fn restore_player_appearance(&mut self, index: usize) {
-        if self.players[index].is_none() {
-            self.players[index] = Some(Box::new(ClientPlayer::default()));
-            if let Some(appearance) = self.player_appearance_buffer[index].take() {
-                if let Some(player) = self.players[index].as_mut() {
+        if index >= MAX_PLAYER_COUNT {
+            return;
+        }
+        if self.players.get(index).is_none_or(|p| p.is_none()) {
+            ensure_slot(&mut self.players, index, MAX_PLAYER_COUNT, || {
+                Box::new(ClientPlayer::default())
+            });
+            if let Some(appearance) =
+                take_slot(&mut self.player_appearance_buffer, index, MAX_PLAYER_COUNT)
+            {
+                if let Some(player) = self.players.get_mut(index).and_then(|p| p.as_mut()) {
                     let mut appearance = appearance;
                     appearance.pos = 0;
                     player.set_appearance(&mut appearance, &self.cache);
-                    self.player_appearance_buffer[index] = Some(appearance);
+                    set_slot(
+                        &mut self.player_appearance_buffer,
+                        index,
+                        MAX_PLAYER_COUNT,
+                        Some(appearance),
+                    );
                 }
             }
         }
@@ -226,7 +272,7 @@ impl Client {
         }
         let jump = buf.gbit(1);
         if let Some(local) = &self.local_player {
-            if let Some(player) = self.players[index].as_mut() {
+            if let Some(player) = self.players.get_mut(index).and_then(|p| p.as_mut()) {
                 player.teleport(
                     &self.cache,
                     jump == 1,
@@ -239,8 +285,11 @@ impl Client {
 
     pub(crate) fn get_player_pos_extended(&mut self, buf: &mut Packet) {
         for i in 0..self.entity_update_count as usize {
-            let index = self.entity_update_ids[i] as usize;
-            if self.players[index].is_none() {
+            let Some(index) = self.entity_update_ids.get(i).copied() else {
+                break;
+            };
+            let index = index as usize;
+            if self.players.get(index).is_none_or(|p| p.is_none()) {
                 continue;
             }
 

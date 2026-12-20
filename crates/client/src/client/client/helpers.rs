@@ -101,6 +101,117 @@ pub(crate) fn grow_write(table: &mut Vec<i32>, id: i32, value: i32) {
     table[index] = value;
 }
 
+pub(crate) fn ensure_index<T, F>(
+    table: &mut Vec<T>,
+    index: usize,
+    max: usize,
+    make: F,
+) -> Option<&mut T>
+where
+    F: FnMut() -> T,
+{
+    if index >= max {
+        return None;
+    }
+    if index >= table.len() {
+        table.resize_with(index + 1, make);
+    }
+    table.get_mut(index)
+}
+
+pub(crate) fn ensure_slot<T, F>(
+    table: &mut Vec<Option<Box<T>>>,
+    index: usize,
+    max: usize,
+    make: F,
+) -> Option<&mut Option<Box<T>>>
+where
+    F: FnOnce() -> Box<T>,
+{
+    if index >= max {
+        return None;
+    }
+    if index >= table.len() {
+        table.resize_with(index + 1, || None);
+    }
+    let slot = table.get_mut(index)?;
+    if slot.is_none() {
+        *slot = Some(make());
+    }
+    Some(slot)
+}
+
+pub(crate) fn set_indexed_i32(table: &mut Vec<i32>, index: usize, max: usize, value: i32) {
+    if index >= max {
+        return;
+    }
+    if index >= table.len() {
+        table.resize(index + 1, 0);
+    }
+    table[index] = value;
+}
+
+pub(crate) fn copy_indexed_i32(table: &mut Vec<i32>, max: usize, source: &[i32]) {
+    for (index, &value) in source.iter().enumerate() {
+        if index >= max {
+            break;
+        }
+        set_indexed_i32(table, index, max, value);
+    }
+}
+
+pub(crate) fn set_slot<T>(
+    table: &mut Vec<Option<Box<T>>>,
+    index: usize,
+    max: usize,
+    value: Option<Box<T>>,
+) {
+    if index >= max {
+        return;
+    }
+    if index >= table.len() {
+        table.resize_with(index + 1, || None);
+    }
+    table[index] = value;
+}
+
+pub(crate) fn take_slot<T>(
+    table: &mut Vec<Option<Box<T>>>,
+    index: usize,
+    max: usize,
+) -> Option<Box<T>> {
+    ensure_index(table, index, max, || None).and_then(|slot| slot.take())
+}
+
+pub fn seed_entity_arrays(client: &mut super::Client) {
+    seed_entity_arrays_bounded(
+        client,
+        MAX_NPC_COUNT,
+        MAX_PLAYER_COUNT,
+        REMOVAL_CAPACITY,
+        PICK_CAPACITY,
+    )
+}
+
+pub fn seed_entity_arrays_bounded(
+    client: &mut super::Client,
+    npc_max: usize,
+    player_max: usize,
+    removal_max: usize,
+    pick_max: usize,
+) {
+    client.npc.resize_with(npc_max, || None);
+    client.players.resize_with(player_max, || None);
+    client.player_ids.resize(player_max, 0);
+    client.npc_ids.resize(npc_max, 0);
+    client.entity_removal_ids.resize(removal_max, 0);
+    client.entity_update_ids.resize(player_max, 0);
+    client
+        .player_appearance_buffer
+        .resize_with(player_max, || None);
+    client.pick_typecodes.resize(pick_max, 0);
+}
+
 /// Stand-in for Java `(int)(Math.random() * 99999999)`: a non-negative
 /// value below 100_000_000 for the login Isaac seed.
 pub(crate) fn login_random() -> i32 {

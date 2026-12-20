@@ -219,7 +219,8 @@ impl Client {
                         self.map_build_index[i] & 0xff
                     );
                 }
-                self.map_build_ground_data[i] = Some(data);
+                self.map_build_ground_data[i] =
+                    Some(intern_map_square_bytes(self.revision, false, file, data));
                 return;
             }
             if self.map_build_location_file[i] == file {
@@ -230,7 +231,8 @@ impl Client {
                         self.map_build_index[i] & 0xff
                     );
                 }
-                self.map_build_location_data[i] = Some(data);
+                self.map_build_location_data[i] =
+                    Some(intern_map_square_bytes(self.revision, true, file, data));
                 return;
             }
         }

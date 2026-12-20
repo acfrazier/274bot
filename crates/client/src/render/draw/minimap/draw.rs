@@ -199,7 +199,9 @@ impl Renderer {
         surface: &mut Pix2D,
     ) {
         for i in 0..client.npc_count as usize {
-            let npc_id = client.npc_ids[i];
+            let Some(&npc_id) = client.npc_ids.get(i) else {
+                break;
+            };
             let Some(npc) = client.npc.get(npc_id as usize).and_then(|n| n.as_deref()) else {
                 continue;
             };
@@ -232,7 +234,9 @@ impl Renderer {
         surface: &mut Pix2D,
     ) {
         for i in 0..client.player_count as usize {
-            let player_id = client.player_ids[i];
+            let Some(&player_id) = client.player_ids.get(i) else {
+                break;
+            };
             let Some(player) = client
                 .players
                 .get(player_id as usize)
@@ -350,10 +354,11 @@ impl Renderer {
         rotation: MapRotation,
         surface: &mut Pix2D,
     ) {
-        if client.hint_npc < 0 || client.hint_npc as usize >= client.npc.len() {
-            return;
-        }
-        if let Some(npc) = client.npc[client.hint_npc as usize].as_ref() {
+        if let Some(npc) = client
+            .npc
+            .get(client.hint_npc as usize)
+            .and_then(|n| n.as_ref())
+        {
             let point = (
                 (npc.x / 32) - (player_x / 32),
                 (npc.z / 32) - (player_z / 32),
@@ -376,10 +381,11 @@ impl Renderer {
         rotation: MapRotation,
         surface: &mut Pix2D,
     ) {
-        if client.hint_player < 0 || client.hint_player as usize >= client.players.len() {
-            return;
-        }
-        if let Some(player) = client.players[client.hint_player as usize].as_ref() {
+        if let Some(player) = client
+            .players
+            .get(client.hint_player as usize)
+            .and_then(|p| p.as_ref())
+        {
             let point = (
                 (player.x / 32) - (player_x / 32),
                 (player.z / 32) - (player_z / 32),

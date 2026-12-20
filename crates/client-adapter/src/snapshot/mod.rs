@@ -26,10 +26,14 @@ use crate::obj_names::item_def_from_obj;
 mod client_adapter_cache;
 mod config_models;
 mod decode;
+mod loc_cache;
 
 #[cfg(test)]
 #[path = "gate_split_tests.rs"]
 mod gate_split_tests;
+#[cfg(test)]
+#[path = "loc_cache_tests.rs"]
+mod loc_cache_tests;
 mod rebuild;
 mod varbit;
 

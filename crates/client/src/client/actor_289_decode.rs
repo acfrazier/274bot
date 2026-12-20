@@ -1,4 +1,4 @@
-use super::super::{Client, LOCAL_PLAYER_INDEX};
+use super::super::{Client, LOCAL_PLAYER_INDEX, MAX_NPC_COUNT, MAX_PLAYER_COUNT, REMOVAL_CAPACITY};
 use super::{bit, bytes, optional_id, signed5, ActorFrame, Appearance, Mask, Movement};
 use crate::io::Packet;
 use crate::wordfilter::WordPack;
@@ -31,10 +31,10 @@ pub(super) fn decode(c: &Client, npc: bool, p: &mut Packet) -> ActorFrame {
     decode_new_actors(c, npc, p, &mut frame, &mut updates);
     p.gbit_end();
     assert!(frame.retained.len() <= ids.len());
-    assert!(frame.removed.len() <= c.entity_removal_ids.len());
-    assert!(updates.len() <= c.entity_update_ids.len());
+    assert!(frame.removed.len() <= REMOVAL_CAPACITY);
+    assert!(updates.len() <= MAX_PLAYER_COUNT);
     for &id in &frame.removed {
-        assert!(id >= 0 && (id as usize) < if npc { c.npc.len() } else { c.players.len() });
+        assert!(id >= 0 && (id as usize) < if npc { MAX_NPC_COUNT } else { MAX_PLAYER_COUNT });
     }
     for index in updates {
         let operations = decode_actor_mask(npc, p);
@@ -148,15 +148,16 @@ fn decode_new_actors(
             break;
         }
         let index = id as usize;
-        assert!(index < if npc { c.npc.len() } else { c.players.len() });
+        assert!(index < if npc { MAX_NPC_COUNT } else { MAX_PLAYER_COUNT });
         let npc_type = if npc { Some(bit(p, 11) as usize) } else { None };
         let dx = signed5(p);
         let dz = signed5(p);
         let jump = bit(p, 1) != 0;
         let extended = bit(p, 1) != 0;
-        let appearance = if !npc && c.players[index].is_none() {
-            c.player_appearance_buffer[index]
-                .as_ref()
+        let appearance = if !npc && c.players.get(index).is_none_or(|p| p.is_none()) {
+            c.player_appearance_buffer
+                .get(index)
+                .and_then(|p| p.as_ref())
                 .map(|p| Appearance::decode(p.data().to_vec()))
         } else {
             None

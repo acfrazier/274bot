@@ -2,7 +2,10 @@
 //! 139/212/185/172/153/128 and 187/226/124/222 (see cleanup-d-report).
 //! Decode borrows Client immutably; apply never reads a packet. Only wire
 //! operations/appearance values are staged, never actors, worlds or models.
-use super::{Client, ClientNpc, ClientPlayer, R289Publication, LOCAL_PLAYER_INDEX};
+use super::{
+    copy_indexed_i32, ensure_slot, set_indexed_i32, set_slot, Client, ClientNpc, ClientPlayer,
+    R289Publication, LOCAL_PLAYER_INDEX, MAX_NPC_COUNT, MAX_PLAYER_COUNT, REMOVAL_CAPACITY,
+};
 use crate::config::Cache;
 use crate::dash3d::client_entity::ClientEntity;
 use crate::dash3d::client_player::recol1d;
@@ -283,16 +286,29 @@ fn apply_movement(c: &mut Client, npc: bool, index: usize, movement: Movement) {
                 .expect("decode checked the local origin of every new actor");
             let (x, z) = (local.route_x[0] + dx, local.route_z[0] + dz);
             if npc {
-                let npc = c.npc[index].get_or_insert_with(|| Box::new(ClientNpc::default()));
+                let Some(npc) = ensure_slot(&mut c.npc, index, MAX_NPC_COUNT, || {
+                    Box::new(ClientNpc::default())
+                })
+                .and_then(|slot| slot.as_mut()) else {
+                    return;
+                };
                 let npc_type = npc_type.expect("decode reads a type for every new NPC");
                 bind_type(npc, npc_type, &c.cache);
                 npc.teleport(&c.cache, jump, x, z);
             } else {
-                let player =
-                    c.players[index].get_or_insert_with(|| Box::new(ClientPlayer::default()));
+                let Some(player) = ensure_slot(&mut c.players, index, MAX_PLAYER_COUNT, || {
+                    Box::new(ClientPlayer::default())
+                })
+                .and_then(|slot| slot.as_mut()) else {
+                    return;
+                };
                 if let Some(appearance) = appearance {
-                    c.player_appearance_buffer[index] =
-                        Some(Box::new(appearance.apply(player, &c.cache)));
+                    set_slot(
+                        &mut c.player_appearance_buffer,
+                        index,
+                        MAX_PLAYER_COUNT,
+                        Some(Box::new(appearance.apply(player, &c.cache))),
+                    );
                 }
                 player.teleport(&c.cache, jump, x, z);
             }
@@ -319,17 +335,17 @@ fn apply_movement(c: &mut Client, npc: bool, index: usize, movement: Movement) {
 fn update_actor_lists(c: &mut Client, npc: bool, retained: &[i32]) {
     if npc {
         c.npc_count = retained.len() as i32;
-        c.npc_ids[..retained.len()].copy_from_slice(retained);
+        copy_indexed_i32(&mut c.npc_ids, MAX_NPC_COUNT, retained);
     } else {
         c.player_count = retained.len() as i32;
-        c.player_ids[..retained.len()].copy_from_slice(retained);
+        copy_indexed_i32(&mut c.player_ids, MAX_PLAYER_COUNT, retained);
         c.awaiting_player_info = false;
     }
 }
 
 fn update_removal_list(c: &mut Client, npc: bool, removed: &[i32]) {
     c.entity_removal_count = removed.len() as i32;
-    c.entity_removal_ids[..removed.len()].copy_from_slice(removed);
+    copy_indexed_i32(&mut c.entity_removal_ids, REMOVAL_CAPACITY, removed);
     let _ = npc;
 }
 
@@ -341,7 +357,7 @@ fn apply_update_masks(
 ) -> R289Publication {
     c.entity_update_count = masks.len() as i32;
     for (i, (index, actor_masks)) in masks.into_iter().enumerate() {
-        c.entity_update_ids[i] = index as i32;
+        set_indexed_i32(&mut c.entity_update_ids, i, MAX_PLAYER_COUNT, index as i32);
         for mask in actor_masks {
             publication.chat |= apply_mask(c, npc, index, mask);
         }
@@ -353,11 +369,20 @@ fn apply_removals(c: &mut Client, npc: bool, removed: Vec<i32>, cycle: i32) {
     for id in removed {
         let id = id as usize;
         if npc {
-            if c.npc[id].as_ref().is_some_and(|n| n.cycle != cycle) {
-                c.npc[id] = None;
+            if c.npc
+                .get(id)
+                .and_then(|n| n.as_ref())
+                .is_some_and(|n| n.cycle != cycle)
+            {
+                set_slot(&mut c.npc, id, MAX_NPC_COUNT, None);
             }
-        } else if c.players[id].as_ref().is_some_and(|p| p.cycle != cycle) {
-            c.players[id] = None;
+        } else if c
+            .players
+            .get(id)
+            .and_then(|p| p.as_ref())
+            .is_some_and(|p| p.cycle != cycle)
+        {
+            set_slot(&mut c.players, id, MAX_PLAYER_COUNT, None);
         }
     }
 }
@@ -368,18 +393,31 @@ const ACTOR_PRESENT: &str = "actor frame addresses only present actors";
 
 fn actor(c: &mut Client, npc: bool, index: usize) -> &mut ClientEntity {
     if npc {
-        &mut c.npc[index].as_mut().expect(ACTOR_PRESENT).entity
+        &mut c
+            .npc
+            .get_mut(index)
+            .and_then(|n| n.as_mut())
+            .expect(ACTOR_PRESENT)
+            .entity
     } else if index == LOCAL_PLAYER_INDEX as usize {
         &mut c.local_player.as_mut().expect(ACTOR_PRESENT).entity
     } else {
-        &mut c.players[index].as_mut().expect(ACTOR_PRESENT).entity
+        &mut c
+            .players
+            .get_mut(index)
+            .and_then(|p| p.as_mut())
+            .expect(ACTOR_PRESENT)
+            .entity
     }
 }
 fn player(c: &mut Client, index: usize) -> &mut ClientPlayer {
     if index == LOCAL_PLAYER_INDEX as usize {
         c.local_player.as_mut().expect(ACTOR_PRESENT)
     } else {
-        c.players[index].as_deref_mut().expect(ACTOR_PRESENT)
+        c.players
+            .get_mut(index)
+            .and_then(|p| p.as_deref_mut())
+            .expect(ACTOR_PRESENT)
     }
 }
 fn bind_type(npc: &mut ClientNpc, id: usize, cache: &Cache) {
@@ -485,7 +523,14 @@ fn apply_mask(c: &mut Client, npc: bool, index: usize, mask: Mask) -> bool {
                 facing,
             },
         ),
-        Mask::Type(id) => bind_type(c.npc[index].as_mut().expect(ACTOR_PRESENT), id, &c.cache),
+        Mask::Type(id) => bind_type(
+            c.npc
+                .get_mut(index)
+                .and_then(|n| n.as_mut())
+                .expect(ACTOR_PRESENT),
+            id,
+            &c.cache,
+        ),
     }
     false
 }
@@ -493,7 +538,12 @@ fn apply_mask(c: &mut Client, npc: bool, index: usize, mask: Mask) -> bool {
 fn apply_appearance_mask(c: &mut Client, index: usize, appearance: Appearance) {
     let cache = c.cache.clone();
     let raw = appearance.apply(player(c, index), &cache);
-    c.player_appearance_buffer[index] = Some(Box::new(raw));
+    set_slot(
+        &mut c.player_appearance_buffer,
+        index,
+        MAX_PLAYER_COUNT,
+        Some(Box::new(raw)),
+    );
 }
 
 fn apply_anim_mask(c: &mut Client, npc: bool, index: usize, id: i32, delay: i32) {

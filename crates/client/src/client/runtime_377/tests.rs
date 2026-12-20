@@ -18,6 +18,7 @@ pub(super) fn client_with_revision(cache: Cache, revision: ClientRevision) -> Cl
     );
     client.ingame = true;
     client.local_player = Some(ClientPlayer::default());
+    crate::client::client::seed_entity_arrays(&mut client);
     client
 }
 

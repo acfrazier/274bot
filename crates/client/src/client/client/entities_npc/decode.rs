@@ -29,7 +29,7 @@ impl Client {
     }
 
     fn npc_for_update(&mut self, id: usize) -> Option<&mut ClientNpc> {
-        self.npc[id].as_deref_mut()
+        self.npc.get_mut(id).and_then(|n| n.as_deref_mut())
     }
 
     fn decode_npc_hitmark(&mut self, id: usize, buf: &mut Packet) {
