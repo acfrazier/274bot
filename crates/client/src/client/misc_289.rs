@@ -214,15 +214,15 @@ fn decode_hint(c: &Client, p: &mut Packet) -> Option<MiscOperation> {
     })
 }
 
-fn decode_hint_actor(c: &Client, kind: i32, p: &mut Packet) -> (i32, i32, i32) {
+fn decode_hint_actor(_c: &Client, kind: i32, p: &mut Packet) -> (i32, i32, i32) {
     let slot = p.g2();
     for _ in 0..3 {
         p.g1();
     }
     let capacity = if kind == 1 {
-        c.npc.len()
+        crate::client::client::MAX_NPC_COUNT
     } else {
-        c.players.len()
+        crate::client::client::MAX_PLAYER_COUNT
     };
     assert!((slot as usize) < capacity, "hint actor index");
     (slot, 0, 0)

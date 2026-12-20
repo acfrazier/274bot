@@ -31,8 +31,8 @@ impl Client {
     fn cache_entity_ref_exists(&self, kind: R, index: usize) -> Option<bool> {
         match kind {
             R::Component => Some(self.ifaces.get(index).is_some_and(Option::is_some)),
-            R::NpcSlot => Some(index < self.npc.len()),
-            R::Player => Some(index < self.players.len()),
+            R::NpcSlot => Some(index < crate::client::client::MAX_NPC_COUNT),
+            R::Player => Some(index < crate::client::client::MAX_PLAYER_COUNT),
             _ => None,
         }
     }
@@ -163,7 +163,7 @@ impl Client {
                 .filter(|(_, update)| !update.removed)
                 .map(|(id, _)| id)
                 .chain(info.additions.iter().map(|actor| actor.index)),
-            self.player_ids.len(),
+            crate::client::client::MAX_PLAYER_COUNT,
         )
     }
 
@@ -189,7 +189,7 @@ impl Client {
                 .filter(|(_, update)| !update.removed)
                 .map(|(id, _)| id)
                 .chain(info.additions.iter().map(|actor| actor.index)),
-            self.npc_ids.len(),
+            crate::client::client::MAX_NPC_COUNT,
         )
     }
 
