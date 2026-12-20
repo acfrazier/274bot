@@ -30,11 +30,12 @@ pub(super) fn decode(c: &Client, npc: bool, p: &mut Packet) -> ActorFrame {
     }
     decode_new_actors(c, npc, p, &mut frame, &mut updates);
     p.gbit_end();
-    assert!(frame.retained.len() <= ids.len());
+    let max_actors = if npc { MAX_NPC_COUNT } else { MAX_PLAYER_COUNT };
+    assert!(frame.retained.len() <= max_actors);
     assert!(frame.removed.len() <= REMOVAL_CAPACITY);
     assert!(updates.len() <= MAX_PLAYER_COUNT);
     for &id in &frame.removed {
-        assert!(id >= 0 && (id as usize) < if npc { MAX_NPC_COUNT } else { MAX_PLAYER_COUNT });
+        assert!(id >= 0 && (id as usize) < max_actors);
     }
     for index in updates {
         let operations = decode_actor_mask(npc, p);
