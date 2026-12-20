@@ -19,6 +19,7 @@ pub struct ModelScratch {
     pub clipped_x: Vec<i32>,
     pub clipped_y: Vec<i32>,
     pub clipped_colour: Vec<i32>,
+    pub(crate) last_depth_range: (usize, usize),
 }
 
 impl Default for ModelScratch {
@@ -42,6 +43,7 @@ impl Default for ModelScratch {
             clipped_x: vec![0; 10],
             clipped_y: vec![0; 10],
             clipped_colour: vec![0; 10],
+            last_depth_range: (usize::MAX, 0),
         }
     }
 }

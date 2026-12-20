@@ -209,10 +209,9 @@ impl<'a> RouteSearch<'a> {
         scratch: &'a mut scene_residency::TryMoveScratch,
         collision_map: &'a CollisionMap,
     ) -> Self {
-        let stamp = scratch.begin_search();
+        scratch.begin_search();
         let source = Client::collision_index(target.src_x, target.src_z);
-        scratch.visited_stamp[source] = stamp;
-        scratch.dir_map[source] = 99;
+        scratch.set_dir(source, 99);
         scratch.dist_map[source] = 0;
         scratch.route_x[0] = target.src_x;
         scratch.route_z[0] = target.src_z;
@@ -395,8 +394,7 @@ impl<'a> RouteSearch<'a> {
         self.scratch.route_x[self.steps] = x;
         self.scratch.route_z[self.steps] = z;
         self.steps = (self.steps + 1) % self.scratch.route_x.len();
-        self.scratch.visited_stamp[index] = self.scratch.stamp;
-        self.scratch.dir_map[index] = direction;
+        self.scratch.set_dir(index, direction);
         self.scratch.dist_map[index] = cost;
     }
 
@@ -469,7 +467,7 @@ impl<'a> WaypointBuilder<'a> {
         route: &TryMoveRoute,
         target: &'a TryMoveTarget,
     ) -> Self {
-        let direction = scratch.dir_map[Client::collision_index(route.x, route.z)];
+        let direction = scratch.dir_at(Client::collision_index(route.x, route.z));
         Self {
             scratch,
             target,
@@ -491,7 +489,7 @@ impl<'a> WaypointBuilder<'a> {
         while self.x != self.target.src_x || self.z != self.target.src_z {
             self.record_turn();
             self.advance();
-            self.next = self.scratch.dir_map[Client::collision_index(self.x, self.z)];
+            self.next = self.scratch.dir_at(Client::collision_index(self.x, self.z));
         }
         self.turns = self.length.min(25);
         self.start = self.length - 1;

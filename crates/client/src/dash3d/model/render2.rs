@@ -21,20 +21,31 @@ struct PriorityAverages {
 /// The inclusive range of `tmp_depth_face_count` slots actually written by
 /// `push_depth_face` for one `render2` call. Empty until the first write;
 /// out-of-range depths (negative or past the scratch vector) never widen it.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct DepthRange {
-    min: Option<usize>,
-    max: Option<usize>,
+    min: usize,
+    max: usize,
+}
+
+impl Default for DepthRange {
+    fn default() -> Self {
+        Self {
+            min: usize::MAX,
+            max: 0,
+        }
+    }
 }
 
 impl DepthRange {
+    #[inline]
     fn record(&mut self, depth: usize) {
-        self.min = Some(self.min.map_or(depth, |min| min.min(depth)));
-        self.max = Some(self.max.map_or(depth, |max| max.max(depth)));
+        self.min = self.min.min(depth);
+        self.max = self.max.max(depth);
     }
 
+    #[inline]
     fn range(&self) -> Option<std::ops::RangeInclusive<usize>> {
-        Some(self.min?..=self.max?)
+        (self.min <= self.max).then_some(self.min..=self.max)
     }
 }
 
@@ -45,13 +56,14 @@ struct Bucketing<'a> {
     range: &'a mut DepthRange,
 }
 
-fn clear_depth_buckets(pix: &mut Pix3DDraw, range: &DepthRange) {
-    if let Some(range) = range.range() {
-        for depth in range {
-            if let Some(count) = pix.model_scratch.tmp_depth_face_count.get_mut(depth) {
-                *count = 0;
-            }
+fn clear_previous_depth_buckets(pix: &mut Pix3DDraw) {
+    let (prev_min, prev_max) = pix.model_scratch.last_depth_range;
+    if prev_min <= prev_max {
+        let end = (prev_max + 1).min(pix.model_scratch.tmp_depth_face_count.len());
+        if prev_min < end {
+            pix.model_scratch.tmp_depth_face_count[prev_min..end].fill(0);
         }
+        pix.model_scratch.last_depth_range = (usize::MAX, 0);
     }
 }
 
@@ -141,24 +153,20 @@ impl Model {
         surface: &mut Pix2D,
         mut options: Render2Options,
     ) -> Result<(), RenderLimit> {
-        // No upfront reset: the scratch starts clean because every exit
-        // below clears exactly the range `bucket_faces` touched.
+        clear_previous_depth_buckets(pix);
         let mut range = DepthRange::default();
-        if !self.bucket_faces(pix, surface, &mut options, &mut range) {
-            clear_depth_buckets(pix, &range);
+        let has_faces = self.bucket_faces(pix, surface, &mut options, &mut range);
+        pix.model_scratch.last_depth_range = (range.min, range.max);
+        if !has_faces {
             return Ok(());
         }
         if self.face_priority.is_none() {
-            let result = self.render_depth_buckets(pix, surface, &range);
-            clear_depth_buckets(pix, &range);
-            return result;
+            return self.render_depth_buckets(pix, surface, &range);
         }
         self.reset_priority_buckets(pix);
         self.bucket_priority_faces(pix, &range);
         let averages = PriorityAverages::new(pix);
-        let result = self.render_priority_buckets(pix, surface, &averages);
-        clear_depth_buckets(pix, &range);
-        result
+        self.render_priority_buckets(pix, surface, &averages)
     }
 
     fn bucket_faces(
