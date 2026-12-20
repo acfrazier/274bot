@@ -1115,4 +1115,31 @@ mod zone_replay_layout_tests {
             ZoneReplayMarks::default()
         );
     }
+
+    #[test]
+    fn legacy_revision_switch_preserves_shared_telemetry_and_resets_r289_marks() {
+        use super::RevisionState;
+
+        let mut state = RevisionState::new(ClientRevision::R274);
+        state.legacy_outbound_mut().unwrap().cyclelogic4 = 192;
+        state.legacy_mut().unwrap().cyclelogic7 = 41;
+
+        state.ensure_revision(ClientRevision::R289);
+        assert_eq!(state.legacy_outbound_mut().unwrap().cyclelogic4, 192);
+        assert_eq!(state.legacy_mut().unwrap().cyclelogic7, 41);
+        assert_eq!(
+            state.r289().unwrap().zone_replay_marks,
+            ZoneReplayMarks::default()
+        );
+
+        state.r289_mut().unwrap().zone_replay_marks.pending[0] = 7;
+        state.ensure_revision(ClientRevision::R274);
+        assert_eq!(state.legacy_outbound_mut().unwrap().cyclelogic4, 192);
+        assert_eq!(state.legacy_mut().unwrap().cyclelogic7, 41);
+        assert!(state.r289().is_none());
+
+        state.ensure_revision(ClientRevision::R377);
+        assert!(state.legacy_mut().is_none());
+        assert!(state.r377().is_some());
+    }
 }

@@ -62,11 +62,25 @@ impl RevisionState {
         }
     }
 
-    /// Switch to `target` if the revision changed, preserving existing state
-    /// when `self.revision() == target`.
+    /// Switch to `target` if the revision changed, preserving shared legacy
+    /// telemetry across `R274` ↔ `R289` transitions and resetting revision-only
+    /// state (such as R289 replay marks or R377 boxed state).
     pub(crate) fn ensure_revision(&mut self, target: ClientRevision) {
-        if self.revision() != target {
-            *self = Self::new(target);
+        if self.revision() == target {
+            return;
+        }
+        let previous = std::mem::replace(self, Self::new(target));
+        match (previous, target) {
+            (Self::R274(legacy), ClientRevision::R289) => {
+                *self = Self::R289(R289State {
+                    legacy,
+                    ..R289State::default()
+                });
+            }
+            (Self::R289(r289), ClientRevision::R274) => {
+                *self = Self::R274(r289.legacy);
+            }
+            _ => {}
         }
     }
 
