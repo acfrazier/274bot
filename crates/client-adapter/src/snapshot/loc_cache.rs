@@ -1,9 +1,10 @@
 use std::collections::hash_map::DefaultHasher;
 use std::collections::VecDeque;
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::{Arc, LazyLock, RwLock, Weak};
 
-use api::snapshot::state::{LocRows, LocRowsKey};
+use api::snapshot::state::LocRowsKey;
+use api::snapshot::LocView;
 use client::client::Client;
 use client::core::region_cache::RegionKey;
 use client::io::ClientRevision;
@@ -28,7 +29,7 @@ pub(super) struct GlobalLocKey {
 }
 
 const CAPACITY: usize = 64;
-type CacheEntry = (GlobalLocKey, Arc<LocRows>);
+type CacheEntry = (GlobalLocKey, Weak<[LocView]>);
 
 static LOC_CACHE: LazyLock<RwLock<VecDeque<CacheEntry>>> =
     LazyLock::new(|| RwLock::new(VecDeque::new()));
@@ -38,15 +39,21 @@ pub(super) fn global_key(client: &Client, key: LocRowsKey) -> Option<GlobalLocKe
         return None;
     }
     let cache = &client.cache;
+    let region = client.region().key().cloned();
+    let region_ptr = if region.is_some() {
+        0
+    } else {
+        Arc::as_ptr(client.region()) as usize
+    };
     Some(GlobalLocKey {
         revision: client.revision(),
-        cache_identity: std::ptr::from_ref(cache) as usize,
+        cache_identity: Arc::as_ptr(cache) as usize,
         locs_len: cache.locs.len(),
         varbits_len: cache.varbits.len(),
         varps_len: cache.varps.len(),
         morphs_len: cache.loc_morphs.len(),
-        region: client.region().key().cloned(),
-        region_ptr: std::ptr::from_ref(client.region()) as usize,
+        region,
+        region_ptr,
         build_params: client.region().build_params(),
         base: key.base,
         level: key.level,
@@ -57,20 +64,24 @@ pub(super) fn global_key(client: &Client, key: LocRowsKey) -> Option<GlobalLocKe
     })
 }
 
-pub(super) fn lookup(key: &GlobalLocKey) -> Option<Arc<LocRows>> {
+pub(super) fn lookup(key: &GlobalLocKey) -> Option<Arc<[LocView]>> {
     let guard = LOC_CACHE.read().unwrap_or_else(|p| p.into_inner());
     guard
         .iter()
         .find(|(stored, _)| stored == key)
-        .map(|(_, rows)| rows.clone())
+        .and_then(|(_, rows)| rows.upgrade())
 }
 
-pub(super) fn insert(key: GlobalLocKey, rows: Arc<LocRows>) {
+pub(super) fn insert(key: GlobalLocKey, rows: &Arc<[LocView]>) {
     let mut guard = LOC_CACHE.write().unwrap_or_else(|p| p.into_inner());
-    if guard.iter().any(|(stored, _)| stored == &key) {
+    guard.retain(|(_, weak)| weak.strong_count() > 0);
+    if let Some((_, existing)) = guard.iter_mut().find(|(stored, _)| stored == &key) {
+        if existing.strong_count() == 0 {
+            *existing = Arc::downgrade(rows);
+        }
         return;
     }
-    guard.push_back((key, rows));
+    guard.push_back((key, Arc::downgrade(rows)));
     while guard.len() > CAPACITY {
         guard.pop_front();
     }

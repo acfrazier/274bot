@@ -23,7 +23,7 @@ pub struct LocObservation {
 #[derive(Clone)]
 pub struct LocRows {
     pub key: Option<LocRowsKey>,
-    pub rows: Box<[LocView]>,
+    pub rows: Arc<[LocView]>,
 }
 
 /// Cache key describing everything a client's loc rows depend on.
@@ -44,7 +44,7 @@ impl LocRows {
         static EMPTY: std::sync::LazyLock<Arc<LocRows>> = std::sync::LazyLock::new(|| {
             Arc::new(LocRows {
                 key: None,
-                rows: Box::new([]),
+                rows: Arc::from([]),
             })
         });
         EMPTY.clone()
@@ -54,7 +54,7 @@ impl LocRows {
     pub fn seeded(rows: Vec<LocView>) -> Arc<LocRows> {
         Arc::new(LocRows {
             key: None,
-            rows: rows.into_boxed_slice(),
+            rows: Arc::from(rows),
         })
     }
 

@@ -59,7 +59,9 @@ fn bot(cache: Arc<Cache>) -> Client {
         Vec::new(),
         ClientRevision::R377,
     );
+    client.set_render_world_wanted(false);
     client.var = vec![0; 101];
+    client.gens.scene = 1;
     client.minusedlevel = 0;
     client.map_build_base_x = 0;
     client.map_build_base_z = 0;
@@ -81,7 +83,9 @@ fn two_clients_same_region_share_loc_rows() {
     let second = bot(cache);
     let first_rows = publish(&first);
     let second_rows = publish(&second);
-    assert!(Arc::ptr_eq(&first_rows, &second_rows));
+    assert!(first_rows.key.is_some());
+    assert!(second_rows.key.is_some());
+    assert!(Arc::ptr_eq(&first_rows.rows, &second_rows.rows));
 }
 
 #[test]
@@ -93,9 +97,9 @@ fn morph_varp_change_does_not_poison_other_client() {
     second.var[100] = 1;
     second.gens.varp += 1;
     let second_rows = publish(&second);
-    assert!(!Arc::ptr_eq(&first_rows, &second_rows));
+    assert!(!Arc::ptr_eq(&first_rows.rows, &second_rows.rows));
     let first_again = publish(&first);
-    assert!(Arc::ptr_eq(&first_rows, &first_again));
+    assert!(Arc::ptr_eq(&first_rows.rows, &first_again.rows));
 }
 
 #[test]
@@ -121,7 +125,7 @@ fn dynamic_loc_change_does_not_poison_other_client() {
         ..LocChange::default()
     });
     let second_rows = publish(&second);
-    assert!(!Arc::ptr_eq(&first_rows, &second_rows));
+    assert!(!Arc::ptr_eq(&first_rows.rows, &second_rows.rows));
     let first_again = publish(&first);
-    assert!(Arc::ptr_eq(&first_rows, &first_again));
+    assert!(Arc::ptr_eq(&first_rows.rows, &first_again.rows));
 }
