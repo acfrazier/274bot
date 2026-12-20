@@ -215,10 +215,18 @@ fn pack<S: SceneView>(scene: &S) -> Option<(&[S::Item], bool)> {
 /// `ID_REACH`, else the nearest with this exact name within `NAME_REACH`.
 fn door_loc<S: SceneView>(scene: &S, op: &str, id: i32, name: &str) -> Option<S::Loc> {
     let locs = scene.locs()?;
-    if let Some(loc) = nearest_door(locs, op, ID_REACH, &|loc| loc.id() == id) {
+    let origin = scene.here();
+    if let Some(loc) = nearest_door(locs, op, ID_REACH, &|loc| loc.id() == id, origin) {
         return Some(loc.clone());
     }
-    nearest_door(locs, op, NAME_REACH, &|loc| loc.name() == Some(name)).cloned()
+    nearest_door(
+        locs,
+        op,
+        NAME_REACH,
+        &|loc| loc.name() == Some(name),
+        origin,
+    )
+    .cloned()
 }
 
 /// The nearest loc within `reach` that offers `op` and passes `keep`; the
@@ -228,10 +236,11 @@ fn nearest_door<'a, L: LocRow>(
     op: &str,
     reach: i32,
     keep: &dyn Fn(&L) -> bool,
+    origin: Option<WorldTile>,
 ) -> Option<&'a L> {
     locs.iter()
-        .filter(|loc| loc_offers(*loc, op) && loc.distance() <= reach && keep(loc))
-        .min_by_key(|loc| loc.distance())
+        .filter(|loc| loc_offers(*loc, op) && loc.distance_from(origin) <= reach && keep(loc))
+        .min_by_key(|loc| loc.distance_from(origin))
 }
 
 /// The key the posted pack holds as `item`, and whether the pack is the bank's

@@ -43,6 +43,7 @@ impl ClimbLadder {
                 &args.op,
                 f64::MAX,
                 None,
+                scene.here(),
             )
         });
         let Some(ladder) = ladder else {

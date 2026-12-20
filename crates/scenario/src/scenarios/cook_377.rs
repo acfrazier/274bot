@@ -78,7 +78,7 @@ fn use_loc(
         .iter()
         .filter(|row| row.name.as_deref() == Some(label))
         .filter(|row| label != "Wheat" || row.id != 5583)
-        .min_by_key(|row| row.distance)
+        .min_by_key(|row| snapshot.loc_distance(row))
     else {
         return false;
     };

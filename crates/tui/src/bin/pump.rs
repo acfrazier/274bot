@@ -588,7 +588,7 @@ fn sync_slice<T: Clone + PartialEq>(dst: &mut Vec<T>, src: &[T]) {
 fn near_distance(loc: &api::snapshot::LocView, here: Option<api::WorldTile>) -> i32 {
     match here {
         Some(h) => (loc.tile.x - h.x).abs().max((loc.tile.z - h.z).abs()),
-        None => loc.distance,
+        None => 0,
     }
 }
 

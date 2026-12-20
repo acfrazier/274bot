@@ -117,7 +117,6 @@ pub struct LocView {
     pub description: Option<String>,
     pub actions: Vec<Option<String>>,
     pub tile: WorldTile,
-    pub distance: i32,
     pub layer: LocLayer,
     pub shape: i32,
     pub angle: i32,
@@ -132,6 +131,12 @@ pub struct LocView {
     pub map_function: i32,
     pub map_scene: i32,
     pub force_approach: i32,
+}
+
+impl LocView {
+    pub fn distance_from(&self, origin: Option<WorldTile>) -> i32 {
+        origin.map_or(0, |o| self.tile.chebyshev_xz(o))
+    }
 }
 
 /// One object stack on the ground: the obj definition plus the stack count

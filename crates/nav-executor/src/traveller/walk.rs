@@ -280,12 +280,7 @@ impl FollowRun {
             self.close_enough.max(CLICK_AHEAD)
         };
         let aim = hop.aim;
-        let arrived_fn = move |now: &ReadContext<'_>, _before: &ReadContext<'_>| {
-            now.world_tile().is_some_and(|here| {
-                here.level == aim.level
-                    && (here.x - aim.x).abs().max((here.z - aim.z).abs()) <= radius
-            })
-        };
+        let arrived_fn = move |now: &ReadContext<'_>, _before: &ReadContext<'_>| matches!(now.world_tile(), Some(here) if here.chebyshev(aim) <= radius);
         let arms: [(&str, api::settle::EvidenceRef<'_>); 1] = [("arrived", &arrived_fn)];
         log_walk_settle(&hop, snapshot, here, radius);
         let mut settle = Settle::new_ref(

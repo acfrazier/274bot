@@ -1,5 +1,4 @@
 //! The loc rows a snapshot publishes, shared by every snapshot of one client.
-use super::super::local_world_tile;
 use super::super::*;
 use super::{api_layer, loc_view, LocViewRequest, LocWord, SceneSquare};
 use std::sync::Arc;
@@ -15,7 +14,6 @@ fn current_key(client: &Client) -> LocRowsKey {
         } else {
             0
         },
-        origin: local_world_tile(client),
         world: client.world().is_some(),
     }
 }
@@ -41,7 +39,6 @@ fn build_rows(client: &Client, key: LocRowsKey) -> Box<[LocView]> {
             base: key.base,
             level: key.level,
             square: SceneSquare { sx, sz },
-            local_tile: key.origin,
             client,
         };
         rows.push(loc_view(request, None));
@@ -65,49 +62,6 @@ impl Snap<'_> {
         let rows = Arc::new(LocRows {
             key: Some(key),
             rows: build_rows(client, key),
-        });
-        client.derived.set(rows.clone());
-        self.loc = rows;
-    }
-
-    /// Re-measure loc distances from a new local origin. Snapshots of one
-    /// client share the re-measured rows the same way they share a build.
-    pub(in crate::snapshot) fn refresh_loc_distances(
-        &mut self,
-        client: &Client,
-        origin: (i32, i32),
-    ) {
-        if self.loc.rows.is_empty() {
-            return;
-        }
-        let (lx, lz) = origin;
-        let Some(key) = self.loc.key.map(|key| LocRowsKey {
-            origin: Some(origin),
-            ..key
-        }) else {
-            for loc in Arc::make_mut(&mut self.loc).rows.iter_mut() {
-                loc.distance = loc
-                    .tile
-                    .chebyshev_xz(WorldTile::new(lx, lz, loc.tile.level));
-            }
-            return;
-        };
-        if self.loc.key == Some(key) {
-            return;
-        }
-        if let Some(rows) = shared_rows(client, key) {
-            self.loc = rows;
-            return;
-        }
-        let mut rows = self.loc.rows.clone();
-        for loc in rows.iter_mut() {
-            loc.distance = loc
-                .tile
-                .chebyshev_xz(WorldTile::new(lx, lz, loc.tile.level));
-        }
-        let rows = Arc::new(LocRows {
-            key: Some(key),
-            rows,
         });
         client.derived.set(rows.clone());
         self.loc = rows;

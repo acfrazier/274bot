@@ -841,12 +841,12 @@ fn frame_value(snapshot: &GameSnapshot, session: u64, player_info: u64) -> Value
     value["nearby_locs"] = json!(snapshot
         .locs()
         .iter()
-        .filter(|loc| loc.distance <= 12)
+        .filter(|loc| snapshot.loc_distance(loc) <= 12)
         .map(|loc| json!({
             "id": loc.id,
             "name": loc.name,
             "tile": loc.tile,
-            "distance": loc.distance,
+            "distance": snapshot.loc_distance(loc),
             "actions": loc.actions,
         }))
         .collect::<Vec<_>>());

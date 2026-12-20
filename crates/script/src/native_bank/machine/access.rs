@@ -378,6 +378,7 @@ impl BankMachine {
             locs.value,
             bank.tile.level,
             wanted.map_or(api::domain::BANK_QUICK_ACTION, |wanted| wanted.op),
+            cx.snapshot().here().map(|here| here.value),
         ) else {
             return PhaseStep::Pending;
         };

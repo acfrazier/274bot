@@ -70,7 +70,7 @@ impl Snap<'_> {
         self.tile = tile;
         self.player = local_player_view(client, base, self.player.as_mut());
         remote_player_views(client, base, &mut self.players);
-        self.refresh_scene_distances(client);
+        self.refresh_ground_item_distances(client);
         true
     }
 
@@ -97,7 +97,7 @@ impl Snap<'_> {
         }
     }
 
-    fn refresh_scene_distances(&mut self, client: &Client) {
+    fn refresh_ground_item_distances(&mut self, client: &Client) {
         let origin = local_world_tile(client);
         if origin == self.scene_distance_tile {
             return;
@@ -106,7 +106,6 @@ impl Snap<'_> {
         let Some((lx, lz)) = origin else {
             return;
         };
-        self.refresh_loc_distances(client, (lx, lz));
         for item in &mut self.ground_item {
             item.distance = item
                 .tile

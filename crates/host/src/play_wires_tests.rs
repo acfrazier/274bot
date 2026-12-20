@@ -172,7 +172,6 @@ fn loc(typecode: i32, labels: &[&str]) -> LocView {
         description: None,
         actions: actions(labels),
         tile: TILE,
-        distance: 1,
         layer: LocLayer::Wall,
         shape: 0,
         angle: 0,

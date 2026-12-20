@@ -10,7 +10,6 @@ fn loc_row(wx: i32, wz: i32, id: i32, shape: i32, angle: i32) -> LocView {
         description: None,
         actions: Vec::new(),
         tile: WorldTile::new(wx, wz, 0),
-        distance: 0,
         layer: LocLayer::Wall,
         shape,
         angle,

@@ -84,8 +84,8 @@ impl<'a> EntityFacts<'a> {
         }
     }
 
-    /// Native rank/radius distance. Static scene rows keep their posted scalar;
-    /// actors require both path-head coordinates and a posted local origin.
+    /// Native rank/radius distance. Scene rows compute from `origin` when one
+    /// is posted; actors require both path-head coordinates and an origin.
     pub(crate) fn native_distance(self, origin: Option<observed::Tile>) -> Option<i32> {
         match self {
             Self::Npc(row) => {
@@ -98,7 +98,9 @@ impl<'a> EntityFacts<'a> {
                 let tile = row.network_tile()?;
                 Some(observed::network_distance(origin, tile))
             }
-            Self::Scene(row) => Some(row.distance),
+            Self::Scene(row) => Some(origin.map_or(row.distance, |origin| {
+                observed::network_distance(origin, row.tile())
+            })),
         }
     }
 

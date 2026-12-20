@@ -81,6 +81,11 @@ impl GameSnapshot {
         self.loc.rows()
     }
 
+    pub fn loc_distance(&self, loc: &LocView) -> i32 {
+        let origin = self.tile().map(|(x, z, level)| WorldTile::new(x, z, level));
+        loc.distance_from(origin)
+    }
+
     /// Ground-object stacks from the last ground-item rebuild.
     pub fn ground_items(&self) -> &[GroundItemView] {
         &self.ground_item
@@ -102,6 +107,10 @@ fn action_is_use_quickly(action: &Option<String>) -> bool {
         .as_deref()
         .is_some_and(|s| s.eq_ignore_ascii_case(crate::domain::BANK_QUICK_ACTION))
 }
+
+#[cfg(test)]
+#[path = "reads_scene_tests.rs"]
+mod tests;
 
 fn loc_has_use_quickly(loc: &LocView, level: i32) -> bool {
     loc.tile.level == level && loc.actions.iter().any(action_is_use_quickly)

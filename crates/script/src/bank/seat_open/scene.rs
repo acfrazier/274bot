@@ -34,9 +34,9 @@ pub(super) fn nearest_scene_booth_distance(
     let row_distance = rows
         .iter()
         .filter(|row| named_ci(*row, booth_name) && offers_usable(row))
-        .min_by_key(|row| row.distance)
+        .min_by_key(|row| row.distance_from(here))
         .map(|row| SceneBooth {
-            distance: row.distance,
+            distance: row.distance_from(here),
             tile: row.tile,
         });
     let nearest = here.and_then(|here| nearest_booth_near(rows, here, booth_name, booth_op));

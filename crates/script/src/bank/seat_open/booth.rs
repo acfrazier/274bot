@@ -236,8 +236,9 @@ impl BoothOpen {
     pub(super) fn select(&self, cx: &ActionContext<'_>) -> Option<BoothSelection> {
         let rows = cx.snapshot().locs()?.value;
         if let Some(wanted) = self.wanted.as_ref() {
-            let level = current_tile(cx).map(|tile| tile.level);
-            let row = ops::booth_named(rows, &wanted.name, &wanted.op, level)?;
+            let here = current_tile(cx);
+            let level = here.map(|tile| tile.level);
+            let row = ops::booth_named(rows, &wanted.name, &wanted.op, level, here)?;
             return Some(BoothSelection {
                 id: row.id,
                 tile: row.tile,

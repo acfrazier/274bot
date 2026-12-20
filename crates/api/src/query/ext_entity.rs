@@ -111,10 +111,10 @@ impl<'a, T: EntityQueryView> EntityQueryExt<'a, T> for Query<'a, T> {
 
 /// World filters over native actor path heads or static loc/ground tiles.
 ///
-/// Actor radius and nearest queries require [`Query::with_origin`] with the
-/// local player's network tile. Static rows retain their posted distance.
+/// Radius and nearest queries require [`Query::with_origin`] with the
+/// local player's tile. Loc distance is computed from that origin.
 pub trait WorldQueryExt<'a, T>: EntityQueryExt<'a, T> {
-    /// Keep rows within this distance; actors require [`Query::with_origin`].
+    /// Keep rows within this distance; requires [`Query::with_origin`].
     fn within_distance(&mut self, distance: i32) -> &mut Self;
     /// Keep rows near `point`, using server path-head tiles for actors.
     fn within_distance_to(&mut self, point: WorldTile, distance: i32) -> &mut Self;
@@ -124,7 +124,7 @@ pub trait WorldQueryExt<'a, T>: EntityQueryExt<'a, T> {
     fn on_level(&mut self, level: i32) -> &mut Self;
     /// Keep rows on this tile, using server path-head tiles for actors.
     fn on_tile(&mut self, tile: WorldTile) -> &mut Self;
-    /// Choose the closest row; actors require [`Query::with_origin`].
+    /// Choose the closest row; requires [`Query::with_origin`].
     fn nearest(&self) -> Option<&T>;
     /// Choose the row closest to `point`, using server tiles for actors.
     fn nearest_to(&self, point: WorldTile) -> Option<&T>;

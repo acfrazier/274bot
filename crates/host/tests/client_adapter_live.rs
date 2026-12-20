@@ -254,7 +254,7 @@ fn nearby_bank_loc(snapshot: &GameSnapshot) -> Option<Value> {
         .locs()
         .iter()
         .filter_map(|loc| {
-            if loc.distance > 8
+            if snapshot.loc_distance(loc) > 8
                 || !loc
                     .name
                     .as_deref()
@@ -272,7 +272,7 @@ fn nearby_bank_loc(snapshot: &GameSnapshot) -> Option<Value> {
                 return None;
             }
             Some((
-                loc.distance,
+                snapshot.loc_distance(loc),
                 json!({
                     "id": loc.id,
                     "typecode": loc.typecode,

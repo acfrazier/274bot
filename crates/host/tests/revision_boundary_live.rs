@@ -383,7 +383,7 @@ fn run() -> Result<(), String> {
                         .flatten()
                         .any(|action| action.eq_ignore_ascii_case("Open"))
             })
-            .min_by_key(|loc| loc.distance)
+            .min_by_key(|loc| snapshot.loc_distance(loc))
             .cloned()
             .ok_or("fixture missing a nearby closed Door")?;
         record("loc-request", &snapshot, json!({"loc": loc}));

@@ -23,7 +23,7 @@ pub trait OpLabels {
 pub trait LocRow: OpLabels {
     fn id(&self) -> i32;
     fn tile(&self) -> WorldTile;
-    fn distance(&self) -> i32;
+    fn distance_from(&self, origin: Option<WorldTile>) -> i32;
     fn name(&self) -> Option<&str>;
 }
 
@@ -46,8 +46,8 @@ impl LocRow for LocView {
         self.tile
     }
 
-    fn distance(&self) -> i32 {
-        self.distance
+    fn distance_from(&self, origin: Option<WorldTile>) -> i32 {
+        self.distance_from(origin)
     }
 
     fn name(&self) -> Option<&str> {
@@ -111,6 +111,7 @@ pub fn booth_named<'a, R: LocRow>(
     name: &str,
     action: &str,
     here_level: Option<i32>,
+    origin: Option<WorldTile>,
 ) -> Option<&'a R> {
     rows.iter()
         .filter(|row| {
@@ -119,7 +120,7 @@ pub fn booth_named<'a, R: LocRow>(
                 && any_label(*row, action, LabelMatch::Folded)
                 && on_plane(*row, here_level)
         })
-        .min_by_key(|row| row.distance())
+        .min_by_key(|row| row.distance_from(origin))
 }
 
 /// Whether a row is on the player's plane, when that plane is known.
@@ -133,10 +134,11 @@ pub fn booth_nearest_action<'a, R: LocRow>(
     rows: &'a [R],
     level: i32,
     action: &str,
+    origin: Option<WorldTile>,
 ) -> Option<&'a R> {
     rows.iter()
         .filter(|row| row.tile().level == level && any_label(*row, action, LabelMatch::Folded))
-        .min_by_key(|row| row.distance())
+        .min_by_key(|row| row.distance_from(origin))
 }
 
 /// The first row standing exactly on `tile`, named `name` when one is

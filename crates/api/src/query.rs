@@ -58,11 +58,9 @@ impl<'a, T> Query<'a, T> {
         }
     }
 
-    /// Set the local player's network tile for actor distance filters and ranking.
+    /// Set the local player's tile for distance filters and ranking.
     ///
-    /// Actor `within_distance` and `nearest` queries return no match until an
-    /// origin is set. Static loc and ground-item queries keep their posted
-    /// network-origin distance.
+    /// `within_distance` and `nearest` return no match until an origin is set.
     pub fn with_origin(mut self, origin: WorldTile) -> Self {
         self.origin = Some(origin);
         self

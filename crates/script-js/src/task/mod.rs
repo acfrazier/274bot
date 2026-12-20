@@ -240,12 +240,13 @@ pub fn find_loc<L: LocRow + Clone>(
     op: &str,
     within: f64,
     id: Option<i32>,
+    origin: Option<WorldTile>,
 ) -> Option<L> {
     let want_name = name.trim().to_lowercase();
     let want_op = op.to_lowercase();
     locs.iter()
-        .filter(|loc| is_candidate(*loc, within, id, &want_name, &want_op))
-        .min_by_key(|loc| loc.distance())
+        .filter(|loc| is_candidate(*loc, within, id, &want_name, &want_op, origin))
+        .min_by_key(|loc| loc.distance_from(origin))
         .cloned()
 }
 
@@ -257,8 +258,9 @@ fn is_candidate<L: LocRow>(
     id: Option<i32>,
     want_name: &str,
     want_op: &str,
+    origin: Option<WorldTile>,
 ) -> bool {
-    f64::from(loc.distance()) <= within
+    f64::from(loc.distance_from(origin)) <= within
         && id.is_none_or(|id| loc.id() == id)
         && loc
             .name()

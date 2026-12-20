@@ -50,7 +50,7 @@ pub fn flax_row<S: SceneView>(scene: &S, name: &str, op: &str, tile: WorldTile) 
         .filter(|loc| loc.tile() == tile)
         .filter(|loc| matches!(loc.name(), Some(have) if have.trim().to_lowercase() == want_name))
         .filter(|loc| crate::task::loc_offers(*loc, &want_op))
-        .min_by_key(|loc| loc.distance())
+        .min_by_key(|loc| loc.distance_from(scene.here()))
         .cloned()
 }
 

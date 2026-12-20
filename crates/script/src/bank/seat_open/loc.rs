@@ -76,16 +76,19 @@ pub(super) fn offers_ci(row: &LocView, wanted: &str) -> bool {
 }
 
 pub(super) fn loc_with_action(cx: &ActionContext<'_>, name: &str, op: &str) -> Option<AccessLoc> {
-    let rows = cx.snapshot().locs()?.value;
+    let snapshot = cx.snapshot();
+    let rows = snapshot.locs()?.value;
+    let origin = snapshot.here().map(|here| here.value);
     let wanted = op.to_lowercase();
     rows.iter()
         .filter(|row| named(row, name) && offers_action(row, &wanted))
-        .min_by_key(|row| row.distance)
+        .min_by_key(|row| row.distance_from(origin))
         .map(AccessLoc::from_row)
 }
 
 pub(super) fn usable_loc(cx: &ActionContext<'_>, name: &str, adjacent: bool) -> Option<AccessLoc> {
     let snapshot = cx.snapshot();
+    let origin = snapshot.here().map(|here| here.value);
     snapshot
         .locs()?
         .value
@@ -95,7 +98,7 @@ pub(super) fn usable_loc(cx: &ActionContext<'_>, name: &str, adjacent: bool) -> 
                 && offers_usable(row)
                 && (!adjacent || Target::loc(row).operable(snapshot))
         })
-        .min_by_key(|row| row.distance)
+        .min_by_key(|row| row.distance_from(origin))
         .map(AccessLoc::from_row)
 }
 

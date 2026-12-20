@@ -199,7 +199,7 @@ fn fixture_frame(
                     tile: loc.tile,
                     id: loc.id,
                     op,
-                    distance: loc.distance,
+                    distance: snapshot.loc_distance(loc),
                 })
             })
             .min_by_key(|booth| booth.distance)

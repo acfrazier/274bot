@@ -366,7 +366,6 @@ struct LocViewRequest<'a> {
     base: (i32, i32),
     level: i32,
     square: SceneSquare,
-    local_tile: Option<(i32, i32)>,
     client: &'a Client,
 }
 
@@ -399,16 +398,6 @@ fn loc_view(request: LocViewRequest<'_>, reuse: Option<&mut LocView>) -> LocView
             z,
             level: request.level,
         },
-        distance: request
-            .local_tile
-            .map(|(lx, lz)| {
-                WorldTile::new(x, z, request.level).chebyshev_xz(WorldTile::new(
-                    lx,
-                    lz,
-                    request.level,
-                ))
-            })
-            .unwrap_or(0),
         layer: request.layer,
         shape,
         angle,

@@ -56,8 +56,10 @@ impl LocRow for SceneRow {
         WorldTile::new(self.x, self.z, self.level)
     }
 
-    fn distance(&self) -> i32 {
-        self.distance
+    fn distance_from(&self, origin: Option<WorldTile>) -> i32 {
+        origin.map_or(self.distance, |o| {
+            WorldTile::new(self.x, self.z, self.level).chebyshev_xz(o)
+        })
     }
 
     fn name(&self) -> Option<&str> {

@@ -192,7 +192,7 @@ fn dump_bank_locs() {
                     loc.angle,
                     angle_name(loc.angle),
                     loc.layer,
-                    loc.distance
+                    snap.loc_distance(loc)
                 );
                 if loc.id == 1602 {
                     walls.push((loc.tile.x, loc.tile.z, loc.tile.level, loc.shape, loc.angle));

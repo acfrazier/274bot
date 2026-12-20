@@ -51,7 +51,6 @@ pub fn observed_snapshot(spec: &StateVar, value: u8, player: WorldTile) -> GameS
                     description: None,
                     actions: Vec::new(),
                     tile: probe.tile,
-                    distance: 0,
                     layer: probe.layer,
                     shape: 0,
                     angle: 0,

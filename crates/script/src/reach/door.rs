@@ -16,7 +16,8 @@ impl Reach {
         let Some(locs) = cx.snapshot().locs() else {
             return Err(ActionError::Failed(Arc::from("no locs")));
         };
-        let Some(door) = nearest_door(locs.value) else {
+        let origin = cx.snapshot().here().map(|here| here.value);
+        let Some(door) = nearest_door(locs.value, origin) else {
             return Err(ActionError::Failed(Arc::from("no door")));
         };
         if api::query::door_is_open(door.actions.iter().flatten().map(String::as_str)) {
@@ -166,10 +167,10 @@ impl Reach {
 }
 
 /// The nearest door or gate that offers Open, or is open already.
-fn nearest_door(locs: &[LocView]) -> Option<&LocView> {
+fn nearest_door(locs: &[LocView], origin: Option<WorldTile>) -> Option<&LocView> {
     locs.iter()
         .filter(|loc| door_like(loc))
-        .min_by_key(|loc| loc.distance)
+        .min_by_key(|loc| loc.distance_from(origin))
 }
 
 /// A door or gate with an Open operation, or one whose state reads as open.

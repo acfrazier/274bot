@@ -381,7 +381,7 @@ pub(super) fn build_locs<'a>(
                 x: loc.tile.x,
                 z: loc.tile.z,
                 level: loc.tile.level,
-                distance: loc.distance,
+                distance: s.loc_distance(loc),
                 health: -1,
                 max_health: -1,
                 in_combat: false,

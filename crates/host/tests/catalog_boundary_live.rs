@@ -5535,7 +5535,6 @@ export default class NativeStop extends LoopingBot {{
                 .map(|action| Some((*action).into()))
                 .collect(),
             tile: WorldTile { x, z, level: 0 },
-            distance: 0,
             layer: api::snapshot::LocLayer::Ground,
             shape: 10,
             angle: 0,

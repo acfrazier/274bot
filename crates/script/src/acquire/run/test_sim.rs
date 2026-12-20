@@ -1014,7 +1014,6 @@ fn loc_view(id: i32, name: &str, tile: WorldTile, ops: &[&str]) -> LocView {
         description: None,
         actions,
         tile,
-        distance: 1,
         layer: LocLayer::Ground,
         shape: 10,
         angle: 0,

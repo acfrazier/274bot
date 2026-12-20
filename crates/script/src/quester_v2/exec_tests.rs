@@ -22,7 +22,6 @@ fn make_loc(id: i32, name: &str, action: &str, tile: WorldTile) -> LocView {
         description: None,
         actions: vec![Some(action.to_owned())],
         tile,
-        distance: 1,
         layer: LocLayer::Ground,
         shape: 10,
         angle: 0,

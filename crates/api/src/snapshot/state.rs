@@ -35,7 +35,6 @@ pub struct LocRowsKey {
     pub level: i32,
     pub base: (i32, i32),
     pub varp: u64,
-    pub origin: Option<(i32, i32)>,
     pub world: bool,
 }
 

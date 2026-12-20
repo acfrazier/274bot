@@ -301,13 +301,14 @@ pub fn choose_loc<'a>(
     let Some(locs) = cx.snapshot().locs() else {
         return Pick::None;
     };
+    let origin = cx.snapshot().here().map(|here| here.value);
     choose(
         cx,
         area,
         locs.value
             .iter()
             .filter(|loc| loc_matches(loc, query, avoid)),
-        |loc| (Target::loc(loc), loc.distance),
+        |loc| (Target::loc(loc), loc.distance_from(origin)),
     )
 }
 

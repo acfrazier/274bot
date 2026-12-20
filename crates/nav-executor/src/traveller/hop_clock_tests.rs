@@ -577,7 +577,6 @@ fn chance_snapshot(tick: u32, tile: WorldTile, hp_effective: i32) -> GameSnapsho
             z: 9417,
             level: 0,
         },
-        distance: 1,
         layer: api::snapshot::LocLayer::Ground,
         shape: 10,
         angle: 0,

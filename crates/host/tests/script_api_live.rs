@@ -264,7 +264,7 @@ fn nearby_bank_booth(snapshot: &GameSnapshot) -> Option<L4bBankBooth> {
         .locs()
         .iter()
         .filter_map(|loc| {
-            if loc.distance > 8
+            if snapshot.loc_distance(loc) > 8
                 || !loc
                     .name
                     .as_deref()
@@ -282,7 +282,7 @@ fn nearby_bank_booth(snapshot: &GameSnapshot) -> Option<L4bBankBooth> {
                 id: loc.id,
                 tile: loc.tile,
                 op,
-                distance: loc.distance,
+                distance: snapshot.loc_distance(loc),
             })
         })
         .min_by_key(|booth| booth.distance)

@@ -53,7 +53,9 @@ pub(crate) fn bounded_locs(snapshot: &GameSnapshot) -> Vec<BoundedLoc> {
     snapshot
         .locs()
         .iter()
-        .filter(|loc| loc.distance <= 8 && keep_bounded_loc(loc.id, loc.name.as_deref()))
+        .filter(|loc| {
+            snapshot.loc_distance(loc) <= 8 && keep_bounded_loc(loc.id, loc.name.as_deref())
+        })
         .take(16)
         .map(|loc| BoundedLoc {
             id: loc.id,

@@ -84,58 +84,41 @@ pub(crate) enum ArrivedArm {
 
 impl ArrivedArm {
     pub(crate) fn eval(&self, now: &ReadContext<'_>) -> bool {
+        let Some(here) = now.world_tile() else {
+            return false;
+        };
         match *self {
-            Self::CrossingPass { seen, landing } => seen && now.world_tile() == Some(landing),
-            Self::Radius { to, radius } => now.world_tile().is_some_and(|here| {
-                here.level == to.level && (here.x - to.x).abs().max((here.z - to.z).abs()) <= radius
-            }),
+            Self::CrossingPass { seen, landing } => seen && here == landing,
+            Self::Radius { to, radius } => here.chebyshev(to) <= radius,
             Self::DoorDir {
                 at,
                 to,
                 dir,
                 close_enough,
-            } => now.world_tile().is_some_and(|here| {
-                here.level == to.level
-                    && door_crossed_tiles(at, to, dir, here)
-                    && (here.x - to.x).abs().max((here.z - to.z).abs()) <= close_enough
-            }),
+            } => door_crossed_tiles(at, to, dir, here) && here.chebyshev(to) <= close_enough,
             Self::DoorDirNone {
                 at,
                 to,
                 close_enough,
-            } => now
-                .world_tile()
-                .is_some_and(|here| door_dir_none_arrived_tiles(at, to, here, close_enough)),
-            Self::EssenceEntry => now.world_tile().is_some_and(in_essence_mine),
-            Self::EssenceExit { to } => now.world_tile().is_some_and(|here| {
-                here.level == to.level
-                    && (here.x - to.x).abs().max((here.z - to.z).abs())
-                        <= ESSENCE_MINE_EXIT_ARRIVE_RADIUS
-            }),
+            } => door_dir_none_arrived_tiles(at, to, here, close_enough),
+            Self::EssenceEntry => in_essence_mine(here),
+            Self::EssenceExit { to } => here.chebyshev(to) <= ESSENCE_MINE_EXIT_ARRIVE_RADIUS,
             Self::PlayerDelta {
                 landing,
                 close_enough,
             } => {
-                let Some((sent, to)) = landing else {
-                    return false;
-                };
-                now.world_tile().is_some_and(|here| {
-                    here != sent
-                        && here.level == to.level
-                        && (here.x - to.x).abs().max((here.z - to.z).abs()) <= close_enough
-                })
+                landing.is_some_and(|(sent, to)| here != sent && here.chebyshev(to) <= close_enough)
             }
             Self::Vertical {
-                footprint,
+                footprint: (origin, width, length),
                 radius,
                 dest_level,
             } => {
-                let (origin, width, length) = footprint;
-                now.world_tile().is_some_and(|here| {
-                    here.level == dest_level
-                        && (origin.x - radius..=origin.x + width - 1 + radius).contains(&here.x)
-                        && (origin.z - radius..=origin.z + length - 1 + radius).contains(&here.z)
-                })
+                here.level == dest_level
+                    && here.x >= origin.x - radius
+                    && here.x <= origin.x + width - 1 + radius
+                    && here.z >= origin.z - radius
+                    && here.z <= origin.z + length - 1 + radius
             }
         }
     }
@@ -157,64 +140,66 @@ pub(crate) fn build_arrived_arm(
             radius: 0,
         };
     }
-    if edge.kind == TransportKind::Door && edge.dir.is_some() {
-        return ArrivedArm::DoorDir {
+    kind_arrived_arm(edge, close_enough)
+        .or_else(|| motion_arrived_arm(hop, edge, close_enough))
+        .unwrap_or(ArrivedArm::Radius {
+            to: edge.to,
+            radius: close_enough,
+        })
+}
+
+fn kind_arrived_arm(edge: &TransportEdge, close_enough: i32) -> Option<ArrivedArm> {
+    match edge.kind {
+        TransportKind::Door if edge.dir.is_some() => Some(ArrivedArm::DoorDir {
             at: edge.at,
             to: edge.to,
             dir: edge.dir,
             close_enough,
-        };
-    }
-    if edge.kind == TransportKind::Door {
-        return ArrivedArm::DoorDirNone {
+        }),
+        TransportKind::Door => Some(ArrivedArm::DoorDirNone {
             at: edge.at,
             to: edge.to,
             close_enough,
-        };
-    }
-    if is_essence_entry_edge(edge) {
-        return ArrivedArm::EssenceEntry;
-    }
-    if edge.kind == TransportKind::EssenceExit {
-        return ArrivedArm::EssenceExit { to: edge.to };
-    }
-    if edge.kind == TransportKind::Teleport {
-        return ArrivedArm::Radius {
+        }),
+        _ if is_essence_entry_edge(edge) => Some(ArrivedArm::EssenceEntry),
+        TransportKind::EssenceExit => Some(ArrivedArm::EssenceExit { to: edge.to }),
+        TransportKind::Teleport => Some(ArrivedArm::Radius {
             to: edge.to,
             radius: TELEPORT_ARRIVE_RADIUS,
-        };
-    }
-    if edge.kind == TransportKind::Glider {
-        return ArrivedArm::Radius {
+        }),
+        TransportKind::Glider => Some(ArrivedArm::Radius {
             to: edge.to,
             radius: GLIDER_ARRIVE_RADIUS,
-        };
+        }),
+        _ => None,
     }
+}
+
+fn motion_arrived_arm(
+    hop: &TransportHop,
+    edge: &TransportEdge,
+    close_enough: i32,
+) -> Option<ArrivedArm> {
     if edge.player_delta.is_some() {
-        return ArrivedArm::PlayerDelta {
+        return Some(ArrivedArm::PlayerDelta {
             landing: player_delta_landing(hop, edge),
             close_enough,
-        };
+        });
     }
     if let Some(arm) = vertical_fact(hop, edge, close_enough) {
-        return arm;
+        return Some(arm);
     }
     if let Some(radius) = edge.far_landing_arrival_radius() {
-        return ArrivedArm::Radius {
+        return Some(ArrivedArm::Radius {
             to: edge.to,
             radius,
-        };
+        });
     }
-    if (edge.to.z - edge.at.z).abs() == CELLAR_SHIFT && edge.to.level == edge.at.level {
-        return ArrivedArm::Radius {
-            to: edge.to,
-            radius: CELLAR_ARRIVE_RADIUS.max(close_enough),
-        };
-    }
-    ArrivedArm::Radius {
+    let cellar = (edge.to.z - edge.at.z).abs() == CELLAR_SHIFT && edge.to.level == edge.at.level;
+    cellar.then_some(ArrivedArm::Radius {
         to: edge.to,
-        radius: close_enough,
-    }
+        radius: CELLAR_ARRIVE_RADIUS.max(close_enough),
+    })
 }
 
 fn crossing_pass_fact(
