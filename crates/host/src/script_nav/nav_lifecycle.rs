@@ -106,10 +106,23 @@ pub(crate) fn hold_script_nav(cell: &NavCell, carry: Option<u64>) {
                 route_generation,
                 request: script::interact::InteractReq::WalkNearestBank,
             }));
-        } else if let (Some(runtime_generation), true, Some(requested), None) =
-            (carry, armed, nav.requested_route, &nav.native_walk)
+        } else if let (
+            Some(runtime_generation),
+            true,
+            Some((to, radius, allow_teleports, allow_wilderness, allow_bank_fetch, _)),
+            None,
+        ) = (carry, armed, nav.requested_route, &nav.native_walk)
         {
-            let request = carried_walk_request(nav, requested);
+            let request = carried_walk_request(
+                nav,
+                (
+                    to,
+                    radius,
+                    allow_teleports,
+                    allow_wilderness,
+                    allow_bank_fetch,
+                ),
+            );
             nav.carried_walk = Some(Box::new(CarriedWalk {
                 runtime_generation: Some(runtime_generation),
                 route_generation,
@@ -122,16 +135,9 @@ pub(crate) fn hold_script_nav(cell: &NavCell, carry: Option<u64>) {
 
 fn carried_walk_request(
     nav: &NavBot,
-    requested: (
-        api::snapshot::WorldTile,
-        i32,
-        bool,
-        bool,
-        bool,
-        nav_planner::zones::ZoneExempt,
-    ),
+    requested: (api::snapshot::WorldTile, i32, bool, bool, bool),
 ) -> script::interact::InteractReq {
-    let (to, radius, allow_teleports, allow_wilderness, allow_bank_fetch, _) = requested;
+    let (to, radius, allow_teleports, allow_wilderness, allow_bank_fetch) = requested;
     let (allow_prereq_dialogue, allow_quest_start) = nav
         .compat_walk
         .as_ref()

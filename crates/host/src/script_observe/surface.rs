@@ -23,7 +23,7 @@ use script::surface::SnapshotWakeFlags;
 use script::surface::{LentOutcome, SurfaceWake};
 #[cfg(any(feature = "js", feature = "luau"))]
 use script::{ScriptCtx, SlotScript};
-#[cfg(any(feature = "js", feature = "luau"))]
+#[cfg(feature = "js")]
 use std::sync::Arc;
 
 /// Count one seat answer dispatch and write its receipt line: the observed
@@ -96,7 +96,7 @@ fn snapshot_nav_state(
     #[cfg(feature = "js")]
     let inspect_posted = b.aux.inspect.posted();
     #[cfg(not(feature = "js"))]
-    let inspect_posted = route_inspect::PostedInspect::default();
+    let inspect_posted = crate::script_runtime::route_inspect::PostedInspect::default();
     PostedNavState {
         teleports_enabled: b.allow_teleports,
         walk: PostedWalkOutcome {
