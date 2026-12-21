@@ -1,5 +1,6 @@
 # Size baseline of rule T10. A rise needs a new line here with its reason.
+# RLG3 (feature `neural-combat`): convert/combat.rs adds `lockEquipSwitches` validation on `api.combat.neural` and splits field parsers to satisfy KISS branch bounds.
 mean_binding_lines = 4
-convert_lines = 2850
+convert_lines = 2869
 prelude_lines = 844
 scenario_prelude_extra_lines = 57
