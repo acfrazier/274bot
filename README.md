@@ -155,5 +155,5 @@ It also stands on **[Lost City](https://github.com/LostCityRS)**, the open 2004-
 
 ## License
 
-274bot is open source under the [MIT license](LICENSE). Credits and third-party
-licenses are in [NOTICE.md](NOTICE.md).
+274bot is source-available under the [MITNC-1.0 license](LICENSE) (MIT + NO
+CLAUDE). Credits and third-party licenses are in [NOTICE.md](NOTICE.md).
