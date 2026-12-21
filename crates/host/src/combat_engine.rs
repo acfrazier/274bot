@@ -9,7 +9,7 @@ pub const COMBAT_ENGINE_KEY: &str = "combat_engine";
 
 /// Policy key naming the bundled general PvE `RLG3` model (`pve_general_gru.rlg`).
 pub const BUNDLED_PVE_POLICY: &str = "pve";
-/// Policy key naming the bundled Wilderness swarm PvP `RLG2` model (`pvp_wildy_swarm_gru.rlg`).
+/// Policy key naming the bundled Wilderness swarm PvP `RLG3` model (`pvp_wildy_swarm_gru.rlg`).
 pub const BUNDLED_PVP_POLICY: &str = "pvp";
 
 /// Which engine plays fights.

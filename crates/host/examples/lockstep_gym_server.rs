@@ -27,11 +27,12 @@ mod unix_server {
         LockstepGymEnv, ResetBatch, SlotObservation, StepBatch, OBS_BYTE_LEN, OBS_F32_LEN,
         OBS_V3_BYTE_LEN, OBS_V3_F32_LEN,
     };
+    use host::FriendlySet;
     use serde::Deserialize;
     use serde_json::{json, Value};
 
     use crate::stage::{
-        build_slot_configs, build_template, parse_config, ManagedEngine, ServerConfig,
+        build_slot_configs, build_template, parse_config, ManagedEngine, ServerConfig, TeamMode,
     };
     use crate::telemetry::{collect_arena_npcs, slot_info_json, TrackedNpcState};
 
@@ -54,6 +55,7 @@ mod unix_server {
         slot_died: Vec<bool>,
         npc_tracker: BTreeMap<usize, TrackedNpcState>,
         obs_version: u8,
+        default_team_mode: TeamMode,
     }
 
     #[derive(Clone, Copy, Deserialize)]
@@ -100,6 +102,7 @@ mod unix_server {
             slot_died: vec![false; cfg.slots],
             npc_tracker: BTreeMap::new(),
             obs_version: cfg.obs_version,
+            default_team_mode: cfg.team_mode,
         };
         handle_client(stream, &mut env, &mut task)?;
         drop(env);
@@ -176,6 +179,7 @@ mod unix_server {
         scenario: Option<&Value>,
     ) -> Result<Value, String> {
         let (spec_val, escape_z, max_ticks) = unpack_scenario(scenario);
+        configure_slot_friendlies(env, scenario, task.default_team_mode)?;
         let batch: ResetBatch = env
             .reset(seed, spec_val)
             .map_err(|e| format!("reset failed: {e}"))?;
@@ -193,6 +197,78 @@ mod unix_server {
         task.slot_died = obs.iter().map(|s| !s.logged_out && s.hp_eff <= 0).collect();
         task.npc_tracker.clear();
         Ok(encode_reset_reply(env, &batch, task))
+    }
+
+    fn scenario_friendlies(sc: &Value) -> Option<&Vec<Value>> {
+        sc.get("friendlies")
+            .or_else(|| sc.get("slot_friendlies"))
+            .and_then(Value::as_array)
+    }
+
+    fn configure_slot_friendlies(
+        env: &mut LockstepGymEnv,
+        scenario: Option<&Value>,
+        default_mode: TeamMode,
+    ) -> Result<(), String> {
+        if let Some(arr) = scenario.and_then(scenario_friendlies) {
+            apply_explicit_friendlies(env, arr)?;
+            return Ok(());
+        }
+        let mode = match scenario
+            .and_then(|sc| sc.get("team_mode"))
+            .and_then(Value::as_str)
+        {
+            Some(raw) => TeamMode::parse(raw)?,
+            None => default_mode,
+        };
+        apply_team_mode_friendlies(env, mode);
+        Ok(())
+    }
+
+    fn apply_explicit_friendlies(env: &mut LockstepGymEnv, arr: &[Value]) -> Result<(), String> {
+        env.clear_slot_friendlies();
+        for (idx, item) in arr.iter().enumerate() {
+            let Some(list) = item.as_array() else {
+                continue;
+            };
+            let mut parsed = Vec::with_capacity(list.len());
+            for v in list {
+                let s = v
+                    .as_str()
+                    .ok_or_else(|| format!("friendlies[{idx}] entries must be strings"))?;
+                parsed.push(s);
+            }
+            let set = (!parsed.is_empty()).then(|| FriendlySet::from_names(parsed));
+            env.set_slot_friendly(idx, set);
+        }
+        Ok(())
+    }
+
+    fn apply_team_mode_friendlies(env: &mut LockstepGymEnv, mode: TeamMode) {
+        let names: Vec<String> = env.slots().iter().map(|s| s.username.clone()).collect();
+        match mode {
+            TeamMode::None => env.clear_slot_friendlies(),
+            TeamMode::Coop => {
+                let all = FriendlySet::from_names(names.iter().map(String::as_str));
+                for idx in 0..names.len() {
+                    env.set_slot_friendly(idx, Some(all.clone()));
+                }
+            }
+            TeamMode::TwoVsTwo => apply_two_vs_two_friendlies(env, &names),
+        }
+    }
+
+    fn apply_two_vs_two_friendlies(env: &mut LockstepGymEnv, names: &[String]) {
+        env.clear_slot_friendlies();
+        if names.len() < 4 {
+            return;
+        }
+        let red = FriendlySet::from_names([names[0].as_str(), names[1].as_str()]);
+        let blue = FriendlySet::from_names([names[2].as_str(), names[3].as_str()]);
+        env.set_slot_friendly(0, Some(red.clone()));
+        env.set_slot_friendly(1, Some(red));
+        env.set_slot_friendly(2, Some(blue.clone()));
+        env.set_slot_friendly(3, Some(blue));
     }
 
     fn unpack_scenario(scenario: Option<&Value>) -> (Option<&Value>, Option<i32>, u32) {

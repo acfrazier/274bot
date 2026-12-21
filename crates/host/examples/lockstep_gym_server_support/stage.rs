@@ -26,6 +26,28 @@ const STAGE_TOP_LINKS: &[&str] = &[
     "prisma",
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TeamMode {
+    None,
+    #[serde(rename = "2v2")]
+    TwoVsTwo,
+    Coop,
+}
+
+impl TeamMode {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "none" | "1v1" | "ffa" => Ok(Self::None),
+            "2v2" => Ok(Self::TwoVsTwo),
+            "coop" | "4v0" | "pvm" => Ok(Self::Coop),
+            other => Err(format!(
+                "invalid --team-mode `{other}` (expected none, 2v2, or coop)"
+            )),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Serialize)]
 pub struct ServerPorts {
     pub game: u16,
@@ -42,6 +64,7 @@ pub struct ServerConfig {
     pub slots: usize,
     pub npc_radius: i32,
     pub obs_version: u8,
+    pub team_mode: TeamMode,
 }
 
 pub struct ManagedEngine {
@@ -292,6 +315,7 @@ struct RawArgs {
     ports: ServerPorts,
     npc_radius: i32,
     obs_version: u8,
+    team_mode: TeamMode,
 }
 
 pub fn parse_config() -> Result<ServerConfig, String> {
@@ -307,6 +331,11 @@ pub fn parse_config() -> Result<ServerConfig, String> {
         },
         npc_radius: env_num("LOCKSTEP_NPC_RADIUS", 64i32),
         obs_version: env_num("LOCKSTEP_OBS_VERSION", 2u8),
+        team_mode: env::var("LOCKSTEP_TEAM_MODE")
+            .ok()
+            .map(|v| TeamMode::parse(&v))
+            .transpose()?
+            .unwrap_or(TeamMode::None),
     };
     apply_cli_overrides(&mut raw)?;
     finalize_config(raw)
@@ -323,17 +352,28 @@ fn apply_cli_overrides(raw: &mut RawArgs) -> Result<(), String> {
     Ok(())
 }
 
+fn apply_port_flag(ports: &mut ServerPorts, flag: &str, val: &str) -> Result<bool, String> {
+    match flag {
+        "--game-port" => ports.game = val.parse().map_err(|_| "invalid --game-port")?,
+        "--web-port" => ports.web = val.parse().map_err(|_| "invalid --web-port")?,
+        "--mgmt-port" => ports.mgmt = val.parse().map_err(|_| "invalid --mgmt-port")?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
 fn apply_one_flag(raw: &mut RawArgs, flag: &str, val: &str) -> Result<(), String> {
+    if apply_port_flag(&mut raw.ports, flag, val)? {
+        return Ok(());
+    }
     match flag {
         "--engine-dir" => raw.engine_dir = Some(PathBuf::from(val)),
         "--work-dir" => raw.work_dir = Some(PathBuf::from(val)),
         "--ipc-sock" => raw.ipc_sock = Some(PathBuf::from(val)),
         "--slots" => raw.slots = val.parse().map_err(|_| "invalid --slots".to_owned())?,
-        "--game-port" => raw.ports.game = val.parse().map_err(|_| "invalid --game-port")?,
-        "--web-port" => raw.ports.web = val.parse().map_err(|_| "invalid --web-port")?,
-        "--mgmt-port" => raw.ports.mgmt = val.parse().map_err(|_| "invalid --mgmt-port")?,
         "--npc-radius" => raw.npc_radius = val.parse().map_err(|_| "invalid --npc-radius")?,
         "--obs-version" => raw.obs_version = val.parse().map_err(|_| "invalid --obs-version")?,
+        "--team-mode" => raw.team_mode = TeamMode::parse(val)?,
         _ => return Err(format!("unrecognized argument `{flag}`")),
     }
     Ok(())
@@ -368,6 +408,7 @@ fn finalize_config(raw: RawArgs) -> Result<ServerConfig, String> {
         slots: raw.slots,
         npc_radius: raw.npc_radius,
         obs_version: raw.obs_version,
+        team_mode: raw.team_mode,
     })
 }
 

@@ -310,9 +310,9 @@ fn bundled_pve_and_pvp_models_decode_resolve_by_alias_and_share_one_arc_each() {
     assert!(pve.policy().is_v3());
     assert_eq!(pve.policy().param_count(), 701_556);
     assert_eq!(pve.policy().action_dim(), 51);
-    assert_eq!(pvp.policy().format_tag(), "RLG2");
-    assert!(!pvp.policy().is_v3());
-    assert_eq!(pvp.policy().param_count(), 696_436);
+    assert_eq!(pvp.policy().format_tag(), "RLG3");
+    assert!(pvp.policy().is_v3());
+    assert_eq!(pvp.policy().param_count(), 701_556);
     assert_eq!(pvp.policy().action_dim(), 51);
     assert!(!pve.shares_weights_with(&pvp));
     assert_ne!(pve.sha256(), pvp.sha256());

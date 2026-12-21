@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use api::snapshot::{GameSnapshot, NpcView};
+use api::snapshot::{ActorKind, GameSnapshot, NpcView, WorldTile};
 use api::spell_requirements::RIGHT_HAND_SLOT;
 use host::lockstep_gym::{
     ActionDispatchReport, ArenaNpcInfo, LockstepGymEnv, LockstepSlot, SlotObservation,
@@ -205,8 +205,20 @@ pub fn slot_info_json(
         .then(|| worn_right_hand(&live_slot.snapshot))
         .flatten();
     let overhead = overhead_label(f);
+    let (player_index, target_player_index) = slot_player_target_indices(slot, live_slot);
+    let multi_combat = !slot.logged_out && live_slot.snapshot.world().multi_combat;
+    let ranked_players = if slot.logged_out {
+        Vec::new()
+    } else {
+        ranked_players_json(slot, live_slot)
+    };
     json!({
+        "username": live_slot.username,
         "server_slot": slot.server_slot,
+        "player_index": player_index,
+        "target_player_index": target_player_index,
+        "multi_combat": multi_combat,
+        "ranked_players": ranked_players,
         "hp_eff": slot.hp_eff,
         "max_hp": ((f[1] * 99.0).round() as i32).max(1),
         "pray_eff": pray_eff,
@@ -260,4 +272,67 @@ fn overhead_label(f: &[f32]) -> &'static str {
     } else {
         "none"
     }
+}
+
+fn slot_player_target_indices(
+    slot: &SlotObservation,
+    live_slot: &LockstepSlot,
+) -> (Option<usize>, Option<usize>) {
+    if slot.logged_out {
+        return (None, None);
+    }
+    let Some(lp) = live_slot.snapshot.local_player() else {
+        return (None, None);
+    };
+    let target = lp
+        .player
+        .actor
+        .target
+        .and_then(|t| (t.kind == ActorKind::Player).then_some(t.index));
+    (Some(lp.player.index), target)
+}
+
+fn is_friendly_player(
+    friendly: Option<&host::FriendlySet>,
+    player: &api::snapshot::PlayerView,
+) -> bool {
+    friendly.is_some_and(|set| set.contains_player(player))
+}
+
+fn ranked_players_json(slot: &SlotObservation, live_slot: &LockstepSlot) -> Vec<Value> {
+    let here = live_slot
+        .snapshot
+        .tile()
+        .map_or(WorldTile::new(0, 0, 0), |(x, z, l)| WorldTile::new(x, z, l));
+    let friendly = live_slot.friendly.as_ref();
+    let mut rows: Vec<_> = live_slot
+        .snapshot
+        .players()
+        .iter()
+        .filter(|p| p.network.level == here.level)
+        .map(|p| {
+            let is_friendly = is_friendly_player(friendly, p);
+            let dist = (here.x - p.network.x)
+                .abs()
+                .max((here.z - p.network.z).abs());
+            ((is_friendly, dist, p.index), p, is_friendly, dist)
+        })
+        .collect();
+    rows.sort_by_key(|r| r.0);
+    rows.into_iter()
+        .take(4)
+        .enumerate()
+        .map(|(rank, (_, p, is_friendly, dist))| {
+            json!({
+                "rank": rank,
+                "index": p.index,
+                "name": p.actor.name,
+                "friendly": is_friendly,
+                "attackable": slot.action_mask[36 + rank],
+                "dist": dist,
+                "hp": p.actor.health,
+                "total_hp": p.actor.total_health,
+            })
+        })
+        .collect()
 }

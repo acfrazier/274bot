@@ -14,11 +14,12 @@ use nav_planner::world::NavWorld;
 use script::combat::CombatTables;
 use serde_json::Value;
 
+use crate::friendly::FriendlySet;
 use crate::SharedClientTemplate;
 
 use super::action::{
-    compute_action_mask, decode_and_dispatch_action, ActionDispatchCtx, ActionDispatchReport,
-    GymAction, SlotCooldowns, ACTION_MASK_LEN, COMBAT_OP_CLEAN_LOGOUT,
+    compute_action_mask_with_friendly, decode_and_dispatch_action, ActionDispatchCtx,
+    ActionDispatchReport, GymAction, SlotCooldowns, ACTION_MASK_LEN, COMBAT_OP_CLEAN_LOGOUT,
 };
 use super::action_items::{stat_base, stat_effective, varp_value};
 use super::obs::{Obs2196, ObsEncodeInput};
@@ -122,6 +123,8 @@ pub struct LockstepSlot {
     /// True once this slot has logged out cleanly during the active episode.
     pub logged_out: bool,
     pub(crate) logged_out_this_step: bool,
+    /// Optional per-slot [`FriendlySet`] hard PvP target lockout and hostile-first observation sort.
+    pub friendly: Option<FriendlySet>,
 }
 
 /// Multi-slot synchronous lockstep RL-Gym environment driving real `274bot` `Client`s.
@@ -192,6 +195,20 @@ impl LockstepGymEnv {
     /// Override the task retreat anchor used by `a_move == 17` (defaults to Wilderness ditch `z = 3519`).
     pub fn set_retreat_anchor(&mut self, anchor: Option<WorldTile>) {
         self.retreat_anchor = anchor;
+    }
+
+    /// Install or clear an optional per-slot [`FriendlySet`] for hard PvP friendly lockout.
+    pub fn set_slot_friendly(&mut self, slot_idx: usize, friendly: Option<FriendlySet>) {
+        if let Some(slot) = self.slots.get_mut(slot_idx) {
+            slot.friendly = friendly;
+        }
+    }
+
+    /// Clear every slot's [`FriendlySet`].
+    pub fn clear_slot_friendlies(&mut self) {
+        for slot in &mut self.slots {
+            slot.friendly = None;
+        }
     }
 
     /// Override the per-tick inbound TCP synchronization timeout (default `15 s`).
@@ -511,7 +528,7 @@ fn dispatch_one_active_slot(
             wilderness_level: wild,
             world: env.world_ref,
             retreat_anchor: env.retreat_anchor,
-            friendly: None,
+            friendly: slot.friendly.as_ref(),
         },
     )?;
     let flushed = observer::flush_outbound_wire(&mut slot.client, &slot.wire_observer)?;
@@ -686,10 +703,16 @@ fn build_slot_observation(
         tables,
         cooldowns: &slot.cooldowns,
         wilderness_level: wild,
-        friendly: None,
+        friendly: slot.friendly.as_ref(),
     });
     let obs = obs_v3.to_obs2196();
-    let action_mask = compute_action_mask(&slot.snapshot, tables, &slot.cooldowns, wild);
+    let action_mask = compute_action_mask_with_friendly(
+        &slot.snapshot,
+        tables,
+        &slot.cooldowns,
+        wild,
+        slot.friendly.as_ref(),
+    );
     let tile = slot
         .snapshot
         .tile()

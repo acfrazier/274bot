@@ -176,6 +176,7 @@ pub(crate) fn initialize_logged_in_slots(
             prev_max_hp,
             logged_out: false,
             logged_out_this_step: false,
+            friendly: None,
         });
     }
     Ok(slots)
