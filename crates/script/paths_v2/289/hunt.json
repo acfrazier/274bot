@@ -313,7 +313,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "kill_count": 1,
           "comment": "Defeat the Falador Park gardener before digging"
         },

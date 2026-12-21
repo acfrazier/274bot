@@ -352,15 +352,16 @@ file is fine. The GRU state resets at the start of every round.
 
 A build with the `neural-combat` cargo feature (on by default in `host-play`,
 `frontend-core`, `script-luau`, `panel` and `tui`, so default and release builds
-include it; `--no-default-features` leaves it out) compiles two
-`RLG2` checkpoints into the binary from `crates/host-play/models/`. Each is
-2,785,756 bytes (2.7 MB, `H = 256`, 696,436 parameters). No Python and no
-file path are needed at run time.
+include it; `--no-default-features` leaves it out) compiles two GRU
+checkpoints into the binary from `crates/host/models/`: `pve_general_gru.rlg`
+(`RLG3`, 2,806,240 bytes, `H = 256`, 701,556 parameters) and
+`pvp_wildy_swarm_gru.rlg` (`RLG2`, 2,785,756 bytes, `H = 256`, 696,436
+parameters). No Python and no file path are needed at run time.
 
 | Key | File | Trained for |
 | --- | --- | --- |
-| blank, `pve`, `bundled:pve` | `pve_general_gru.rlg` | The Base-40 quest bosses (v2), the Kalphite Queen team, the King Black Dragon and all seven rev-289 random-event Guardians. |
-| `pvp`, `bundled:pvp` | `pvp_wildy_swarm_gru.rlg` | 1v1 tribrid duels and 2v2 / 4v4 Wilderness swarms. |
+| blank, `pve`, `bundled:pve` | `pve_general_gru.rlg` | General & 10–99 HP low-level combat, Base-40 quest bosses (`RLG3` / `ObsV3`), the Kalphite Queen team, the King Black Dragon and all seven rev-289 random-event Guardians. |
+| `pvp`, `bundled:pvp` | `pvp_wildy_swarm_gru.rlg` | 1v1 tribrid duels and 2v2 / 4v4 Wilderness swarms (`RLG2`). |
 
 Keys are ASCII case-insensitive and ignore surrounding spaces. Any other text
 is read as the path of an `RLG2` or `RLG1` file. A cache shares one decoded
