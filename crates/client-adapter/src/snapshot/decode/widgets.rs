@@ -9,6 +9,9 @@ impl Snap<'_> {
     /// Gated on the iface gen (tree/component state) and the inv gen
     /// (TYPE_INV slot contents).
     pub(in crate::snapshot) fn rebuild_widgets(&mut self, client: &Client) -> bool {
+        if !self.widgets_wanted {
+            return self.release_widgets();
+        }
         let current = self.inv_session_current;
         let move_ = inv_move(&self.widgets_gate, client, current);
         if !move_.iface_changed {
@@ -32,6 +35,9 @@ impl Snap<'_> {
     /// Side-tabs rebuild: all 14 slots with the tab state and each
     /// available tab's widget tree.
     pub(in crate::snapshot) fn rebuild_side_tabs(&mut self, client: &Client) -> bool {
+        if !self.widgets_wanted {
+            return self.release_side_tabs();
+        }
         let current = self.inv_session_current;
         let move_ = inv_move(&self.side_tabs_gate, client, current);
         if !move_.iface_changed {
@@ -72,6 +78,31 @@ impl Snap<'_> {
         }
         self.side_tabs_available = true;
         true
+    }
+
+    /// Drop the widget views and reset their gate so a later request
+    /// rebuilds from the client's current interfaces.
+    fn release_widgets(&mut self) -> bool {
+        self.widgets_gate = Default::default();
+        if self.widgets.capacity() == 0 {
+            return false;
+        }
+        let held = !self.widgets.is_empty();
+        self.widgets = Vec::new();
+        held
+    }
+
+    /// Drop the side-tab views and reset their gate so a later request
+    /// rebuilds from the client's current interfaces.
+    fn release_side_tabs(&mut self) -> bool {
+        self.side_tabs_gate = Default::default();
+        if self.side_tabs.capacity() == 0 && !self.side_tabs_available {
+            return false;
+        }
+        let held = !self.side_tabs.is_empty() || self.side_tabs_available;
+        self.side_tabs = Vec::new();
+        self.side_tabs_available = false;
+        held
     }
 
     /// Make-products rebuild: the chat (or main) modal's obj-model

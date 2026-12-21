@@ -67,6 +67,7 @@ pub struct ScriptRunPolicy {
     runtime_generation: Option<u64>,
     policy_override: Option<RunPolicyOverride>,
     loc_projection_wanted: bool,
+    widgets_pinned: bool,
     /// The script's current wait, if any.
     script_wait: Option<ScriptWaitHold>,
 }
@@ -226,6 +227,23 @@ impl ScriptRunPolicy {
 
     pub(crate) fn resolved(&self) -> RunPolicy {
         resolve_run_policy(self.policy_override, RunPolicy::default())
+    }
+
+    /// Whether a script runtime is active on this slot.
+    pub fn has_active_runtime(&self) -> bool {
+        self.runtime_generation.is_some()
+    }
+
+    /// Keep the widget and side-tab views published while a host observer
+    /// of the slot's snapshot is attached.
+    pub fn set_widgets_pinned(&mut self, pinned: bool) {
+        self.widgets_pinned = pinned;
+    }
+
+    /// Whether the slot's snapshot must publish the widget and side-tab
+    /// views: a script runs or a host observer is attached.
+    pub fn widgets_wanted(&self) -> bool {
+        self.widgets_pinned || self.has_active_runtime()
     }
 
     /// Whether the active script run requested the loc projection.

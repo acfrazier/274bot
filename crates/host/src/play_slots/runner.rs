@@ -3,8 +3,8 @@ use std::sync::Arc;
 use crate::ScriptRunPolicy;
 use api::host_log;
 use api::hostlog::{Category, Level};
-use api::snapshot::GameSnapshot;
-use client_adapter::Client;
+use api::snapshot::{Family, GameSnapshot};
+use client_adapter::{Client, SnapshotExt};
 
 use crate::play_login::{should_handshake, RelogParkReason};
 use crate::play_status::{publish_session_boundary_status, BoundarySample};
@@ -247,6 +247,7 @@ impl<'a> SlotFrameRunner<'a> {
         snapshot_was_ingame: bool,
     ) -> bool {
         let name = self.ctx.username;
+        self.demand_widgets(c, run_policy);
         #[cfg(all(
             feature = "scenario-luau",
             any(feature = "live-harness", feature = "test-support")

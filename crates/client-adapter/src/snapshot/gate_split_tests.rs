@@ -150,3 +150,57 @@ fn iface_only_update_preserves_inventory_items() {
         [10]
     );
 }
+
+fn widget_client() -> Client {
+    let mut client = inv_client();
+    client.gens.iface += 1;
+    client
+}
+
+#[test]
+fn widgets_are_wanted_by_default_and_populate_widgets_and_side_tabs() {
+    let client = widget_client();
+    let mut snapshot = api::snapshot::GameSnapshot::new();
+    assert!(snapshot.widgets_wanted());
+    assert!(Snap(&mut snapshot).rebuild_family(&client, Family::Widgets));
+    assert!(Snap(&mut snapshot).rebuild_family(&client, Family::SideTabs));
+    assert_eq!(snapshot.widgets.len(), 2);
+    assert_eq!(snapshot.side_tabs.len(), 14);
+    assert!(snapshot.side_tabs_available);
+}
+
+#[test]
+fn unwanted_widgets_release_both_families_and_stay_empty() {
+    let mut client = widget_client();
+    let mut snapshot = api::snapshot::GameSnapshot::new();
+    assert!(Snap(&mut snapshot).rebuild_family(&client, Family::Widgets));
+    assert!(Snap(&mut snapshot).rebuild_family(&client, Family::SideTabs));
+    snapshot.set_widgets_wanted(false);
+    assert!(Snap(&mut snapshot).rebuild_family(&client, Family::Widgets));
+    assert!(Snap(&mut snapshot).rebuild_family(&client, Family::SideTabs));
+    assert!(snapshot.widgets.is_empty() && snapshot.widgets.capacity() == 0);
+    assert!(snapshot.side_tabs.is_empty() && snapshot.side_tabs.capacity() == 0);
+    assert!(!snapshot.side_tabs_available);
+    client.gens.iface += 1;
+    assert!(!Snap(&mut snapshot).rebuild_family(&client, Family::Widgets));
+    assert!(!Snap(&mut snapshot).rebuild_family(&client, Family::SideTabs));
+    assert!(snapshot.widgets.is_empty());
+    assert!(snapshot.side_tabs.is_empty());
+}
+
+#[test]
+fn requesting_widgets_again_rebuilds_without_an_iface_change() {
+    let client = widget_client();
+    let mut snapshot = api::snapshot::GameSnapshot::new();
+    assert!(Snap(&mut snapshot).rebuild_family(&client, Family::Widgets));
+    assert!(Snap(&mut snapshot).rebuild_family(&client, Family::SideTabs));
+    snapshot.set_widgets_wanted(false);
+    let _ = Snap(&mut snapshot).rebuild_family(&client, Family::Widgets);
+    let _ = Snap(&mut snapshot).rebuild_family(&client, Family::SideTabs);
+    snapshot.set_widgets_wanted(true);
+    assert!(Snap(&mut snapshot).rebuild_family(&client, Family::Widgets));
+    assert!(Snap(&mut snapshot).rebuild_family(&client, Family::SideTabs));
+    assert_eq!(snapshot.widgets.len(), 2);
+    assert_eq!(snapshot.side_tabs.len(), 14);
+    assert!(snapshot.side_tabs_available);
+}

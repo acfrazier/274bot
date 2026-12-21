@@ -132,6 +132,7 @@ impl GameSnapshot {
         *self = Self {
             gens,
             tick_health,
+            widgets_wanted: self.widgets_wanted,
             loc_gen: gens.scene,
             loc_varp_gen: gens.varp,
             npc_varp_gen: gens.varp,

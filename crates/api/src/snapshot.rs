@@ -311,6 +311,9 @@ pub struct GameSnapshot {
     #[serde(skip)]
     #[doc(hidden)]
     pub side_tabs_available: bool,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub widgets_wanted: bool,
     #[doc(hidden)]
     pub chat_lines: Vec<ChatLineView>,
     #[doc(hidden)]
@@ -413,6 +416,20 @@ pub struct GameSnapshot {
 
 const _: () = assert!(std::mem::size_of::<GameSnapshot>() <= 2_776);
 
+impl GameSnapshot {
+    /// Request or release the widget and side-tab views. The next widgets
+    /// and side-tabs rebuild reflects this setting: releasing clears both
+    /// families, requesting rebuilds them from the client's interfaces.
+    pub fn set_widgets_wanted(&mut self, wanted: bool) {
+        self.widgets_wanted = wanted;
+    }
+
+    /// Whether the widget and side-tab views are requested.
+    pub fn widgets_wanted(&self) -> bool {
+        self.widgets_wanted
+    }
+}
+
 impl Default for GameSnapshot {
     fn default() -> Self {
         let gates = empty_inv_gates();
@@ -507,6 +524,7 @@ impl Default for GameSnapshot {
             widgets: vecs.10,
             side_tabs: vecs.11,
             side_tabs_available: false,
+            widgets_wanted: true,
             chat_lines: vecs.12,
             chat_options: vecs.13,
             chat_continue_component_id: -1,
