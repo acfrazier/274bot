@@ -43,8 +43,6 @@ pub use action::{
 #[cfg(feature = "neural-combat")]
 pub(crate) use action_items::potion_doses_of;
 pub use action_items::ItemSemanticClass;
-#[cfg(feature = "neural-combat")]
-pub(crate) use action_mask::active_protect_varp;
 #[cfg(any(feature = "live-harness", test))]
 pub use driver::{
     LockstepGymEnv, LockstepSlot, LockstepSlotConfig, ResetBatch, SlotObservation, StepBatch,

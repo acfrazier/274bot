@@ -269,7 +269,6 @@ impl NeuralCombatDriver {
             if matches!(action.combat_op, 13..=15) {
                 action.combat_op = 0;
             }
-            apply_v3_ppot_safety_sip(snapshot, mask, action);
         } else {
             apply_boss_pve_guards(snapshot, tables, mask, self.config.stop_on_npc_dead, action);
         }
@@ -439,22 +438,6 @@ fn mask_prayers_to_slot0_threats(
     mask[24] &= t_mel;
     mask[25] &= t_rng;
     mask[26] &= t_mag;
-}
-
-fn apply_v3_ppot_safety_sip(snapshot: &GameSnapshot, mask: &[bool; 51], action: &mut GymAction) {
-    if action.consume_op != 0 || !mask[21] {
-        return;
-    }
-    let (hp, max_hp) = stat_pair(snapshot, 3);
-    let eat_at = (max_hp - 16).max(20).min(max_hp - 1);
-    if hp > 0 && hp <= eat_at && mask[19] {
-        return;
-    }
-    let (prayer, max_prayer) = stat_pair(snapshot, 5);
-    let active_ovh = crate::lockstep_gym::active_protect_varp(snapshot).is_some();
-    if max_prayer >= 37 && prayer <= 12 && active_ovh {
-        action.consume_op = 3;
-    }
 }
 
 fn sanitize_boss_pve_mask(
