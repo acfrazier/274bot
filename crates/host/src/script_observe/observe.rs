@@ -140,7 +140,13 @@ where
     } = inputs;
     let observed_slot = script_slot(frame.scripts, frame.name);
     let mut pass = ObservePassState::default();
-    observe_locked_slot(&frame, driver, &snapshot, observed_slot.as_ref(), &mut pass);
+    observe_locked_slot(
+        &frame,
+        driver,
+        &mut snapshot,
+        observed_slot.as_ref(),
+        &mut pass,
+    );
     if let Some(run_policy) = run_policy {
         run_policy.sync_runtime(pass.policy_runtime_generation);
         run_policy.set_loc_projection_wanted(pass.loc_projection_wanted);
@@ -219,7 +225,7 @@ fn observed(pass: &ObservePassState, exclusive: bool) -> ScriptObservation {
 fn observe_locked_slot(
     frame: &ObserveFrame<'_>,
     driver: &mut dyn Driver,
-    snapshot: &SnapshotArgument<'_>,
+    snapshot: &mut SnapshotArgument<'_>,
     observed_slot: Option<&ScriptSlot>,
     pass: &mut ObservePassState,
 ) {
@@ -320,7 +326,7 @@ struct ObservedSlot {
 fn observe_script_slot(
     frame: &ObserveFrame<'_>,
     driver: &mut dyn Driver,
-    snapshot: &SnapshotArgument<'_>,
+    snapshot: &mut SnapshotArgument<'_>,
     slot: &mut SlotScript,
     pass: &mut ObservePassState,
 ) -> WorkOracleTickConsumed {
@@ -341,7 +347,7 @@ fn observe_script_slot(
 fn settle_observed_slot(
     frame: &ObserveFrame<'_>,
     driver: &mut dyn Driver,
-    snapshot: &SnapshotArgument<'_>,
+    snapshot: &mut SnapshotArgument<'_>,
     slot: &mut SlotScript,
     pass: &mut ObservePassState,
 ) -> ObservedSlot {
@@ -349,7 +355,7 @@ fn settle_observed_slot(
         .world
         .as_ref()
         .and_then(|world| nav_planner::producer::lease(world).ok());
-    let bank_selection = prepare_slot_lifecycle(frame, snapshot, slot);
+    let bank_selection = prepare_slot_lifecycle(frame, driver, snapshot, slot);
     let prayer_cleanup_hold = apply_prayer_cleanup(frame, driver, snapshot.read(), slot);
     drain_starting_host_interacts(slot, nav.as_ref(), pass);
     emit_script_debug_logs(slot, frame.name);
@@ -423,10 +429,19 @@ fn refresh_walk_permissions(
 
 fn prepare_slot_lifecycle(
     frame: &ObserveFrame<'_>,
-    snapshot: &SnapshotArgument<'_>,
+    driver: &mut dyn Driver,
+    snapshot: &mut SnapshotArgument<'_>,
     slot: &mut SlotScript,
 ) -> script::native::snapshot_source::BankSelectionInput {
     slot.observe_lifecycle();
+    if matches!(
+        slot.state(),
+        script::RunState::Running | script::RunState::Starting
+    ) {
+        if let Some(snap) = snapshot.as_mut() {
+            driver.ensure_widgets(snap);
+        }
+    }
     let bank_selection = slot.bank_selection_input();
     let work_scope = slot.work_scope();
     {

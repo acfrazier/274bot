@@ -10,11 +10,21 @@ impl Client {
             return false;
         }
         let len = index + 1;
-        self.menu_option.resize_with(len, String::new);
-        self.menu_action.resize(len, 0);
-        self.menu_param_a.resize(len, 0);
-        self.menu_param_b.resize(len, 0);
-        self.menu_param_c.resize(len, 0);
+        if self.menu_option.len() < len {
+            self.menu_option.resize_with(len, String::new);
+        }
+        if self.menu_action.len() < len {
+            self.menu_action.resize(len, 0);
+        }
+        if self.menu_param_a.len() < len {
+            self.menu_param_a.resize(len, 0);
+        }
+        if self.menu_param_b.len() < len {
+            self.menu_param_b.resize(len, 0);
+        }
+        if self.menu_param_c.len() < len {
+            self.menu_param_c.resize(len, 0);
+        }
         true
     }
 
@@ -404,5 +414,14 @@ mod menu_lazy_tests {
         client.push_option("overflow".into(), 0, 0, 0, 0);
         assert_eq!(client.menu_num_entries as usize, MENU_CAPACITY);
         assert!(!client.ensure_menu_slot(MENU_CAPACITY));
+
+        assert!(client.set_menu_entry(0, Some("edited".into()), 55, 7, 8, 9));
+        assert_eq!(client.menu_option.len(), MENU_CAPACITY);
+        assert_eq!(client.menu_action.len(), MENU_CAPACITY);
+        assert_eq!(client.menu_action[0], 55);
+        assert_eq!(
+            client.menu_action[MENU_CAPACITY - 1],
+            (MENU_CAPACITY - 1) as i32
+        );
     }
 }

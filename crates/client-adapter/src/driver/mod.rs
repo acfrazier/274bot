@@ -56,6 +56,16 @@ impl Driver for Client {
         raw.menu_param_c[slot as usize] = c;
     }
 
+    fn ensure_widgets(&mut self, snapshot: &mut GameSnapshot) {
+        if !snapshot.widgets_wanted() {
+            snapshot.set_widgets_wanted(true);
+            crate::snapshot::Snap(snapshot)
+                .rebuild_family(self.raw(), api::snapshot::Family::Widgets);
+            crate::snapshot::Snap(snapshot)
+                .rebuild_family(self.raw(), api::snapshot::Family::SideTabs);
+        }
+    }
+
     fn do_action(&mut self, slot: i32) -> bool {
         #[cfg(feature = "test-support")]
         {

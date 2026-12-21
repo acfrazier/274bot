@@ -285,13 +285,13 @@ impl<'a> SlotFrameRunner<'a> {
         snapshot_was_ingame: bool,
     ) -> bool {
         let name = self.ctx.username;
-        self.demand_widgets(c, run_policy);
         #[cfg(all(
             feature = "scenario-luau",
             any(feature = "live-harness", feature = "test-support")
         ))]
         let _file_boundary = self.ctx.file_dispatch().map(|file| file.role.boundary());
         let setup = self.frame_setup(c, drain, snapshot_was_ingame);
+        self.demand_widgets(c, run_policy);
         let (gathered, frame_delivered) =
             match self.gather_frame_facts(c, name, status, setup.1, &setup.0) {
                 Ok(parts) => parts,
@@ -313,16 +313,7 @@ impl<'a> SlotFrameRunner<'a> {
             },
             &gathered.facts,
         );
-        #[cfg(not(feature = "test-support"))]
-        let inv = observe_script_inv(
-            ScriptInvGate {
-                running: gathered.facts.running,
-                tick_edge: gathered.facts.tick_edge,
-            },
-            &self.nav_snapshot,
-        );
-        #[cfg(feature = "test-support")]
-        let test_inv = observe_script_inv(
+        let script_inv = observe_script_inv(
             ScriptInvGate {
                 running: gathered.facts.running,
                 tick_edge: gathered.facts.tick_edge,
@@ -330,8 +321,7 @@ impl<'a> SlotFrameRunner<'a> {
             &self.nav_snapshot,
         )
         .map(<[_]>::to_vec);
-        #[cfg(feature = "test-support")]
-        let inv = test_inv.as_deref();
+        let inv = script_inv.as_deref();
         #[cfg(feature = "js")]
         let npc_boxes = project_npc_boxes_for_isolate_snapshot(
             &self.ctx.args.slot_scripts,
@@ -361,13 +351,9 @@ impl<'a> SlotFrameRunner<'a> {
         };
         #[cfg(feature = "neural-combat")]
         self.prepare_guardian_neural_frame();
-        #[cfg(feature = "test-support")]
-        let nav_snapshot_ref = &mut self.nav_snapshot;
-        #[cfg(not(feature = "test-support"))]
-        let nav_snapshot_ref = &self.nav_snapshot;
         let mut observation = self.ctx.run_observe(
             c,
-            nav_snapshot_ref,
+            &mut self.nav_snapshot,
             &pass_input,
             (
                 gathered.facts.tick_edge,
@@ -389,14 +375,10 @@ impl<'a> SlotFrameRunner<'a> {
         );
         observation.exclusive |=
             self.step_neural_combat_frame(c, &gathered.flags, gathered.facts.tick_edge);
-        #[cfg(feature = "test-support")]
-        let nav_snapshot_ref = &mut self.nav_snapshot;
-        #[cfg(not(feature = "test-support"))]
-        let nav_snapshot_ref = &self.nav_snapshot;
         dispatch_frame_tail(
             &mut self.ctx,
             c,
-            nav_snapshot_ref,
+            &mut self.nav_snapshot,
             &pass_input,
             run_policy,
             FrameTail {

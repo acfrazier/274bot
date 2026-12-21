@@ -26,8 +26,8 @@ use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
 #[cfg(test)]
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
-use std::thread::{self, JoinHandle};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::thread;
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
@@ -41,12 +41,14 @@ use crate::Transport;
 
 mod api;
 mod connection;
+mod shared_writer;
 mod websocket;
 
 #[cfg(test)]
 pub(crate) use connection::connect_ws_plain;
 use connection::{connect_socket_until, poll_socket, tcp_write, tcp_write_until};
 pub(crate) use connection::{park_until_ready, PendingConnect};
+use shared_writer::{close_writer, notify_writer, SharedWriteEntry};
 #[cfg(test)]
 use tungstenite::Message;
 #[cfg(test)]
@@ -84,9 +86,7 @@ pub(crate) enum StreamExitReason {
 }
 
 struct WriterState {
-    buf: Option<Box<[u8; BUF_SIZE]>>,
-    tcycl: usize,
-    tnum: usize,
+    buf: VecDeque<u8>,
     writer: bool,
     ioerror: bool,
     dummy: bool,
@@ -95,17 +95,11 @@ struct WriterState {
 impl WriterState {
     fn new() -> Self {
         WriterState {
-            buf: None,
-            tcycl: 0,
-            tnum: 0,
+            buf: VecDeque::new(),
             writer: false,
             ioerror: false,
             dummy: false,
         }
-    }
-
-    fn buffer_mut(&mut self) -> &mut [u8; BUF_SIZE] {
-        self.buf.get_or_insert_with(|| Box::new([0; BUF_SIZE]))
     }
 }
 
@@ -113,8 +107,7 @@ struct TcpInner {
     reader: TcpStream,
     writer_sock: TcpStream,
     shared: Arc<Mutex<WriterState>>,
-    condvar: Arc<Condvar>,
-    writer_thread: Option<JoinHandle<()>>,
+    writer: Arc<SharedWriteEntry>,
     /// Login handshake deadline. While it is set, reads and writes run on
     /// the caller's thread, each socket call armed with the time left
     /// ([`tcp_write_until`]).

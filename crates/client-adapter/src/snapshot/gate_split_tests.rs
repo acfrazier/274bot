@@ -204,3 +204,31 @@ fn requesting_widgets_again_rebuilds_without_an_iface_change() {
     assert_eq!(snapshot.side_tabs.len(), 14);
     assert!(snapshot.side_tabs_available);
 }
+
+#[test]
+fn reconnect_release_preserves_session_iface_watermark() {
+    let mut client = widget_client();
+    client.gens.iface = 9;
+    client.gens.inv = 6;
+    let mut snapshot = api::snapshot::GameSnapshot::new();
+    snapshot.set_widgets_wanted(false);
+    snapshot.reset_session(api::domain::ClientGens {
+        iface: 9,
+        inv: 6,
+        ..Default::default()
+    });
+    let _ = Snap(&mut snapshot).rebuild_family(&client, Family::Widgets);
+    let _ = Snap(&mut snapshot).rebuild_family(&client, Family::SideTabs);
+    client.gens.inv = 7;
+    snapshot.inv_session_current = true;
+    snapshot.set_widgets_wanted(true);
+    let _ = Snap(&mut snapshot).rebuild_family(&client, Family::Widgets);
+    let _ = Snap(&mut snapshot).rebuild_family(&client, Family::SideTabs);
+    assert!(snapshot.widgets.is_empty());
+    assert!(snapshot.side_tabs.is_empty());
+    client.gens.iface = 10;
+    assert!(Snap(&mut snapshot).rebuild_family(&client, Family::Widgets));
+    assert!(Snap(&mut snapshot).rebuild_family(&client, Family::SideTabs));
+    assert_eq!(snapshot.widgets.len(), 2);
+    assert_eq!(snapshot.side_tabs.len(), 14);
+}

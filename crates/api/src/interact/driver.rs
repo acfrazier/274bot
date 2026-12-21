@@ -196,6 +196,7 @@ pub trait Driver {
     }
     fn consume_chat_key(&mut self, _key: i32) {}
     fn note_input_activity(&mut self) {}
+    fn ensure_widgets(&mut self, _snapshot: &mut GameSnapshot) {}
 }
 
 /// Queue a `CLIENT_CHEAT` (`::` command) through the ISAAC sink.

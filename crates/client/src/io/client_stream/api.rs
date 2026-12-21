@@ -147,13 +147,14 @@ impl ClientStream {
         socket.set_read_timeout(Some(READ_TIMEOUT))?;
         socket.set_nodelay(true)?;
         let writer_sock = socket.try_clone()?;
+        let shared = Arc::new(Mutex::new(WriterState::new()));
+        let writer = SharedWriteEntry::new(Arc::clone(&shared), writer_sock.try_clone()?);
         Ok(ClientStream {
             inner: Inner::Tcp(TcpInner {
                 reader: socket,
                 writer_sock,
-                shared: Arc::new(Mutex::new(WriterState::new())),
-                condvar: Arc::new(Condvar::new()),
-                writer_thread: None,
+                shared,
+                writer,
                 deadline,
                 read_buf: VecDeque::new(),
                 read_eof: false,
@@ -490,25 +491,25 @@ impl ClientStream {
         }
         match &mut self.inner {
             Inner::Tcp(t) => {
-                {
-                    let mut st = lock(&t.shared);
-                    if st.dummy {
-                        return;
-                    }
-                    st.dummy = true;
-                    st.writer = false;
+                if lock(&t.shared).dummy {
+                    return;
                 }
-                t.condvar.notify_all();
+                close_writer(&t.writer);
                 let _ = t.reader.shutdown(Shutdown::Both);
                 let _ = t.writer_sock.shutdown(Shutdown::Both);
-                if let Some(handle) = t.writer_thread.take() {
-                    let _ = transport_wait(|| handle.join());
-                }
             }
             Inner::Ws(w) => {
                 *lock(&w.dummy) = true;
                 transport_wait(|| lock(&w.ws).close());
             }
+        }
+    }
+}
+
+impl Drop for ClientStream {
+    fn drop(&mut self) {
+        if let Inner::Tcp(t) = &mut self.inner {
+            close_writer(&t.writer);
         }
     }
 }

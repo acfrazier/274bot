@@ -80,8 +80,17 @@ impl Snap<'_> {
         true
     }
 
+    fn session_widget_gate(&self) -> InvIfaceGate {
+        self.session_start
+            .map(|start| InvIfaceGate {
+                inv: start.inv,
+                iface: start.iface,
+            })
+            .unwrap_or_default()
+    }
+
     fn release_widgets(&mut self) -> bool {
-        self.widgets_gate = Default::default();
+        self.widgets_gate = self.session_widget_gate();
         if self.widgets.capacity() == 0 {
             return false;
         }
@@ -91,7 +100,7 @@ impl Snap<'_> {
     }
 
     fn release_side_tabs(&mut self) -> bool {
-        self.side_tabs_gate = Default::default();
+        self.side_tabs_gate = self.session_widget_gate();
         if self.side_tabs.capacity() == 0 && !self.side_tabs_available {
             return false;
         }

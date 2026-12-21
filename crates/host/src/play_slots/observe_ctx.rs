@@ -45,12 +45,8 @@ pub(super) struct DispatchWiresInput {
     pub(super) manual_guard_observed: bool,
 }
 
-/// Borrowed snapshot reference matching test-support mutability rules.
-#[cfg(feature = "test-support")]
+/// Borrowed snapshot reference for the slot observe pass.
 pub(super) type ObserveSnapshotRef<'a> = &'a mut GameSnapshot;
-/// Borrowed snapshot reference matching release-build immutability rules.
-#[cfg(not(feature = "test-support"))]
-pub(super) type ObserveSnapshotRef<'a> = &'a GameSnapshot;
 
 /// Follow-step gating for one dispatch pass: the PLAYER_INFO latch key, the
 /// guardian hold/exclusive freeze, and the wait-family evidence flag.
@@ -130,25 +126,11 @@ impl<'a> SlotObserveCtx<'a> {
             feature = "scenario-luau",
             any(feature = "live-harness", feature = "test-support")
         ))]
-        let nav_snapshot = crate::script_runtime::SnapshotArgument::from(
-            #[cfg(feature = "test-support")]
-            nav_snapshot,
-            #[cfg(not(feature = "test-support"))]
-            Some(nav_snapshot),
-        )
-        .with_file(file);
+        let nav_snapshot =
+            crate::script_runtime::SnapshotArgument::from(nav_snapshot).with_file(file);
         script_observe_cached_with_channels(
             c,
-            #[cfg(any(
-                feature = "test-support",
-                all(feature = "scenario-luau", feature = "live-harness")
-            ))]
             nav_snapshot,
-            #[cfg(not(any(
-                feature = "test-support",
-                all(feature = "scenario-luau", feature = "live-harness")
-            )))]
-            Some(nav_snapshot),
             ObserveInputs {
                 name: self.username,
                 up: pass.up,

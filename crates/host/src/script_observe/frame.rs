@@ -57,7 +57,6 @@ pub(crate) struct SnapshotArgument<'a> {
 
 pub(super) enum SnapshotSource<'a> {
     ReadOnly(Option<&'a GameSnapshot>),
-    #[cfg(feature = "test-support")]
     Mutable(&'a mut GameSnapshot),
 }
 
@@ -74,7 +73,6 @@ impl<'a> From<Option<&'a GameSnapshot>> for SnapshotArgument<'a> {
     }
 }
 
-#[cfg(feature = "test-support")]
 impl<'a> From<&'a mut GameSnapshot> for SnapshotArgument<'a> {
     fn from(snapshot: &'a mut GameSnapshot) -> Self {
         Self {
@@ -89,7 +87,13 @@ impl SnapshotArgument<'_> {
     pub(super) fn read(&self) -> Option<&GameSnapshot> {
         match &self.source {
             SnapshotSource::ReadOnly(snapshot) => *snapshot,
-            #[cfg(feature = "test-support")]
+            SnapshotSource::Mutable(snapshot) => Some(snapshot),
+        }
+    }
+
+    pub(super) fn as_mut(&mut self) -> Option<&mut GameSnapshot> {
+        match &mut self.source {
+            SnapshotSource::ReadOnly(_) => None,
             SnapshotSource::Mutable(snapshot) => Some(snapshot),
         }
     }

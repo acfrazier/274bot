@@ -1197,8 +1197,8 @@ fn a_cancel_without_a_deadline_keeps_the_java_timeout_and_writer() {
         unreachable!("a TCP stream")
     };
     assert!(
-        t.writer_thread.is_none(),
-        "uncontended TCP writes take the direct nonblocking fast path without spawning a writer thread"
+        t.writer.is_registered(),
+        "TCP writes route asynchronously through the shared writer thread"
     );
     let mut byte = [0u8; 1];
     server.read_exact(&mut byte).unwrap();
