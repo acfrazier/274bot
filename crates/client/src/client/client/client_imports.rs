@@ -20,6 +20,7 @@ pub(crate) use crate::client::packet_377::VarpPacketForm;
 pub(crate) use crate::client::skill::Skill;
 pub(crate) use crate::config::if_type::{
     default_mut, ButtonType, ComponentType, IfType, IfTypeMut, IfTypeOwned, IfTypeView,
+    IfaceMutTable,
 };
 pub(crate) use crate::config::seq_type::{RESTART_RESET, RESTART_RESETLOOP};
 pub(crate) use crate::config::{Cache, CornerHeights, ObjType};

@@ -366,11 +366,9 @@ impl Client {
             if child.r#type == ComponentType::TYPE_UNUSED {
                 self.if_anim_reset(child.id);
             }
-            if let Some(com) = Arc::make_mut(&mut self.ifaces_mut)
-                .get_mut(child_id as usize)
-                .and_then(|o| o.as_mut())
-                .map(Arc::make_mut)
-            {
+            if let Some(com) = self.ifaces_mut.get_mut_if(child_id as usize, |com| {
+                com.anim_frame != 0 || com.anim_cycle != 0
+            }) {
                 com.anim_frame = 0;
                 com.anim_cycle = 0;
             }

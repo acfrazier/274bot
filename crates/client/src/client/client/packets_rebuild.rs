@@ -300,11 +300,9 @@ impl Client {
             panic!("R289 UPDATE_INV_FULL must consume exact declared payload end");
         }
 
-        if let Some(inv) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(com_id as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
-        {
+        if let Some(inv) = self.ifaces_mut.get_mut_if(com_id as usize, |inv| {
+            inv.inv_full_differs(slots.iter().copied())
+        }) {
             if let (Some(link_types), Some(link_numbers)) =
                 (inv.link_obj_type.as_mut(), inv.link_obj_number.as_mut())
             {
@@ -349,11 +347,9 @@ impl Client {
             staged.push((slot, id, count));
         }
 
-        if let Some(inv) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(com_id as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
-        {
+        if let Some(inv) = self.ifaces_mut.get_mut_if(com_id as usize, |inv| {
+            inv.inv_differs(staged.iter().copied())
+        }) {
             if let (Some(link_types), Some(link_numbers)) =
                 (inv.link_obj_type.as_mut(), inv.link_obj_number.as_mut())
             {

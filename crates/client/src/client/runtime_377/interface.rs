@@ -29,46 +29,58 @@ impl Client {
     /// rotation, hide.
     fn apply_interface_model_basic_377(&mut self, operation: &I<'_>) -> bool {
         match operation {
-            I::SetPosition { component, x, y } => {
-                let com = self
-                    .iface_mut(*component as usize)
-                    .expect("validated component");
-                com.x = *x;
-                com.y = *y;
-            }
-            I::SetModel { component, model } => {
-                let com = self
-                    .iface_mut(*component as usize)
-                    .expect("validated component");
-                com.model1_type = 1;
-                com.model1_id = *model;
-            }
-            I::SetNpcHead { component, npc } => {
-                if let Some(com) = self.iface_mut(*component as usize) {
-                    com.model1_type = 2;
-                    com.model1_id = *npc;
-                }
-            }
-            I::SetColour { component, rgb555 } => {
-                self.iface_mut(*component as usize)
-                    .expect("validated component")
-                    .colour = ((*rgb555 & 31) << 3)
-                    + (((*rgb555 >> 10) & 31) << 19)
-                    + (((*rgb555 >> 5) & 31) << 11);
-            }
-            I::SetRotation { component, packed } => {
-                self.iface_mut(*component as usize)
-                    .expect("validated component")
-                    .model_rotation = *packed;
-            }
-            I::SetHide { component, hidden } => {
-                if let Some(com) = self.iface_mut(*component as usize) {
-                    com.hide = *hidden;
-                }
-            }
+            I::SetPosition { component, x, y } => self.if_set_position_377(*component, *x, *y),
+            I::SetModel { component, model } => self.if_set_model_377(*component, 1, *model),
+            I::SetNpcHead { component, npc } => self.if_set_model_377(*component, 2, *npc),
+            I::SetColour { component, rgb555 } => self.if_set_colour_377(*component, *rgb555),
+            I::SetRotation { component, packed } => self.if_set_rotation_377(*component, *packed),
+            I::SetHide { component, hidden } => self.if_set_hide_377(*component, *hidden),
             _ => return false,
         }
         true
+    }
+
+    /// Set a component's x/y offset.
+    fn if_set_position_377(&mut self, component: i32, x: i32, y: i32) {
+        if let Some(com) = self
+            .ifaces_mut
+            .ensure_mut_if(component as usize, |com| (com.x, com.y) != (x, y))
+        {
+            com.x = x;
+            com.y = y;
+        }
+    }
+
+    /// Set a component's colour from a packed RGB555 value.
+    fn if_set_colour_377(&mut self, component: i32, rgb555: i32) {
+        let colour =
+            ((rgb555 & 31) << 3) + (((rgb555 >> 10) & 31) << 19) + (((rgb555 >> 5) & 31) << 11);
+        if let Some(com) = self
+            .ifaces_mut
+            .ensure_mut_if(component as usize, |com| com.colour != colour)
+        {
+            com.colour = colour;
+        }
+    }
+
+    /// Set a component's packed model rotation speeds.
+    fn if_set_rotation_377(&mut self, component: i32, packed: i32) {
+        if let Some(com) = self
+            .ifaces_mut
+            .ensure_mut_if(component as usize, |com| com.model_rotation != packed)
+        {
+            com.model_rotation = packed;
+        }
+    }
+
+    /// Set a component's hidden flag.
+    fn if_set_hide_377(&mut self, component: i32, hidden: bool) {
+        if let Some(com) = self
+            .ifaces_mut
+            .ensure_mut_if(component as usize, |com| com.hide != hidden)
+        {
+            com.hide = hidden;
+        }
     }
 
     /// Handle advanced component setters: player head, object, angle, anim,
@@ -140,25 +152,37 @@ impl Client {
         true
     }
 
+    /// Set a component's model type and id.
+    fn if_set_model_377(&mut self, component: i32, model1_type: i32, model1_id: i32) {
+        if let Some(com) = self.ifaces_mut.ensure_mut_if(component as usize, |com| {
+            (com.model1_type, com.model1_id) != (model1_type, model1_id)
+        }) {
+            com.model1_type = model1_type;
+            com.model1_id = model1_id;
+        }
+    }
+
     /// Set a component's model angles and zoom.
     fn if_set_angle(&mut self, component: i32, xan: i32, yan: i32, zoom: i32) {
-        let com = self
-            .iface_mut(component as usize)
-            .expect("validated component");
-        com.model_xan = xan;
-        com.model_yan = yan;
-        com.model_zoom = zoom;
+        if let Some(com) = self.ifaces_mut.ensure_mut_if(component as usize, |com| {
+            (com.model_xan, com.model_yan, com.model_zoom) != (xan, yan, zoom)
+        }) {
+            com.model_xan = xan;
+            com.model_yan = yan;
+            com.model_zoom = zoom;
+        }
     }
 
     /// Set a component's animation, resetting frame/cycle when changed or
     /// when the sequence is -1.
     fn if_set_anim(&mut self, component: i32, sequence: i32) {
-        if let Some(com) = self.iface_mut(component as usize) {
-            if com.model_anim != sequence || sequence == -1 {
-                com.model_anim = sequence;
-                com.anim_frame = 0;
-                com.anim_cycle = 0;
-            }
+        if let Some(com) = self.ifaces_mut.ensure_mut_if(component as usize, |com| {
+            com.model_anim != sequence
+                || (sequence == -1 && (com.anim_frame, com.anim_cycle) != (0, 0))
+        }) {
+            com.model_anim = sequence;
+            com.anim_frame = 0;
+            com.anim_cycle = 0;
         }
     }
 
@@ -226,31 +250,24 @@ impl Client {
                 .wrapping_add(i32::from(player.colour[4]) << 20)
                 .wrapping_add(i32::from(player.appearance[1]))
         };
-        let com = self
-            .iface_mut(component as usize)
-            .expect("validated component");
-        com.model1_type = 3;
-        com.model1_id = head;
+        self.if_set_model_377(component, 3, head);
     }
 
     /// Set a component's object model: clear on sentinel 65535, otherwise
     /// copy the object's 2D angles and zoom.
     fn if_set_object(&mut self, component: i32, object: i32, divisor: i32) {
         if object == 65535 {
-            self.iface_mut(component as usize)
-                .expect("validated component")
-                .model1_type = 0;
+            if let Some(com) = self
+                .ifaces_mut
+                .ensure_mut_if(component as usize, |com| com.model1_type != 0)
+            {
+                com.model1_type = 0;
+            }
         } else {
             let obj = &self.cache.objs[object as usize];
             let (xan, yan, zoom) = (obj.xan2d, obj.yan2d, obj.zoom2d.wrapping_mul(100) / divisor);
-            let com = self
-                .iface_mut(component as usize)
-                .expect("validated component");
-            com.model1_type = 4;
-            com.model1_id = object;
-            com.model_xan = xan;
-            com.model_yan = yan;
-            com.model_zoom = zoom;
+            self.if_set_model_377(component, 4, object);
+            self.if_set_angle(component, xan, yan, zoom);
         }
     }
 
@@ -328,9 +345,12 @@ impl Client {
         let view = self.if_(component as usize).expect("validated component");
         if view.r#type == ComponentType::TYPE_LAYER {
             let position = position.max(0).min(view.scroll_height - view.height);
-            self.iface_mut(component as usize)
-                .expect("validated component")
-                .scroll_pos = position;
+            if let Some(com) = self
+                .ifaces_mut
+                .ensure_mut_if(component as usize, |com| com.scroll_pos != position)
+            {
+                com.scroll_pos = position;
+            }
         }
     }
 
@@ -342,9 +362,13 @@ impl Client {
             .if_(component as usize)
             .expect("validated component")
             .layer_id;
-        self.iface_mut(component as usize)
-            .expect("validated component")
-            .text = super::appearance::text_377(text);
+        let text = super::appearance::text_377(text);
+        if let Some(com) = self
+            .ifaces_mut
+            .ensure_mut_if(component as usize, |com| com.text != text)
+        {
+            com.text = text;
+        }
         if layer == self.side_icon[self.active_icon as usize] {
             self.redraw_side = true;
         }

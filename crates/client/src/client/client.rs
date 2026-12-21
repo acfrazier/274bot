@@ -59,9 +59,9 @@ pub struct Client {
     /// The per-client mutable overlay: one small dense `IfTypeMut` per
     /// slot (hide, scroll, anim frames, inv slot arrays, live text,
     /// `IF_SET*` writes). Host construct shares one template `Arc` across
-    /// slots; a write COWs only its one slot, so unwritten slots stay on
-    /// the shared template.
-    pub ifaces_mut: Arc<Vec<Option<Arc<IfTypeMut>>>>,
+    /// slots; a write copies only its one slot into this client's sparse
+    /// overrides, so the template table and unwritten slots stay shared.
+    pub ifaces_mut: IfaceMutTable,
     /// True when the cache was injected already-unpacked via `from_shared`
     /// (host-side `load_cache`). `maininit` skips its `load_cache` re-unpack
     /// so the shared `Arc<Cache>` survives; `Client::new` stays false and

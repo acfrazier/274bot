@@ -24,7 +24,7 @@ pub mod varp_type;
 pub use config_377::Cache377;
 pub use flo_type::FloType;
 pub use idk_type::IdkType;
-pub use if_type::{IfType, IfTypeMut};
+pub use if_type::{IfType, IfTypeMut, IfaceMutTable};
 pub use if_type_377::{IfType377, InterfaceArchive377};
 pub use loc_type::{CornerHeights, LocMorph, LocType};
 pub use npc_type::NpcType;

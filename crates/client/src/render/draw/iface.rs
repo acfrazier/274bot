@@ -92,10 +92,9 @@ impl InterfaceLayer {
             id: child_id,
             index: child_index,
         };
-        // Recurse into nested layers without holding an `Arc` clone of
-        // `client.ifaces_mut`, so child `client_component` / `overlay_mut`
-        // calls keep unique `Arc` ownership instead of copy-on-write cloning
-        // the entire overlay table.
+        // Recurse into nested layers before cloning this child's overlay
+        // `Arc`, so child `client_component` / `overlay_mut` calls keep
+        // unique `Arc` ownership instead of copy-on-write cloning the slot.
         if child_header.0 == ComponentType::TYPE_LAYER {
             return renderer.draw_layer_child(
                 client,
@@ -106,9 +105,9 @@ impl InterfaceLayer {
             );
         }
         let ifaces = client.ifaces.clone();
-        let ifaces_mut = client.ifaces_mut.clone();
+        let overlay = client.ifaces_mut.get_arc(child_index).cloned();
         let base = ifaces.get(child_index).and_then(|o| o.as_deref());
-        let ov: &IfTypeMut = match ifaces_mut.get(child_index).and_then(|o| o.as_deref()) {
+        let ov: &IfTypeMut = match overlay.as_deref() {
             Some(ov) => ov,
             None => default_mut(),
         };

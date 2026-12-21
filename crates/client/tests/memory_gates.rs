@@ -155,11 +155,7 @@ fn client(revision: ClientRevision) -> isolation::IsolatedClient {
         link_obj_number: Some(vec![0; 4]),
         ..Default::default()
     };
-    {
-        let slots = Arc::make_mut(&mut c.ifaces_mut);
-        slots.resize_with(4, || None);
-        slots[3] = Some(Arc::new(inventory));
-    }
+    c.ifaces_mut.set(3, inventory);
     {
         let table = Arc::make_mut(&mut c.ifaces);
         table.resize_with(4, || None);

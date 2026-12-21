@@ -100,7 +100,6 @@ impl PacketContext377 for Client {
     fn inventory_capacity(&self, component: i32) -> Option<usize> {
         self.ifaces_mut
             .get(usize::try_from(component).ok()?)?
-            .as_ref()?
             .link_obj_type
             .as_ref()
             .map(Vec::len)
@@ -252,17 +251,13 @@ impl Client {
         let Some(revision) = self.cache.revision_377.as_ref() else {
             return;
         };
-        let slots = Arc::make_mut(&mut self.ifaces_mut);
         for (id, component) in self.ifaces.iter().enumerate() {
             if component
                 .as_ref()
                 .is_some_and(|com| com.layer_id == layer && com.r#type != ComponentType::TYPE_INV)
             {
-                if let (Some(slot), Some(initial)) = (
-                    slots.get_mut(id),
-                    revision.interfaces.initial_overlays.get(id),
-                ) {
-                    slot.clone_from(initial);
+                if let Some(initial) = revision.interfaces.initial_overlays.get(id) {
+                    self.ifaces_mut.restore(id, initial.as_ref());
                 }
             }
         }

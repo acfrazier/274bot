@@ -51,8 +51,9 @@ fn update(c: &mut Client, code: i32) -> (String, i32) {
         },
     );
     c.client_component(99);
-    let com = c.ifaces_mut[99]
-        .as_ref()
+    let com = c
+        .ifaces_mut
+        .get(99)
         .expect("interface slot 99 is populated");
     (com.text.clone(), com.colour)
 }
@@ -76,7 +77,7 @@ fn b5_welcome_screen_shows_the_unread_message_count() {
     );
     assert_eq!(c.last_login_message_count, 10);
     c.client_component(99);
-    let com = c.ifaces_mut[99].as_ref().unwrap();
+    let com = c.ifaces_mut.get(99).unwrap();
     assert_eq!(
         (com.text.as_str(), com.colour),
         ("10 unread messages", 65280)

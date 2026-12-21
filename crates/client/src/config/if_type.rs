@@ -12,7 +12,10 @@ use crate::datastruct::LruCache;
 use crate::io::JagFile;
 use crate::render::budget::{ByteBudget, RenderLimit};
 
+mod mut_table;
 mod unpack;
+
+pub use mut_table::IfaceMutTable;
 
 // Process-wide by design: an LRU of decoded, immutable models shared by
 // every client (the TS `IfType.modelCache` static). Cache bookkeeping, not
@@ -255,7 +258,7 @@ impl std::ops::Deref for IfTypeView<'_> {
 /// O(1) handle to one component for walk paths that mutate `Client`
 /// while holding it: clones only the shared decode-table `Arc` and the
 /// single per-slot overlay `Arc`, never the decode or the `ifaces_mut`
-/// table itself (cloning the latter would defeat `Arc::make_mut`).
+/// table itself.
 #[derive(Clone)]
 pub struct IfTypeOwned {
     ifaces: Arc<Vec<Option<Box<IfType>>>>,
@@ -266,11 +269,11 @@ pub struct IfTypeOwned {
 impl IfTypeOwned {
     pub(crate) fn new(
         ifaces: &Arc<Vec<Option<Box<IfType>>>>,
-        ifaces_mut: &Arc<Vec<Option<Arc<IfTypeMut>>>>,
+        ifaces_mut: &IfaceMutTable,
         id: usize,
     ) -> Option<Self> {
         ifaces.get(id).and_then(|o| o.as_deref())?;
-        let overlay = ifaces_mut.get(id).and_then(|o| o.as_ref().cloned());
+        let overlay = ifaces_mut.get_arc(id).cloned();
         Some(Self {
             ifaces: Arc::clone(ifaces),
             overlay,
@@ -305,6 +308,45 @@ impl IfTypeMut {
         };
         t.swap(src, dst);
         n.swap(src, dst);
+    }
+
+    fn inv_slot(&self, slot: usize) -> Option<(i32, i32)> {
+        Some((
+            *self.link_obj_type.as_ref()?.get(slot)?,
+            *self.link_obj_number.as_ref()?.get(slot)?,
+        ))
+    }
+
+    fn inv_slot_differs(&self, slot: usize, value: (i32, i32)) -> bool {
+        matches!(self.inv_slot(slot), Some(current) if current != value)
+    }
+
+    fn inv_update_differs(&self, (slot, object, count): (i32, i32, i32)) -> bool {
+        let Ok(slot) = usize::try_from(slot) else {
+            return false;
+        };
+        self.inv_slot_differs(slot, (object, count))
+    }
+
+    /// True when any in-range `(slot, object, count)` update would change
+    /// this inventory; out-of-range slots are ignored like the writers do.
+    pub fn inv_differs(&self, updates: impl IntoIterator<Item = (i32, i32, i32)>) -> bool {
+        updates
+            .into_iter()
+            .any(|update| self.inv_update_differs(update))
+    }
+
+    /// True when a full-inventory write would change this inventory: slot
+    /// `i` takes the `i`th `(object, count)` entry, missing entries are empty.
+    pub fn inv_full_differs(&self, entries: impl IntoIterator<Item = (i32, i32)>) -> bool {
+        let len = self.link_obj_type.as_ref().map_or(0, Vec::len);
+        let mut entries = entries.into_iter();
+        (0..len).any(|slot| self.inv_slot_differs(slot, entries.next().unwrap_or_default()))
+    }
+
+    /// True when the object array exists and every slot is already empty.
+    pub fn inv_cleared(&self) -> bool {
+        matches!(self.link_obj_type.as_deref(), Some(types) if types.iter().all(|&t| t == 0))
     }
 }
 

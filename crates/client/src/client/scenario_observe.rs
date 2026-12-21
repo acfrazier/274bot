@@ -674,7 +674,7 @@ impl Client {
     ) -> Option<(&mut DecodedDomainObserver, &[i32], &[i32])> {
         self.decoded_domain_observer.as_ref()?;
         let index = usize::try_from(component).ok()?;
-        let inventory = self.ifaces_mut.get(index)?.as_ref()?;
+        let inventory = self.ifaces_mut.get(index)?;
         let types = inventory.link_obj_type.as_deref()?;
         let numbers = inventory.link_obj_number.as_deref()?;
         if types.len() != numbers.len() {
@@ -726,7 +726,7 @@ impl Client {
         let Some(index) = usize::try_from(component).ok() else {
             return;
         };
-        let Some(inventory) = self.ifaces_mut.get(index).and_then(Option::as_ref) else {
+        let Some(inventory) = self.ifaces_mut.get(index) else {
             return;
         };
         if inventory.link_obj_type.is_none() {

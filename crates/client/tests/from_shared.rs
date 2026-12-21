@@ -128,13 +128,12 @@ fn shared_constructors_preserve_revision_and_arc_identity() {
         assert!(client.cache_from_shared);
         assert!(Arc::ptr_eq(&client.cache, &cache));
         assert!(Arc::ptr_eq(&client.ifaces, &ifaces));
-        assert!(Arc::ptr_eq(&client.ifaces_mut, &ifaces_mut));
+        assert!(Arc::ptr_eq(client.ifaces_mut.base(), &ifaces_mut));
     }
 }
 
-/// Fifty slots share one IfTypeMut template Arc until a slot writes;
-/// `iface_mut` copy-on-writes that slot's vec and leaves siblings on the
-/// template.
+/// Fifty slots share one IfTypeMut template Arc; a write copies only the
+/// written slot into the writer's overrides and never detaches the template.
 #[test]
 fn mut_overlay_template_is_arc_until_first_write() {
     let tables = Arc::new(Cache::default());
@@ -153,19 +152,17 @@ fn mut_overlay_template_is_arc_until_first_write() {
         Arc::clone(&mut_template),
     );
     assert!(
-        Arc::ptr_eq(&a.ifaces_mut, &mut_template),
+        Arc::ptr_eq(a.ifaces_mut.base(), &mut_template),
         "from_shared must clone the Arc, not the vec"
     );
-    assert!(Arc::ptr_eq(&a.ifaces_mut, &b.ifaces_mut));
+    assert!(Arc::ptr_eq(a.ifaces_mut.base(), b.ifaces_mut.base()));
     a.iface_mut(1).unwrap().hide = true;
     assert!(
-        !Arc::ptr_eq(&a.ifaces_mut, &mut_template),
-        "first write must COW A's overlay"
+        Arc::ptr_eq(a.ifaces_mut.base(), &mut_template),
+        "a write must not detach A from the template"
     );
-    assert!(
-        Arc::ptr_eq(&b.ifaces_mut, &mut_template),
-        "sibling must stay on the template"
-    );
+    assert_eq!(a.ifaces_mut.override_count(), 1);
+    assert_eq!(b.ifaces_mut.override_count(), 0);
     assert!(a.if_(1).unwrap().hide);
     assert!(!b.if_(1).unwrap().hide);
 }
@@ -200,7 +197,7 @@ fn slot_write_cows_only_the_written_overlay_slot() {
     // still aliases the template's allocation there.
     assert!(
         std::ptr::eq(
-            a.ifaces_mut[2].as_deref().unwrap(),
+            a.ifaces_mut.get(2).unwrap(),
             mut_template[2].as_deref().unwrap(),
         ),
         "unwritten overlay slots must stay shared after a COW"
@@ -208,7 +205,7 @@ fn slot_write_cows_only_the_written_overlay_slot() {
     // The written slot is per-client now; its template sibling is a
     // different allocation.
     assert!(!std::ptr::eq(
-        a.ifaces_mut[1].as_deref().unwrap(),
+        a.ifaces_mut.get(1).unwrap(),
         mut_template[1].as_deref().unwrap(),
     ));
     assert!(a.if_(1).unwrap().hide);

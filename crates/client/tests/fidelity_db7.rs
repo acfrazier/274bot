@@ -44,7 +44,7 @@ fn b7_setobject_none_keeps_model1_id() {
         },
     );
     send(&mut c, ServerProt289::IF_SETOBJECT, &[0, 7, 255, 255, 0, 1]);
-    let com = c.ifaces_mut[7].as_ref().unwrap();
+    let com = c.ifaces_mut.get(7).unwrap();
     assert_eq!((com.model1_type, com.model1_id), (0, 77));
     assert_eq!(
         (com.model_xan, com.model_yan, com.model_zoom),

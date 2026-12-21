@@ -100,7 +100,7 @@ fn inventory_client(
         ..IfTypeMut::default()
     };
     overlays[3] = Some(Arc::new(inventory));
-    client.ifaces_mut = Arc::new(overlays);
+    client.ifaces_mut = overlays.into();
     if revision == ClientRevision::R377 {
         let mut decoded = vec![None; 4];
         decoded[3] = Some(Box::new(IfType::default()));

@@ -24,7 +24,7 @@ fn install_revision377_overlays(client: &mut Client) {
                 client_code_layers: Default::default(),
                 type1_fields: Vec::new(),
                 null_string_masks: Vec::new(),
-                initial_overlays: client.ifaces_mut.as_ref().clone(),
+                initial_overlays: client.ifaces_mut.as_vec_snapshot(),
             },
         }));
 }

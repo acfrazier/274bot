@@ -214,11 +214,9 @@ impl Client {
 
     pub(crate) fn apply_inventory_full_289(&mut self, component: i32, entries: Vec<(i32, i32)>) {
         self.redraw_side = true;
-        if let Some(inv) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(component as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
-        {
+        if let Some(inv) = self.ifaces_mut.get_mut_if(component as usize, |inv| {
+            inv.inv_full_differs(entries.iter().copied())
+        }) {
             if let (Some(types), Some(numbers)) =
                 (inv.link_obj_type.as_mut(), inv.link_obj_number.as_mut())
             {
@@ -242,11 +240,9 @@ impl Client {
         entries: Vec<(i32, i32, i32)>,
     ) {
         self.redraw_side = true;
-        if let Some(inv) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(component as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
-        {
+        if let Some(inv) = self.ifaces_mut.get_mut_if(component as usize, |inv| {
+            inv.inv_differs(entries.iter().copied())
+        }) {
             if let (Some(types), Some(numbers)) =
                 (inv.link_obj_type.as_mut(), inv.link_obj_number.as_mut())
             {
@@ -264,10 +260,9 @@ impl Client {
     }
 
     pub(crate) fn apply_inventory_stop_transmit_289(&mut self, component: i32) {
-        if let Some(inv) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(component as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
+        if let Some(inv) = self
+            .ifaces_mut
+            .get_mut_if(component as usize, |inv| !inv.inv_cleared())
         {
             if let Some(types) = inv.link_obj_type.as_mut() {
                 types.fill(0);

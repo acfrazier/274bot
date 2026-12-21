@@ -122,10 +122,9 @@ impl Client {
     fn packet_if_hide(&mut self, payload: &mut Packet) {
         let com_id = payload.g2();
         let hide = payload.g1() == 1;
-        if let Some(com) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(com_id as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
+        if let Some(com) = self
+            .ifaces_mut
+            .get_mut_if(com_id as usize, |com| com.hide != hide)
         {
             com.hide = hide;
         }
@@ -141,47 +140,36 @@ impl Client {
         } else {
             (0, 0, 0)
         };
-        if let Some(com) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(com_id as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
-        {
+        // JS `(x * 100) / zoom | 0` with zoom 0 is Infinity | 0 = 0
+        let model_zoom = if zoom == 0 { 0 } else { (zoom2d * 100) / zoom };
+        let model = (4, obj_id, xan2d, yan2d, model_zoom);
+        if let Some(com) = self.ifaces_mut.get_mut_if(com_id as usize, |com| {
+            (
+                com.model1_type,
+                com.model1_id,
+                com.model_xan,
+                com.model_yan,
+                com.model_zoom,
+            ) != model
+        }) {
             com.model1_type = 4;
             com.model1_id = obj_id;
             com.model_xan = xan2d;
             com.model_yan = yan2d;
-            // JS `(x * 100) / zoom | 0` with zoom 0 is Infinity | 0 = 0
-            com.model_zoom = if zoom == 0 { 0 } else { (zoom2d * 100) / zoom };
+            com.model_zoom = model_zoom;
         }
     }
 
     fn packet_if_model(&mut self, payload: &mut Packet) {
         let com_id = payload.g2();
         let model_id = payload.g2();
-        if let Some(com) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(com_id as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
-        {
-            com.model1_type = 1;
-            com.model1_id = model_id;
-        }
+        self.set_iface_model(com_id, 1, model_id);
     }
 
     fn packet_if_anim(&mut self, payload: &mut Packet) {
         let com_id = payload.g2();
         let seq_id = payload.g2b();
-        if let Some(com) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(com_id as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
-        {
-            com.model_anim = seq_id;
-            if seq_id == -1 {
-                com.anim_frame = 0;
-                com.anim_cycle = 0;
-            }
-        }
+        self.set_iface_anim(com_id, seq_id);
     }
 
     fn packet_if_player_head(&mut self, payload: &mut Packet) {
@@ -193,15 +181,8 @@ impl Client {
                 | (local.colour[4] as i32) << 18
                 | local.appearance[11] as i32
         });
-        if let (Some(com), Some(model1_id)) = (
-            Arc::make_mut(&mut self.ifaces_mut)
-                .get_mut(com_id as usize)
-                .and_then(|o| o.as_mut())
-                .map(Arc::make_mut),
-            head,
-        ) {
-            com.model1_type = 3;
-            com.model1_id = model1_id;
+        if let Some(model1_id) = head {
+            self.set_iface_model(com_id, 3, model1_id);
         }
     }
 
@@ -212,41 +193,26 @@ impl Client {
         let on_active_tab = self
             .if_(com_id as usize)
             .is_some_and(|com| com.layer_id == self.side_icon[self.active_icon as usize]);
-        if let Some(com) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(com_id as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
-        {
-            com.text = text;
-            // TS 6164: redraw the side when the edited text sits on
-            // the active tab's interface.
-            if on_active_tab {
-                self.redraw_side = true;
-            }
+        // TS 6164: redraw the side when the edited text sits on
+        // the active tab's interface.
+        if self.set_iface_text(com_id, text) && on_active_tab {
+            self.redraw_side = true;
         }
     }
 
     fn packet_if_npc_head(&mut self, payload: &mut Packet) {
         let com_id = payload.g2();
         let npc_id = payload.g2();
-        if let Some(com) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(com_id as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
-        {
-            com.model1_type = 2;
-            com.model1_id = npc_id;
-        }
+        self.set_iface_model(com_id, 2, npc_id);
     }
 
     fn packet_if_position(&mut self, payload: &mut Packet) {
         let com_id = payload.g2();
         let x = payload.g2b();
         let y = payload.g2b();
-        if let Some(com) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(com_id as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
+        if let Some(com) = self
+            .ifaces_mut
+            .get_mut_if(com_id as usize, |com| (com.x, com.y) != (x, y))
         {
             com.x = x;
             com.y = y;
@@ -261,29 +227,35 @@ impl Client {
             .if_(com_id as usize)
             .map(|com| (com.r#type, com.height))
             .unwrap_or((-1, 0));
-        if let Some(com) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(com_id as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
+        if layer.0 != ComponentType::TYPE_LAYER {
+            return;
+        }
+        let Some(scroll_height) = self
+            .ifaces_mut
+            .get(com_id as usize)
+            .map(|com| com.scroll_height)
+        else {
+            return;
+        };
+        if pos < 0 {
+            pos = 0;
+        }
+        if pos > scroll_height - layer.1 {
+            pos = scroll_height - layer.1;
+        }
+        if let Some(com) = self
+            .ifaces_mut
+            .get_mut_if(com_id as usize, |com| com.scroll_pos != pos)
         {
-            if layer.0 == ComponentType::TYPE_LAYER {
-                if pos < 0 {
-                    pos = 0;
-                }
-                if pos > com.scroll_height - layer.1 {
-                    pos = com.scroll_height - layer.1;
-                }
-                com.scroll_pos = pos;
-            }
+            com.scroll_pos = pos;
         }
     }
 
     fn packet_inventory_stop(&mut self, payload: &mut Packet) {
         let com_id = payload.g2();
-        if let Some(inv) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(com_id as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
+        if let Some(inv) = self
+            .ifaces_mut
+            .get_mut_if(com_id as usize, |inv| !inv.inv_cleared())
         {
             if let Some(link_types) = inv.link_obj_type.as_mut() {
                 // [sic] TS writes -1 then 0; the final value is 0
@@ -293,5 +265,39 @@ impl Client {
             }
         }
         self.observe_inventory_stop(com_id);
+    }
+
+    pub(crate) fn set_iface_model(&mut self, com_id: i32, model1_type: i32, model1_id: i32) {
+        if let Some(com) = self.ifaces_mut.get_mut_if(com_id as usize, |com| {
+            (com.model1_type, com.model1_id) != (model1_type, model1_id)
+        }) {
+            com.model1_type = model1_type;
+            com.model1_id = model1_id;
+        }
+    }
+
+    pub(crate) fn set_iface_anim(&mut self, com_id: i32, seq_id: i32) {
+        let reset = seq_id == -1;
+        if let Some(com) = self.ifaces_mut.get_mut_if(com_id as usize, |com| {
+            com.model_anim != seq_id || (reset && (com.anim_frame, com.anim_cycle) != (0, 0))
+        }) {
+            com.model_anim = seq_id;
+            if reset {
+                com.anim_frame = 0;
+                com.anim_cycle = 0;
+            }
+        }
+    }
+
+    pub(crate) fn set_iface_text(&mut self, com_id: i32, text: String) -> bool {
+        let Some(current) = self.ifaces_mut.get(com_id as usize) else {
+            return false;
+        };
+        if current.text != text {
+            if let Some(com) = self.ifaces_mut.get_mut(com_id as usize) {
+                com.text = text;
+            }
+        }
+        true
     }
 }

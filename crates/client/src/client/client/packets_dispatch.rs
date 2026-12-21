@@ -12,12 +12,12 @@ impl Client {
         let r = (colour >> 10) & 0x1f;
         let g = (colour >> 5) & 0x1f;
         let b = colour & 0x1f;
-        if let Some(com) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(com_id as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
+        let rgb = (r << 19) + (g << 11) + (b << 3);
+        if let Some(com) = self
+            .ifaces_mut
+            .get_mut_if(com_id as usize, |com| com.colour != rgb)
         {
-            com.colour = (r << 19) + (g << 11) + (b << 3);
+            com.colour = rgb;
         }
     }
 

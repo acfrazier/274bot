@@ -1395,7 +1395,7 @@ fn install_ship_glider_modal_fixture(core: &mut Client) {
     interfaces[SHIP_RECT] = Some(Box::new(rect(SHIP_RECT)));
     interfaces[GLIDER_RECT] = Some(Box::new(rect(GLIDER_RECT)));
     core.ifaces = std::sync::Arc::new(interfaces);
-    core.ifaces_mut = std::sync::Arc::new(Vec::new());
+    core.ifaces_mut = crate::config::IfaceMutTable::default();
     core.iface_mut(SHIP_RECT)
         .expect("ship rectangle state")
         .colour = 0xff0000;

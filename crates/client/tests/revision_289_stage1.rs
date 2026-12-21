@@ -152,18 +152,14 @@ fn overlong_last_login_rejected_before_report_mutation() {
 
 fn ensure_inv_slots(c: &mut Client, com_id: usize, n: usize) {
     // Grow ifaces_mut and install inv arrays so inventory writes land.
-    {
-        let slots = Arc::make_mut(&mut c.ifaces_mut);
-        if slots.len() <= com_id {
-            slots.resize_with(com_id + 1, || None);
-        }
-        let m = IfTypeMut {
+    c.ifaces_mut.set(
+        com_id,
+        IfTypeMut {
             link_obj_type: Some(vec![0; n]),
             link_obj_number: Some(vec![0; n]),
             ..Default::default()
-        };
-        slots[com_id] = Some(Arc::new(m));
-    }
+        },
+    );
     // Shared decode table entry so iface_mut lookups stay consistent.
     {
         let table = Arc::make_mut(&mut c.ifaces);
@@ -177,8 +173,9 @@ fn ensure_inv_slots(c: &mut Client, com_id: usize, n: usize) {
 }
 
 fn inv_slot(c: &Client, com_id: usize, slot: usize) -> (i32, i32) {
-    let m = c.ifaces_mut[com_id]
-        .as_ref()
+    let m = c
+        .ifaces_mut
+        .get(com_id)
         .expect("interface component is loaded");
     (
         m.link_obj_type
@@ -313,8 +310,7 @@ fn inventory_partial_gsmart_slot_289_production_dispatch() {
     ensure_inv_slots(&mut c, 3, 4);
     // Seed slot 1 so the clear is observable.
     {
-        let slots = Arc::make_mut(&mut c.ifaces_mut);
-        let m = Arc::make_mut(slots[3].as_mut().unwrap());
+        let m = c.ifaces_mut.get_mut(3).unwrap();
         m.link_obj_type.as_mut().unwrap()[1] = 99;
         m.link_obj_number.as_mut().unwrap()[1] = 5;
     }
@@ -430,8 +426,7 @@ fn framing_inventory_partial_through_tcp_in_ignores_trailing_outside_declared() 
     let mut c = client_289();
     ensure_inv_slots(&mut c, 3, 4);
     {
-        let slots = Arc::make_mut(&mut c.ifaces_mut);
-        let m = Arc::make_mut(slots[3].as_mut().unwrap());
+        let m = c.ifaces_mut.get_mut(3).unwrap();
         m.link_obj_type.as_mut().unwrap()[1] = 99;
         m.link_obj_number.as_mut().unwrap()[1] = 5;
     }
@@ -472,8 +467,7 @@ fn truncated_inventory_full_does_not_partially_publish() {
     let mut c = client_289();
     ensure_inv_slots(&mut c, 3, 4);
     {
-        let slots = Arc::make_mut(&mut c.ifaces_mut);
-        let m = Arc::make_mut(slots[3].as_mut().unwrap());
+        let m = c.ifaces_mut.get_mut(3).unwrap();
         m.link_obj_type.as_mut().unwrap()[0] = 42;
         m.link_obj_number.as_mut().unwrap()[0] = 7;
     }
@@ -498,8 +492,7 @@ fn production_buffer_truncated_inv_full_ignores_stale_bytes_past_psize() {
     let mut c = client_289();
     ensure_inv_slots(&mut c, 3, 4);
     {
-        let slots = Arc::make_mut(&mut c.ifaces_mut);
-        let m = Arc::make_mut(slots[3].as_mut().unwrap());
+        let m = c.ifaces_mut.get_mut(3).unwrap();
         m.link_obj_type.as_mut().unwrap()[0] = 42;
         m.link_obj_number.as_mut().unwrap()[0] = 7;
         m.link_obj_type.as_mut().unwrap()[1] = 11;
@@ -530,8 +523,7 @@ fn production_buffer_truncated_inv_partial_no_partial_publication() {
     let mut c = client_289();
     ensure_inv_slots(&mut c, 3, 4);
     {
-        let slots = Arc::make_mut(&mut c.ifaces_mut);
-        let m = Arc::make_mut(slots[3].as_mut().unwrap());
+        let m = c.ifaces_mut.get_mut(3).unwrap();
         m.link_obj_type.as_mut().unwrap()[0] = 5;
         m.link_obj_number.as_mut().unwrap()[0] = 9;
         m.link_obj_type.as_mut().unwrap()[1] = 6;
@@ -655,8 +647,7 @@ fn overlong_289_inv_full_exact_end_required_zero_publication() {
     let mut c = client_289();
     ensure_inv_slots(&mut c, 3, 4);
     {
-        let slots = Arc::make_mut(&mut c.ifaces_mut);
-        let m = Arc::make_mut(slots[3].as_mut().unwrap());
+        let m = c.ifaces_mut.get_mut(3).unwrap();
         m.link_obj_type.as_mut().unwrap()[0] = 42;
         m.link_obj_number.as_mut().unwrap()[0] = 7;
     }
@@ -676,8 +667,7 @@ fn incomplete_289_inv_full_zero_publication_production_stream() {
     let mut c = client_289();
     ensure_inv_slots(&mut c, 3, 4);
     {
-        let slots = Arc::make_mut(&mut c.ifaces_mut);
-        let m = Arc::make_mut(slots[3].as_mut().unwrap());
+        let m = c.ifaces_mut.get_mut(3).unwrap();
         m.link_obj_type.as_mut().unwrap()[0] = 42;
         m.link_obj_number.as_mut().unwrap()[0] = 7;
         m.link_obj_type.as_mut().unwrap()[1] = 11;
@@ -698,8 +688,7 @@ fn overlong_289_inv_full_zero_publication_production_stream() {
     let mut c = client_289();
     ensure_inv_slots(&mut c, 3, 4);
     {
-        let slots = Arc::make_mut(&mut c.ifaces_mut);
-        let m = Arc::make_mut(slots[3].as_mut().unwrap());
+        let m = c.ifaces_mut.get_mut(3).unwrap();
         m.link_obj_type.as_mut().unwrap()[0] = 42;
         m.link_obj_number.as_mut().unwrap()[0] = 7;
     }

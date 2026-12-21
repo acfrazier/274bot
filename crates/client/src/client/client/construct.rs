@@ -17,6 +17,14 @@ impl Client {
         revision: ClientRevision,
         http_port: u16,
     ) -> Self {
+        *Self::new_with_revision_and_http_port_boxed(config, revision, http_port)
+    }
+
+    pub fn new_with_revision_and_http_port_boxed(
+        config: ClientConfig,
+        revision: ClientRevision,
+        http_port: u16,
+    ) -> Box<Self> {
         // TS `getJagChecksums` downloads `/crc` from the web origin.
         // Local pack/client is missing `wordenc`, so file CRCs fail the
         // engine's CrcBuffer32 check (login code 6). Prefer /crc; fall back
@@ -25,11 +33,11 @@ impl Client {
             .unwrap_or_else(|_| Self::read_jag_checksums(&config.cache_dir));
         let (cache, ifaces, ifaces_mut, error_loading) =
             match Self::load_cache_revision(&config.cache_dir, config.lowmem, revision) {
-                Ok((cache, ifaces, ifaces_mut)) => (cache, ifaces, Arc::new(ifaces_mut), false),
-                Err(()) => (Cache::default(), Vec::new(), Arc::new(Vec::new()), true),
+                Ok((cache, ifaces, ifaces_mut)) => (cache, ifaces, ifaces_mut.into(), false),
+                Err(()) => (Cache::default(), Vec::new(), IfaceMutTable::default(), true),
             };
         let on_demand = Self::load_on_demand(&config, None, revision).unwrap_or(None);
-        let mut client = Self::construct(
+        let mut client = Self::construct_boxed(
             config,
             Arc::new(cache),
             Arc::new(ifaces),
@@ -62,13 +70,23 @@ impl Client {
         ifaces_mut: impl Into<Arc<Vec<Option<Arc<IfTypeMut>>>>>,
         revision: ClientRevision,
     ) -> Self {
+        *Self::from_shared_with_revision_boxed(config, cache, ifaces, ifaces_mut, revision)
+    }
+
+    pub fn from_shared_with_revision_boxed(
+        config: ClientConfig,
+        cache: Arc<Cache>,
+        ifaces: Arc<Vec<Option<Box<IfType>>>>,
+        ifaces_mut: impl Into<Arc<Vec<Option<Arc<IfTypeMut>>>>>,
+        revision: ClientRevision,
+    ) -> Box<Self> {
         let jag_checksum = Self::read_jag_checksums(&config.cache_dir);
         let on_demand = Self::load_on_demand(&config, None, revision).unwrap_or(None);
-        let mut client = Self::construct(
+        let mut client = Self::construct_boxed(
             config,
             cache,
             ifaces,
-            ifaces_mut.into(),
+            IfaceMutTable::from(ifaces_mut.into()),
             ClientConstruction {
                 error_loading: false,
                 jag_checksum,
@@ -88,6 +106,17 @@ impl Client {
         ifaces_mut: impl Into<Arc<Vec<Option<Arc<IfTypeMut>>>>>,
         profile: Arc<ClientSessionProfile>,
     ) -> Result<Self, String> {
+        Self::from_shared_with_profile_boxed(config, cache, ifaces, ifaces_mut, profile)
+            .map(|client| *client)
+    }
+
+    pub fn from_shared_with_profile_boxed(
+        config: ClientConfig,
+        cache: Arc<Cache>,
+        ifaces: Arc<Vec<Option<Box<IfType>>>>,
+        ifaces_mut: impl Into<Arc<Vec<Option<Arc<IfTypeMut>>>>>,
+        profile: Arc<ClientSessionProfile>,
+    ) -> Result<Box<Self>, String> {
         let profile_cache = profile
             .cache_dir()
             .to_str()
@@ -102,11 +131,11 @@ impl Client {
         let revision = profile.revision();
         let on_demand = Self::load_on_demand(&config, Some(&profile), revision)?;
         let http_port = profile.asset_port();
-        let mut client = Self::construct(
+        let mut client = Self::construct_boxed(
             config,
             cache,
             ifaces,
-            ifaces_mut.into(),
+            IfaceMutTable::from(ifaces_mut.into()),
             ClientConstruction {
                 error_loading: false,
                 jag_checksum,
@@ -120,13 +149,14 @@ impl Client {
         Ok(client)
     }
 
-    pub(crate) fn construct(
+    #[inline(never)]
+    pub(crate) fn construct_boxed(
         config: ClientConfig,
         cache: Arc<Cache>,
         ifaces: Arc<Vec<Option<Box<IfType>>>>,
-        ifaces_mut: Arc<Vec<Option<Arc<IfTypeMut>>>>,
+        ifaces_mut: IfaceMutTable,
         construction: ClientConstruction,
-    ) -> Self {
+    ) -> Box<Self> {
         let transport = Self::construction_transport(&construction);
         let resource_cache_dir = Self::construction_resource_cache_dir(&config, &construction);
         let midi = midi_backend(resource_cache_dir);
@@ -139,7 +169,7 @@ impl Client {
         let map = fields::map();
         let text = fields::text();
         let defaults = fields::defaults();
-        let mut client = Client {
+        let mut client = Box::new(Client {
             shell: Self::construction_shell(construction.revision),
             present: None,
             config,
@@ -494,7 +524,7 @@ impl Client {
             local_player_teleport_watermark: 0,
             session_start_gens: defaults.session_start_gens,
             login_uid: login_uid(),
-        };
+        });
         if client.error_loading {
             client.shell.set_framerate(1);
         }

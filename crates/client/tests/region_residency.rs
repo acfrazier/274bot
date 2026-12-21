@@ -161,7 +161,7 @@ fn load_content(dir: &Path) -> Content {
     Content {
         cache: loader.cache.clone(),
         ifaces: loader.ifaces.clone(),
-        ifaces_mut: loader.ifaces_mut.clone(),
+        ifaces_mut: Arc::new(loader.ifaces_mut.as_vec_snapshot()),
         squares,
         maps,
     }

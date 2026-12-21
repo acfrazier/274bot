@@ -40,13 +40,7 @@ fn seed_zone_config(c: &mut Client) {
 }
 
 fn ensure_iface(c: &mut Client, com_id: usize) {
-    {
-        let slots = Arc::make_mut(&mut c.ifaces_mut);
-        if slots.len() <= com_id {
-            slots.resize_with(com_id + 1, || None);
-        }
-        slots[com_id] = Some(Arc::new(IfTypeMut::default()));
-    }
+    c.ifaces_mut.set(com_id, IfTypeMut::default());
     {
         let table = Arc::make_mut(&mut c.ifaces);
         if table.len() <= com_id {
@@ -150,8 +144,7 @@ fn cleanup_c_all_rows_use_bounded_production_apply_and_publication() {
     let mut c = client_289();
     ensure_iface(&mut c, 42);
     {
-        let slots = Arc::make_mut(&mut c.ifaces_mut);
-        let inv = Arc::make_mut(slots[42].as_mut().unwrap());
+        let inv = c.ifaces_mut.get_mut(42).unwrap();
         inv.link_obj_type = Some(vec![9; 300]);
         inv.link_obj_number = Some(vec![8; 300]);
     }
@@ -162,7 +155,7 @@ fn cleanup_c_all_rows_use_bounded_production_apply_and_publication() {
     c.handle_packet(ServerProt289::UPDATE_INV_FULL, &mut full);
     assert_eq!(full.pos, 14);
     assert_eq!(c.gens.inv, inv_before + 1);
-    let inv = c.ifaces_mut[42].as_ref().unwrap();
+    let inv = c.ifaces_mut.get(42).unwrap();
     assert_eq!(inv.link_obj_type.as_ref().unwrap()[1], 3);
     assert_eq!(inv.link_obj_number.as_ref().unwrap()[1], 5);
 
@@ -170,14 +163,14 @@ fn cleanup_c_all_rows_use_bounded_production_apply_and_publication() {
     c.psize = 15;
     c.handle_packet(ServerProt289::UPDATE_INV_PARTIAL, &mut partial);
     assert_eq!(partial.pos, 15);
-    let inv = c.ifaces_mut[42].as_ref().unwrap();
+    let inv = c.ifaces_mut.get(42).unwrap();
     assert_eq!(inv.link_obj_number.as_ref().unwrap()[127], 1);
     assert_eq!(inv.link_obj_number.as_ref().unwrap()[128], 9);
 
     let mut sparse = Packet::new(hex_bytes("002a80ff00090181000008ff00000010"));
     c.psize = 16;
     c.handle_packet(ServerProt289::UPDATE_INV_PARTIAL, &mut sparse);
-    let inv = c.ifaces_mut[42].as_ref().unwrap();
+    let inv = c.ifaces_mut.get(42).unwrap();
     assert_eq!(inv.link_obj_number.as_ref().unwrap()[255], 1);
     assert_eq!(inv.link_obj_number.as_ref().unwrap()[256], 16);
 
@@ -186,8 +179,9 @@ fn cleanup_c_all_rows_use_bounded_production_apply_and_publication() {
     c.handle_packet(ServerProt289::UPDATE_INV_PARTIAL, &mut out_of_range);
     assert_eq!(out_of_range.pos, 7);
 
-    let count_before = c.ifaces_mut[42]
-        .as_ref()
+    let count_before = c
+        .ifaces_mut
+        .get(42)
         .unwrap()
         .link_obj_number
         .as_ref()
@@ -197,7 +191,7 @@ fn cleanup_c_all_rows_use_bounded_production_apply_and_publication() {
     c.psize = 2;
     c.handle_packet(ServerProt289::UPDATE_INV_STOP_TRANSMIT, &mut stop);
     assert_eq!(stop.pos, 2);
-    let inv = c.ifaces_mut[42].as_ref().unwrap();
+    let inv = c.ifaces_mut.get(42).unwrap();
     assert_eq!(inv.link_obj_type.as_ref().unwrap()[128], 0);
     assert_eq!(inv.link_obj_number.as_ref().unwrap()[128], count_before);
     assert!(!c.redraw_side);
@@ -205,7 +199,7 @@ fn cleanup_c_all_rows_use_bounded_production_apply_and_publication() {
     let mut empty = Packet::new(hex_bytes("002a0000"));
     c.psize = 4;
     c.handle_packet(ServerProt289::UPDATE_INV_FULL, &mut empty);
-    let inv = c.ifaces_mut[42].as_ref().unwrap();
+    let inv = c.ifaces_mut.get(42).unwrap();
     assert_eq!(inv.link_obj_type.as_ref().unwrap()[0], 0);
     assert_eq!(inv.link_obj_number.as_ref().unwrap()[0], 0);
 
@@ -304,8 +298,7 @@ fn cleanup_c_inventory_rejects_stale_zero_and_truncated_frames_atomically() {
     let mut c = client_289();
     ensure_iface(&mut c, 42);
     {
-        let slots = Arc::make_mut(&mut c.ifaces_mut);
-        let inv = Arc::make_mut(slots[42].as_mut().unwrap());
+        let inv = c.ifaces_mut.get_mut(42).unwrap();
         inv.link_obj_type = Some(vec![7; 4]);
         inv.link_obj_number = Some(vec![11; 4]);
     }
@@ -314,7 +307,7 @@ fn cleanup_c_inventory_rejects_stale_zero_and_truncated_frames_atomically() {
     let mut stale = Packet::new(hex_bytes("002a0001000101"));
     c.psize = 0;
     c.handle_packet(ServerProt289::UPDATE_INV_FULL, &mut stale);
-    let inv = c.ifaces_mut[42].as_ref().unwrap();
+    let inv = c.ifaces_mut.get(42).unwrap();
     assert_eq!(inv.link_obj_type.as_ref().unwrap()[0], 7);
     assert_eq!(inv.link_obj_number.as_ref().unwrap()[0], 11);
 
@@ -322,7 +315,7 @@ fn cleanup_c_inventory_rejects_stale_zero_and_truncated_frames_atomically() {
     let mut truncated = Packet::new(hex_bytes("002a00020001010002"));
     c.psize = 9;
     c.handle_packet(ServerProt289::UPDATE_INV_FULL, &mut truncated);
-    let inv = c.ifaces_mut[42].as_ref().unwrap();
+    let inv = c.ifaces_mut.get(42).unwrap();
     assert_eq!(inv.link_obj_type.as_ref().unwrap()[0], 7);
     assert_eq!(inv.link_obj_number.as_ref().unwrap()[0], 11);
 }
@@ -1271,7 +1264,7 @@ fn widget_text_newline() {
     c.psize = 5;
     c.handle_packet(ServerProt289::IF_SETTEXT, &mut p);
     assert!(c.ingame);
-    let text = c.ifaces_mut[5].as_ref().unwrap().text.as_str();
+    let text = c.ifaces_mut.get(5).unwrap().text.as_str();
     assert_eq!(text, "hi");
     assert_eq!(p.pos, 5, "exact byte consumption");
 }
@@ -1284,7 +1277,7 @@ fn widget_setanim() {
     let mut p = Packet::new(hex_bytes("00070100"));
     c.psize = 4;
     c.handle_packet(ServerProt289::IF_SETANIM, &mut p);
-    assert_eq!(c.ifaces_mut[7].as_ref().unwrap().model_anim, 0x0100);
+    assert_eq!(c.ifaces_mut.get(7).unwrap().model_anim, 0x0100);
     assert_eq!(p.pos, 4, "exact byte consumption");
 }
 
@@ -1378,29 +1371,20 @@ fn cleanup_b_modal_animation_reset_distinguishes_single_and_combined_opens() {
             .as_mut()
             .unwrap()
             .children = Some(vec![(parent + 10) as i32]);
-        Arc::make_mut(
-            Arc::make_mut(&mut c.ifaces_mut)[parent + 10]
-                .as_mut()
-                .unwrap(),
-        )
-        .anim_frame = 7;
-        Arc::make_mut(
-            Arc::make_mut(&mut c.ifaces_mut)[parent + 10]
-                .as_mut()
-                .unwrap(),
-        )
-        .anim_cycle = 8;
+        let child = c.ifaces_mut.get_mut(parent + 10).unwrap();
+        child.anim_frame = 7;
+        child.anim_cycle = 8;
     }
     c.psize = 2;
     let mut main = Packet::new(hex_bytes("000a"));
     c.handle_packet(ServerProt289::IF_OPENMAIN, &mut main);
-    assert_eq!(c.ifaces_mut[20].as_ref().unwrap().anim_frame, 0);
-    assert_eq!(c.ifaces_mut[20].as_ref().unwrap().anim_cycle, 0);
+    assert_eq!(c.ifaces_mut.get(20).unwrap().anim_frame, 0);
+    assert_eq!(c.ifaces_mut.get(20).unwrap().anim_cycle, 0);
     c.psize = 4;
     let mut combined = Packet::new(hex_bytes("000b000c"));
     c.handle_packet(ServerProt289::IF_OPENMAIN_SIDE, &mut combined);
-    assert_eq!(c.ifaces_mut[21].as_ref().unwrap().anim_frame, 7);
-    assert_eq!(c.ifaces_mut[21].as_ref().unwrap().anim_cycle, 8);
+    assert_eq!(c.ifaces_mut.get(21).unwrap().anim_frame, 7);
+    assert_eq!(c.ifaces_mut.get(21).unwrap().anim_cycle, 8);
     c.redraw_icons = false;
     c.psize = 2;
     let mut side = Packet::new(hex_bytes("000c"));
@@ -1424,11 +1408,11 @@ fn cleanup_b_player_head_uses_transmog_and_malformed_frame_mutates_nothing_first
     c.handle_packet(ServerProt289::IF_SETPLAYERHEAD, &mut head);
     // Java 289 client.java:3190 includes the transformed-NPC cache offset.
     assert_eq!(c.if_(5).unwrap().model1_id, 305419896 + 321);
-    let before = c.ifaces_mut[5].as_ref().unwrap().text.clone();
+    let before = c.ifaces_mut.get(5).unwrap().text.clone();
     c.psize = 3;
     let mut malformed = Packet::new(hex_bytes("000568"));
     c.handle_packet(ServerProt289::IF_SETTEXT, &mut malformed);
-    assert_eq!(c.ifaces_mut[5].as_ref().unwrap().text, before);
+    assert_eq!(c.ifaces_mut.get(5).unwrap().text, before);
     assert!(!c.ingame, "malformed frame follows the Java T2 reset");
 }
 
@@ -1441,8 +1425,8 @@ fn cleanup_b_interface_overlays_are_isolated_between_clients() {
     first.psize = 3;
     let mut hide = Packet::new(hex_bytes("000901"));
     first.handle_packet(ServerProt289::IF_SETHIDE, &mut hide);
-    assert!(first.ifaces_mut[9].as_ref().unwrap().hide);
-    assert!(!second.ifaces_mut[9].as_ref().unwrap().hide);
+    assert!(first.ifaces_mut.get(9).unwrap().hide);
+    assert!(!second.ifaces_mut.get(9).unwrap().hide);
     assert_eq!(first.gens.iface, 1);
     assert_eq!(second.gens.iface, 0);
 }

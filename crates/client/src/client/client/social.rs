@@ -412,11 +412,7 @@ impl Client {
         let dst = self.hovered_slot as usize;
         let client_code = self.if_(com_id).map(|com| com.client_code).unwrap_or(-1);
         let obj_replace = self.if_(com_id).map(|com| com.obj_replace).unwrap_or(false);
-        if let Some(com) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(com_id)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
-        {
+        if let Some(com) = self.ifaces_mut.get_mut(com_id) {
             let mut mode = 0;
             if self.bank_arrange_mode == 1 && client_code == CC_BANKMODE {
                 mode = 1;

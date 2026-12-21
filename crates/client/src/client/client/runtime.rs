@@ -19,10 +19,7 @@ impl Client {
         let com = if com_id < 0 {
             Some(&mut self.chat_interface)
         } else {
-            Arc::make_mut(&mut self.ifaces_mut)
-                .get_mut(com_id as usize)
-                .and_then(|o| o.as_mut())
-                .map(Arc::make_mut)
+            self.ifaces_mut.get_mut(com_id as usize)
         };
         let Some(com) = com else {
             return;

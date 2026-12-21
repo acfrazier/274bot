@@ -166,15 +166,8 @@ impl Client {
         let on_active_tab = self
             .if_(com_id as usize)
             .is_some_and(|com| com.layer_id == self.side_icon[self.active_icon as usize]);
-        if let Some(com) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(com_id as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
-        {
-            com.text = text;
-            if on_active_tab {
-                self.redraw_side = true;
-            }
+        if self.set_iface_text(com_id, text) && on_active_tab {
+            self.redraw_side = true;
         }
     }
 
@@ -182,16 +175,6 @@ impl Client {
         // IF_SETANIM: g2 + signed g2 (client.java:2722-2732).
         let com_id = payload.g2();
         let seq_id = payload.g2b();
-        if let Some(com) = Arc::make_mut(&mut self.ifaces_mut)
-            .get_mut(com_id as usize)
-            .and_then(|o| o.as_mut())
-            .map(Arc::make_mut)
-        {
-            com.model_anim = seq_id;
-            if seq_id == -1 {
-                com.anim_frame = 0;
-                com.anim_cycle = 0;
-            }
-        }
+        self.set_iface_anim(com_id, seq_id);
     }
 }

@@ -50,7 +50,7 @@ impl Client {
             Ok((cache, ifaces, ifaces_mut)) => {
                 self.cache = Arc::new(cache);
                 self.ifaces = Arc::new(ifaces);
-                self.ifaces_mut = Arc::new(ifaces_mut);
+                self.ifaces_mut = ifaces_mut.into();
             }
             Err(()) => {
                 self.error_loading = true;

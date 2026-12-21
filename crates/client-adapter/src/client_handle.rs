@@ -30,18 +30,18 @@ mod session;
 mod world;
 
 /// Adapted client instance bridging `crates/client` into the 274bot workspace.
-pub struct Client(RawClient);
+pub struct Client(Box<RawClient>);
 
 impl Client {
     /// Wrap a raw `client::client::Client`.
     pub fn from_raw(inner: RawClient) -> Self {
-        Self(inner)
+        Self(Box::new(inner))
     }
 
     /// Consume this handle and return the raw `client::client::Client` (test fixtures only).
     #[cfg(any(test, feature = "test-support"))]
     pub fn into_raw(self) -> RawClient {
-        self.0
+        *self.0
     }
 
     /// Borrow the underlying raw `client::client::Client` (test fixtures only).
@@ -66,15 +66,12 @@ impl Client {
 
     /// Default construction: revision 274.
     pub fn new(config: ClientConfig) -> Self {
-        Self(RawClient::new(config))
+        Self::new_with_revision(config, ClientRevision::R274)
     }
 
     /// Construct with an explicit protocol revision bound for the session.
     pub fn new_with_revision(config: ClientConfig, revision: ClientRevision) -> Self {
-        Self(RawClient::new_with_revision(
-            config,
-            to_client_revision(revision),
-        ))
+        Self::new_with_revision_and_http_port(config, revision, 80)
     }
 
     /// Construct with an explicit protocol revision and web-origin port.
@@ -83,7 +80,7 @@ impl Client {
         revision: ClientRevision,
         http_port: u16,
     ) -> Self {
-        Self(RawClient::new_with_revision_and_http_port(
+        Self(RawClient::new_with_revision_and_http_port_boxed(
             config,
             to_client_revision(revision),
             http_port,
@@ -97,7 +94,7 @@ impl Client {
         ifaces: Arc<Vec<Option<Box<IfType>>>>,
         ifaces_mut: impl Into<Arc<Vec<Option<Arc<IfTypeMut>>>>>,
     ) -> Self {
-        Self(RawClient::from_shared(config, cache, ifaces, ifaces_mut))
+        Self::from_shared_with_revision(config, cache, ifaces, ifaces_mut, ClientRevision::R274)
     }
 
     /// Host construct over shared immutable tables with an explicit revision.
@@ -108,7 +105,7 @@ impl Client {
         ifaces_mut: impl Into<Arc<Vec<Option<Arc<IfTypeMut>>>>>,
         revision: ClientRevision,
     ) -> Self {
-        Self(RawClient::from_shared_with_revision(
+        Self(RawClient::from_shared_with_revision_boxed(
             config,
             cache,
             ifaces,
@@ -125,7 +122,8 @@ impl Client {
         ifaces_mut: impl Into<Arc<Vec<Option<Arc<IfTypeMut>>>>>,
         profile: Arc<ClientSessionProfile>,
     ) -> Result<Self, String> {
-        RawClient::from_shared_with_profile(config, cache, ifaces, ifaces_mut, profile).map(Self)
+        RawClient::from_shared_with_profile_boxed(config, cache, ifaces, ifaces_mut, profile)
+            .map(Self)
     }
 
     /// Protocol revision bound to this client.
@@ -262,6 +260,6 @@ impl Client {
 
 impl From<RawClient> for Client {
     fn from(inner: RawClient) -> Self {
-        Self(inner)
+        Self::from_raw(inner)
     }
 }

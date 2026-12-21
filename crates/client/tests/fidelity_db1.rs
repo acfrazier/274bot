@@ -33,8 +33,8 @@ fn head_key(c: &mut Client, hair: u16, beard: u16) -> i32 {
     local.appearance[11] = beard;
     c.local_player = Some(local);
     send(c, ServerProt289::IF_SETPLAYERHEAD, &[0, 7]);
-    c.ifaces_mut[7]
-        .as_ref()
+    c.ifaces_mut
+        .get(7)
         .expect("interface slot 7 is populated")
         .model1_id
 }
@@ -44,7 +44,7 @@ fn b1_playerhead_key_is_the_java_sum() {
     let mut c = client();
     c.set_iface(7, IfType::default());
     assert_eq!(head_key(&mut c, 260, 266), 16906);
-    assert_eq!(c.ifaces_mut[7].as_ref().unwrap().model1_type, 3);
+    assert_eq!(c.ifaces_mut.get(7).unwrap().model1_type, 3);
 }
 
 #[test]
@@ -65,7 +65,7 @@ fn b1_playerhead_transmog_key_has_the_java_offset() {
         ..Default::default()
     });
     send(&mut c, ServerProt289::IF_SETPLAYERHEAD, &[0, 7]);
-    assert_eq!(c.ifaces_mut[7].as_ref().unwrap().model1_id, 305419901);
+    assert_eq!(c.ifaces_mut.get(7).unwrap().model1_id, 305419901);
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn b1_playerhead_keys_differ_for_hats_1040_and_1044() {
         local.appearance[8] = 256;
         c.local_player = Some(local);
         send(&mut c, ServerProt289::IF_SETPLAYERHEAD, &[0, 7]);
-        keys.push(c.ifaces_mut[7].as_ref().unwrap().model1_id);
+        keys.push(c.ifaces_mut.get(7).unwrap().model1_id);
     }
     assert_eq!(keys, [0x614000, 0x618000]);
 }
