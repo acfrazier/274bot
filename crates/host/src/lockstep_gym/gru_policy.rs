@@ -12,9 +12,9 @@ use std::path::Path;
 use super::action::{GymAction, ACTION_MASK_LEN};
 pub use super::gru_codec::{
     expected_gru_param_count, expected_gru_v3_param_count, expected_v1_gru_param_count,
-    sanitize_pvp_duel_mask, sanitize_pvp_duel_mask_v3, GRU_DEFAULT_HIDDEN_DIM, GRU_MAX_HIDDEN_DIM,
-    GRU_V3_INPUT_DIM, RLG1_MAGIC, RLG3_HEADER_LEN, RLG3_MAGIC, RLG_HEADER_LEN, RLG_MAGIC,
-    RLG_VERSION,
+    sanitize_pvp_duel_mask, sanitize_pvp_duel_mask_v3, GruState, GRU_DEFAULT_HIDDEN_DIM,
+    GRU_MAX_HIDDEN_DIM, GRU_V3_INPUT_DIM, RLG1_MAGIC, RLG3_HEADER_LEN, RLG3_MAGIC, RLG_HEADER_LEN,
+    RLG_MAGIC, RLG_VERSION,
 };
 use super::gru_codec::{expected_gru_param_count_for_dims, parse_gru_header};
 use super::mlp_policy::{
@@ -25,54 +25,6 @@ use super::mlp_policy::{
 use super::obs::Obs2196;
 use super::obs_v3::{ObsV3, OBS_V3_F32_LEN};
 use super::policy_eval::{ActionSampling, Xorshift64};
-
-/// Pre-allocated recurrent GRU hidden state vector $h_t \in \mathbb{R}^H$ (`0` allocs/tick).
-#[derive(Debug, Clone, PartialEq)]
-pub struct GruState {
-    h: Vec<f32>,
-}
-
-impl Default for GruState {
-    fn default() -> Self {
-        Self::new(GRU_DEFAULT_HIDDEN_DIM)
-    }
-}
-
-impl GruState {
-    /// Allocate a zero-initialized hidden state vector of width `hidden_dim`.
-    pub fn new(hidden_dim: usize) -> Self {
-        Self {
-            h: vec![0.0; hidden_dim],
-        }
-    }
-
-    /// Zero out the recurrent hidden state at an episode boundary (`0` heap allocations).
-    pub fn reset(&mut self) {
-        self.h.fill(0.0);
-    }
-
-    /// Hidden dimension of this state buffer.
-    pub fn hidden_dim(&self) -> usize {
-        self.h.len()
-    }
-
-    /// Read-only view of the current hidden state vector $h_t$.
-    pub fn as_slice(&self) -> &[f32] {
-        &self.h
-    }
-
-    /// Mutable view of the current hidden state vector $h_t$.
-    pub fn as_mut_slice(&mut self) -> &mut [f32] {
-        &mut self.h
-    }
-
-    fn ensure_dim(&mut self, hidden_dim: usize) {
-        if self.h.len() != hidden_dim {
-            self.h.clear();
-            self.h.resize(hidden_dim, 0.0);
-        }
-    }
-}
 
 /// Reusable pre-allocated forward-pass workspace for [`GruPolicy::eval`] (`0` heap allocs/tick).
 #[derive(Debug, Clone)]
@@ -446,6 +398,48 @@ impl GruPolicy {
         scratch: &mut [GruScratch],
         out: &mut [PolicyEval],
     ) {
+        self.eval_actor_batch_with(
+            obs,
+            |o| (o.f32_slice().as_slice(), o.i32_slice().as_slice()),
+            masks,
+            states,
+            scratch,
+            out,
+        );
+    }
+
+    /// [`ObsV3`]-compatible variant of [`Self::eval_actor_batch`], preserving all `288` floats
+    /// for `RLG3` policies and slicing the `268`-float prefix for `RLG1`/`RLG2` (`0` heap allocs).
+    ///
+    /// # Panics
+    /// Panics if the five slices have different lengths.
+    pub fn eval_actor_batch_v3(
+        &self,
+        obs: &[ObsV3],
+        masks: &[[bool; ACTION_MASK_LEN]],
+        states: &mut [GruState],
+        scratch: &mut [GruScratch],
+        out: &mut [PolicyEval],
+    ) {
+        self.eval_actor_batch_with(
+            obs,
+            |o| (o.f32_slice().as_slice(), o.i32_slice().as_slice()),
+            masks,
+            states,
+            scratch,
+            out,
+        );
+    }
+
+    fn eval_actor_batch_with<O>(
+        &self,
+        obs: &[O],
+        parts: impl Fn(&O) -> (&[f32], &[i32]),
+        masks: &[[bool; ACTION_MASK_LEN]],
+        states: &mut [GruState],
+        scratch: &mut [GruScratch],
+        out: &mut [PolicyEval],
+    ) {
         let n = obs.len();
         assert_eq!(masks.len(), n);
         assert_eq!(states.len(), n);
@@ -455,7 +449,7 @@ impl GruPolicy {
         let (hidden, rest) = states.as_chunks_mut::<4>();
         for (group, (work, h)) in groups.iter_mut().zip(hidden).enumerate() {
             let base = group * 4;
-            self.advance_four(&obs[base..base + 4], h, work);
+            self.advance_four_with(&obs[base..base + 4], &parts, h, work);
             let mut inputs = h.iter();
             self.actor.fc0.forward_four(work.each_mut().map(|s| {
                 (
@@ -475,18 +469,26 @@ impl GruPolicy {
         let offset = n - tail.len();
         for (i, s) in tail.iter_mut().enumerate() {
             let j = offset + i;
-            out[j] = self.eval_actor(&obs[j], &masks[j], &mut rest[i], s);
+            let (f32s, i32s) = parts(&obs[j]);
+            out[j] = self.eval_actor_parts(f32s, i32s, &masks[j], &mut rest[i], s);
         }
     }
 
-    fn advance_four(&self, obs: &[Obs2196], h: &mut [GruState; 4], work: &mut [GruScratch; 4]) {
+    fn advance_four_with<O>(
+        &self,
+        obs: &[O],
+        parts: &impl Fn(&O) -> (&[f32], &[i32]),
+        h: &mut [GruState; 4],
+        work: &mut [GruScratch; 4],
+    ) {
         let input_dim = self.input_dim;
         for i in 0..4 {
             h[i].ensure_dim(self.hidden_dim);
             work[i].ensure_dim(self.hidden_dim);
+            let (f32s, i32s) = parts(&obs[i]);
             encode_obs_features_parts(
-                obs[i].f32_slice(),
-                obs[i].i32_slice(),
+                f32s,
+                i32s,
                 &self.item_emb,
                 self.obs_f32_len,
                 &mut work[i].feat[..input_dim],

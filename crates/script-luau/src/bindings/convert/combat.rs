@@ -244,6 +244,7 @@ const NEURAL_ALLOWED_KEYS: &[&str] = &[
     "fleeHpPct",
     "fleeOutOfPrayer",
     "emergencyHp",
+    "lockEquipSwitches",
 ];
 
 #[cfg(feature = "neural-combat")]
@@ -293,7 +294,7 @@ pub(crate) fn neural_request(
         lua,
         table,
         NEURAL_ALLOWED_KEYS,
-        super::settings::STEPS_9,
+        super::settings::STEPS_10,
         "request",
     )?;
     let policy = required_text(&table.raw_get::<Value>("policy")?, "policy")?;
@@ -301,28 +302,44 @@ pub(crate) fn neural_request(
         return Err(refuse("policy", "a non-empty path"));
     }
     let mut config = script::neural_combat::NeuralCombatConfig::new(policy);
-    config.stochastic = match table.raw_get::<Value>("stochastic")? {
-        Value::Nil => true,
-        Value::Boolean(flag) => flag,
-        _ => return Err(refuse("stochastic", "a boolean or nil")),
-    };
-    config.temperature = match table.raw_get::<Value>("temperature")? {
-        Value::Nil => 1.0,
-        other => positive_f32(&other, "temperature")?,
-    };
+    config.stochastic = optional_bool_default(table, "stochastic", true)?;
+    config.temperature = optional_temperature(table)?;
     config.stop_on_npc_dead = super::interact::optional_nonnegative(
         &table.raw_get::<Value>("stopOnNpcDead")?,
         "stopOnNpcDead",
     )?;
-    config.max_ticks = match table.raw_get::<Value>("maxTicks")? {
-        Value::Nil => None,
-        other => match u32::try_from(integer(&other, "maxTicks")?) {
-            Ok(ticks) if ticks > 0 => Some(ticks),
-            _ => return Err(refuse("maxTicks", "an integer above 0")),
-        },
-    };
+    config.max_ticks = optional_positive_u32(table, "maxTicks")?;
+    config.lock_equip_switches = optional_bool_default(table, "lockEquipSwitches", false)?;
     config.ripcord = neural_ripcord(table)?;
     Ok(config)
+}
+
+#[cfg(feature = "neural-combat")]
+fn optional_bool_default(table: &Table, key: &'static str, default: bool) -> Result<bool, Refusal> {
+    match table.raw_get::<Value>(key)? {
+        Value::Nil => Ok(default),
+        Value::Boolean(flag) => Ok(flag),
+        _ => Err(refuse(key, "a boolean or nil")),
+    }
+}
+
+#[cfg(feature = "neural-combat")]
+fn optional_temperature(table: &Table) -> Result<f32, Refusal> {
+    match table.raw_get::<Value>("temperature")? {
+        Value::Nil => Ok(1.0),
+        other => positive_f32(&other, "temperature"),
+    }
+}
+
+#[cfg(feature = "neural-combat")]
+fn optional_positive_u32(table: &Table, key: &'static str) -> Result<Option<u32>, Refusal> {
+    match table.raw_get::<Value>(key)? {
+        Value::Nil => Ok(None),
+        other => match u32::try_from(integer(&other, key)?) {
+            Ok(ticks) if ticks > 0 => Ok(Some(ticks)),
+            _ => Err(refuse(key, "an integer above 0")),
+        },
+    }
 }
 
 #[cfg(feature = "neural-combat")]

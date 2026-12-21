@@ -13,6 +13,7 @@ mod action_mask;
 mod action_spells;
 #[cfg(any(feature = "live-harness", test))]
 mod driver;
+mod freeze_track;
 mod gru_codec;
 mod gru_policy;
 #[cfg(any(feature = "live-harness", test))]

@@ -389,3 +389,86 @@ fn obs_v3_separates_ranged_and_magic_npc_threats_and_tracks_temporal_and_freeze_
     assert_eq!(ex[18], 1.0);
     assert_eq!(ex[19], 0.0);
 }
+
+#[test]
+fn obs_v3_tracks_npc_freeze_and_evicts_soonest_expiring_remote_freeze() {
+    let Some(tables) = build_r289_tables() else {
+        return;
+    };
+    let client = build_offline_r289_client();
+
+    let mut npc = make_npc(11, 221, "Black Knight Titan");
+    npc.spot_animation = 180;
+    npc.spot_animation_stamp = 42;
+    let npc_snap = seed_snapshot(SnapshotSeed {
+        hp: 40,
+        max_hp: 40,
+        pray: 43,
+        max_pray: 43,
+        local_target: None,
+        local_spot: (-1, 0),
+        npcs: vec![npc],
+        players: Vec::new(),
+        varps: Vec::new(),
+        inventory: Vec::new(),
+    });
+    let mut cd = SlotCooldowns {
+        episode_tick: 5,
+        ..Default::default()
+    };
+    cd.observe_post_tick(&npc_snap, &tables);
+    let obs = encode_obs_v3_with_target(
+        ObsEncodeInput {
+            snapshot: &npc_snap,
+            client: &client,
+            tables: &tables,
+            cooldowns: &cd,
+            wilderness_level: 0,
+            friendly: None,
+        },
+        Some(221),
+    );
+    assert!((obs.extra_f32_slice()[17] - (16.0 / 24.0)).abs() < 1e-6);
+
+    let mut players = Vec::new();
+    for idx in 2..=10usize {
+        let (spot, stamp) = if idx == 4 {
+            (181, 100)
+        } else {
+            (179, 100 + idx as i32)
+        };
+        players.push(PlayerView {
+            index: idx,
+            actor: make_actor("p", WorldTile::new(3002, 3550, 0), None, (spot, stamp)),
+            network: WorldTile::new(3002, 3550, 0),
+            combat_level: 80,
+            skill_level: 0,
+            headicons: 0,
+            weapon: None,
+        });
+    }
+    let swarm_snap = seed_snapshot(SnapshotSeed {
+        hp: 70,
+        max_hp: 99,
+        pray: 70,
+        max_pray: 70,
+        local_target: None,
+        local_spot: (-1, 0),
+        npcs: Vec::new(),
+        players,
+        varps: Vec::new(),
+        inventory: Vec::new(),
+    });
+    let mut cd2 = SlotCooldowns {
+        episode_tick: 10,
+        ..Default::default()
+    };
+    cd2.observe_post_tick(&swarm_snap, &tables);
+    assert_eq!(cd2.player_frozen_rem(2), 24);
+    assert_eq!(
+        cd2.player_frozen_rem(4),
+        0,
+        "soonest-expiring Bind(8t) must be evicted, not slot 0 Entangle(24t)"
+    );
+    assert_eq!(cd2.player_frozen_rem(10), 24);
+}

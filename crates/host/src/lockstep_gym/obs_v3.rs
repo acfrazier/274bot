@@ -261,7 +261,7 @@ fn npc_slot0_facts(
         threat_melee,
         threat_ranged,
         threat_magic,
-        frozen_rem: 0,
+        frozen_rem: input.cooldowns.npc_frozen_rem(npc.index),
         overhead_matches_my_weapon: npc_headicon_blocks_style(headicon, my_style),
         is_npc: true,
     }

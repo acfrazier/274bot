@@ -332,7 +332,7 @@ export type CombatOutcome = {
 -- The policy path, sampling and stop conditions of one neural combat session.
 -- `stochastic` defaults to `true`; `temperature` defaults to `1.0`.
 export type NeuralCombatRequest = {
-    -- `"pve"` (bundled PvE model), `"pvp"` (bundled PvP model) or the path to an `RLG2` (or `RLG1`) checkpoint. Not empty.
+    -- `"pve"` (bundled PvE model), `"pvp"` (bundled PvP model) or the path to an `RLG3`, `RLG2`, or `RLG1` checkpoint. Not empty.
     policy: string,
     stochastic: boolean?,
     -- Finite and above 0.
@@ -347,6 +347,8 @@ export type NeuralCombatRequest = {
     fleeOutOfPrayer: boolean?,
     -- Ripcord: flee before policy dispatch when food is empty and Hitpoints <= this integer (`1..=255`).
     emergencyHp: number?,
+    -- Mask out all equipment switches (`equip_op 1..=4`) so quest-pinned weapons remain equipped.
+    lockEquipSwitches: boolean?,
 }
 
 -- `reason` names which ripcord tripped when `outcome == "flee"`.

@@ -24,6 +24,8 @@ pub(crate) const STEPS_5: &[usize] = &[0, 1, 2, 3, 4];
 pub(crate) const STEPS_6: &[usize] = &[0, 1, 2, 3, 4, 5];
 pub(crate) const STEPS_7: &[usize] = &[0, 1, 2, 3, 4, 5, 6];
 pub(crate) const STEPS_9: &[usize] = &[0, 1, 2, 3, 4, 5, 6, 7, 8];
+#[cfg(feature = "neural-combat")]
+pub(crate) const STEPS_10: &[usize] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 pub(crate) const STEPS_18: &[usize] =
     &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
 pub(crate) const STEPS_26: &[usize] = &[

@@ -142,3 +142,51 @@ fn sanitize_pvp_duel_mask_f32(f: &[f32], mask: &mut [bool; ACTION_MASK_LEN]) {
         mask[26] = false;
     }
 }
+
+/// Pre-allocated recurrent GRU hidden state vector $h_t \in \mathbb{R}^H$ (`0` allocs/tick).
+#[derive(Debug, Clone, PartialEq)]
+pub struct GruState {
+    pub(super) h: Vec<f32>,
+}
+
+impl Default for GruState {
+    fn default() -> Self {
+        Self::new(GRU_DEFAULT_HIDDEN_DIM)
+    }
+}
+
+impl GruState {
+    /// Allocate a zero-initialized hidden state vector of width `hidden_dim`.
+    pub fn new(hidden_dim: usize) -> Self {
+        Self {
+            h: vec![0.0; hidden_dim],
+        }
+    }
+
+    /// Zero out the recurrent hidden state at an episode boundary (`0` heap allocations).
+    pub fn reset(&mut self) {
+        self.h.fill(0.0);
+    }
+
+    /// Hidden dimension of this state buffer.
+    pub fn hidden_dim(&self) -> usize {
+        self.h.len()
+    }
+
+    /// Read-only view of the current hidden state vector $h_t$.
+    pub fn as_slice(&self) -> &[f32] {
+        &self.h
+    }
+
+    /// Mutable view of the current hidden state vector $h_t$.
+    pub fn as_mut_slice(&mut self) -> &mut [f32] {
+        &mut self.h
+    }
+
+    pub(super) fn ensure_dim(&mut self, hidden_dim: usize) {
+        if self.h.len() != hidden_dim {
+            self.h.clear();
+            self.h.resize(hidden_dim, 0.0);
+        }
+    }
+}

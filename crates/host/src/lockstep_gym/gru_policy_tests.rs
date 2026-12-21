@@ -517,3 +517,52 @@ fn rlg3_zero_init_warm_start_matches_rlg2_bit_for_bit_and_allocates_zero() {
         measured.count_total
     );
 }
+
+#[test]
+fn eval_actor_batch_v3_preserves_rlg3_tail_features_with_zero_allocs() {
+    let raw = build_synthetic_rlg3_bytes(32, OBS_V3_F32_LEN as u32, deterministic_gru_weight);
+    let policy = GruPolicy::from_bytes(&raw).expect("decode RLG3");
+    let obs: Vec<ObsV3> = (0..6)
+        .map(|k| {
+            let base = make_gru_probe_obs([k % 2 == 0, k % 3 == 0, k % 2 == 1]);
+            let mut bytes = *ObsV3::from_obs2196(&base).as_bytes();
+            for j in 0..OBS_V3_EXTRA_F32_LEN {
+                let off = (OBS_F32_LEN + j) * 4;
+                bytes[off..off + 4].copy_from_slice(&(((k + j) as f32) * 0.05).to_le_bytes());
+            }
+            ObsV3::from_bytes(&bytes).expect("decode ObsV3")
+        })
+        .collect();
+    let masks = vec![[true; ACTION_MASK_LEN]; 6];
+    let mut batch_states: Vec<GruState> = (0..6).map(|_| policy.new_state()).collect();
+    let mut ref_states = batch_states.clone();
+    let mut scratch: Vec<GruScratch> = (0..6).map(|_| policy.new_scratch()).collect();
+    let mut ref_scratch = policy.new_scratch();
+    let mut out = vec![
+        policy.eval_actor_v3(
+            &obs[0],
+            &masks[0],
+            &mut policy.new_state(),
+            &mut policy.new_scratch()
+        );
+        6
+    ];
+
+    let measured = allocation_counter::measure(|| {
+        for _ in 0..4 {
+            policy.eval_actor_batch_v3(&obs, &masks, &mut batch_states, &mut scratch, &mut out);
+        }
+    });
+    assert_eq!(measured.count_total, 0);
+
+    for _ in 0..4 {
+        for i in 0..6 {
+            let expected =
+                policy.eval_actor_v3(&obs[i], &masks[i], &mut ref_states[i], &mut ref_scratch);
+            if ref_states[i] == batch_states[i] {
+                assert_eq!(out[i], expected);
+            }
+        }
+    }
+    assert_eq!(batch_states, ref_states);
+}
