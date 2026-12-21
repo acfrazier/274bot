@@ -226,4 +226,6 @@ pub struct NativeCombatNeuralOffer {
     pub target_npc_id: i32,
     /// Requested fight tick budget (`0` means unbounded).
     pub budget_ticks: u16,
+    /// Lock `equip_op 1..=4` so quest-staged weapons (e.g. Silverlight, Excalibur) stay worn.
+    pub lock_equip_switches: bool,
 }

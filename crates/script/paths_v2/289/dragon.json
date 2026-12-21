@@ -360,7 +360,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "redkey",
           "skip_if": {
             "has_item": "mappart1"
@@ -410,7 +410,7 @@
             1
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "orangekey",
           "skip_if": {
             "has_item": "mappart1"
@@ -460,7 +460,7 @@
             2
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "yellowkey",
           "skip_if": {
             "has_item": "mappart1"
@@ -544,7 +544,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "bluekey",
           "skip_if": {
             "has_item": "mappart1"
@@ -577,7 +577,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "magentakey",
           "skip_if": {
             "has_item": "mappart1"
@@ -610,7 +610,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "greenkey",
           "skip_if": {
             "has_item": "mappart1"
@@ -1078,7 +1078,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "kill_count": 1,
           "budget_ticks": 900
         }

@@ -1605,14 +1605,14 @@
           "kind": "combat",
           "npc_id": 1200,
           "tile": [2228, 3146, 0],
-          "neural": false,
+          "neural": true,
           "skip_if": { "in_area": [2176, 3169, 2191, 3183, 0] }
         },
         {
           "kind": "combat",
           "npc_id": 1203,
           "tile": [2188, 3171, 0],
-          "neural": false,
+          "neural": true,
           "skip_if": { "not_in_area": [2176, 3169, 2191, 3183, 0] }
         }
       ]

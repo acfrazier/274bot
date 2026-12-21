@@ -176,6 +176,7 @@ impl ScriptNeural<'_> {
         let mut config = NeuralCombatConfig::new(policy_path)
             .with_stochastic(1.0)
             .with_stop_on_npc_dead(offer.target_npc_id)
+            .with_lock_equip_switches(offer.lock_equip_switches)
             .with_ripcord(native_combat_ripcord(self.snapshot));
         if offer.budget_ticks > 0 {
             config = config.with_max_ticks(u32::from(offer.budget_ticks));
@@ -223,8 +224,8 @@ impl ScriptNeural<'_> {
             .active_neural_policy_path()
             .unwrap_or(crate::combat_engine::BUNDLED_PVE_POLICY);
         let mut config = NeuralCombatConfig::new(policy_path)
-            .with_stochastic(1.0)
             .with_stop_on_npc_dead(offer.target_npc_id)
+            .with_lock_equip_switches(offer.lock_equip_switches)
             .with_ripcord(native_combat_ripcord(self.snapshot));
         if offer.budget_ticks > 0 {
             config = config.with_max_ticks(u32::from(offer.budget_ticks));

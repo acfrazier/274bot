@@ -212,7 +212,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "kill_count": 1,
           "budget_ticks": 160,
           "comment": "Defeat the level 13 Skeleton guarding the skull"

@@ -869,7 +869,7 @@
             0
           ],
           "radius": 14,
-          "neural": false,
+          "neural": true,
           "kill_count": 1,
           "budget_ticks": 800,
           "comment": "Defeat Arrg in the Troll Arena with melee + Protect from Melee"

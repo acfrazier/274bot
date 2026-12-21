@@ -261,7 +261,7 @@
             0
           ],
           "radius": 16,
-          "neural": false,
+          "neural": true,
           "loot": "wolf_bones",
           "kill_count": 8,
           "budget_ticks": 500,

@@ -503,7 +503,9 @@ fn dispatch_combat_and_move_phase(
         let rem = MAX_USER_EVENTS_PER_TICK - report.user_events_emitted;
         let used =
             dispatch_combat_or_escape(action.combat_op, ctx, rem, effective_rhand, target_npc_id);
-        if used > 0 {
+        if used == super::action_combat::MAGIC_COOLDOWN_HOLD {
+            used_terminal = true;
+        } else if used > 0 {
             report.user_events_emitted += used;
             report.terminal_op_sent = true;
             used_terminal = true;

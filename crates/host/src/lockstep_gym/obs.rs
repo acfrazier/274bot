@@ -251,11 +251,21 @@ fn encode_ego_vitals(out: &mut [f32], snapshot: &GameSnapshot) {
     };
 }
 
+fn ditch_z_rel(snapshot: &GameSnapshot, wilderness_level: i32) -> f32 {
+    let (x, z, level) = snapshot.tile().unwrap_or((3200, 3200, 0));
+    let near_wildy_ditch = wilderness_level > 0
+        || (level == 0 && (2944..=3391).contains(&x) && (3456..=3967).contains(&z));
+    if near_wildy_ditch {
+        (((z - 3520) as f32) / 64.0).clamp(-1.0, 1.0)
+    } else {
+        -1.0
+    }
+}
+
 fn encode_wilderness_and_prayers(out: &mut [f32], snapshot: &GameSnapshot, wilderness_level: i32) {
-    let z = snapshot.tile().map_or(3200, |(_, tz, _)| tz);
     let headicons = snapshot.local_player().map_or(0, |lp| lp.player.headicons);
     out[0] = (wilderness_level.clamp(0, 56) as f32) / 56.0;
-    out[1] = (((z - 3520) as f32) / 64.0).clamp(-1.0, 1.0);
+    out[1] = ditch_z_rel(snapshot, wilderness_level);
     out[2] = f32::from(u8::from(snapshot.world().multi_combat));
     out[3] = f32::from(u8::from(wilderness_level > 20));
     out[4] = f32::from(u8::from(wilderness_level > 30));

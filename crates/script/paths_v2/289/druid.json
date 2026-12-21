@@ -174,7 +174,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "raw_chicken",
           "kill_count": 1,
           "budget_ticks": 300,
@@ -199,7 +199,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "raw_beef",
           "kill_count": 1,
           "budget_ticks": 300,
@@ -224,7 +224,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "raw_rat_meat",
           "kill_count": 1,
           "budget_ticks": 300,
@@ -249,7 +249,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "raw_bear_meat",
           "kill_count": 1,
           "budget_ticks": 500,

@@ -2463,7 +2463,7 @@
       "comment": "Defeat Nezikchened and wait for the delayed firebolt.",
       "journal_markers": ["I need to release Ungadulu", "a demon called Nezikchened"],
       "steps": [
-        { "kind": "combat", "npc_id": 934, "tile": [2792, 9327, 0], "radius": 8, "neural": false },
+        { "kind": "combat", "npc_id": 934, "tile": [2792, 9327, 0], "radius": 8, "neural": true },
         { "kind": "wait", "ticks": 18, "until_chat": "pile of ashes" }
       ]
     },
@@ -3278,7 +3278,7 @@
           "npc_id": 936,
           "tile": [2393, 4713, 0],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "skip_if": { "has_item": "heartcrystal_sectiona" }
         },
         { "kind": "wait", "ticks": 1 },
@@ -3287,7 +3287,7 @@
           "npc_id": 937,
           "tile": [2405, 4712, 0],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "skip_if": { "has_item": "heartcrystal_sectionb" }
         },
         { "kind": "wait", "ticks": 1 },
@@ -3296,7 +3296,7 @@
           "npc_id": 938,
           "tile": [2417, 4699, 0],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "skip_if": { "has_item": "heartcrystal_sectionc" }
         },
         { "kind": "wait", "ticks": 1 },
@@ -3777,7 +3777,7 @@
           "until_chat": "The Holy Force spell seems to weaken the demon.",
           "rewind_to": 86
         },
-        { "kind": "combat", "npc_id": 934, "tile": [2395, 4680, 0], "radius": 8, "neural": false },
+        { "kind": "combat", "npc_id": 934, "tile": [2395, 4680, 0], "radius": 8, "neural": true },
         { "kind": "wait", "ticks": 12, "until_chat": "pile of ashes" }
       ]
     },
@@ -4307,7 +4307,7 @@
       "journal_markers": ["I made a Yommi tree totem", "I have to defeat the demon"],
       "steps": [
         { "kind": "wait", "ticks": 14, "until_chat": "Your faith will help you little here." },
-        { "kind": "combat", "npc_id": 934, "tile": [2852, 2917, 0], "radius": 8, "neural": false },
+        { "kind": "combat", "npc_id": 934, "tile": [2852, 2917, 0], "radius": 8, "neural": true },
         { "kind": "wait", "ticks": 18 }
       ]
     },

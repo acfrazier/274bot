@@ -409,7 +409,7 @@
           "kind": "combat",
           "npc_id": 132,
           "tile": [2923, 3027, 0],
-          "neural": false,
+          "neural": true,
           "loot": "mm_normal_monkey_bones",
           "skip_if": { "has_item": "mm_normal_monkey_bones" }
         },
@@ -1869,7 +1869,14 @@
           "ticks": 30,
           "comment": "Allow the 15-tick camera sequence and drain Garkor’s opening line before combat."
         },
-        { "kind": "combat", "npc_id": 1472, "neural": false, "budget_ticks": 2000, "radius": 10 }
+        {
+          "kind": "combat",
+          "npc_id": 1472,
+          "neural": false,
+          "budget_ticks": 2000,
+          "radius": 10,
+          "comment": "Capability hold: base-40 Jungle Demon cave stays on legacy combat until RLG3 clears suite_d_quest_zone"
+        }
       ]
     },
     {

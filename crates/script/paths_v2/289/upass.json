@@ -1504,7 +1504,7 @@
         },
         {
           "kind": "combat",
-          "neural": false,
+          "neural": true,
           "npc_id": 988,
           "tile": [2424, 9721, 0],
           "loot": "paladinbadge1",
@@ -1517,7 +1517,7 @@
         },
         {
           "kind": "combat",
-          "neural": false,
+          "neural": true,
           "npc_id": 989,
           "tile": [2422, 9718, 0],
           "loot": "paladinbadge2",
@@ -1530,7 +1530,7 @@
         },
         {
           "kind": "combat",
-          "neural": false,
+          "neural": true,
           "npc_id": 990,
           "tile": [2426, 9718, 0],
           "loot": "paladinbadge3",
@@ -2041,7 +2041,7 @@
         },
         {
           "kind": "combat",
-          "neural": false,
+          "neural": true,
           "npc_id": 999,
           "tile": [2134, 4565, 1],
           "loot": "doomion_amulet",
@@ -2056,7 +2056,7 @@
         },
         {
           "kind": "combat",
-          "neural": false,
+          "neural": true,
           "npc_id": 1000,
           "tile": [2132, 4554, 1],
           "loot": "holthion_amulet",
@@ -2208,7 +2208,7 @@
         },
         {
           "kind": "combat",
-          "neural": false,
+          "neural": true,
           "npc_id": 998,
           "tile": [2122, 4562, 1],
           "loot": "othainian_amulet",
@@ -2542,7 +2542,7 @@
         },
         {
           "kind": "combat",
-          "neural": false,
+          "neural": true,
           "npc_id": 997,
           "tile": [2356, 9911, 0],
           "skip_if": { "in_area": [2100, 4610, 2179, 4739, 1] }
@@ -2732,7 +2732,7 @@
         },
         {
           "kind": "combat",
-          "neural": false,
+          "neural": true,
           "npc_id": 1002,
           "tile": [2150, 4648, 1],
           "loot": "zamrobetop",

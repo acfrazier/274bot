@@ -253,8 +253,15 @@ fn npc_slot0_facts(
             kind: ActorKind::Npc,
             index: npc.index,
         });
+    let here = input
+        .snapshot
+        .tile()
+        .map_or(api::snapshot::WorldTile::new(0, 0, 0), |(x, z, l)| {
+            api::snapshot::WorldTile::new(x, z, l)
+        });
+    let dist = super::top_refs::npc_footprint_cheb_dist(here, npc.network, npc.size);
     let (threat_melee, threat_ranged, threat_magic, approx_max, headicon) =
-        npc_unconflated_threat(npc, input);
+        npc_unconflated_threat(npc, dist, input);
     PrimarySlot0Facts {
         ego_targeting,
         max_hit_hp_ratio: (approx_max as f32 / max_hp).clamp(0.0, 2.0),
@@ -295,6 +302,7 @@ fn player_slot0_facts(
 
 fn npc_unconflated_threat(
     npc: &NpcView,
+    dist: i32,
     input: ObsEncodeInput<'_>,
 ) -> (f32, f32, f32, i32, Option<i32>) {
     let Some(npc_type) = npc.r#type else {
@@ -317,7 +325,7 @@ fn npc_unconflated_threat(
             f32::from(u8::from(fact.magic > 1 || fact.dragonfire.is_some())),
         ),
     };
-    if fact.ranged.unwrap_or(0) >= 40 {
+    if fact.ranged.unwrap_or(0) >= 40 && (fact.attack_kind.is_some() || fact.bespoke || dist > 1) {
         rng = 1.0;
     }
     if fact.magic >= 40 {

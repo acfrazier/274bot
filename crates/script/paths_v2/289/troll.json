@@ -366,7 +366,7 @@
             2
           ],
           "radius": 14,
-          "neural": false,
+          "neural": true,
           "loot": "troll_key_prison",
           "kill_count": 1,
           "budget_ticks": 400,
@@ -420,7 +420,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "troll_key_godric",
           "kill_count": 1,
           "budget_ticks": 350,
@@ -439,7 +439,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "troll_key_eadgar",
           "kill_count": 1,
           "budget_ticks": 350,

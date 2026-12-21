@@ -339,7 +339,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "carnillean_armour",
           "kill_count": 1,
           "budget_ticks": 240,
@@ -445,7 +445,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "carnillean_armour",
           "kill_count": 1,
           "budget_ticks": 240,

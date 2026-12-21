@@ -21,6 +21,10 @@ use super::action_items::{
 };
 use super::action_spells::{best_pvp_combat_spell, best_pvp_freeze_spell};
 
+/// Sentinel returned by [`dispatch_combat_or_escape`] when manual PvE spellcasting skips
+/// re-sending `opnpct` during its 5-tick cast cooldown (`opnpct` clears `actor.target` after firing).
+pub(super) const MAGIC_COOLDOWN_HOLD: u8 = u8::MAX;
+
 const STEP_DIRS: [(i32, i32); 8] = [
     (0, 1),
     (1, 1),
@@ -136,6 +140,9 @@ fn dispatch_attack_npc(
     }
     if should_cast_pve_magic(ctx, effective_rhand) {
         if let Some(com_id) = best_pvp_combat_spell(ctx.snapshot, ctx.tables, effective_rhand) {
+            if ctx.cooldowns.attack_rem() > 0 {
+                return MAGIC_COOLDOWN_HOLD;
+            }
             let used = u8::from(
                 ProtSend::opnpct(target.index as i32, com_id)
                     .and_then(|pkt| Driver::send_packet(ctx.client, &pkt))

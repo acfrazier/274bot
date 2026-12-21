@@ -239,6 +239,8 @@ impl NeuralCombatDriver {
         let wildy_pvp = wild > 0 && self.config.stop_on_npc_dead.is_none();
         if boss_pve {
             if self.handle.policy().is_v3() {
+                mask_prayers_to_slot0_threats(obs, tables, self.config.stop_on_npc_dead, mask);
+                mask[27] = false;
                 mask[41..=45].fill(false);
                 mask[48..=50].fill(false);
             } else {
@@ -267,6 +269,7 @@ impl NeuralCombatDriver {
             if matches!(action.combat_op, 13..=15) {
                 action.combat_op = 0;
             }
+            apply_v3_ppot_safety_sip(snapshot, mask, action);
         } else {
             apply_boss_pve_guards(snapshot, tables, mask, self.config.stop_on_npc_dead, action);
         }
@@ -407,6 +410,50 @@ fn apply_boss_pve_guards(
         } else if !use_magic && mask[24] {
             action.pray_op = 1;
         }
+    }
+}
+
+fn mask_prayers_to_slot0_threats(
+    obs: &crate::lockstep_gym::ObsV3,
+    tables: &CombatTables,
+    target_npc_id: Option<i32>,
+    mask: &mut [bool; 51],
+) {
+    let f = obs.f32_slice();
+    if f[172] <= 0.5 {
+        return;
+    }
+    if let Some(fact) = target_npc_id
+        .and_then(|id| tables.npc(id))
+        .filter(|fact| fact.bespoke && fact.attack_kind.is_none())
+    {
+        if fact.magic < 40 && fact.dragonfire.is_none() {
+            mask[26] = false;
+        }
+        return;
+    }
+    let (t_mel, t_rng, t_mag) = (f[281] > 0.5, f[282] > 0.5, f[283] > 0.5);
+    if !(t_mel || t_rng || t_mag) {
+        return;
+    }
+    mask[24] &= t_mel;
+    mask[25] &= t_rng;
+    mask[26] &= t_mag;
+}
+
+fn apply_v3_ppot_safety_sip(snapshot: &GameSnapshot, mask: &[bool; 51], action: &mut GymAction) {
+    if action.consume_op != 0 || !mask[21] {
+        return;
+    }
+    let (hp, max_hp) = stat_pair(snapshot, 3);
+    let eat_at = (max_hp - 16).max(20).min(max_hp - 1);
+    if hp > 0 && hp <= eat_at && mask[19] {
+        return;
+    }
+    let (prayer, max_prayer) = stat_pair(snapshot, 5);
+    let active_ovh = crate::lockstep_gym::active_protect_varp(snapshot).is_some();
+    if max_prayer >= 37 && prayer <= 12 && active_ovh {
+        action.consume_op = 3;
     }
 }
 

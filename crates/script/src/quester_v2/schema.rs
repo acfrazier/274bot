@@ -304,7 +304,7 @@ pub enum QuestStep {
         tile: Option<[i32; 3]>,
         #[serde(default = "default_radius")]
         radius: i32,
-        #[serde(default)]
+        #[serde(default = "default_true")]
         neural: bool,
         #[serde(default)]
         loot: Option<String>,
@@ -425,6 +425,10 @@ fn default_radius() -> i32 {
 
 fn default_walk_radius() -> i32 {
     2
+}
+
+const fn default_true() -> bool {
+    true
 }
 
 fn default_combat_budget() -> u16 {

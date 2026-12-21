@@ -135,6 +135,7 @@ impl SlotScript {
             token,
             target_npc_id,
             budget_ticks: request.budget_ticks,
+            lock_equip_switches: false,
         })
     }
 

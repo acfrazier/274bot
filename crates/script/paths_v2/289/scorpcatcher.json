@@ -190,7 +190,7 @@
             0
           ],
           "radius": 20,
-          "neural": false,
+          "neural": true,
           "loot": "jail_key",
           "kill_count": 1,
           "budget_ticks": 500,

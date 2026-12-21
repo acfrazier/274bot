@@ -1957,7 +1957,7 @@
             0
           ],
           "radius": 12,
-          "neural": false,
+          "neural": true,
           "kill_count": 1,
           "budget_ticks": 200,
           "comment": "Kill the first ghast bound by the druid pouch"
@@ -1982,7 +1982,7 @@
             0
           ],
           "radius": 12,
-          "neural": false,
+          "neural": true,
           "kill_count": 1,
           "budget_ticks": 200,
           "comment": "Kill the second ghast"
@@ -2007,7 +2007,7 @@
             0
           ],
           "radius": 12,
-          "neural": false,
+          "neural": true,
           "kill_count": 1,
           "budget_ticks": 200,
           "comment": "Kill the third ghast"

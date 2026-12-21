@@ -138,11 +138,14 @@ pub(crate) fn sorted_nearby_npcs_for_target<'a>(
         index: lp.player.index,
     });
     let want_type = target_npc_id.and_then(|id| usize::try_from(id).ok());
+    let multi = snapshot.world().multi_combat;
     select_top_refs(
-        snapshot
-            .npcs()
-            .iter()
-            .filter(|n| n.network.level == here.level),
+        snapshot.npcs().iter().filter(|n| {
+            let targeting_me = self_target.is_some() && n.target == self_target;
+            n.network.level == here.level
+                && (npc_is_attackable(n, tables) || targeting_me)
+                && (multi || want_type.is_none() || n.r#type == want_type || targeting_me)
+        }),
         |n| npc_threat_key(n, here, self_target, tables, want_type),
     )
 }
@@ -177,7 +180,7 @@ fn npc_threat_key(
     )
 }
 
-fn npc_footprint_cheb_dist(here: WorldTile, sw: WorldTile, size: i32) -> i32 {
+pub(crate) fn npc_footprint_cheb_dist(here: WorldTile, sw: WorldTile, size: i32) -> i32 {
     let span = size.max(1) - 1;
     let nearest_x = here.x.clamp(sw.x, sw.x + span);
     let nearest_z = here.z.clamp(sw.z, sw.z + span);

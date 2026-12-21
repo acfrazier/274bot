@@ -1022,7 +1022,7 @@
             0
           ],
           "radius": 15,
-          "neural": false,
+          "neural": true,
           "kill_count": 1,
           "budget_ticks": 600
         }

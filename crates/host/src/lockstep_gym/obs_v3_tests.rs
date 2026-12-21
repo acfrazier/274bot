@@ -289,11 +289,16 @@ fn obs_v3_separates_ranged_and_magic_npc_threats_and_tracks_temporal_and_freeze_
     };
     let client = build_offline_r289_client();
 
-    for (npc_id, name, exp_mel, exp_rng, exp_mag) in [
-        (1007usize, "Zamorak wizard", 0.0f32, 0.0f32, 1.0f32),
-        (1555usize, "Arrg", 1.0, 1.0, 0.0),
-        (1472usize, "Jungle demon", 1.0, 0.0, 1.0),
+    for (npc_id, name, dist_x, exp_mel, exp_rng, exp_mag) in [
+        (1007usize, "Zamorak wizard", 1, 0.0f32, 0.0f32, 1.0f32),
+        (1555usize, "Arrg", 1, 1.0, 0.0, 0.0),
+        (1555usize, "Arrg", 4, 1.0, 1.0, 0.0),
+        (1556usize, "Arrg", 1, 1.0, 1.0, 0.0),
+        (1472usize, "Jungle demon", 1, 1.0, 0.0, 1.0),
     ] {
+        let mut npc = make_npc(9, npc_id, name);
+        npc.tile.x = 3000 + dist_x;
+        npc.network.x = 3000 + dist_x;
         let snap = seed_snapshot(SnapshotSeed {
             hp: 40,
             max_hp: 40,
@@ -301,7 +306,7 @@ fn obs_v3_separates_ranged_and_magic_npc_threats_and_tracks_temporal_and_freeze_
             max_pray: 43,
             local_target: None,
             local_spot: (-1, 0),
-            npcs: vec![make_npc(9, npc_id, name)],
+            npcs: vec![npc],
             players: Vec::new(),
             varps: Vec::new(),
             inventory: Vec::new(),

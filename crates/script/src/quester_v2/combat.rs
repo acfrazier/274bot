@@ -152,6 +152,7 @@ impl CombatStepRunner {
                     token,
                     target_npc_id: npc_id,
                     budget_ticks: self.budget_ticks.max(600),
+                    lock_equip_switches: true,
                 })
             }
             _ => None,

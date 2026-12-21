@@ -257,7 +257,7 @@
             0
           ],
           "radius": 20,
-          "neural": false,
+          "neural": true,
           "loot": "bones",
           "kill_count": 3,
           "budget_ticks": 500,
@@ -1380,7 +1380,7 @@
             0
           ],
           "radius": 15,
-          "neural": false,
+          "neural": true,
           "kill_count": 1,
           "budget_ticks": 500,
           "comment": "Defeat Nazastarool's zombie form"
@@ -1400,7 +1400,7 @@
             0
           ],
           "radius": 15,
-          "neural": false,
+          "neural": true,
           "kill_count": 1,
           "budget_ticks": 500,
           "comment": "Defeat Nazastarool's skeleton form"
@@ -1420,7 +1420,7 @@
             0
           ],
           "radius": 15,
-          "neural": false,
+          "neural": true,
           "kill_count": 1,
           "budget_ticks": 500,
           "comment": "Defeat Nazastarool's ghost form"

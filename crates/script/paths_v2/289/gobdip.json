@@ -232,7 +232,7 @@
             0
           ],
           "radius": 18,
-          "neural": false,
+          "neural": true,
           "loot": "goblin_armour",
           "kill_count": 3,
           "budget_ticks": 240,

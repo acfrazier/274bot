@@ -300,7 +300,7 @@
             0
           ],
           "radius": 14,
-          "neural": false,
+          "neural": true,
           "kill_count": 1,
           "budget_ticks": 600,
           "comment": "Defeat the Khazard Ogre before it kills Justin Servil"
@@ -371,7 +371,7 @@
             0
           ],
           "radius": 14,
-          "neural": false,
+          "neural": true,
           "kill_count": 1,
           "budget_ticks": 600,
           "comment": "Defeat the Khazard Scorpion"
@@ -422,7 +422,7 @@
             0
           ],
           "radius": 10,
-          "neural": false,
+          "neural": true,
           "kill_count": 1,
           "budget_ticks": 700,
           "comment": "Defeat Bouncer"

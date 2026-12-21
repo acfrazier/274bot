@@ -311,7 +311,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "ice_gloves",
           "kill_count": 1,
           "budget_ticks": 600,
@@ -446,7 +446,7 @@
             0
           ],
           "radius": 8,
-          "neural": false,
+          "neural": true,
           "loot": "hot_feather",
           "kill_count": 1,
           "budget_ticks": 200,
@@ -687,7 +687,7 @@
             0
           ],
           "radius": 10,
-          "neural": false,
+          "neural": true,
           "loot": "jail_key",
           "kill_count": 1,
           "budget_ticks": 300,
