@@ -270,8 +270,12 @@ impl SlotLoop {
         }
         self.snapshot
             .set_loc_projection_wanted(self.run_policy.loc_projection_wanted());
-        self.snapshot
-            .set_widgets_wanted(self.run_policy.widgets_wanted());
+        let widgets_wanted = self.run_policy.widgets_wanted()
+            || client.main_modal_id() != -1
+            || client.chat_modal_id() != -1
+            || client.side_modal_id() != -1
+            || self.guardian_status.kind.is_some();
+        self.snapshot.set_widgets_wanted(widgets_wanted);
         publish_snapshot(&mut self.snapshot, client, result);
         (result, snapshot_was_ingame)
     }
