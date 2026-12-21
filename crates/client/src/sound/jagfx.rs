@@ -27,13 +27,13 @@ pub struct Sound {
 
 /// The `JagFX` table: every sound plus the shared generation scratch.
 pub struct JagFX {
-    pub synth: Arc<Vec<Option<Sound>>>,
+    pub synth: Arc<Vec<Option<Box<Sound>>>>,
     pub delays: Arc<Vec<i32>>,
     wave_buffer: Packet,
     tone_buf: Vec<i32>,
 }
 
-pub(super) type SoundPair = (Arc<Vec<Option<Sound>>>, Arc<Vec<i32>>);
+pub(super) type SoundPair = (Arc<Vec<Option<Box<Sound>>>>, Arc<Vec<i32>>);
 pub(super) type SoundTables = HashMap<String, SoundPair>;
 
 fn make_empty_pair() -> SoundPair {
@@ -94,7 +94,7 @@ impl JagFX {
             let mut sound = Sound::default();
             sound.load(buf);
             delays[id as usize] = sound.optimise_start();
-            synth[id as usize] = Some(sound);
+            synth[id as usize] = Some(Box::new(sound));
         }
     }
 
@@ -157,7 +157,7 @@ impl JagFX {
         self.ensure_scratch();
         let mut sound = self.synth.get(id as usize)?.clone()?;
         let wave = self.wave_buffer.data_mut();
-        let length = Self::make_sound(&mut sound, &mut self.tone_buf, wave, loop_count);
+        let length = Self::make_sound(sound.as_mut(), &mut self.tone_buf, wave, loop_count);
 
         self.wave_buffer.pos = 0;
         self.wave_buffer.p4(0x5249_4646); // "RIFF" ChunkID
@@ -345,5 +345,18 @@ mod jagfx_size_tests {
             "empty synth table must be one process Arc"
         );
         assert!(std::sync::Arc::ptr_eq(&a.delays, &b.delays));
+    }
+
+    #[test]
+    fn empty_synth_table_uses_pointer_sized_slots() {
+        assert_eq!(
+            std::mem::size_of::<Option<Box<Sound>>>(),
+            std::mem::size_of::<usize>()
+        );
+        let (synth, _) = make_empty_pair();
+        assert!(
+            synth.capacity() * std::mem::size_of::<Option<Box<Sound>>>() <= 16 * 1024,
+            "empty synth table must fit in 16 KiB"
+        );
     }
 }

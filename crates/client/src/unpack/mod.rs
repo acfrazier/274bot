@@ -403,12 +403,14 @@ pub fn load_snapshot(cache_dir: &str, out_dir: &str) -> Result<Loaded, UnpackErr
     }
     let dir_path = Path::new(out_dir).join(&version);
 
-    let models = load_records(&dir_path.join("models.bin"), |id, raw| {
-        crate::dash3d::Model::unpack(id as i32, Some(raw));
+    let models_path = dir_path.join("models.bin");
+    let models = load_records(&models_path, |_, _| {})?;
+    let anims_path = dir_path.join("anims.bin");
+    let anim_records = load_records(&anims_path, |_id, raw| {
+        crate::dash3d::AnimFrame::unpack_delays_only(raw);
     })?;
-    let anim_records = load_records(&dir_path.join("anims.bin"), |_id, raw| {
-        crate::dash3d::AnimFrame::unpack(raw);
-    })?;
+    crate::dash3d::Model::register_lazy_snapshot(models_path);
+    crate::dash3d::AnimFrame::register_lazy_snapshot(anims_path);
 
     Ok(Loaded {
         models,
@@ -438,7 +440,10 @@ pub fn load_snapshot_once(cache_dir: &str, out_dir: &str) -> Result<(Loaded, boo
 /// Read every `[id][len][raw]` record from `path` and hand each to `apply`.
 /// Returns the record count; a truncated header or body, or an empty file, is
 /// a hard error (the writer never publishes partial or empty archives).
-fn load_records(path: &Path, mut apply: impl FnMut(u32, &[u8])) -> Result<usize, UnpackError> {
+pub(crate) fn load_records(
+    path: &Path,
+    mut apply: impl FnMut(u32, &[u8]),
+) -> Result<usize, UnpackError> {
     let bytes =
         std::fs::read(path).map_err(|e| UnpackError::io(&format!("read {}", path.display()), e))?;
     let mut count = 0usize;

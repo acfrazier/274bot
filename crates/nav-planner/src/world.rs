@@ -394,18 +394,18 @@ impl NavWorld {
             }
         }
         let (walk, blocked) = crate::collision::pack_walk(&flags);
-        let collision = WorldCollision {
-            origin: WorldTile {
+        let collision = WorldCollision::from_dense(
+            WorldTile {
                 x: grid.origin.x,
                 z: grid.origin.z,
                 level: grid.origin.level,
             },
-            width: grid.width,
-            height: grid.height,
-            walk,
-            blocked,
-            flags: None,
-        };
+            grid.width,
+            grid.height,
+            &walk,
+            &blocked,
+            None,
+        );
         let mut graph = TransportGraphBuilder::default();
         for d in &grid.doors {
             graph.edges.push(TransportEdge {

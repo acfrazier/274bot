@@ -51,18 +51,18 @@ pub fn town_catalogue() -> Arc<WalkCatalogue> {
         SQ_BLOCKED;
     let (walk, blocked) = pack_walk(&flags);
     let world = Arc::new(NavWorld::from_parts(
-        WorldCollision {
-            origin: WorldTile {
+        WorldCollision::from_dense(
+            WorldTile {
                 x: ox,
                 z: oz,
                 level: 0,
             },
-            width: TOWN_WORLD_SIZE,
-            height: TOWN_WORLD_SIZE,
-            walk,
-            blocked,
-            flags: None,
-        },
+            TOWN_WORLD_SIZE,
+            TOWN_WORLD_SIZE,
+            &walk,
+            &blocked,
+            None,
+        ),
         TransportGraph::default(),
         Vec::new(),
     ));

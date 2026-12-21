@@ -14,7 +14,7 @@ use super::{script_slot, PackedReach, ScriptWall};
 
 /// The canlight plane for `canlight` bits over `world`, when both are present.
 fn build_canlight_plane<'a>(
-    canlight: Option<&'a [u64]>,
+    canlight: Option<&'a api::query::SparseBitset>,
     world: Option<&NavWorld>,
 ) -> Option<api::query::CanlightPlane<'a>> {
     let bits = canlight?;
@@ -33,7 +33,7 @@ pub(crate) fn pack_cached_reach(
     snapshot: Option<&GameSnapshot>,
     here: Option<(i32, i32, i32)>,
     world: Option<&NavWorld>,
-    canlight: Option<&[u64]>,
+    canlight: Option<&api::query::SparseBitset>,
 ) -> PackedReach {
     let Some(s) = snapshot else {
         return PackedReach {
@@ -89,7 +89,7 @@ pub(crate) fn slot_arrival_reach(
     snapshot: &GameSnapshot,
     here: Option<(i32, i32, i32)>,
     world: Option<&NavWorld>,
-    canlight: Option<&[u64]>,
+    canlight: Option<&api::query::SparseBitset>,
 ) -> Arc<api::query::ReachQueryView> {
     let Some(slot) = script_slot(scripts, name) else {
         return Arc::new(api::query::ReachQueryView::unavailable());
@@ -126,7 +126,7 @@ pub(super) fn pack_owned_reach(
     snapshot: Option<&GameSnapshot>,
     flood: Option<&api::query::ReachFlood>,
     world: Option<&NavWorld>,
-    canlight: Option<&[u64]>,
+    canlight: Option<&api::query::SparseBitset>,
 ) -> api::query::ReachQueryView {
     let canlight_plane = build_canlight_plane(canlight, world);
     snapshot

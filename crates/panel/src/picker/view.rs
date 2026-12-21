@@ -105,20 +105,8 @@ pub(crate) fn store_zoom(index: i32) {
 /// Baked planes with content: level 0 always, levels 1..=3 when they carry a collision flag.
 /// Feeds the WalkTo level dropdown.
 pub fn available_levels(world: &NavWorld) -> Vec<i32> {
-    let c = &world.collision;
-    let plane = c.width * c.height;
     let mut levels = vec![0];
-    for level in 1..4 {
-        let base = level * plane;
-        if c.walk.len() < base + plane {
-            continue;
-        }
-        let content = (base..base + plane)
-            .any(|i| c.walk[i] != 0 || (c.blocked[i >> 6] >> (i & 63)) & 1 != 0);
-        if content {
-            levels.push(level as i32);
-        }
-    }
+    levels.extend((1..4).filter(|&level| world.collision.plane_has_content(level)));
     levels
 }
 

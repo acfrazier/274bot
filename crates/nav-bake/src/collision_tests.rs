@@ -10,18 +10,18 @@ fn sparse_loc_overlay_matches_full_clone_probes() {
     base_flags[2 * width + 2] = (CollisionFlag::W_N | CollisionFlag::W_E) as u32;
     base_flags[2 * width + 1] = CollisionFlag::WR_GRND as u32;
     let (walk, blocked) = pack_walk(&base_flags);
-    let collision = WorldCollision {
-        origin: WorldTile {
+    let collision = WorldCollision::from_dense(
+        WorldTile {
             x: 0,
             z: 0,
             level: 0,
         },
         width,
         height,
-        walk,
-        blocked,
-        flags: Some(base_flags.clone()),
-    };
+        &walk,
+        &blocked,
+        Some(base_flags.clone()),
+    );
     let at = |x, z| WorldTile { x, z, level: 0 };
     let removals = [(10, at(2, 2), LocShape::WALL_STRAIGHT, LocAngle::NORTH)];
     let additions = [(11, at(2, 3), LocShape::WALL_STRAIGHT, LocAngle::SOUTH)];
@@ -37,14 +37,14 @@ fn sparse_loc_overlay_matches_full_clone_probes() {
         .map(|((&base, removed), added)| (base & !removed) | added)
         .collect::<Vec<_>>();
     let (walk, blocked) = pack_walk(&flags);
-    let full = WorldCollision {
-        origin: collision.origin,
+    let full = WorldCollision::from_dense(
+        collision.origin,
         width,
         height,
-        walk,
-        blocked,
-        flags: Some(flags),
-    };
+        &walk,
+        &blocked,
+        Some(flags),
+    );
     let overlay = match collision_overlay_with_loc_delta(&collision, &defs, &removals, &additions) {
         Some(overlay) => overlay,
         None => panic!("raw flags are present"),

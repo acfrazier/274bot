@@ -44,14 +44,7 @@ fn from_bytes_decodes_v8_and_legacy_grid_without_a_path() {
     let mut flags = vec![0u32; 4 * plane.len()];
     flags[..plane.len()].copy_from_slice(&plane);
     let (walk, blocked) = nav_planner::collision::pack_walk(&flags);
-    let collision = WorldCollision {
-        origin: tile(0, 0, 0),
-        width: 2,
-        height: 2,
-        walk,
-        blocked,
-        flags: None,
-    };
+    let collision = WorldCollision::from_dense(tile(0, 0, 0), 2, 2, &walk, &blocked, None);
     let v8 = encode(&collision, &TransportGraph::default(), &[]).unwrap();
     let packed = NavWorld::from_bytes(&v8).expect("v8 bytes decode");
     assert_eq!(packed.collision.width, 2);
@@ -72,14 +65,7 @@ fn load_pack_path_round_trips_a_world() {
     let mut flags = vec![0u32; 4 * plane.len()];
     flags[..plane.len()].copy_from_slice(&plane);
     let (walk, blocked) = nav_planner::collision::pack_walk(&flags);
-    let collision = WorldCollision {
-        origin: tile(0, 0, 0),
-        width: 5,
-        height: 1,
-        walk,
-        blocked,
-        flags: None,
-    };
+    let collision = WorldCollision::from_dense(tile(0, 0, 0), 5, 1, &walk, &blocked, None);
     let mut graph = TransportGraph::default();
     graph.edges.push(TransportEdge {
         extra: None,
@@ -122,7 +108,8 @@ fn load_pack_path_round_trips_a_world() {
     std::fs::write(&path, encode(&collision, &graph, &[]).unwrap()).unwrap();
     let w = NavWorld::load_pack(&path).expect("pack loads");
     assert_eq!(w.collision.origin, tile(0, 0, 0));
-    assert_eq!(w.collision.walk, collision.walk);
+    assert_eq!(w.collision.dense_walk(), collision.dense_walk());
+    assert_eq!(w.collision.dense_blocked(), collision.dense_blocked());
     assert!(w.collision.flags.is_none());
     assert_eq!(
         w.graph
@@ -153,14 +140,7 @@ fn world_round_trips_the_teleport_layer_off_the_default_find() {
     let mut flags = vec![0u32; 4 * plane.len()];
     flags[..plane.len()].copy_from_slice(&plane);
     let (walk, blocked) = nav_planner::collision::pack_walk(&flags);
-    let collision = WorldCollision {
-        origin: tile(0, 0, 0),
-        width: 5,
-        height: 5,
-        walk,
-        blocked,
-        flags: None,
-    };
+    let collision = WorldCollision::from_dense(tile(0, 0, 0), 5, 5, &walk, &blocked, None);
     let mut graph = TransportGraph::default();
     graph.teleports.push(TransportEdge {
         extra: None,
@@ -230,14 +210,7 @@ fn load_pack_round_trips_bank_stands() {
     let mut flags = vec![0u32; 4 * plane.len()];
     flags[..plane.len()].copy_from_slice(&plane);
     let (walk, blocked) = nav_planner::collision::pack_walk(&flags);
-    let collision = WorldCollision {
-        origin: tile(0, 0, 0),
-        width: 2,
-        height: 2,
-        walk,
-        blocked,
-        flags: None,
-    };
+    let collision = WorldCollision::from_dense(tile(0, 0, 0), 2, 2, &walk, &blocked, None);
     let banks = vec![nav_planner::pack::BankStand {
         name: "Bank booth".into(),
         tile: tile(1, 1, 0),

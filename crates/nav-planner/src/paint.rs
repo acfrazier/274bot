@@ -480,13 +480,13 @@ pub fn reset_bake_reach_calls() {
 
 /// The paint-only reach bitset: one bit per walk cell per level (the same
 /// level-major indexing as the walk grid), length
-/// `ceil(walk.len() / 64)`. A bit is set when the tile is in the `step_ok`
+/// `ceil(cells() / 64)`. A bit is set when the tile is in the `step_ok`
 /// flood from any [`reach_seeds`] seed — connected via walk ∪ transports
 /// ∪ teles. `find` never reads this; it is the debug overlay's in-graph
 /// answer.
 pub fn bake_reach(c: &WorldCollision, graph: &TransportGraph) -> Vec<u64> {
     BAKE_REACH_CALLS.fetch_add(1, Ordering::Relaxed);
-    let mut bits = vec![0u64; c.walk.len().div_ceil(64)];
+    let mut bits = vec![0u64; c.cells().div_ceil(64)];
     let mut seen: HashSet<WorldTile> = HashSet::new();
     let mut queue: VecDeque<WorldTile> = VecDeque::new();
     for seed in reach_seeds(graph) {

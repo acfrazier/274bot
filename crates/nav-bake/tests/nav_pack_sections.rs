@@ -8,18 +8,18 @@ use nav_planner::transport::TransportGraphBuilder;
 
 fn fixture_pack(sidecars: SidecarSections<'_>) -> Vec<u8> {
     let (walk, blocked) = pack_walk(&[0_u32; 8]);
-    let collision = WorldCollision {
-        origin: WorldTile {
+    let collision = WorldCollision::from_dense(
+        WorldTile {
             x: 3200,
             z: 3200,
             level: 0,
         },
-        width: 2,
-        height: 1,
-        walk,
-        blocked,
-        flags: None,
-    };
+        2,
+        1,
+        &walk,
+        &blocked,
+        None,
+    );
     let atlas = ReachabilityAtlas::unlabeled(&collision).expect("two-tile collision is valid");
     encode_with_atlas(
         &collision,

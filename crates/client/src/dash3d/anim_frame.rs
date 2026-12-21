@@ -3,8 +3,9 @@
 // unpack share one private `AnimBase` allocation (matching TS object share).
 // `get` returns a fully owned public clone so the store lock and private
 // Arc never leak into callers.
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::{Arc, LazyLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, LazyLock, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::dash3d::anim_base::AnimBase;
 use crate::io::Packet;
@@ -62,6 +63,8 @@ static DELAYS: LazyLock<Box<[AtomicI32]>> = LazyLock::new(|| {
         .collect::<Vec<_>>()
         .into_boxed_slice()
 });
+
+static LAZY_ANIMS: LazyLock<Mutex<Option<PathBuf>>> = LazyLock::new(|| Mutex::new(None));
 
 fn store_read() -> RwLockReadGuard<'static, PrivateStore> {
     STORE.read().expect("anim frame store lock poisoned")
@@ -302,7 +305,95 @@ fn process_frame(
     }
 }
 
+struct DelayPackets<'a> {
+    data: &'a [u8],
+    head: usize,
+    tran1: usize,
+    tran2: usize,
+    del: usize,
+}
+
+impl<'a> DelayPackets<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        let trailer = &data[data.len() - 8..];
+        let head_length = read_g2(trailer, 0) as usize;
+        let tran1_length = read_g2(trailer, 2) as usize;
+        let tran2_length = read_g2(trailer, 4) as usize;
+        let tran1 = head_length + 2;
+        let tran2 = tran1 + tran1_length;
+        let del = tran2 + tran2_length;
+        Self {
+            data,
+            head: 0,
+            tran1,
+            tran2,
+            del,
+        }
+    }
+
+    fn g2(&mut self) -> i32 {
+        let value = read_g2(self.data, self.head);
+        self.head += 2;
+        value
+    }
+
+    fn next_frame(&mut self) -> (usize, i32, usize) {
+        let id = self.g2() as usize;
+        let delay = self.data[self.del] as i32;
+        self.del += 1;
+        let group_count = self.data[self.head] as usize;
+        self.head += 1;
+        (id, delay, group_count)
+    }
+
+    fn skip_group(&mut self) {
+        let flags = self.data[self.tran1] as i32;
+        self.tran1 += 1;
+        if flags & 0x1 != 0 {
+            self.skip_gsmart();
+        }
+        if flags & 0x2 != 0 {
+            self.skip_gsmart();
+        }
+        if flags & 0x4 != 0 {
+            self.skip_gsmart();
+        }
+    }
+
+    fn skip_gsmart(&mut self) {
+        self.tran2 += if self.data[self.tran2] < 0x80 { 1 } else { 2 };
+    }
+}
+
+fn read_g2(data: &[u8], pos: usize) -> i32 {
+    i32::from(u16::from_be_bytes([data[pos], data[pos + 1]]))
+}
+
 impl AnimFrame {
+    /// Register the snapshot archive used to materialize frames on a miss.
+    /// The path is taken before any file I/O, so the lock is never held while
+    /// reading or unpacking the archive.
+    pub(crate) fn register_lazy_snapshot(path: PathBuf) {
+        *LAZY_ANIMS.lock().expect("lazy anim snapshot lock poisoned") = Some(path);
+    }
+
+    /// Read only the frame ids and delays, advancing the transform cursors
+    /// exactly as `process_frame` does without constructing transform state.
+    /// In particular, each flags byte can make `tran2` consume one or two
+    /// bytes for each present `gsmarts` value.
+    pub(crate) fn unpack_delays_only(data: &[u8]) {
+        let mut packets = DelayPackets::new(data);
+        let total = packets.g2();
+        for _ in 0..total {
+            let (id, delay, group_count) = packets.next_frame();
+            for _ in 0..group_count {
+                packets.skip_group();
+            }
+            if let Some(slot) = DELAYS.get(id) {
+                slot.store(delay, Ordering::Release);
+            }
+        }
+    }
     /// `AnimFrame.init(total)` from client-ts.
     ///
     /// Grow-only: a later client's `maininit` must not drop already-unpacked
@@ -340,11 +431,28 @@ impl AnimFrame {
     /// frame (the store is process-wide, so callers cannot hold a borrow).
     /// The private Arc is not retained on the result.
     pub fn get(id: i32) -> Option<AnimFrame> {
-        let s = store_read();
-        s.list
-            .get(id as usize)
-            .and_then(Option::as_ref)
-            .map(PrivateFrame::to_public)
+        if id < 0 {
+            return None;
+        }
+        fn stored(id: i32) -> Option<AnimFrame> {
+            let s = store_read();
+            s.list
+                .get(id as usize)
+                .and_then(Option::as_ref)
+                .map(PrivateFrame::to_public)
+        }
+
+        if let Some(frame) = stored(id) {
+            return Some(frame);
+        }
+        let path = LAZY_ANIMS
+            .lock()
+            .expect("lazy anim snapshot lock poisoned")
+            .take();
+        if let Some(path) = path {
+            let _ = crate::unpack::load_records(&path, |_id, raw| AnimFrame::unpack(raw));
+        }
+        stored(id)
     }
 
     /// Lock-free delay lookup populated during `unpack`.
@@ -453,6 +561,86 @@ mod tests {
     const ID_HIGH: u16 = 42000;
     const ID_REP_A: u16 = 41020;
     const ID_REP_B: u16 = 41021;
+    const ID_DELAY_A: u16 = 41030;
+    const ID_DELAY_B: u16 = 41031;
+    const ID_FULL_A: u16 = 41032;
+    const ID_FULL_B: u16 = 41033;
+    const ID_LAZY_GET: u16 = 41034;
+
+    #[test]
+    fn delays_only_matches_full_unpack_without_private_frames() {
+        let _g = test_lock();
+        AnimFrame::init(ID_FULL_B as i32);
+        let types = [AnimTransform::TRANSLATE as u8];
+        let labels: &[&[u8]] = &[&[0, 1]];
+        let groups_a: &[(u8, i32, i32, i32)] = &[(0x7, 1_000, -1_000, 63), (0x7, -65, 65, 0)];
+        let groups_b: &[(u8, i32, i32, i32)] = &[(0x7, -2, 3, 4), (0, 0, 0, 0)];
+        let delays_only = pack_archive(
+            &[(ID_DELAY_A, 17, groups_a), (ID_DELAY_B, 29, groups_b)],
+            &types,
+            labels,
+        );
+        let full = pack_archive(
+            &[(ID_FULL_A, 17, groups_a), (ID_FULL_B, 29, groups_b)],
+            &types,
+            labels,
+        );
+
+        AnimFrame::unpack_delays_only(&delays_only);
+        assert_eq!(AnimFrame::delay(ID_DELAY_A as i32), Some(17));
+        assert_eq!(AnimFrame::delay(ID_DELAY_B as i32), Some(29));
+        {
+            let s = store_read();
+            assert!(s.list.get(ID_DELAY_A as usize).is_none_or(Option::is_none));
+            assert!(s.list.get(ID_DELAY_B as usize).is_none_or(Option::is_none));
+        }
+
+        AnimFrame::unpack(&full);
+        assert_eq!(AnimFrame::delay(ID_FULL_A as i32), Some(17));
+        assert_eq!(AnimFrame::delay(ID_FULL_B as i32), Some(29));
+        assert_eq!(
+            AnimFrame::delay(ID_DELAY_A as i32),
+            AnimFrame::delay(ID_FULL_A as i32)
+        );
+        assert_eq!(
+            AnimFrame::delay(ID_DELAY_B as i32),
+            AnimFrame::delay(ID_FULL_B as i32)
+        );
+        assert_eq!(
+            AnimFrame::get(ID_FULL_A as i32).unwrap().tx.as_deref(),
+            Some([1000, -65].as_slice())
+        );
+        assert_eq!(AnimFrame::get(ID_FULL_B as i32).unwrap().delay, 29);
+    }
+
+    #[test]
+    fn get_lazily_hydrates_a_registered_snapshot() {
+        let _g = test_lock();
+        let types = [AnimTransform::TRANSLATE as u8];
+        let labels: &[&[u8]] = &[&[0]];
+        let groups: &[(u8, i32, i32, i32)] = &[(0x7, 12, -13, 14)];
+        let archive = pack_archive(&[(ID_LAZY_GET, 37, groups)], &types, labels);
+        let mut records = Vec::new();
+        records.extend_from_slice(&0u32.to_le_bytes());
+        records.extend_from_slice(&(archive.len() as u32).to_le_bytes());
+        records.extend_from_slice(&archive);
+        let path = std::env::temp_dir().join(format!(
+            "274bot-lazy-anims-{}-{}.bin",
+            std::process::id(),
+            ID_LAZY_GET
+        ));
+        std::fs::write(&path, records).unwrap();
+        AnimFrame::register_lazy_snapshot(path.clone());
+
+        let frame = AnimFrame::get(ID_LAZY_GET as i32).expect("lazy frame");
+        assert_eq!(frame.delay, 37);
+        assert_eq!(frame.tx.as_deref(), Some([12].as_slice()));
+        assert_eq!(frame.ty.as_deref(), Some([-13].as_slice()));
+        assert_eq!(frame.tz.as_deref(), Some([14].as_slice()));
+        assert!(frame.base.is_some());
+        assert!(LAZY_ANIMS.lock().unwrap().is_none());
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn public_multi_frame_defaults_origin_signed_and_transparency() {

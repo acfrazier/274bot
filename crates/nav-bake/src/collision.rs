@@ -149,18 +149,18 @@ pub(crate) fn bake_from_parsed(
     fill_gaps(&mut flags, &covered, plane_cells);
 
     let (walk, blocked) = pack_walk(&flags);
-    Ok(WorldCollision {
-        origin: WorldTile {
+    Ok(WorldCollision::from_dense(
+        WorldTile {
             x: min_x,
             z: min_z,
             level: 0,
         },
         width,
         height,
-        walk,
-        blocked,
-        flags: Some(flags),
-    })
+        &walk,
+        &blocked,
+        Some(flags),
+    ))
 }
 
 /// The bbox flag grid being stamped: its flag words and dimensions.

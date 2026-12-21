@@ -62,12 +62,12 @@ pub fn pack_step_masks(scene: &SceneView) -> Vec<u8> {
     masks
 }
 
-/// Borrowed world-scale static canlight plane. Index is
-/// `level * width * height + z * width + x` packed 64 cells per `u64`,
-/// matching the 274L sidecar. Not a scene retain.
+/// Borrowed world-scale static canlight plane: the 274L sidecar's
+/// level-major `level * width * height + z * width + x` bitset, held as
+/// sparse 64×64 chunks. Not a scene retain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CanlightPlane<'a> {
-    pub bits: &'a [u64],
+    pub bits: &'a SparseBitset,
     pub origin_x: i32,
     pub origin_z: i32,
     pub width: i32,
@@ -95,9 +95,8 @@ pub fn pack_canlight_u32(
     }
     let n = (width as usize).saturating_mul(height as usize);
     let mut words = vec![0u32; n.div_ceil(32)];
-    let plane_cells = (plane.width as usize).saturating_mul(plane.height as usize);
-    if plane_cells == 0 {
-        return Vec::new();
+    if level < 0 {
+        return words;
     }
     for lx in 0..width as usize {
         for lz in 0..height as usize {
@@ -106,19 +105,10 @@ pub fn pack_canlight_u32(
             if world_lx < 0 || world_lz < 0 || world_lx >= plane.width || world_lz >= plane.height {
                 continue;
             }
-            if level < 0 {
-                continue;
-            }
-            let Some(world_idx) = (level as usize).checked_mul(plane_cells).and_then(|base| {
-                base.checked_add((world_lz as usize) * (plane.width as usize) + world_lx as usize)
-            }) else {
-                continue;
-            };
-            let set = plane
+            if plane
                 .bits
-                .get(world_idx / 64)
-                .is_some_and(|word| word & (1u64 << (world_idx % 64)) != 0);
-            if set {
+                .get(level as usize, world_lx as usize, world_lz as usize)
+            {
                 let i = lx * (height as usize) + lz;
                 words[i / 32] |= 1u32 << (i % 32);
             }

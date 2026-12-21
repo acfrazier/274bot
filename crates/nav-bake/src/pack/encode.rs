@@ -256,8 +256,8 @@ fn collect_optional_sections<'a>(
 fn section_lengths(bodies: &SectionBodies<'_>, optional: &[OptionalSection<'_>]) -> Vec<usize> {
     let mut lengths = vec![
         20,
-        bodies.collision.walk.len(),
-        bodies.collision.blocked.len() * 8,
+        bodies.collision.cells(),
+        bodies.collision.cells().div_ceil(64) * 8,
         bodies.requirements.len(),
         bodies.edges.len(),
         bodies.bank.len(),
@@ -350,9 +350,9 @@ fn write_section_body(
 fn write_collision_sections(out: &mut Vec<u8>, index: usize, collision: &WorldCollision) {
     match index {
         0 => write_grid_header(out, collision),
-        1 => out.extend_from_slice(&collision.walk),
+        1 => out.extend_from_slice(&collision.dense_walk()),
         _ => {
-            for word in &collision.blocked {
+            for word in collision.dense_blocked() {
                 out.extend_from_slice(&word.to_le_bytes());
             }
         }
@@ -436,21 +436,6 @@ fn validate_collision(
         return Err(PackError::BadLength(format!(
             "grid {}x{} exceeds the {MAX_GRID} tile cap",
             collision.width, collision.height
-        )));
-    }
-
-    let cells = collision.width * collision.height * 4;
-    if collision.walk.len() != cells {
-        return Err(PackError::BadLength(format!(
-            "walk length {} differs from grid cell count {cells}",
-            collision.walk.len(),
-        )));
-    }
-    let blocked_words = cells.div_ceil(64);
-    if collision.blocked.len() != blocked_words {
-        return Err(PackError::BadLength(format!(
-            "blocked word count {} differs from expected {blocked_words}",
-            collision.blocked.len(),
         )));
     }
     if graph.zones.as_ref().is_some_and(|table| {

@@ -127,40 +127,5 @@ fn face_is_open(
     wall_flag: u8,
 ) -> bool {
     let is_door = openable_door_faces.contains(&(x, z, level, wall_flag));
-    is_door || collision_walk_byte(collision, x, z, level) & wall_flag == 0
-}
-
-/// The raw walk byte at `(x, z, level)`, or `0` when the tile is off-grid, on
-/// an unknown plane, or outside the collision bounding box.
-pub(super) fn collision_walk_byte(c: &WorldCollision, x: i32, z: i32, level: i32) -> u8 {
-    let Some(plane) = usize::try_from(level).ok().filter(|&plane| plane < 4) else {
-        return 0;
-    };
-    let Some(local) = local_tile(c, x, z) else {
-        return 0;
-    };
-    let Some(index) = plane_index(c, plane, local.0, local.1) else {
-        return 0;
-    };
-    c.walk.get(index).copied().unwrap_or(0)
-}
-
-/// The origin-relative tile coordinates, or `None` when they fall outside the
-/// grid or cannot be represented.
-fn local_tile(c: &WorldCollision, x: i32, z: i32) -> Option<(usize, usize)> {
-    let local_x = x.checked_sub(c.origin.x)?;
-    let local_z = z.checked_sub(c.origin.z)?;
-    let local_x = usize::try_from(local_x).ok()?;
-    let local_z = usize::try_from(local_z).ok()?;
-    if local_x >= c.width || local_z >= c.height {
-        return None;
-    }
-    Some((local_x, local_z))
-}
-
-/// The flat walk-array index of a tile on `plane`, or `None` on overflow.
-fn plane_index(c: &WorldCollision, plane: usize, local_x: usize, local_z: usize) -> Option<usize> {
-    let plane_base = plane.checked_mul(c.width.saturating_mul(c.height))?;
-    let row = local_z.checked_mul(c.width)?.checked_add(plane_base)?;
-    row.checked_add(local_x)
+    is_door || collision.walk_face(x, z, level) & wall_flag == 0
 }

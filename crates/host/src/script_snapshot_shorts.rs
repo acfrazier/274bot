@@ -51,7 +51,7 @@ pub(crate) struct SnapshotShortsInput<'a> {
     pub(crate) withdraw_x_result: bool,
     pub(crate) bank_op_result_seq: u64,
     pub(crate) bank_op_result: bool,
-    pub(crate) canlight: Option<&'a [u64]>,
+    pub(crate) canlight: Option<&'a api::query::SparseBitset>,
     pub(crate) walk_outcome: PostedWalkOutcome,
     pub(crate) door_crossing: Option<script::native::snapshot_source::DoorCrossingInput<'a>>,
     pub(crate) walk_missing_carry: &'a [script::native::snapshot_source::CarryInput<'a>],

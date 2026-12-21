@@ -86,20 +86,11 @@ fn canlight_stamp(plane: Option<CanlightPlane<'_>>) -> u64 {
     let Some(p) = plane else {
         return 0;
     };
-    let mut h = p.bits.len() as u64;
+    let mut h = p.bits.stamp();
     h ^= (p.origin_x as u64).wrapping_mul(0x9E37);
     h ^= (p.origin_z as u64).rotate_left(11);
     h ^= (p.width as u64) << 16;
     h ^= p.height as u64;
-    if let Some(&w) = p.bits.first() {
-        h ^= w;
-    }
-    if let Some(&w) = p.bits.last() {
-        h ^= w.rotate_left(17);
-    }
-    if p.bits.len() > 2 {
-        h ^= p.bits[p.bits.len() / 2];
-    }
     h | 1
 }
 

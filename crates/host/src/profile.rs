@@ -145,7 +145,7 @@ pub struct ServerProfile {
     nav_load: NavLoadCounters,
     world: SharedWorld,
     reach: Option<Arc<binding::DeferredReach>>,
-    canlight: Option<Arc<[u64]>>,
+    canlight: Option<Arc<api::query::SparseBitset>>,
     nav: NavAvailability,
     content_dir: PathBuf,
     vault_path: PathBuf,
@@ -252,7 +252,7 @@ impl ServerProfile {
         self.reach.clone()
     }
     /// Static canlight plane decoded for the loaded world's geometry.
-    pub fn canlight(&self) -> Option<Arc<[u64]>> {
+    pub fn canlight(&self) -> Option<Arc<api::query::SparseBitset>> {
         self.canlight.clone()
     }
     pub fn content_dir(&self) -> &Path {

@@ -3,7 +3,7 @@ use std::io::{BufReader, Read, Seek, SeekFrom, Take};
 use api::selected::FactStrings;
 use api::snapshot::WorldTile;
 
-use crate::collision::WorldCollision;
+use crate::collision::{ChunkedWalk, WorldCollision};
 use crate::reachability::ReachabilityAtlas;
 use crate::transport::{EdgeFacts, TransportGraph};
 
@@ -11,7 +11,7 @@ use super::edge_rows::{read_edges, validate_sequences};
 use super::edge_terms::read_requirements;
 use super::state;
 use super::{
-    multiway, reach, read_bank_stands, read_i32, read_u32, read_wilderness_rules,
+    multiway, reach, read_bank_stands, read_i32, read_u32, read_u64, read_wilderness_rules,
     validate_takeoff_admission, zones, BankStand, BoundedReader, PackError, PackRead, PackTable,
     SectionEntry, SectionId as Id, KNOWN_SECTIONS, MAX_GRID,
 };
@@ -100,42 +100,26 @@ fn read_geometry<R: PackRead>(r: &mut R) -> Result<Geometry, PackError> {
     })
 }
 
-const MAX_CELLS: usize = MAX_GRID * MAX_GRID * 4;
-
-fn read_walk<R: PackRead>(r: &mut R, geometry: Option<Geometry>) -> Result<Vec<u8>, PackError> {
-    let len = r.remaining();
-    if len > MAX_CELLS || geometry.is_some_and(|geom| len != geom.cells()) {
+fn read_walk<R: PackRead>(
+    r: &mut R,
+    geometry: Geometry,
+    walk: &mut ChunkedWalk,
+) -> Result<(), PackError> {
+    if r.remaining() != geometry.cells() {
         return Err(PackError::SectionLength { id: Id::WALK });
     }
-    let mut walk = vec![0; len];
-    r.read_bytes_exact(&mut walk)?;
-    Ok(walk)
+    walk.read_walk(|dst| r.read_bytes_exact(dst))
 }
 
-fn read_blocked<R: PackRead>(r: &mut R, geometry: Option<Geometry>) -> Result<Vec<u64>, PackError> {
-    let len = r.remaining();
-    let word_count = len / 8;
-    if !len.is_multiple_of(8)
-        || word_count > MAX_CELLS.div_ceil(64)
-        || geometry.is_some_and(|geom| word_count != geom.cells().div_ceil(64))
-    {
+fn read_blocked<R: PackRead>(
+    r: &mut R,
+    geometry: Geometry,
+    walk: &mut ChunkedWalk,
+) -> Result<(), PackError> {
+    if r.remaining() != geometry.cells().div_ceil(64) * 8 {
         return Err(PackError::SectionLength { id: Id::BLKD });
     }
-    let mut blocked = Vec::with_capacity(word_count);
-    let mut chunk = [0; 8192];
-    while r.remaining() != 0 {
-        let count = chunk.len().min(r.remaining());
-        r.read_bytes_exact(&mut chunk[..count])?;
-        blocked.extend(
-            chunk[..count]
-                .as_chunks::<8>()
-                .0
-                .iter()
-                .copied()
-                .map(u64::from_le_bytes),
-        );
-    }
-    Ok(blocked)
+    walk.read_blocked(|| read_u64(r))
 }
 
 fn validate_and_index(
@@ -186,8 +170,9 @@ impl<T> Slot<T> {
 #[derive(Default)]
 struct WorldSlots {
     geometry: Slot<Geometry>,
-    walk: Slot<Vec<u8>>,
-    blocked: Slot<Vec<u64>>,
+    walk: Slot<ChunkedWalk>,
+    walk_read: Slot<()>,
+    blocked_read: Slot<()>,
     requirements: Slot<super::requirements::Requirements>,
     edges: Slot<super::edge_rows::Edges>,
     bank: Slot<Vec<BankStand>>,
@@ -208,6 +193,10 @@ pub(super) fn read_world<R: Read + Seek>(
     let mut slots = WorldSlots::default();
     let mut keys = FactStrings::default();
     let mut atlas = reach::empty_atlas();
+    let geometry_entry = required(table.get(Id::GEOM), Id::GEOM)?;
+    let geometry = sections.read(geometry_entry, |body| read_geometry(body))?;
+    slots.geometry.value = Some(geometry);
+    slots.walk.value = Some(ChunkedWalk::new(geometry.width, geometry.height));
     for entry in table.entries() {
         read_world_entry(&mut sections, entry, &mut keys, &mut slots, &mut atlas)?;
     }
@@ -232,15 +221,26 @@ fn read_world_entry<R: Read + Seek>(
     slots: &mut WorldSlots,
     atlas: &mut ReachabilityAtlas,
 ) -> Result<(), PackError> {
+    let geometry = slots.geometry.value.expect("read_world reads GEOM first");
     match entry.id {
-        Id::GEOM => slots.geometry.value = Some(sections.read(entry, |body| read_geometry(body))?),
+        Id::GEOM => {}
         Id::WALK => {
-            let geometry = slots.geometry.value;
-            slots.walk.value = Some(sections.read(entry, |body| read_walk(body, geometry))?)
+            let walk = slots
+                .walk
+                .value
+                .as_mut()
+                .expect("read_world seeds the walk");
+            sections.read(entry, |body| read_walk(body, geometry, walk))?;
+            slots.walk_read.value = Some(());
         }
         Id::BLKD => {
-            let geometry = slots.geometry.value;
-            slots.blocked.value = Some(sections.read(entry, |body| read_blocked(body, geometry))?)
+            let walk = slots
+                .walk
+                .value
+                .as_mut()
+                .expect("read_world seeds the walk");
+            sections.read(entry, |body| read_blocked(body, geometry, walk))?;
+            slots.blocked_read.value = Some(());
         }
         Id::REQS => {
             slots.requirements.value =
@@ -288,22 +288,10 @@ fn read_optional_entry<R: Read + Seek>(
 
 fn finish_collision(slots: &mut WorldSlots) -> Result<WorldCollision, PackError> {
     let geometry = required(slots.geometry.value, Id::GEOM)?;
-    let walk = required(slots.walk.take(), Id::WALK)?;
-    let blocked = required(slots.blocked.take(), Id::BLKD)?;
-    if walk.len() != geometry.cells() {
-        return Err(PackError::SectionLength { id: Id::WALK });
-    }
-    if blocked.len() != geometry.cells().div_ceil(64) {
-        return Err(PackError::SectionLength { id: Id::BLKD });
-    }
-    Ok(WorldCollision {
-        origin: geometry.origin,
-        width: geometry.width,
-        height: geometry.height,
-        walk,
-        blocked,
-        flags: None,
-    })
+    required(slots.walk_read.take(), Id::WALK)?;
+    required(slots.blocked_read.take(), Id::BLKD)?;
+    let walk = slots.walk.take().expect("read_world seeds the walk");
+    Ok(WorldCollision::from_chunks(geometry.origin, walk, None))
 }
 
 fn assemble_graph(
@@ -330,3 +318,7 @@ fn assemble_graph(
 fn required<T>(value: Option<T>, id: Id) -> Result<T, PackError> {
     value.ok_or(PackError::MissingSection { id })
 }
+
+#[cfg(test)]
+#[path = "decode_tests.rs"]
+mod tests;

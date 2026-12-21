@@ -26,7 +26,7 @@ const MAX_WIRE_REFUSALS: usize = 8;
 pub(super) struct SlotObserveCtx<'a> {
     pub(super) args: &'a SlotThreadArgs,
     pub(super) username: &'a str,
-    pub(super) slot_canlight: Option<Arc<[u64]>>,
+    pub(super) slot_canlight: Option<Arc<api::query::SparseBitset>>,
     pub(super) map_members: bool,
     pub(super) script_tick: &'a mut u64,
     pub(super) last_nav_step: Option<NavStepKey>,

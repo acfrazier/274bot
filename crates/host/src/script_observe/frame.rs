@@ -144,7 +144,7 @@ pub(super) struct ObserveFrame<'f> {
     pub(super) ours: bool,
     #[cfg(any(feature = "js", feature = "luau"))]
     pub(super) guardian_active_event: Option<&'f str>,
-    pub(super) canlight: Option<&'f [u64]>,
+    pub(super) canlight: Option<&'f api::query::SparseBitset>,
     pub(super) slot_input: Option<&'f SlotInput>,
     pub(super) cache: Option<Arc<Cache>>,
     pub(super) obj_names_arc: Option<Arc<api::obj_names::ObjNames>>,
@@ -277,7 +277,7 @@ pub(crate) struct ObserveInputs<'i> {
     pub(crate) guardian_hold: bool,
     pub(crate) ours: bool,
     pub(crate) guardian_active_event: Option<&'i str>,
-    pub(crate) canlight: Option<&'i [u64]>,
+    pub(crate) canlight: Option<&'i api::query::SparseBitset>,
     pub(crate) slot_input: Option<&'i SlotInput>,
     pub(crate) cache: Option<Arc<Cache>>,
     pub(crate) obj_names_arc: Option<Arc<api::obj_names::ObjNames>>,

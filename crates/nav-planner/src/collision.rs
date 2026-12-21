@@ -6,6 +6,10 @@
 use api::snapshot::WorldTile;
 use client_adapter::dash3d::CollisionFlag;
 
+mod chunks;
+
+pub(crate) use chunks::ChunkedWalk;
+
 /// Number of collision planes represented by [`WorldCollision`] (levels 0..=3),
 /// matching the client's `collision[4]`. Shared with `nav-bake` so its
 /// source grids use the runtime layout.
@@ -66,27 +70,21 @@ const WALK_BITS: [(u32, u32); 8] = [
 
 /// Whole-world per-level collision: the compact packed walk surface per
 /// tile per level, four planes (levels 0..=3) like the client's
-/// `collision[4]`. Both buffers are level-major: index
+/// `collision[4]`. The wire form (and [`Self::from_dense`] /
+/// [`Self::dense_walk`] / [`Self::dense_blocked`]) is level-major: index
 /// `level * width * height + z * width + x`, row-major `z` then `x`
-/// within each plane. A plane is only as dense as the maps stamped it;
-/// levels with no content are empty (walkable, never a level-0 reuse).
+/// within each plane. Resident storage is sparse 64×64 chunks: the empty
+/// void and fully blocked ground share one chunk each, so memory follows
+/// the mapped squares, not the bounding box. A plane is only as dense as
+/// the maps stamped it; levels with no content are empty (walkable, never
+/// a level-0 reuse).
 pub struct WorldCollision {
-    /// The tile at `walk[0]`; the grid spans `width` tiles in +x then
+    /// The grid's south-west tile; the grid spans `width` tiles in +x then
     /// `height` rows in +z, replicated across all four level planes.
     pub origin: WorldTile,
     pub width: usize,
     pub height: usize,
-    /// The packed walk surface: the raw `W_*` face flags per tile per
-    /// level (the old u16 walk word's bits 0-7), one byte per tile.
-    /// Always resident — the compact v7 wire form — and the router's
-    /// `step_ok` reads it, never the raw `flags`.
-    pub walk: Vec<u8>,
-    /// One `SQ_BLOCKED` bit per tile per level (the old u16 walk word's
-    /// bit 8: any `WALK_SCENERY`/`BLOCK_NPCS_AND_PLAYERS`/`WR_GRND`
-    /// constituent set), packed 64 cells per u64 word with the same
-    /// level-major indexing as `walk`. [`walk_word_from_parts`]
-    /// reconstructs the full derived word.
-    pub blocked: Vec<u64>,
+    walk: ChunkedWalk,
     /// The raw baked flags per tile per level (the client's `W_*`/`V_*`
     /// wall bits, `WALK_SCENERY` footprints, and `WR_GRND` ground blocks,
     /// exactly as `CollisionMap.add_wall`/`add_loc`/`block_ground` stamp
@@ -97,6 +95,93 @@ pub struct WorldCollision {
 }
 
 impl WorldCollision {
+    /// Build from the dense level-major wire layout: `walk` holds one face
+    /// byte per cell (`LEVELS * width * height`), `blocked` the `SQ_BLOCKED`
+    /// bits packed 64 cells per word (see [`pack_walk`]).
+    ///
+    /// # Panics
+    /// When `walk` or `blocked` does not match the grid's cell count.
+    pub fn from_dense(
+        origin: WorldTile,
+        width: usize,
+        height: usize,
+        walk: &[u8],
+        blocked: &[u64],
+        flags: Option<Vec<u32>>,
+    ) -> Self {
+        let cells = LEVELS * width * height;
+        assert_eq!(walk.len(), cells, "walk bytes must cover every cell");
+        assert_eq!(
+            blocked.len(),
+            cells.div_ceil(64),
+            "blocked words must cover every cell"
+        );
+        let mut chunked = ChunkedWalk::new(width, height);
+        let mut rest = walk;
+        let Ok(()) = chunked.read_walk(|dst| {
+            let (head, tail) = rest.split_at(dst.len());
+            dst.copy_from_slice(head);
+            rest = tail;
+            Ok::<(), std::convert::Infallible>(())
+        });
+        let mut words = blocked.iter().copied();
+        let Ok(()) = chunked.read_blocked(|| {
+            Ok::<u64, std::convert::Infallible>(words.next().expect("length checked above"))
+        });
+        Self::from_chunks(origin, chunked, flags)
+    }
+
+    pub(crate) fn from_chunks(
+        origin: WorldTile,
+        mut walk: ChunkedWalk,
+        flags: Option<Vec<u32>>,
+    ) -> Self {
+        walk.shrink_to_fit();
+        Self {
+            origin,
+            width: walk.grid.width,
+            height: walk.grid.height,
+            walk,
+            flags,
+        }
+    }
+
+    /// Grid cells across all four planes (`LEVELS * width * height`): the
+    /// `WALK` byte count and the `BLKD` bit count.
+    pub fn cells(&self) -> usize {
+        self.walk.grid.cells()
+    }
+
+    /// The dense level-major face bytes, one per cell (the `WALK` wire
+    /// layout). Bake and test use; allocates the whole grid.
+    pub fn dense_walk(&self) -> Vec<u8> {
+        self.walk.dense_walk()
+    }
+
+    /// The dense level-major `SQ_BLOCKED` words, 64 cells per word (the
+    /// `BLKD` wire layout). Bake and test use; allocates the whole grid.
+    pub fn dense_blocked(&self) -> Vec<u64> {
+        self.walk.dense_blocked()
+    }
+
+    /// Whether any tile of `level` carries a face flag or a blocked bit;
+    /// `false` for unknown levels.
+    pub fn plane_has_content(&self, level: i32) -> bool {
+        self.plane(level)
+            .is_some_and(|plane| self.walk.plane_has_content(plane))
+    }
+
+    /// 64×64 chunks owning storage: face chunks holding a flag plus blocked
+    /// chunks that are neither all clear nor fully blocked.
+    pub fn owned_chunks(&self) -> usize {
+        self.walk.owned_chunks()
+    }
+
+    /// Heap bytes held by the walk surface (the flags sidecar excluded).
+    pub fn walk_heap_bytes(&self) -> usize {
+        self.walk.heap_bytes()
+    }
+
     /// The plane index for `level` (0..=3), `None` for unknown levels.
     #[inline]
     fn plane(&self, level: i32) -> Option<usize> {
@@ -105,29 +190,18 @@ impl WorldCollision {
             .then_some(level as usize)
     }
 
-    /// Tiles in one level plane (`width × height`).
+    /// The in-grid local coordinates of world `(x, z)`, `None` outside.
     #[inline]
-    fn plane_cells(&self) -> usize {
-        self.width * self.height
-    }
-
-    /// Whether the packed `SQ_BLOCKED` bit of the cell at `idx` is set.
-    #[inline]
-    fn cell_blocked(&self, idx: usize) -> bool {
-        (self.blocked[idx >> 6] >> (idx & 63)) & 1 != 0
-    }
-
-    /// The derived walkable word at a grid cell whose `idx` is already
-    /// bounds-checked: the packed face byte plus the `SQ_BLOCKED` base when
-    /// that cell's blocked bit is set. Single-pass helper for hot movement
-    /// code that reads several neighbouring cells on one plane.
-    #[inline]
-    pub(crate) fn walk_word_at(&self, idx: usize) -> u32 {
-        walk_word_from_parts(self.walk[idx], self.cell_blocked(idx))
+    pub(crate) fn local(&self, x: i32, z: i32) -> Option<(usize, usize)> {
+        let (lx, lz) = (x - self.origin.x, z - self.origin.z);
+        if lx < 0 || lz < 0 || lx as usize >= self.width || lz as usize >= self.height {
+            return None;
+        }
+        Some((lx as usize, lz as usize))
     }
 
     /// The derived walkable word at grid-local `lx`/`lz` within the plane
-    /// whose base index is `base` (`plane * width * height`), or `0` when
+    /// whose chunk base is `base` (from [`Self::plane_base`]), or `0` when
     /// those local coordinates fall outside the grid. The level check is the
     /// caller's; `walkable_word` keeps that public contract.
     #[inline]
@@ -135,15 +209,25 @@ impl WorldCollision {
         if lx < 0 || lz < 0 || lx as usize >= self.width || lz as usize >= self.height {
             return 0;
         }
-        let idx = base + lz as usize * self.width + lx as usize;
-        self.walk_word_at(idx)
+        let (face, blocked) = self.walk.cell(base, lx as usize, lz as usize);
+        walk_word_from_parts(face, blocked)
     }
 
-    /// The plane base index (`plane * width * height`) for a validated
-    /// `level`, or `None` for an unknown level.
+    /// The plane's chunk base for a validated `level`, or `None` for an
+    /// unknown level.
     #[inline]
     pub(crate) fn plane_base(&self, level: i32) -> Option<usize> {
-        self.plane(level).map(|plane| plane * self.plane_cells())
+        self.plane(level)
+            .map(|plane| self.walk.grid.plane_base(plane))
+    }
+
+    /// The packed `W_*` face byte at `(x, z, level)`, `0` outside the grid
+    /// or on an unknown level.
+    pub fn walk_face(&self, x: i32, z: i32, level: i32) -> u8 {
+        match (self.plane_base(level), self.local(x, z)) {
+            (Some(base), Some((lx, lz))) => self.walk.cell(base, lx, lz).0,
+            _ => 0,
+        }
     }
 
     /// The collision bitmask at `(x, z, level)`, `0` for tiles outside the
@@ -164,19 +248,10 @@ impl WorldCollision {
     /// `None` (see [`crate::paint::collision_at_with`]). The buffer must
     /// match the grid header (`origin`/`width`/`height`).
     pub(crate) fn flag_index(&self, flags: &[u32], x: i32, z: i32, level: i32) -> u32 {
-        let Some(plane) = self.plane(level) else {
+        let (Some(plane), Some((lx, lz))) = (self.plane(level), self.local(x, z)) else {
             return 0;
         };
-        let lx = x - self.origin.x;
-        let lz = z - self.origin.z;
-        if lx < 0 || lz < 0 {
-            return 0;
-        }
-        let (lx, lz) = (lx as usize, lz as usize);
-        if lx >= self.width || lz >= self.height {
-            return 0;
-        }
-        flags[plane * self.plane_cells() + lz * self.width + lx]
+        flags[(plane * self.height + lz) * self.width + lx]
     }
 
     /// Load the raw baked flags (a `decode_flags_sidecar` buffer) into the
@@ -215,22 +290,15 @@ impl WorldCollision {
     /// so its tiles are walkable. Without the flags sidecar the walk word
     /// answers: any face bit or the `SQ_BLOCKED` bit rejects the tile.
     pub fn walkable(&self, t: WorldTile) -> bool {
-        let Some(plane) = self.plane(t.level) else {
+        let (Some(plane), Some((lx, lz))) = (self.plane(t.level), self.local(t.x, t.z)) else {
             return false;
         };
-        let lx = t.x - self.origin.x;
-        let lz = t.z - self.origin.z;
-        if lx < 0 || lz < 0 {
-            return false;
-        }
-        let (lx, lz) = (lx as usize, lz as usize);
-        if lx >= self.width || lz >= self.height {
-            return false;
-        }
-        let idx = plane * self.plane_cells() + lz * self.width + lx;
         match &self.flags {
-            Some(flags) => flags[idx] & WALK_BLOCK == 0,
-            None => walk_word_from_parts(self.walk[idx], self.cell_blocked(idx)) & WALK_BLOCK == 0,
+            Some(flags) => flags[(plane * self.height + lz) * self.width + lx] & WALK_BLOCK == 0,
+            None => {
+                let (face, blocked) = self.walk.cell(self.walk.grid.plane_base(plane), lx, lz);
+                walk_word_from_parts(face, blocked) & WALK_BLOCK == 0
+            }
         }
     }
 
@@ -243,22 +311,12 @@ impl WorldCollision {
     /// interact-target neighbourhood is tested against this, never the
     /// stricter [`Self::walkable`].
     pub fn standable(&self, t: WorldTile) -> bool {
-        let Some(plane) = self.plane(t.level) else {
+        let (Some(plane), Some((lx, lz))) = (self.plane(t.level), self.local(t.x, t.z)) else {
             return false;
         };
-        let lx = t.x - self.origin.x;
-        let lz = t.z - self.origin.z;
-        if lx < 0 || lz < 0 {
-            return false;
-        }
-        let (lx, lz) = (lx as usize, lz as usize);
-        if lx >= self.width || lz >= self.height {
-            return false;
-        }
-        let idx = plane * self.plane_cells() + lz * self.width + lx;
         match &self.flags {
-            Some(flags) => flags[idx] & SQ_BLOCKED == 0,
-            None => !self.cell_blocked(idx),
+            Some(flags) => flags[(plane * self.height + lz) * self.width + lx] & SQ_BLOCKED == 0,
+            None => !self.walk.cell(self.walk.grid.plane_base(plane), lx, lz).1,
         }
     }
 

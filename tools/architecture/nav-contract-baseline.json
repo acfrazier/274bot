@@ -255,7 +255,7 @@
       ]
     },
     "host": {
-      "count": 716,
+      "count": 715,
       "entries": [
         [
           "crates/host/src/admission.rs",
@@ -1168,10 +1168,6 @@
         [
           "crates/host/src/profile_binding/nav.rs",
           "nav_planner::pack::ReachSidecarHeader"
-        ],
-        [
-          "crates/host/src/profile_binding/nav.rs",
-          "nav_planner::pack::ReachSidecarLoad"
         ],
         [
           "crates/host/src/profile_binding/nav.rs",

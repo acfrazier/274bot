@@ -13,6 +13,7 @@ mod layers;
 mod pack;
 mod probes;
 mod scene;
+mod sparse;
 mod stands;
 mod view;
 mod window;
@@ -23,6 +24,7 @@ pub use kernel::{retain_arrival_candidates, retain_arrival_candidates_cooperativ
 pub use pack::*;
 pub use probes::*;
 pub use scene::*;
+pub use sparse::*;
 pub use stands::*;
 pub use view::*;
 

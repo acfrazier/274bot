@@ -82,22 +82,16 @@ fn matrix(world: &NavWorld, qualified: bool) -> Vec<serde_json::Value> {
         z: 3189,
         level: 0,
     };
-    let mut collision = WorldCollision {
-        origin,
-        width: 1,
-        height: 2,
-        walk: vec![0; 8],
-        blocked: vec![0],
-        flags: None,
-    };
+    let mut walk = vec![0; 8];
     for level in 0..4 {
         for z in 0..2 {
-            collision.walk[level * 2 + z] =
-                world
-                    .collision
-                    .walkable_word(2788, 3189 + z as i32, level as i32) as u8;
+            walk[level * 2 + z] = world
+                .collision
+                .walkable_word(2788, 3189 + z as i32, level as i32)
+                as u8;
         }
     }
+    let collision = WorldCollision::from_dense(origin, 1, 2, &walk, &[0], None);
     let mut graph = TransportGraphBuilder {
         edges,
         approaches: world

@@ -1,4 +1,8 @@
 use super::*;
+use std::path::PathBuf;
+use std::sync::LazyLock;
+
+static LAZY_MODELS: LazyLock<Mutex<Option<PathBuf>>> = LazyLock::new(|| Mutex::new(None));
 
 struct UnpackTrailer {
     num_points: i32,
@@ -38,6 +42,26 @@ impl UnpackTrailer {
 }
 
 impl Model {
+    /// Register the snapshot archive used to hydrate metadata on a miss.
+    pub(crate) fn register_lazy_snapshot(path: PathBuf) {
+        *LAZY_MODELS
+            .lock()
+            .expect("lazy model snapshot lock poisoned") = Some(path);
+    }
+
+    fn ensure_lazy_snapshot_loaded() {
+        let path = LAZY_MODELS
+            .lock()
+            .expect("lazy model snapshot lock poisoned")
+            .take();
+        let Some(path) = path else {
+            return;
+        };
+        let _ = crate::unpack::load_records(&path, |id, raw| {
+            Model::unpack(id as i32, Some(raw));
+        });
+    }
+
     pub fn init(total: i32, provider: Box<dyn ModelProvider + Send>) {
         let mut s = lock_store();
         if s.meta.len() < total as usize {
@@ -52,6 +76,9 @@ impl Model {
     /// `models.bin` into the process-wide stores. Not `cfg(test)`: those
     /// tests are a separate crate and see the lib's public API only.
     pub fn reset_for_tests() {
+        *LAZY_MODELS
+            .lock()
+            .expect("lazy model snapshot lock poisoned") = None;
         {
             let mut s = lock_store();
             s.meta.clear();
@@ -247,6 +274,13 @@ impl Model {
     /// concurrent scene build would then skip that loc). `pub(super)` so the
     /// shared store can decode on a miss without routing back through `load`.
     pub(crate) fn load_raw(id: i32) -> Option<Model> {
+        let missing = {
+            let s = lock_store();
+            s.meta.get(id as usize).and_then(Option::as_ref).is_none()
+        };
+        if missing {
+            Self::ensure_lazy_snapshot_loaded();
+        }
         let mut s = lock_store();
         let meta = s.meta.get(id as usize)?.as_ref()?;
         meta.src.as_ref()?;
@@ -257,6 +291,13 @@ impl Model {
 
     /// `Model.requestDownload(id)` from client-ts.
     pub fn request_download(id: i32) -> bool {
+        let missing = {
+            let s = lock_store();
+            s.meta.get(id as usize).and_then(Option::as_ref).is_none()
+        };
+        if missing {
+            Self::ensure_lazy_snapshot_loaded();
+        }
         let mut s = lock_store();
         if s.meta.get(id as usize).and_then(|m| m.as_ref()).is_none() {
             if let Some(provider) = s.provider.as_mut() {
@@ -265,5 +306,24 @@ impl Model {
             return false;
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dash3d::store::tests::CACHE_LOCK;
+
+    #[test]
+    fn reset_for_tests_clears_lazy_model_snapshot() {
+        let _guard = CACHE_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        Model::reset_for_tests();
+        Model::register_lazy_snapshot(PathBuf::from("models.bin"));
+        assert!(LAZY_MODELS.lock().unwrap().is_some());
+
+        Model::reset_for_tests();
+        assert!(LAZY_MODELS.lock().unwrap().is_none());
+        assert!(Model::load(41999).is_none());
+        assert!(!Model::request_download(41999));
     }
 }

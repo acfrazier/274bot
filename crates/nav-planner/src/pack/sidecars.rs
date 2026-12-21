@@ -1,4 +1,5 @@
 use super::*;
+use api::query::{ChunkGrid, SparseBitset};
 use std::fs;
 use std::sync::Arc;
 
@@ -183,8 +184,26 @@ pub struct ReachSidecarHeader {
     pub word_count: usize,
 }
 
-/// Static canlight uses the same streaming result layout as paint reach.
-pub type CanlightSidecarLoad = ReachSidecarLoad;
+impl ReachSidecarLoad {
+    /// The validated geometry and word count, for matching against the pack.
+    pub fn header(&self) -> ReachSidecarHeader {
+        ReachSidecarHeader {
+            origin: self.origin,
+            width: self.width,
+            height: self.height,
+            word_count: self.word_count,
+        }
+    }
+}
+
+/// Streaming static canlight result: the same validated header as paint
+/// reach, with the bitset held as sparse 64×64 chunks over the four level
+/// planes instead of the dense words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanlightSidecarLoad {
+    pub header: ReachSidecarHeader,
+    pub bits: SparseBitset,
+}
 
 /// Hex form of a 32-byte SHA-256 digest.
 pub fn sha256_hex(bytes: &[u8; 32]) -> String {
@@ -254,12 +273,35 @@ pub fn decode_canlight_sidecar(bytes: &[u8]) -> Result<CanlightSidecar, PackErro
     decode_bitset_sidecar(bytes, MAGIC_CANLIGHT, VERSION_CANLIGHT)
 }
 
-/// Stream a static canlight sidecar into its final `Arc<[u64]>` allocation.
+/// Stream a static canlight sidecar straight into sparse 64×64 chunks: the
+/// dense words are never materialized, only one 64-row band at a time.
+/// The payload must cover exactly the `LEVELS × width × height` grid.
 pub fn read_canlight_sidecar(
     reader: &mut impl BufRead,
     length: usize,
 ) -> Result<CanlightSidecarLoad, PackError> {
-    read_bitset_sidecar(reader, length, MAGIC_CANLIGHT, VERSION_CANLIGHT)
+    let mut r = BoundedReader::new(reader, length);
+    let (origin, width, height, word_count) =
+        read_bitset_header(&mut r, MAGIC_CANLIGHT, VERSION_CANLIGHT)?;
+    if r.remaining() != word_count.checked_mul(8).ok_or(PackError::Truncated)? {
+        return Err(PackError::Truncated);
+    }
+    let grid = ChunkGrid::new(width, height, crate::collision::LEVELS);
+    if word_count != grid.cells().div_ceil(64) {
+        return Err(PackError::BadLength(format!(
+            "canlight word count {word_count} does not cover the {width}x{height} grid"
+        )));
+    }
+    let bits = SparseBitset::read_linear(grid, || read_u64(&mut r))?;
+    Ok(CanlightSidecarLoad {
+        header: ReachSidecarHeader {
+            origin,
+            width,
+            height,
+            word_count,
+        },
+        bits,
+    })
 }
 
 pub(super) fn decode_bitset_sidecar(

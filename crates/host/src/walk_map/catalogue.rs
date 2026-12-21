@@ -332,19 +332,11 @@ fn anchor_tile(r: &PoiRecord) -> Tile {
 pub(super) fn safe_standable(world: &NavWorld, t: WorldTile) -> bool {
     let dx = i64::from(t.x) - i64::from(world.collision.origin.x);
     let dz = i64::from(t.z) - i64::from(world.collision.origin.z);
-    if !(0..4).contains(&t.level)
-        || dx < 0
-        || dz < 0
-        || dx >= world.collision.width as i64
-        || dz >= world.collision.height as i64
-    {
-        return false;
-    }
-    let index = t.level as usize * world.collision.width * world.collision.height
-        + dz as usize * world.collision.width
-        + dx as usize;
-    index < world.collision.walk.len()
-        && index / 64 < world.collision.blocked.len()
+    (0..4).contains(&t.level)
+        && dx >= 0
+        && dz >= 0
+        && dx < world.collision.width as i64
+        && dz < world.collision.height as i64
         && world.collision.standable(t)
 }
 fn adjacent_stand(world: &NavWorld, r: &PoiRecord) -> Option<Tile> {

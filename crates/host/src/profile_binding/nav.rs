@@ -2,9 +2,10 @@
 //! paint-only reach sidecars, and their availability.
 
 use super::*;
+use api::query::SparseBitset;
 use nav_planner::pack::{
-    read_canlight_sidecar, read_reach_sidecar, PackError, ReachSidecarHeader, ReachSidecarLoad,
-    SectionEntry, SectionId,
+    read_canlight_sidecar, read_reach_sidecar, PackError, ReachSidecarHeader, SectionEntry,
+    SectionId,
 };
 use std::io::{BufReader, Read, Seek, Take};
 
@@ -19,7 +20,7 @@ pub(super) struct LoadedNav {
     pub(super) availability: NavAvailability,
     pub(super) world: Option<Arc<NavWorld>>,
     pub(super) reach: Option<Arc<DeferredReach>>,
-    pub(super) canlight: Option<Arc<[u64]>>,
+    pub(super) canlight: Option<Arc<SparseBitset>>,
     pub(super) counters: NavLoadCounters,
 }
 
@@ -87,7 +88,9 @@ impl DeferredReach {
         };
         self.reads
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        read_bits(body, &self.geometry, &self.path, read_reach_sidecar)
+        let side = read_sidecar(body, &self.path, read_reach_sidecar)?;
+        check_geometry(&side.header(), &self.geometry, &self.path)?;
+        Ok(side.bits)
     }
 
     /// Decode once on paint demand, caching success or failure.
@@ -116,27 +119,39 @@ impl DeferredReach {
     }
 }
 
-fn read_bits<R: Read>(
+fn read_sidecar<R: Read, T>(
     body: Take<R>,
-    geometry: &ReachSidecarHeader,
     path: &Path,
-    decode: impl FnOnce(&mut BufReader<Take<R>>, usize) -> Result<ReachSidecarLoad, PackError>,
-) -> Result<Arc<[u64]>, String> {
+    decode: impl FnOnce(&mut BufReader<Take<R>>, usize) -> Result<T, PackError>,
+) -> Result<T, String> {
     let length =
         usize::try_from(body.limit()).map_err(|e| format!("navigation {}: {e}", path.display()))?;
-    let side = decode(&mut BufReader::with_capacity(64 * 1024, body), length)
-        .map_err(|e| format!("navigation {}: {e}", path.display()))?;
-    if side.origin != geometry.origin
-        || side.width != geometry.width
-        || side.height != geometry.height
-        || side.word_count != geometry.word_count
-    {
+    decode(&mut BufReader::with_capacity(64 * 1024, body), length)
+        .map_err(|e| format!("navigation {}: {e}", path.display()))
+}
+
+fn check_geometry(
+    found: &ReachSidecarHeader,
+    geometry: &ReachSidecarHeader,
+    path: &Path,
+) -> Result<(), String> {
+    if found != geometry {
         return Err(format!(
             "navigation {} geometry does not match pack",
             path.display()
         ));
     }
-    Ok(side.bits)
+    Ok(())
+}
+
+fn read_canlight<R: Read>(
+    body: Take<R>,
+    geometry: &ReachSidecarHeader,
+    path: &Path,
+) -> Result<Arc<SparseBitset>, String> {
+    let side = read_sidecar(body, path, read_canlight_sidecar)?;
+    check_geometry(&side.header, geometry, path)?;
+    Ok(Arc::new(side.bits))
 }
 
 fn bind_nav_reader(
@@ -157,29 +172,19 @@ fn bind_nav_reader(
         origin: c.origin,
         width: c.width,
         height: c.height,
-        word_count: c.walk.len().div_ceil(64),
+        word_count: c.cells().div_ceil(64),
     };
     let canlight = if let Some(entry) = world.pack_section(SectionId::LITE) {
         let body = entry
             .reader(reader)
             .map_err(|error| format!("navigation {}: {error}", pack_path.display()))?;
-        Some(read_bits(
-            body,
-            &geometry,
-            pack_path,
-            read_canlight_sidecar,
-        )?)
+        Some(read_canlight(body, &geometry, pack_path)?)
     } else {
         let path = pack_path.with_extension("navcanlight");
         if path.is_file() {
             let (file, length) = open_nav_file(&path)
                 .map_err(|error| format!("navigation {}: {error}", path.display()))?;
-            Some(read_bits(
-                file.take(length as u64),
-                &geometry,
-                &path,
-                read_canlight_sidecar,
-            )?)
+            Some(read_canlight(file.take(length as u64), &geometry, &path)?)
         } else {
             None
         }
