@@ -209,6 +209,48 @@ impl<'a> SlotFrameRunner<'a> {
         Ok((gathered, frame_delivered))
     }
 
+    /// Keep the widget and side-tab views published for a script that runs
+    /// or a host observer that reads them. A script's first tick, and an
+    /// observer's first frame, see them populated before the policy catches
+    /// up on the next drain.
+    fn demand_widgets(&mut self, c: &mut Client, run_policy: &mut ScriptRunPolicy) {
+        let observed = self.widget_observers_attached();
+        run_policy.set_widgets_pinned(observed);
+        let demanded = observed
+            || crate::script_runtime::script_active(&self.ctx.args.slot_scripts, self.ctx.username);
+        if demanded && !self.nav_snapshot.widgets_wanted() {
+            self.nav_snapshot.set_widgets_wanted(true);
+            self.nav_snapshot.rebuild_family(c, Family::Widgets);
+            self.nav_snapshot.rebuild_family(c, Family::SideTabs);
+        }
+    }
+
+    fn widget_observers_attached(&self) -> bool {
+        #[cfg(any(
+            test,
+            feature = "live-harness",
+            feature = "test-support",
+            feature = "memory-profile"
+        ))]
+        if self.ctx.args.slot_catalog_core.configured()
+            || self.ctx.args.slot_paired_core.configured()
+        {
+            return true;
+        }
+        #[cfg(feature = "test-support")]
+        if self.ctx.args.post_host_frame.is_some() || TickEngineTestHook::current().is_some() {
+            return true;
+        }
+        #[cfg(all(
+            feature = "scenario-luau",
+            any(feature = "live-harness", feature = "test-support")
+        ))]
+        if self.ctx.file_dispatch().is_some() {
+            return true;
+        }
+        false
+    }
+
     /// Publish this frame's status row and gather the observer's nav world
     /// state for the observe pass.
     fn publish_and_observe_inputs(
