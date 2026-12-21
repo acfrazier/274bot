@@ -50,8 +50,6 @@ fn empty_ground_square() -> Arc<Vec<u8>> {
 }
 
 fn single_loc_square(loc_id: u8) -> Arc<Vec<u8>> {
-    // deltaId = loc_id + 1, raw (8, 8) -> offset (40, 40) on zone 50, wall (info 0),
-    // inner pos terminator 0x00, outer id terminator 0x00.
     Arc::new(vec![loc_id + 1, 0x82, 0x09, 0x00, 0x00, 0x00])
 }
 
