@@ -15,29 +15,24 @@ struct Row {
 }
 
 fn select_row(client: &RawClient, wanted: Row) -> Result<i32, SendReason> {
-    let count = usize::try_from(client.menu_num_entries)
-        .ok()
-        .filter(|&count| {
-            count <= client.menu_action.len()
-                && count <= client.menu_param_a.len()
-                && count <= client.menu_param_b.len()
-                && count <= client.menu_param_c.len()
-                && count <= client.menu_option.len()
-        })
-        .ok_or(SendReason::MenuUnavailable)?;
+    let count =
+        usize::try_from(client.menu_num_entries).map_err(|_| SendReason::MenuUnavailable)?;
     let mut selected = None;
     for index in 0..count {
-        let action = client.menu_action[index];
-        let row = Row {
-            action: if action >= MiniMenuAction::_PRIORITY {
-                action - MiniMenuAction::_PRIORITY
-            } else {
-                action
-            },
-            a: client.menu_param_a[index],
-            b: client.menu_param_b[index],
-            c: client.menu_param_c[index],
+        let (Some(&raw_action), Some(&a), Some(&b), Some(&c)) = (
+            client.menu_action.get(index),
+            client.menu_param_a.get(index),
+            client.menu_param_b.get(index),
+            client.menu_param_c.get(index),
+        ) else {
+            return Err(SendReason::MenuUnavailable);
         };
+        let action = if raw_action >= MiniMenuAction::_PRIORITY {
+            raw_action - MiniMenuAction::_PRIORITY
+        } else {
+            raw_action
+        };
+        let row = Row { action, a, b, c };
         if row == wanted && selected.replace(index as i32).is_some() {
             return Err(SendReason::MenuAmbiguous);
         }
@@ -405,51 +400,44 @@ fn component_point(
     ))
 }
 
-// Client's fixed menu capacity. Move strings instead of cloning menu allocations.
-// vendor/fr-client-rust/crates/client/src/client/client.rs:79.
-const MENU_CAPACITY: usize = 500;
-
 struct SavedMenu {
-    labels: [String; MENU_CAPACITY],
-    actions: [i32; MENU_CAPACITY],
-    a: [i32; MENU_CAPACITY],
-    b: [i32; MENU_CAPACITY],
-    c: [i32; MENU_CAPACITY],
+    labels: Vec<String>,
+    actions: Vec<i32>,
+    a: Vec<i32>,
+    b: Vec<i32>,
+    c: Vec<i32>,
     count: i32,
 }
 
 impl SavedMenu {
     fn take(client: &mut RawClient) -> Result<Self, SendReason> {
-        if [
-            client.menu_option.len(),
-            client.menu_action.len(),
-            client.menu_param_a.len(),
-            client.menu_param_b.len(),
-            client.menu_param_c.len(),
-        ]
-        .into_iter()
-        .any(|len| len != MENU_CAPACITY)
+        let count =
+            usize::try_from(client.menu_num_entries).map_err(|_| SendReason::MenuUnavailable)?;
+        if count > 500
+            || client.menu_option.len() < count
+            || client.menu_action.len() < count
+            || client.menu_param_a.len() < count
+            || client.menu_param_b.len() < count
+            || client.menu_param_c.len() < count
         {
             return Err(SendReason::MenuUnavailable);
         }
         Ok(Self {
-            labels: std::array::from_fn(|i| std::mem::take(&mut client.menu_option[i])),
-            actions: std::array::from_fn(|i| client.menu_action[i]),
-            a: std::array::from_fn(|i| client.menu_param_a[i]),
-            b: std::array::from_fn(|i| client.menu_param_b[i]),
-            c: std::array::from_fn(|i| client.menu_param_c[i]),
+            labels: std::mem::take(&mut client.menu_option),
+            actions: std::mem::take(&mut client.menu_action),
+            a: std::mem::take(&mut client.menu_param_a),
+            b: std::mem::take(&mut client.menu_param_b),
+            c: std::mem::take(&mut client.menu_param_c),
             count: client.menu_num_entries,
         })
     }
 
     fn restore(&mut self, client: &mut RawClient) {
-        for (current, saved) in client.menu_option.iter_mut().zip(&mut self.labels) {
-            *current = std::mem::take(saved);
-        }
-        client.menu_action.copy_from_slice(&self.actions);
-        client.menu_param_a.copy_from_slice(&self.a);
-        client.menu_param_b.copy_from_slice(&self.b);
-        client.menu_param_c.copy_from_slice(&self.c);
+        client.menu_option = std::mem::take(&mut self.labels);
+        client.menu_action = std::mem::take(&mut self.actions);
+        client.menu_param_a = std::mem::take(&mut self.a);
+        client.menu_param_b = std::mem::take(&mut self.b);
+        client.menu_param_c = std::mem::take(&mut self.c);
         client.menu_num_entries = self.count;
     }
 }

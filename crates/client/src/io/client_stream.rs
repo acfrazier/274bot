@@ -84,7 +84,7 @@ pub(crate) enum StreamExitReason {
 }
 
 struct WriterState {
-    buf: Box<[u8; BUF_SIZE]>,
+    buf: Option<Box<[u8; BUF_SIZE]>>,
     tcycl: usize,
     tnum: usize,
     writer: bool,
@@ -95,13 +95,17 @@ struct WriterState {
 impl WriterState {
     fn new() -> Self {
         WriterState {
-            buf: Box::new([0; BUF_SIZE]),
+            buf: None,
             tcycl: 0,
             tnum: 0,
             writer: false,
             ioerror: false,
             dummy: false,
         }
+    }
+
+    fn buffer_mut(&mut self) -> &mut [u8; BUF_SIZE] {
+        self.buf.get_or_insert_with(|| Box::new([0; BUF_SIZE]))
     }
 }
 

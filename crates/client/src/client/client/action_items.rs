@@ -234,7 +234,9 @@ impl Client {
     }
 
     fn do_action_abuse_report(&mut self, option_id: i32) {
-        let option = self.menu_option[option_id as usize].clone();
+        let Some(option) = self.menu_option.get(option_id as usize).cloned() else {
+            return;
+        };
         if let Some(tag) = option.find("@whi@") {
             if self.revision.spec().report_abuse_blocks_open_modal && self.main_modal_id != -1 {
                 self.add_chat(

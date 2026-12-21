@@ -90,6 +90,16 @@ impl Client {
         if option_id < 0 {
             return;
         }
+        let index = option_id as usize;
+        let (Some(action), Some(a), Some(b), Some(c)) = (
+            self.menu_action.get(index).copied(),
+            self.menu_param_a.get(index).copied(),
+            self.menu_param_b.get(index).copied(),
+            self.menu_param_c.get(index).copied(),
+        ) else {
+            return;
+        };
+        let mut action = action;
 
         // TS 8553-8556: an open enter-name dialog closes on any action.
         self.clear_name_dialog_mode_377();
@@ -97,11 +107,6 @@ impl Client {
             self.dialog_input_open = false;
             self.redraw_chat = true;
         }
-
-        let mut action = self.menu_action[option_id as usize];
-        let a = self.menu_param_a[option_id as usize];
-        let b = self.menu_param_b[option_id as usize];
-        let c = self.menu_param_c[option_id as usize];
 
         if action >= MiniMenuAction::_PRIORITY {
             action -= MiniMenuAction::_PRIORITY;

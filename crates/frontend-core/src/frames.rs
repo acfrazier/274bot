@@ -672,6 +672,7 @@ fn run_slot_frame<C, G, H, P, T, S, L>(
             .expect("the slot's gens were just ensured");
         shared.publish(name, |snapshot| {
             snapshot.set_loc_projection_wanted(shared.scene_demand.wanted(name));
+            snapshot.set_widgets_wanted(false);
             (ops.publish)(last, snapshot, client)
         })
     };

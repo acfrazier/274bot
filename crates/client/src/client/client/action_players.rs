@@ -64,7 +64,9 @@ impl Client {
         // TS 8870-8914: the `@whi@`-tagged option name resolves to the
         // matching tracked player; ACCEPT_TRADEREQ is OPPPLAYER4,
         // ACCEPT_DUELREQ OPPPLAYER1.
-        let option = self.menu_option[option_id as usize].clone();
+        let Some(option) = self.menu_option.get(option_id as usize).cloned() else {
+            return;
+        };
         if let Some(tag) = option.find("@whi@") {
             let name = option[tag + 5..].trim().to_string();
             let name = JString::to_screen_name(&JString::to_raw_username(

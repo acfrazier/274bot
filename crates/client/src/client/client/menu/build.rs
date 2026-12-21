@@ -27,6 +27,9 @@ impl Client {
     }
 
     fn reset_cancel_option(&mut self) {
+        if !self.ensure_menu_slot(0) {
+            return;
+        }
         if self.menu_option[0] != "Cancel" {
             self.menu_option[0].clear();
             self.menu_option[0].push_str("Cancel");
@@ -149,7 +152,14 @@ impl Client {
             sorted = true;
             for i in 0..(self.menu_num_entries - 1) {
                 let (l, r) = (i as usize, (i + 1) as usize);
-                if self.menu_action[l] < 1000 && self.menu_action[r] > 1000 {
+                let (left, right) = match (
+                    self.menu_action.get(l).copied(),
+                    self.menu_action.get(r).copied(),
+                ) {
+                    (Some(left), Some(right)) => (left, right),
+                    _ => break,
+                };
+                if left < 1000 && right > 1000 {
                     self.swap_menu_entries(l, r);
                     sorted = false;
                 }
@@ -158,6 +168,19 @@ impl Client {
     }
 
     fn swap_menu_entries(&mut self, l: usize, r: usize) {
+        if l >= self.menu_option.len()
+            || r >= self.menu_option.len()
+            || l >= self.menu_action.len()
+            || r >= self.menu_action.len()
+            || l >= self.menu_param_a.len()
+            || r >= self.menu_param_a.len()
+            || l >= self.menu_param_b.len()
+            || r >= self.menu_param_b.len()
+            || l >= self.menu_param_c.len()
+            || r >= self.menu_param_c.len()
+        {
+            return;
+        }
         self.menu_option.swap(l, r);
         self.menu_action.swap(l, r);
         self.menu_param_b.swap(l, r);

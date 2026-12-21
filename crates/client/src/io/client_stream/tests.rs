@@ -1184,9 +1184,6 @@ fn cancellable_handshake_calls_keep_the_normal_socket_timeouts() {
     server.join().unwrap();
 }
 
-/// A cancel with no deadline keeps the Java stream: TCP writes go
-/// through the writer thread, and a read with no data ends after the
-/// 30 s read timeout.
 #[test]
 fn a_cancel_without_a_deadline_keeps_the_java_timeout_and_writer() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1200,8 +1197,8 @@ fn a_cancel_without_a_deadline_keeps_the_java_timeout_and_writer() {
         unreachable!("a TCP stream")
     };
     assert!(
-        t.writer_thread.is_some(),
-        "the writer thread sends the bytes, as in Java"
+        t.writer_thread.is_none(),
+        "uncontended TCP writes take the direct nonblocking fast path without spawning a writer thread"
     );
     let mut byte = [0u8; 1];
     server.read_exact(&mut byte).unwrap();

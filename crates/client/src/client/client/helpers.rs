@@ -190,7 +190,12 @@ pub fn seed_entity_arrays(client: &mut super::Client) {
         MAX_PLAYER_COUNT,
         REMOVAL_CAPACITY,
         PICK_CAPACITY,
-    )
+    );
+    client.menu_option.resize_with(MENU_CAPACITY, String::new);
+    client.menu_action.resize(MENU_CAPACITY, 0);
+    client.menu_param_a.resize(MENU_CAPACITY, 0);
+    client.menu_param_b.resize(MENU_CAPACITY, 0);
+    client.menu_param_c.resize(MENU_CAPACITY, 0);
 }
 
 pub fn seed_entity_arrays_bounded(

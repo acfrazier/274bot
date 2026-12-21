@@ -80,8 +80,6 @@ impl Snap<'_> {
         true
     }
 
-    /// Drop the widget views and reset their gate so a later request
-    /// rebuilds from the client's current interfaces.
     fn release_widgets(&mut self) -> bool {
         self.widgets_gate = Default::default();
         if self.widgets.capacity() == 0 {
@@ -92,8 +90,6 @@ impl Snap<'_> {
         held
     }
 
-    /// Drop the side-tab views and reset their gate so a later request
-    /// rebuilds from the client's current interfaces.
     fn release_side_tabs(&mut self) -> bool {
         self.side_tabs_gate = Default::default();
         if self.side_tabs.capacity() == 0 && !self.side_tabs_available {

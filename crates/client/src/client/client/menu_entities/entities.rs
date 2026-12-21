@@ -260,9 +260,15 @@ impl Client {
     }
 
     fn update_walk_option(&mut self, tooltip: &str) {
-        for i in 0..self.menu_num_entries {
-            if self.menu_action[i as usize] == MiniMenuAction::WALK {
-                self.menu_option[i as usize] = format!("Walk here @whi@{tooltip}");
+        for i in 0..self.menu_num_entries as usize {
+            let Some(&action) = self.menu_action.get(i) else {
+                break;
+            };
+            if action == MiniMenuAction::WALK {
+                let Some(option) = self.menu_option.get_mut(i) else {
+                    break;
+                };
+                *option = format!("Walk here @whi@{tooltip}");
                 break;
             }
         }

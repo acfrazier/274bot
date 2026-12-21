@@ -268,8 +268,12 @@ impl Renderer {
             return;
         };
         let mut width = b12.string_wid(Some("Choose Option"));
-        for i in 0..client.menu_num_entries {
-            let w = b12.string_wid(Some(&client.menu_option[i as usize]));
+        for option in client
+            .menu_option
+            .iter()
+            .take(client.menu_num_entries as usize)
+        {
+            let w = b12.string_wid(Some(option));
             if w > width {
                 width = w;
             }
@@ -300,7 +304,13 @@ impl Renderer {
             return;
         };
         b12.draw_string(surface, Some("Choose Option"), x + 3, y + 14, background);
-        for i in 0..client.menu_num_entries {
+        for (i, option) in client
+            .menu_option
+            .iter()
+            .take(client.menu_num_entries as usize)
+            .enumerate()
+        {
+            let i = i as i32;
             let option_y = y + (client.menu_num_entries - 1 - i) * 15 + 31;
             let rgb = if mouse.0 > x
                 && mouse.0 < x + w
@@ -311,14 +321,7 @@ impl Renderer {
             } else {
                 Colour::WHITE
             };
-            b12.draw_string_tag(
-                surface,
-                &client.menu_option[i as usize],
-                x + 3,
-                option_y,
-                rgb,
-                true,
-            );
+            b12.draw_string_tag(surface, option, x + 3, option_y, rgb, true);
         }
     }
 }
@@ -378,12 +381,18 @@ impl Renderer {
             return;
         }
 
+        let Some(last_option) = client
+            .menu_option
+            .get(client.menu_num_entries.saturating_sub(1) as usize)
+        else {
+            return;
+        };
         let tooltip = if client.use_mode == 1 && client.menu_num_entries < 2 {
             format!("Use {} with...", client.obj_selected_name)
         } else if client.target_mode == 1 && client.menu_num_entries < 2 {
             format!("{}...", client.target_op)
         } else {
-            client.menu_option[(client.menu_num_entries - 1) as usize].clone()
+            last_option.clone()
         };
 
         let tooltip = if client.menu_num_entries > 2 {

@@ -124,12 +124,16 @@ impl Client {
             return false;
         }
         let last = self.menu_num_entries as usize - 1;
-        let action = self.menu_action[last];
+        let (Some(&action), Some(&slot), Some(&com_id)) = (
+            self.menu_action.get(last),
+            self.menu_param_b.get(last),
+            self.menu_param_c.get(last),
+        ) else {
+            return false;
+        };
         if !Self::is_drag_start_action(action) {
             return false;
         }
-        let slot = self.menu_param_b[last];
-        let com_id = self.menu_param_c[last];
         self.obj_drag_start(
             com_id,
             slot,
@@ -172,7 +176,9 @@ impl Client {
         if option < 0 {
             return false;
         }
-        let mut action = self.menu_action[option as usize];
+        let Some(mut action) = self.menu_action.get(option as usize).copied() else {
+            return false;
+        };
         if action >= MiniMenuAction::_PRIORITY {
             action -= MiniMenuAction::_PRIORITY;
         }

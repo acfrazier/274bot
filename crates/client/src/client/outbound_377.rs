@@ -155,6 +155,7 @@ mod tests {
     }
 
     fn set_menu_action(client: &mut Client, action: i32, a: i32, b: i32, c: i32) {
+        assert!(client.ensure_menu_slot(0));
         client.menu_action[0] = action;
         client.menu_param_a[0] = a;
         client.menu_param_b[0] = b;

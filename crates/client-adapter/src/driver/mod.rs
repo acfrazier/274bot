@@ -47,6 +47,9 @@ impl Driver for Client {
 
     fn set_menu(&mut self, slot: i32, action: i32, a: i32, b: i32, c: i32) {
         let raw = self.raw_mut();
+        if slot < 0 || !raw.ensure_menu_slot(slot as usize) {
+            return;
+        }
         raw.menu_action[slot as usize] = action;
         raw.menu_param_a[slot as usize] = a;
         raw.menu_param_b[slot as usize] = b;

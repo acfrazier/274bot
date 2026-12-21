@@ -106,7 +106,7 @@ impl<'a> SlotFrameRunner<'a> {
         username: &'a str,
         script_tick: &'a mut u64,
         title_park_reason: &'a mut Option<RelogParkReason>,
-    ) -> Self {
+    ) -> Box<Self> {
         let mainland = match &args.connection {
             crate::play_bootstrap::PlayConnection::Direct(options) => options.mainland,
             crate::play_bootstrap::PlayConnection::Bound { mainland, .. } => *mainland,
@@ -123,7 +123,7 @@ impl<'a> SlotFrameRunner<'a> {
             .profile()
             .map(|p| p.map_members())
             .unwrap_or(false);
-        Self {
+        Box::new(Self {
             ctx: SlotObserveCtx {
                 args,
                 username,
@@ -145,7 +145,7 @@ impl<'a> SlotFrameRunner<'a> {
             status_row_hint: std::cell::Cell::new(0),
             status_cache: std::cell::RefCell::new(None),
             title_park_reason,
-        }
+        })
     }
 
     /// Gather this frame's condition, readiness, holds, queued input and nav
@@ -209,10 +209,6 @@ impl<'a> SlotFrameRunner<'a> {
         Ok((gathered, frame_delivered))
     }
 
-    /// Keep the widget and side-tab views published for a script that runs
-    /// or a host observer that reads them. A script's first tick, and an
-    /// observer's first frame, see them populated before the policy catches
-    /// up on the next drain.
     fn demand_widgets(&mut self, c: &mut Client, run_policy: &mut ScriptRunPolicy) {
         let observed = self.widget_observers_attached();
         run_policy.set_widgets_pinned(observed);

@@ -99,16 +99,64 @@ fn connect_in_progress(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::WouldBlock
 }
 
+#[cfg(unix)]
+fn send_nonblocking(writer: &TcpStream, src: &[u8]) -> io::Result<usize> {
+    #[cfg(target_os = "linux")]
+    let flags = libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL;
+    #[cfg(not(target_os = "linux"))]
+    let flags = libc::MSG_DONTWAIT;
+    // SAFETY: `src` is a valid readable slice of `src.len()` bytes for the
+    // duration of the `send` call; `MSG_DONTWAIT` performs a per-call
+    // nonblocking write without altering the shared fd's `O_NONBLOCK` flag.
+    let rc = unsafe { libc::send(writer.as_raw_fd(), src.as_ptr().cast(), src.len(), flags) };
+    if rc < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(rc as usize)
+    }
+}
+
+#[cfg(windows)]
+fn send_nonblocking(writer: &TcpStream, src: &[u8]) -> io::Result<usize> {
+    if !park_until_ready(writer, Readiness::Write, Duration::ZERO) {
+        return Err(io::Error::from(io::ErrorKind::WouldBlock));
+    }
+    (&*writer).write(src)
+}
+
+enum DirectWrite {
+    Complete,
+    Pending(usize),
+    Broken,
+}
+
+fn try_write_direct(writer: &TcpStream, buf: &[u8], bytes_out: &AtomicU64) -> DirectWrite {
+    let mut offset = 0usize;
+    while offset < buf.len() {
+        match send_nonblocking(writer, &buf[offset..]) {
+            Ok(0) => return DirectWrite::Broken,
+            Ok(n) => {
+                offset += n;
+                bytes_out.fetch_add(n as u64, Ordering::Relaxed);
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                return DirectWrite::Pending(offset);
+            }
+            Err(_) => return DirectWrite::Broken,
+        }
+    }
+    DirectWrite::Complete
+}
+
 pub(super) fn tcp_write(
     t: &mut TcpInner,
     buf: &[u8],
     len: usize,
     bytes_out: &AtomicU64,
 ) -> io::Result<()> {
-    let sock = t.writer_sock.try_clone()?;
     let shared = t.shared.clone();
-    let condvar = t.condvar.clone();
-    let mut st = lock(&t.shared);
+    let mut st = lock(&shared);
     if st.dummy {
         return Ok(());
     }
@@ -116,10 +164,30 @@ pub(super) fn tcp_write(
         st.ioerror = false;
         return Err(io::Error::other("Error in writer thread"));
     }
+    let mut offset = 0usize;
+    if st.tnum == st.tcycl {
+        match try_write_direct(&t.writer_sock, &buf[..len], bytes_out) {
+            DirectWrite::Complete => return Ok(()),
+            DirectWrite::Broken => {
+                st.ioerror = true;
+                return Ok(());
+            }
+            DirectWrite::Pending(written) => offset = written,
+        }
+    }
+    queue_writer_bytes(t, &mut st, &buf[offset..len], bytes_out)
+}
+
+fn queue_writer_bytes(
+    t: &mut TcpInner,
+    st: &mut WriterState,
+    rest: &[u8],
+    bytes_out: &AtomicU64,
+) -> io::Result<()> {
     let mut queued = 0u64;
-    for &b in &buf[..len] {
+    for &b in rest {
         let tnum = st.tnum;
-        st.buf[tnum] = b;
+        st.buffer_mut()[tnum] = b;
         st.tnum = (st.tnum + 1) % BUF_SIZE;
         queued += 1;
         if st.tnum == (st.tcycl + BUF_SIZE - 100) % BUF_SIZE {
@@ -129,6 +197,9 @@ pub(super) fn tcp_write(
     }
     bytes_out.fetch_add(queued, Ordering::Relaxed);
     if !st.writer {
+        let sock = t.writer_sock.try_clone()?;
+        let shared = t.shared.clone();
+        let condvar = t.condvar.clone();
         st.writer = true;
         t.writer_thread = Some(thread::spawn(move || writer_loop(shared, condvar, sock)));
     }
@@ -220,10 +291,12 @@ pub(super) fn writer_loop(
         let mut chunk = vec![0u8; var3];
         {
             let st = lock(&shared);
-            let mut idx = tcycl;
-            for b in chunk.iter_mut() {
-                *b = st.buf[idx];
-                idx = (idx + 1) % BUF_SIZE;
+            if let Some(ring) = st.buf.as_deref() {
+                let mut idx = tcycl;
+                for b in chunk.iter_mut() {
+                    *b = ring[idx];
+                    idx = (idx + 1) % BUF_SIZE;
+                }
             }
         }
         let wr = sock.write_all(&chunk);

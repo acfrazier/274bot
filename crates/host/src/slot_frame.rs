@@ -441,14 +441,14 @@ impl Host {
             ..
         } = run;
         let username = username.as_str();
-        let mut slot = SlotLoop::with_settings(SlotLoopWiring {
+        let mut slot = Box::new(SlotLoop::with_settings(SlotLoopWiring {
             settings: run.settings,
             random_events: run.random_events,
             lamp_auto: run.lamp_auto,
             lamp_skill: run.lamp_skill,
             run_policy: run.run_policy,
             random_event_policies: wiring.random_event_policies,
-        });
+        }));
         slot.game_data = wiring.game_data;
         if let Some(input) = &input {
             input.bind_outbound_observer(client);

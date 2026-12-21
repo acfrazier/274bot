@@ -121,6 +121,7 @@ fn close_button_377_unloads_layers_and_preserves_inventory() {
     client.redraw_side = false;
     client.redraw_icons = false;
     client.redraw_chat = false;
+    assert!(client.ensure_menu_slot(0));
     client.menu_action[0] = crate::client::MiniMenuAction::CLOSE_BUTTON;
     client.doAction(0);
     assert_eq!(
@@ -161,6 +162,7 @@ fn close_button_377_resets_continue_only_for_side_or_chat_layers() {
         client.chat_modal_id = chat;
         client.main_modal_id = main;
         client.resumed_pause_button = true;
+        assert!(client.ensure_menu_slot(0));
         client.menu_action[0] = crate::client::MiniMenuAction::CLOSE_BUTTON;
         client.doAction(0);
         assert_eq!(client.resumed_pause_button, side == -1 && chat == -1);
@@ -169,6 +171,7 @@ fn close_button_377_resets_continue_only_for_side_or_chat_layers() {
     let mut client = client();
     client.revision = crate::client::ClientRevision::R289;
     client.resumed_pause_button = true;
+    assert!(client.ensure_menu_slot(0));
     client.menu_action[0] = crate::client::MiniMenuAction::CLOSE_BUTTON;
     client.doAction(0);
     assert!(client.resumed_pause_button);

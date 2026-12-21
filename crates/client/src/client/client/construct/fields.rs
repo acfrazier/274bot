@@ -68,11 +68,11 @@ pub(super) struct MenuParts {
 
 fn menu_parts() -> MenuParts {
     MenuParts {
-        menu_option: vec![String::new(); MENU_CAPACITY],
-        menu_action: vec![0; MENU_CAPACITY],
-        menu_param_a: vec![0; MENU_CAPACITY],
-        menu_param_b: vec![0; MENU_CAPACITY],
-        menu_param_c: vec![0; MENU_CAPACITY],
+        menu_option: Vec::new(),
+        menu_action: Vec::new(),
+        menu_param_a: Vec::new(),
+        menu_param_b: Vec::new(),
+        menu_param_c: Vec::new(),
     }
 }
 

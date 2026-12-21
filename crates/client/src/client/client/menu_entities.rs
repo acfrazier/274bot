@@ -5,11 +5,49 @@ mod entities;
 mod scene;
 
 impl Client {
+    pub fn ensure_menu_slot(&mut self, index: usize) -> bool {
+        if index >= MENU_CAPACITY {
+            return false;
+        }
+        let len = index + 1;
+        self.menu_option.resize_with(len, String::new);
+        self.menu_action.resize(len, 0);
+        self.menu_param_a.resize(len, 0);
+        self.menu_param_b.resize(len, 0);
+        self.menu_param_c.resize(len, 0);
+        true
+    }
+
+    pub fn set_menu_entry(
+        &mut self,
+        index: usize,
+        option: Option<String>,
+        action: i32,
+        a: i32,
+        b: i32,
+        c: i32,
+    ) -> bool {
+        if !self.ensure_menu_slot(index) {
+            return false;
+        }
+        if let Some(option) = option {
+            self.menu_option[index] = option;
+        }
+        self.menu_action[index] = action;
+        self.menu_param_a[index] = a;
+        self.menu_param_b[index] = b;
+        self.menu_param_c[index] = c;
+        true
+    }
+
     pub(crate) fn push_option(&mut self, option: String, action: i32, a: i32, b: i32, c: i32) {
         if self.menu_num_entries as usize >= MENU_CAPACITY {
             return;
         }
         let index = self.menu_num_entries as usize;
+        if !self.ensure_menu_slot(index) {
+            return;
+        }
         self.menu_option[index] = option;
         self.menu_action[index] = action;
         self.menu_param_a[index] = a;
@@ -323,5 +361,48 @@ impl Client {
         } else {
             delta
         }
+    }
+}
+
+#[cfg(test)]
+mod menu_lazy_tests {
+    use super::*;
+
+    #[test]
+    fn menu_vectors_grow_on_demand_up_to_capacity() {
+        let mut client = Client::from_shared_with_revision(
+            ClientConfig {
+                host: String::new(),
+                port: 0,
+                cache_dir: String::new(),
+                members: true,
+                lowmem: false,
+            },
+            Arc::new(crate::config::Cache::default()),
+            Arc::new(Vec::new()),
+            Arc::new(Vec::new()),
+            ClientRevision::R377,
+        );
+        assert_eq!(client.menu_option.capacity(), 0);
+        assert_eq!(client.menu_action.capacity(), 0);
+        assert_eq!(client.menu_param_a.capacity(), 0);
+        assert_eq!(client.menu_param_b.capacity(), 0);
+        assert_eq!(client.menu_param_c.capacity(), 0);
+        for index in 0..MENU_CAPACITY {
+            client.push_option(format!("option {index}"), index as i32, 1, 2, 3);
+        }
+        assert_eq!(client.menu_num_entries as usize, MENU_CAPACITY);
+        assert_eq!(client.menu_option.len(), MENU_CAPACITY);
+        assert_eq!(client.menu_action.len(), MENU_CAPACITY);
+        assert_eq!(client.menu_param_a.len(), MENU_CAPACITY);
+        assert_eq!(client.menu_param_b.len(), MENU_CAPACITY);
+        assert_eq!(client.menu_param_c.len(), MENU_CAPACITY);
+        assert_eq!(
+            client.menu_option[MENU_CAPACITY - 1],
+            format!("option {}", MENU_CAPACITY - 1)
+        );
+        client.push_option("overflow".into(), 0, 0, 0, 0);
+        assert_eq!(client.menu_num_entries as usize, MENU_CAPACITY);
+        assert!(!client.ensure_menu_slot(MENU_CAPACITY));
     }
 }

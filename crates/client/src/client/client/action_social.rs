@@ -47,7 +47,9 @@ impl Client {
     fn do_action_social_list(&mut self, option_id: i32, action: i32) {
         // TS 9226-9240: the `@whi@`-tagged option name resolves to the
         // userhash of the target player.
-        let option = self.menu_option[option_id as usize].clone();
+        let Some(option) = self.menu_option.get(option_id as usize).cloned() else {
+            return;
+        };
         let Some(tag) = option.find("@whi@") else {
             return;
         };
@@ -66,7 +68,9 @@ impl Client {
     fn do_action_message_private(&mut self, option_id: i32) {
         // TS 9242-9266: open the PM social prompt only when the
         // resolved friend is online (`friendNodeId > 0`).
-        let option = self.menu_option[option_id as usize].clone();
+        let Some(option) = self.menu_option.get(option_id as usize).cloned() else {
+            return;
+        };
         if let Some(tag) = option.find("@whi@") {
             let userhash = JString::to_userhash(option[tag + 5..].trim()) as i64;
             let mut friend = -1;
