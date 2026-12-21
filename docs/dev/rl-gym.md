@@ -9,7 +9,7 @@
 274bot ships three RL pieces: a lockstep Gym server, an observation and action
 contract, and a pure-Rust policy runner. The trainer itself is not in this
 repository. You bring your own (PyTorch, JAX, anything that can speak JSON lines
-and write a small binary file). Two trained `RLG2` policies also ship inside
+and write a small binary file). Two trained `RLG3` policies also ship inside
 builds with the `neural-combat` feature, which is on by default; see
 [Bundled policies and neural combat](#bundled-policies-and-neural-combat).
 
@@ -354,17 +354,17 @@ A build with the `neural-combat` cargo feature (on by default in `host-play`,
 `frontend-core`, `script-luau`, `panel` and `tui`, so default and release builds
 include it; `--no-default-features` leaves it out) compiles two GRU
 checkpoints into the binary from `crates/host/models/`: `pve_general_gru.rlg`
-(`RLG3`, 2,806,240 bytes, `H = 256`, 701,556 parameters) and
-`pvp_wildy_swarm_gru.rlg` (`RLG2`, 2,785,756 bytes, `H = 256`, 696,436
-parameters). No Python and no file path are needed at run time.
+and `pvp_wildy_swarm_gru.rlg` (each `RLG3`, 2,806,240 bytes, `H = 256`,
+701,556 parameters over 288-float `ObsV3`). No Python and no file path are
+needed at run time.
 
 | Key | File | Trained for |
 | --- | --- | --- |
 | blank, `pve`, `bundled:pve` | `pve_general_gru.rlg` | General & 10–99 HP low-level combat, Base-40 quest bosses (`RLG3` / `ObsV3`), the Kalphite Queen team, the King Black Dragon and all seven rev-289 random-event Guardians. |
-| `pvp`, `bundled:pvp` | `pvp_wildy_swarm_gru.rlg` | 1v1 tribrid duels and 2v2 / 4v4 Wilderness swarms (`RLG2`). |
+| `pvp`, `bundled:pvp` | `pvp_wildy_swarm_gru.rlg` | 1v1 tribrid duels and 2v2 / 4v4 Wilderness swarms (`RLG3` / `ObsV3`). |
 
 Keys are ASCII case-insensitive and ignore surrounding spaces. Any other text
-is read as the path of an `RLG2` or `RLG1` file. A cache shares one decoded
+is read as the path of an `RLG3`, `RLG2` or `RLG1` file. A cache shares one decoded
 `GruPolicy` between all bots that use the same checkpoint (keyed by canonical
 path metadata and the SHA-256 of the weights), so a four-bot raid holds one
 2.7 MB weight buffer.
@@ -409,6 +409,34 @@ NPC delegations always leave `OutOfPrayer` off. Their Hitpoints ripcords scale
 with maximum Hitpoints, so a low-level account with no food does not leave on
 tick 0, and a native fight skips the percentage ripcord when maximum Hitpoints
 is below 30 or the account starts at half Hitpoints or less.
+
+### Bundled model lineage
+
+Both bundled `RLG3` models descend from a single Wilderness escape prototype
+and split into dedicated PvP and PvE branches after 1-tick NH tribrid
+self-play:
+
+```text
+WildyEscape-v0 / v1 (RLP1 MLP) — fleeing a scripted PKer; closed the Lumbridge death-teleport loophole
+  -> WildyEscape-v2 (RLP1 MLP) — multi-style overhead prayer switching (Melee / Ranged / Magic / Hybrid)
+  -> WildyPvP-v1 (RLP1 MLP) — first 2-agent competitive self-play
+  -> WildyPvP-v2 -> v2.1 (RLG1 GRU) — recurrent GRU + AlphaStar-style exploiter league
+  -> WildyPvP-v3 (RLG2 GRU, 51 logits) — 2005 1-tick NH tribrid + 3-style exploiter league
+       |
+       +-> [PvP branch]
+       |     WildySwarm-v1 (RLG2) — 2v2 multi-bot Wilderness swarm + FriendlySet + 1v1 retention (3.69M steps)
+       |       -> WildySwarm-v3-S2 (RLG3 / ObsV3) — zero-init 605->625 warm-start, low-LR tight-clip PPO
+       |       -> bundled pvp_wildy_swarm_gru.rlg — 0.50 linear model soup (75k + 150k checkpoints)
+       |
+       +-> [PvE branch]
+             KalphiteQueen-v1 (RLG2) — 4-bot cooperative KQ raid
+               -> PveGeneral-v1 (RLG2) — unified PvM + Random-Event Guardians + KQ + KBD
+               -> PveBase40Quest-v2 (RLG2) — Base-40 rev-289 quest bosses + KQ / KBD / Guardian retention
+               -> PveGeneral-v3-S2 (RLG3 / ObsV3) — scale-invariant ratios, 10-HP low-HP family, unconflated threats
+               -> bundled pve_general_gru.rlg — + two weight-space circuits on reclaimed LayerNorm-balanced pairs:
+                    Circuit #1 (enc[244,159] -> gru[40,144] -> actor[180,225]): overhead-active prayer-potion sip
+                    Circuit #2 (enc[59,89]   -> gru[189,58] -> actor[21,2]):   unprotected scale-invariant low-HP eat
+```
 
 ## Hard-won lessons
 
