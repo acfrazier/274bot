@@ -242,7 +242,7 @@ pub struct Guardian {
     clean_pass: Option<CleanPassKey>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct CleanPassKey {
     tick: u32,
     npc_gen: u64,
@@ -252,6 +252,7 @@ struct CleanPassKey {
     chat_gen: u64,
     iface_gen: u64,
     varp_gen: u64,
+    loc_key: api::snapshot::state::LocRowsKey,
     tile: Option<(i32, i32, i32)>,
     ingame: bool,
     scene_state: i32,
@@ -265,9 +266,10 @@ struct CleanPassKey {
 }
 
 impl CleanPassKey {
-    fn from_frame(snap: &GameSnapshot, settings: &ProfileSettings) -> Self {
+    fn from_frame(snap: &GameSnapshot, settings: &ProfileSettings) -> Option<Self> {
+        let loc_key = snap.loc.key?;
         let gens = snap.gens();
-        Self {
+        Some(Self {
             tick: snap.tick(),
             npc_gen: gens.npc,
             inv_gen: gens.inv,
@@ -276,6 +278,7 @@ impl CleanPassKey {
             chat_gen: gens.chat,
             iface_gen: gens.iface,
             varp_gen: gens.varp,
+            loc_key,
             tile: snap.tile(),
             ingame: snap.ingame(),
             scene_state: snap.scene_state(),
@@ -286,7 +289,7 @@ impl CleanPassKey {
             chat_len: snap.chat_lines().len(),
             random_events: settings.random_events,
             lamp_auto: settings.lamp_auto,
-        }
+        })
     }
 }
 
@@ -532,7 +535,7 @@ impl Guardian {
         let fresh = self.last_tick != game_tick;
         let pass_key = CleanPassKey::from_frame(tick.snap, tick.settings);
         #[cfg(not(feature = "live-probe"))]
-        if !fresh && self.is_idle_clean() && self.clean_pass == Some(pass_key) {
+        if !fresh && pass_key.is_some() && self.is_idle_clean() && self.clean_pass == pass_key {
             return RandomStatus::default();
         }
         let active = tick.snap.ingame() && tick.snap.scene_state() == SCENE_READY;
@@ -591,7 +594,7 @@ impl Guardian {
         );
         self.clean_pass =
             if ev.is_none() && self.is_idle_clean() && status == RandomStatus::default() {
-                Some(pass_key)
+                pass_key
             } else {
                 None
             };
