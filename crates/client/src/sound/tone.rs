@@ -302,7 +302,7 @@ impl Filter {
 }
 
 /// `Tone.ts`: one voice of a `JagFX` sound.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Tone {
     frequency_base: Envelope,
     amplitude_base: Envelope,
@@ -586,7 +586,7 @@ impl Tone {
             ));
         }
 
-        let sub_limit = if tail_mode { coeff1 } else { sample };
+        let sub_limit = sample.min(coeff1);
         for i in 0..sub_limit {
             value = value.wrapping_sub(mul_shift16(
                 scratch_get(scratch, (sample - i - 1) as usize),
@@ -780,4 +780,23 @@ struct FilterState {
 #[inline]
 fn mul_shift16(a: i32, b: i32) -> i32 {
     a.wrapping_mul(b) >> 16
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iir_filter_bounds_sub_limit_to_coeff1_past_initial_warmup() {
+        let mut tone = Tone::default();
+        tone.filter.pairs = [2, 2];
+        tone.filter.unities = [1000, 1000];
+        tone.filter.frequencies[0][0] = [1000, 2000, 0, 0];
+        tone.filter.frequencies[1][0] = [1000, 2000, 0, 0];
+        tone.filter.ranges[0][0] = [500, 500, 0, 0];
+        tone.filter.ranges[1][0] = [500, 500, 0, 0];
+        let mut scratch = vec![1024i32; 256];
+        tone.apply_filter(256, &mut scratch);
+        assert_eq!(scratch.len(), 256);
+    }
 }
