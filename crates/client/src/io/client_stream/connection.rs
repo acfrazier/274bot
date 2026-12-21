@@ -105,8 +105,6 @@ pub(super) fn tcp_write(
     len: usize,
     bytes_out: &AtomicU64,
 ) -> io::Result<()> {
-    let mut overflow = false;
-    let mut queued = 0u64;
     {
         let mut st = lock(&t.shared);
         if st.dummy {
@@ -116,25 +114,17 @@ pub(super) fn tcp_write(
             st.ioerror = false;
             return Err(io::Error::other("Error in writer thread"));
         }
-        let limit = BUF_SIZE - 100;
-        for &b in &buf[..len] {
-            st.buf.push_back(b);
-            queued += 1;
-            if st.buf.len() >= limit {
-                overflow = true;
-                break;
-            }
+        if st.buf.len().saturating_add(len) >= BUF_SIZE - 100 {
+            return Err(io::Error::other("buffer overflow"));
         }
-        if queued > 0 {
+        st.buf.extend(&buf[..len]);
+        if len > 0 {
             st.writer = true;
         }
     }
-    bytes_out.fetch_add(queued, Ordering::Relaxed);
-    if queued > 0 {
+    if len > 0 {
+        bytes_out.fetch_add(len as u64, Ordering::Relaxed);
         notify_writer(&t.writer);
-    }
-    if overflow {
-        return Err(io::Error::other("buffer overflow"));
     }
     Ok(())
 }

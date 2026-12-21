@@ -508,6 +508,9 @@ impl ClientStream {
 
 impl Drop for ClientStream {
     fn drop(&mut self) {
+        if let Some(cancel) = self.cancel.take() {
+            cancel.detach();
+        }
         if let Inner::Tcp(t) = &mut self.inner {
             close_writer(&t.writer);
         }
