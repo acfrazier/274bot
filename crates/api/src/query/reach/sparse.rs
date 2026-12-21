@@ -222,6 +222,7 @@ pub struct SparseBitset {
     grid: ChunkGrid,
     slots: Vec<u32>,
     chunks: Vec<[u64; CHUNK_EDGE]>,
+    stamp: u64,
 }
 
 impl SparseBitset {
@@ -242,10 +243,12 @@ impl SparseBitset {
             }
         })?;
         chunks.shrink_to_fit();
+        let stamp = compute_stamp(grid, &slots, &chunks);
         Ok(Self {
             grid,
             slots,
             chunks,
+            stamp,
         })
     }
 
@@ -303,19 +306,32 @@ impl SparseBitset {
             + self.chunks.capacity() * size_of::<[u64; CHUNK_EDGE]>()
     }
 
-    /// A cheap content fingerprint for cache keys: the layout, the slot
-    /// count, and the first and last mixed chunks.
+    /// Precomputed content fingerprint over layout, every slot index, and every chunk.
+    #[inline]
     pub fn stamp(&self) -> u64 {
-        let mut h = (self.slots.len() as u64) ^ ((self.chunks.len() as u64) << 32);
-        h ^= (self.grid.width as u64).wrapping_mul(0x9E37_79B9) ^ (self.grid.height as u64) << 16;
-        for chunk in [self.chunks.get(2), self.chunks.last()]
-            .into_iter()
-            .flatten()
-        {
-            h = h.rotate_left(17) ^ chunk.iter().fold(0u64, |acc, &w| acc.rotate_left(5) ^ w);
-        }
-        h
+        self.stamp
     }
+}
+
+fn mix64(acc: u64, value: u64) -> u64 {
+    (acc ^ value).wrapping_mul(0x0000_0100_0000_01B3)
+}
+
+fn compute_stamp(grid: ChunkGrid, slots: &[u32], chunks: &[[u64; CHUNK_EDGE]]) -> u64 {
+    let mut h = 0xCBF2_9CE4_8422_2325u64;
+    h = mix64(h, grid.width as u64);
+    h = mix64(h, grid.height as u64);
+    h = mix64(h, grid.levels as u64);
+    h = mix64(h, slots.len() as u64);
+    for &slot in slots {
+        h = mix64(h, u64::from(slot));
+    }
+    for chunk in chunks.iter().skip(2) {
+        for &word in chunk {
+            h = mix64(h, word);
+        }
+    }
+    h
 }
 
 #[cfg(test)]

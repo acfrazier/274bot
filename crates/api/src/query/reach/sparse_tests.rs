@@ -86,3 +86,12 @@ fn sparse_bitset_rejects_short_payload() {
     let grid = ChunkGrid::new(64, 64, 4);
     assert!(SparseBitset::from_words(grid, &[0; 10]).is_none());
 }
+
+#[test]
+fn empty_and_full_sparse_bitsets_produce_distinct_stamps() {
+    let grid = ChunkGrid::new(64, 64, 4);
+    let words = grid.cells().div_ceil(64);
+    let empty = SparseBitset::from_words(grid, &vec![0u64; words]).expect("empty bitset");
+    let full = SparseBitset::from_words(grid, &vec![u64::MAX; words]).expect("full bitset");
+    assert_ne!(empty.stamp(), full.stamp());
+}

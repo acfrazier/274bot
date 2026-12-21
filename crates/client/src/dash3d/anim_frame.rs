@@ -445,12 +445,12 @@ impl AnimFrame {
         if let Some(frame) = stored(id) {
             return Some(frame);
         }
-        let path = LAZY_ANIMS
-            .lock()
-            .expect("lazy anim snapshot lock poisoned")
-            .take();
-        if let Some(path) = path {
-            let _ = crate::unpack::load_records(&path, |_id, raw| AnimFrame::unpack(raw));
+        {
+            let mut guard = LAZY_ANIMS.lock().expect("lazy anim snapshot lock poisoned");
+            if let Some(path) = guard.as_ref() {
+                let _ = crate::unpack::load_records(path, |_id, raw| AnimFrame::unpack(raw));
+                *guard = None;
+            }
         }
         stored(id)
     }

@@ -50,16 +50,16 @@ impl Model {
     }
 
     fn ensure_lazy_snapshot_loaded() {
-        let path = LAZY_MODELS
+        let mut guard = LAZY_MODELS
             .lock()
-            .expect("lazy model snapshot lock poisoned")
-            .take();
-        let Some(path) = path else {
+            .expect("lazy model snapshot lock poisoned");
+        let Some(path) = guard.as_ref() else {
             return;
         };
-        let _ = crate::unpack::load_records(&path, |id, raw| {
+        let _ = crate::unpack::load_records(path, |id, raw| {
             Model::unpack(id as i32, Some(raw));
         });
+        *guard = None;
     }
 
     pub fn init(total: i32, provider: Box<dyn ModelProvider + Send>) {

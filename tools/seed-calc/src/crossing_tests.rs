@@ -45,14 +45,7 @@ fn fixture_world() -> NavWorld {
         }
     }
     let (walk, blocked) = pack_walk(&flags);
-    let collision = WorldCollision {
-        origin,
-        width,
-        height,
-        walk,
-        blocked,
-        flags: None,
-    };
+    let collision = WorldCollision::from_dense(origin, width, height, &walk, &blocked, None);
     let zones = [9]
         .into_iter()
         .map(|x| Zone::npc(tile(x, 1), 0, ZoneClass::Always, u16::MAX, 0))
@@ -402,14 +395,7 @@ fn crossing_uses_377_tables_for_377_only_npc_and_does_not_fall_back_to_289() {
         }
     }
     let (walk, blocked) = pack_walk(&flags);
-    let collision = WorldCollision {
-        origin,
-        width,
-        height,
-        walk,
-        blocked,
-        flags: None,
-    };
+    let collision = WorldCollision::from_dense(origin, width, height, &walk, &blocked, None);
     let zones = vec![Zone::npc(tile(9, 1), 0, ZoneClass::Always, u16::MAX, 0)];
     let mut graph = TransportGraph::default();
     graph.zones = Some(
@@ -481,14 +467,7 @@ fn crossing_refuses_289_pack_under_377_tables_when_zone_kind_disagrees() {
         }
     }
     let (walk, blocked) = pack_walk(&flags);
-    let collision = WorldCollision {
-        origin,
-        width,
-        height,
-        walk,
-        blocked,
-        flags: None,
-    };
+    let collision = WorldCollision::from_dense(origin, width, height, &walk, &blocked, None);
     let zones = vec![Zone::npc(tile(9, 1), 0, ZoneClass::Always, u16::MAX, 0)];
     let mut graph = TransportGraph::default();
     graph.zones = Some(
