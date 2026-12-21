@@ -3,7 +3,8 @@
 // unpack share one private `AnimBase` allocation (matching TS object share).
 // `get` returns a fully owned public clone so the store lock and private
 // Arc never leak into callers.
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Arc, LazyLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::dash3d::anim_base::AnimBase;
 use crate::io::Packet;
@@ -45,18 +46,29 @@ struct PrivateStore {
     opaque: Vec<bool>,
 }
 
-// Process-wide by design: the decoded frame tables are the TS `AnimFrame`
-// statics shared by every client; the data is immutable once `unpack`ed, so
-// the `Mutex` only serialises concurrent access (see `Model::STORE`).
-static STORE: LazyLock<Mutex<PrivateStore>> = LazyLock::new(|| {
-    Mutex::new(PrivateStore {
+const DELAY_TABLE_LEN: usize = 65_536;
+const ABSENT_DELAY: i32 = i32::MIN;
+
+static STORE: LazyLock<RwLock<PrivateStore>> = LazyLock::new(|| {
+    RwLock::new(PrivateStore {
         list: Vec::new(),
         opaque: Vec::new(),
     })
 });
 
-fn store() -> MutexGuard<'static, PrivateStore> {
-    STORE.lock().expect("anim frame store lock poisoned")
+static DELAYS: LazyLock<Box<[AtomicI32]>> = LazyLock::new(|| {
+    (0..DELAY_TABLE_LEN)
+        .map(|_| AtomicI32::new(ABSENT_DELAY))
+        .collect::<Vec<_>>()
+        .into_boxed_slice()
+});
+
+fn store_read() -> RwLockReadGuard<'static, PrivateStore> {
+    STORE.read().expect("anim frame store lock poisoned")
+}
+
+fn store_write() -> RwLockWriteGuard<'static, PrivateStore> {
+    STORE.write().expect("anim frame store lock poisoned")
 }
 
 impl PrivateFrame {
@@ -285,6 +297,9 @@ fn process_frame(
     };
 
     s.list[id as usize] = Some(frame);
+    if let Some(slot) = DELAYS.get(id as usize) {
+        slot.store(delay, Ordering::Release);
+    }
 }
 
 impl AnimFrame {
@@ -293,7 +308,7 @@ impl AnimFrame {
     /// Grow-only: a later client's `maininit` must not drop already-unpacked
     /// frames (the store is process-wide).
     pub fn init(total: i32) {
-        let mut s = store();
+        let mut s = store_write();
         let need = total as usize + 1;
         if s.list.len() < need {
             s.list.resize(need, None);
@@ -310,10 +325,7 @@ impl AnimFrame {
         let total = packets.head.g2();
         let mut state = TransformState::new();
 
-        let mut s = store();
-        // `total` is the number of frames in this archive entry, not the
-        // global frame-id space. Cube seq 1133's first frame is 8483.
-        // Grow to fit each `id` (and keep `opaque` in lockstep).
+        let mut s = store_write();
         if s.list.len() < total as usize + 1 {
             s.list.resize(total as usize + 1, None);
         }
@@ -328,19 +340,23 @@ impl AnimFrame {
     /// frame (the store is process-wide, so callers cannot hold a borrow).
     /// The private Arc is not retained on the result.
     pub fn get(id: i32) -> Option<AnimFrame> {
-        let s = store();
+        let s = store_read();
         s.list
             .get(id as usize)
             .and_then(Option::as_ref)
             .map(PrivateFrame::to_public)
     }
 
-    /// Read only the delay under the store lock, without cloning transforms.
-    /// Look up each time so later archive publication remains visible.
+    /// Lock-free delay lookup populated during `unpack`.
     pub(crate) fn delay(id: i32) -> Option<i32> {
-        let s = store();
+        let index = usize::try_from(id).ok()?;
+        if let Some(slot) = DELAYS.get(index) {
+            let value = slot.load(Ordering::Acquire);
+            return (value != ABSENT_DELAY).then_some(value);
+        }
+        let s = store_read();
         s.list
-            .get(id as usize)
+            .get(index)
             .and_then(Option::as_ref)
             .map(|frame| frame.delay)
     }
@@ -499,11 +515,9 @@ mod tests {
         assert_eq!(base_a.labels, base_b.labels);
         assert_eq!(base_a.size, base_b.size);
 
-        // Transparency group marks the frame non-opaque.
         {
-            let s = store();
+            let s = store_read();
             assert_eq!(s.opaque.get(ID_A as usize).copied(), Some(false));
-            // Frame B never hit the transparency group.
             assert_eq!(s.opaque.get(ID_B as usize).copied(), Some(true));
         }
 
@@ -690,7 +704,7 @@ mod tests {
     const OWN_E: u16 = 43014;
 
     fn private_base(id: i32) -> Option<Arc<AnimBase>> {
-        let s = store();
+        let s = store_read();
         s.list
             .get(id as usize)
             .and_then(Option::as_ref)

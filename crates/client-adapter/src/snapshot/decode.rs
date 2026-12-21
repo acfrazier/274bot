@@ -94,6 +94,16 @@ fn copy_text(dst: &mut Option<String>, src: Option<&str>) {
     }
 }
 
+fn copy_actions(dst: &mut Vec<Option<String>>, src: &[Option<String>]) {
+    dst.truncate(src.len());
+    for (slot, action) in dst.iter_mut().zip(src.iter()) {
+        copy_text(slot, action.as_deref());
+    }
+    for action in src.iter().skip(dst.len()) {
+        dst.push(action.clone());
+    }
+}
+
 #[derive(Default)]
 struct ActorText {
     name: Option<String>,
@@ -109,7 +119,7 @@ impl ActorText {
         overhead: Option<&str>,
     ) -> Self {
         copy_text(&mut self.name, name);
-        actions.clone_into(&mut self.actions);
+        copy_actions(&mut self.actions, actions);
         copy_text(&mut self.overhead_text, overhead);
         self
     }

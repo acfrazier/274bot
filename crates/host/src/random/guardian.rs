@@ -239,6 +239,55 @@ pub struct Guardian {
     episode_fight: bool,
     /// The actor of the Fight child the claim source holds.
     fight_open: Option<(usize, Option<usize>)>,
+    clean_pass: Option<CleanPassKey>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CleanPassKey {
+    tick: u32,
+    npc_gen: u64,
+    inv_gen: u64,
+    scene_gen: u64,
+    player_gen: u64,
+    chat_gen: u64,
+    iface_gen: u64,
+    varp_gen: u64,
+    tile: Option<(i32, i32, i32)>,
+    ingame: bool,
+    scene_state: i32,
+    npc_len: usize,
+    loc_len: usize,
+    ground_len: usize,
+    inv_len: usize,
+    chat_len: usize,
+    random_events: bool,
+    lamp_auto: bool,
+}
+
+impl CleanPassKey {
+    fn from_frame(snap: &GameSnapshot, settings: &ProfileSettings) -> Self {
+        let gens = snap.gens();
+        Self {
+            tick: snap.tick(),
+            npc_gen: gens.npc,
+            inv_gen: gens.inv,
+            scene_gen: gens.scene,
+            player_gen: gens.player,
+            chat_gen: gens.chat,
+            iface_gen: gens.iface,
+            varp_gen: gens.varp,
+            tile: snap.tile(),
+            ingame: snap.ingame(),
+            scene_state: snap.scene_state(),
+            npc_len: snap.npcs().len(),
+            loc_len: snap.locs().len(),
+            ground_len: snap.ground_items().len(),
+            inv_len: snap.inv().len(),
+            chat_len: snap.chat_lines().len(),
+            random_events: settings.random_events,
+            lamp_auto: settings.lamp_auto,
+        }
+    }
 }
 
 impl Default for Guardian {
@@ -296,6 +345,7 @@ impl Guardian {
             fight_spent: None,
             episode_fight: false,
             fight_open: None,
+            clean_pass: None,
         }
     }
 
@@ -460,6 +510,17 @@ impl Guardian {
         })
     }
 
+    fn is_idle_clean(&self) -> bool {
+        self.active.is_none()
+            && self.sig.is_none()
+            && self.evade.is_none()
+            && self.cooldown.is_empty()
+            && self.plant_ignored.is_empty()
+            && self.fight_spent.is_none()
+            && self.fight_open.is_none()
+            && self.tool_onset.is_none()
+    }
+
     /// Host-play supplies the live policy map and selected content through
     /// this context, without copying either into the static profile.
     pub fn tick_with_live_policies<D: Driver>(
@@ -469,6 +530,11 @@ impl Guardian {
         let LiveTick { driver, knock, .. } = tick;
         let game_tick = tick.snap.tick() as u64;
         let fresh = self.last_tick != game_tick;
+        let pass_key = CleanPassKey::from_frame(tick.snap, tick.settings);
+        #[cfg(not(feature = "live-probe"))]
+        if !fresh && self.is_idle_clean() && self.clean_pass == Some(pass_key) {
+            return RandomStatus::default();
+        }
         let active = tick.snap.ingame() && tick.snap.scene_state() == SCENE_READY;
         let ctx = pass::Ctx {
             snap: tick.snap,
@@ -523,6 +589,12 @@ impl Guardian {
             tick.settings,
             tick.now_ms,
         );
+        self.clean_pass =
+            if ev.is_none() && self.is_idle_clean() && status == RandomStatus::default() {
+                Some(pass_key)
+            } else {
+                None
+            };
         #[cfg(feature = "live-probe")]
         let status = {
             let mut status = status;

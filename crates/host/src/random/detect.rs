@@ -144,12 +144,48 @@ pub fn detect_scene(
             return Some(ev);
         }
     }
-    for loc in snap.locs() {
+    detect_scene_loc_hazard(snap)
+}
+
+fn detect_scene_loc_hazard(snap: &GameSnapshot) -> Option<DetectedRandom> {
+    use std::cell::RefCell;
+    use std::sync::{Arc, Weak};
+
+    type LocHazardCacheEntry = (Weak<Vec<api::snapshot::LocView>>, Option<&'static str>);
+
+    thread_local! {
+        static LAST_LOC_HAZARD: RefCell<Option<LocHazardCacheEntry>> = const { RefCell::new(None) };
+    }
+
+    let rows = &snap.loc.rows;
+    let cached = LAST_LOC_HAZARD.with(|cell| {
+        let borrow = cell.borrow();
+        let (weak, hazard) = borrow.as_ref()?;
+        let stored = weak.upgrade()?;
+        Arc::ptr_eq(&stored, rows).then_some(*hazard)
+    });
+    let hazard = match cached {
+        Some(hit) => hit,
+        None => {
+            let found = scan_loc_hazard_name(rows);
+            LAST_LOC_HAZARD.with(|cell| {
+                *cell.borrow_mut() = Some((Arc::downgrade(rows), found));
+            });
+            found
+        }
+    };
+    hazard.map(|name| no_npc_event(RandomKind::Hazard, name))
+}
+
+fn scan_loc_hazard_name(locs: &[api::snapshot::LocView]) -> Option<&'static str> {
+    for loc in locs {
         let Some(raw) = loc.name.as_deref() else {
             continue;
         };
-        if let Some(ev) = loc_event(raw) {
-            return Some(ev);
+        for &(source, display) in &HAZARD_LOCS {
+            if matches_lower_name(raw, source) {
+                return Some(display.unwrap_or(source));
+            }
         }
     }
     None
@@ -194,16 +230,6 @@ fn npc_event(
             ours: true,
             npc_index: Some(npc.index),
         });
-    }
-    None
-}
-
-/// One loc pass candidate: the hazard names, in the spec's pack order.
-fn loc_event(raw: &str) -> Option<DetectedRandom> {
-    for &(source, display) in &HAZARD_LOCS {
-        if matches_lower_name(raw, source) {
-            return Some(no_npc_event(RandomKind::Hazard, display.unwrap_or(source)));
-        }
     }
     None
 }
