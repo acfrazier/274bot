@@ -215,14 +215,7 @@ fn synthetic_legends_world() -> (WorldCollision, TransportGraph, Vec<BankStand>)
         2 * plane_len + ((3379 - origin.z) as usize) * width + (2732 - origin.x) as usize;
     flags[booth_idx] = SQ_BLOCKED;
     let (walk, blocked) = pack_walk(&flags);
-    let collision = WorldCollision {
-        origin,
-        width,
-        height,
-        walk,
-        blocked,
-        flags: None,
-    };
+    let collision = WorldCollision::from_dense(origin, width, height, &walk, &blocked, None);
     let mut builder = TransportGraphBuilder::default();
     let gate_at = WorldTile {
         x: 2729,

@@ -20,14 +20,7 @@ fn bake(width: usize, height: usize, extras: &[(i32, i32, u32)]) -> WorldCollisi
     let mut flags = vec![0u32; 4 * plane.len()];
     flags[..plane.len()].copy_from_slice(&plane);
     let (walk, blocked) = nav_planner::collision::pack_walk(&flags);
-    WorldCollision {
-        origin: tile(0, 0, 0),
-        width,
-        height,
-        walk,
-        blocked,
-        flags: None,
-    }
+    WorldCollision::from_dense(tile(0, 0, 0), width, height, &walk, &blocked, None)
 }
 
 fn edge(kind: TransportKind, at: WorldTile, to: WorldTile, loc_id: i32) -> TransportEdge {

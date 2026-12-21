@@ -85,8 +85,7 @@ impl UpgradeHome {
 fn seed_profile_cache(root: &Path) {
     let cache = root.join("cache");
     std::fs::create_dir_all(&cache).unwrap();
-    let source =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/profile");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/profile");
     for name in [
         "title",
         "config",
@@ -119,14 +118,7 @@ fn seed_resources(root: &Path) -> PathBuf {
         level: 0,
     };
     let (walk, blocked) = pack_walk(&[0; 8]);
-    let collision = WorldCollision {
-        origin,
-        width: 2,
-        height: 1,
-        walk,
-        blocked,
-        flags: None,
-    };
+    let collision = WorldCollision::from_dense(origin, 2, 1, &walk, &blocked, None);
     let atlas = ReachabilityAtlas::unlabeled(&collision).unwrap();
     let reach = nav_bake::pack::encode_reach_sidecar(origin, 2, 1, &[0u64]);
     let canlight = nav_bake::pack::encode_canlight_sidecar(origin, 2, 1, &[0u64]);

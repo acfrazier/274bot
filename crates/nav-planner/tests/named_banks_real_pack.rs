@@ -109,14 +109,7 @@ fn resolve_in_world_prefers_open_lobby_over_sealed_teller_enclosure() {
     set_flag(3005, 3006, WALL_SOUTH);
 
     let (walk, blocked) = pack_walk(&flags);
-    let collision = WorldCollision {
-        origin,
-        width,
-        height,
-        walk,
-        blocked,
-        flags: None,
-    };
+    let collision = WorldCollision::from_dense(origin, width, height, &walk, &blocked, None);
 
     let placements = [
         BankPlacement {

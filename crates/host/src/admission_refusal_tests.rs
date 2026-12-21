@@ -20,14 +20,7 @@ fn tiny_world() -> NavWorld {
     };
     let (walk, blocked) = nav_planner::collision::pack_walk(&[0; 8]);
     NavWorld::from_parts(
-        nav_planner::collision::WorldCollision {
-            origin,
-            width: 2,
-            height: 1,
-            walk,
-            blocked,
-            flags: None,
-        },
+        nav_planner::collision::WorldCollision::from_dense(origin, 2, 1, &walk, &blocked, None),
         Default::default(),
         Vec::new(),
     )

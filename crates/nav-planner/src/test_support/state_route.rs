@@ -90,14 +90,7 @@ pub fn closed_passage_world(
     flags[width - 2] = CollisionFlag::W_E as u32;
     flags[width - 1] = CollisionFlag::W_W as u32;
     let (walk, blocked) = pack_walk(&flags);
-    let collision = WorldCollision {
-        origin: stand,
-        width,
-        height: 1,
-        walk,
-        blocked,
-        flags: None,
-    };
+    let collision = WorldCollision::from_dense(stand, width, 1, &walk, &blocked, None);
     inward.at = takeoff;
     inward.takeoff = Some(takeoff);
     inward.dir = None;

@@ -97,14 +97,7 @@ fn build_collision(
         flags[lz * width + lx] |= flag;
     }
     let (walk, blocked) = pack_walk(&flags);
-    WorldCollision {
-        origin,
-        width,
-        height,
-        walk,
-        blocked,
-        flags: None,
-    }
+    WorldCollision::from_dense(origin, width, height, &walk, &blocked, None)
 }
 
 fn etceteria_fixture(extra: &[(i32, i32, u32)]) -> WorldCollision {
