@@ -1,4 +1,5 @@
 use super::*;
+use crate::lockstep_gym::obs_v3::OBS_V3_EXTRA_F32_LEN;
 use crate::lockstep_gym::{
     GymAction, MlpRng, Obs2196, PolicyError, ACTION_MASK_LEN, MLP_ILLEGAL_LOGIT, MLP_INPUT_DIM,
     OBS_BYTE_LEN, OBS_F32_LEN,
@@ -388,6 +389,131 @@ fn steady_state_gru_eval_reset_and_sample_perform_zero_heap_allocations() {
     assert_eq!(
         measured.count_total, 0,
         "expected 0 heap allocations during steady-state GruPolicy::eval + reset + sample_action, got {}",
+        measured.count_total
+    );
+}
+
+fn build_synthetic_rlg3_bytes(
+    hidden_dim: u32,
+    obs_f32_len: u32,
+    weight_fn: fn(usize) -> f32,
+) -> Vec<u8> {
+    let params = expected_gru_v3_param_count(hidden_dim as usize);
+    let mut raw = Vec::with_capacity(RLG3_HEADER_LEN + params * 4);
+    raw.extend_from_slice(&RLG3_MAGIC);
+    raw.extend_from_slice(&RLG_VERSION.to_le_bytes());
+    raw.extend_from_slice(&hidden_dim.to_le_bytes());
+    raw.extend_from_slice(&obs_f32_len.to_le_bytes());
+    for i in 0..params {
+        raw.extend_from_slice(&weight_fn(i).to_le_bytes());
+    }
+    raw
+}
+
+fn lift_rlg2_to_zero_init_rlg3_bytes(rlg2: &[u8]) -> Vec<u8> {
+    let hidden_dim = u32::from_le_bytes([rlg2[8], rlg2[9], rlg2[10], rlg2[11]]) as usize;
+    let src_floats: Vec<f32> = rlg2[RLG_HEADER_LEN..]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&c| f32::from_le_bytes(c))
+        .collect();
+
+    let mut out = Vec::with_capacity(RLG3_HEADER_LEN + expected_gru_v3_param_count(hidden_dim) * 4);
+    out.extend_from_slice(&RLG3_MAGIC);
+    out.extend_from_slice(&RLG_VERSION.to_le_bytes());
+    out.extend_from_slice(&(hidden_dim as u32).to_le_bytes());
+    out.extend_from_slice(&(OBS_V3_F32_LEN as u32).to_le_bytes());
+
+    let emb_len = 16 * 4;
+    for &v in &src_floats[..emb_len] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    let mut pos = emb_len;
+    for _ in 0..hidden_dim {
+        let row = &src_floats[pos..pos + MLP_INPUT_DIM];
+        for &v in &row[..OBS_F32_LEN] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        for _ in 0..(OBS_V3_F32_LEN - OBS_F32_LEN) {
+            out.extend_from_slice(&0.0f32.to_le_bytes());
+        }
+        for &v in &row[OBS_F32_LEN..] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        pos += MLP_INPUT_DIM;
+    }
+    for &v in &src_floats[pos..] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out
+}
+
+#[test]
+fn rlg3_round_trips_and_rejects_mismatched_obs_dim() {
+    let raw = build_synthetic_rlg3_bytes(32, OBS_V3_F32_LEN as u32, deterministic_gru_weight);
+    let policy = GruPolicy::from_bytes(&raw).expect("decode RLG3");
+    assert_eq!(policy.format_tag(), "RLG3");
+    assert!(policy.is_v3());
+    assert_eq!(policy.obs_f32_len(), OBS_V3_F32_LEN);
+    assert_eq!(policy.param_count(), expected_gru_v3_param_count(32));
+    assert_eq!(policy.to_bytes(), raw);
+
+    let bad = build_synthetic_rlg3_bytes(32, 268, deterministic_gru_weight);
+    assert!(matches!(
+        GruPolicy::from_bytes(&bad),
+        Err(PolicyError::InvalidObsDim {
+            expected: OBS_V3_F32_LEN,
+            got: 268
+        })
+    ));
+}
+
+#[test]
+fn rlg3_zero_init_warm_start_matches_rlg2_bit_for_bit_and_allocates_zero() {
+    let rlg2_raw = build_synthetic_rlg_bytes(64, deterministic_gru_weight);
+    let rlg3_raw = lift_rlg2_to_zero_init_rlg3_bytes(&rlg2_raw);
+    let p2 = GruPolicy::from_bytes(&rlg2_raw).expect("decode RLG2");
+    let p3 = GruPolicy::from_bytes(&rlg3_raw).expect("decode RLG3");
+
+    let obs2 = make_gru_probe_obs([true, false, true]);
+    let mut v3_bytes = *ObsV3::from_obs2196(&obs2).as_bytes();
+    for k in 0..OBS_V3_EXTRA_F32_LEN {
+        let off = (OBS_F32_LEN + k) * 4;
+        v3_bytes[off..off + 4].copy_from_slice(&(0.15 * (k as f32 + 1.0)).to_le_bytes());
+    }
+    let obs3 = ObsV3::from_bytes(&v3_bytes).expect("decode ObsV3");
+    let mut mask = [true; ACTION_MASK_LEN];
+    sanitize_pvp_duel_mask_v3(&obs3, &mut mask);
+
+    let mut s2 = p2.new_state();
+    let mut w2 = p2.new_scratch();
+    let mut s3 = p3.new_state();
+    let mut w3 = p3.new_scratch();
+    let mut s2_via_v3 = p2.new_state();
+    let mut w2_via_v3 = p2.new_scratch();
+
+    let measured = allocation_counter::measure(|| {
+        for _ in 0..8 {
+            let e2 = p2.eval(&obs2, &mask, &mut s2, &mut w2);
+            let e2_v3 = p2.eval_v3(&obs3, &mask, &mut s2_via_v3, &mut w2_via_v3);
+            let e3 = p3.eval_v3(&obs3, &mask, &mut s3, &mut w3);
+            assert_eq!(e2, e2_v3, "RLG2 via ObsV3 must be bit-identical to Obs2196");
+            for i in 0..ACTION_MASK_LEN {
+                assert!(
+                    (e2.raw_logits[i] - e3.raw_logits[i]).abs() < 1e-6,
+                    "logit[{i}] drift: {} vs {}",
+                    e2.raw_logits[i],
+                    e3.raw_logits[i]
+                );
+            }
+            assert!((e2.value - e3.value).abs() < 1e-6);
+            assert_eq!(e2.greedy_action, e3.greedy_action);
+        }
+    });
+    assert_eq!(
+        measured.count_total, 0,
+        "expected 0 heap allocations during steady-state RLG3 eval_v3, got {}",
         measured.count_total
     );
 }

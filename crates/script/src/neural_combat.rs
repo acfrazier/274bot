@@ -65,6 +65,10 @@ pub struct NeuralCombatConfig {
     /// Deterministic pre-policy safety exit triggers.
     #[serde(default)]
     pub ripcord: NeuralRipcord,
+    /// When `true`, mask out all equipment switches (`equip_op 1..=4`) so quest-required weapons
+    /// such as Silverlight or Excalibur remain equipped.
+    #[serde(default)]
+    pub lock_equip_switches: bool,
 }
 
 /// Alias matching the future Luau `api.combat.neural` seat argument vocabulary.
@@ -81,7 +85,14 @@ impl NeuralCombatConfig {
             max_ticks: None,
             seed: DEFAULT_NEURAL_COMBAT_SEED,
             ripcord: NeuralRipcord::default(),
+            lock_equip_switches: false,
         }
+    }
+
+    /// Lock equipment switches (`equip_op 1..=4`) for quest fights requiring a fixed weapon.
+    pub const fn with_lock_equip_switches(mut self, locked: bool) -> Self {
+        self.lock_equip_switches = locked;
+        self
     }
 
     /// Enable low-temperature or standard stochastic categorical sampling (`temperature > 0.0`).

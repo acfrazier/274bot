@@ -13,6 +13,7 @@ mod action_mask;
 mod action_spells;
 #[cfg(any(feature = "live-harness", test))]
 mod driver;
+mod gru_codec;
 mod gru_policy;
 #[cfg(any(feature = "live-harness", test))]
 mod login;
@@ -20,6 +21,7 @@ mod mlp_policy;
 mod obs;
 mod obs_actors;
 mod obs_supplies;
+mod obs_v3;
 #[cfg(any(feature = "live-harness", test))]
 mod observer;
 mod policy_eval;
@@ -45,9 +47,10 @@ pub use driver::{
     LockstepGymEnv, LockstepSlot, LockstepSlotConfig, ResetBatch, SlotObservation, StepBatch,
 };
 pub use gru_policy::{
-    expected_gru_param_count, expected_v1_gru_param_count, sanitize_pvp_duel_mask, GruPolicy,
-    GruScratch, GruState, GRU_DEFAULT_HIDDEN_DIM, GRU_MAX_HIDDEN_DIM, RLG1_MAGIC, RLG_HEADER_LEN,
-    RLG_MAGIC, RLG_VERSION,
+    expected_gru_param_count, expected_gru_v3_param_count, expected_v1_gru_param_count,
+    sanitize_pvp_duel_mask, sanitize_pvp_duel_mask_v3, GruPolicy, GruScratch, GruState,
+    GRU_DEFAULT_HIDDEN_DIM, GRU_MAX_HIDDEN_DIM, GRU_V3_INPUT_DIM, RLG1_MAGIC, RLG3_HEADER_LEN,
+    RLG3_MAGIC, RLG_HEADER_LEN, RLG_MAGIC, RLG_VERSION,
 };
 pub use mlp_policy::{
     expected_param_count, expected_v1_param_count, sanitize_pker_mask, MlpPolicy, MlpPolicyError,
@@ -59,6 +62,10 @@ pub use mlp_policy::{
 pub use obs::{
     encode_obs2196, encode_obs2196_with_target, snapshot_wilderness_level, Obs2196, ObsEncodeInput,
     OBS_BYTE_LEN, OBS_F32_LEN, OBS_I32_LEN,
+};
+pub use obs_v3::{
+    encode_obs_v3, encode_obs_v3_with_target, ObsV3, OBS_V3_BYTE_LEN, OBS_V3_EXTRA_F32_LEN,
+    OBS_V3_F32_LEN,
 };
 #[cfg(any(feature = "live-harness", test))]
 pub use observer::{

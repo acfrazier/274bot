@@ -41,6 +41,7 @@ pub struct ServerConfig {
     pub ports: ServerPorts,
     pub slots: usize,
     pub npc_radius: i32,
+    pub obs_version: u8,
 }
 
 pub struct ManagedEngine {
@@ -290,6 +291,7 @@ struct RawArgs {
     slots: usize,
     ports: ServerPorts,
     npc_radius: i32,
+    obs_version: u8,
 }
 
 pub fn parse_config() -> Result<ServerConfig, String> {
@@ -304,6 +306,7 @@ pub fn parse_config() -> Result<ServerConfig, String> {
             mgmt: env_num("LOCKSTEP_MGMT_PORT", 10890u16),
         },
         npc_radius: env_num("LOCKSTEP_NPC_RADIUS", 64i32),
+        obs_version: env_num("LOCKSTEP_OBS_VERSION", 2u8),
     };
     apply_cli_overrides(&mut raw)?;
     finalize_config(raw)
@@ -330,6 +333,7 @@ fn apply_one_flag(raw: &mut RawArgs, flag: &str, val: &str) -> Result<(), String
         "--web-port" => raw.ports.web = val.parse().map_err(|_| "invalid --web-port")?,
         "--mgmt-port" => raw.ports.mgmt = val.parse().map_err(|_| "invalid --mgmt-port")?,
         "--npc-radius" => raw.npc_radius = val.parse().map_err(|_| "invalid --npc-radius")?,
+        "--obs-version" => raw.obs_version = val.parse().map_err(|_| "invalid --obs-version")?,
         _ => return Err(format!("unrecognized argument `{flag}`")),
     }
     Ok(())
@@ -338,6 +342,12 @@ fn apply_one_flag(raw: &mut RawArgs, flag: &str, val: &str) -> Result<(), String
 fn finalize_config(raw: RawArgs) -> Result<ServerConfig, String> {
     if !(1..=4).contains(&raw.slots) {
         return Err(format!("slots must be 1..=4, got {}", raw.slots));
+    }
+    if !matches!(raw.obs_version, 2 | 3) {
+        return Err(format!(
+            "obs-version must be 2 or 3, got {}",
+            raw.obs_version
+        ));
     }
     let pid = std::process::id();
     let engine_dir = raw
@@ -357,6 +367,7 @@ fn finalize_config(raw: RawArgs) -> Result<ServerConfig, String> {
         ports: raw.ports,
         slots: raw.slots,
         npc_radius: raw.npc_radius,
+        obs_version: raw.obs_version,
     })
 }
 

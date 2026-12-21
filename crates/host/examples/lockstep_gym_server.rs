@@ -24,7 +24,8 @@ mod unix_server {
 
     use host::lockstep_gym::{
         compute_escape_reward, EscapeOutcome, EscapeRewardConfig, EscapeStepMetrics, GymAction,
-        LockstepGymEnv, ResetBatch, SlotObservation, StepBatch, OBS_BYTE_LEN,
+        LockstepGymEnv, ResetBatch, SlotObservation, StepBatch, OBS_BYTE_LEN, OBS_F32_LEN,
+        OBS_V3_BYTE_LEN, OBS_V3_F32_LEN,
     };
     use serde::Deserialize;
     use serde_json::{json, Value};
@@ -52,6 +53,7 @@ mod unix_server {
         prev_dist: i32,
         slot_died: Vec<bool>,
         npc_tracker: BTreeMap<usize, TrackedNpcState>,
+        obs_version: u8,
     }
 
     #[derive(Clone, Copy, Deserialize)]
@@ -97,6 +99,7 @@ mod unix_server {
             prev_dist: 0,
             slot_died: vec![false; cfg.slots],
             npc_tracker: BTreeMap::new(),
+            obs_version: cfg.obs_version,
         };
         handle_client(stream, &mut env, &mut task)?;
         drop(env);
@@ -104,6 +107,11 @@ mod unix_server {
     }
 
     fn announce_ready(cfg: &ServerConfig, engine_pid: u32) -> Result<(), String> {
+        let (obs_f32_len, obs_byte_len) = if cfg.obs_version == 3 {
+            (OBS_V3_F32_LEN, OBS_V3_BYTE_LEN)
+        } else {
+            (OBS_F32_LEN, OBS_BYTE_LEN)
+        };
         let banner = json!({
             "ready": true,
             "ipc_sock": cfg.ipc_sock,
@@ -111,6 +119,9 @@ mod unix_server {
             "server_pid": std::process::id(),
             "slots": cfg.slots,
             "ports": cfg.ports,
+            "obs_version": cfg.obs_version,
+            "obs_f32_len": obs_f32_len,
+            "obs_byte_len": obs_byte_len,
         });
         let mut out = std::io::stdout().lock();
         writeln!(out, "{banner}").map_err(|e| e.to_string())?;
@@ -222,10 +233,19 @@ mod unix_server {
         Ok(encode_step_reply(env, &batch, task))
     }
 
-    fn encode_obs_and_masks(observations: &[SlotObservation]) -> (Vec<String>, Vec<&[bool]>) {
+    fn encode_obs_and_masks(
+        observations: &[SlotObservation],
+        obs_version: u8,
+    ) -> (Vec<String>, Vec<&[bool]>) {
         let obs = observations
             .iter()
-            .map(|s| encode_base64_2196(s.obs.as_bytes()))
+            .map(|s| {
+                if obs_version == 3 {
+                    encode_base64(s.obs_v3.as_bytes())
+                } else {
+                    encode_base64(s.obs.as_bytes())
+                }
+            })
             .collect();
         let mask = observations
             .iter()
@@ -239,7 +259,7 @@ mod unix_server {
         batch: &ResetBatch,
         task: &mut EpisodeTask,
     ) -> Value {
-        let (obs, mask) = encode_obs_and_masks(&batch.observations);
+        let (obs, mask) = encode_obs_and_masks(&batch.observations, task.obs_version);
         let arena_npcs =
             collect_arena_npcs(env, &mut task.npc_tracker, Some(&batch.rpc.arena_npcs));
         let slots: Vec<Value> = batch
@@ -270,7 +290,7 @@ mod unix_server {
     }
 
     fn encode_step_reply(env: &LockstepGymEnv, batch: &StepBatch, task: &mut EpisodeTask) -> Value {
-        let (obs, mask) = encode_obs_and_masks(&batch.observations);
+        let (obs, mask) = encode_obs_and_masks(&batch.observations, task.obs_version);
         let eval = evaluate_task_outcomes(batch, task);
         let arena_npcs = collect_arena_npcs(env, &mut task.npc_tracker, None);
         let slots: Vec<Value> = batch
@@ -442,14 +462,32 @@ mod unix_server {
         }
     }
 
-    fn encode_base64_2196(bytes: &[u8; OBS_BYTE_LEN]) -> String {
-        let mut out = Vec::with_capacity((OBS_BYTE_LEN / 3) * 4);
-        for &[c0, c1, c2] in bytes.as_chunks::<3>().0 {
+    fn encode_base64(bytes: &[u8]) -> String {
+        let mut out = Vec::with_capacity(bytes.len().div_ceil(3) * 4);
+        let (chunks, rem) = bytes.as_chunks::<3>();
+        for &[c0, c1, c2] in chunks {
             let triple = (u32::from(c0) << 16) | (u32::from(c1) << 8) | u32::from(c2);
             out.push(B64_TABLE[((triple >> 18) & 0x3f) as usize]);
             out.push(B64_TABLE[((triple >> 12) & 0x3f) as usize]);
             out.push(B64_TABLE[((triple >> 6) & 0x3f) as usize]);
             out.push(B64_TABLE[(triple & 0x3f) as usize]);
+        }
+        match rem {
+            [c0] => {
+                let triple = u32::from(*c0) << 16;
+                out.push(B64_TABLE[((triple >> 18) & 0x3f) as usize]);
+                out.push(B64_TABLE[((triple >> 12) & 0x3f) as usize]);
+                out.push(b'=');
+                out.push(b'=');
+            }
+            [c0, c1] => {
+                let triple = (u32::from(*c0) << 16) | (u32::from(*c1) << 8);
+                out.push(B64_TABLE[((triple >> 18) & 0x3f) as usize]);
+                out.push(B64_TABLE[((triple >> 12) & 0x3f) as usize]);
+                out.push(B64_TABLE[((triple >> 6) & 0x3f) as usize]);
+                out.push(b'=');
+            }
+            _ => {}
         }
         String::from_utf8(out).expect("base64 table contains only valid ASCII bytes")
     }

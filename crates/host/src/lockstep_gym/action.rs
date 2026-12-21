@@ -207,10 +207,20 @@ pub struct SlotCooldowns {
     pub logout_ready_at: u16,
     /// Last local animation serial observed, used to detect fresh weapon swings and spell casts.
     pub last_anim_serial: Option<u32>,
+    /// Most recent 5-head joint action dispatched on this slot (`ObsV3` previous-action feedback).
+    pub last_action: GymAction,
+    /// Episode tick of the most recent emitted attack or combat/freeze spell packet.
+    pub last_attack_tick: Option<u16>,
+    /// Earliest episode tick when local player freeze (`Bind`/`Snare`/`Entangle`) clears.
+    pub self_frozen_until: u16,
+    /// Last observed local player `spot_animation_stamp` to avoid re-arming one freeze impact.
+    pub last_self_spot_stamp: i32,
+    /// Per-remote-player freeze slots `(player_index, last_spot_stamp, frozen_until)` (`0` allocs).
+    pub player_freezes: [(usize, i32, u16); 4],
 }
 
 impl SlotCooldowns {
-    /// Advance `episode_tick` and update swing/cast/logout clocks from the newly drained `snapshot`.
+    /// Advance `episode_tick` and update swing/cast/logout/freeze clocks from `snapshot`.
     pub fn observe_post_tick(&mut self, snapshot: &GameSnapshot, tables: &CombatTables) {
         self.schedule.unlock_observed(self.episode_tick);
         if snapshot.taking_damage()
@@ -220,6 +230,7 @@ impl SlotCooldowns {
         {
             self.logout_ready_at = self.episode_tick.wrapping_add(16);
         }
+        self.observe_freeze_timers(snapshot);
         let Some(local) = snapshot.local_player() else {
             return;
         };
@@ -235,6 +246,67 @@ impl SlotCooldowns {
                 self.schedule.observe_swing(self.episode_tick, rate);
             }
         }
+    }
+
+    fn observe_freeze_timers(&mut self, snapshot: &GameSnapshot) {
+        if let Some(local) = snapshot.local_player() {
+            let actor = &local.player.actor;
+            if actor.spot_animation_stamp != self.last_self_spot_stamp {
+                if let Some(ticks) = freeze_ticks_for_spotanim(actor.spot_animation) {
+                    self.last_self_spot_stamp = actor.spot_animation_stamp;
+                    self.self_frozen_until = self.episode_tick.wrapping_add(ticks);
+                }
+            }
+        }
+        for p in snapshot.players() {
+            let Some(ticks) = freeze_ticks_for_spotanim(p.actor.spot_animation) else {
+                continue;
+            };
+            self.record_player_freeze(p.index, p.actor.spot_animation_stamp, ticks);
+        }
+    }
+
+    fn record_player_freeze(&mut self, player_index: usize, stamp: i32, ticks: u16) {
+        if let Some(entry) = self
+            .player_freezes
+            .iter_mut()
+            .find(|e| e.0 == player_index && e.1 != 0)
+        {
+            if entry.1 != stamp {
+                entry.1 = stamp;
+                entry.2 = self.episode_tick.wrapping_add(ticks);
+            }
+            return;
+        }
+        let slot = self
+            .player_freezes
+            .iter()
+            .position(|e| e.1 == 0 || reached(self.episode_tick, e.2))
+            .unwrap_or(0);
+        self.player_freezes[slot] = (player_index, stamp, self.episode_tick.wrapping_add(ticks));
+    }
+
+    /// Ticks elapsed since the last emitted attack or spell command (`0..=8`; `8` if none yet).
+    pub fn ticks_since_attack(&self) -> u16 {
+        self.last_attack_tick
+            .map_or(8, |t| self.episode_tick.wrapping_sub(t).min(8))
+    }
+
+    /// Remaining local freeze ticks from `Bind`/`Snare`/`Entangle` (`0..=24`).
+    pub fn self_frozen_rem(&self) -> u16 {
+        if self.last_self_spot_stamp == 0 {
+            0
+        } else {
+            rem_until(self.episode_tick, self.self_frozen_until, 24)
+        }
+    }
+
+    /// Remaining freeze ticks on remote player `player_index` (`0..=24`).
+    pub fn player_frozen_rem(&self, player_index: usize) -> u16 {
+        self.player_freezes
+            .iter()
+            .find(|e| e.0 == player_index && e.1 != 0)
+            .map_or(0, |e| rem_until(self.episode_tick, e.2, 24))
     }
 
     /// Remaining ticks on `%action_delay` (`0..=8`).
@@ -275,6 +347,17 @@ impl SlotCooldowns {
     /// Remaining ticks on combat logout lock (`0..=16`).
     pub fn logout_lock_rem(&self) -> u16 {
         rem_until(self.episode_tick, self.logout_ready_at, 16)
+    }
+}
+
+// CONTENT: `spotanim.pack:180-182` & `magic_combat_spells.dbrow:317-355`:
+// `bind_impact = 181` (8 ticks), `snare_impact = 180` (16 ticks), `entangle_impact = 179` (24 ticks).
+const fn freeze_ticks_for_spotanim(spotanim: i32) -> Option<u16> {
+    match spotanim {
+        181 => Some(8),
+        180 => Some(16),
+        179 => Some(24),
+        _ => None,
     }
 }
 
@@ -429,6 +512,7 @@ pub fn decode_and_dispatch_action_with_target(
         effective_rhand,
         target_npc_id,
     );
+    ctx.cooldowns.last_action = action;
     Ok(report)
 }
 

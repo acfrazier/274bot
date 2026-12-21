@@ -171,7 +171,18 @@ pub fn encode_obs2196_with_target(
 ) -> Obs2196 {
     let mut f32s = [0.0f32; OBS_F32_LEN];
     let mut i32s = [0i32; OBS_I32_LEN];
+    fill_v2_obs_buffers(&mut f32s, &mut i32s, input, target_npc_id);
+    let mut bytes = [0u8; OBS_BYTE_LEN];
+    pack_le_bytes(&f32s, &i32s, &mut bytes);
+    Obs2196 { f32s, i32s, bytes }
+}
 
+pub(crate) fn fill_v2_obs_buffers(
+    f32s: &mut [f32; OBS_F32_LEN],
+    i32s: &mut [i32; OBS_I32_LEN],
+    input: ObsEncodeInput<'_>,
+    target_npc_id: Option<i32>,
+) {
     encode_ego_vitals(&mut f32s[0..14], input.snapshot);
     encode_wilderness_and_prayers(&mut f32s[14..26], input.snapshot, input.wilderness_level);
     encode_cooldowns_and_splat(&mut f32s[26..32], input.snapshot, input.cooldowns);
@@ -192,13 +203,24 @@ pub fn encode_obs2196_with_target(
         input.tables,
     );
     encode_local_collision_grid(&mut i32s[56..281], input.snapshot);
-
-    for slot in &mut f32s {
+    for slot in f32s.iter_mut() {
         *slot = canonical_f32(*slot);
     }
-    let mut bytes = [0u8; OBS_BYTE_LEN];
-    pack_le_bytes(&f32s, &i32s, &mut bytes);
-    Obs2196 { f32s, i32s, bytes }
+}
+
+impl Obs2196 {
+    pub(crate) fn from_canonical_parts(
+        f32s: &[f32; OBS_F32_LEN],
+        i32s: &[i32; OBS_I32_LEN],
+    ) -> Self {
+        let mut bytes = [0u8; OBS_BYTE_LEN];
+        pack_le_bytes(f32s, i32s, &mut bytes);
+        Self {
+            f32s: *f32s,
+            i32s: *i32s,
+            bytes,
+        }
+    }
 }
 
 fn encode_ego_vitals(out: &mut [f32], snapshot: &GameSnapshot) {

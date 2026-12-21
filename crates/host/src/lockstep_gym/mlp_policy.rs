@@ -118,6 +118,14 @@ pub enum MlpPolicyError {
         /// 0-based `f32` parameter index after the 12-byte header.
         index: usize,
     },
+    /// Header `obs_f32_len` did not match the compiled v3 observation layout.
+    #[error("unsupported RLG3 obs_f32_len {got} (expected {expected})")]
+    InvalidObsDim {
+        /// Expected `obs_f32_len` (`OBS_V3_F32_LEN`).
+        expected: usize,
+        /// Observed `obs_f32_len` header field.
+        got: usize,
+    },
 }
 
 /// Format-neutral alias for binary policy checkpoint decode errors (`RLP1`/`RLP2`/`RLG1`/`RLG2`).
@@ -465,11 +473,29 @@ pub(super) fn encode_obs_features(
     item_emb: &[[f32; MLP_ITEM_EMB_DIM]; MLP_ITEM_CLASSES],
     feat: &mut [f32; MLP_INPUT_DIM],
 ) {
-    let f32s = obs.f32_slice();
-    let i32s = obs.i32_slice();
-    feat[0..OBS_F32_LEN].copy_from_slice(f32s);
+    encode_obs_features_parts(
+        obs.f32_slice(),
+        obs.i32_slice(),
+        item_emb,
+        OBS_F32_LEN,
+        feat,
+    );
+}
 
-    let emb_base = OBS_F32_LEN;
+pub(super) fn encode_obs_features_parts(
+    f32s: &[f32],
+    i32s: &[i32],
+    item_emb: &[[f32; MLP_ITEM_EMB_DIM]; MLP_ITEM_CLASSES],
+    obs_f32_len: usize,
+    feat: &mut [f32],
+) {
+    let copy_len = f32s.len().min(obs_f32_len);
+    feat[..copy_len].copy_from_slice(&f32s[..copy_len]);
+    if copy_len < obs_f32_len {
+        feat[copy_len..obs_f32_len].fill(0.0);
+    }
+
+    let emb_base = obs_f32_len;
     for (slot, &tok) in i32s.iter().enumerate().take(MLP_BACKPACK_SLOTS) {
         let cls = tok.clamp(0, (MLP_ITEM_CLASSES as i32) - 1) as usize;
         let dst = emb_base + slot * MLP_ITEM_EMB_DIM;

@@ -21,7 +21,8 @@ use super::action::{
     GymAction, SlotCooldowns, ACTION_MASK_LEN, COMBAT_OP_CLEAN_LOGOUT,
 };
 use super::action_items::{stat_base, stat_effective, varp_value};
-use super::obs::{encode_obs2196, Obs2196, ObsEncodeInput};
+use super::obs::{Obs2196, ObsEncodeInput};
+use super::obs_v3::{encode_obs_v3, ObsV3};
 use super::observer::{self, LockstepWireObserver, SyncTarget};
 use super::rpc::{out_bytes_for_slot, InspectReply, LockstepRpcClient, ResetReply, StepReply};
 use super::{login, reward, LockstepGymError};
@@ -47,6 +48,8 @@ pub struct SlotObservation {
     pub server_slot: i32,
     /// Flat `2,196`-byte observation vector (`[f32; 268]` + `[i32; 281]`).
     pub obs: Obs2196,
+    /// Flat `2,276`-byte v3 observation vector (`[f32; 288]` + `[i32; 281]`).
+    pub obs_v3: ObsV3,
     /// `51`-boolean legality mask across `MultiDiscrete([18, 5, 7, 5, 16])`.
     pub action_mask: [bool; ACTION_MASK_LEN],
     /// Current effective Hitpoints (preserved at escape HP on clean logout).
@@ -677,7 +680,7 @@ fn build_slot_observation(
     world_ref: Option<&NavWorld>,
 ) -> SlotObservation {
     let wild = wilderness_level_for(world_ref, &slot.snapshot);
-    let obs = encode_obs2196(ObsEncodeInput {
+    let obs_v3 = encode_obs_v3(ObsEncodeInput {
         snapshot: &slot.snapshot,
         client: &slot.client,
         tables,
@@ -685,6 +688,7 @@ fn build_slot_observation(
         wilderness_level: wild,
         friendly: None,
     });
+    let obs = obs_v3.to_obs2196();
     let action_mask = compute_action_mask(&slot.snapshot, tables, &slot.cooldowns, wild);
     let tile = slot
         .snapshot
@@ -698,6 +702,7 @@ fn build_slot_observation(
     SlotObservation {
         server_slot: slot.server_slot,
         obs,
+        obs_v3,
         action_mask,
         hp_eff,
         tile,

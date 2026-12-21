@@ -10,74 +10,21 @@ use std::fs;
 use std::path::Path;
 
 use super::action::{GymAction, ACTION_MASK_LEN};
+pub use super::gru_codec::{
+    expected_gru_param_count, expected_gru_v3_param_count, expected_v1_gru_param_count,
+    sanitize_pvp_duel_mask, sanitize_pvp_duel_mask_v3, GRU_DEFAULT_HIDDEN_DIM, GRU_MAX_HIDDEN_DIM,
+    GRU_V3_INPUT_DIM, RLG1_MAGIC, RLG3_HEADER_LEN, RLG3_MAGIC, RLG_HEADER_LEN, RLG_MAGIC,
+    RLG_VERSION,
+};
+use super::gru_codec::{expected_gru_param_count_for_dims, parse_gru_header};
 use super::mlp_policy::{
-    encode_obs_features, finalize_policy_eval, parse_policy_header, tanh_f32, write_f32_slice,
-    write_layernorm, write_linear, FloatCursor, LayerNorm1d, LinearLayer, PolicyError, PolicyEval,
-    LEGACY_V1_ACTION_MASK_LEN, MLP_INPUT_DIM, MLP_ITEM_CLASSES, MLP_ITEM_EMB_DIM,
-    MLP_MAX_HIDDEN_DIM, RLP_HEADER_LEN, RLP_VERSION,
+    encode_obs_features_parts, finalize_policy_eval, tanh_f32, write_f32_slice, write_layernorm,
+    write_linear, FloatCursor, LayerNorm1d, LinearLayer, PolicyError, PolicyEval,
+    LEGACY_V1_ACTION_MASK_LEN, MLP_ITEM_CLASSES, MLP_ITEM_EMB_DIM,
 };
 use super::obs::Obs2196;
+use super::obs_v3::{ObsV3, OBS_V3_F32_LEN};
 use super::policy_eval::{ActionSampling, Xorshift64};
-
-/// 4-byte file header magic for 5-head `RLG2` (`51`-logit) recurrent GRU policy checkpoints.
-pub const RLG_MAGIC: [u8; 4] = *b"RLG2";
-
-/// 4-byte file header magic for legacy 4-head `RLG1` (`47`-logit) recurrent GRU policy checkpoints.
-pub const RLG1_MAGIC: [u8; 4] = *b"RLG1";
-
-/// Binary format version (`1`) for `RLG2` / `RLG1` checkpoints.
-pub const RLG_VERSION: u32 = RLP_VERSION;
-
-/// Fixed `RLG` binary header byte width (`magic[4] + version_u32 + hidden_dim_u32`).
-pub const RLG_HEADER_LEN: usize = RLP_HEADER_LEN;
-
-/// Default hidden state width (`256`) used by `WildyPvP` checkpoints.
-pub const GRU_DEFAULT_HIDDEN_DIM: usize = 256;
-
-/// Maximum `hidden_dim` accepted by [`GruPolicy::from_bytes`].
-pub const GRU_MAX_HIDDEN_DIM: u32 = MLP_MAX_HIDDEN_DIM;
-
-/// Exact `RLG2` (`51`-logit) `f32` parameter count for `hidden_dim` (`696,436` when `hidden_dim == 256`).
-pub const fn expected_gru_param_count(hidden_dim: usize) -> usize {
-    expected_gru_param_count_for_out(hidden_dim, ACTION_MASK_LEN)
-}
-
-/// Exact legacy `RLG1` (`47`-logit) `f32` parameter count for `hidden_dim` (`695,408` when `hidden_dim == 256`).
-pub const fn expected_v1_gru_param_count(hidden_dim: usize) -> usize {
-    expected_gru_param_count_for_out(hidden_dim, LEGACY_V1_ACTION_MASK_LEN)
-}
-
-const fn expected_gru_param_count_for_out(hidden_dim: usize, out_dim: usize) -> usize {
-    let emb = MLP_ITEM_CLASSES * MLP_ITEM_EMB_DIM;
-    let enc = hidden_dim * MLP_INPUT_DIM + hidden_dim + 2 * hidden_dim;
-    let gru = 2 * (3 * hidden_dim * hidden_dim) + 2 * (3 * hidden_dim);
-    let actor =
-        hidden_dim * hidden_dim + hidden_dim + 2 * hidden_dim + out_dim * hidden_dim + out_dim;
-    let critic = hidden_dim * hidden_dim + hidden_dim + 2 * hidden_dim + hidden_dim + 1;
-    emb + enc + gru + actor + critic
-}
-
-/// Apply the symmetric 1v1 PvP duel legality mask filter in place across the 51-bit v3 mask:
-/// clears PvM NPC targets (`40..46`), escape teleports/glory/logout (`48..51`), and already-active
-/// overhead protection prayers (`obs_f32[20..23] > 0.5 -> mask[24..27] = false`).
-pub fn sanitize_pvp_duel_mask(obs: &Obs2196, mask: &mut [bool; ACTION_MASK_LEN]) {
-    for bit in &mut mask[40..46] {
-        *bit = false;
-    }
-    for bit in &mut mask[48..51] {
-        *bit = false;
-    }
-    let f = obs.f32_slice();
-    if f[20] > 0.5 {
-        mask[24] = false;
-    }
-    if f[21] > 0.5 {
-        mask[25] = false;
-    }
-    if f[22] > 0.5 {
-        mask[26] = false;
-    }
-}
 
 /// Pre-allocated recurrent GRU hidden state vector $h_t \in \mathbb{R}^H$ (`0` allocs/tick).
 #[derive(Debug, Clone, PartialEq)]
@@ -130,7 +77,7 @@ impl GruState {
 /// Reusable pre-allocated forward-pass workspace for [`GruPolicy::eval`] (`0` heap allocs/tick).
 #[derive(Debug, Clone)]
 pub struct GruScratch {
-    feat: [f32; MLP_INPUT_DIM],
+    feat: [f32; GRU_V3_INPUT_DIM],
     enc_h: Vec<f32>,
     gi: Vec<f32>,
     gh: Vec<f32>,
@@ -148,7 +95,7 @@ impl GruScratch {
     pub fn new(hidden_dim: usize) -> Self {
         let gate_dim = 3 * hidden_dim;
         Self {
-            feat: [0.0; MLP_INPUT_DIM],
+            feat: [0.0; GRU_V3_INPUT_DIM],
             enc_h: vec![0.0; hidden_dim],
             gi: vec![0.0; gate_dim],
             gh: vec![0.0; gate_dim],
@@ -260,11 +207,13 @@ impl GruHead {
     }
 }
 
-/// Pure-Rust recurrent `MaskedMultiDiscreteGruActorCritic` policy loaded from `RLG2` or `RLG1`.
+/// Pure-Rust recurrent `MaskedMultiDiscreteGruActorCritic` policy loaded from `RLG3`, `RLG2`, or `RLG1`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GruPolicy {
     hidden_dim: usize,
     action_dim: usize,
+    obs_f32_len: usize,
+    input_dim: usize,
     item_emb: [[f32; MLP_ITEM_EMB_DIM]; MLP_ITEM_CLASSES],
     enc_fc: LinearLayer,
     enc_ln: LayerNorm1d,
@@ -274,28 +223,31 @@ pub struct GruPolicy {
 }
 
 impl GruPolicy {
-    /// Decode an `RLG2` (`51`-logit) or `RLG1` (`47`-logit) recurrent GRU policy from bytes.
+    /// Decode an `RLG3` (`288`-float `ObsV3`), `RLG2` (`51`-logit), or `RLG1` (`47`-logit) checkpoint.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, PolicyError> {
-        let (hidden_dim, action_dim) = parse_policy_header(bytes, RLG_MAGIC, RLG1_MAGIC)?;
-        let param_total = expected_gru_param_count_for_out(hidden_dim, action_dim);
-        let expected_bytes = RLG_HEADER_LEN + param_total * 4;
+        let spec = parse_gru_header(bytes)?;
+        let param_total =
+            expected_gru_param_count_for_dims(spec.hidden_dim, spec.input_dim, spec.action_dim);
+        let expected_bytes = spec.header_len + param_total * 4;
         if bytes.len() != expected_bytes {
             return Err(PolicyError::ByteLengthMismatch {
-                hidden_dim,
+                hidden_dim: spec.hidden_dim,
                 expected: expected_bytes,
                 got: bytes.len(),
             });
         }
-        let mut cursor = FloatCursor::new(&bytes[RLG_HEADER_LEN..]);
+        let mut cursor = FloatCursor::new(&bytes[spec.header_len..]);
         let item_emb = cursor.read_item_embeddings()?;
-        let enc_fc = cursor.read_linear(MLP_INPUT_DIM, hidden_dim)?;
-        let enc_ln = cursor.read_layernorm(hidden_dim)?;
-        let gru = GruCell::read(&mut cursor, hidden_dim)?;
-        let actor = GruHead::read(&mut cursor, hidden_dim, action_dim)?;
-        let critic = GruHead::read(&mut cursor, hidden_dim, 1)?;
+        let enc_fc = cursor.read_linear(spec.input_dim, spec.hidden_dim)?;
+        let enc_ln = cursor.read_layernorm(spec.hidden_dim)?;
+        let gru = GruCell::read(&mut cursor, spec.hidden_dim)?;
+        let actor = GruHead::read(&mut cursor, spec.hidden_dim, spec.action_dim)?;
+        let critic = GruHead::read(&mut cursor, spec.hidden_dim, 1)?;
         Ok(Self {
-            hidden_dim,
-            action_dim,
+            hidden_dim: spec.hidden_dim,
+            action_dim: spec.action_dim,
+            obs_f32_len: spec.obs_f32_len,
+            input_dim: spec.input_dim,
             item_emb,
             enc_fc,
             enc_ln,
@@ -305,23 +257,28 @@ impl GruPolicy {
         })
     }
 
-    /// Load and decode an `RLG2` or `RLG1` recurrent GRU policy file from disk.
+    /// Load and decode an `RLG3`, `RLG2`, or `RLG1` recurrent GRU policy file from disk.
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self, PolicyError> {
         let raw = fs::read(path)?;
         Self::from_bytes(&raw)
     }
 
-    /// Serialize this recurrent policy back into canonical `RLG2` (or `RLG1` if 47-logit) bytes.
+    /// Serialize this recurrent policy back into canonical `RLG3`, `RLG2`, or `RLG1` bytes.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let magic = if self.action_dim == LEGACY_V1_ACTION_MASK_LEN {
-            RLG1_MAGIC
+        let (magic, header_len) = if self.is_v3() {
+            (RLG3_MAGIC, RLG3_HEADER_LEN)
+        } else if self.action_dim == LEGACY_V1_ACTION_MASK_LEN {
+            (RLG1_MAGIC, RLG_HEADER_LEN)
         } else {
-            RLG_MAGIC
+            (RLG_MAGIC, RLG_HEADER_LEN)
         };
-        let mut out = Vec::with_capacity(RLG_HEADER_LEN + self.param_count() * 4);
+        let mut out = Vec::with_capacity(header_len + self.param_count() * 4);
         out.extend_from_slice(&magic);
         out.extend_from_slice(&RLG_VERSION.to_le_bytes());
         out.extend_from_slice(&(self.hidden_dim as u32).to_le_bytes());
+        if self.is_v3() {
+            out.extend_from_slice(&(self.obs_f32_len as u32).to_le_bytes());
+        }
         for row in &self.item_emb {
             write_f32_slice(&mut out, row);
         }
@@ -338,14 +295,26 @@ impl GruPolicy {
         self.hidden_dim
     }
 
-    /// Actor logit output dimensionality (`51` for `RLG2`, `47` for `RLG1`).
+    /// Actor logit output dimensionality (`51` for `RLG3`/`RLG2`, `47` for `RLG1`).
     pub const fn action_dim(&self) -> usize {
         self.action_dim
     }
 
-    /// Binary checkpoint format magic tag (`"RLG2"` or `"RLG1"`).
+    /// Expected `f32` observation prefix length (`288` for `RLG3`, `268` for `RLG2`/`RLG1`).
+    pub const fn obs_f32_len(&self) -> usize {
+        self.obs_f32_len
+    }
+
+    /// True when this checkpoint uses the `RLG3` (`ObsV3`) layout.
+    pub const fn is_v3(&self) -> bool {
+        self.obs_f32_len == OBS_V3_F32_LEN
+    }
+
+    /// Binary checkpoint format magic tag (`"RLG3"`, `"RLG2"`, or `"RLG1"`).
     pub const fn format_tag(&self) -> &'static str {
-        if self.action_dim == LEGACY_V1_ACTION_MASK_LEN {
+        if self.is_v3() {
+            "RLG3"
+        } else if self.action_dim == LEGACY_V1_ACTION_MASK_LEN {
             "RLG1"
         } else {
             "RLG2"
@@ -354,7 +323,7 @@ impl GruPolicy {
 
     /// Total `f32` parameter count across `item_emb`, encoder, GRU cell, actor, and critic.
     pub const fn param_count(&self) -> usize {
-        expected_gru_param_count_for_out(self.hidden_dim, self.action_dim)
+        expected_gru_param_count_for_dims(self.hidden_dim, self.input_dim, self.action_dim)
     }
 
     /// Allocate a zero-initialized [`GruState`] sized for [`Self::hidden_dim`].
@@ -385,6 +354,35 @@ impl GruPolicy {
         eval
     }
 
+    /// Advance one tick over an [`ObsV3`] observation (slicing the leading `268` floats for `RLG1`/`RLG2`
+    /// or all `288` floats for `RLG3`, with `0` heap allocations).
+    pub fn eval_v3(
+        &self,
+        obs: &ObsV3,
+        mask: &[bool; ACTION_MASK_LEN],
+        state: &mut GruState,
+        scratch: &mut GruScratch,
+    ) -> PolicyEval {
+        let mut eval = self.eval_actor_v3(obs, mask, state, scratch);
+        self.critic.forward(
+            &state.h,
+            &mut scratch.head_h,
+            std::slice::from_mut(&mut eval.value),
+        );
+        eval
+    }
+
+    /// Advance one tick over [`ObsV3`] without computing the critic. `PolicyEval::value` is zero.
+    pub fn eval_actor_v3(
+        &self,
+        obs: &ObsV3,
+        mask: &[bool; ACTION_MASK_LEN],
+        state: &mut GruState,
+        scratch: &mut GruScratch,
+    ) -> PolicyEval {
+        self.eval_actor_parts(obs.f32_slice(), obs.i32_slice(), mask, state, scratch)
+    }
+
     /// Advance one tick without computing the critic. `PolicyEval::value` is zero.
     pub fn eval_actor(
         &self,
@@ -393,11 +391,29 @@ impl GruPolicy {
         state: &mut GruState,
         scratch: &mut GruScratch,
     ) -> PolicyEval {
+        self.eval_actor_parts(obs.f32_slice(), obs.i32_slice(), mask, state, scratch)
+    }
+
+    fn eval_actor_parts(
+        &self,
+        f32s: &[f32],
+        i32s: &[i32],
+        mask: &[bool; ACTION_MASK_LEN],
+        state: &mut GruState,
+        scratch: &mut GruScratch,
+    ) -> PolicyEval {
         state.ensure_dim(self.hidden_dim);
         scratch.ensure_dim(self.hidden_dim);
-        encode_obs_features(obs, &self.item_emb, &mut scratch.feat);
+        encode_obs_features_parts(
+            f32s,
+            i32s,
+            &self.item_emb,
+            self.obs_f32_len,
+            &mut scratch.feat[..self.input_dim],
+        );
 
-        self.enc_fc.forward(&scratch.feat, &mut scratch.enc_h);
+        self.enc_fc
+            .forward(&scratch.feat[..self.input_dim], &mut scratch.enc_h);
         self.enc_ln.forward_in_place_tanh(&mut scratch.enc_h);
         self.gru.step(
             &scratch.enc_h,
@@ -464,13 +480,22 @@ impl GruPolicy {
     }
 
     fn advance_four(&self, obs: &[Obs2196], h: &mut [GruState; 4], work: &mut [GruScratch; 4]) {
+        let input_dim = self.input_dim;
         for i in 0..4 {
             h[i].ensure_dim(self.hidden_dim);
             work[i].ensure_dim(self.hidden_dim);
-            encode_obs_features(&obs[i], &self.item_emb, &mut work[i].feat);
+            encode_obs_features_parts(
+                obs[i].f32_slice(),
+                obs[i].i32_slice(),
+                &self.item_emb,
+                self.obs_f32_len,
+                &mut work[i].feat[..input_dim],
+            );
         }
-        self.enc_fc
-            .forward_four(work.each_mut().map(|s| (&s.feat[..], &mut s.enc_h[..])));
+        self.enc_fc.forward_four(
+            work.each_mut()
+                .map(|s| (&s.feat[..input_dim], &mut s.enc_h[..])),
+        );
         for s in &mut *work {
             self.enc_ln.forward_in_place_tanh(&mut s.enc_h);
         }
@@ -512,6 +537,19 @@ impl GruPolicy {
         sampler: (ActionSampling, &mut Xorshift64),
     ) -> (PolicyEval, GymAction) {
         let eval = self.eval(obs, mask, agent.0, agent.1);
+        let action = eval.select_with_sampling(sampler.0, sampler.1);
+        (eval, action)
+    }
+
+    /// [`ObsV3`]-compatible variant of [`Self::eval_and_sample`] (`0` heap allocations).
+    pub fn eval_and_sample_v3(
+        &self,
+        obs: &ObsV3,
+        mask: &[bool; ACTION_MASK_LEN],
+        agent: (&mut GruState, &mut GruScratch),
+        sampler: (ActionSampling, &mut Xorshift64),
+    ) -> (PolicyEval, GymAction) {
+        let eval = self.eval_v3(obs, mask, agent.0, agent.1);
         let action = eval.select_with_sampling(sampler.0, sampler.1);
         (eval, action)
     }

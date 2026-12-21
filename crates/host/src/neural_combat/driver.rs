@@ -15,9 +15,9 @@ use script::neural_combat::{
 use crate::friendly::FriendlySet;
 use crate::lockstep_gym::{
     compute_action_mask_with_scope, decode_and_dispatch_action_with_target,
-    encode_obs2196_with_target, potion_doses_of, sanitize_pvp_duel_mask, snapshot_wilderness_level,
-    ActionDispatchCtx, ActionDispatchReport, ActionSampling, CombatMaskScope, GruScratch, GruState,
-    GymAction, ObsEncodeInput, SlotCooldowns, Xorshift64,
+    encode_obs_v3_with_target, potion_doses_of, sanitize_pvp_duel_mask_v3,
+    snapshot_wilderness_level, ActionDispatchCtx, ActionDispatchReport, ActionSampling,
+    CombatMaskScope, GruScratch, GruState, GymAction, ObsEncodeInput, SlotCooldowns, Xorshift64,
 };
 
 use super::{NeuralCombatError, NeuralPolicyCache, NeuralPolicyHandle};
@@ -170,7 +170,7 @@ impl NeuralCombatDriver {
         self.observe_cooldowns_for_tick(snapshot, tables);
         let wild = snapshot_wilderness_level(self.world.as_deref(), snapshot);
         let target_npc_id = self.config.stop_on_npc_dead;
-        let obs = encode_obs2196_with_target(
+        let obs = encode_obs_v3_with_target(
             ObsEncodeInput {
                 snapshot,
                 client,
@@ -191,23 +191,15 @@ impl NeuralCombatDriver {
                 target_npc_id,
             },
         );
-        let boss_pve = wild == 0 && self.config.stop_on_npc_dead.is_some();
-        let wildy_pvp = wild > 0 && self.config.stop_on_npc_dead.is_none();
-        if boss_pve {
-            sanitize_boss_pve_mask(tables, target_npc_id, &mut mask);
-        } else if wildy_pvp {
-            sanitize_pvp_duel_mask(&obs, &mut mask);
-        }
+        self.sanitize_step_mask(wild, &obs, tables, &mut mask);
         let sampling = ActionSampling::from_config(self.config.stochastic, self.config.temperature);
-        let (eval, mut action) = self.handle.policy().eval_and_sample(
+        let (eval, mut action) = self.handle.policy().eval_and_sample_v3(
             &obs,
             &mask,
             (&mut self.state, &mut self.scratch),
             (sampling, rng),
         );
-        if boss_pve {
-            apply_boss_pve_guards(snapshot, tables, &mask, target_npc_id, &mut action);
-        }
+        self.apply_post_policy_guards(wild, snapshot, tables, &mask, &mut action);
         // Match lockstep_gym/driver.rs:497,557: observe at tick t, then advance to t + 1
         // right before stamping outgoing action cooldowns.
         self.cooldowns.episode_tick = self.cooldowns.episode_tick.wrapping_add(1);
@@ -234,6 +226,50 @@ impl NeuralCombatDriver {
             value: eval.value,
             report,
         })
+    }
+
+    fn sanitize_step_mask(
+        &self,
+        wild: i32,
+        obs: &crate::lockstep_gym::ObsV3,
+        tables: &CombatTables,
+        mask: &mut [bool; 51],
+    ) {
+        let boss_pve = wild == 0 && self.config.stop_on_npc_dead.is_some();
+        let wildy_pvp = wild > 0 && self.config.stop_on_npc_dead.is_none();
+        if boss_pve {
+            if self.handle.policy().is_v3() {
+                mask[41..=45].fill(false);
+                mask[48..=50].fill(false);
+            } else {
+                sanitize_boss_pve_mask(tables, self.config.stop_on_npc_dead, mask);
+            }
+        } else if wildy_pvp {
+            sanitize_pvp_duel_mask_v3(obs, mask);
+        }
+        if self.config.lock_equip_switches {
+            mask[31..=34].fill(false);
+        }
+    }
+
+    fn apply_post_policy_guards(
+        &self,
+        wild: i32,
+        snapshot: &GameSnapshot,
+        tables: &CombatTables,
+        mask: &[bool; 51],
+        action: &mut GymAction,
+    ) {
+        if wild != 0 || self.config.stop_on_npc_dead.is_none() {
+            return;
+        }
+        if self.handle.policy().is_v3() {
+            if matches!(action.combat_op, 13..=15) {
+                action.combat_op = 0;
+            }
+        } else {
+            apply_boss_pve_guards(snapshot, tables, mask, self.config.stop_on_npc_dead, action);
+        }
     }
 
     fn observe_cooldowns_for_tick(&mut self, snapshot: &GameSnapshot, tables: &CombatTables) {

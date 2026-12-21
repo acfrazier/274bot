@@ -226,20 +226,44 @@ is the smaller version: `40..46` and `50`.
 Train with the same masks you will run with. A policy that learned with a mask
 and runs without it will take actions it never saw.
 
+### Version-3 observation (`ObsV3`, `--obs-version 3`)
+
+`lockstep_gym_server` accepts `--obs-version 3` (default `2` for legacy trainers)
+to emit `ObsV3`: **2,276 bytes** (`[f32; 288]` + `[i32; 281]`), appending 20
+PvE + PvP scalars at `f32[268..288]` while leaving `f32[0..268]` bit-identical
+to `Obs2196` (so `RLG2` checkpoints continue to slice `&f32[..268]` and `RLG2 -> RLG3`
+warm-starts with zero-initialized columns `268..288` have zero tick-0 logit drift):
+
+| Index | Feature |
+| --- | --- |
+| `268..272` | `hp_ratio`, `pray_ratio`, `missing_hp / 99`, `best_food_heal / max_hp` |
+| `272` | `ticks_since_attack_cmd / 8` |
+| `273..278` | Previous 5-head action (`move/17`, `consume/4`, `pray/6`, `equip/4`, `combat/15`) |
+| `278` | `autocast_armed` (`varp[108] == 3`) |
+| `279` | `ego_targeting_slot0` |
+| `280` | `slot0_max_hit / max_hp` |
+| `281..284` | Unconflated slot-0 threat flags: `melee`, `ranged`, `magic` (NPC attack kind/stats or PvP opponent weapon) |
+| `284..286` | `self_frozen_rem / 24`, `slot0_frozen_rem / 24` (`Bind` 8 / `Snare` 16 / `Entangle` 24 ticks) |
+| `286` | `slot0_overhead_matches_my_weapon` |
+| `287` | `target_is_npc` (`1.0` PvE, `0.0` PvP) |
+
 ## Policy files
 
-Both formats start with a 12-byte header, then raw little-endian `f32` values with
+`RLP1`/`RLP2`/`RLG1`/`RLG2` start with a 12-byte header; `RLG3` (`ObsV3`, `625`-dim
+trunk input) uses a 16-byte header, followed by raw little-endian `f32` values with
 no padding and no names:
 
 | Offset | Size | Field |
 | --- | --- | --- |
-| 0 | 4 | Magic: `RLP2`, `RLP1`, `RLG2` or `RLG1` |
+| 0 | 4 | Magic: `RLP2`, `RLP1`, `RLG3`, `RLG2` or `RLG1` |
 | 4 | 4 | Version, `u32` = `1` |
 | 8 | 4 | `hidden_dim`, `u32`, from 1 to 4096 |
+| 12 | 4 | `RLG3` only: `obs_f32_len`, `u32` = `288` |
 
-`RLP` is a feedforward actor-critic. `RLG` adds a GRU. `2` means 51 logits (v3);
-`1` means the older 47-logit layout, which still loads and is mapped to v3. The
-loader checks the exact file size and rejects any `NaN` or infinite weight.
+`RLP` is a feedforward actor-critic. `RLG` adds a GRU. `3` means 51 logits + `ObsV3`
+(`288` floats, `625` trunk inputs, `701,556` params at `H = 256`); `2` means 51 logits
++ `Obs2196` (`605` trunk inputs, `696,436` params); `1` means the older 47-logit layout.
+The loader checks the exact file size and rejects any `NaN` or infinite weight.
 
 Tensors are written row-major in this order, exactly as PyTorch stores them
 (`nn.Linear.weight` is `[out, in]`):

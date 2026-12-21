@@ -149,6 +149,9 @@ fn dispatch_attack_npc(
 }
 
 fn should_cast_pve_magic(ctx: &ActionDispatchCtx<'_>, effective_rhand: Option<i32>) -> bool {
+    if super::obs_v3::autocast_is_armed(ctx.snapshot, ctx.tables) && effective_rhand.is_some() {
+        return false;
+    }
     let Some(id) = effective_rhand else {
         return true;
     };
@@ -261,6 +264,7 @@ fn record_attack_admission(
     } else {
         InputEffect::Standard
     };
+    ctx.cooldowns.last_attack_tick = Some(ctx.cooldowns.episode_tick);
     ctx.cooldowns.schedule.admitted(
         OpKind::Attack,
         ctx.cooldowns.episode_tick,
