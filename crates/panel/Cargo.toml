@@ -75,6 +75,7 @@ harness = false
 
 [features]
 default = ["js", "luau", "neural-combat"]
+lockstep = ["frontend-core/lockstep"]
 live-harness = ["frontend-core/live-harness"]
 js = ["frontend-core/js"]
 luau = ["frontend-core/luau"]

@@ -263,8 +263,8 @@ memory-profile-no-alloc = ["memory-profile"]
 # shared by panel-play and tui-play.
 live-harness = ["dep:scenario"]
 
-# `BOT_LOCKSTEP_SOCK` pacing of live-harness cells against a lockstep 289 engine. Never enabled by
-# `frontend-core`, `panel` or `tui`.
+# `BOT_LOCKSTEP_SOCK` pacing of live-harness cells against a lockstep 289 engine.
+# Opt-in harness feature only; never in default/production feature sets.
 lockstep = []
 
 # Test-only Play and capacity fixtures. Enabled from frontend dev-dependencies,

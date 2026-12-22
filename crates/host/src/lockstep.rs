@@ -13,7 +13,10 @@
 //! `lockstep` feature, so production builds carry none of it.
 
 use std::collections::BTreeMap;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -27,64 +30,102 @@ use client_adapter::Client;
 const SOCK_ENV: &str = "BOT_LOCKSTEP_SOCK";
 const FRAMES_ENV: &str = "BOT_LOCKSTEP_FRAMES";
 const TICK_MS_ENV: &str = "BOT_LOCKSTEP_TICK_MS";
-/// Client frames per world tick: a 300 ms engine (Engine Q) gives a 20 ms client 15 frames.
 const DEFAULT_FRAMES_PER_TICK: u32 = 15;
-/// Frames a quiet slot runs between ticks: enough to apply the tick's packets and let the
-/// observer answer them.
 const QUIET_FRAMES: u32 = 2;
-/// The engine waits for `expectedBytes`; a dead client must not hang the run forever.
-#[cfg(unix)]
+const TCP_SCHEME: &str = "tcp://";
 const RPC_TIMEOUT: Duration = Duration::from_secs(120);
-/// An idle free-runner re-checks its demand this often.
 const IDLE_POLL: Duration = Duration::from_millis(2);
-/// The engine drops a player after 100 silent ticks (`World.ts` `TIMEOUT_NO_RESPONSE`); the
-/// client's wall-clock `NO_TIMEOUT` would come too rarely, so one is forced this often.
 const KEEPALIVE_EVERY_TICKS: u64 = 32;
-/// A tick the client never finishes reading is abandoned after this long.
 const CATCH_UP_BOUND: Duration = Duration::from_secs(10);
 
+enum Sock {
+    Tcp(TcpStream),
+    #[cfg(unix)]
+    Unix(UnixStream),
+}
+
 #[cfg(unix)]
-type Sock = std::os::unix::net::UnixStream;
-
-/// Control sockets are Unix-only; elsewhere the type is uninhabited and `connect` refuses.
-#[cfg(not(unix))]
-enum Sock {}
-
-#[cfg(not(unix))]
-impl io::Read for Sock {
-    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-        match *self {}
+impl From<UnixStream> for Sock {
+    fn from(stream: UnixStream) -> Self {
+        Self::Unix(stream)
     }
 }
 
-#[cfg(not(unix))]
+impl Sock {
+    fn try_clone(&self) -> io::Result<Self> {
+        match self {
+            Self::Tcp(stream) => stream.try_clone().map(Self::Tcp),
+            #[cfg(unix)]
+            Self::Unix(stream) => stream.try_clone().map(Self::Unix),
+        }
+    }
+
+    fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+        match self {
+            Self::Tcp(stream) => stream.set_read_timeout(timeout),
+            #[cfg(unix)]
+            Self::Unix(stream) => stream.set_read_timeout(timeout),
+        }
+    }
+}
+
+impl Read for Sock {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Tcp(stream) => stream.read(buf),
+            #[cfg(unix)]
+            Self::Unix(stream) => stream.read(buf),
+        }
+    }
+}
+
 impl Write for Sock {
-    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
-        match *self {}
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Tcp(stream) => stream.write(buf),
+            #[cfg(unix)]
+            Self::Unix(stream) => stream.write(buf),
+        }
     }
+
     fn flush(&mut self) -> io::Result<()> {
-        match *self {}
+        match self {
+            Self::Tcp(stream) => stream.flush(),
+            #[cfg(unix)]
+            Self::Unix(stream) => stream.flush(),
+        }
     }
 }
 
 #[cfg(unix)]
-fn connect(path: &str) -> io::Result<(Sock, Sock)> {
-    let writer = Sock::connect(path)?;
+fn connect_unix(path: &str) -> io::Result<Sock> {
+    UnixStream::connect(path).map(Sock::from)
+}
+
+#[cfg(not(unix))]
+fn connect_unix(_: &str) -> io::Result<Sock> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "lockstep Unix control sockets require a Unix host; use tcp://host:port",
+    ))
+}
+
+fn connect_tcp(addr: &str) -> io::Result<Sock> {
+    let stream = TcpStream::connect(addr)?;
+    stream.set_nodelay(true)?;
+    Ok(Sock::Tcp(stream))
+}
+
+fn connect(spec: &str) -> io::Result<(Sock, Sock)> {
+    let writer = match spec.strip_prefix(TCP_SCHEME) {
+        Some(addr) => connect_tcp(addr)?,
+        None => connect_unix(spec)?,
+    };
     writer.set_read_timeout(Some(RPC_TIMEOUT))?;
     let reader = writer.try_clone()?;
     Ok((writer, reader))
 }
 
-#[cfg(not(unix))]
-fn connect(_: &str) -> io::Result<(Sock, Sock)> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "lockstep control sockets require a Unix host",
-    ))
-}
-
-/// The engine's answer to one `step`: the new tick and, per connected server slot, the
-/// cumulative bytes the server has written to that player's TCP socket.
 struct StepReply {
     tick: u64,
     out_bytes: BTreeMap<i32, u64>,
@@ -111,14 +152,11 @@ struct Conn {
     writer: Sock,
     reader: BufReader<Sock>,
     line: String,
-    /// The newest reply's per-slot byte totals: what a late-joining client must catch up to.
     latest: BTreeMap<i32, u64>,
     tick: u64,
 }
 
 impl Conn {
-    /// One `step` round trip. `expected` is `(server slot, bytes the engine must have received
-    /// from that player before it cycles)`.
     fn step(&mut self, expected: Option<(i32, u64)>) -> io::Result<()> {
         let request = match expected {
             Some((slot, bytes)) => {
@@ -144,31 +182,26 @@ impl Conn {
 /// The process's one connection to the lockstep engine.
 pub struct Link {
     conn: Mutex<Conn>,
-    /// A slot owns the world clock; the free-runner stands down.
     paced: AtomicBool,
-    /// Login handshakes in flight: each needs world cycles to complete.
     logins: AtomicU32,
-    /// A player is connected server-side, so a logout or save may still need cycles.
     online: AtomicBool,
-    /// A paced session ended: cycle the world until its player is gone. Cycling a connected
-    /// player whose client is not reading would time it out (100 silent ticks), so a world
-    /// with a live session is only cycled by its pacer, a login or this drain.
     draining: AtomicBool,
-    /// A step failed: the control socket is dead and nothing cycles the world any more.
     closed: AtomicBool,
     frames_per_tick: u32,
-    /// Least wall time between paced steps: `0` runs flat out, `300` reproduces Engine Q's
-    /// pace. Waits the scripts measure in wall time (settle windows, retry rounds) are 30x
-    /// more ticks at full speed, so tick-sensitive content may need a slower world.
     min_tick: Duration,
 }
 
 impl Link {
-    fn new(writer: Sock, reader: Sock, frames_per_tick: u32, min_tick: Duration) -> Self {
+    fn new(
+        writer: impl Into<Sock>,
+        reader: impl Into<Sock>,
+        frames_per_tick: u32,
+        min_tick: Duration,
+    ) -> Self {
         Self {
             conn: Mutex::new(Conn {
-                writer,
-                reader: BufReader::new(reader),
+                writer: writer.into(),
+                reader: BufReader::new(reader.into()),
                 line: String::new(),
                 latest: BTreeMap::new(),
                 tick: 0,
@@ -187,7 +220,6 @@ impl Link {
         self.conn.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// One step round trip. An error closes the link: the engine is gone or out of sync.
     fn step(&self, conn: &mut Conn, expected: Option<(i32, u64)>) -> io::Result<()> {
         if let Err(error) = conn.step(expected) {
             self.closed.store(true, Ordering::Release);
@@ -208,8 +240,6 @@ impl Link {
     }
 }
 
-/// Cycles the world while a login or a drain needs it. A dead control socket ends the thread
-/// with a log line and marks the link closed; the pacer then fails loudly on its next step.
 fn free_run(link: &Link) {
     loop {
         if !link.free_run_wanted() {
@@ -303,8 +333,6 @@ fn bytes_out(client: &Client) -> u64 {
         .map_or(0, |(_, bytes_out)| bytes_out)
 }
 
-/// Write the pending packets now, as `game_loop` would on its next pass, so the next step's
-/// `expectedBytes` covers every action already issued. `false` when the write failed.
 fn flush_out(client: &mut Client) -> bool {
     if client.outbound_len() == 0 {
         return true;
@@ -324,7 +352,6 @@ fn flush_out(client: &mut Client) -> bool {
     flushed
 }
 
-/// The server slot this client is, once the engine reports it.
 fn server_slot(client: &Client, latest: &BTreeMap<i32, u64>) -> Option<i32> {
     if latest.contains_key(&client.self_slot()) {
         return Some(client.self_slot());
@@ -341,13 +368,10 @@ pub struct Pacer {
     owns: bool,
     frames: u32,
     ticks: u64,
-    /// `ClientStream::bytes_out` after the previous step.
     out_base: u64,
-    /// Server bytes the client must have read before the next step.
     awaiting: Option<u64>,
     awaiting_since: Instant,
     last_step: Instant,
-    /// Wall time inside the engine's `step` round trips, for the exit receipt.
     engine_time: Duration,
     started: Instant,
 }
@@ -434,10 +458,6 @@ impl Pacer {
         }
     }
 
-    /// Flush, step the engine once and note what the client must read before the next step. A
-    /// failed flush steps without `expectedBytes`: a dead client socket never delivers them and
-    /// the engine would stall until its own timeout. The slot is looked up again after the step
-    /// because the first tick of a session may be the first to identify it.
     fn step_world(&mut self, client: &mut Client) {
         let flushed = flush_out(client);
         let written = bytes_out(client);
@@ -484,3 +504,68 @@ impl Drop for Pacer {
 #[cfg(all(test, unix))]
 #[path = "lockstep_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod transport_tests {
+    use std::net::TcpListener;
+
+    use super::*;
+
+    fn spawn_tcp_engine() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+        thread::spawn(move || {
+            let Ok((socket, _)) = listener.accept() else {
+                return;
+            };
+            let Ok(mut writer) = socket.try_clone() else {
+                return;
+            };
+            let mut tick = 0u64;
+            let mut line = String::new();
+            let mut reader = BufReader::new(socket);
+            while reader.read_line(&mut line).is_ok_and(|read| read > 0) {
+                let reply = if line.trim() == "{\"cmd\":\"step\",\"n\":1}" {
+                    tick += 1;
+                    format!("{{\"ok\":true,\"tick\":{tick},\"outBytes\":{{}}}}\n")
+                } else {
+                    "{\"ok\":false}\n".to_owned()
+                };
+                line.clear();
+                if writer.write_all(reply.as_bytes()).is_err() {
+                    return;
+                }
+            }
+        });
+        format!("{TCP_SCHEME}{addr}")
+    }
+
+    #[test]
+    fn tcp_loopback_step_round_trip() {
+        let spec = spawn_tcp_engine();
+        let (writer, reader) = connect(&spec).expect("connect over tcp");
+        let link = Link::new(writer, reader, 1, Duration::ZERO);
+        let mut conn = link.conn();
+        for expected_tick in 1..=2 {
+            link.step(&mut conn, None).expect("step over tcp");
+            assert_eq!(conn.tick, expected_tick);
+            assert!(conn.latest.is_empty());
+        }
+        assert!(!link.closed.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn invalid_tcp_address_is_an_error() {
+        assert!(connect("tcp://not an address").is_err());
+        assert!(connect("tcp://127.0.0.1").is_err(), "a port is required");
+    }
+
+    #[test]
+    fn refused_tcp_connection_is_an_error() {
+        let port = TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .map(|addr| addr.port())
+            .expect("reserve a port");
+        assert!(connect(&format!("{TCP_SCHEME}127.0.0.1:{port}")).is_err());
+    }
+}

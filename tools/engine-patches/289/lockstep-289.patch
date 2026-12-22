@@ -235,7 +235,7 @@ index 949bda7..ad3f3b8 100644
          // If the obj is dropped to a specific person
          if (receiver64 !== Obj.NO_RECEIVER) {
              // objs with a receiver always attempt to reveal 100 ticks after being dropped.
-@@ -2370,6 +2445,561 @@ class World {
+@@ -2370,6 +2445,564 @@ class World {
              lastAttempt: -1
          });
      }
@@ -695,9 +695,10 @@ index 949bda7..ad3f3b8 100644
 +        return parts.join(';');
 +    }
 +
-+    private startLockstepServer(sockPath: string): void {
-+        if (fs.existsSync(sockPath)) fs.unlinkSync(sockPath);
-+        net.createServer(sock => {
++    private startLockstepServer(sockSpec: string): void {
++        const tcp = /^tcp:\/\/([^:]+):(\d+)$/.exec(sockSpec);
++        if (!tcp && fs.existsSync(sockSpec)) fs.unlinkSync(sockSpec);
++        const server = net.createServer(sock => {
 +            let buf = '';
 +            const pending: string[] = [];
 +            let processing = false;
@@ -791,7 +792,9 @@ index 949bda7..ad3f3b8 100644
 +                }
 +                void drain();
 +            });
-+        }).listen(sockPath);
++        });
++        if (tcp) server.listen(Number(tcp[2]), tcp[1]);
++        else server.listen(sockSpec);
 +    }
 +    /* eslint-enable @typescript-eslint/no-explicit-any */
  }

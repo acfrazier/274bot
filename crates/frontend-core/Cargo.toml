@@ -55,6 +55,8 @@ debug-catalog = ["host/debug-catalog"]
 live-harness = ["host/live-harness", "dep:scenario"]
 # Test-only Guardian Fight facts carried into live scenario receipts.
 live-probe = ["host/live-probe"]
+# `BOT_LOCKSTEP_SOCK` pacing of live cells against a lockstep 289 engine; only with `live-harness`.
+lockstep = ["host/lockstep"]
 memory-profile = ["host/memory-profile"]
 memory-profile-no-alloc = ["memory-profile", "host/memory-profile-no-alloc"]
 render-diagnostics = ["host/render-diagnostics"]
