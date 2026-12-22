@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::io::{BufRead, BufReader, Write};

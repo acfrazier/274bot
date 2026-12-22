@@ -70,6 +70,9 @@ fn windows_memory_counters() -> Option<(usize, usize)> {
     };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
+    // SAFETY: `PROCESS_MEMORY_COUNTERS` is a plain C struct (zero is a valid
+    // initial value), `cb` is set to its exact byte size, and
+    // `GetCurrentProcess()` returns the current-process pseudo-handle.
     unsafe {
         let mut pmc: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
         pmc.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
@@ -151,6 +154,9 @@ pub(crate) fn windows_cpu_user_kernel() -> Option<(f64, f64)> {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
+    // SAFETY: `FILETIME` is a plain C struct (zero is valid), the four out
+    // pointers are valid stack locals for this call, and `GetCurrentProcess()`
+    // returns the current-process pseudo-handle.
     unsafe {
         let mut creation: FILETIME = std::mem::zeroed();
         let mut exit: FILETIME = std::mem::zeroed();
