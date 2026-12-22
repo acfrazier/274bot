@@ -140,6 +140,9 @@ fn start_callback<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<
     let at = js_queue_len(scope);
     let started = match from_js::<Value>(scope, args.get(scope, 1)) {
         Ok(value) => machine::start_with_parent(&family, value, hooks, at, parent),
+        Err(e) if e.is_terminated() || scope.is_interrupted() || scope.is_heap_exhausted() => {
+            return Err(Throw::Terminated);
+        }
         Err(e) => Started::Refused(format!("{family} arguments: {e}")),
     };
     if let Started::Running(handle) = &started {

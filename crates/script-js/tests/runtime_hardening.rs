@@ -142,17 +142,16 @@ fn jobs_scheduled_by_result_getters_cannot_reenter_a_retired_context() {
     let mut b = wired(&pool);
     let baseline = pool.collect().used_heap_size;
     let mut a = wired(&pool);
-    assert_eq!(
-        eval(
-            &mut a,
+    assert!(matches!(
+        a.eval(
             r#"({get value() {
                 Promise.resolve().then(() => __rs2b0t_native_event_on('tick', () => {}));
                 Promise.resolve().then(() => {throw new ArrayBuffer(1024 * 1024)});
                 return 7;
             }})"#,
         ),
-        json!({"value": 7})
-    );
+        Err(SlotError::Script(_))
+    ));
     drop(a);
     b.checkpoint()
         .expect("retired jobs must not terminate a sibling");
@@ -247,5 +246,74 @@ fn create_receives_the_posted_settings_before_start_and_loop() {
     assert_eq!(
         result.expect("started bot"),
         json!(["wilderness-green", "wilderness-green", "wilderness-green"])
+    );
+}
+
+#[test]
+fn default_param_create_receives_posted_settings() {
+    let source = r#"
+        export default defineBot({name: 'DefaultParam', create(settings = null) {
+            const site = settings ? settings.str('site', 'fallback') : 'fallback';
+            return {
+                site,
+                onStart() {globalThis.started = this.site},
+                loop() {globalThis.looped = this.site}
+            };
+        }});
+    "#;
+    let iso = LoadIsolate::spawn(source.into(), LoadShape::CompatDefineBot, vec![])
+        .expect("create with default param");
+    let mut settings = serde_json::Map::new();
+    settings.insert("site".into(), json!("custom-site"));
+    iso.post_settings_bag(&settings);
+    iso.on_game_tick(1);
+    let result = iso.probe("[__rs_bot.site, started, looped]");
+    iso.join();
+    assert_eq!(
+        result.expect("default param settings"),
+        json!(["custom-site", "custom-site", "custom-site"])
+    );
+}
+
+#[test]
+fn from_js_heap_exhaustion_returns_heap_exhausted_and_caps_copied_bytes() {
+    let pool = SharedJsPool::new(Some(4 * 1024 * 1024)).expect("4 MiB pool");
+    let mut slot = pool.open().expect("slot");
+    let err = slot
+        .eval("({ get a() { globalThis.hog = new ArrayBuffer(5 * 1024 * 1024); return 1; } })")
+        .expect_err("heap exhaustion during from_js");
+    assert!(
+        matches!(err, SlotError::HeapExhausted),
+        "expected HeapExhausted, got {err:?}"
+    );
+    drop(slot);
+    drop(pool);
+
+    let big_pool = SharedJsPool::new(Some(64 * 1024 * 1024)).expect("64 MiB pool");
+    let mut big_slot = big_pool.open().expect("big slot");
+    let amp = big_slot
+        .eval("(() => { const s = 'a'.repeat(1024 * 1024); return Array(32).fill(s); })()")
+        .expect_err("byte cap rejects 32 MiB Rust amplification");
+    assert!(
+        amp.to_string().contains("conversion limit"),
+        "expected conversion limit error, got {amp:?}"
+    );
+}
+
+#[test]
+fn getter_scheduled_microtasks_drain_before_slot_exit() {
+    let pool = SharedJsPool::new(Some(32 * 1024 * 1024)).expect("pool");
+    let mut a = pool.open().expect("slot a");
+    let mut b = pool.open().expect("slot b");
+    a.eval("globalThis.ran = 0; 1").expect("init");
+    let out = a
+        .eval("({ get v() { Promise.resolve().then(() => { globalThis.ran += 1; }); return 1; } })")
+        .expect("getter eval");
+    assert_eq!(out, json!({"v": 1}));
+    assert_eq!(a.eval("globalThis.ran").expect("ran after eval"), json!(1));
+    b.checkpoint().expect("b checkpoint clean");
+    assert_eq!(
+        a.eval("globalThis.ran").expect("ran unchanged by b"),
+        json!(1)
     );
 }

@@ -250,8 +250,28 @@ impl Runtime {
                 return Err(error);
             }
             let settled = settled_value(scope, value, promise)?;
-            Ok(from_js(scope, settled)?)
+            let out = from_js(scope, settled).map_err(|e| Self::serde_to_error(&heap, scope, e))?;
+            if let Err(t) = scope.drain_microtasks() {
+                return Err(Self::throw_to_error(&heap, scope, t));
+            }
+            if heap.exhausted() {
+                return Err(JsError::HeapExhausted);
+            }
+            if let Some(error) = take_uncaught(&uncaught, scope) {
+                return Err(error);
+            }
+            Ok(out)
         })
+    }
+
+    fn serde_to_error(heap: &HeapLatch, scope: &Scope<'_>, error: SerdeError) -> JsError {
+        if heap.exhausted() || scope.is_heap_exhausted() {
+            JsError::HeapExhausted
+        } else if error.is_terminated() || scope.is_interrupted() {
+            JsError::Terminated
+        } else {
+            JsError::Convert(error.to_string())
+        }
     }
 
     /// Call the global function `name` and read its return value as `T`.
@@ -260,7 +280,10 @@ impl Runtime {
         name: &str,
         args: impl CallArgs,
     ) -> Result<T, JsError> {
-        self.call_with(name, args, |scope, value| Ok(from_js(scope, value)?))
+        let heap = self.heap_latch();
+        self.call_with(name, args, |scope, value| {
+            from_js(scope, value).map_err(|e| Self::serde_to_error(&heap, scope, e))
+        })
     }
 
     /// Call the global function `name`, which answers with a promise, and keep
@@ -281,6 +304,7 @@ impl Runtime {
     ) -> Result<R, JsError> {
         self.admit()?;
         let heap = self.heap_latch();
+        let uncaught = Rc::clone(&self.uncaught);
         self.context.with_scope(|scope| {
             let function = global_function(scope, name)?;
             let receiver = scope.undefined();
@@ -292,7 +316,17 @@ impl Runtime {
             if let Err(t) = scope.drain_microtasks() {
                 return Err(Self::throw_to_error(&heap, scope, t));
             }
-            read(scope, value)
+            let out = read(scope, value)?;
+            if let Err(t) = scope.drain_microtasks() {
+                return Err(Self::throw_to_error(&heap, scope, t));
+            }
+            if heap.exhausted() {
+                return Err(JsError::HeapExhausted);
+            }
+            if let Some(error) = take_uncaught(&uncaught, scope) {
+                return Err(error);
+            }
+            Ok(out)
         })
     }
 

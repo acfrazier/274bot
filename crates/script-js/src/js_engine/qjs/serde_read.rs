@@ -25,9 +25,12 @@ impl<'a, 'js> Reader<'a, 'js> {
     }
 
     fn string(&self) -> Result<String, SerdeError> {
-        self.value
+        let s = self
+            .value
             .as_rust_string()
-            .ok_or_else(|| SerdeError::expected("a string", &self.value))
+            .ok_or_else(|| SerdeError::expected("a string", &self.value))?;
+        self.budget.charge_bytes(self.scope, s.len())?;
+        Ok(s)
     }
 }
 
@@ -138,6 +141,7 @@ impl<'de, 'a, 'js> de::Deserializer<'de> for Reader<'a, 'js> {
 
     fn deserialize_byte_buf<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
         if let Some(bytes) = self.value.as_bytes() {
+            self.budget.charge_bytes(self.scope, bytes.len())?;
             return visitor.visit_byte_buf(bytes);
         }
         if let Some(arr) = self.value.as_arr() {
@@ -258,6 +262,7 @@ impl<'de, 'a, 'js> Reader<'a, 'js> {
 
     fn deserialize_object_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, SerdeError> {
         if let Some(bytes) = self.value.as_bytes() {
+            self.budget.charge_bytes(self.scope, bytes.len())?;
             return visitor.visit_byte_buf(bytes);
         }
         match self.value.as_obj() {

@@ -78,6 +78,8 @@ impl<'a, 'js> ObjAccess<'a, 'js> {
         let keys = obj
             .own_enumerable_keys(scope)
             .map_err(|t| SerdeError::from_throw(scope, t))?;
+        let key_bytes: usize = keys.iter().map(String::len).sum();
+        budget.charge_bytes(scope, key_bytes)?;
         Ok(Self {
             scope,
             budget,

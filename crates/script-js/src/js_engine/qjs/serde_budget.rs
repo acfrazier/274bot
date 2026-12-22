@@ -11,9 +11,11 @@ use std::cell::{Cell, RefCell};
 
 const MAX_DEPTH: usize = 64;
 const MAX_NODES: usize = 131_072;
+const MAX_BYTES: usize = 16 * 1024 * 1024;
 
 pub(super) struct TraversalBudget<'js> {
     nodes: Cell<usize>,
+    bytes: Cell<usize>,
     active: RefCell<Vec<Obj<'js>>>,
 }
 
@@ -32,8 +34,23 @@ impl<'js> TraversalBudget<'js> {
     pub(super) fn new() -> Self {
         Self {
             nodes: Cell::new(0),
+            bytes: Cell::new(0),
             active: RefCell::new(Vec::new()),
         }
+    }
+
+    pub(super) fn charge_bytes(&self, scope: &Scope<'js>, amount: usize) -> Result<(), SerdeError> {
+        if scope.is_interrupted() || scope.is_heap_exhausted() {
+            return Err(SerdeError::from_throw(scope, Throw::Terminated));
+        }
+        let next = self.bytes.get().saturating_add(amount);
+        if next > MAX_BYTES {
+            return Err(SerdeError::msg(format!(
+                "JS value exceeds the {MAX_BYTES}-byte conversion limit"
+            )));
+        }
+        self.bytes.set(next);
+        Ok(())
     }
 
     /// Count one visited element or entry; fails on termination or exhaustion.

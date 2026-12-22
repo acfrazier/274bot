@@ -550,11 +550,12 @@ Object.defineProperty(globalThis, '__rs2b0t_seat_host', {
 const COMPAT_MAIN: &str = r#"
 import bot from './bot.js';
 import { SettingsBag } from '../../runtime/Settings.js';
+const __takesSettings = (fn) => typeof fn === 'function' && (fn.length > 0 || /^[^(]*\(\s*[^)\s]/.test(Function.prototype.toString.call(fn)));
 const settingsBag = () => new SettingsBag(globalThis.__rs2b0t_host?.settingsBag ?? {});
 let inst = (bot && typeof bot.create === 'function') ? bot.create(settingsBag()) : (bot || null);
 globalThis.__rs_bot = inst;
 const prepareStart = () => {
-    if (bot && typeof bot.create === 'function' && bot.create.length > 0) {
+    if (bot && __takesSettings(bot.create)) {
         inst = bot.create(settingsBag());
         globalThis.__rs_bot = inst;
     }
@@ -569,13 +570,14 @@ const prepareStart = () => {
 const COMPAT_CLASS_MAIN: &str = r#"
 import * as __mod from './bot.js';
 import { SettingsBag } from '../../runtime/Settings.js';
+const __takesSettings = (fn) => typeof fn === 'function' && (fn.length > 0 || /^[^(]*\(\s*[^)\s]/.test(Function.prototype.toString.call(fn)));
 const bot = __mod.default;
 const __factoryName = (bot && bot.name) ? 'create' + bot.name : null;
 const __factory = (__factoryName && typeof __mod[__factoryName] === 'function') ? __mod[__factoryName] : null;
 const settingsBag = () => new SettingsBag(globalThis.__rs2b0t_host?.settingsBag ?? {});
 let inst = __factory ? __factory(settingsBag()) : new bot();
 globalThis.__rs_bot = inst;
-const prepareStart = __factory ? () => {
+const prepareStart = __takesSettings(__factory) ? () => {
     inst = __factory(settingsBag());
     globalThis.__rs_bot = inst;
 } : null;

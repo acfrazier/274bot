@@ -33,6 +33,10 @@ impl fmt::Debug for SerdeError {
 }
 
 impl SerdeError {
+    pub(crate) fn is_terminated(&self) -> bool {
+        self.terminated
+    }
+
     pub(super) fn msg(message: String) -> Self {
         Self {
             message,
