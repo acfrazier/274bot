@@ -49,6 +49,53 @@ def _floor_free(settings: nightly_mac_guest.Settings, path: Path) -> int:
     return free
 
 
+def _parse_status_pid(status: Path) -> Optional[int]:
+    try:
+        text = status.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if not line.startswith("pid="):
+            continue
+        raw = line.split("=", 1)[1].strip()
+        return int(raw) if raw.isdigit() and int(raw) > 0 else None
+    return None
+
+
+def _dead_lock_pid(status: Path) -> Optional[int]:
+    pid = _parse_status_pid(status)
+    if pid is None:
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return pid
+    except PermissionError:
+        return None
+    return None
+
+
+def _claim_lock_dir(lock_dir: Path, status: Path) -> bool:
+    try:
+        lock_dir.mkdir()
+        return True
+    except FileExistsError:
+        pass
+    stale_pid = _dead_lock_pid(status)
+    if stale_pid is None:
+        nightly_mac_guest.log(f"another Mac nightly owns {lock_dir}")
+        return False
+    nightly_mac_guest.log(f"reclaiming stale {lock_dir} left by dead pid {stale_pid}")
+    status.unlink(missing_ok=True)
+    try:
+        lock_dir.rmdir()
+        lock_dir.mkdir()
+        return True
+    except OSError:
+        nightly_mac_guest.log(f"another Mac nightly owns {lock_dir}")
+        return False
+
+
 class NightlyOrchestrator(HostJobsMixin, StagingMixin):
     def __init__(self, settings: nightly_mac_guest.Settings, branches: Sequence[str],
                  vm_factory: Callable[..., nightly_mac_guest.TartVM] = nightly_mac_guest.TartVM,
@@ -134,7 +181,7 @@ class NightlyOrchestrator(HostJobsMixin, StagingMixin):
         if self.settings.quiet_lock.exists():
             nightly_mac_guest.log(f"skipped because MAC-QUIET.lock exists: {self.settings.quiet_lock}")
             return False
-        if not self._claim_lock_dir():
+        if not _claim_lock_dir(self.settings.lock_dir, self.settings.status):
             return False
         self.owned_lock = True
         try:
@@ -144,53 +191,6 @@ class NightlyOrchestrator(HostJobsMixin, StagingMixin):
             self.owned_lock = False
             raise
         return True
-
-    def _stale_lock_pid(self) -> Optional[int]:
-        try:
-            text = self.settings.status.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return None
-        for line in text.splitlines():
-            if line.startswith("pid="):
-                try:
-                    pid = int(line.split("=", 1)[1].strip())
-                except ValueError:
-                    return None
-                if pid <= 0:
-                    return None
-                try:
-                    os.kill(pid, 0)
-                except ProcessLookupError:
-                    return pid
-                except PermissionError:
-                    return None
-                return None
-        return None
-
-    def _claim_lock_dir(self) -> bool:
-        try:
-            self.settings.lock_dir.mkdir()
-            return True
-        except FileExistsError:
-            stale_pid = self._stale_lock_pid()
-            if stale_pid is None:
-                nightly_mac_guest.log(f"another Mac nightly owns {self.settings.lock_dir}")
-                return False
-            nightly_mac_guest.log(
-                f"reclaiming stale {self.settings.lock_dir} left by dead pid {stale_pid}"
-            )
-            self.settings.status.unlink(missing_ok=True)
-            try:
-                self.settings.lock_dir.rmdir()
-            except OSError:
-                nightly_mac_guest.log(f"another Mac nightly owns {self.settings.lock_dir}")
-                return False
-            try:
-                self.settings.lock_dir.mkdir()
-                return True
-            except FileExistsError:
-                nightly_mac_guest.log(f"another Mac nightly owns {self.settings.lock_dir}")
-                return False
 
     def write_status(self, state: str) -> None:
         status = self.settings.status

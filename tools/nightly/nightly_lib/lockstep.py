@@ -139,27 +139,35 @@ def _launch_world(world: LockstepWorld, output):
                                    stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
 
 
+def _start_world(stack: ExitStack, source: Path, work: Path, cell_dir: Path):
+    try:
+        work.mkdir(parents=True, exist_ok=True)
+        stage = stack.enter_context(tempfile.TemporaryDirectory(prefix="ls-", dir=work))
+        world = stack.enter_context(_lease_world(Path(stage)))
+        stage_lockstep_world(source, world)
+        output = stack.enter_context((cell_dir / "lockstep-engine.log").open("wb"))
+        return world, _launch_world(world, output)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        raise LockstepError(f"lockstep engine startup: {error}") from error
+
+
+def _stop_world(proc) -> None:
+    run_nightly.untrack(proc.pid)
+    if proc.poll() is None:
+        run_nightly.kill_tree(proc.pid, proc)
+    proc.wait()
+
+
 @contextmanager
 def lockstep_world(work: Path, cell_dir: Path, deadline: float):
     source = run_nightly.LOCKSTEP_ENGINE
     if source is None:
         raise LockstepError("NIGHTLY_LOCKSTEP=1 requires a patched NIGHTLY_LOCKSTEP_ENGINE or ENGINE_PRISTINE")
     with ExitStack() as stack:
-        try:
-            work.mkdir(parents=True, exist_ok=True)
-            stage = stack.enter_context(tempfile.TemporaryDirectory(prefix="ls-", dir=work))
-            world = stack.enter_context(_lease_world(Path(stage)))
-            stage_lockstep_world(source, world)
-            output = stack.enter_context((cell_dir / "lockstep-engine.log").open("wb"))
-            proc = _launch_world(world, output)
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-            raise LockstepError(f"lockstep engine startup: {error}") from error
+        world, proc = _start_world(stack, source, work, cell_dir)
         run_nightly.track(proc.pid, lambda: run_nightly.kill_tree(proc.pid, proc))
         try:
             _await_world(proc, world, deadline)
             yield world
         finally:
-            run_nightly.untrack(proc.pid)
-            if proc.poll() is None:
-                run_nightly.kill_tree(proc.pid, proc)
-            proc.wait()
+            _stop_world(proc)

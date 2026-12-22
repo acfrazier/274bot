@@ -19,12 +19,15 @@ pub(crate) mod script_basics;
 pub(crate) mod shop;
 pub(crate) mod survival_need;
 
+pub(crate) use bank_sorter::bank_sorter_scenario;
 pub(crate) use client_377::client_377_scenario;
 pub(crate) use clue::{
     sherlock_coord_scenario, sherlock_dig_scenario, sherlock_guardian_scenario,
     sherlock_search_scenario, sherlock_talk_scenario,
 };
-pub(crate) use gatherer::gatherer_scenario;
+pub(crate) use gatherer::{
+    gatherer_fishing_scenario, gatherer_scenario, gatherer_woodcutting_scenario,
+};
 pub(crate) use guardian_events::{
     guardian_event_drunken_dwarf_scenario, guardian_event_genie_scenario,
     guardian_event_maze_scenario, guardian_event_mime_scenario, guardian_event_old_man_scenario,

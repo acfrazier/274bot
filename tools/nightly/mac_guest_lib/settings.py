@@ -242,6 +242,9 @@ class Settings:
         ):
             if not path.exists():
                 raise nightly_mac_guest.NightlyError(f"missing {label}: {path}")
+        self._validate_host_tools()
+
+    def _validate_host_tools(self) -> None:
         if not self.isohome.is_file() or not os.access(str(self.isohome), os.X_OK):
             raise nightly_mac_guest.NightlyError(f"isohome helper is not an executable file: {self.isohome}")
         if not self.disk_root.is_dir():

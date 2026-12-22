@@ -105,6 +105,15 @@ const GATHERER_BANK_FISHING_INJECT: &[ScriptSettingInject] = &[
     },
 ];
 
+fn send_cheats(client: &mut Client, cheats: &[&str]) -> bool {
+    for line in cheats {
+        if !cheat(client, line).is_sent() {
+            return false;
+        }
+    }
+    true
+}
+
 fn cheats_step(
     name: &'static str,
     cheats: &'static [&'static str],
@@ -114,9 +123,7 @@ fn cheats_step(
     Step {
         name,
         kind: StepKind::Perform {
-            send: Box::new(move |client, _| {
-                cheats.iter().all(|line| cheat(client, line).is_sent())
-            }),
+            send: Box::new(move |client, _| send_cheats(client, cheats)),
         },
         wait: Wait { arm, budget_ticks },
     }

@@ -96,7 +96,7 @@ def engine_flags(game_port: int | None = None, http_port: int | None = None,
 
 def tui_cmd(binary: Path, cell: str, gate: str | None = None,
             game_port: int | None = None, http_port: int | None = None,
-            engine_host: str | None = None, world=None) -> list[str]:
+            engine_host: str | None = None, *, world=None) -> list[str]:
     live_name = run_nightly.live_cell_name(cell)
     if world is not None:
         game_port, http_port, engine_host = world.game, world.web, "127.0.0.1"
