@@ -79,7 +79,7 @@ def prune_trees(branches: list[str]) -> None:
 
 
 def build_env(target: Path, **extra: str) -> dict:
-    # host-play's build script bakes the bundled navigation from the engine's content
+    # host's build script bakes the bundled navigation from the engine's content
     # and a decoded client-cache snapshot (BOT_NAV_SNAPSHOT_ROOT). The bake
     # defaults to revision 289; name the revision only for the other lane, so
     # the 289 build environment stays exactly what it was.

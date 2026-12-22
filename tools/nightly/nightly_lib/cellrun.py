@@ -531,8 +531,6 @@ def lane_list(tree: Path | None, *, require_generated: bool = True) -> list[tupl
     if contract_lanes is not None:
         return [(lane["name"], list(lane["args"]),
                  assets if lane["name"].startswith("test-") else {}) for lane in contract_lanes]
-    has_vendor = tree is None or (tree / "vendor" / "fr-client-rust" / "Cargo.toml").is_file()
-    vendor = ["--manifest-path", "vendor/fr-client-rust/Cargo.toml"]
     # The runner follows dev, but a night also tests release branches
     # that predate the S1 script-js split. The script-load lane must
     # name the crate the tested tree has: script-js after S1, or
@@ -545,9 +543,12 @@ def lane_list(tree: Path | None, *, require_generated: bool = True) -> list[tupl
                        "--no-fail-fast"]
     lanes = [
         ("build", ["build", "--locked", "--workspace", "--all-targets", "--features", run_nightly.GATE_FEATURES], {}),
+        ("build-vendor", ["build", "--locked", "-p", "client"], {}),
         ("clippy", ["clippy", "--locked", "--workspace", "--all-targets", "--features", run_nightly.GATE_FEATURES,
                     "--", "-D", "warnings"], {}),
+        ("clippy-vendor", ["clippy", "--locked", "-p", "client", "--all-targets", "--", "-D", "warnings"], {}),
         ("test-workspace", ["test", "--locked", "--workspace", "--no-fail-fast"], assets),
+        ("test-vendor", ["test", "--locked", "-p", "client", "--no-fail-fast"], assets),
         ("test-script-load", script_load, assets),
         ("test-script-no-default", ["test", "--locked", "-p", "script", "--no-default-features",
                                     "--no-fail-fast"], assets),
@@ -563,17 +564,9 @@ def lane_list(tree: Path | None, *, require_generated: bool = True) -> list[tupl
                                            "render-diagnostics", "--lib", "--no-fail-fast"], assets),
         ("test-tui-memory", ["test", "--locked", "-p", "tui", "--features", "memory-profile", "--no-fail-fast"], assets),
     ]
-    if has_vendor:
-        lanes.insert(1, ("build-vendor", ["build", "--locked", *vendor, "--workspace"], {}))
-        lanes.insert(3, ("clippy-vendor", ["clippy", "--locked", *vendor, "--workspace", "--all-targets",
-                                           "--", "-D", "warnings"], {}))
-        lanes.insert(5, ("test-vendor", ["test", "--locked", *vendor, "--workspace", "--no-fail-fast"], assets))
     if tree is not None:
         for manifest in sorted(tree.glob("crates/*/Cargo.toml")):
             lanes.append((f"fmt-{manifest.parent.name}", ["fmt", "--manifest-path", str(manifest), "--", "--check"], {}))
-        for manifest in sorted(tree.glob("vendor/fr-client-rust/crates/*/Cargo.toml")):
-            lanes.append((f"fmt-vendor-{manifest.parent.name}",
-                          ["fmt", "--manifest-path", str(manifest), "--", "--check"], {}))
     return lanes
 
 

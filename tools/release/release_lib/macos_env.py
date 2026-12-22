@@ -103,7 +103,6 @@ def native_build_environment(expect, root, target, platform):
         environment = macos_allowlisted_env()
     else:
         environment = os.environ.copy()
-        environment.pop("RUSTY_V8_ARCHIVE", None)
     local_inputs = Path(root)
     verified_record = expect.get("verified_catalog")
     verified_catalog = (

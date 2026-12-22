@@ -61,8 +61,8 @@ Each engine root contains its revision's `data/pack/client`; each content root
 is that revision's local content tree. `RS2B0T` is the actual local bank/cook
 query source, not a pinned checkout. The snapshot root contains the named
 decoded snapshot directory. `--client-root` defaults to
-`vendor/fr-client-rust`. The controller reads the client commit from the host
-commit's gitlink and exports both exact commits into `source.tar.gz`. It
+the host repository. The controller reads the client commit from the host
+commit's in-repo `crates/client` and exports the exact commit into `source.tar.gz`. It
 transports all four game-data roots, `RS2B0T`, and the optional snapshot in
 `inputs.tar.gz` without game-input digests or pins. `.git` metadata is excluded
 and symlinks are refused.
@@ -77,7 +77,7 @@ passed it. Skipped, unavailable, and unrun cells do not qualify a script
 and do not count as failures.
 
 `--upstream-e2e` takes the `verdict.json` of the upstream rs2b0t e2e
-V8 oracle (below). Its `host_commit` must be the requested host commit and its
+JS oracle (below). Its `host_commit` must be the requested host commit and its
 `catalog_commit` (`abi_pin` for an older verdict) must be the `RS2B0T`
 checkout's `HEAD`. Every result must name a case of the host commit's
 `tools/live-map/upstream-cases.json` with the same family and eligibility.
@@ -128,7 +128,7 @@ RS2B0T=.../rs2b0t
 python tools/local-data/build.py
 ```
 
-When `GAME_DATA_377_ENGINE` and `GAME_DATA_377_CONTENT` are supplied (or when `--revision 377` is selected), `release.py build` also requires `--snapshot-377-root` and `--snapshot-377-version` (transported into `inputs.tar.gz` under `snapshots-377/<version>`). `release.py` transports `game-data/377/{engine,content}` into `inputs.tar.gz`, `tools/local-data/build.py` generates `crates/api/data/game-data/377.json` and bakes `target/local-data/nav/377/` (with `--server-loc-dat`), `crates/host-play/build.rs` stages `nav/377/` via `BOT_NAV_EXTRA_REVISIONS=377` (or `BOT_NAV_REVISION=377`), `release.py` verifies `377.json` is embedded without `no_local_game_data_377`, and `package.py --extra-revision 377 --extra-map-cache 377=... --extra-map-unpack 377=...` bundles `nav/377/274bot.navpack` and `map/377/` alongside `nav/289/` and `map/289/`.
+When `GAME_DATA_377_ENGINE` and `GAME_DATA_377_CONTENT` are supplied (or when `--revision 377` is selected), `release.py build` also requires `--snapshot-377-root` and `--snapshot-377-version` (transported into `inputs.tar.gz` under `snapshots-377/<version>`). `release.py` transports `game-data/377/{engine,content}` into `inputs.tar.gz`, `tools/local-data/build.py` generates `crates/api/data/game-data/377.json` and bakes `target/local-data/nav/377/` (with `--server-loc-dat`), `crates/host/build.rs` stages `nav/377/` via `BOT_NAV_EXTRA_REVISIONS=377` (or `BOT_NAV_REVISION=377`), `release.py` verifies `377.json` is embedded without `no_local_game_data_377`, and `package.py --extra-revision 377 --extra-map-cache 377=... --extra-map-unpack 377=...` bundles `nav/377/274bot.navpack` and `map/377/` alongside `nav/289/` and `map/289/`.
 
 The wrapper runs generator stage 1, builds and runs the isolated `nav-bake`
 tool for both revisions, exports the real schema-3 crossings projection, and
@@ -163,7 +163,7 @@ CI pins rs2b0t at one commit: the ABI contract and the upstream e2e corpus run
 against it. Before moving that pin, validate 274bot's compat layer against
 rs2b0t `main`, so the CI pins and the green verified badge share one commit:
 
-1. Pull rs2b0t `main` into a clean checkout and run the upstream e2e V8 oracle
+1. Pull rs2b0t `main` into a clean checkout and run the upstream e2e JS oracle
    against it in HEAD mode. `UEP_ALLOW_HEAD=1` (or `runner.ts --allow-head`)
    accepts case sources that differ from the pinned SHA-256s, refuses a dirty
    checkout, records an adopted case missing at `HEAD` as a `FAIL`, and writes that
@@ -174,7 +174,7 @@ rs2b0t `main`, so the CI pins and the green verified badge share one commit:
    LIVE=1 UEP_ALLOW_HEAD=1 UEP_UPSTREAM="$RS2B0T" UEP_OUTPUT="$RUN_DIR" \
      ENGINE_A_DIR="$ENGINE_A_DIR" NAV_PACK_289="$NAV_PACK_289" \
      NAV_FLAGS_289="$NAV_FLAGS_289" \
-     cargo test --locked -p host-play --features test-support,js \
+     cargo test --locked -p host --features test-support,js \
        --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture
    ```
 
@@ -183,7 +183,7 @@ rs2b0t `main`, so the CI pins and the green verified badge share one commit:
 3. Once every adopted case passes, repin CI to that validated rs2b0t commit:
    `crates/script-js/compat-js/abi-contract.json` and `generate.cjs`,
    `abi_pin` and the case SHA-256s in `tools/live-map/upstream-cases.json`,
-   `ABI_PIN` in `crates/host-play/tests/upstream_e2e/runner.ts`, and every
+   `ABI_PIN` in `crates/host/tests/upstream_e2e/runner.ts`, and every
    other place that names the old commit (for example the rs2b0t checkout
    `ref` in `.github/workflows/ci.yml`).
 4. Build the release with `--rs2b0t` at that commit and
@@ -448,7 +448,7 @@ accessibility tooling, which drives the panel in headed checks, has not worked
 on a bare binary launch and needs `274bot.app`.
 
 macOS signing enables hardened runtime with only the JIT entitlement needed
-by V8. Test script execution after signing. Verify signatures and native launch
+by the JS engine. Test script execution after signing. Verify signatures and native launch
 from an extracted archive. Notarize the signed archive with `xcrun notarytool
 submit ... --keychain-profile PROFILE --wait`, staple the accepted ticket to
 the app, then regenerate the archive and hashes. Signing alone is not a

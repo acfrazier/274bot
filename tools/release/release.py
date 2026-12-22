@@ -205,7 +205,7 @@ def _write_payload_archive(paths, repo):
     )
 
 
-def _prepare_create(repo, client_repo, request):
+def _prepare_create(repo, request):
     """Create the prepared source, inputs, and payload archives for this
     request; refuse the request when creation fails. `request` carries args,
     the commits, version, release name, the 377 bundle decision, and the
@@ -216,8 +216,7 @@ def _prepare_create(repo, client_repo, request):
     prepared.mkdir(parents=True)
     try:
         source_record = create_source_archive(
-            repo, client_repo, request["commit"], request["client_commit"],
-            paths["source"],
+            repo, request["commit"], paths["source"],
         )
         create_inputs_archive(
             _game_data_roots(args, request["bundle_377"]),
@@ -247,7 +246,7 @@ def prepare_payload(args, repo, commit, client_commit, version):
     _required_args, g377_root, g377_version, bundle_377 = _prepare_inputs_args(args)
     require_committed_tools(repo, commit)
     require_clean_checkout(repo, commit, "host")
-    client_repo = Path(args.client_root or repo / "vendor/fr-client-rust").resolve()
+    client_repo = Path(args.client_root or repo).resolve()
     if run_git(client_repo, "cat-file", "-t", client_commit) != "commit":
         raise ReleaseError(f"client repository does not contain {client_commit}")
     require_clean_checkout(client_repo, client_commit, "client")
@@ -287,7 +286,7 @@ def prepare_payload(args, repo, commit, client_commit, version):
         "catalog_identity": catalog_identity,
         "paths": paths,
     }
-    return _prepare_create(repo, client_repo, request)
+    return _prepare_create(repo, request)
 
 
 def build_worker(args):

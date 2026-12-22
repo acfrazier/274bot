@@ -1667,7 +1667,6 @@ class LocalDataRunnerTests(unittest.TestCase):
             ("tools/local-data/build.py", "generator\n"),
             ("tools/game-data/generate.ts", "source\n"),
             ("crates/api/src/lib.rs", "source\n"),
-            ("vendor/fr-client-rust/src/lib.rs", "source\n"),
             ("Cargo.toml", "workspace\n"),
             ("Cargo.lock", "lock\n"),
             ("rust-toolchain.toml", "toolchain\n"),
@@ -2120,7 +2119,7 @@ class BuildFailureTests(unittest.TestCase):
 
         def failing_build(_tree, _target, _run_dir, _build_log, *, data_prepared=False):
             raise RuntimeError("tested tree's revision-274 nav inventory missing: "
-                               "crates/nav/src/required-content-274.tsv")
+                               "crates/nav-planner/src/required-content-274.tsv")
 
         engine_starts: list = []
         patches = [

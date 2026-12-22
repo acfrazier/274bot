@@ -137,7 +137,7 @@ CELL_CAP_S = int(os.environ.get("NIGHTLY_CELL_CAP_S", "3600"))
 # must exceed its own scenario deadline, or the runner kills it before it can
 # report PASS or FAIL. jive_kbd: scenario deadline 2700 s, proven wall 2543.0 s
 # (2026-10-21, Linux). quester_queue: QUESTER_QUEUE_DEADLINE_S below plus the
-# live test's 15 s margin (crates/host-play/tests/quester_queue_live.rs).
+# live test's 15 s margin (crates/host/tests/quester_queue_live.rs).
 QUESTER_QUEUE_DEADLINE_S = 7200  # crates/scenario/src/scenarios/quester.rs QUEUE_DEADLINE
 CELL_CAPS_DEFAULT_S = {"jive_kbd": 3600, "quester_queue": 7500}
 
@@ -253,7 +253,7 @@ NAV_FIXTURE = Path(os.environ.get(
     "NIGHTLY_NAV_FIXTURE",
     str(ROOT / "fixtures" / "274bot-289-v19.navpack"),
 ))
-# The old inspection capture the host-play route-inspect test compares
+# The old inspection capture the host route-inspect test compares
 # against. The test's built-in default path exists only on merlot, so each
 # other host keeps a copy with its read-only fixtures.
 INSPECT_BASELINE = Path(os.environ.get(

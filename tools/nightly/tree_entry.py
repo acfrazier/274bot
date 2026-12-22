@@ -21,7 +21,6 @@ FRONTENDS = (("tui", "tui-harness"), ("panel", "panel-harness"))
 FRONTEND_FEATURES = ("scenario-luau", "live-harness")
 CELL_CAPS_S = {"jive_kbd": 3600, "quester_queue": 7500}
 GATE_FEATURES = "host/live-harness,host/test-support,script/path-schema"
-VENDOR = ["--manifest-path", "vendor/fr-client-rust/Cargo.toml"]
 NAV_NAMES = ("274bot.navpack", "274bot.navflags")
 
 
@@ -106,26 +105,15 @@ def _fmt_lanes(tree: Path, pattern: str, prefix: str) -> list[dict]:
 
 
 def lanes(tree: Path) -> list[dict]:
-    has_vendor = (tree / "vendor" / "fr-client-rust" / "Cargo.toml").is_file()
-    client_build = ["build", "--locked", *VENDOR, "--workspace"] if has_vendor else ["build", "--locked", "-p", "client"]
-    client_clippy = (
-        ["clippy", "--locked", *VENDOR, "--workspace", "--all-targets", "--", "-D", "warnings"]
-        if has_vendor
-        else ["clippy", "--locked", "-p", "client", "--all-targets", "--", "-D", "warnings"]
-    )
-    client_test = (
-        ["test", "--locked", *VENDOR, "--workspace", "--no-fail-fast"]
-        if has_vendor
-        else ["test", "--locked", "-p", "client", "--no-fail-fast"]
-    )
     specs = [
         ("build", ["build", "--locked", "--workspace", "--all-targets", "--features", GATE_FEATURES]),
-        ("build-vendor", client_build),
+        ("build-vendor", ["build", "--locked", "-p", "client"]),
         ("clippy", ["clippy", "--locked", "--workspace", "--all-targets", "--features", GATE_FEATURES,
                     "--", "-D", "warnings"]),
-        ("clippy-vendor", client_clippy),
+        ("clippy-vendor", ["clippy", "--locked", "-p", "client", "--all-targets", "--",
+                          "-D", "warnings"]),
         ("test-workspace", ["test", "--locked", "--workspace", "--no-fail-fast"]),
-        ("test-vendor", client_test),
+        ("test-vendor", ["test", "--locked", "-p", "client", "--no-fail-fast"]),
         ("test-script-load", _script_load_lane(tree)),
         ("test-script-no-default", ["test", "--locked", "-p", "script", "--no-default-features",
                                     "--no-fail-fast"]),
@@ -143,8 +131,6 @@ def lanes(tree: Path) -> list[dict]:
     ]
     result = [{"name": name, "args": args} for name, args in specs]
     result += _fmt_lanes(tree, "crates/*/Cargo.toml", "fmt")
-    if has_vendor:
-        result += _fmt_lanes(tree, "vendor/fr-client-rust/crates/*/Cargo.toml", "fmt-vendor")
     return result
 
 

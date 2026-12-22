@@ -37,7 +37,7 @@ def derive_verified_catalog(nightly_path, repo, catalog_root, candidate_commit, 
                             *, upstream_e2e_path=None):
     """Return the immutable list and the source identity carried into the worker.
 
-    A script is verified when nightly or the upstream rs2b0t e2e V8 oracle
+    A script is verified when nightly or the upstream rs2b0t e2e JS oracle
     passed it, and neither source failed it.
     Each row names the first 8 digits of the catalog checkout's commit.
     """
@@ -139,7 +139,7 @@ def _e2e_row_families(row, passed, failed):
 
 
 def upstream_e2e_outcome(path, repo, catalog_root, candidate_commit, catalog_commit):
-    """Read the upstream rs2b0t e2e V8 oracle's `verdict.json`.
+    """Read the upstream rs2b0t e2e JS oracle's `verdict.json`.
 
     Return the `{picker name: entry SHA-256}` of every family for which every
     adopted case in the host's upstream case manifest ran and passed and no

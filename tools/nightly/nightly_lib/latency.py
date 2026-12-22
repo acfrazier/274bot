@@ -16,7 +16,7 @@ def latency_prefix(base: str, rtt_ms: int) -> str:
     """The account name prefix for one band.
 
     The mint accepts a prefix of 1 to 4 characters
-    (`crates/host-play/src/play_bootstrap.rs`, `parse_live_name_prefix`),
+    (`crates/host/src/play_bootstrap.rs`, `parse_live_name_prefix`),
     so the job prefix keeps only the characters the band digits leave:
     `nt` at rtt50 gives `nt50`; `nt` at rtt100 gives `n100`.
     """

@@ -64,7 +64,7 @@ def _build_parser(commands):
     build.add_argument(
         "--upstream-e2e", dest="upstream_e2e_verdict",
         type=Path,
-        help="upstream rs2b0t e2e V8 oracle verdict.json run against the --rs2b0t checkout",
+        help="upstream rs2b0t e2e JS oracle verdict.json run against the --rs2b0t checkout",
     )
     build.add_argument("--revision", choices=("274", "289", "377"), default="289")
     build.add_argument("--jobs", type=int, default=4)

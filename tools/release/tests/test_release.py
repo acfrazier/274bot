@@ -119,49 +119,6 @@ class ReleaseInputTests(unittest.TestCase):
                     source.extractfile("verified-catalog.txt").read(), b""
                 )
 
-    def test_source_export_replaces_gitlink_with_exact_client_tree(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            host = root / "host"
-            client = root / "client"
-            for repository in (host, client):
-                repository.mkdir()
-                subprocess.run(["git", "init", "-q", repository], check=True)
-            (client / "client.txt").write_text("client source")
-            subprocess.run(["git", "-C", client, "add", "client.txt"], check=True)
-            subprocess.run([
-                "git", "-C", client, "-c", "user.name=Test", "-c",
-                "user.email=test@example.invalid", "commit", "-qm", "client",
-            ], check=True)
-            client_commit = subprocess.check_output(
-                ["git", "-C", client, "rev-parse", "HEAD"], text=True
-            ).strip()
-            (host / "host.txt").write_text("host source")
-            subprocess.run(["git", "-C", host, "add", "host.txt"], check=True)
-            subprocess.run([
-                "git", "-C", host, "update-index", "--add", "--cacheinfo",
-                f"160000,{client_commit},vendor/fr-client-rust",
-            ], check=True)
-            subprocess.run([
-                "git", "-C", host, "-c", "user.name=Test", "-c",
-                "user.email=test@example.invalid", "commit", "-qm", "host",
-            ], check=True)
-            host_commit = subprocess.check_output(
-                ["git", "-C", host, "rev-parse", "HEAD"], text=True
-            ).strip()
-            archive = root / "source.tar.gz"
-
-            release.create_source_archive(host, client, host_commit, client_commit, archive)
-
-            with tarfile.open(archive) as source:
-                names = {member.name for member in source.getmembers()}
-            self.assertIn("host.txt", names)
-            self.assertIn("vendor/fr-client-rust/client.txt", names)
-            release.require_clean_checkout(client, client_commit, "client")
-            (client / "untracked").write_text("dirty")
-            with self.assertRaisesRegex(release.ReleaseError, "dirty"):
-                release.require_clean_checkout(client, client_commit, "client")
-
     def test_clean_checkout_rejects_a_different_head(self):
         requested = "a" * 40
         actual = "b" * 40
@@ -409,25 +366,6 @@ class ParameterTests(unittest.TestCase):
         self.assertIn("$ErrorActionPreference='Continue'", decoded)
         self.assertIn("$PSDefaultParameterValues", decoded)
         self.assertNotIn("$ErrorActionPreference='Stop'", decoded)
-
-    def test_retired_rusty_v8_archive_env_is_stripped_from_all_platforms(self):
-        expect = {
-            "host_commit": "a" * 40,
-            "client_commit": "b" * 40,
-            "revision": 289,
-            "jobs": 4,
-        }
-        with mock.patch.dict(os.environ, {
-            "RUSTY_V8_ARCHIVE": "windows.lib.gz",
-        }):
-            mac = release.native_build_environment(
-                expect, Path("/inputs"), Path("/target"), "macos"
-            )
-            windows = release.native_build_environment(
-                expect, Path("/inputs"), Path("/target"), "windows"
-            )
-        self.assertNotIn("RUSTY_V8_ARCHIVE", mac)
-        self.assertNotIn("RUSTY_V8_ARCHIVE", windows)
 
     def test_tag_release_rustc_and_powershell_values_are_validated(self):
         release.validate_tag("0.1.9", "0.1.9")

@@ -116,29 +116,14 @@ def add_tree_to_tar(archive, source, arcname, exclude_git=False):
     archive.add(source, arcname=arcname, recursive=True, filter=filter_member)
 
 
-def _extract_client_submodule(client_repo, client_commit, client_tar, source):
-    run(["git", "-C", client_repo, "archive", "--format=tar", "--output", client_tar,
-         client_commit])
-    client = source / "vendor/fr-client-rust"
-    client.parent.mkdir(parents=True, exist_ok=True)
-    if client.exists():
-        if not client.is_dir() or any(client.iterdir()):
-            raise ReleaseError("host export contains files at the client gitlink")
-        client.rmdir()
-    safe_extract_tar(client_tar, client)
-
-
-def create_source_archive(repo, client_repo, commit, client_commit, output):
-    """Export the exact host and client commits into one source archive."""
+def create_source_archive(repo, commit, output):
+    """Export the exact commit into one source archive."""
     with tempfile.TemporaryDirectory(prefix="274bot-source-export-") as temporary:
         temporary = Path(temporary)
         host_tar = temporary / "host.tar"
-        client_tar = temporary / "client.tar"
         run(["git", "-C", repo, "archive", "--format=tar", "--output", host_tar, commit])
         source = temporary / "source"
         safe_extract_tar(host_tar, source)
-        if client_commit != commit:
-            _extract_client_submodule(client_repo, client_commit, client_tar, source)
         with tarfile.open(output, "w:gz") as archive:
             for child in sorted(source.iterdir(), key=lambda path: path.name):
                 add_tree_to_tar(archive, child, child.name)
