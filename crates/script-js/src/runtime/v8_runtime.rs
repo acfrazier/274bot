@@ -6,7 +6,7 @@
 //! ([`Runtime::checkpoint`]), and load the card's modules
 //! ([`Runtime::load_modules`], `module_loader.rs`).
 
-#[cfg(feature = "test-hooks")]
+#[cfg(any(feature = "test-hooks", feature = "memory-profile"))]
 use super::engine::HeapUsage;
 use super::engine::{Engine, HeapLatch, InterruptHandle};
 pub(crate) use super::exception_text::{error_message, exception_message, render_exception};
@@ -164,7 +164,7 @@ impl Runtime {
         self.engine.interrupt_handle()
     }
 
-    #[cfg(feature = "test-hooks")]
+    #[cfg(any(feature = "test-hooks", feature = "memory-profile"))]
     pub(crate) fn heap_usage(&self) -> HeapUsage {
         self.engine.heap_usage()
     }
