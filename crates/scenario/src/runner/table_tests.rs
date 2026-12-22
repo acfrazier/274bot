@@ -80,6 +80,41 @@ fn failed_lifecycle_receipt_reason_surfaces_before_error_state_mismatch() {
 }
 
 #[test]
+fn idle_failed_receipt_reason_surfaces_before_natural_completion_mismatch() {
+    let (mut runner, execution, trace) = test_table_runner();
+    let slot = runner.profile_name().to_string();
+    let observation = TableSlotObservation {
+        execution: SlotExecutionObservation {
+            state: RunState::Idle,
+            slot_incarnation: execution.slot_incarnation,
+            start_serial: execution.start_serial,
+            runtime_generation: execution.runtime_generation,
+            execution: None,
+            retirement_ticket: None,
+            extension_end: None,
+        },
+        lifecycle: Some(ScriptLifecycleReceipt {
+            runtime_generation: execution.runtime_generation,
+            state: ScriptTerminalState::Failed,
+            tick: 42,
+            reason: "supply-missing: no reachable ground spawn remains".into(),
+        }),
+    };
+
+    runner.observe_table_slot(&slot, &[trace], observation);
+    let message = runner
+        .evidence()
+        .expect("runner should finalize evidence on failure")
+        .message
+        .clone()
+        .expect("runner should record failure message");
+    assert_eq!(
+        message,
+        "table execution failed before its planned end: supply-missing: no reachable ground spawn remains"
+    );
+}
+
+#[test]
 fn error_state_without_failed_receipt_still_reports_incompatible_lifecycle_state() {
     let (mut runner, execution, trace) = test_table_runner();
     let slot = runner.profile_name().to_string();

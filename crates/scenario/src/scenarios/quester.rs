@@ -27,6 +27,8 @@ const SHEEP_SETTINGS: &[ScriptSettingInject] = &[ScriptSettingInject {
 /// second (1526.67 s -> 1527 s). The 3600-game-tick completion watch is
 /// unchanged.
 pub(crate) const RUNE_MYST_DEADLINE: Duration = Duration::from_secs(1527);
+
+const SHEEP_DEADLINE: Duration = Duration::from_secs(1350);
 const RUNE_MYSTERIES_SETTINGS: &[ScriptSettingInject] = &[ScriptSettingInject {
     id: "quests",
     value: ScriptInjectValue::StrList(&["runemysteries"]),
@@ -73,15 +75,8 @@ const S2_ATTACK_STAT_ID: i32 = 0;
 const S2_DEFENCE_STAT_ID: i32 = 1;
 const S2_STRENGTH_STAT_ID: i32 = 2;
 const S2_HITPOINTS_STAT_ID: i32 = 3;
-/// Staged Attack/Strength/Defence: the existing combat-prep precedent
-/// (`combat.rs` `COMBAT_ATTACK_LEVEL`). No maxme: nothing above 40.
 const S2_SAFE_COMBAT_SKILL: i32 = 40;
-/// Staged Hitpoints. Engine `Player.getCombatLevel` posts exactly combat
-/// 41 for the tuple: base 0.25*(40+20) = 15, melee 0.325*(40+40) = 26,
-/// floor(41) = 41 — past twice the bearded wizard's 20. Dropping any one
-/// of the four staged stats by a level posts 40, still hunted.
 const S2_SAFE_HITPOINTS: i32 = 20;
-/// Fresh-base reset every S2 quest fixture emits before any seed.
 fn s2_reset_step() -> Step {
     Step {
         name: "reset fixture stats to the fresh base",
@@ -100,11 +95,6 @@ fn s2_reset_step() -> Step {
         },
     }
 }
-/// Shared combat-41 profile for the Sheep and Rune fixtures: one raise per
-/// tuple stat plus an observed guard per stat, so Start waits until the
-/// posted levels prove exactly combat 41 (see `S2_SAFE_HITPOINTS`). Observe
-/// before teleport/relog/Start; relog clears the stat-level-up UI. The
-/// guards say nothing about the jail guards, which hunt at any combat.
 fn s2_combat_profile_steps() -> Vec<Step> {
     const PROFILE: [(i32, &str, i32); 4] = [
         (S2_ATTACK_STAT_ID, "attack", S2_SAFE_COMBAT_SKILL),
@@ -118,7 +108,6 @@ fn s2_combat_profile_steps() -> Vec<Step> {
         .collect()
 }
 
-/// One staged combat-41 tuple stat plus its observed guard.
 fn s2_profile_step(id: i32, skill: &'static str, level: i32) -> Step {
     Step {
         name: "stage combat-41 profile and observe it before Start",
@@ -134,10 +123,6 @@ fn s2_profile_step(id: i32, skill: &'static str, level: i32) -> Step {
         },
     }
 }
-/// Splice S2 safe-stat staging into a quest fixture ahead of its `setvar`
-/// stage seed. `profile` holds the quest's raises (empty for Romeo &
-/// Juliet, which stays at the fresh base). Cook fixtures are out of scope
-/// and keep the shared `quester_stage` path untouched.
 fn stage_s2_safe_stats(scenario: &mut Scenario, profile: Vec<Step>) {
     let seed = scenario
         .steps
@@ -318,6 +303,7 @@ pub(crate) fn quester_sheep_scenario() -> Scenario {
         },
     );
     scenario.settings.script_settings_inject = Some(SHEEP_SETTINGS);
+    scenario.settings.deadline = SHEEP_DEADLINE;
     stage_s2_safe_stats(&mut scenario, s2_combat_profile_steps());
     scenario
 }
@@ -449,7 +435,6 @@ pub(crate) fn quester_queue_scenario() -> Scenario {
     }
 }
 
-/// Seed travel coins for the quest queue.
 fn quester_travel_coins_step() -> Step {
     Step {
         name: "seed travel coins",
@@ -471,7 +456,6 @@ fn quester_travel_coins_step() -> Step {
     }
 }
 
-/// Stand at the Cook's Assistant start.
 fn quester_stand_cook_step() -> Step {
     Step {
         name: "stand at Cook's Assistant start",

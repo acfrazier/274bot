@@ -506,6 +506,7 @@ impl ScenarioRunner {
             Self::validate_table_retirement(plan_id, execution, retirement, steps)?;
             Ok(())
         } else if let Some(receipt) = current.lifecycle.as_ref() {
+            Self::check_active_failure(Some(receipt), lineage.trace.execution)?;
             Self::join_natural_end(lineage, observation, receipt)
         } else {
             Err("table slot became idle without a joined retirement or natural receipt".into())
