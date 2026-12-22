@@ -100,6 +100,12 @@ const REGISTRY: &[Entry] = &[
         scenarios::boat_fare_reconnect_v1_scenario,
     ),
     Entry::new("gatherer", scenarios::gatherer_scenario),
+    Entry::new("gatherer_fishing", scenarios::gatherer_fishing_scenario),
+    Entry::new(
+        "gatherer_woodcutting",
+        scenarios::gatherer_woodcutting_scenario,
+    ),
+    Entry::new("bank_sorter", scenarios::bank_sorter_scenario),
     Entry::new("survival_need", scenarios::survival_need_scenario),
     Entry::new("bone_burier", scenarios::bone_burier_scenario),
     Entry::new("lamp_redemption", scenarios::lamp_redemption_scenario),
