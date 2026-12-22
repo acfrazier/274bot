@@ -18,7 +18,7 @@
 use crate::quest_journal::normalize_journal;
 use std::sync::Arc;
 
-/// The quest's catalog id (`crates/script/paths/289/dragon.json`).
+/// The quest's catalog id (`crates/script/paths_v2/289/dragon.json`).
 const QUEST_ID: &str = "dragon";
 
 /// One `%dragonquest` value, named as rs2b0t's `DRAGON_STAGE` names it.

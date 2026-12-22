@@ -6,11 +6,11 @@
 
 The macOS, Windows and Linux release packages include derived **WalkTo map imagery**: terrain PNGs baked from the revision-289 client cache (`map/289/`), as rs2b0t ships its map images. No Jagex assets are redistributed.
 
-## Client (submodule)
+## Client (`crates/client`)
 
-Headless clients in this process are [acfrazier/FR-client-bothost](https://github.com/acfrazier/FR-client-bothost) (`multirev-bh-modular`), vendored at `vendor/fr-client-rust`. That tree is a bot-host fork of the modularized [Fairy-Ring/FR-client-rust](https://github.com/Fairy-Ring/FR-client-rust) 274 client, extended to revision 289 (`r274-modular` is the same refactor without bot-host hooks; `r274-bothost` is the pre-modular fork). Upstream is a derivation of open **Lost City / LostCityRS** client work (Client-TS 274, Client-Java 274) under MIT. See the submodule’s [NOTICE.md](vendor/fr-client-rust/NOTICE.md) and [LICENSE](vendor/fr-client-rust/LICENSE).
+Headless clients in this process are `crates/client`, which lives in this tree. It descends from [acfrazier/FR-client-bothost](https://github.com/acfrazier/FR-client-bothost) (`multirev-bh-modular`), a bot-host fork of the modularized [Fairy-Ring/FR-client-rust](https://github.com/Fairy-Ring/FR-client-rust) 274 client, extended to revision 289. Upstream is a derivation of open **Lost City / LostCityRS** client work (Client-TS 274, Client-Java 274) under the MIT licence quoted in full at the end of this file.
 
-This repository does **not** relicense Lost City–originated client code as original work of 274bot. Bot crates (`host`, `vault`, `api`, `host-play`, `frontend-core`, `panel`, `tui`, `nav`, `script`, `scenario`) are original to this project under [LICENSE](LICENSE) (MITNC-1.0).
+This repository does **not** relicense Lost City–originated client code as original work of 274bot. The other crates (`host`, `client-adapter`, `vault`, `api`, `frontend-core`, `panel`, `tui`, `nav-planner`, `nav-executor`, `nav-bake`, `script`, `script-js`, `script-luau`, `scenario`) are original to this project under [LICENSE](LICENSE) (MITNC-1.0).
 
 Do **not** present this repo as “Lost City Client,” “LC,” “Fairy Ring,” or “rs2b0t.”
 

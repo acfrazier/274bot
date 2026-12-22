@@ -16,7 +16,6 @@ render-diagnostics = ["live", "client/render-diagnostics"]
 render-test-hooks = ["live", "client/render-test-hooks"]
 draw-memory-profile = ["live", "client/draw-memory-profile"]
 draw-memory-case = ["live", "client/draw-memory-case"]
-snapshot-test-hooks = ["live", "client/snapshot-test-hooks"]
 test-support = ["live", "api/test-support", "client/test-support"]
 scenario-observe = ["live", "client/scenario-observe"]
 
@@ -24,7 +23,6 @@ scenario-observe = ["live", "client/scenario-observe"]
 api = { path = "../api", default-features = false }
 client = { workspace = true }
 parking_lot = "0.12"
-sha2 = "0.10.9"
 thiserror = "2.0.20"
 
 [dev-dependencies]

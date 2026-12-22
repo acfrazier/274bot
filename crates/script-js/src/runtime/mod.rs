@@ -10,7 +10,6 @@ pub(crate) mod lifecycle;
 #[cfg(feature = "memory-profile")]
 pub mod memory_profile;
 pub(crate) mod module_loader;
-pub(crate) mod platform;
 pub mod pool;
 pub(crate) mod recovery_hints;
 pub(crate) mod snapshot;

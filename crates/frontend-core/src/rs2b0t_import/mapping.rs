@@ -46,8 +46,7 @@ impl CredentialProblem {
 }
 
 /// Whether one login field survives the 289 login: the client writes each
-/// character as one byte ending at a line break (`vendor/fr-client-rust`
-/// `crates/client/src/io/packet.rs:319-326`), and the server reads each
+/// character as one byte ending at a line break (`crates/client/src/io/packet.rs:319-326`), and the server reads each
 /// byte back as one character (lostcity-289 `engine/src/io/Packet.ts:267-276`).
 fn carried_by_login(field: &str) -> bool {
     field.chars().all(|c| c != '\n' && u32::from(c) <= 0xff)

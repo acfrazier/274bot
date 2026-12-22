@@ -49,7 +49,7 @@ A few JS lines that bind a catalog name onto a host verb, a step machine or `not
 _Avoid_: shim port, facade clone, copying the reference module “for shape”; putting walk, bank, combat, clue or acquire policy in JS
 
 **Isolate**:
-The V8 runtime that loads catalog and v2 JS, one per bot. A means to run scripts. Not the product, not the architecture, not a place to reimplement their bot.
+The QuickJS-ng runtime that loads catalog and v2 JS, one per bot. A means to run scripts. Not the product, not the architecture, not a place to reimplement their bot.
 _Avoid_: kernel, their runtime, EventBus
 
 **Isolate wire**:
@@ -123,7 +123,7 @@ The Rust-native script for woodcutting, mining and fishing (Start / Site / Auto 
 _Avoid_: GatheringBot, lighting dim gather cards, cloning camp tables
 
 **Path**:
-One authored quest document for the Quester (`id` is the engine stem; `display_name` is UI-only).
+One authored quest document for the Quester (`id` is the engine stem; `display` is UI-only).
 _Avoid_: QuestRoot, friendly name as a code key, `cooks_assistant` as the id
 
 **Sequence**:

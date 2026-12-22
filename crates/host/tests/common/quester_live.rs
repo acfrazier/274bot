@@ -36,18 +36,11 @@
 //! copied into the cell's temp root before use (cold-fill when unset) and
 //! `RS2B0T` / `CATALOG_ROOT` stays optional (JS compat scripts only).
 //!
-//! The generic Path smoke (`tests/quester_path_live.rs`) additionally takes
-//! `QUESTER_PATH` (content quest id), `QUESTER_SEEDS` (small JSON file with
-//! the stage, stand, loadout, extra items, explicit stage seeds, pre-relog
-//! cheats and expected stages) and optional `QUESTER_PATH_DIR` (an absolute
-//! folder served through the existing `FolderSource` registry, shadowing the
-//! embedded release index). It uses the qualification profile in the fixture
-//! table under a fixed deadline.
 //! Quester live cells use Engine Q at its fixed 300 ms tick speed. Do not set
 //! `QUESTER_TICK_MS` or use `::speed`.
 //! `QUESTER_SUSTAIN_RUN=1` enables the existing `~energy` sustain.
 //!
-//! Persistence cells (`tests/quester_hint_live.rs`) add `QUESTER_LIVE_ACCOUNT`
+//! Persistence cells add `QUESTER_LIVE_ACCOUNT`
 //! with `QUESTER_LIVE_PASSWORD` (one fixed account instead of a minted one)
 //! and `QUESTER_LIVE_KEEP_HOME=1` (the process `HOME` stays `~/.274bot`, so
 //! what the host saved for the account in an earlier process is found again).

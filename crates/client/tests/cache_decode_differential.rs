@@ -1,6 +1,6 @@
 //! Explicit corpus job for the DEPS-BATCH-025 cache decoder comparison.
 //!
-//! Run from `vendor/fr-client-rust` with frozen evidence assets and a private
+//! Run from the repository root with frozen evidence assets and a private
 //! output root:
 //!
 //! ```text

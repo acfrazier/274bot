@@ -1,5 +1,5 @@
 //! Gather methods: the typed catalog decoded from the checked `gathering.json` family (`catalog`, `wire`, `cache`)
-//! and the JSON query adapters the V8 helpers read through it. The adapters take the catalog directly, so an
+//! and the JSON query adapters the JS helpers read through it. The adapters take the catalog directly, so an
 //! unavailable family is an error token, never an empty list, and every incomplete fact says so in its row.
 
 use crate::selected::{EntityId, Gap, Knowledge, SourceSpan};

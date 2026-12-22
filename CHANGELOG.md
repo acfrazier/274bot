@@ -7247,7 +7247,7 @@ best-effort and untested in this release.
   socket wakes, HOME/USERPROFILE selection and real process resource metrics.
 - Retain the opt-in fleet harness for preservation work, with explicit fixtures,
   terminal evidence, TUI/panel integration and portable basic accounting. See
-  [harness usage and limits](docs/harness.md).
+  [harness usage and limits](docs/dev/harness.md).
 
 These are selected engineering improvements, not a combined RSS or capacity
 claim. Experimental snapshot sharing, borrowed fingerprints, tiled navigation,

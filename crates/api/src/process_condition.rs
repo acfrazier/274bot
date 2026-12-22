@@ -28,7 +28,7 @@
 //! acknowledged contract delta (§26 §3.3).
 //!
 //! Today no such condition exists: a slot worker that panics publishes a
-//! terminal status row (`crates/host-play/src/play_slots.rs:1868-1890`),
+//! terminal status row (`crates/host/src/play_slots.rs:1868-1890`),
 //! map and preparation failures are values (`MapCacheError`, `String`), and
 //! nothing restarts a lost service (see
 //! `274bot-evidence/F0-CORE/identity/current-representations.md` §6).

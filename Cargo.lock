@@ -605,7 +605,6 @@ dependencies = [
  "client",
  "client-adapter",
  "parking_lot 0.12.5",
- "sha2 0.10.9",
  "thiserror 2.0.21",
 ]
 
@@ -1504,7 +1503,6 @@ dependencies = [
  "libc",
  "nav-planner",
  "parking_lot 0.12.5",
- "png",
  "scenario",
  "script",
  "script-js",
@@ -2441,7 +2439,6 @@ dependencies = [
 name = "nav-bake"
 version = "0.3.2"
 dependencies = [
- "allocation-counter",
  "api",
  "client-adapter",
  "nav-planner",
@@ -2455,7 +2452,6 @@ dependencies = [
 name = "nav-executor"
 version = "0.3.2"
 dependencies = [
- "allocation-counter",
  "api",
  "nav-planner",
  "thiserror 2.0.21",

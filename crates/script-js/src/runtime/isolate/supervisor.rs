@@ -321,7 +321,6 @@ static SUPERVISOR: LazyLock<Result<Arc<Supervisor>, String>> = LazyLock::new(|| 
 });
 
 pub(super) fn get() -> Result<&'static Arc<Supervisor>, LoadIsolateError> {
-    super::super::platform::require_v8_platform()?;
     SUPERVISOR
         .as_ref()
         .map_err(|error| LoadIsolateError::Supervisor(error.clone()))

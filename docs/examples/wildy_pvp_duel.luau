@@ -81,7 +81,7 @@ manifest {
     capabilities = {},
 }
 
--- Modeled on `crates/host-play/examples/neural_wildy_duel.rs` (Pure Hybrid
+-- Modeled on `crates/host/examples/neural_wildy_duel.rs` (Pure Hybrid
 -- Edgeville Wilderness deathmatch).
 --
 -- Before running a 1v1 spar between two of your own vault accounts:

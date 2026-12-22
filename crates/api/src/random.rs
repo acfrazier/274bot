@@ -1,6 +1,6 @@
 //! Random-event data types shared across the crate boundary: `host`
 //! detects and guards random events, `script` answers the `on_random`
-//! knock, and `host-play`/`panel`/`tui` bind the status row. The
+//! knock, and `panel`/`tui` bind the status row. The
 //! detect/act machine stays in `host`; this module only carries the
 //! cross-crate contracts (guardian spec `2026-09-01-random-event-guardian-design.md`).
 

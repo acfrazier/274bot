@@ -226,8 +226,8 @@ with the canonical builder when the engine checkout changes.
 Revision 274 predates PvP V0, so its core omits `duel.rule_buttons`,
 `special_weapons`, `item_combat_bonus`, `melee_weapon_tiers`, `duel_zones`,
 the PvP V0 `style_spotanims` rows, and the per-item `destroy_death` flag.
-`DuelControls::rule_button` reports `None` on 274, which
-`crates/api/src/game_data_tests.rs` asserts (`rule_button_is_none_on_revision_274`).
+`DuelControls::rule_button` (`crates/api/src/game_data/duel.rs`) reports `None`
+on 274.
 Revision 289 carries every V0 fact. The builder generates each revision from
 its matching local engine and content roots. Do not splice facts into an older
 generated file.

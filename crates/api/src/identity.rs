@@ -29,7 +29,7 @@
 //! Today's representations (recorded for the T1/T2 activation that migrates
 //! them): the slot incarnation is `SlotScript.incarnation: u64` with `0` for
 //! "unbound" (`crates/script/src/slot.rs:164`), minted by
-//! `crates/host-play/src/script_runtime.rs:84-92`; the session epoch is
+//! `crates/host/src/script_runtime.rs:84-92`; the session epoch is
 //! `SlotScript.work_epoch` (`slot.rs:242`, `wrapping_add`), published into
 //! `RunKey.session` by `rekey_session`; the execution generation is
 //! `SlotScript.runtime_generation` (`slot.rs:257`, `wrapping_add`); request

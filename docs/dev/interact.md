@@ -75,7 +75,7 @@ Typed Continue uses the same dispatcher. Native and JavaScript callers
 use this path through `Interactions`.
 
 The chat-options decoder also records Make-X `BUTTON_OK` controls
-(`crates/api/src/snapshot/decode.rs:1127-1137,1177-1182`).
+(`crates/client-adapter/src/snapshot/decode/chat.rs` and `decode/widgets.rs`).
 The product-button exclusion keeps those controls on the synthetic path.
 
 The slot owner checks the observation's session and scene before building.

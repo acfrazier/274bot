@@ -34,7 +34,6 @@ client-adapter = { workspace = true }
 frontend-core = { path = ".", default-features = false, features = ["test-support"] }
 # The capacity smoke forces the macOS/Windows measure and reads receipts.
 host = { path = "../host", default-features = false, features = ["test-support"] }
-png = "0.18.1"
 scenario = { path = "../scenario", default-features = false }
 
 [features]

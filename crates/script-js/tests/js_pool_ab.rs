@@ -3,8 +3,7 @@
 //!
 //! Own binary (`harness = false`): every arm runs in a fresh child process of
 //! this binary, so its resident-set growth and its first-bot cost are its
-//! own, and V8 starts through the production `bootstrap_v8_platform` on the
-//! child's main thread. The parent runs the arms, prints one table per fleet
+//! own. The parent runs the arms, prints one table per fleet
 //! and asserts the one property the pool exists for: the shared isolate
 //! holds less V8 heap for the same fleet.
 //!
@@ -540,7 +539,6 @@ fn start_json(starts: &[f64], wall_ms: f64) -> Value {
 
 fn child(spec: &str) {
     let (arm, fleet) = spec.split_once(':').expect("the child spec is arm:fleet");
-    script_js::bootstrap_v8_platform().expect("bootstrap V8 on the child's main thread");
     let root = catalog_root().expect("the parent found the catalog");
     let scratch = std::env::temp_dir().join(format!("274bot-v8-pool-ab-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);

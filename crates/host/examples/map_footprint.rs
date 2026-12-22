@@ -2,7 +2,7 @@
 //! root and sample the process physical footprint and malloc statistics
 //! before the open, during the bake, at Ready and after the close.
 //!
-//! cargo run --release -p host-play --example map_footprint -- \
+//! cargo run --release -p host --example map_footprint -- \
 //!   <shared profile flags> --cache-root DIR [--catalogue] [--cycles N] [--pause]
 //!   [--interrupt-after SECS] [--shipped DIR]
 //!

@@ -4,7 +4,7 @@
 //! Packed-bake predicates on [`super::CollisionView`] answer over the bake,
 //! exactly as the host answers packed route goals: Reach is
 //! [`api::query::is_arrived`] over the bake's walkable word through
-//! [`api::query::CollisionArrivalProbe`] (`host-play/src/script_nav.rs:1912-1917`
+//! [`api::query::CollisionArrivalProbe`] (`crates/host/src/script_nav.rs:1912-1917`
 //! via `retain_arrival_candidates`, `api/src/query/reach.rs:1581-1587`), and
 //! Area is [`crate::arrival::area_has_standable_goal`] /
 //! [`crate::arrival::arrived_in_area`] over `WorldCollision::standable`

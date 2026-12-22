@@ -694,7 +694,6 @@
   "crates/host/tests/support/gatherer_tick_live.rs": 2,
   "crates/host/tests/support/grinch_oracle.rs": 42,
   "crates/host/tests/support/test_executable.rs": 1,
-  "crates/host/tests/support/upgrade_home.rs": 5,
   "crates/host/tests/t44_draw_memory.rs": 4,
   "crates/host/tests/toll_gate_live.rs": 1,
   "crates/host/tests/upstream_e2e.rs": 2,

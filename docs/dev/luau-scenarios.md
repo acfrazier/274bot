@@ -132,7 +132,7 @@ the run fails instead of closing the root.
 
 Action families without a source-backed contract for the selected engine and
 content heads are refused. The supported families and their citations are in
-`crates/host-play/src/scenario_luau/contracts.rs` (revision-377 light
+`crates/host/src/scenario_luau/contracts.rs` (revision-377 light
 sources, equip and the dark hole; revision-289 Bury, bank Use-quickly,
 withdraw and close) and `plan.rs` (revision-289 walking in audited map
 squares, plus the contracted East Ardougne door).

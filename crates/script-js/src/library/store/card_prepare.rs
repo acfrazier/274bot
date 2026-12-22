@@ -1,7 +1,7 @@
 use super::*;
 
 /// A reload candidate computed from one immutable card snapshot. `Unchanged`
-/// skips V8; `Confirmed` means the warned fingerprint is still exact.
+/// skips JS; `Confirmed` means the warned fingerprint is still exact.
 
 #[derive(Debug)]
 pub enum CardPreparationOutcome {

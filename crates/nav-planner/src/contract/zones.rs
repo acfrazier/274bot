@@ -130,7 +130,7 @@ impl<'a> ZoneTableView<'a> {
     }
 
     /// Exempt every zone of this pack without constructing a table-sized mask
-    /// (`ZoneExempt::all()`, as `host-play/src/walk_permissions.rs:159` requests).
+    /// (`ZoneExempt::all()`, as `crates/host/src/walk_permissions.rs:159` requests).
     pub fn exempt_all(self) -> BoundZoneExempt {
         BoundZoneExempt {
             pack: self.pack,

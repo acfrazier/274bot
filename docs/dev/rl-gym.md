@@ -53,9 +53,9 @@ builds with the `neural-combat` feature, which is on by default; see
 Both examples need the `live-harness` and `test-support` features:
 
 ```
-cargo build --release -p host-play --example lockstep_gym_server \
+cargo build --release -p host --example lockstep_gym_server \
   --features "live-harness test-support"
-cargo build --release -p host-play --example neural_wildy_duel \
+cargo build --release -p host --example neural_wildy_duel \
   --features "live-harness test-support"
 ```
 

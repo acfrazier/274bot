@@ -16,15 +16,11 @@ use nav_planner::reachability::ReachabilityAtlas;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
-/// The real 0.1.9.x pack: written by the `274V10` encoder (see
-/// `fixtures/nav-v10/README.md`).
 pub const V10_PACK: &[u8] = include_bytes!("../fixtures/nav-v10/tiny-274V10.bin");
 
 pub struct UpgradeHome {
     pub root: PathBuf,
-    /// The stale user pack at the default home path.
     pub old_pack: PathBuf,
-    /// The install resource root holding the packaged revision-keyed bundle.
     pub resources: PathBuf,
 }
 
@@ -45,8 +41,6 @@ impl UpgradeHome {
         }
     }
 
-    /// Bind revision 289 against the upgraded home. `nav_pack` is the
-    /// `--nav-pack` / `NAV_PACK` override; `None` uses the staged bundle.
     pub fn bind(&self, nav_pack: Option<PathBuf>) -> Arc<ServerProfile> {
         ProfileOptions {
             profile: Some("local-289".into()),
@@ -76,7 +70,6 @@ impl UpgradeHome {
         .unwrap()
     }
 
-    /// The old pack still holds exactly the bytes 0.1.9.x wrote.
     pub fn old_pack_untouched(&self) -> bool {
         std::fs::read(&self.old_pack).unwrap() == V10_PACK
     }

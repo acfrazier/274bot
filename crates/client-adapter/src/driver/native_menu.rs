@@ -190,7 +190,7 @@ impl Bounds {
 }
 
 /// The origins and strict viewport clips are Client::build_minimenu's own
-/// regions; see vendor/fr-client-rust/crates/client/src/client/client.rs
+/// regions; see crates/client/src/client/client.rs
 /// lines 8084-8157.
 fn root_bounds(client: &RawClient, widget: &WidgetView) -> Result<Bounds, SendReason> {
     let (root, bounds) = match widget.root {

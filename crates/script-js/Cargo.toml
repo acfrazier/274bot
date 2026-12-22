@@ -8,14 +8,14 @@ publish = false
 # Integration-only test seams, enabled through dev-dependencies rather than
 # normal consumers. Preserve checked-in JSON ordering for test snapshots.
 test-hooks = ["script/test-hooks", "serde_json/preserve_order"]
-# Opt-in counters for the host-play memory-profile harness (V8 heap /
+# Opt-in counters for the host memory-profile harness (QuickJS heap /
 # snapshot inflight).
 memory-profile = []
 
 [dependencies]
 api = { path = "../api" }
 # JavaScript parsing for import scans and TS -> JS lowering of catalog sources,
-# before V8 sees them. Not part of the embedder.
+# before QuickJS sees them. Not part of the embedder.
 deno_ast = { version = "=0.53.3", features = ["scopes", "transpiling"] }
 # Isolate IPC wire format (schema: `crates/script-js/schema/isolate.fbs`);
 # Rust bindings are checked-in pinned `flatc` output, so builds need no generator.

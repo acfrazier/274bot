@@ -289,7 +289,6 @@ globs = [
   "crates/script-js/compat-js/*.json",
   "crates/script-js/compat-js/*.d.ts",
   "crates/script-js/schema/**",
-  "crates/script/paths/**",
   "crates/scenario/src/**",
   "crates/vault/src/**",
   "crates/client/src/**",
@@ -346,7 +345,6 @@ globs = [
   # revision_377_rebuild and build.rs region_tests provide offline proof.
   "crates/client/src/client/runtime_377.rs",
   "crates/client/src/core/build.rs",
-  "crates/script/paths/path.schema.json",
   "crates/scenario/tests/**",
   # The e2e crate merged into crates/scenario/tests; keep its removal classified as non-live.
   "crates/nav-bake/src/bake.rs",
@@ -362,10 +360,6 @@ globs = [
   "crates/nav-bake/src/pack/banks.rs",
   "crates/nav-bake/src/transport/engine_obstacle_procs.rs2",
   "crates/nav-bake/src/transport/legends.rs",
-  "crates/nav-bake/src/transport/legends_axe_template.rs2",
-  "crates/nav-bake/src/transport/legends_coords_template.rs2",
-  "crates/nav-bake/src/transport/legends_gate_template.rs2",
-  "crates/nav-bake/src/transport/legends_jungle_template.rs2",
   "crates/nav-bake/src/transport/observable.rs",
   "crates/nav-bake/src/transport/obstacle_handlers.rs2",
   "crates/nav-bake/src/transport/stage_doors.rs",
@@ -374,7 +368,6 @@ globs = [
   "crates/nav-bake/src/transport/stage_doors_obstacles.rs",
   "crates/nav-bake/src/transport/vertical.rs",
   "crates/nav-planner/examples/route_parity/**",
-  # Deleted by the route_parity example split; retained for deletion diffs.
   "crates/host/Cargo.toml",
   "crates/script-js/src/tooling/compat_dts.rs",
   "crates/script-js/src/tooling/compat_dts/**",
@@ -540,7 +533,7 @@ globs = [
   "crates/host/src/bank_core_live.rs",
   "crates/host/src/clean_logout_guard.inc.rs",
   "crates/host/src/bank_fetch_closed_live.rs",
-  # Test/live-harness only: host-play/src/lib.rs:634-635 gates this module
+  # Test/live-harness only: crates/host/src/lib.rs:765-766 gates this module
   # with cfg(any(test, all(feature = "live-harness", feature = "test-support"))).
   "crates/host/src/bank_npc_live.rs",
   "crates/host/src/bank_memory_live.rs",
@@ -555,7 +548,7 @@ globs = [
   "crates/nav-planner/src/test_support.rs",
   # The stub surface run for tests: `surface.rs` gates this module with
   # #[cfg(any(test, feature = "test-hooks"))]. Only dev-dependencies and the
-  # host-play `test-support` test-harness feature enable `test-hooks`.
+  # host `test-support` test-harness feature enable `test-hooks`.
   "crates/script/src/surface/test_support.rs",
   # Pure conversion / facade modules in client-adapter have no standalone runtime behavior;
   # live snapshot/driver modules in client-adapter are mapped alongside api/host cells.
@@ -645,18 +638,6 @@ globs = [
   "crates/script/src/native_shop/market_catalog/**",
   # Diffs across the catalog moves include the removed sources (--no-renames).
   "crates/script/src/native_shop/market_catalog/aliases.rs",
-  "crates/script/paths/377/cook.json",
-  "crates/script/paths/377/demon.json",
-  "crates/script/paths/377/doric.json",
-  "crates/script/paths/377/gobdip.json",
-  "crates/script/paths/377/hetty.json",
-  "crates/script/paths/377/imp.json",
-  "crates/script/paths/377/index.json",
-  "crates/script/paths/377/romeojuliet.json",
-  "crates/script/paths/377/runemysteries.json",
-  "crates/script/paths/377/sheep.json",
-  "crates/script/paths/377/squire.json",
-  "crates/script/paths/377/vampire.json",
   "crates/script/src/api_progress.rs",
   "crates/script-js/src/fishing_gear.rs",
   "crates/script/src/identity.rs",
@@ -1497,7 +1478,7 @@ cells = [
 # `pvp.start_fights` preference and its panel and TUI rows). The live cells run
 # two fresh accounts of ours in the Wilderness and Lumbridge on Engine A.
 [[cover]]
-globs = ["crates/script/src/native/server_ordered.rs", "crates/script/paths/path.schema.json", "crates/script-js/Cargo.toml", "crates/script-js/schema/generated/isolate_generated.rs", "crates/script-js/schema/isolate.fbs", "crates/script-js/src/scene/observed.rs"]
+globs = ["crates/script/src/native/server_ordered.rs", "crates/script-js/Cargo.toml", "crates/script-js/schema/generated/isolate_generated.rs", "crates/script-js/schema/isolate.fbs", "crates/script-js/src/scene/observed.rs"]
 cells = [
   "host.api-pvp-request-opt-in|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 BOT_NAV_PACK=${NAV_PACK_289:?} BOT_ENGINE_DIR=${ENGINE_A_DIR:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host --features live-harness,test-support,live-probe --lib -- --ignored --exact api_combat_live_tests::pvp::live_pvp_the_request_opt_in_starts_a_wilderness_fight_with_the_attack_op --nocapture --test-threads=1",
 ]
@@ -1531,7 +1512,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/script/src/dialogue_outcome.rs", "crates/script/src/quest_journal/**", "crates/script-js/src/compat/quest_journal/**", "crates/script/src/quest_journal.rs", "crates/script/paths/path.schema.json", "crates/script/src/acquire/run.rs"]
+globs = ["crates/script/src/dialogue_outcome.rs", "crates/script/src/quest_journal/**", "crates/script-js/src/compat/quest_journal/**", "crates/script/src/quest_journal.rs", "crates/script/src/acquire/run.rs"]
 cells = [
   "scenario.quester-engine-q|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44694 BOT_HTTP_PORT=1180 ENGINE_DIR=${ENGINE_Q_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_Q_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} NAV_ARRIVAL_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} env -u QUESTER_TICK_MS -u QUESTER_SPEED_RESTORE nice -n 10 cargo run --release -p tui --features frontend-core/test-support,live-harness --bin tui-harness -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44694 --asset-host 127.0.0.1 --http-port 1180 --engine ${ENGINE_Q_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_quester_cook|--locked -p tui --lib",
 ]

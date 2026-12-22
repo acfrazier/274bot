@@ -25,6 +25,7 @@ zeroize = "1.9.0"
 libc = "0.2"
 
 [features]
-# Legacy-format fixture writers (`Vault::create`, `Vault::upsert`, ...): tests
-# build the vaults a 0.2.9 root holds. Product code only reads that format.
+# Test seams: `FixtureWriter` (a fixture's write of changes to both stores of a
+# joined vault) and the storage `test_hooks` fault injection for the two-store
+# recovery tests.
 test-support = []

@@ -123,7 +123,7 @@ not expect `give` / TutSkip / `tele` to work on the public world.
 # asks in its unlock window. A new vault needs a non-empty passphrase after
 # trimming surrounding whitespace; strength is the user's choice.
 
-cargo run --release -p host-play -- --rs2b2t --user YOUR_NAME
+cargo run --release -p host --bin host-play -- --rs2b2t --user YOUR_NAME
 cargo run --release -p panel --bin panel-play -- --rs2b2t
 cargo run --release -p tui --bin tui-play -- --rs2b2t
 # Equivalent: --profile rs2b2t (public-289 is a compatibility name alias)

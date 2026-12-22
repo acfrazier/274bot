@@ -32,10 +32,10 @@ a pull request or a doc.
      libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev
    ```
 
-3. Clone with the client submodule:
+3. Clone the repository:
 
    ```bash
-   git clone --recurse-submodules https://github.com/acfrazier/274bot.git
+   git clone https://github.com/acfrazier/274bot.git
    cd 274bot
    ```
 
@@ -78,7 +78,7 @@ Commands that use `--workspace`, including CI, include `xtask`.
 ### Requirements
 
 - Install Rust 1.98.1 through rustup. Include the `rustfmt` and `clippy`
-  components. Clone the repository with its client submodule.
+  components.
 - Run the full checks on Linux x86_64. The current pinned `flatc` build
   supports that platform. `xtask` downloads it with `curl` and checks its hash
   in `~/.cache/274bot-ci`.
@@ -134,20 +134,21 @@ A failing live test prints `FAIL:` and exits with status 1. The live commands
 are in [Build from source](docs/dev/build-from-source.md#live-tests)
 and the [live harness guide](docs/dev/harness.md).
 
-## The client submodule
+## The client crate
 
-`vendor/fr-client-rust` is the game client. It is the
-[FR-client-bothost](https://github.com/acfrazier/FR-client-bothost) repository,
-branch `multirev-bh-modular`, checked out as a Git submodule. If it is empty,
-run `git submodule update --init`.
+`crates/client` is the game client. It is part of this repository and a member
+of the workspace; it descends from
+[FR-client-bothost](https://github.com/acfrazier/FR-client-bothost). Change it
+in a 274bot pull request like any other crate.
 
-- To change the client, change that repository, then commit the new submodule
-  pointer in a 274bot pull request.
 - Do not push to `Fairy-Ring/FR-client-rust`.
-- Do not add a bot action API inside the client, and do not put 274bot crates in
-  the client repository. Packet timing and `doAction` stay as the Java client has
-  them.
-- The client has its own `README.md` and `NOTICE.md`.
+- Do not add a bot action API inside the client. The bot crates reach it only
+  through `crates/client-adapter`. Packet timing and `doAction` stay as the Java
+  client has them.
+- The only Git submodule is the `rs2b0t` test fixture at
+  `crates/script-js/tests/upstream/rs2b0t`. You do not need it for a normal
+  build; `tools/init-upstream-tier1.sh` fetches it for the upstream compatibility
+  test.
 
 The Rust version is pinned in `rust-toolchain.toml` here and in the client, and
 in the CI workflows. Change them together in one pull request; do not run

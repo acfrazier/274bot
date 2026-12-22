@@ -2,7 +2,7 @@
 //!
 //! The client menu routes to a target and then sends the operation. When its
 //! route search fails it still sends the operation, alone
-//! (`vendor/fr-client-rust/crates/client/src/client/client.rs:4300-4310`, the
+//! (`crates/client/src/client/client.rs:4300-4310`, the
 //! NPC arm ignores `tryMove`'s result). The Lost City engine then keeps the
 //! interaction and paths greedily. A greedy step that collision blocks takes
 //! no step, but the queued waypoint stays, so the engine's `I can't reach

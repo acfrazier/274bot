@@ -2,7 +2,7 @@
 //!
 //! The host owns one memory per account and fills it from the open bank
 //! through [`BankMemory::track`]; the account's persisted hint (the
-//! `bank-hints` domain of the process local-state service, `host-play`'s
+//! `bank-hints` domain of the process local-state service, `host`'s
 //! `local_state`) fills it at login through [`BankMemory::load_hint`]. Rows are
 //! `(obj id, count)` pairs sorted by id, unique, unnoted, every count
 //! positive, so a count is a binary search and never a copy. A memory that

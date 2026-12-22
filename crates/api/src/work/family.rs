@@ -1,7 +1,7 @@
 use super::*;
 
 /// One cooperative job. The context is borrowed for this invocation only.
-/// `Send + 'static` excludes borrows, mutex guards, V8 handles and
+/// `Send + 'static` excludes borrows, mutex guards, script-engine handles and
 /// `!Send` [`crate::selected::FamilyPreparation`]. [`Self::retained`]
 /// remains for byte and receipt accounting.
 pub trait CooperativeJob: Send + 'static {

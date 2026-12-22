@@ -15,7 +15,7 @@
 //!    out is sent, with no settling period: at most one is allowed (an
 //!    attempt that had already passed the host's pre-connect check may still
 //!    open one socket inside the client connect, and the client closes it
-//!    at once: `vendor/fr-client-rust/crates/client/src/io/client_stream.rs:760-768,810-811`),
+//!    at once: `crates/client/src/io/client_stream.rs:760-768,810-811`),
 //!    and none for the rest of a window longer than the next backoff step.
 //!
 //! alice never logs in and is never eligible.

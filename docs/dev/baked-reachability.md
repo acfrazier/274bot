@@ -183,9 +183,6 @@ The size-1 stand rules are the engine's (`ReachStrategy.ts:98-173` for walls,
 `test_w_decor` and `test_loc` also implement them. A wall corner (shapes 1 and
 3) and a straight wall decoration (shapes 4 and 5) have no neighbour stand:
 the origin tile is their only stand. Shape 7 tests the rotation plus two.
-`crates/api/tests/loc_approach_reach.rs` pins every shape, rotation and flag
-word against a transliteration of the engine code, and the ignored real-content
-test in `crates/nav-bake/src/transport_tests.rs` audits every baked placement.
 
 ### Decoder and publication requirements
 

@@ -108,7 +108,6 @@ impl SharedJsPool {
     /// Create the pool's engine on this thread. `heap_limit` caps the JS heap
     /// all slots share, in bytes; `None` leaves the heap uncapped.
     pub fn new(heap_limit: Option<usize>) -> Result<Self, LoadIsolateError> {
-        super::platform::require_v8_platform()?;
         let engine = Engine::new(heap_limit).map_err(LoadIsolateError::Supervisor)?;
         let fence = Arc::new(Fence {
             interrupt: engine.interrupt_handle(),

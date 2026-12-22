@@ -1273,7 +1273,7 @@ F2P. Curated hazards are separate from NPC stats: the Ikov lava bridge has a
 known 20-damage acquisition event; hazards without curated damage remain
 unknown. The hazard's nonzero rate sentinel is not a repeat interval.
 
-### Shared host admission (`host_play::admission`)
+### Shared host admission (`host::admission`)
 
 Native/v2 walks, manual WalkTo, bulk WalkTo and BankBudget sub-routes use
 one assessment/admission seam. It preserves the original route/prefix and
@@ -1295,7 +1295,7 @@ a permitted walk crosses a lethal zone.
 
 Danger permission for a script walk is one decision: `permitted = global override || script request`. The global override is the Danger routing level `Always` in Nav config; it has no exception and applies to every walk, Quester included. A compat v1 (rs2b0t-compatible) script counts as the global override: it walks as if the user set `Always`, with no guard and no check (its frozen behavior). A script requests through its Script prefs (**Allow danger zones** on a native card, granting that script's own walks), a walk option `Allow`, or a named crossing: a Quester stage or step `cross`, or a compat `crossZones`. A walk option `Forbid` has no danger effect. A permitted walk may cross any zone, with no limit on how many zones a script names. The two sources differ in how the walk is judged. With the global override (or compat v1) the walk uses `Proceed`: it goes, and the model's bound is logged for information. With a script request and the override off, the walk uses enforced `Avoid`: survival admission refuses the walk when the 1% death bound fails, using whatever food credit the assessment carries. Every permitted native crossing, from either source, arms the walk's food guard (eating refuses nothing); a compat v1 walk gets no guard. The WalkTo-only **Route through danger zones** checkbox is a separate user action: one admission for the current picker opening, never persisted; it is the user's own override for that walk (`Proceed`). The prerequisite grants (Nav config **Allow dialogue steps on walks** and **Allow starting quests on walks**, both default on) compose differently: the global switch or the script's own grant allows the step, and only a per-request Forbid narrows it.
 
-One function owns the danger decision: `DangerLevel::decide` in `host_play::walk_permissions` returns a `DangerDecision` (permitted, policy, enforce). Native and Quester walks (`native_admission`), compat, compiled and watchdog walks (`compiled_options`) and manual WalkTo (`WalkGlobals::manual_decision`) consume it; each walk's zone grant (`DangerDecision::zones`) and its admission (`Admission::from_decision`) come from that value, and no route path rebuilds permission or enforcement. A compat walk's `crossZones` reaches the decision as a request, also when a machine-owned native walk (for example Banking.open's stand walk) runs inside it.
+One function owns the danger decision: `DangerLevel::decide` in `host::DangerLevel` (re-exported by `frontend_core::walk_permissions`) returns a `DangerDecision` (permitted, policy, enforce). Native and Quester walks (`native_admission`), compat, compiled and watchdog walks (`compiled_options`) and manual WalkTo (`WalkGlobals::manual_decision`) consume it; each walk's zone grant (`DangerDecision::zones`) and its admission (`Admission::from_decision`) come from that value, and no route path rebuilds permission or enforcement. A compat walk's `crossZones` reaches the decision as a request, also when a machine-owned native walk (for example Banking.open's stand walk) runs inside it.
 
 The headless `panel.survivable-checkbox-default-escape` cell drives the actual
 ImGui checkbox and panel confirmation into a profile-bound host. It checks
@@ -1557,7 +1557,7 @@ progress, naming the request, tile, wait reason, target, target id, aim and
 route destination; movement, a new request, or the walk ending resets that
 log limit.
 
-The shared `host_play::WalkArm` exposes `current_aim()` and `essence()` for
+The shared `host::WalkArm` exposes `current_aim()` and `essence()` for
 overlay and route-planning reads. Its `traveller` field remains public for
 existing struct literals, but readers use these accessors.
 
@@ -1805,7 +1805,7 @@ POIs. Route and destination are vector markers. Reach reads the bound pack's
 optional `REAC` section, falling back to a legacy sibling `.navreach`; without
 either, reach is unavailable. Wheel zooms toward the cursor; click
 selects through
-`host_play::walk_map::MapModel` (radius-16 walkable query, blocked clicks
+`host::walk_map::MapModel` (radius-16 walkable query, blocked clicks
 stay view-only). Footer **Recentre** / **Walk** / **Send** consume that
 pending destination once via `Play::map_walk` (the bot focused at confirm,
 or a group of eligible wall bots); a missing origin or a running script

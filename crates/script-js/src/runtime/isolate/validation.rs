@@ -170,7 +170,6 @@ pub(super) fn validate_batch(
     game_data: Arc<api::game_data::SelectedGameData>,
     named_banks: Arc<api::named_banks::NamedBankFacts>,
 ) -> Result<ValidationBatch, ValidationError> {
-    super::super::platform::require_v8_platform()?;
     if cards.len() > MAX_VALIDATION_BATCH_CARDS {
         return Err(ValidationError::CardLimit);
     }

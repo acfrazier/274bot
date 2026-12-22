@@ -137,10 +137,6 @@ fn start_runtime() -> Result<(), ExitCode> {
             api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
             return Err(ExitCode::FAILURE);
         }
-        if let Err(error) = script_js::bootstrap_v8_platform() {
-            api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
-            return Err(ExitCode::FAILURE);
-        }
     }
     if let Some(line) = host::fd_limit::raise_at_startup() {
         api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Info, "{line}");

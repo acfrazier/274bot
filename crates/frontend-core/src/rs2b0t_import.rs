@@ -56,8 +56,7 @@ pub const LABEL: &str = "rs2b0t import";
 /// The most characters of a login password. The 289 server refuses a
 /// longer (or empty) one before it checks anything else (lostcity-289
 /// `engine/src/engine/World.ts:2221-2225`, reply 3), and the bound client's
-/// title form stops at 20 (`vendor/fr-client-rust`
-/// `crates/client/src/client/client.rs:10823-10825`). The login name's
+/// title form stops at 20 (`crates/client/src/client/client.rs:10823-10825`). The login name's
 /// limit is [`script::bank_hints::MAX_ACCOUNT_CHARS`] (`World.ts:2215-2219`,
 /// client `client.rs:10807-10809`).
 pub const MAX_PASSWORD_CHARS: usize = 20;

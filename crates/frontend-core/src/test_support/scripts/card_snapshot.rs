@@ -16,7 +16,7 @@ use crate::scripts::{CardSource, LoadShape, ScriptChoice};
 use crate::session::OperatorSession;
 
 #[cfg(feature = "js")]
-/// Install the catalog-backed compiled cards without starting the V8 platform.
+/// Install the catalog-backed compiled cards without process bootstrap.
 pub fn install_catalog_cards() {
     script_js::install_cards().expect("install canonical Sherlock card for front-end fixtures");
 }

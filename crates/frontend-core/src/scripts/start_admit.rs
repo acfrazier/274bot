@@ -13,7 +13,7 @@ use crate::views::QueuePlace;
 /// frontend-core fixture (looping JS card, `start_sel` handoff, no worker
 /// threads): N=10 unpaced Start all dispatched every member in the same
 /// click (~1–3 ms per Start of UI-thread `ensure_js` / bag merge /
-/// sibling resolve / `script_start` handoff). Isolate V8 setup then races
+/// sibling resolve / `script_start` handoff). Isolate QuickJS setup then races
 /// on worker threads, so N=50 in one click is a start storm. One grant per
 /// frame bounds the click-frame hitch to a single Start's cost and spreads
 /// isolate construction across subsequent frames.

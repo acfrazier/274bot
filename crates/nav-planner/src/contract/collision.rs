@@ -51,7 +51,7 @@ impl<'a> CollisionView<'a> {
     /// The bake's collision surface for [`api::query::CollisionArrivalProbe`]:
     /// the walkable word of an in-bake tile, `None` outside the bake or
     /// off-plane. Byte-for-byte the closure the host hands to
-    /// `retain_arrival_candidates` (`host-play/src/script_nav.rs:1913-1916`).
+    /// `retain_arrival_candidates` (`crates/host/src/script_nav.rs:1913-1916`).
     pub(super) fn collision_at(self, tile: WorldTile) -> Option<i32> {
         let collision = self.collision;
         let x = usize::try_from(tile.x.checked_sub(collision.origin.x)?).ok()?;

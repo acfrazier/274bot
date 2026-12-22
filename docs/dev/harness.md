@@ -92,7 +92,7 @@ the claim, and at least 80 % of the window's ticks must lie in intervals
 within 25 % of the claim, so parts of the proof at other speeds fail too.
 The PASS receipt's `engine_speed` object records `claimed_engine_speed_ms`,
 the measured `engine_speed_ms` (the mean) and every interval of the window.
-The oracle is `host_play::engine_speed`.
+The oracle is `host::engine_speed`.
 
 The expected-combat Quester cell seeds Tourist Trap (`desertrescue`) at stage
 3. The loc-dialogue cell seeds Priest in Peril (`priestperil`) at stage 1.
@@ -848,7 +848,7 @@ another player kills it while the observing slot receives no XP.
 A scenario PASS alone proves the scenario's own predicates. The shared core
 witnesses in `host` (`catalog_core`, `paired_core`) prove the full
 post-Start cycle. Both front ends run them through one gate,
-`host_play::live_gate`:
+`host::live_gate`:
 
 ```sh
 cargo run --locked --release -p tui --bin tui-play -- --profile local-289 --live script_thiever --catalog-core
@@ -909,7 +909,7 @@ The older numeric `scenario::quester_stage` remains available to the shipped
 S2, combat and WalkGuard cells; it does not apply the new qualification profile.
 
 Add a `QuestFixtureProfile { quest, profile }` row to `FIXTURE_PROFILES` in
-`crates/scenario/src/quester.rs`. `Base40` and `Base60` set Attack, Strength,
+`crates/scenario/src/scenarios/quester.rs`. `Base40` and `Base60` set Attack, Strength,
 Defence, Hitpoints, Magic and Ranged to the named floor, and Prayer to 43.
 The builder adds the Path's declared skill requirements, at their exact levels
 for noncombat skills and without reducing a combat floor. The harder quests
@@ -1281,7 +1281,7 @@ fishing yield after each bank return. Only the fixed-location cell requires the
 seeded casket, spare net and beer in its first deposit receipt; the Auto case
 has no incidental-item gate. Each trip receipt derives expected item and
 product counts from the actual pre-deposit inventory, excluding protected
-tools/supplies; it verifies deposited IDs leave the pack and their bank counts
+tools and supplies; it verifies deposited IDs leave the pack and their bank counts
 increase while the bank is loaded. A naturally dropped casket is recorded only
 as an observation, never required. The existing preparation and wedge deadlines
 still bound both runs.
@@ -1431,7 +1431,7 @@ inclusive arrival requirement.
 | `live_walk_guard_poison_no_food_stop` (map cell `host.walk-guard-poison-no-food-stop`) | Operator decision D8, no cure: the same Prayer 37, HP 20/40 start with no food and no antipoison. Inside the zone rectangle the cell drains HP to 11 and sends `~poison 7` (9 damage in all, so the seed cannot kill), which puts HP 11 at the poison-adjusted emergency line at onset. The Quester must show its `survival_stop` status at most 91 ticks after the poison and before arrival, naming a tile outside the pack's own `death-plateau-throwers` zones; the last accepted stand click (`walk-to`) before the stop must be on that tile, and every tile seen while stopped must be that tile; the stop must end at most 100 ticks after the poison and not before the third poison HP drop (the need is gone), and the walk must then arrive. A deadline also fails an event that is seen late. The seed lands outside the thrower hunt zones, so this cell proves a stop in place. |
 | `live_walk_guard_poison_no_food_cure` (map cell `host.walk-guard-poison-no-food-cure`) | Operator decision D8, with a cure: the same seed with one `Antipoison(4)` and no food. The first Drink (walk guard or Quester) must come within three ticks of the poison, the dose drop within four ticks of it (also when first seen late), no HP drop after the tick after the dose drop for 31 ticks (one full poison timer period), no `survival_stop` status, and arrival before the stage ends. |
 
-The D8 walk out (keep walking out of a zone, or walk back to the last safe tile) has no live cell. In the `death-plateau-throwers` zone the account meets Mountain Trolls as well as Thrower Trolls. Protect from Missiles zeroes only the throwers' rocks (`death_troll_thrower.rs2:26-32`), so melee hits would make such a cell gate on chance. The runner tests in `crates/script/src/quester/poison_stop_runner_tests.rs` cover the walk out, the stand-still and the retries.
+The D8 walk out (keep walking out of a zone, or walk back to the last safe tile) has no live cell. In the `death-plateau-throwers` zone the account meets Mountain Trolls as well as Thrower Trolls. Protect from Missiles zeroes only the throwers' rocks (`death_troll_thrower.rs2:26-32`), so melee hits would make such a cell gate on chance.
 
 The two W1 cells connect through the forwarded builder ports `45594`/`2080`, set
 their own `BOT_LIVE_NAME_PREFIX` (`wg`) and create a throwaway `HOME` under

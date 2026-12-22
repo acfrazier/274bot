@@ -186,7 +186,7 @@ impl Scripts {
     }
 
     /// Reload `target` (see [`Self::reload_target`]). Bounded preparation and
-    /// throwaway V8 validation run off the caller, polled by [`Scripts::poll`].
+    /// throwaway QuickJS validation run off the caller, polled by [`Scripts::poll`].
     /// A second Reload submits a bounded confirmation scan for a shown warning.
     pub(crate) fn begin_reload<Io>(
         &mut self,

@@ -2,7 +2,7 @@
 
 //! Opt-in release measurement for the existing packed arrival-candidate filter.
 //!
-//! The dense cases reproduce `host-play::script_nav::approach_tiles` candidate
+//! The dense cases reproduce `host::script_nav::approach_tiles` candidate
 //! construction and order, before its final sort. Exact-replay cases use the
 //! same real-pack candidates, but the callback deliberately marks selected
 //! candidate tiles blocked. That test-only input forces the filter's existing
@@ -455,7 +455,7 @@ fn run_case(
             },
             "candidate_input_count": input_count,
             "candidate_output_count": output_count,
-            "candidate_order": "dx ascending outer loop, dz ascending inner loop, standable-only; same pre-sort order as host-play::script_nav::approach_tiles",
+            "candidate_order": "dx ascending outer loop, dz ascending inner loop, standable-only; same pre-sort order as host::script_nav::approach_tiles",
             "candidate_input_fingerprint_fnv1a64": format!("0x{input_fingerprint:016x}"),
             "candidate_output_fingerprint_fnv1a64": format!("0x{output_fingerprint:016x}"),
             "exact_reference_output_count": exact_reference.map(|value| value.0),
@@ -478,7 +478,7 @@ fn run_case(
             "total_peak_heap_bytes": total_peak.json(),
             "total_retained_heap_bytes": total_current.json(),
             "ownership_boundary": "NavWorld::load_pack and candidate construction are outside measurement. Each input Vec is built before allocation_counter::measure and mutated in place. Timer encloses only retain_arrival_candidates. Allocation bytes_max/current count only heap allocations made inside that call; candidate Vec capacity is reported separately and added to total peak/current. Exact reference validation and JSON/statistics are outside the measured interval.",
-            "collision_source": "WorldCollision::walkable_word with the exact bounds/level checks used by host-play::script_nav::approach_tiles; packed face bits plus blocked bit reconstruct the caller's derived flags, so raw .navflags is not needed for this filter path.",
+            "collision_source": "WorldCollision::walkable_word with the exact bounds/level checks used by host::script_nav::approach_tiles; packed face bits plus blocked bit reconstruct the caller's derived flags, so raw .navflags is not needed for this filter path.",
         })
     );
 }

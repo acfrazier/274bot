@@ -55,10 +55,6 @@ fn lock_after_isolate_failure<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, 
 /// Failures before an isolate thread has been created.
 #[derive(Debug, thiserror::Error)]
 pub enum LoadIsolateError {
-    #[error("V8 platform is not bootstrapped: call script::bootstrap_v8_platform() on main before creating any JavaScript runtime worker threads")]
-    PlatformNotBootstrapped,
-    #[error("V8 platform bootstrap must run on the process main thread")]
-    PlatformNotMainThread,
     #[error("JS deadline supervisor: {0}")]
     Supervisor(String),
     #[error("JS deadline supervisor is at capacity")]

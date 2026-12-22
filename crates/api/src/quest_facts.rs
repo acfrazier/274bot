@@ -1,6 +1,6 @@
 //! Quest identity and prereqs query. Takes the family directly so a missing
 //! family is not an empty list.
-//! The V8 wrapper is the only production caller of `SelectedGameData::quest_identity`.
+//! The JS wrapper is the only production caller of `SelectedGameData::quest_identity`.
 
 use crate::game_data::{
     QuestIdentityFacts, QuestIdentityRow, QuestItemAlias, QuestRequirements, QuestSkillGate,

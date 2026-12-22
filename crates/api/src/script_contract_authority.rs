@@ -50,7 +50,7 @@ pub enum ChildOrigin {
     /// Adopted after a non-root ancestor completed normally.
     Adopted,
 }
-/// Lineage carrier interpretation, independent of its V8 representation.
+/// Lineage carrier interpretation, independent of its script-engine representation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lineage {
     /// A structurally guarded non-hook entry.

@@ -89,7 +89,7 @@ fn client_npc_has_fresh_hitmark(
     let Some(cn) = client.npc(npc_index) else {
         return false;
     };
-    // CLIENT: `vendor/fr-client-rust` `client_entity.rs:437` stamps fresh hitmarks at
+    // CLIENT: `crates/client` `client_entity.rs:437` stamps fresh hitmarks at
     // `loop_cycle + 70` (`30` cycles/tick), so prior-tick splats are `<= loop_cycle + 40`.
     cn.entity
         .damage_cycles
@@ -166,7 +166,7 @@ fn resolve_npc_hp(
     };
     // CONTENT: `kalphite_queen.rs2:50-53` morphs `1158 -> 1160` via `npc_changetype_keepall` +
     // `npc_statheal(hitpoints, 0, 100)` without emitting `Mask::Hit`, leaving `entity.health == 0`
-    // on `vendor/fr-client-rust` until the first post-morph hitmark arrives.
+    // on `crates/client` until the first post-morph hitmark arrives.
     let awaiting = match prev {
         Some(p) if p.type_id != type_id => !obs.fresh_hitmark && npc.health <= 0,
         Some(p) if p.awaiting_post_morph_hit => {

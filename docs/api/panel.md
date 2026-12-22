@@ -144,9 +144,9 @@ idle it sleeps on OS events; pixel uploads skip while `PixelBuf` generation is
 unchanged.
 
 The Game Image is an ImGui **wgpu texture**. The game scene behind it is
-the client submodule's **wgpu GPU 3D** renderer by default (CpuPix3D
+the in-tree client's (`crates/client`) **wgpu GPU 3D** renderer by default (CpuPix3D
 when `BOT_CPU=1`). That is not the client's `Present` applet
-(`client-play --window` on bothost). Unfocused / renderer-off slots skip
+(the client's standalone window). Unfocused / renderer-off slots skip
 `game_draw`. Slots that draw without a 50 fps knob run the **1 fps**
 watch cadence; capture never raises fps.
 
@@ -474,37 +474,13 @@ engine required.
 
 ### `--live null_raster`
 
-Two-slot headed twin of the headless scenario integration test. Waits until both slots are
+Two-slot headed cell. Waits until both slots are
 `ingame && scene_state==2`, prints RSS/counters, PASS. The 3 s
-unfocused-`game_draw` freeze is the **headless** twin only.
+unfocused-`game_draw` freeze is not part of the headed cell.
 
 ```bash
 cargo run --release -p panel --bin panel-play -- --profile local-289 --live null_raster
 # or: BOT_LIVE=null_raster cargo run --release -p panel --bin panel-play -- --profile local-289
-```
-
-Headless twin:
-
-```bash
-LIVE=1 cargo test -p host-play --test null_raster -- --ignored --test-threads=1
-```
-
-### Headless `rss_ladder`
-
-Measure-then-cut: N=1, then 2, then 4 headless Clients, **every** slot
-`set_draw(false)`. One N per process. Names `r0`…`r{N-1}`. Wait scene 2
-(180s), hold 10s, print Darwin/Linux peak RSS plus `ondemand=` worker
-count and unique ESTABLISHED TCP to the engine port. Does **not** fail
-on RSS size. FAIL if `rss=0`, if OnDemand workers ≠ 1, or if TCP exceeds
-n+1 (game + one update socket). This ladder is **Null / draw-off**
-clients. It does **not** measure Started JS isolates (64 MB heap **cap**,
-grows from small; wall isolate RSS is unmeasured — see
-[`script.md`](script.md)).
-
-```bash
-LIVE=1 RSS_N=1 cargo test -p host-play --test rss_ladder -- --ignored --test-threads=1 --nocapture
-LIVE=1 RSS_N=2 cargo test -p host-play --test rss_ladder -- --ignored --test-threads=1 --nocapture
-LIVE=1 RSS_N=4 cargo test -p host-play --test rss_ladder -- --ignored --test-threads=1 --nocapture
 ```
 
 ### `--live stress50`
@@ -813,7 +789,7 @@ the cursor, click-to-pick uses the canvas rect (`is_mouse_hovering_rect`),
 header plane/zoom/towns/search/layer controls that wrap at the default Game pane
 and narrower widths, footer **Route through danger zones** / **Recentre** /
 **Walk** / **Send**, and **Teleport** (Local target on a loopback host,
-guarded by `host_play::walk_map`). Walk needs a snapped walkable target. The
+guarded by `host::walk_map`). Walk needs a snapped walkable target. The
 zone checkbox starts unchecked and resets every time WalkTo opens; its hover
 text is `Allows routes past monsters that may kill your bot.` It applies only
 to that WalkTo's focused or group Walk confirmation and is not saved in Nav

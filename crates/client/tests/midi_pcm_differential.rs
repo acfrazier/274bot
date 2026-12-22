@@ -3,7 +3,7 @@
 //! Corpus-driven raw PCM evidence for the three RustySynth versions in
 //! DEPS-BATCH-025.
 //!
-//! Run from `vendor/fr-client-rust` (the test intentionally fails if any
+//! Run from the repository root (the test intentionally fails if any
 //! required environment variable or corpus asset is absent):
 //!
 //! ```text

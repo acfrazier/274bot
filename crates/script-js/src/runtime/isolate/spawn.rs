@@ -277,7 +277,6 @@ impl LoadIsolate {
         load: IsolateLoad,
         #[cfg(feature = "memory-profile")] profile_account: Option<std::sync::Arc<str>>,
     ) -> Result<Self, LoadIsolateError> {
-        super::super::platform::require_v8_platform()?;
         let supervisor = supervisor::get()?;
         let permit = supervisor.admit()?;
         let (tx, rx) = mpsc::channel::<IsolateCmd>();

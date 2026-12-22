@@ -252,7 +252,7 @@ impl JsLibrary {
     /// Register a JS bot from a filesystem path. Reads the origin, checks its
     /// manifest or compat shape, caches the execution JS under
     /// `~/.274bot/js-cache`, and reads the picker schema from the manifest
-    /// (or the compat `export const SETTINGS`). V8 only runs on
+    /// (or the compat `export const SETTINGS`). JS only runs on
     /// Start. Loading the same file path replaces its previous card;
     /// different paths remain distinct even when their file stems match.
     pub fn load(&mut self, path: &Path) -> Result<JsCard, String> {

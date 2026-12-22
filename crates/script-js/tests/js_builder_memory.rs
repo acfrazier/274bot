@@ -1,16 +1,13 @@
-//! V8 native-object-builder memory gate (`engineering.md` §3): every hot
-//! builder creates its rows in V8 fast-properties mode with a shared cached
-//! shape and no JavaScript warm-up, and a stated row count stays under a
-//! measured post-GC V8 used-heap bound.
+//! Native-object-builder memory gate (`engineering.md` §3): every hot
+//! builder creates its rows with no JavaScript warm-up, and a stated row count
+//! stays under a measured post-GC QuickJS-ng heap bound.
 //!
-//! Own binary (`harness = false`): `--allow-natives-syntax` must be set before
-//! the production `bootstrap_v8_platform` so the probes can ask V8 itself
-//! (`%HasFastProperties`, `%HaveSameMap`). Entity pages, inventory rows,
+//! Own binary (`harness = false`). Entity pages, inventory rows,
 //! ClientAdapter rows and bank results use hand-built fixtures, so the gate
 //! runs on hosted CI without the gitignored game data. The gather catalog
 //! tables exist only in a build with local game data and are checked there.
 //!
-//! Each heap bound is the growth of the collected V8 used heap between a warm
+//! Each heap bound is the growth of the collected QuickJS-ng heap between a warm
 //! isolate (one row, so every template, function and feedback vector already
 //! exists) and the same isolate holding the stated rows. The ceiling is the
 //! measurement plus 5 %, rounded up to 8 B (`engineering.md` §3).

@@ -81,7 +81,7 @@ pub(super) fn player_path_index(
 
 /// Fifteen-step aims and the 20-step end cutoff keep each walk request within
 /// `Client::tryMove`'s 25-turn cap
-/// (`vendor/fr-client-rust/crates/client/src/client/client.rs`). The
+/// (`crates/client/src/client/client.rs`). The
 /// revision-289 engine caps MoveClick paths at 25 waypoints in
 /// `MoveClickDecoder.decode`
 /// (`src/network/game/client/codec/MoveClickDecoder.ts`) and allocates 25 in

@@ -156,7 +156,7 @@ impl std::fmt::Debug for Thrown {
     }
 }
 
-/// By message and error kind: V8 handles have no value equality.
+/// By message and error kind: JS handles have no value equality.
 impl PartialEq for Thrown {
     fn eq(&self, other: &Self) -> bool {
         self.message == other.message && self.not_implemented == other.not_implemented

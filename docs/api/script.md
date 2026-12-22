@@ -250,10 +250,7 @@ value applies; omission is not proof of no requirement.
 Idle = no isolate. Stop tears down the QuickJS-ng runtime. Pause / not `is_up` keeps the
 instance; `want_run` distinguishes operator Pause from offline.
 
-The QuickJS-ng runtime needs no global platform initialization. `host` still
-calls the compatibility entrypoint `script_js::bootstrap_v8_platform()` before
-creating any slot, worker or control thread that might create a JavaScript
-runtime. One Tokio runtime bridges the per-bot isolate threads; one supervisor
+The QuickJS-ng runtime needs no global platform initialization. One Tokio runtime bridges the per-bot isolate threads; one supervisor
 owns execution/hook deadlines and physical retirement. Dropping a Load handle
 does not release its process isolate reservation until the JavaScript thread
 exits. A bounded quarantine retains over-deadline threads; when
@@ -330,7 +327,9 @@ scripts end their live step at either boundary.
 
 ### Quester queue and provisioning
 
-Quester uses the ordered `crates/script/paths/289/index.json` release roster.
+Quester uses the ordered `BUNDLED_289` release roster
+(`crates/script/src/quester_v2/registry.rs`), built from the guides in
+`crates/script/paths_v2/289/`.
 Release builds accept only rows with `"status": "qualified"`. Currently, only
 The Restless Ghost is qualified. `quests` selects quest IDs. An empty list
 queues all qualified Paths in roster order. An explicit draft quest or
@@ -1764,7 +1763,7 @@ family to its existing solver.
 
 Browse / Start / Pause / Stop / Load are wired in both operator panels
 (`panel-play` script chrome and `tui-play` script pane) over the same
-`host_play::Play` dispatch. Both surfaces expose Reload and the TUI Script
+`host::Play` dispatch. Both surfaces expose Reload and the TUI Script
 tab also exposes Start fleet / Stop fleet; the native panel additionally
 exposes Refresh catalog and the fleet toolbar's Start / Stop (in the
 MultiBox rail, the side panel's fleet section and the Fleet window)

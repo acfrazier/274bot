@@ -4,7 +4,7 @@
 //! eat at full HP while the profile is still `Never`; Engine A's first six-point
 //! poison fire would leave 4 HP at the quiet-route eat line of 7, so the save,
 //! mirror and cure must all arrive before the first fire. The 30-tick content
-//! phase is justified by `host-play/src/slot_condition.rs:26-29`.
+//! phase is justified by `crates/host/src/slot_condition.rs:26-29`.
 
 use crate::command::{AccountCommand, ProfileCommand, SessionCommand};
 use std::path::{Path, PathBuf};

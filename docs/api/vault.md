@@ -54,7 +54,7 @@ vault::replace_checked(path, &blob, &expected_digest)?;  // only over the expect
 vault::remove_checked(path, &confirmed_digest)?;         // forgotten-passphrase reset
 ```
 
-Frontends do not call these directly: `host_play::profile_vault::{unlock,
+Frontends do not call these directly: `host::profile_vault::{unlock,
 create, reset, ProfileStore}` own both stores. A settings-only edit commits in
 SQL; a credential-only edit replaces the vault and keeps its binding; a create
 writes its row before its credential; a delete hides its credential before

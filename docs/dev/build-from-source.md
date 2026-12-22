@@ -9,20 +9,20 @@
 
 A Rust bot host over the bot-host client fork. One OS thread per `Client` on a 20 ms loop, shared unpacked type tables, a login FIFO, AES-256-GCM vaulted profiles, and an agent API (snapshot → query → interact → settle). **`panel-play`** is the first-class operator window (ImGui over a panel-owned winit + wgpu loop): profile picker, status, WalkTo picker, game blit, click-through capture, MultiBox rail/grid, script chrome, `--live` harness. **`tui-play`** is the same `Play` session with raster Off (ratatui; VPS-cheap). **`host-play`** is the headless CLI over the same kernel. A host-scoped **random-event guardian** Talk-to + continues the five dialog randoms (toggle default on).
 
-The headed client draws with a **wgpu GPU** renderer in the submodule (CPU Pix3D is `BOT_CPU=1`). Nav is a baked collision + transport pack (`crates/nav-planner`, magic `274V`, version byte **18**; v17 and older are `BadVersion` and must be rebaked), Dijkstra router (`crates/nav-planner`), and pollable `Traveller::follow` (`crates/nav-executor`) driven from WalkTo and from scripts. Compiled script cards tick on the `PLAYER_INFO` edge; loaded JS/TS runs in an isolate with the host compatibility prelude. The compiled cards in-tree are **Quester**, **Gatherer** and **Sherlock** (see the [README](../../README.md)) — WalkTo itself is host nav, not a farming script.
+The headed client draws with a **wgpu GPU** renderer in `crates/client` (CPU Pix3D is `BOT_CPU=1`). Nav is a baked collision + transport pack (`crates/nav-planner`, magic `274V`, version byte **18**; v17 and older are `BadVersion` and must be rebaked), Dijkstra router (`crates/nav-planner`), and pollable `Traveller::follow` (`crates/nav-executor`) driven from WalkTo and from scripts. Compiled script cards tick on the `PLAYER_INFO` edge; loaded JS/TS runs in an isolate with the host compatibility prelude. The compiled cards in-tree are **Quester**, **Gatherer** and **Sherlock** (see the [README](../../README.md)) — WalkTo itself is host nav, not a farming script.
 
 ## What it is not
 
 - No hosted product, no official anything: **not** Jagex, **not** official Lost City, **not** Fairy Ring, **not** a file-port of rs2b0t (rs2b0t’s chrome is mimicked in the panel; the code is our own).
-- Do **not** push `Fairy-Ring/FR-client-rust`. The live client branch is **`multirev-bh-modular`** (renamed from `r274-bh-modular` on 2026-10-10); tags `274bot-<version>` mark the client each release shipped with. `r274-modular` is the same refactor without bot-host hooks. `r274-bothost` is the pre-modular fork.
-- Still no bot action API inside `client`. Packet timing and `doAction` stay Java-shaped. Client MIT/NOTICE stay in the submodule.
+- Do **not** push `Fairy-Ring/FR-client-rust`. The client is the in-tree `crates/client` crate, a fork of `acfrazier/FR-client-bothost`.
+- Still no bot action API inside `client`. Packet timing and `doAction` stay Java-shaped. The Lost City MIT notice is in [NOTICE.md](../../NOTICE.md).
 - This tree ships **no Jagex assets**; you bring your own local engine and pack cache.
 - Not a foreign JavaScript runtime or an extra JSON host wire: the only JS ↔ Rust isolate wire is FlatBuffers. Behavior, config and fail-closed helpers live in Rust; the shim is thin coercion/marshaling.
 
 ## Quick start
 
 ```bash
-git clone --recurse-submodules https://github.com/acfrazier/274bot.git
+git clone https://github.com/acfrazier/274bot.git
 cd 274bot
 ```
 
@@ -62,14 +62,12 @@ cargo run --release -p panel --bin panel-play -- --profile local-289 --live null
 # cargo run --release -p panel --bin panel-play -- --profile local-289 --live script_nav_routes
 Headed live null-raster cell: `panel-play --profile local-289 --live null_raster`.
 
-# Process RSS ladder: `LIVE=1 RSS_N=1 cargo test -p host --lib rss::live_rss_ladder -- --ignored --nocapture`.
-
 # 50-bot RAM watch (cap-only; Game 50 fps; rail skip-paint; 10 min; local engine)
 cargo run --release -p panel --bin panel-play -- --profile local-289 --live stress50
 # 50-bot full-rate Game + sidecar (run after stress50 holds)
 cargo run --release -p panel --bin panel-play -- --profile local-289 --live stress50_full
 
-# Unit tests (no engine). Local CI: fmt + clippy -D + test on host *and* vendor/fr-client-rust (no LIVE=1).
+# Unit tests (no engine). Local CI: fmt + clippy -D + test on the workspace (no LIVE=1).
 cargo test -p nav-planner --offline
 cargo test -p api --offline
 ```
@@ -84,7 +82,7 @@ The panel only starts the **focused** vault profile; switching the combo starts 
 
 **Scripts:** panel **Browse / Load / Reload / Start / Pause / Stop** are live; the fleet toolbar adds bulk **Start / Stop**. Catalog **Refresh catalog** (with confirm when running/paused bots are affected). Successful Start persists a per-profile script assignment and settings bag in the vault. Transpile is content-addressed under `~/.274bot/js-cache` (raw-source SHA-256). WalkTo on the main chrome is host nav, not a script card. Catalog scripts come from your configured `$RS2B0T` / `--catalog` checkout; this repository does not copy their source. Details: [docs/api/script.md](../api/script.md).
 
-**Window:** `panel-play` is an OS window. It does **not** open the client’s `Present` applet. The Game pane blits the client frame (GPU texture or CpuPix3D), **never below 765×503**. Unfocused slots paint at the **1 fps** watch cadence only in a MultiBox wall with *Only render focused* off; otherwise they stay draw-off. The focused slot runs at **50 fps**. The real 765×503 applet is `vendor/fr-client-rust` `client-play --window` (bothost), for fidelity.
+**Window:** `panel-play` is an OS window. It does **not** open the client’s `Present` applet. The Game pane blits the client frame (GPU texture or CpuPix3D), **never below 765×503**. Unfocused slots paint at the **1 fps** watch cadence only in a MultiBox wall with *Only render focused* off; otherwise they stay draw-off. The focused slot runs at **50 fps**. The real 765×503 applet is the client crate's own window, for fidelity.
 
 ## Builds with and without JavaScript and Luau
 
@@ -191,7 +189,7 @@ navigation with the canonical builder when the engine checkout changes.
 
 ## Live tests
 
-`-p scenario`, `null_raster` and `rss_ladder` connect to a **local-274** engine on `127.0.0.1:43594`; the panel/TUI `--live` runs and the 289-gated host tests use the selected profile. Quiet unless `BOT_DEBUG=1`. Failures print `FAIL:` and `exit(1)`. Wait `ingame && scene_state == 2`.
+`-p scenario` and the panel `--live null_raster` cell connect to a **local-274** engine on `127.0.0.1:43594`; the panel/TUI `--live` runs and the 289-gated host tests use the selected profile. Quiet unless `BOT_DEBUG=1`. Failures print `FAIL:` and `exit(1)`. Wait `ingame && scene_state == 2`.
 
 ```bash
 LIVE=1 cargo test -p scenario -- --ignored --test-threads=1
@@ -213,6 +211,6 @@ NAV_CACHE="$ENGINE_DIR/data/pack/client/config" \
 cargo test -p nav-planner --lib -- --ignored
 ```
 
-Nav, panel and scenario twins live in `crates/scenario/tests`. Login, RSS and null-raster twins live in `crates/host`. The memory fleet harness is in [docs/dev/harness.md](harness.md). `cargo test` here does not run Fairy-Ring client integration tests.
+Nav, panel and scenario twins live in `crates/scenario/tests`. The engine-backed host tests live in `crates/host/tests`. The memory fleet harness is in [docs/dev/harness.md](harness.md). `cargo test` here does not run Fairy-Ring client integration tests.
 
 `tui-play --live script_<name>` runs the same scenario harness as `panel-play --live`. Paired capability gold uses disposable profiles minted by the local engine; never substitute public accounts. Run it headlessly with `tui-play --profile local-289 --live script_clue_duel_3554` or `script_jive_kq_four`. KQ uses disposable max-stat qualification fixtures at the normal 600 ms tick and intentionally continues through two kills, two bank returns and the second descent; do not accelerate it or stop the fleet in the lair. The headed twin is the `panel` `pair_watch` example.

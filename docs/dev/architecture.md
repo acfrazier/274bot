@@ -39,8 +39,7 @@ The checker enforces these rules:
 
 - **Members.** The workspace members that `cargo metadata` reports must equal
   `[workspace].members` exactly. An unlisted or missing member fails. `client`
-  is a workspace *alias* to `vendor/fr-client-rust/crates/client` that Cargo
-  reports as a member; it is listed like any other member.
+  is the in-tree `crates/client` member; it is listed like any other member.
 - **Edges.** Every dependency between two local crates (workspace members and
   the `[workspace.path_packages]` list) needs an `[[allow]]` row with the
   dependency kind: `normal`, `optional`, `dev` or `build`. Target-specific
@@ -87,8 +86,8 @@ limits on `api` and `client` calls are enforced at compile time by the crate
 graph: `client-adapter` is the sole workspace crate that depends on `client`,
 and both navigation crates depend on `api` and `client-adapter` without their
 default features, enforced by `crate-edges.toml`.
-The pinned client submodule commit in this repository pins the client's own
-manifests.
+The client's own manifests live in `crates/client` and are checked with the rest
+of the workspace.
 
 GitHub Actions pins Python **3.14.8** and runs the checker in the
 `architecture` job on pushes and pull requests, through
@@ -864,18 +863,14 @@ exact reach plane. The snapshot query shares the existing footprint,
 force-approach, directional-wall and stand-ranking rules. It does not copy
 the scene, build a second flood, or allocate a temporary stand vector.
 
- The Core crate root holds the data the native modules embed: `paths/289/` (the built-in
- Quester Path documents) with `paths/path.schema.json`, `fonts/` and `examples/`.
+ The Core crate root holds the data the native modules embed: `paths_v2/289/` (the built-in
+ Quester guide documents), `fonts/` and `examples/`.
  The JS runtime crate root holds its own data: `crates/script-js/schema/isolate.fbs`
  with its checked-in `crates/script-js/schema/generated` bindings and
  `crates/script-js/compat-js/` (the JS API v1 name maps and generator).
 
- Embedders call `script_js::bootstrap_v8_platform()` on process main before
- creating any slot, worker or control thread that might create a JS runtime.
- The function name is retained for compatibility, but it is a no-op on
- QuickJS-ng, which needs no global platform, ICU bundle or main-thread setup.
- The harness-free platform subprocess test also exercises this compatibility
- entrypoint.
+ QuickJS-ng needs no global platform, ICU bundle or main-thread setup, so
+ embedders call nothing before creating a slot, worker or control thread.
 
 ### host
 
@@ -1047,7 +1042,6 @@ retained by a consumer.
 | `fixture.rs` | fixture prepare and run modes | offline sav versus live seed |
 | `shot.rs` | window shot files | shared naming for both runners |
 | `catalog.rs` | scenario catalog | names and lookup |
-| `quester.rs` | Path-backed Quester qualification fixtures | `QuesterStage`, `FIXTURE_PROFILES`, miniquest and role stages; never product gameplay |
 | `quest_fast.rs` | shared world tick-speed request and fresh confirmation | one `::speed` command with its chat sequence, sent only for an explicitly requested change; Engine Q only |
 | `tutorial.rs` | post-relog tutorial reseed for fresh live accounts | fresh same-session `tutorial 1000` confirm before the cell continues |
 | `render_betty_views.rs` | fixed-orbit render captures | station times yaw and pitch |
@@ -1090,7 +1084,7 @@ retained by a consumer.
 | `scripts/start_admit.rs`, `scripts/start_tally.rs` | paced Start-all admission and its running report | the login FIFO's shape applied to script Starts, so a bulk Start cannot dispatch every isolate at once |
 | `scripts/marked.rs` | what marked commands need from the coordinator | resolve a card to its assignment; queue a restart behind a stop |
 | `scripts/reload.rs` | reload and catalog-refresh transaction | worker validation, warning with exact runs and generations, confirm/cancel, fenced replacement |
-| `scripts/sync.rs` | Apply to all (bulk parameter sync) | frozen same-card scope, per-profile writes, generation-fenced live push, separate persistence/live counts; confirmation holds new Starts, and accepted native copies retain that hold through preparation and the writer's durable completion (JS copies release after staging). A native copy keeps at most 48 saves and deliveries in flight and queues the rest, written as room frees; the hold lasts until the last queued save is accepted, and Cancel reports the still-queued bots skipped |
+| `session/prefs/sync.rs` | Apply to all (bulk parameter sync) | frozen same-card scope, per-profile writes, generation-fenced live push, separate persistence/live counts; confirmation holds new Starts, and accepted native copies retain that hold through preparation and the writer's durable completion (JS copies release after staging). A native copy keeps at most 48 saves and deliveries in flight and queues the rest, written as room frees; the hold lasts until the last queued save is accepted, and Cancel reports the still-queued bots skipped |
 | `quester_paths.rs` | durable Quester Path configuration | asynchronous folder reload |
 
 The walk-map decode corpus fixture compares every manifest-listed producer tile
@@ -1122,7 +1116,7 @@ has released it.
 | `window.rs`, `work_area.rs`, `ime.rs` | GPU and winit shell; monitor work area; IME bridge | config, surface, errors; launch and rail-grow fit; single-window physical-pixel IME |
 | `game_view.rs` | game image texture | mailbox frames to texture |
 | `input_capture.rs` | game input capture | keyboard queue and mouse streaming |
-| `picker.rs` | WalkTo picker chrome | pan/zoom/plane/towns/search; Walk/Teleport/selection via `host_play::walk_map`; **Towns** lists `WalkCatalogue::towns` (the catalogue's place labels, shared with the TUI) |
+| `picker.rs` | WalkTo picker chrome | pan/zoom/plane/towns/search; Walk/Teleport/selection via `host::walk_map`; **Towns** lists `WalkCatalogue::towns` (the catalogue's place labels, shared with the TUI) |
 | `walk_map.rs`, `walk_map/overlay.rs`, `walk_map/labels.rs`, `walk_map/fixtures.rs` | app-owned WalkTo renderer | ≤24 terrain slots, one overlay (768×512 / 1.5 MiB cap, never per-tile quads, keyed on exact view bounds), bounded shared-worker decode demand, label ranking laid out once per view, small PNG/POI fixtures; test builds count tile reads/uploads, overlay rasters and label layouts (`MapWork`) |
 | `nav_paint_cache.rs` | nav-paint cache | per-frame reuse of path paint |
 | `grid.rs` | MultiBox grid layout | cell geometry |
@@ -1142,7 +1136,7 @@ has released it.
 | `nav_settings.rs` | nav settings pane | find opt-ins and pack selection |
 | `debug_panel.rs` | Debug command panel | content-derived command catalog; UI state only |
 | `log_pane.rs` | log section | filters, search, follow, Copy and Save log… over the shared log |
-| `live_harness.rs` | headed live and smoke watch | tick and capture qualification; gate decisions come from `host_play::live_gate` |
+| `live_harness.rs` | headed live and smoke watch | tick and capture qualification; gate decisions come from `host::live_gate` |
 | `headed_record.rs` | opt-in headed video recording | `HEADED_RECORD*`; see [the harness](harness.md) |
 | `ui_state.rs` | persisted UI prefs | focused profile and collapsed maps |
 | `theme.rs` | theme tokens | colors and metrics |
@@ -1157,7 +1151,7 @@ has released it.
 | --- | --- | --- |
 | `lib.rs` | crate facade and re-exports | second view of `Play`, no GPU |
 | `main.rs` | `tui-play` entrypoint | flags and run modes |
-| `bin.rs` | headless session and dispatch | `OperatorSession<()>` + headless surface; copies the core projection into the app when it moved; hands every terminal event to the app and dispatches the returned action onto the core; `--live` (with `--catalog-core` / `--pair-core`) decides through `host_play::live_gate`; `--map-bundle` release bake |
+| `bin.rs` | headless session and dispatch | `OperatorSession<()>` + headless surface; copies the core projection into the app when it moved; hands every terminal event to the app and dispatches the returned action onto the core; `--live` (with `--catalog-core` / `--pair-core`) decides through `host::live_gate`; `--map-bundle` release bake |
 | `app.rs` | view model and pane behaviour | app state, including copies of the core projection (fleet rows and counts, selected detail, meter); map, script and chat pane keys and clicks |
 | `layout.rs` | shell geometry | size classes (compact below 100x30 with 80x24 the floor, standard from 100x30, large from 160x45), pane rects, the last draw's hit regions |
 | `shell.rs` | shell drawing | header (fleet counts, compact meter), fleet and detail panes, log drawer, footer naming the keyboard scope |

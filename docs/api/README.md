@@ -42,18 +42,23 @@ tested nor claimed.
 | Crate | Role |
 | --- | --- |
 | `api` | Read model (`snapshot` + `query`), act primitives (`interact`), settle/evidence (`settle`), legal send table (`prot`), item/loc defs (`obj_names`) |
-| `nav` | Whole-world collision bake, transport graph, Dijkstra router, WalkTo picker grid |
-| `nav-executor` | Pollable `Traveller::follow` over the `nav` world |
-| `host` | One OS thread per client slot; drains gens per frame; snapshot/think after drain |
+| `client` | The 274/289 client library (in-tree fork of FR-client-bothost) |
+| `client-adapter` | Sole workspace adapter over `client`; decodes client state for the kernel |
+| `nav-planner` | Collision, transport graph, Dijkstra router, arrival detection, immutable map views |
+| `nav-executor` | Pollable `Traveller::follow` over the planner's navigation data |
+| `nav-bake` | Release navigation generation |
+| `host` | One OS thread per client slot; drains gens per frame; snapshot/think after drain; shared `Play` (resolve server profile, unlock vault, run slots) and the `host-play` CLI binary |
 | `vault` | Encrypted profile store (AES-256-GCM), per-profile script assignment/settings |
-| `host-play` | CLI + shared `Play`: resolve server profile, unlock vault, run slots |
-| `script` | Compiled `Script` trait + Load isolate; catalog/file cards; content-addressed JS cache |
+| `rs2vm` | Bounded symbolic execution of the Lost City RuneScript bytecode |
+| `script` | Compiled `Script` trait, native card machines; content-addressed JS cache |
+| `script-js` | JavaScript script surface: source loading, the picker library and QuickJS-ng isolates |
+| `script-luau` | Luau script surface |
 | `scenario` | Shared headed/headless live scenario runner (`panel-play --live`) and the headless live integration tests under `crates/scenario/tests` (`LIVE=1`) |
-| `frontend-core` | Shared panel/TUI scripts, nav prefs, resource meter |
+| `frontend-core` | Operator session shared by the panel and the TUI: scripts, nav prefs, resource meter |
 | `panel` | Native UI (`panel-play`): profiles, Log in/Log out, WalkTo, scripts, MultiBox |
-| `tui` | Headless operator panel (`tui-play`): ratatui + crossterm, same `host_play::Play`, raster Off |
+| `tui` | Headless operator panel (`tui-play`): ratatui + crossterm, same `host::Play`, raster Off |
 
-The client is the `vendor/fr-client-rust` submodule (path dep as `client`).
+The client is the in-tree `crates/client` crate (path dep as `client`).
 The kernel talks to it through `api::interact::Driver` (real impl: `Client`)
 and `api::prot::Out` (real impl: the client's ISAAC `Packet`). The kernel
 never writes a bare opcode outside those two paths.
@@ -73,12 +78,12 @@ the tick edge:
 
 ## Live harnesses
 
-`crates/scenario/tests` lives here (nav / panel / scenario twins + suite runner). Login,
-RSS, and null-raster twins live in `crates/host-play`.
+`crates/scenario/tests` lives here (nav / panel / scenario twins + suite runner). The
+engine-backed host tests live in `crates/host/tests`.
 
 ```bash
 LIVE=1 cargo test -p scenario -- --ignored --test-threads=1
-LIVE=1 cargo test -p host-play -- --ignored --test-threads=1
+LIVE=1 cargo test -p host -- --ignored --test-threads=1
 ```
 
 `panel-play` is the first-class **headed** harness (`--smoke` whole-window

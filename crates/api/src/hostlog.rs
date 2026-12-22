@@ -1,6 +1,6 @@
 //! Host logging facade: one routing point for every host log line.
 //!
-//! Host code (host, host-play, script, nav) logs through [`host_log!`](crate::host_log)
+//! Host code (host, script, nav) logs through [`host_log!`](crate::host_log)
 //! with a [`Category`]. The category decides where the line goes:
 //!
 //! - an **allowlisted** category ([`Category::slot_log`]) always reaches the
@@ -299,7 +299,7 @@ pub fn test_fill_stderr_queue_and_drop_one_line() -> u64 {
 
 static DEBUG: AtomicBool = AtomicBool::new(false);
 
-/// Force debug echo on/off (host-play `--debug`); `BOT_DEBUG=1` enables it
+/// Force debug echo on/off (host `--debug`); `BOT_DEBUG=1` enables it
 /// regardless.
 pub fn set_debug(enabled: bool) {
     DEBUG.store(enabled, Ordering::Relaxed);

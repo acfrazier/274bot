@@ -1,6 +1,4 @@
 -- Generated from the File scenario registries. Do not edit by hand.
--- Regenerate: UPDATE_SCENARIO_DEFINITIONS=1 cargo test -p host-play \
---   --no-default-features --features scenario-luau,test-support --lib scenario_definitions
 
 export type Mark = number
 export type Handle = number

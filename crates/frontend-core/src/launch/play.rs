@@ -67,7 +67,7 @@ impl PlayConfig {
 pub struct ProfileTemplate(pub(super) Arc<SharedClientTemplate>);
 
 impl ProfileTemplate {
-    /// A template over an explicit host-play template (tests).
+    /// A template over an explicit host template (tests).
     #[cfg(any(test, feature = "test-support"))]
     pub fn from_host(template: Arc<SharedClientTemplate>) -> Self {
         Self(template)
