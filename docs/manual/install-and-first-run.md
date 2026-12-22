@@ -56,14 +56,15 @@ listed in [FIRST-START.md](../../FIRST-START.md#system-requirements).
    then `Logging in — 0.4s`, then `Loading scene — 3.1s`. When the banner
    disappears, the bot is in the game. If the banner stays on the queue for a
    while, see [the login messages](profiles-and-accounts.md#read-the-login-messages).
-7. **Start a script.** In the panel, click the heading **script** to open it.
-   Click **Browse…**. If no rs2b0t folder is set yet, a window asks for it at
-   once and takes the focus. Click **Not now** if you do not use rs2b0t. Then
-   click a script in the **Scripts** window and click **Start**. The **status**
-   line under the buttons changes to `starting` and then to `running` or a phase
-   such as `working`. **Pause** stops the script for a while and becomes
-   **Resume**. **Stop** ends it. **Script prefs**, below **WalkTo**, opens the
-   script's settings. The button is dimmed for a script that has none.
+7. **Start a script.** Click the heading **script**, then **Browse…**. If no
+   rs2b0t folder is set yet, a window asks for it at once and takes the focus.
+   Click **Not now** if you do not use rs2b0t. Then click a script in the
+   **Scripts** window and click **Start**.
+8. **Pause, resume and stop.** The **status** line changes to `starting`, then
+   to `running` or a phase such as `working`. **Pause** stops the script for a
+   while and becomes **Resume**. **Stop** ends it. **Script prefs**, below
+   **WalkTo**, opens the script's settings; the button is dimmed for a script
+   that has none.
 
 The panel does not make an account for you. An empty vault stays empty until you
 save a profile.

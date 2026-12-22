@@ -20,10 +20,6 @@
         "non_test": 1,
         "test": 0
       },
-      "clippy::too_many_arguments": {
-        "non_test": 1,
-        "test": 0
-      },
       "dead_code": {
         "non_test": 0,
         "test": 2

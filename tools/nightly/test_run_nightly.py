@@ -4365,6 +4365,68 @@ class CellSchedulingTests(unittest.TestCase):
             self.assertEqual(rn._next_queue(queues, batches, True), ("tui", False))
             self.assertEqual(rn._next_queue(queues, batches, False), ("tui", True))
 
+    def test_shared_engine_never_overlaps_duplicate_cells_but_runs_independent_concurrently(self):
+        def _record_run(batches, **opts):
+            intervals = []
+
+            condition = threading.Condition()
+            in_flight: set = set()
+
+            def fake_run_cell(cell, frontend, _binary, _run_dir, _work, _base, _deadline, **_kwargs):
+                started = time.monotonic()
+                with condition:
+                    in_flight.add((frontend, cell))
+                    # Hold the first cell until a second is in flight, so the
+                    # recorded intervals genuinely overlap; the timeout keeps
+                    # a lone cell from hanging if dispatch serialises it.
+                    condition.wait_for(lambda: len(in_flight) >= 2, timeout=2.0)
+                    condition.notify_all()
+                # Stay in flight past the peer's rendezvous release so the
+                # peer's recorded interval overlaps this one, not merely
+                # touches it.
+                time.sleep(0.05)
+                with condition:
+                    in_flight.discard((frontend, cell))
+                    condition.notify_all()
+                    intervals.append((frontend, cell, started, time.monotonic()))
+                return rn.CellResult(cell=cell, result="PASS", branch="dev",
+                                     commit="abcdef123", platform="macOS", frontend=frontend)
+
+            with mock.patch.object(rn, "LOCKSTEP", False), \
+                    mock.patch.object(rn, "cutoff_reached", return_value=False), \
+                    mock.patch.object(rn, "run_cell", side_effect=fake_run_cell):
+                rn.run_cell_batches(batches, Path("/run"), Path("/work"),
+                                    rn.CellResult("", "NOT_RUN", "dev", "abc", "test"), 4, "dev", **opts)
+            return intervals
+
+        def _overlaps(a, b):
+            return a[2] < b[3] and b[2] < a[3]
+
+        # Asymmetric hints force the first shared-engine wave to mix
+        # frontends: panel:sheep and tui:cook dispatch first (panel wins the
+        # tie), then panel:walk while tui:cook is still in flight. tui:sheep
+        # must wait for panel:sheep to finish.
+        hints = {"panel": {"sheep": 40, "walk": 30, "cook": 20},
+                 "tui": {"cook": 40, "walk": 30, "sheep": 20}}
+        with mock.patch.object(rn, "CELL_RUNTIME_HINTS_S", hints):
+            batches = {name: rn.CellBatch(name, Path(name), ["sheep", "walk", "cook"], 0, [])
+                       for name in ("panel", "tui")}
+            shared = _record_run(batches, engine_slots=[])
+            slots = [("127.0.0.1", 43596, 82), ("127.0.0.1", 43597, 83)]
+            batches = {name: rn.CellBatch(name, Path(name), ["sheep", "walk", "cook"], 0, [])
+                       for name in ("panel", "tui")}
+            dedicated = _record_run(batches, engine_slots=slots)
+
+        self.assertEqual(len(shared), 6)
+        self.assertEqual(len(dedicated), 6)
+        by_pair = {(frontend, cell): (frontend, cell, start, end) for frontend, cell, start, end in shared}
+        self.assertFalse(_overlaps(by_pair[("panel", "sheep")], by_pair[("tui", "sheep")]))
+        self.assertTrue(_overlaps(by_pair[("panel", "walk")], by_pair[("tui", "cook")]))
+        # Dedicated slots preserve full concurrency: some independent pair
+        # overlaps (no shared-engine dedup is applied to leased worlds).
+        self.assertTrue(any(_overlaps(a, b) for a in dedicated for b in dedicated
+                            if a[0] != b[0] and a[1] != b[1]))
+
     def test_runtime_hints_are_sorted_first_with_stable_fallback(self):
         cells = ["unknown-a", "tie-a", "large", "unknown-b", "tie-b", "middle"]
         hints = {"tui": {"large": 30, "middle": 10, "tie-a": 5, "tie-b": 5}}

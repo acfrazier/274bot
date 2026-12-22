@@ -248,12 +248,39 @@ def _cell_queues(batches: dict, step: str | None) -> dict:
     return queues
 
 
-def _next_queue(queues: dict, batches: dict, slot_available: bool):
-    """Choose the heaviest runnable head, alternating frontends on equal estimates."""
-    ready = (key for key in queues
-             if (slot_available or key[1])
-             and (key[0] != "panel" or batches["panel"].active < max(1, run_nightly.PANEL_PARALLEL)))
-    return min(ready, key=lambda key: queues[key][0][:2], default=None)
+def _select_next(queues: dict, batches: dict, slot_available: bool, pending=(), shared_engine=False):
+    """Choose the heaviest runnable entry, scanning past shared-engine duplicates.
+
+    On a single shared engine a queued cell whose name is already active
+    would contend with the running copy for the same world resources, so it
+    is skipped in favour of any independent cell behind it. When every
+    remaining entry conflicts and something is still pending, return None
+    so the caller collects the running copy first; the duplicate then runs
+    immediately, with no contention. Dedicated slots and lockstep worlds
+    are isolated, so they never conflict.
+    """
+    active_shared = set()
+    if shared_engine and pending:
+        active_shared = {cell for _batch, _leased, cell, shared in pending.values() if shared}
+    best = None
+    for key, queue in queues.items():
+        if not (slot_available or key[1]):
+            continue
+        if key[0] == "panel" and batches["panel"].active >= max(1, run_nightly.PANEL_PARALLEL):
+            continue
+        conflicts = shared_engine and not key[1] and bool(active_shared)
+        for position, entry in enumerate(queue):
+            if conflicts and entry[2] in active_shared:
+                continue
+            if best is None or entry[:2] < best[2][:2]:
+                best = (key, position, entry)
+    return best
+
+
+def _next_queue(queues: dict, batches: dict, slot_available: bool, pending=(), shared_engine=False):
+    """Choose the heaviest runnable queue, alternating frontends on equal estimates."""
+    selected = _select_next(queues, batches, slot_available, pending, shared_engine)
+    return selected[0] if selected is not None else None
 
 
 def run_cell_batches(batches: dict, run_dir: Path, work: Path, base: CellResult, parallel: int, branch: str,
@@ -282,15 +309,18 @@ def run_cell_batches(batches: dict, run_dir: Path, work: Path, base: CellResult,
 
 def _dispatch_ready(pool, queues: dict, batches: dict, pending: dict, free: list, ctx: dict) -> None:
     while queues and len(pending) < ctx["parallel"]:
-        key = _next_queue(queues, batches, not ctx["engine_slots"] or bool(free))
-        if key is None:
+        selected = _select_next(queues, batches, not ctx["engine_slots"] or bool(free),
+                                pending, not ctx["engine_slots"])
+        if selected is None:
             return
+        key, position, entry = selected
         if run_nightly.cutoff_reached():
             _cutoff_queues(queues, batches, ctx["run_dir"], ctx["base"], ctx["root_name"])
             return
         frontend, isolated = key
         batch = batches[frontend]
-        _, _, cell = queues[key].popleft()
+        cell = entry[2]
+        queues[key].remove(entry)
         if not queues[key]:
             del queues[key]
         leased = free.pop(0) if free and not isolated else None
@@ -299,13 +329,13 @@ def _dispatch_ready(pool, queues: dict, batches: dict, pending: dict, free: list
         future = pool.submit(run_nightly.run_cell, cell, frontend, batch.binary, ctx["run_dir"],
                              ctx["work"], ctx["base"], batch.deadline, **kwargs)
         batch.active += 1
-        pending[future] = (batch, leased)
+        pending[future] = (batch, leased, cell, leased is None and not isolated)
 
 
 def _collect_done(pending: dict, free: list, branch: str, label: str | None) -> None:
     completed, _ = run_nightly.concurrent.futures.wait(pending, return_when=run_nightly.concurrent.futures.FIRST_COMPLETED)
     for future in completed:
-        batch, leased = pending.pop(future)
+        batch, leased, _cell, _shared = pending.pop(future)
         if leased is not None:
             free.append(leased)
         batch.active -= 1

@@ -16,6 +16,8 @@ overwriting existing entries.
 Removing a shipped preset marks it seen so restart never revives it. Re-add
 removed presets anytime through the Add command or Servers UI.
 
+## Roster and editing
+
 Edit the saved roster through the shared S9e editor:
 - CLI / headless: `state servers show [--json]`, `state servers add --preset <name>`,
   `state servers add --name ...`, `state servers edit <target> ...`, and
@@ -51,6 +53,8 @@ roots auto-add brand-new presets once, and removed presets can be re-added via
 | `rs2b2t` | 289 | WSS | first roster world (default `w1.rs2b2t.com:443`) | HTTPS `:443` | `~/.274bot/vault-prod` |
 | `fr-r377-beta` | 377 | WSS | `w1.fairyring.rs:443` (node 10, members) | HTTPS `:443` | `~/.274bot/vault-fr-r377-beta` |
 
+## Selecting a profile
+
 Select any stored name with `--profile NAME` on `host-play`, `panel-play`, and
 `tui-play`, or with `BOT_SERVER_PROFILE`. `--rs2b2t` selects the public
 `rs2b2t` profile; `public-289` remains a name alias. `--prod` and `BOT_TARGET`
@@ -58,11 +62,15 @@ were removed.
 Connection overrides apply only to the selected profile and fail closed when
 they conflict with its revision, roster, or plaintext policy.
 
+## Local or remote
+
 The resolved profile is `Local` only when its transport is TCP and every game
 host is loopback; only that class admits client cheat packets. Every WSS
 profile is `Remote`. A TCP profile may opt in to a non-loopback endpoint with
 `allow_plaintext_offhost: true`, but remains `Remote`; the opt-in is rejected
 on WSS profiles.
+
+## Public play and worlds
 
 Public play uses the `rs2b2t` roster, with w1, w2 and w3 bundled by default.
 The shared cache is prepared from the first world, trying the
@@ -70,25 +78,59 @@ next if its asset server is unreachable; `~/.274bot/unpack-289` remains shared.
 A saved two-world `rs2b2t` roster stays as saved, without World 3 appended.
 Unseen shipped presets append once when they do not collide with existing
 profiles or vault bindings.
+
 Each account can select `auto` or a listed world in the panel Profiles editor.
 An auto account moves to the next listed world when login says it is full,
 waiting after all worlds report full; pinned accounts stay put. Panel and TUI
 show the active world beside each slot. `tui-play --world N` sets a session
-default only for accounts stored as auto. Public login fetches the current
-RSA modulus from that world's `/client/client.js`, caches successful fetches
-per host and refreshes on a wrong-key login response; a failed fetch uses
-the baked key without caching it for `rs2b2t`, and refuses login with an
-error for other served-key presets such as `fr-r377-beta`.
+default only for accounts stored as auto.
 
-`--world-members true|false` is an operator-declared WORLD property, held immutable with the profile; explicit overrides always win. It is not a client/server packet observation, `NODE_MEMBERS`, or account membership. Without an override, a Local profile uses `node.members` from its engine's `data/config/world.json` only when that file declares the selected revision.
+Public login fetches the current RSA modulus from that world's
+`/client/client.js`. It caches successful fetches per host and refreshes on
+a wrong-key login response. A failed fetch uses the baked key without caching
+it for `rs2b2t`, and refuses login with an error for other served-key
+presets such as `fr-r377-beta`.
 
-Bundled WSS presets (`rs2b2t` on `w<N>.rs2b2t.com:443`, and `fr-r377-beta` on `w<N>.fairyring.rs:443` with `members: true`) qualify as supported servers with bundled members provenance. Other unresolved hosts, ports, and mixed rosters remain unknown and route as F2P. Profile-bound clients also receive `members=false` for unknown or known-free worlds; that prevents members map squares from being prefetched and makes members-object interface counts unavailable, while login remains unaffected.
+## World membership
+
+`--world-members true|false` is an operator-declared WORLD property, held
+immutable with the profile. Explicit overrides always win. It is not a
+client/server packet observation, `NODE_MEMBERS`, or account membership.
+
+Without an override, a Local profile uses `node.members` from its engine's
+`data/config/world.json` only when that file declares the selected revision.
+
+## Bundled presets and members provenance
+
+Bundled WSS presets (`rs2b2t` on `w<N>.rs2b2t.com:443`, and `fr-r377-beta`
+on `w<N>.fairyring.rs:443` with `members: true`) qualify as supported servers
+with bundled members provenance. Other unresolved hosts, ports, and mixed
+rosters remain unknown and route as F2P. Profile-bound clients also receive
+`members=false` for unknown or known-free worlds. That prevents members map
+squares from being prefetched and makes members-object interface counts
+unavailable, while login remains unaffected.
+
+## Vault storage
 
 Each entry stores its vault filename explicitly in the SQLite state database.
 For saved-state upgrade steps, see
 [Upgrading to 0.3.2](../../FIRST-START.md#upgrading-to-032).
 
-Each panel/TUI map Walk confirmation emits one Info-level `WalkTo` outcome per requested slot through the shared host log sink, including refusals. It records origin, the routed destination (including snapping), teleport/wilderness/bank-fetch options, effective WORLD membership and compact provenance (`unknown`, `explicit`, `rs2b2t` or `local-world-json`), then route legs/walk steps/transports or the refusal reason. Local declaration paths and digests are not included. Unfocused refusals appear in the Process log; an empty group keeps its selection and reports “no bots selected.” Availability checks and frame-by-frame following do not emit request lines.
+## Walk confirmations
+
+Each panel/TUI map Walk confirmation emits one Info-level `WalkTo` outcome per
+requested slot through the shared host log sink, including refusals. It
+records origin, the routed destination (including snapping),
+teleport/wilderness/bank-fetch options, effective WORLD membership and
+compact provenance (`unknown`, `explicit`, `rs2b2t` or `local-world-json`),
+then route legs/walk steps/transports or the refusal reason.
+
+Local declaration paths and digests are not included. Unfocused refusals
+appear in the Process log; an empty group keeps its selection and reports
+“no bots selected.” Availability checks and frame-by-frame following do
+not emit request lines.
+
+## Defaults, engine roots and caches
 
 Without an explicit profile, `--revision`, `BOT_REVISION`, or the saved revision
 chooses the matching local profile. Otherwise, local 274 remains the default.
@@ -104,7 +146,11 @@ Profiles cache fetched client archives under `~/.274bot/unpack` (274),
 `--cache`/`--unpack` overrides them. This repo ships no Jagex assets.
 The client fetches `/crc` and jags from the selected profile's asset endpoint.
 
+## Tested status
+
 Beta's **tested** path is the **local** engine on revision **289**. Revision 274 is best-effort: it may run, but it is neither tested nor claimed. The public world is built in for login/asset fetch; it is **not** a hosted wall, **not** Jagex, and there is **no** public-world CI or SLA.
+
+## Revision 377: resources
 
 Revision 377 is an explicit local development target. `host-play --revision 377
 --engine PATH` selects Fairy Ring's local endpoint. It uses the pinned 377
@@ -134,6 +180,8 @@ name the exact eight-JAG fixture that matches the checked-in oracle. The
 client's live/runtime tests use `CLIENT_377_RUNTIME_CACHE_DIR`. The current
 `CLIENT_377_CACHE_DIR` feeds the client's revision-377 media-loading test
 and the host's revision-377 live test.
+
+## Revision 377: qualification
 
 The bounded `client_377` scenario uses the existing
 `panel-play --revision 377 --live script_client_377` harness. After the normal
