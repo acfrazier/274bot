@@ -219,7 +219,7 @@ pub(crate) async fn into_compact_first_search(
     };
     let fallback = match pass.fallback {
         Some(FirstFallbackCandidate::Routed(route)) => Some(CompactFallbackRoute::Routed(
-            route.into_compact_route(graph, settles).await?,
+            Box::new(route.into_compact_route(graph, settles).await?),
         )),
         Some(FirstFallbackCandidate::Failed(error)) => Some(CompactFallbackRoute::Failed(error)),
         Some(FirstFallbackCandidate::Undecided) => Some(CompactFallbackRoute::Undecided),

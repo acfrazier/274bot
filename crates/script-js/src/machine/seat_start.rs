@@ -37,17 +37,13 @@ pub(super) fn with_start_context<T>(context: StartContext, f: impl FnOnce() -> T
 }
 
 #[derive(Clone)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "the bounded pending-start carry owns its bank arguments inline rather than allocating a separate box per request"
-)]
 pub(crate) enum SeatStartPayload {
     Empty,
     QuestProgress {
         name: std::sync::Arc<str>,
         journal_only: bool,
     },
-    Bank(script::bank::request::BankSeatArgs),
+    Bank(Box<script::bank::request::BankSeatArgs>),
     CastNpc(script::combat::CastNpcRequest),
     Shop(script::native_shop::ShopBuyByIdArgs),
 }
@@ -62,7 +58,7 @@ impl SeatStartPayload {
                     journal_only: *journal_only,
                 }
             }
-            Self::Bank(args) => isolate_fb::SeatStartArgsRef::Bank(args),
+            Self::Bank(args) => isolate_fb::SeatStartArgsRef::Bank(args.as_ref()),
             Self::CastNpc(request) => isolate_fb::SeatStartArgsRef::CastNpc(request),
             Self::Shop(args) => isolate_fb::SeatStartArgsRef::Shop(args),
         }

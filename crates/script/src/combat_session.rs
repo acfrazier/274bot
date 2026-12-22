@@ -190,7 +190,7 @@ impl CombatSessionCard {
                 Some(ScriptFlow::Complete)
             }
             Hygiene::Started(handle) => {
-                self.fight = Some(Fight::ClearPrayers(handle));
+                self.fight = Some(Fight::ClearPrayers(*handle));
                 None
             }
             Hygiene::Deferred => None,

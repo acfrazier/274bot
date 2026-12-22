@@ -196,16 +196,12 @@ impl Watch {
     }
 }
 
-#[expect(
-    clippy::large_enum_variant,
-    reason = "keep GroundTake inline to avoid a heap allocation on every pickup; Grinch measures 896 B per running bot"
-)]
 enum Phase {
     AwaitReady,
     Scan,
     Take {
         key: GroundKey,
-        handle: PrereqGroundTake,
+        handle: Box<PrereqGroundTake>,
     },
     Bank(Box<acquire::run::AcquireRun>),
     Return(Option<PrereqWalk>),

@@ -36,7 +36,7 @@ pub(super) fn select_core(
             true,
             cx,
         )? {
-            Some(select) => Core::Select(select),
+            Some(select) => Core::Select(Box::new(select)),
             None => no_candidate_core(),
         },
     )
@@ -45,33 +45,45 @@ pub(super) fn select_core(
 pub(super) fn access_core(args: &mut OpeningArgs) -> Result<Core, ActionError> {
     let request = &mut args.request;
     Ok(match request.operation {
-        BankSeatOperation::OpenBooth => Core::Booth(BoothOpen::new(
+        BankSeatOperation::OpenBooth => Core::Booth(Box::new(BoothOpen::new(
             BoothMode::Booth,
             request.stand,
             request.object_access.take(),
-        )),
+        ))),
         BankSeatOperation::OpenNearest => match request.object_access.take() {
-            Some(access) => Core::Booth(BoothOpen::new(BoothMode::Named, None, Some(access))),
+            Some(access) => Core::Booth(Box::new(BoothOpen::new(
+                BoothMode::Named,
+                None,
+                Some(access),
+            ))),
             None => immediate_false(),
         },
         BankSeatOperation::OpenNearestWorld | BankSeatOperation::Open => {
-            Core::Banking(banking_core(args))
+            Core::Banking(Box::new(banking_core(args)))
         }
-        BankSeatOperation::OpenObject => request
-            .object_access
-            .take()
-            .map_or_else(immediate_false, |access| {
-                Core::Access(AccessOpen::Object(ObjectOpen::new(access)))
-            }),
-        BankSeatOperation::OpenNpc => request
-            .npc_access
-            .take()
-            .map_or_else(immediate_false, |access| {
-                Core::Access(AccessOpen::Npc(NpcOpen::new(access)))
-            }),
-        BankSeatOperation::OpenAccess => Core::Access(request_access(request)),
+        BankSeatOperation::OpenObject => open_object_core(request),
+        BankSeatOperation::OpenNpc => open_npc_core(request),
+        BankSeatOperation::OpenAccess => Core::Access(Box::new(request_access(request))),
         _ => return Err(unavailable_operation()),
     })
+}
+
+fn open_object_core(request: &mut BankSeatArgs) -> Core {
+    request
+        .object_access
+        .take()
+        .map_or_else(immediate_false, |access| {
+            Core::Access(Box::new(AccessOpen::Object(ObjectOpen::new(access))))
+        })
+}
+
+fn open_npc_core(request: &mut BankSeatArgs) -> Core {
+    request
+        .npc_access
+        .take()
+        .map_or_else(immediate_false, |access| {
+            Core::Access(Box::new(AccessOpen::Npc(NpcOpen::new(access))))
+        })
 }
 
 fn request_access(request: &mut BankSeatArgs) -> AccessOpen {

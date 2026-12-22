@@ -85,16 +85,12 @@ pub struct Opening {
     log_enabled: bool,
 }
 
-#[expect(
-    clippy::large_enum_variant,
-    reason = "the bounded bank row keeps its opening phases inline instead of allocating a nested box per opening"
-)]
 enum Core {
     Immediate(OpeningValue),
-    Booth(BoothOpen),
-    Access(AccessOpen),
-    Banking(BankingOpen),
-    Select(SelectorCore),
+    Booth(Box<BoothOpen>),
+    Access(Box<AccessOpen>),
+    Banking(Box<BankingOpen>),
+    Select(Box<SelectorCore>),
 }
 
 /// Next step of an opening phase machine: keep looping, wait for the host, or finish.

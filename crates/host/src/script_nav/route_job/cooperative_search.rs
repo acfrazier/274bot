@@ -66,7 +66,7 @@ impl RouteJob {
             CursorStep::Yielded => self.step_search_yielded(),
             CursorStep::Cancelled(_) => Some(StepOutcome::Yielded),
             CursorStep::Failed(_) => failed(RouteJobError::Search),
-            CursorStep::Complete(completion) => self.step_search_complete(completion),
+            CursorStep::Complete(completion) => self.step_search_complete(*completion),
         }
     }
 

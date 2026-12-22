@@ -51,7 +51,7 @@ impl Grinch {
         &mut self,
         tick: &mut NativeTick<'_>,
         key: GroundKey,
-        mut handle: PrereqGroundTake,
+        mut handle: Box<PrereqGroundTake>,
     ) -> Result<(), ScriptFailure> {
         let result = handle.poll(tick.actions, &mut tick.cx, tick.state);
         if let Poll::Ready(result) = &result {

@@ -185,7 +185,7 @@ impl SearchCursor {
             match polled {
                 Poll::Ready(Ok(completion)) => {
                     self.future.take();
-                    return CursorStep::Complete(completion);
+                    return CursorStep::Complete(Box::new(completion));
                 }
                 Poll::Ready(Err(error)) => {
                     self.future.take();

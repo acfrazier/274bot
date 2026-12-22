@@ -97,7 +97,7 @@ fn drive_cursor(mut cursor: SearchCursor) -> SearchCompletion {
         );
         let mut context = StepContext::<InspectionPhase>::new(&clock, budget, &cancellation);
         match cursor.advance(&mut context) {
-            CursorStep::Complete(completion) => return completion,
+            CursorStep::Complete(completion) => return *completion,
             CursorStep::Yielded => {}
             CursorStep::Cancelled(reason) => panic!("unexpected cancellation: {reason:?}"),
             CursorStep::Failed(error) => panic!("cooperative search failed: {error:?}"),

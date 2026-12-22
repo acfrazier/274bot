@@ -139,7 +139,7 @@ pub(super) fn enqueue_bank_child(
             parent: context.seat_parent,
             local_parent: context.local_parent,
             kind: descriptor.kind,
-            args: SeatStartPayload::Bank(args),
+            args: SeatStartPayload::Bank(Box::new(args)),
         });
         host.bank_mirrors.push(BankMirror {
             id,

@@ -61,12 +61,6 @@
         "test": 0
       }
     },
-    "nav-planner": {
-      "clippy::large_enum_variant": {
-        "non_test": 2,
-        "test": 0
-      }
-    },
     "panel": {
       "clippy::disallowed_methods": {
         "non_test": 1,
@@ -81,7 +75,7 @@
     },
     "script": {
       "clippy::large_enum_variant": {
-        "non_test": 6,
+        "non_test": 2,
         "test": 0
       }
     },
@@ -96,10 +90,6 @@
       },
       "clippy::allow_attributes_without_reason": {
         "non_test": 1,
-        "test": 0
-      },
-      "clippy::large_enum_variant": {
-        "non_test": 2,
         "test": 0
       },
       "clippy::undocumented_unsafe_blocks": {

@@ -119,7 +119,7 @@ fn run_search(
 
         match cursor.advance(&mut context) {
             CursorStep::Complete(done) => {
-                completion = Some(done);
+                completion = Some(*done);
                 slices = slice;
                 break;
             }

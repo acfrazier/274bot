@@ -77,7 +77,7 @@ impl ShopRun {
 
     fn poll_select(
         &mut self,
-        mut source: ClosestSource,
+        mut source: Box<ClosestSource>,
         request: &AcquireRequest,
         tick: &mut NativeTick<'_>,
     ) -> Result<Flow, ActionError> {
@@ -202,12 +202,12 @@ impl ShopRun {
             facts: ServiceFacts::ShopKeeper(Arc::clone(facts)),
             eligible: Arc::clone(eligible),
         };
-        self.active = Active::Select(ClosestSource::new(
+        self.active = Active::Select(Box::new(ClosestSource::new(
             [None, None, Some(candidates)],
             PickOrigin::Player,
             request.walk,
             self.route_coin_reserve,
-        ));
+        )));
         Ok(Flow::Next)
     }
 

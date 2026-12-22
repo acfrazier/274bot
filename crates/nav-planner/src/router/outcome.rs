@@ -151,13 +151,9 @@ impl std::fmt::Debug for MissingRequirements {
 }
 
 /// Compact counterpart of [`FallbackRoute`].
-#[expect(
-    clippy::large_enum_variant,
-    reason = "a completed route transfers inline without another result allocation"
-)]
 #[derive(Debug)]
 pub enum CompactFallbackRoute {
-    Routed(CompactRoute),
+    Routed(Box<CompactRoute>),
     Failed(RouteError),
     Undecided,
 }
@@ -255,7 +251,7 @@ impl SearchCompletion {
             } => Some(route),
             SearchOutcome::First { search } => {
                 search.route().ok().or_else(|| match search.fallback() {
-                    Some(CompactFallbackRoute::Routed(route)) => Some(route),
+                    Some(CompactFallbackRoute::Routed(route)) => Some(route.as_ref()),
                     _ => None,
                 })
             }
@@ -270,12 +266,8 @@ impl SearchCompletion {
 }
 
 /// Cooperative cursor step. `Complete` transfers the sole result owner.
-#[expect(
-    clippy::large_enum_variant,
-    reason = "each cursor checkpoint returns inline without a completion allocation"
-)]
 pub enum CursorStep {
-    Complete(SearchCompletion),
+    Complete(Box<SearchCompletion>),
     Yielded,
     Cancelled(Cancellation),
     Failed(SearchCursorError),

@@ -243,13 +243,9 @@ impl PrayerSweep {
 
 /// Result of admitting shared prayer hygiene. Scoped callers clear only
 /// accepted Combat raises; broad callers may clear all active prayers.
-#[expect(
-    clippy::large_enum_variant,
-    reason = "Hygiene is a return value, not stored beside Combat."
-)]
 pub enum Hygiene {
     Clean,
-    Started(ActionHandle<ClearPrayers>),
+    Started(Box<ActionHandle<ClearPrayers>>),
     Deferred,
     Failed(ActionError),
 }
@@ -289,7 +285,7 @@ pub fn begin_clear_owned_prayers(
 
 fn start_clear_prayers(args: ClearPrayersArgs, tick: &mut NativeTick<'_>) -> Hygiene {
     match tick.actions.begin::<ClearPrayers>(args, &mut tick.cx) {
-        Ok(handle) => Hygiene::Started(handle),
+        Ok(handle) => Hygiene::Started(Box::new(handle)),
         Err(
             ActionError::Busy
             | ActionError::Held

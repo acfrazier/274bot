@@ -102,7 +102,10 @@ impl Grinch {
         };
         self.target = Arc::from(item_label(key.id));
         self.dirty = true;
-        self.phase = Phase::Take { key, handle };
+        self.phase = Phase::Take {
+            key,
+            handle: Box::new(handle),
+        };
         self.set_status(
             NativePhase::Working,
             &format!("collecting {}", item_label(key.id)),

@@ -39,15 +39,11 @@ enum Flow {
     Return(std::task::Poll<Result<Outcome, ActionError>>),
 }
 
-#[expect(
-    clippy::large_enum_variant,
-    reason = "Keep ClosestSource inline to avoid allocating for every shop selection."
-)]
 #[derive(Default)]
 enum Active {
     #[default]
     None,
-    Select(ClosestSource),
+    Select(Box<ClosestSource>),
     Walk(ActionHandle<Walk>),
     /// Boxed: the buy machine is the one large handle, and a shop run holds it
     /// only for the length of one purchase.

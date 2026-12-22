@@ -310,7 +310,7 @@ impl Sherlock {
                 None
             }
             Hygiene::Started(handle) => {
-                self.fight = Some(Fight::ClearPrayers(handle));
+                self.fight = Some(Fight::ClearPrayers(*handle));
                 self.publish(tick.output);
                 Some(ScriptFlow::Continue)
             }

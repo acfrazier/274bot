@@ -692,7 +692,7 @@ fn retain_outcome_lease(outcome: &mut SearchOutcome, lease: &NavLease) {
                 route.retain_lease(lease.clone());
             }
             if let Some(CompactFallbackRoute::Routed(route)) = &mut search.fallback {
-                route.retain_lease(lease.clone());
+                route.as_mut().retain_lease(lease.clone());
             }
         }
         _ => {}

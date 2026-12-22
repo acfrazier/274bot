@@ -20,13 +20,9 @@ pub(super) enum CardPreparationPhase {
     Complete,
 }
 
-#[expect(
-    clippy::large_enum_variant,
-    reason = "Keep the owned snapshot inline; boxing each card adds an allocation to the already boxed preparation job"
-)]
 #[derive(Debug)]
 pub(super) enum CardTaskSnapshot {
-    Owned(CardPreparationSnapshot),
+    Owned(Box<CardPreparationSnapshot>),
     Shared(std::sync::Arc<CardPreparationSnapshot>),
 }
 
@@ -80,7 +76,7 @@ pub(crate) struct CardPreparationTask {
 
 impl CardPreparationTask {
     pub(super) fn new(snapshot: CardPreparationSnapshot) -> Self {
-        Self::with_snapshot(CardTaskSnapshot::Owned(snapshot))
+        Self::with_snapshot(CardTaskSnapshot::Owned(Box::new(snapshot)))
     }
 
     pub(super) fn new_shared(snapshot: std::sync::Arc<CardPreparationSnapshot>) -> Self {

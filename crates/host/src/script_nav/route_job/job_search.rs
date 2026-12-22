@@ -95,7 +95,7 @@ impl RouteJob {
             return Ok(());
         }
         if let Some(CompactFallbackRoute::Routed(route)) = fallback {
-            self.strict_fallback = Some(route);
+            self.strict_fallback = Some(*route);
         }
         if self
             .request
@@ -180,7 +180,7 @@ impl RouteJob {
                     self.record_budget_stop(settled);
                 }
                 self.strict_fallback = preferred.ok().or_else(|| match fallback {
-                    Some(CompactFallbackRoute::Routed(route)) => Some(route),
+                    Some(CompactFallbackRoute::Routed(route)) => Some(*route),
                     _ => None,
                 });
                 self.begin_fetchable_first()
@@ -230,7 +230,7 @@ impl RouteJob {
             self.start_restore_fetchable(RouteRestoreNext::MissingRoute)?;
         } else if let Some(CompactFallbackRoute::Routed(route)) = fallback {
             self.selected_target = Some(route.destination());
-            self.selected_route = Some(route);
+            self.selected_route = Some(*route);
             self.start_restore_fetchable(RouteRestoreNext::MissingRoute)?;
         } else if let Some(route) = self.strict_fallback.take() {
             self.outcome = Some(RouteJobOutcome::Route(Box::new(route)));
