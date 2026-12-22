@@ -195,6 +195,10 @@ jobs:
         run: cargo run --locked -p xtask -- ci frontend-parity-selftest
       - name: Frontend parity census
         run: cargo run --locked -p xtask -- ci frontend-parity
+      - name: Local-data tool tests
+        run: cargo run --locked -p xtask -- ci local-data-tool-tests
+      - name: Live-map self-tests and map check
+        run: cargo run --locked -p xtask -- ci live-map-check
 
   release_tool_tests:
     name: release-tool-tests

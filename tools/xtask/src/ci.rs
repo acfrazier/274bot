@@ -321,6 +321,14 @@ fn steps() -> Vec<Step> {
         ),
         shell("docs-check", "python3 -B tools/docs-check/docs_check.py"),
         shell(
+            "local-data-tool-tests",
+            "python3 -B -m unittest discover -s tools/local-data -p 'test_*.py'",
+        ),
+        shell(
+            "live-map-check",
+            "python3 -B tools/live-map/live_map.py --self-test && python3 -B tools/live-map/live_map.py --check-map && python3 -B tools/live-map/run_cells.py --self-test",
+        ),
+        shell(
             "release-tool-tests",
             "python3 -B -m unittest discover -s tools/release/tests",
         ),
