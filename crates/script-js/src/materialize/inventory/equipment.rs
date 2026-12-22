@@ -15,20 +15,29 @@ pub(super) fn equipment_item<'js>(
     args: &CallArgs<'js>,
 ) -> cb::JsResult<'js, Val<'js>> {
     let row = args.get(scope, 0);
+    let slot = cb::get(scope, &row, "slot")?;
+    let slot = if slot.is_number() {
+        slot
+    } else {
+        cb::num(scope, 0.0)
+    };
     let name = cb::get(scope, &row, "name")?;
     let count = cb::get(scope, &row, "count")?;
     let count = if count.is_number() {
-        cb::get(scope, &row, "count")?
+        count
     } else {
         cb::num(scope, 1.0)
     };
     let id = cb::get(scope, &row, "id")?;
     let id = if id.is_number() {
-        cb::get(scope, &row, "id")?
+        id
     } else {
         cb::num(scope, 0.0)
     };
-    cb::object(scope, &[("name", name), ("count", count), ("id", id)])
+    cb::object(
+        scope,
+        &[("slot", slot), ("name", name), ("count", count), ("id", id)],
+    )
 }
 
 pub(super) fn equipment_contains<'js>(

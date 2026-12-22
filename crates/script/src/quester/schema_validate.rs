@@ -474,6 +474,9 @@ fn validate_skip(data: &SelectedGameData, skip: &SkipCondition, ctx: &str, errs:
     for sub in &skip.any {
         validate_skip(data, sub, &format!("{ctx}.skip_if.any"), errs);
     }
+    for sub in &skip.all {
+        validate_skip(data, sub, &format!("{ctx}.skip_if.all"), errs);
+    }
 }
 
 fn check_item(data: &SelectedGameData, raw: &str, ctx: &str, errs: &mut Vec<String>) {

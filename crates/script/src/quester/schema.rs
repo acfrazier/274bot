@@ -177,6 +177,9 @@ pub struct SkipCondition {
     /// same `SkipCondition` object are ANDed together).
     #[serde(default)]
     pub any: Vec<SkipCondition>,
+    /// Optional AND combinator: skip only when every sub-condition holds.
+    #[serde(default)]
+    pub all: Vec<SkipCondition>,
 }
 
 /// The step verbs of Quester.

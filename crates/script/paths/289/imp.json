@@ -32,10 +32,6 @@
       "qty": 1
     }
   ],
-  "gear": {
-    "style": "melee"
-  },
-  "food_hp": 40,
   "sequences": [
     {
       "stage": 0,
@@ -71,6 +67,22 @@
           "kind": "equip",
           "style": "melee",
           "food_hp": 40,
+          "skip_if": {
+            "all": [
+              {
+                "has_item": "red_bead"
+              },
+              {
+                "has_item": "yellow_bead"
+              },
+              {
+                "has_item": "black_bead"
+              },
+              {
+                "has_item": "white_bead"
+              }
+            ]
+          },
           "comment": "Equip melee gear and food for the imps"
         },
         {
@@ -87,18 +99,18 @@
           "kill_count": 1,
           "budget_ticks": 50,
           "skip_if": {
-            "any": [
+            "all": [
               {
-                "lacks_item": "red_bead"
+                "has_item": "red_bead"
               },
               {
-                "lacks_item": "yellow_bead"
+                "has_item": "yellow_bead"
               },
               {
-                "lacks_item": "black_bead"
+                "has_item": "black_bead"
               },
               {
-                "lacks_item": "white_bead"
+                "has_item": "white_bead"
               }
             ]
           },

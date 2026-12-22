@@ -307,3 +307,73 @@ fn compat_v1_game_state_game_autoretaliate_removed() {
         );
     }
 }
+
+#[test]
+fn equipment_items_expose_slot_and_dragon_shield_worn() {
+    use script::native::snapshot_source::ItemRowInput;
+
+    const SRC: &str = r#"
+import { Equipment } from '../../api/equipment/Equipment.js';
+import { dragonShieldWorn } from '../../api/acquisition/DragonShield.js';
+export default class T extends LoopingBot {
+    loop() {
+        globalThis.__worn = {
+            items: Equipment.items(),
+            shield: dragonShieldWorn(),
+        };
+    }
+}
+"#;
+    let iso = spawn(SRC);
+    let mut buf = IsolateBuf::new();
+
+    let worn_shield = [
+        ItemRowInput {
+            name: Some("Rune scimitar"),
+            count: 1,
+            id: 1333,
+            ops: &[],
+            noted: false,
+            cert: -1,
+            component_id: -1,
+            slot: 3,
+        },
+        ItemRowInput {
+            name: Some("Dragonfire shield"),
+            count: 1,
+            id: 1540,
+            ops: &[],
+            noted: false,
+            cert: -1,
+            component_id: -1,
+            slot: 5,
+        },
+    ];
+    let mut snap = common::ingame_snapshot();
+    snap.tick = 1;
+    snap.equipment = &worn_shield;
+    iso.post_snapshot(buf.encode_snapshot(&snap));
+    iso.on_game_tick(1);
+    let on: Value = iso.probe("globalThis.__worn").expect("worn probe");
+    assert_eq!(
+        on["shield"], true,
+        "slot 5 id 1540 must satisfy dragonShieldWorn"
+    );
+    assert_eq!(on["items"][0]["slot"], 3);
+    assert_eq!(on["items"][1]["slot"], 5);
+
+    let wrong_slot = [ItemRowInput {
+        slot: 4,
+        ..worn_shield[1]
+    }];
+    snap.tick = 2;
+    snap.equipment = &wrong_slot;
+    iso.post_snapshot(buf.encode_snapshot(&snap));
+    iso.on_game_tick(2);
+    let off: Value = iso.probe("globalThis.__worn").expect("wrong slot probe");
+    assert_eq!(
+        off["shield"], false,
+        "non-shield slot must not satisfy dragonShieldWorn"
+    );
+    iso.join();
+}

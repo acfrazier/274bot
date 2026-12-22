@@ -1109,6 +1109,14 @@
       "additionalProperties": false,
       "description": "Declarative skip condition checked before executing a step.",
       "properties": {
+        "all": {
+          "default": [],
+          "description": "Optional AND combinator: skip only when every sub-condition holds.",
+          "items": {
+            "$ref": "#/$defs/SkipCondition"
+          },
+          "type": "array"
+        },
         "any": {
           "default": [],
           "description": "Optional OR combinator: skip if any sub-condition holds (fields on the\nsame `SkipCondition` object are ANDed together).",

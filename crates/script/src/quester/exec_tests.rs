@@ -283,6 +283,60 @@ fn quester_card_reads_031_schema_version_3_and_ignores_removed_fields() {
     assert_eq!(opts.allow_wilderness, WalkBit::Forbid);
 }
 
+#[test]
+fn imp_catcher_skips_equip_and_combat_and_requires_no_preflight_food_when_beads_held() {
+    let doc = bundled_quest("imp").expect("imp bundled");
+    assert!(
+        doc.food_hp.is_none(),
+        "imp preflight must not require food when beads are already held"
+    );
+    assert!(
+        doc.gear.is_none(),
+        "imp preflight must not require melee gear when beads are already held"
+    );
+    let seq1 = doc
+        .sequences
+        .iter()
+        .find(|seq| seq.stage == 1)
+        .expect("imp stage 1");
+    let expect_all_four = |skip: Option<&super::schema::SkipCondition>, label: &str| {
+        let cond = skip.unwrap_or_else(|| panic!("imp stage 1 {label} must have skip_if"));
+        assert_eq!(
+            cond.all.len(),
+            4,
+            "imp stage 1 {label} skip_if must require all 4 beads"
+        );
+        assert!(
+            cond.any.is_empty(),
+            "imp stage 1 {label} skip_if must not use inverted any/lacks"
+        );
+        for item in ["red_bead", "yellow_bead", "black_bead", "white_bead"] {
+            assert!(
+                cond.all.iter().any(|c| c.has_item.as_deref() == Some(item)),
+                "imp stage 1 {label} skip_if missing has_item {item}"
+            );
+        }
+    };
+    let equip = seq1
+        .steps
+        .iter()
+        .find_map(|s| match s {
+            super::schema::QuestStep::Equip { skip_if, .. } => Some(skip_if.as_ref()),
+            _ => None,
+        })
+        .expect("imp stage 1 equip step");
+    expect_all_four(equip, "equip");
+    let combat = seq1
+        .steps
+        .iter()
+        .find_map(|s| match s {
+            super::schema::QuestStep::Combat { skip_if, .. } => Some(skip_if.as_ref()),
+            _ => None,
+        })
+        .expect("imp stage 1 combat step");
+    expect_all_four(combat, "combat");
+}
+
 struct QuietOutput;
 
 impl crate::native::NativeOutput for QuietOutput {

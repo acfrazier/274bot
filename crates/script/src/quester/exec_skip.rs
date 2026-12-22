@@ -40,6 +40,12 @@ pub fn should_skip(
     ) {
         return false;
     }
+    if !record(
+        check_all(skip, snapshot, data, quest_varp, since_seq),
+        &mut saw_any,
+    ) {
+        return false;
+    }
     saw_any
 }
 
@@ -52,6 +58,23 @@ fn record(outcome: Option<bool>, saw_any: &mut bool) -> bool {
         }
         None => true,
     }
+}
+
+fn check_all(
+    skip: &SkipCondition,
+    snapshot: &SnapshotView<'_>,
+    data: &SelectedGameData,
+    quest_varp: Option<i32>,
+    since_seq: i32,
+) -> Option<bool> {
+    if skip.all.is_empty() {
+        return None;
+    }
+    Some(
+        skip.all
+            .iter()
+            .all(|sub| should_skip(sub, snapshot, data, quest_varp, since_seq)),
+    )
 }
 
 fn check_any(
