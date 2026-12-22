@@ -356,12 +356,12 @@ fn rpc_client_frames_chunked_json_lines_and_surfaces_rejections() {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("clock after epoch")
         .subsec_nanos();
-    let ws_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(std::path::Path::parent)
-        .expect("workspace root");
-    let dir = ws_root.join("target");
-    std::fs::create_dir_all(&dir).expect("create target dir");
+    let dir = std::path::Path::new("/tmp");
+    let dir = if dir.is_dir() {
+        dir.to_path_buf()
+    } else {
+        std::env::temp_dir()
+    };
     let sock_path = dir.join(format!("l{}_{unique}.s", std::process::id()));
     let _ = std::fs::remove_file(&sock_path);
     let listener = UnixListener::bind(&sock_path).expect("bind uds");

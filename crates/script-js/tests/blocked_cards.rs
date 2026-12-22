@@ -58,14 +58,23 @@ globalThis.__probe = [EMPTY_VIAL, ...[...SUPER_SET, RANGING_POTION].map(p => [p.
 export default class T extends LoopingBot { async loop() {} }
 "#;
     for (number, revision) in [(274, R274), (289, R289), (377, R377)] {
-        if !local_game_data::local_game_data_available(number) {
-            continue;
-        }
+        let game_data = if revision == R377 {
+            match api::game_data::for_revision(R377) {
+                Ok(data) => data,
+                Err(api::game_data::GameDataError::LocalDataUnavailable) => continue,
+                Err(error) => panic!("377 game data load failed: {error}"),
+            }
+        } else {
+            if !local_game_data::local_game_data_available(number) {
+                continue;
+            }
+            api::game_data::for_revision(revision).unwrap()
+        };
         let iso = LoadIsolate::spawn_with_game_data(
             src.into(),
             LoadShape::CompatClass,
             vec![],
-            api::game_data::for_revision(revision).unwrap(),
+            game_data,
         )
         .expect("bound potion card loads");
         let rows = iso.probe("globalThis.__probe").expect("potion exports");
