@@ -45,15 +45,15 @@ review requirements, not this checker.
 
 GitHub Actions runs the same two manifests after installing ALSA + X11
 headers (`libasound2-dev` — panel pulls client `audio` / cpal), plus the
-feature-gated test lanes (`script-js` tests and V8-free `script --no-default-features`,
-host `performance-profile`, host-play/panel/tui `memory-profile`, host-play
+feature-gated test lanes (`script-js` tests and JavaScript-free `script --no-default-features`,
+host `performance-profile`, host/panel/tui `memory-profile`, host
 `memory-profile-no-alloc`, panel `render-diagnostics`) and the architecture
 job: `cargo run --locked -p xtask -- ci crate-edges-selftest` and
 `... ci crate-edges`, which run the two commands above, then the FlatBuffer
 bindings check. `path-schema`, `live-harness` and `test-support` are
 exercised through the workspace test lane's feature unification. The separate
 `grinch-oracles` lane explicitly enables `live-harness,test-support` and runs
-`cargo test -p host-play --features live-harness,test-support --test grinch_live`,
+`cargo test -p host --features live-harness,test-support --test grinch_live`,
 so the offline Grinch oracles do not depend on workspace feature unification.
 No CI lane runs `LIVE=1` tests. Independent test commands run as parallel matrix lanes;
 the required `test` status aggregates every lane. It is still a **subset**:

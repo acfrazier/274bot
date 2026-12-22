@@ -115,7 +115,7 @@ and run only with `LIVE=1`:
 ```bash
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
 HOME="$(mktemp -d)" LIVE=1 cargo test -p scenario -- --ignored --test-threads=1
-HOME="$(mktemp -d)" LIVE=1 cargo test -p host-play -- --ignored --test-threads=1
+HOME="$(mktemp -d)" LIVE=1 cargo test -p host -- --ignored --test-threads=1
 ```
 
 The rules for writing one:
@@ -165,7 +165,7 @@ in the CI workflows. Change them together in one pull request; do not run
   category, level and bot, and hides passwords. Command-line output meant for
   a person may print.
 - **One wire between JavaScript and Rust:** FlatBuffers. Do not add JSON.
-- **`unsafe`** is only for the V8 boundary and operating-system calls. Give each
+- **`unsafe`** is only for the QuickJS-ng/`rquickjs` boundary and operating-system calls. Give each
   block a `// SAFETY:` comment.
 
 ## Write the CHANGELOG

@@ -55,7 +55,7 @@ The checker enforces these rules:
   source crate's `[features]` table. An edge allowed only as `optional` must not
   be enabled by the source crate's `default` feature, directly or through
   other features (`dep:x`, `x`, `x/feature`), unless the row sets
-  `default_activated = true`; `host-play` and `frontend-core` set it for the
+  `default_activated = true`; `host` and `frontend-core` set it for the
   default `js` and `luau` runtimes. The tooling-only bake and planner
   normal API edges request no embedding; their test-only API edges may enable
   `embedded-game-data`, not raw packet recorders.
@@ -80,12 +80,13 @@ The checker enforces these rules:
   outside the product root fails.
 
 Registry (crates.io) dependencies are ignored here. The surface-isolation of
-third-party runtime crates (`script-js`, `script-luau`, `v8`, `mlua`) per
-feature composition is checked by `tools/architecture/native_dependencies.py`.
-The `nav-planner` and `nav-bake` limits on `api` and `client` calls are
-enforced at compile time by the crate graph: both crates depend only on the
-read-only `api-read` and `client-data` facade crates rather than `api` or
-`client`, enforced by `crate-edges.toml`.
+third-party runtime crates (`script-js`, `rquickjs`, `deno_ast`, `script-luau`,
+`mlua`) per feature composition is checked by
+`tools/architecture/native_dependencies.py`. The `nav-planner` and `nav-bake`
+limits on `api` and `client` calls are enforced at compile time by the crate
+graph: `client-adapter` is the sole workspace crate that depends on `client`,
+and both navigation crates depend on `api` and `client-adapter` without their
+default features, enforced by `crate-edges.toml`.
 The pinned client submodule commit in this repository pins the client's own
 manifests.
 
@@ -105,16 +106,14 @@ review requirements, not this checker.
 | Crate | Owns | Must not become |
 | --- | --- | --- |
 | `vault` | Encrypted profile store, secret strings, owner-only file helpers | A dependant of api/host/ui |
-| `client-data` | Read-only cache, collision, and map-data re-exports from `client` | A live client loop, stream, or outbound protocol codec |
-| `api` | Host-facing read/act/settle types mapped onto `client`; selected game facts | A dependant of host, nav, script, or UI |
-| `api-read` | Read-only snapshot, catalog, query, and work re-exports from `api` | A re-exporter of `api::interact`, `api::settle`, `api::prot`, or any action capability |
-| `host` | Native slot/tick APIs, login FIFO, guardian | A dependant of nav, script, host-play, or UI |
+| `client-adapter` | Sole adapter over `client`, with API types and feature-gated client capabilities | Any other workspace crate permitted to depend on `client` |
+| `api` | Host-facing read/act/settle types; selected game facts | A dependant of host, nav, script, or UI |
 | `nav-planner` | Packed world, router, map data | Script isolate or operator UI |
 | `nav-executor` | Pollable `Traveller` follow run, walk and transport hops | Planner search, script isolate, or operator UI |
- | `script` | Native card machines (Quester, Gatherer, Combat, Sherlock), slot lifecycle and typed native facades over the packed world | A production dependant of `client`; a JS runtime owner |
- | `script-js` | JS runtime: V8 isolate, the compat machine host rows and the clue echo lens, catalog and library, isolate wire schema and JS assets | A native card owner; a production dependant of `client` except through dev fixtures |
- | `script-luau` | Luau script surface: sandboxed `mlua` Luau VM, per-slot run lifecycle, typed bindings, and `LuauSurfaceFactory` | A native card owner; a machine; a dependant of `script-js`, `host-play`, `frontend-core` or `client` |
-| `host-play` | Shared `Play` lifecycle over host/script/nav/vault; stages locally generated navigation payloads during product builds | A second panel or client renderer |
+ | `script` | Native card machines (Quester, Gatherer, Combat, Sherlock), slot lifecycle and typed native facades over the packed world | A production dependant of `client-adapter`; a JS runtime owner |
+ | `script-js` | QuickJS-ng (`rquickjs`) isolate, `deno_ast` parsing/transpilation, the compat machine host rows and the clue echo lens, catalog and library, isolate wire schema and JS assets | A native card owner; a production dependant of `client` except through dev fixtures |
+ | `script-luau` | Luau script surface: sandboxed `mlua` Luau VM, per-slot run lifecycle, typed bindings, and `LuauSurfaceFactory` | A native card owner; a machine; a dependant of `script-js`, `host`, `frontend-core` or `client` |
+| `host` | Native slot/tick APIs, login FIFO, guardian and shared `Play` lifecycle; stages locally generated navigation payloads during product builds; provides the `host-play` executable | A dependant of `panel` or `tui` |
 | `frontend-core` | Operator lifecycle shared by panel and TUI: vault, fleet membership and logout latch, selected bot, Load/Log in/Log out/Remove, non-blocking removal, script Start/Stop settlement, operation results, the structured operator log; script coordination (catalog, per-profile assignment and parameters, Start all/Stop all, reload, Apply to all); fleet marks and the commands on marked bots (Assign, log in/out, group walk); the fleet/detail projections (phase, queue place, retained errors, newest operation) and the one process resource sampler both front ends render | A second `Play`, login queue, world or script runtime; a dependant of panel/tui or of window/terminal libraries; a per-row or per-bot sampler |
 | `scenario` | Shared headed/headless live scenario runner, Quester fixtures, and the engine-backed integration tests under `tests/` | Panel/TUI chrome; production UI or script-kernel ownership |
 | `panel` | Native ImGui UI, winit/wgpu window, game blit | The client 3D renderer or isolate runtime |
@@ -124,21 +123,20 @@ review requirements, not this checker.
 Authoritative edges and reasons live in the policy file. The current
 graph, derived from the manifests:
 
-- `client-data` → `client`
-- `api` → `client`
-- `api-read` → `api` (no default features)
-- `host` → `api`, `client`, `vault`
-- `nav-planner` → `api-read`, `client-data`
-- `nav-bake` → `api-read`, `client-data`, `nav-planner`, `rs2vm`
-- `nav-executor` → `api`, `nav-planner`, `client`; `nav-planner` also **dev** for planner test-support fixtures
- - `script` → `api`, `nav-planner`, `vault` (runtime); `client` **dev-only**
- - `script-js` → `script`, `api`, `vault` (runtime); `client` **dev-only**; `nav-planner` **dev-only** (test fixtures only; production JS code uses the Core `script` nav facade)
- - `script-luau` → `script`, `api`, `vault` (runtime); no `client`, `nav-planner`, `script-js` or front-end edge
- - `host-play` → `api`, `client`, `host`, `script`, `vault`; `script-js` **optional** under `js` and also **dev**; `script-luau` **optional** under `luau`; `nav-planner` runtime; `nav-bake` **dev-only** for fixtures; `nav-executor` runtime; `scenario` **optional** (and **dev**); `script` and `vault` also **dev**
- - `scenario` → `api`, `client`, `nav-planner`, `nav-executor`, `script`; `host`, `host-play`, `vault` **dev-only** (integration tests)
- - `frontend-core` → `api`, `host`, `host-play`, `nav-planner`, `script`, `vault`; `script-js` **optional** under `js` and also **dev**; `script-luau` **optional** under `luau`; `client`, `host-play`, `nav-bake`, `scenario` **dev-only**
- - `panel` → `api`, `client`, `frontend-core`, `host`, `host-play`, `nav-planner`, `scenario`, `script`, `vault`; `nav-bake` **dev-only**; `frontend-core` and `host-play` also **dev**
- - `tui` → `api`, `client`, `frontend-core`, `host-play`, `nav-planner`, `scenario`, `script`, `vault`; `host`, `nav-bake` **dev-only**; `frontend-core` and `host-play` also **dev**
+- `client-adapter` → `api` (no default features), `client`
+- `api` → no workspace dependencies
+- `host` → `api`, `client-adapter`, `nav-planner`, `nav-executor`, `script`, `vault`; `script-js` **optional** under `js` and also **dev**; `script-luau` **optional** under `luau` and also **dev**; `nav-bake` **dev-only** for fixtures; `scenario` **optional** (and **dev**)
+- `nav-planner` → `api` (no default features), `client-adapter` (no default features)
+- `nav-bake` → `api` (no default features), `client-adapter` (no default features), `nav-planner`, `rs2vm`
+- `nav-executor` → `api`, `nav-planner`; `nav-planner` also **dev** for planner test-support fixtures
+ - `script` → `api`, `nav-planner`, `vault` (runtime); `client-adapter` **dev-only**
+ - `script-js` → `script`, `api`, `vault` (runtime); `client-adapter` and `nav-planner` **dev-only** (test fixtures only; production JS code uses the Core `script` nav facade)
+ - `script-luau` → `script`, `api`, `vault` (runtime); no `client-adapter`, `nav-planner`, `script-js` or front-end edge
+ - `scenario` → `api`, `client-adapter`, `nav-planner`, `nav-executor`, `script`; `host` and `vault` **dev-only** (integration tests)
+ - `frontend-core` → `api`, `host`, `nav-planner`, `script`, `vault`; `script-js` **optional** under `js` and also **dev**; `script-luau` **optional** under `luau`; `client-adapter` and `scenario` **dev-only**
+ - `panel` → `api`, `client-adapter`, `frontend-core`, `nav-planner`; `host` **dev-only** for render and live fixtures
+ - `tui` → `api`, `client-adapter`, `frontend-core`, `nav-planner`; `host` **dev-only** for tests
+ - `client` is depended on only by `client-adapter`
  
  The `scenario` integration tests do **not** Cargo-depend on `script-js`, `panel`, or `tui`. The suite
  launches product binaries as child processes. That is orchestration, not a
@@ -146,24 +144,21 @@ claim that the scenario tests own those crates' production behavior. Sherlock
 and its clue machine live in `script` (`script::clue`); the JS runtime keeps
 only the isolate adapters — the machine-family row and the echo lens — and the
 embedder installs the card through `script_js::install_cards()`. The card
-itself never creates a V8 isolate.
+itself never creates a JavaScript isolate.
 
 ### Truthful exceptions
 
-- **`api` → `client`** is intentional. `api` maps host types onto the
-  vendored client. It is not a reverse `client` → `api` edge.
-- **`host` → `client`** also has a **dev-only** edge for the real WebSocket test connector used by the idle WSS park regression; client `test-support` is never enabled in the normal graph.
+- **`client-adapter` → `client`** is intentional and enforced by `crate-edges.toml`. The adapter maps host-facing types onto the vendored client; `api` has no workspace dependencies.
 - **`script` → `nav`** is a runtime edge: native machines read the packed
-  world, routes and zones through typed `nav` values. `script` → `client` is
-  `[dev-dependencies]` only; promoting it to a normal/optional/target
-  dependency fails the checker, so the compiled script crate stays
-  client-free.
+  world, routes and zones through typed `nav` values. `script` → `client-adapter`
+  is not listed. Promoting it to a normal, optional, dev or target dependency
+  fails the checker.
 - **`script`** has no `nav-executor` edge. Script walks run through the host's
   `Traveller` owner and read plans through `nav_planner::contract`. `panel` has no
-  `nav-executor` edge. Its one executor test builds through the `host-play`
+  `nav-executor` edge. Its one executor test builds through the `host`
   test-support seam `WalkArm::with_latched_essence`.
 - **`tui` → `host`** is `[dev-dependencies]` only. Production TUI composes
-  through `frontend-core` and `host-play`.
+  through `frontend-core` and `host`.
 - **`frontend-core` → `host`** carries `SlotInput`/`FrameBuf` for
   `Play::try_spawn_slot`, and `host::debug_enabled()` for the catalog-registry warning.
 - **`frontend-core` → `api`** carries read-only value types (selected game
@@ -171,7 +166,7 @@ itself never creates a V8 isolate.
   the operator log store is its sink.
 - **`frontend-core` → `nav`** carries the route options, tile and world-state
   types the shared group walk and the walk permissions use.
-- **`host-play` → `scenario`** is optional (feature-gated harness:
+- **`host` → `scenario`** is optional (feature-gated harness:
   `memory-profile`, and `live-harness` for the fleet launch panel and TUI
   share), not a default required edge. A required `[target.*.dependencies]` edge does
   **not** satisfy an optional-only allow. `optional = true` on a target
@@ -179,11 +174,11 @@ itself never creates a V8 isolate.
   from the **member** table. `[workspace.dependencies]` cannot set
   `optional` (Cargo: "workspace dependencies cannot be optional"); that
   form is rejected rather than inherited.
- - **`host-play` → `nav-planner`** is a runtime edge. The std-only host build
+ - **`host` → `nav-planner`** is a runtime edge. The std-only host build
    stages local nav payloads; it neither builds nor invokes the bake tool.
- - **`script-js` → `client` and `script-js` → `nav-planner` are `[dev-dependencies]` only.** Production JS code uses the Core `script` nav facade. Promoting either to a normal dependency fails the checker.
- - **`host-play` → `script-js` and `frontend-core` → `script-js` are optional production edges enabled by `js`.** Both consumers also declare dev edges for test fixtures. With `js`, the slot binds the JS surface factory and hosts install its cards with `script_js::install_cards()`. Native-only builds do not construct a JS library or bind that factory.
- - **`host-play` → `script-luau` and `frontend-core` → `script-luau` are optional production edges enabled by `luau`.** With `luau`, `host-play` binds `shared_luau_surface_factory()` (`LuauSurfaceFactory`) so slots run Luau cards natively; builds without `luau` refuse Luau cards with `SurfaceError::NoFactory(SurfaceKind::Luau)`. `script-luau` has no edge to `script-js`, `host-play`, `frontend-core`, `client` or `nav-planner`, and no front end or `scenario` test depends on it directly.
+ - **`script-js` → `client-adapter` and `script-js` → `nav-planner` are `[dev-dependencies]` only.** Production JS code uses the Core `script` nav facade. Promoting either to a normal dependency fails the checker.
+ - **`host` → `script-js` and `frontend-core` → `script-js` are optional production edges enabled by `js`.** Both consumers also declare dev edges for test fixtures. With `js`, the slot binds the JS surface factory and hosts install its cards with `script_js::install_cards()`. Native-only builds do not construct a JS library or bind that factory.
+ - **`host` → `script-luau` and `frontend-core` → `script-luau` are optional production edges enabled by `luau`.** With `luau`, `host` binds `shared_luau_surface_factory()` (`LuauSurfaceFactory`) so slots run Luau cards natively; builds without `luau` refuse Luau cards with `SurfaceError::NoFactory(SurfaceKind::Luau)`. `script-luau` has no edge to `script-js`, `host`, `frontend-core`, `client-adapter` or `nav-planner`, and no front end or `scenario` test depends on it directly.
 
 For a new edge, kind, migration, optional-dependency activation, vendored path
 package, or checker change, follow [Changing a boundary](#changing-a-boundary).
@@ -198,16 +193,15 @@ product data; candidate inventory exceptions are not. Do not add a hidden graph.
 | Crate | Features |
 | --- | --- |
  | `script` | `canvas-raster`: raster, fonts and composition; `path-schema`: Path JSON Schema generation; `neural-combat`: neural combat session types; `test-hooks`: integration-only seams. No JS dependencies. |
- | `script-js` | JS runtime crate: V8 isolate, compat machines, catalog and library, isolate wire schema. `test-hooks`: integration-only isolate seams; `memory-profile`: V8 heap and snapshot counters for the host-play harness. |
+ | `script-js` | QuickJS-ng (`rquickjs`) isolate, `deno_ast` parsing/transpilation, compat machines, catalog and library, isolate wire schema. `test-hooks`: integration-only isolate seams; `memory-profile`: QuickJS-ng heap and snapshot counters for the host memory harness. |
  | `script-luau` | Luau script surface. `neural-combat` (default): `api.combat.neural`; `test-hooks`: integration-only seams, forwarded from `script`. Builds the Luau VM from source with `mlua` (`luau` and `send`), so it needs a C++17 compiler. |
 | `api` | `path-schema`, `debug-catalog`, `test-hooks` |
 | `vault` | `test-support` (fixture writers over both stores and the directory-sync failure hook; dev-only, never production) |
-| `host` | `render-diagnostics`, `performance-profile`, `journal-paint-proof`, `lockstep` (dev-only `BOT_LOCKSTEP_SOCK` pacing; no frontend enables it) |
-| `host-play` | `js` and `luau` (default); `neural-combat` (default; compiles in the two bundled `RLG2` models and the neural combat runtime); `lockstep` (forwards `host/lockstep`); `live-harness` (pulls in `scenario`), `memory-profile` and `memory-profile-no-alloc` (the JS-enabled fleet memory harness), `test-support`, `live-probe`, `debug-catalog`, `journal-paint-proof` |
+| `host` | `js`, `luau` and `neural-combat` (default); `render-diagnostics`, `performance-profile`, `journal-paint-proof`, `lockstep`, `live-harness` (pulls in `scenario`), `memory-profile` and `memory-profile-no-alloc` (the JS-enabled fleet memory harness), `test-support`, `live-probe`, `debug-catalog`, `journal-paint-proof` |
 | `panel` | `js`, `luau` and `neural-combat` (default, forwarded to `frontend-core`), `render-diagnostics`, `memory-profile`, `memory-profile-no-alloc` |
 | `tui` | `js`, `luau` and `neural-combat` (default, forwarded to `frontend-core`), `memory-profile`, `memory-profile-no-alloc` |
-| `frontend-core` | `js` and `luau` (default; each enables its `host-play` feature, its surface crate and `canvas-raster`), `neural-combat` (default; forwards to `host-play`, `script` and `script-luau`), `canvas-raster`, `test-support` (arm-only spawn fixtures for front-end tests) |
-| `scenario` | `js` and `luau` (default, forwarded to the `host-play` dev-dependency of its integration tests), `scenario-luau` |
+| `frontend-core` | `js`, `luau` and `neural-combat` (default; each enables the corresponding `host` feature, its surface crate and `canvas-raster`), `canvas-raster`, `test-support` (arm-only spawn fixtures for front-end tests) |
+| `scenario` | `js` and `luau` (default, forwarded to the `host` dev-dependency of its integration tests), `scenario-luau` |
 
 ## Per-crate module ownership
 
@@ -278,7 +272,7 @@ reasons to change.
 | `stock.rs` | planning kernel over a frame's item pages | one exact-id count, one slot policy, one tri-state |
 | `debug_commands.rs` | content-derived debugproc and engine-cheat metadata | |
 | `recipes.rs`, `recipes/`, `crossing_dialogue.rs` | recipe catalogue and chance-crossing facts | `RecipeCatalog` (an embedded `recipes.json` sidecar with shops, harvests, stations and crafting menu facts, prepared off the pump) and the content-derived dialogue and retry facts of a chance crossing |
-| `catalogue_references.rs` | typed catalogue-reference records and store port | `js-scripts.json`, `rs2b0t-path` and `rs2b0t-import` values and CAS port; storage lives in `host-play` |
+| `catalogue_references.rs` | typed catalogue-reference records and store port | `js-scripts.json`, `rs2b0t-path` and `rs2b0t-import` values and CAS port; storage lives in `host` |
 
 Each revision's parsed game facts are shared once per process through `OnceLock`
 and `Arc`. The executable retains only the compressed revision JSON, not a
@@ -520,7 +514,7 @@ It does not set the later pane-focus priority input.
 Native focus and fairness remain separate live proofs.
 
 Memory samples also report native allocator observations separately from RSS,
-requested Rust live bytes, V8 and logical GPU storage. Linux GNU samples use
+requested Rust live bytes, QuickJS-ng heap and logical GPU storage. Linux GNU samples use
 `malloc_info` across all arenas and direct allocator mmap allocations. Arena
 in-use includes allocator bookkeeping and can include thread-cache chunks.
 Both complete `malloc_info` forms are supported: with fastbin totals, or with
@@ -528,7 +522,7 @@ those totals absent from every arena and the root. The optional fastbin byte
 field is JSON null when absent. Mixed or incomplete forms remain unavailable;
 missing required totals are not silently replaced with zeros.
 macOS samples use the aggregate malloc-zone statistics. Unsupported samplers
-return null. These allocator domains overlap Rust `System` and some V8
+return null. These allocator domains overlap Rust `System` and some QuickJS-ng
 allocations; they exclude GPU/driver allocations outside that allocator and
 must not be added to RSS or the other domains.
 
@@ -605,19 +599,16 @@ disabled. Runtime planning does not depend on this tool.
 host has no build dependency on `nav-bake` and does not run it.
 It stages only `274bot.navpack` and `274bot.navflags` from
 `target/local-data/nav/<revision>/`; the other payloads are optional pack
-sections. The `host-play` fixture edge remains dev-only, and `scenario` carries no
+sections. The `host` fixture edge remains dev-only, and `scenario` carries no
 `nav-bake` edge.
 
 
-The read-only boundary for `nav-planner` and `nav-bake` is enforced structurally
-by Cargo and `tools/architecture/crate-edges.toml`: neither crate depends on
-`api` or `client` directly. Instead, both depend on `api-read` (which does not
-re-export `api::interact`, `api::settle`, `api::prot`, or `api::test_support`,
-keeping all live action and packet-sending capabilities unreachable; read-only
-catalog getters such as `SelectedGameData::server_ordered_catalog()` carry data
-facts only) and `client-data` (which omits `client::client`,
-`client::io::client_prot*`, `client::io::client_stream`, and live scene
-entities).
+The boundary for `nav-planner` and `nav-bake` is enforced structurally by Cargo
+and `tools/architecture/crate-edges.toml`: both depend on `api` without its
+default features, so live action and packet-sending capabilities stay
+unreachable, and on `client-adapter` without its default features. The sole
+`client` dependency is `client-adapter`; navigation crates do not depend on
+`client` directly.
 
 ### nav-executor
 
@@ -748,7 +739,7 @@ the PNG decoder still owns full chunk/CRC validation. `TileReceipt::verify_png`
 decodes checkpoint metadata and each completed payload per host unit; it does
 not compare payload receipts. Ready readers require a canonical complete
 directory and a decodable manifest. Ordinary image open does not hash or
-decode the pyramid. The cache-job owner (`host-play`) owns the
+decode the pyramid. The cache-job owner (`host`) owns the
 prepared-cache `Arc`, locks, atomic publication, cancellation and quotas.
 
 Release packages ship the 289 catalogue and terrain: release packaging bakes the nav
@@ -817,7 +808,7 @@ the curated JS entry points, not aliases for Core types.
 | `ent.rs` | Ent lookup over caller rows | no scene scan |
 | `bank/request.rs`, `bank/compat.rs`, `bank_select.rs`, `bank_withdraw.rs` | typed bank arguments, local calculations, catalog materialization and thieving bank sequencing | bank actions use the native seat; no isolate-owned bank transfer, access or selection loop |
 | `bank_hints.rs` | persisted last-seen bank hint | one row per account and content scope in the state database; planning before any bank opens in a new process |
- | `script/src/clue/mod.rs` | native clue recovery declaration and the clue session machine (fence F09) | lives in `script`; the token, clock, identify, phases and verbs are surface-neutral and read every page through the borrowed `clue::scene::Pages` lens. Sherlock never creates a V8 isolate |
+ | `script/src/clue/mod.rs` | native clue recovery declaration and the clue session machine (fence F09) | lives in `script`; the token, clock, identify, phases and verbs are surface-neutral and read every page through the borrowed `clue::scene::Pages` lens. Sherlock never creates a JavaScript isolate |
  | `script/src/clue/scene.rs`, `script/src/clue/puzzle.rs`, `script/src/clue/entrana.rs`, `script/src/clue/acquire.rs`, `script/src/clue/shop.rs`, `script/src/clue/talk.rs`, `script/src/clue/combat.rs`, `script/src/clue/verbs.rs` | clue phase helpers (fence F09) | live in `script`; one phase slice each over the borrowed page lens |
  | `script/src/clue/sherlock.rs` | Sherlock card wiring | lives in `script`; lends the observed frame to the machine as its `Pages` lens, maps verbs, no second solver |
  | `compat/clue.rs`, `compat/clue_host.rs` | clue rows on the machine host and the echo lens (JS runtime) | live in `script-js`; the Family row decodes start arguments, drives the 3554 crossing and maps the machine's verbs and callbacks onto steps, and `clue_host` lends the call's echo payload over the posted scene to the machine as its `script::clue::scene::Pages` lens; the policy lives in `script::clue` |
@@ -851,21 +842,21 @@ the curated JS entry points, not aliases for Core types.
  | `library/rs2b0t_registry.rs`, `library/rs2b0t_registry/paths.rs`, `rs2b0t_registry/settings.rs`, `tooling/declared_abi.rs`, `module_imports.rs`, `identity.rs` | catalog card registration and identity (JS runtime library) | live in `script-js`; import scan, paths, ABI names |
  | `runtime/isolated_env.rs`, `library/js_cache.rs`, `runtime/memory_profile.rs`, `scene/events.rs` | isolate env, cache, and diagnostics (JS runtime) | live in `script-js`; support, no game actions. Profiling uses `script_js::runtime::memory_profile` |
 | `runtime/` | Load facade, shapes, cards and isolate (JS runtime) | lives in `script-js` as `src/runtime/` plus `src/library/` and `src/materialize/`; feature-gated library and isolate |
- | `runtime/platform.rs` | process-wide V8 platform bootstrap (JS runtime) | lives in `script-js`; protected on embedder main; unprotected only in tests |
+ | `runtime/platform.rs` | process-wide JavaScript engine initialization and compatibility bootstrap | lives in `script-js`; QuickJS-ng needs no global platform setup |
  | `runtime/bindings.rs` | isolate bootstrap registration (JS runtime) | lives in `script-js`; register order and wrappers |
- | `runtime/v8_runtime.rs`, `runtime/module_loader.rs`, `runtime/host_globals.rs`, `runtime/crypto_stub.rs` | the V8 embedder (JS runtime) | live in `script-js`; one isolate and context per bot, in-memory ES module loading, and the web globals an isolate has (`console`, `queueMicrotask`, refused timers, `DOMException`, `crypto`) |
- | `runtime/bindings/host_functions.rs`, `materialize/value_v8.rs` | host functions and typed value conversion (JS runtime) | live in `script-js`; the native globals the compat shims call, and typed reads and builds of V8 values |
+ | `js_engine/qjs/`, `runtime/v8_runtime.rs`, `runtime/module_loader.rs`, `runtime/host_globals.rs`, `runtime/crypto_stub.rs` | the QuickJS-ng engine and isolate runtime (JS runtime) | live in `script-js`; one isolate and context per bot, in-memory ES module loading, and the web globals an isolate has (`console`, `queueMicrotask`, refused timers, `DOMException`, `crypto`) |
+ | `runtime/bindings/host_functions.rs`, `materialize/value_v8.rs` | host functions and typed value conversion (JS runtime) | live in `script-js`; the native globals the compat shims call, and typed reads and builds of JavaScript values |
  | `materialize/callback_v8.rs` | caller-callback invocation (JS runtime) | lives in `script-js`; one mechanism for typed helpers |
- | `materialize/*_v8.rs` | typed local V8 marshalling (JS runtime) | live in `script-js`; one native call each, no machines |
- | `materialize/area.rs`, `materialize/buyout_plan.rs`, `materialize/distance.rs`, `materialize/reach_query.rs`, `materialize/shape.rs`, `materialize/line_of_sight.rs`, `materialize/wait_clock.rs` | small typed V8 helpers (JS runtime) | live in `script-js`; Area rect/circle compat constructor, planning, geometry marshalling, paused-time wait clock |
+ | `materialize/*_v8.rs` | typed local JavaScript marshalling (JS runtime) | live in `script-js`; one native call each, no machines |
+ | `materialize/area.rs`, `materialize/buyout_plan.rs`, `materialize/distance.rs`, `materialize/reach_query.rs`, `materialize/shape.rs`, `materialize/line_of_sight.rs`, `materialize/wait_clock.rs` | small typed JavaScript helpers (JS runtime) | live in `script-js`; Area rect/circle compat constructor, planning, geometry marshalling, paused-time wait clock |
  | `runtime/canvas_tape.rs` | canvas op tape (JS runtime) | lives in `script-js`; typed flush onto the recorder |
- | `runtime/snapshot.rs` | snapshot-to-V8 materializer (JS runtime) | lives in `script-js`; typed settings and event rows |
+ | `runtime/snapshot.rs` | snapshot-to-JavaScript materializer (JS runtime) | lives in `script-js`; typed settings and event rows |
  | `runtime/paint_chrome.rs`, `runtime/paint_jive.rs` | paint payload builders (JS runtime) | live in `script-js`; chrome and jive paints |
  | `canvas/mod.rs` | canvas recorder | state and recording API |
  | `canvas/geom.rs`, `canvas/raster.rs`, `canvas/style.rs`, `canvas/compose.rs` | canvas geometry, raster, style, composition | geometry and parsers are always available. Raster, fonts and composition require `canvas-raster`, which `frontend-core` enables by default |
  | `shim/mod.rs` (JS runtime) | JS module remapping and source assembly | lives in `script-js`; imports Core vocabulary without re-exporting it |
  | `interact.rs`, `paint.rs` | runtime-neutral interaction and paint vocabulary | shared by native and loaded scripts |
- | `shim/content.rs`, `shim/rows.rs`, `shim/modules.rs` | shim Rust producers (JS runtime) | live in `script-js`; content, V8 rows, and module remapping |
+ | `shim/content.rs`, `shim/rows.rs`, `shim/modules.rs` | shim Rust producers (JS runtime) | live in `script-js`; content, JavaScript rows, and module remapping |
  | `shim/*.js` | embedded JS sources (JS runtime) | live in `script-js` as `src/shim/*.js`; name maps, coercion, await plumbing only |
 
 Native bank booth approach borrows the current scene and the host's cached
@@ -879,24 +870,14 @@ the scene, build a second flood, or allocate a temporary stand vector.
  with its checked-in `crates/script-js/schema/generated` bindings and
  `crates/script-js/compat-js/` (the JS API v1 name maps and generator).
 
- V8 embedders call `script_js::bootstrap_v8_platform()` on process main before
- creating any slot, worker or control thread that might create a JS runtime,
- including validation and restarts. The protected platform's Linux
- memory-protection-key permissions are inherited only by descendants created
- after initialization; a once-only call on the first bot cannot authorize
- pre-existing sibling slots. Missing bootstrap returns
- `LoadIsolateError::PlatformNotBootstrapped` before spawning an isolate.
- Stable libtest workers are pre-created siblings. `script-js` unit tests and debug
- test consumers with the dev-dependency `script-js/test-hooks` feature use V8's
- documented unprotected test platform instead. The function and fallback are
- gated by `cfg(test)` or `all(feature = "test-hooks", debug_assertions)`:
-release panel/host-play/tui dependencies cannot compile that path, even if the
-feature is enabled. Their main entrypoints always bootstrap the protected
-platform. The harness-free `v8_platform` subprocess test also initializes the
-protected platform on main, so it tests production ancestry rather than the
-libtest exception.
+ Embedders call `script_js::bootstrap_v8_platform()` on process main before
+ creating any slot, worker or control thread that might create a JS runtime.
+ The function name is retained for compatibility, but it is a no-op on
+ QuickJS-ng, which needs no global platform, ICU bundle or main-thread setup.
+ The harness-free platform subprocess test also exercises this compatibility
+ entrypoint.
 
-### host-play
+### host
 
 | module | owns (one reason to change) | notes |
 | --- | --- | --- |
@@ -935,7 +916,7 @@ libtest exception.
 | `rss.rs` | process RSS and CPU sample | harness and the core's resource meter |
 | `resource_view.rs` | live-slot facts and the background-bots preference | live worker count/traffic the core meter samples, background count, `background_bots_ack` |
 | `combat_engine.rs` | persisted combat-engine choice | `CombatEnginePreference` (legacy machine or neural policy with a policy key: blank, `pve`, `pvp` or a `.rlg` path) shared by `Play` and its slot workers |
-| `neural_combat.rs`, `neural_combat/{driver,hub,policy_cache}.rs`, `script_neural.rs` | neural combat runtime (feature `neural-combat`) | `NeuralCombatDriver` per slot, `NeuralCombatHub`, the shared `GruPolicy` cache that serves the two compiled-in `RLG2` models (`crates/host-play/models/`), and the `api.combat.neural` seat; delegates Guardian and single-NPC Combat seat fights when the engine preference is neural |
+| `neural_combat.rs`, `neural_combat/{driver,hub,policy_cache}.rs`, `script_neural.rs` | neural combat runtime (feature `neural-combat`) | `NeuralCombatDriver` per slot, `NeuralCombatHub`, the shared `GruPolicy` cache that serves the two compiled-in `RLG2` models (`crates/host/models/`), and the `api.combat.neural` seat; delegates Guardian and single-NPC Combat seat fights when the engine preference is neural |
 | `friendly.rs` | friendly-target lockout | `FriendlySet` (vault accounts, team members, extra names) masked out of the neural action mask |
 | `lockstep_gym.rs`, `lockstep_gym/` | RL Gym observation, action and policy runners | `Obs2196`, the 51-bit v3 action mask, `MlpPolicy` and `GruPolicy`; see [RL Gym](rl-gym.md) |
 | `local_state.rs`, `local_state/{files,frontend,sql,bank,catalogue,knowledge,loadouts,maintenance,operator_settings,profiles,runtime_settings,servers}.rs`, `profile_vault.rs` | process local-state service | one writer thread and one SQLite connection per process (injected into `Play` so it opens none of its own); preferences, bank hints, operator loadouts, script settings, server roster, knowledge, profile rows and catalogue references in `state/state.sqlite3` (SQLite WAL, schema version 9, zero lock waits, bounded WAL, idle TRUNCATE; one commit path with one version allocator; seen-preset table for shipped server presets); `profile_vault` joins the credential-only vault with its profile rows (server binding, two-write seal, rename and reset records); `state servers`, `state preferences recover` and `state vault recover --defaults --profile` maintenance commands |
@@ -1206,16 +1187,16 @@ The `scenario` crate's `tests/` hold the engine-backed live cells, including `na
 
 ## Native script machines
 
-The native cards are compiled into the host and use no V8 isolate. They drive
+The native cards are compiled into the host and use no JavaScript isolate. They drive
 host verbs directly, hold per-slot state in bounded structs, and read the
 snapshot Rust already holds.
 
 | Machine | Card | What it does |
 | --- | --- | --- |
-| Quester (`script/src/quester/`) | `Quester` | Runs built-in quest Paths for revision 289: the Path compiler turns one authored quest document into stage-gated steps, the runner executes them on host verbs (bank, shop, production, gather and combat adapters), and progress resolves from journal evidence. Paths are documented in [quest-paths.md](quest-paths.md). |
+| Quester (`script/src/quester_v2/`) | `Quester` | Runs built-in quest Paths for revision 289: the Path compiler turns one authored quest document into stage-gated steps, the runner executes them on host verbs (bank, shop, production, gather and combat adapters), and progress resolves from journal evidence. Paths are documented in [quest-paths.md](quest-paths.md). |
 | Grinch (`script/src/grinch.rs`) | `Grinch` | Collects selected visible base ground-item IDs inside a same-plane anchor square, deposits selected IDs only, then returns to the exact anchor. |
  | Combat (`script/src/combat/`) | shared machine, no card | One observed-state planner for melee, ranged and magic: prayers, sips and eating. Quester combat steps drive it through the typed Path adapter; Load scripts drive it through `api.combat` sessions (`slot/combat.rs`, `api_combat.rs`, `combat_session.rs`). |
- | Sherlock (`script/src/clue/sherlock.rs` on `script/src/clue/`) | `Sherlock` | Runs clue trails on the one clue step machine, one phase slice each, on the slot's pump thread. The card and the machine both live in `script`: the card lends its observed frame to the machine as the borrowed `clue::scene::Pages` lens and maps the machine's verbs onto the slot's interact queue. The card never creates a V8 isolate. |
+ | Sherlock (`script/src/clue/sherlock.rs` on `script/src/clue/`) | `Sherlock` | Runs clue trails on the one clue step machine, one phase slice each, on the slot's pump thread. The card and the machine both live in `script`: the card lends its observed frame to the machine as the borrowed `clue::scene::Pages` lens and maps the machine's verbs onto the slot's interact queue. The card never creates a JavaScript isolate. |
 
 ## Compatibility shim boundary
 
@@ -1279,10 +1260,10 @@ These are product boundaries. The crate-edge checker (`tools/architecture/check_
 | Operator window, ImGui chrome, MultiBox, game blit, input into slots | `panel` | client applet UI, script isolate |
 | Headless operator view (raster Off) | `tui` | GPU renderer, a second `Play` |
 | Operator lifecycle: vault, fleet membership and latch, selected bot, marked-bot commands, Load/Log in/Log out/Remove intent, removal settlement, operation results, script assignment/parameters/reload/bulk coordination; fleet/detail projections and the process resource meter | `frontend-core` | panel/tui chrome, a second login queue or script runtime, per-row samplers |
-| Slot workers: spawn/stop/reap, connection and readiness, login FIFO, tick pump, script start/pause/stop/load execution | `host-play` (`Play`) | panel/tui chrome, `frontend-core`, `scenario` tests |
+| Slot workers: spawn/stop/reap, connection and readiness, login FIFO, tick pump, script start/pause/stop/load execution | `host` (`Play`) | panel/tui chrome, `frontend-core`, `scenario` tests |
 | Native per-slot host APIs, snapshot/think, random-event guardian | `host` | nav internals, JS |
- | Script kernel: native card machines and slot lifecycle | `script` | JS policy/routers, a foreign runtime, the V8 isolate |
- | JS runtime: V8 isolate, compat machines, catalog and library, isolate wire schema | `script-js` | native card ownership, native slot lifecycle |
+ | Script kernel: native card machines and slot lifecycle | `script` | JS policy/routers, a foreign runtime, the JavaScript isolate |
+ | JS runtime: QuickJS-ng isolate, compat machines, catalog and library, isolate wire schema | `script-js` | native card ownership, native slot lifecycle |
 | GPU 3D / CpuPix3D (`BOT_CPU=1`), packet/doAction Java shape | `client` | host bot-action API, 274bot crates in the client repo |
 
 The JS shim must not grow its own API or shared policy. Compatibility maps
@@ -1344,12 +1325,12 @@ Sibling `*_tests.rs` files are **layout**, not production decomposition.
 Moving an inline test module into a sibling file does not split ownership.
 The per-crate tables above mark those rows as test bodies.
 
-Every crate except `vault` is split into the modules listed above; `host-play`,
+Every crate except `vault` is split into the modules listed above; `host`,
 `panel` and `tui` keep most files at the crate root with a few child
 directories (`walk_map/`, `map_cache/`, `session/`). This checker does not
 gate on sibling paths.
 
-The `scenario` integration tests and ignored live tests in `host-play` are wide orchestration. Linking
+The `scenario` integration tests and ignored live tests in `host` are wide orchestration. Linking
 those crates for tests is not a claim that test code is the product owner of
 nav, rendering, or the isolate.
 

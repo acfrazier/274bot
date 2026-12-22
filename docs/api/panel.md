@@ -583,7 +583,7 @@ the `PROCESS` key.
  (Gatherer, Grinch, Quester, plus Sherlock in builds with the JS runtime) first, then loaded JS/catalog cards. A build with `luau` lists `.luau` file cards and the built-in Luau cards; the `Kalphite Queen team` card (`[Luau] [Builtin]`) needs `luau` and `neural-combat`, takes no Load and defaults its **Policy** setting to `pve`.
  Sherlock is available only in builds with the JS runtime because only those builds
  link the `script-js` installer; the card and its clue machine are native code in
- `script` (`script::clue`). Sherlock itself never creates a V8 isolate. Load is enabled except while a script is active.
+ `script` (`script::clue`). Sherlock itself never creates a JavaScript isolate. Load is enabled except while a script is active.
 **Reload** hashes the selected File/catalog card; unchanged origins report
 “Nothing changed; nothing to reload” and skip transpile; confirm restarts
 matching running bots and **Stops** matching paused bots. Browse’s
@@ -721,7 +721,7 @@ window, reads nothing from the host.
 
 Parameters **Edit** is live for a loaded card with a settings schema
 (typed editors honour `showIf` / `group`; File Load parses
-`export const SETTINGS` with no V8) and writes the focused profile’s vault
+`export const SETTINGS` without starting the engine) and writes the focused profile’s vault
 settings bag. Start-only keys apply on the next Start; live edits reach a
 matching running or paused isolate without restart. Uncollapse shows
 merged rows, or `(no parameters)` when the schema is empty. Successful Start

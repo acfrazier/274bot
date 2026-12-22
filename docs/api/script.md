@@ -82,7 +82,7 @@ with `script_js::install_cards()` before reading the
 registry. Sherlock is available only in builds with the JS runtime because only those
 builds link the `script-js` installer that registers the card. The card and its clue
 machine are native code in `script` (`script::clue`); the JS runtime keeps only the
-isolate adapters, and Sherlock itself never creates a V8 isolate. Reinstalling that
+isolate adapters, and Sherlock itself never creates a JavaScript isolate. Reinstalling that
 canonical slice is idempotent. Duplicate card IDs
 reject the complete new slice. Each slot refreshes its cached slice on the first
 frame after a publication.
@@ -149,7 +149,7 @@ Gather, Combat and progress own the foreground. Hunt does not.
 row 8a. Hunt activation waits for T2/T1 to extend and review its model rule.
 F0 changes neither current dispatch nor the isolate schema. T1.3 and I-family
 activation retain the real lifecycle, promise, encoder and family proof duties.
-Core `script` carries no JS dependencies (`deno_ast`, the V8 and isolate crates and the
+Core `script` carries no JS dependencies (`deno_ast`, QuickJS-ng (`rquickjs`), the isolate crates and the
 FlatBuffer wire live in `script-js`).
 
 Rust callers use Core types through `script::interact`, `script::paint`,
@@ -204,7 +204,7 @@ queue/dispatch behavior through one crate-private borrowed host frame (no raw
 driver). The Sherlock card and its clue machine are native code in `script`
 (`script::clue`); only the installer, `script_js::install_cards()`, lives in
 `script-js`, so Sherlock is available only in builds with the JS runtime.
-Sherlock itself never creates a V8 isolate.
+Sherlock itself never creates a JavaScript isolate.
 
 Compat machines opt in to evidence-only snapshot passes individually. The bank
 open and select families, `Bank.close`, `withdrawLoad`, the single-transfer bank
@@ -243,19 +243,20 @@ value applies; omission is not proof of no requirement.
 
 | | Compiled (Browse our cards) | Load / catalog (operator file or `$RS2B0T`) |
 | --- | --- | --- |
-| When V8 exists | Never | JS/TS Start or isolated catalog validation only |
+| When JavaScript exists | Never | JS/TS Start or isolated catalog validation only |
 | Wake | PLAYER_INFO advances the observed tick; changed evidence can re-poll machines at the same tick | same, with eligible compat rows/condition waits pumped without another JS game tick |
 | House API | Rust `tick(&mut NativeTick) -> Result<ScriptFlow, ScriptFailure>` | Luau `manifest { ... }` + `tick(api)` ([writing-luau-scripts.md](writing-luau-scripts.md), [luau-api-v2.md](luau-api-v2.md)) **or** an rs2b0t `defineBot`/`default-export class` |
 
-Idle = no isolate. Stop tears down V8. Pause / not `is_up` keeps the
+Idle = no isolate. Stop tears down the QuickJS-ng runtime. Pause / not `is_up` keeps the
 instance; `want_run` distinguishes operator Pause from offline.
 
-The process root calls `script_js::bootstrap_v8_platform()` on its main thread
-before creating any V8-using worker. A worker cannot bootstrap the protected
-platform after that point. One Tokio runtime bridges the per-bot isolate
-threads; one supervisor owns execution/hook deadlines and physical retirement.
-Dropping a Load handle does not release its process isolate reservation until
-the V8 thread exits. A bounded quarantine retains over-deadline threads; when
+The QuickJS-ng runtime needs no global platform initialization. `host` still
+calls the compatibility entrypoint `script_js::bootstrap_v8_platform()` before
+creating any slot, worker or control thread that might create a JavaScript
+runtime. One Tokio runtime bridges the per-bot isolate threads; one supervisor
+owns execution/hook deadlines and physical retirement. Dropping a Load handle
+does not release its process isolate reservation until the JavaScript thread
+exits. A bounded quarantine retains over-deadline threads; when
 all four credits are occupied, new JS is refused instead of silently detaching
 another worker. `script_js::isolate_capacity_status()` reports active
 isolate reservations, unjoined retiring gameplay and validation rows, credited
@@ -343,7 +344,7 @@ on, explicit `quests` and `order_override` picks start, and an empty `quests`
 list queues every draft guide too. `prepare` then logs one `Warn` line that
 names the unqualified guides (`unqualified_warning`), and the pre-start
 disclosure shows the same text. The quest pickers offer draft rows while it is
-on. Qualification tests can also admit drafts through `host-play/test-support`,
+on. Qualification tests can also admit drafts through `host/test-support`,
 which enables `script/test-hooks`.
 
 `partner_account` and `gang` are per-account settings, not bulk-copy settings.
@@ -1252,7 +1253,7 @@ completion, inventory, or dialogue policy to this compat click.
 
 ### Grinch ground-item collection
 
-Grinch is a compiled native card in Browse. It does not create a V8 isolate.
+Grinch is a compiled native card in Browse. It does not create a JavaScript isolate.
 Its schema version is 1. All 18 base item choices default to selected:
 Easter egg (1961), Disk of returning (981), Half full wine jug (1989),
 Pumpkin (1959), green mask (1053), blue mask (1055), red mask (1057),
@@ -1604,15 +1605,15 @@ unchanged.
    (Quests), and, in builds with the JS runtime, Sherlock, grouped under **Treasure Trails**
    and tagged **Compiled**. Sherlock is available only in builds with the JS runtime
    because only those builds link the `script-js` installer; the card and its clue machine
-   are native code in `script` (`script::clue`). Sherlock itself never creates a V8
-   isolate. Sherlock's schema version 1
+   are native code in `script` (`script::clue`). Sherlock itself never creates a
+JavaScript isolate. Sherlock's schema version 1
    carries the walk-permission opt-ins (`allow_teleports`, `allow_wilderness`,
    `allow_danger_zones`, `allow_prereq_dialogue`, `allow_quest_start`).
    These differ from unavailable metadata or an unsupported saved schema.
    Compiled names remain reserved. Native user scripts use Luau
    ([writing-luau-scripts.md](writing-luau-scripts.md)).
 - Catalog cards are **Catalog** source: static parse of
-  `src/bot/scripts/index.ts` (no V8 at registration). Browse fills both
+  `src/bot/scripts/index.ts` (no engine at registration). Browse fills both
   panel and TUI pickers.
 - Load's rs2b0t compatibility v1 surface exposes `Area` from `@rs2b0t/api`
   and `geometry/Area.js`. Rectangles include both x/z bounds and use the first
@@ -1628,17 +1629,16 @@ unchanged.
   `setImmediate`, `clearTimeout`, or `clearInterval`); calls throw a catchable
   error. Use `Execution.delayTicks` for game-time waits.
 - Isolate is its own OS thread; a non-yielding execution has a **600 ms
-  runaway horizon** measured from that execution's own start; **64 MB V8 heap
-  cap** (`heap_limits(0, 64 MiB)`). A confirmed watchdog, Pause-deadline, or
+  runaway horizon** measured from that execution's own start; **64 MB
+QuickJS-ng heap cap**. A confirmed watchdog, Pause-deadline, or
   session-reset cut is logged and recreates the script runtime (still paused
   after an operator Pause). Three cuts within five minutes stop the script
   with an error instead of restarting forever. The isolate starts small and
   grows with the live set — not 64 MB reserved per card. Over the heap cap,
   the isolate is terminated: the script stops, the card shows `js-memory`
   and the reason, `onStop` does not run, and the script is not restarted.
-  Extra RSS (OS thread, V8 itself, code space) sits on top of JS heap and is
-  **unmeasured** at the 50-slot wall — `rss_ladder` is Null/draw-off clients,
-  not Started JS.
+  Extra RSS (OS thread, engine, code space) sits on top of JS heap. The opt-in
+  memory-profile harness reports its heap and process samples separately.
 
 Hunt Fight and Hold use the same native protection picker and Prayer
 level/points gates as Combat. Each mode handles its outstanding reply before
@@ -1702,7 +1702,7 @@ path/name identity, optional `unavailable` reason) and merges
 `script_settings` for that card identity into the vault profile. Focus
 restore prefers a pending Browse selection, then the saved assignment.
 Parameters **Edit** writes the focused profile’s bag (typed editors honour
-`showIf` / `group`; File Load parses compat v1 `SETTINGS` or native `manifest.settings` with no V8)
+`showIf` / `group`; File Load parses compat v1 `SETTINGS` or native `manifest.settings` without starting the engine)
 and persists it under that card identity. Values a script reads only at
 **Start** take effect on the next Start. Live edits push into a matching
 **running or paused** isolate without restart (next relevant tick path) —

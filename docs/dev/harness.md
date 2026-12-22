@@ -49,7 +49,7 @@ registered scenario through the host pump and selected 377 client. Supply
 the resource variables listed in that test's parent module, `LIVE=1`,
 `BOT_LIVE_NAME_PREFIX` (1–4 characters), and an absolute `ROUTE_A_EVIDENCE_DIR`. Run it
 through `isohome` with
-`cargo test -p host-play --features live-harness,test-support,debug-catalog --test revision_377_live -- --ignored --exact cook::cook_377_route_a --nocapture --test-threads=1`.
+`cargo test -p host --features live-harness,test-support,debug-catalog --test revision_377_live -- --ignored --exact cook::cook_377_route_a --nocapture --test-threads=1`.
 Each fresh account produces a JSONL trace with seed labels, server
 readbacks, step names, dialogue, inventory, quest-list colours,
 transmitted quest-point total, completion-interface reward text and Cooking XP.
@@ -63,7 +63,7 @@ Live cells need a local engine and cache, run one at a time
 
 ```sh
 # Native script cells (Gatherer, combat, Quester families, bank, WalkGuard).
-LIVE=1 cargo test -p host-play -- --ignored
+LIVE=1 cargo test -p host -- --ignored
 # Navigation and door cells against engine-backed endpoints.
 LIVE=1 cargo test -p scenario -- --ignored
 ```
@@ -147,7 +147,7 @@ env HOME="$(mktemp -d)" LIVE=1 BOT_CPU=1 BOT_LIVE_NAME_PREFIX=qh BOT_NAV_BUILD=s
   WORLD_ENGINE_DIR=<engine-dir> RS2B0T=<catalog-root> \
   BOT_CACHE_DIR=<writable-copy-of-client-cache> LIVE_EVIDENCE_DIR=<evidence-root> \
   QUESTER_PATH=cook QUESTER_SEEDS=<evidence-root>/seeds/cook.json \
-  cargo test -p host-play --test quester_path_live --features "live-harness test-support" \
+  cargo test -p host --test quester_path_live --features "live-harness test-support" \
     live_quester_path_smoke -- --ignored --nocapture --test-threads=1
 ```
 
@@ -191,7 +191,7 @@ WORLD_NAV_PACK=/path/to/274bot.navpack RS2B0T=/path/to/rs2b0t \
 BOT_CACHE_DIR=/path/to/owned-client-cache LIVE_EVIDENCE_DIR=/path/to/evidence \
 QUESTER_PATH=priestperil QUESTER_TICK_MS=300 QUESTER_SUSTAIN_RUN=1 \
 QUESTER_SEEDS=/path/to/seeds/priestperil.json \
-cargo test -p host-play --features "live-harness test-support" \
+cargo test -p host --features "live-harness test-support" \
   --test quester_path_live live_quester_path_smoke -- --ignored --nocapture --test-threads=1
 ```
 
@@ -211,7 +211,7 @@ guard and cleanup apply to the headed `--live script_quester_path` entry.
 world cycle per `{"cmd":"step"}` line, so a cell runs as fast as the CPU
 allows: about 100 ticks per second, against 3.3 at Engine Q's 300 ms. Build
 the cell with the dedicated `lockstep` feature, for example
-`cargo test -p host-play --test quester_path_live --features "live-harness test-support lockstep"`.
+`cargo test -p host --test quester_path_live --features "live-harness test-support lockstep"`.
 No shipping frontend (`panel`, `tui`) enables it, so their builds do not
 contain the pacing code, and without the variable it is inert. Start the
 engine with `LOCKSTEP_SOCK` set and
@@ -283,7 +283,7 @@ names a JSON file with `host_head`, `client_pin`, `engine_head`,
 `game_port` and `http_port`, all from the selected runtime:
 
 ```sh
-cargo test --release --locked -p host-play --features test-support \
+cargo test --release --locked -p host --features test-support \
   --test revision_377_live -- --ignored --exact \
   actor::public_chat_style_and_lifetime_377 --nocapture --test-threads=1
 ```
@@ -292,7 +292,7 @@ cargo test --release --locked -p host-play --features test-support \
 
 | Variable | What it holds |
 | --- | --- |
-| `LIVE_EVIDENCE_DIR` | Receipts, CPU-rendered PNGs and captures for `host-play` live cells. Always outside the throwaway HOME. |
+| `LIVE_EVIDENCE_DIR` | Receipts, CPU-rendered PNGs and captures for `host` live cells. Always outside the throwaway HOME. |
 | `BOT_EVIDENCE_DIR` | Receipt root for the `script_api_live` cells; the test's `HOME` must be a disposable directory under it. |
 | `274BOT_SMOKE_DIR` | Capture root for scenario screenshots; defaults to `~/.274bot/smoke`. |
 
@@ -343,7 +343,7 @@ in its evidence JSON, and its message names the patch file. It is never a
 plain FAIL, and it still exits non-zero.
 
 `0001-engine-givebank-cheat.patch` (`::givebank`, engine) is needed by these
-scenario cells, besides the `host-play` live tests that seed a bank:
+scenario cells, besides the `host` live tests that seed a bank:
 
 <!-- engine-patch-cells:0001 -->
 `aio_teleport`, `aio_teleport_falador`, `aio_teleport_no_staff`, `alcher`,
@@ -415,7 +415,7 @@ Interactive Stop and logout do not use this helper.
 
 ## M4 unattackable-target escape fixture
 
-The host-play M4 cell starts its account at `3110,3346,0`, outside the natural
+The host M4 cell starts its account at `3110,3346,0`, outside the natural
 tree's one-tile hunt range. It preserves the exact Start baseline: eight of
 30 Hitpoints, one Prayer and four lobsters. It seeds no antipoison and uses
 no cure gate. The tree uses ordinary melee crush damage, not poison.
@@ -712,7 +712,7 @@ Supply the ordinary 377 resource paths, an owned `BOT_LIVE_NAME_PREFIX` and
 ### Quester journal fixtures
 
 The headless Quester journal fixtures run with
-`LIVE=1 cargo test -p host-play --lib live_quester_journal -- --ignored --nocapture --test-threads=1`.
+`LIVE=1 cargo test -p host --lib live_quester_journal -- --ignored --nocapture --test-threads=1`.
 Set an inline disposable `HOME`, `BOT_ENGINE_DIR` to the local R289 engine,
 and `BOT_NAV_PACK` to a matching navigation pack; remove the disposable
 directory after the command finishes. `BOT_GAME_PORT` and `BOT_HTTP_PORT`
@@ -846,7 +846,7 @@ another player kills it while the observing slot receives no XP.
 ### Core-gated qualification
 
 A scenario PASS alone proves the scenario's own predicates. The shared core
-witnesses in `host-play` (`catalog_core`, `paired_core`) prove the full
+witnesses in `host` (`catalog_core`, `paired_core`) prove the full
 post-Start cycle. Both front ends run them through one gate,
 `host_play::live_gate`:
 
@@ -1015,7 +1015,7 @@ search/dig clues, or complete treasure trails.
 
 ## Gatherer live cells
 
-Gatherer cells live in `crates/host-play/tests/gatherer_live.rs`. Each uses an
+Gatherer cells live in `crates/host/tests/gatherer_live.rs`. Each uses an
 isolated `HOME` plus absolute `GATHERER_ENGINE_DIR`, `GATHERER_NAV_PACK` and
 `GATHERER_CATALOG_ROOT`, and the `BOT_LIVE_NAME_PREFIX` namespace.
 
@@ -1091,7 +1091,7 @@ Set the absolute engine, navigation and catalog paths above. Set
 Each cell refuses to overwrite evidence and logs out its account on failure.
 
 ```sh
-cargo test -p host-play --no-default-features --features live-harness,test-support \
+cargo test -p host --no-default-features --features live-harness,test-support \
   --test gatherer_live -- --ignored --exact gatherer_tick_live::probe_tick_landing --nocapture
 ```
 
@@ -1136,7 +1136,7 @@ with nearby copper rocks for the separate engine cases.
 
 ### Knife-arm engine cases
 
-`crates/host-play/tests/tick_engine.rs` runs the native Gatherer through Play's
+`crates/host/tests/support/gatherer_tick_live.rs and crates/host/tests/support/tick_startup.rs` runs native Gatherer startup cases through Play's
 operator Start path and the real encrypted Client driver. It requires both
 `live-harness` and `test-support`. These bounded cases are assigned to Engine T,
 which runs on its own host, game `127.0.0.1:48594`, assets `127.0.0.1:4080`, with the exact account
@@ -1150,8 +1150,8 @@ Use a disposable HOME and the normal isolated-home runner. For example, after
 setting those inputs:
 
 ```sh
-cargo test -p host-play --features live-harness,test-support --test tick_engine \
-  tick_engine_clean_continuing_river -- --ignored --exact --test-threads=1 --nocapture
+cargo test -p host --features live-harness,test-support --test gatherer_live \
+  gatherer_tick_live::clean_continuing_river -- --ignored --nocapture --test-threads=1
 ```
 
 The cases cover clean continuing and ending arms, the three distinct late
@@ -1297,7 +1297,7 @@ The command below runs the matching ignored cells (the filter intentionally is n
 
 ```sh
 LIVE=1 BOT_CPU=1 BOT_NAV_BUILD=skip BOT_LIVE_NAME_PREFIX=gf \
-cargo test -p host-play --test gatherer_live gatherer_fish_harpoon_bank \
+cargo test -p host --test gatherer_live gatherer_fish_harpoon_bank \
   -- --ignored --nocapture --test-threads=1
 ```
 
@@ -1348,7 +1348,7 @@ HOME, engine, navigation and evidence settings as the fishing bank-return cells:
 
 ```sh
 LIVE=1 BOT_CPU=1 GATHERER_GAME_PORT=44594 GATHERER_HTTP_PORT=1080 \
-  cargo test -p host-play --features live-probe --test gatherer_live \
+  cargo test -p host --features live-probe --test gatherer_live \
   gatherer_fish_catherby_spot_moves -- --ignored --exact --nocapture
 ```
 
@@ -1441,7 +1441,7 @@ their own `BOT_LIVE_NAME_PREFIX` (`wg`) and create a throwaway `HOME` under
 LIVE=1 BOT_CPU=1 BOT_NAV_BUILD=skip LIVE_EVIDENCE_DIR=<evidence-root> \
   BOT_ENGINE_DIR=<engine-dir> BOT_NAV_PACK=<274bot.navpack> \
   BOT_COMBAT_CACHE_SNAPSHOT=<retained-cache-snapshot> \
-  cargo test -p host-play --lib walk_guard_live_tests::live_walk_guard_w1_protected_crossing \
+  cargo test -p host --lib walk_guard_live_tests::live_walk_guard_w1_protected_crossing \
     -- --exact --ignored --nocapture --test-threads=1
 ```
 
@@ -1466,13 +1466,13 @@ not directly recorded and does not fabricate per-tick rows:
 
 ```sh
 LIVE_EVIDENCE_DIR=<evidence-root> \
-cargo test -p host-play --lib walk_guard_live_tests::replay_walk_guard_w1_retained_receipts \
+cargo test -p host --lib walk_guard_live_tests::replay_walk_guard_w1_retained_receipts \
   -- --exact --ignored --nocapture
 ```
 
 ## Survival fruit cells
 
-Run these ignored `host-play` library tests with `live-harness,test-support`
+Run these ignored `host` library tests with `live-harness,test-support`
 against Engine A at 600 ms:
 
 - `survival_eat_live_tests::live_survival_strange_fruit_after_bite`
@@ -1526,7 +1526,7 @@ there. `BOT_LIVE_NAME_PREFIX` may be set to distinguish the minted test
 account from other live runs.
 
 ```sh
-LIVE=1 cargo test -p host-play --features test-support --test script_api_live -- --ignored --test-threads=1
+LIVE=1 cargo test -p host --features test-support --test script_api_live -- --ignored --test-threads=1
 ```
 
 `script_api_gather_and_quest` records the running/gathering phases, confirmed
@@ -1544,10 +1544,12 @@ their host evidence stamps and the journal open/close packet trace.
 
 ## Fleet memory harness
 
-Both frontends expose the same opt-in `host_play::memory::{Config, Run, Sample}`
+Both frontends expose the same opt-in `host::memory::{Config, Run, Sample}`
 harness. Build with `memory-profile` for allocation counters, or
 `memory-profile-no-alloc` to use the system allocator directly. The latter leaves
-allocator fields null while retaining real CPU, RSS, V8 and tracked GPU samples.
+allocator fields null while retaining real CPU, RSS and tracked GPU samples. The
+memory-profile build also records QuickJS-ng heap usage in the existing
+`v8_*` JSON fields.
 Unset `BOT_MEMORY_N` for normal interactive use.
 
 ```sh
@@ -1571,7 +1573,7 @@ load another copy.
 |---|---|
 | `BOT_MEMORY_N` | Exactly 1, 10 through 16, 32, 50 or 128. The two Luau Gatherer scenarios also accept the pilot N=2. Accepting a count is not a capacity guarantee. |
 | `BOT_MEMORY_WORKLOAD` | `idle`, `seeded-idle`, `active` or `lifecycle`; default `idle`. |
-| `BOT_MEMORY_SCENARIO` | Scenario for `active`/`lifecycle`; default `thiever`. `gatherer` uses the Draynor tree fixture; its multi-slot cells start the native Gatherer. Catalog cells include `moss_giant_bank_start` and `duel_arena`. `luau_gatherer` and `luau_gatherer_feature_off` (active, N >= 2) run the `gatherer` fleet: the first starts each bot as a Luau script over the native Gatherer session (`crates/host-play/src/memory_luau_gatherer.luau`), the second starts the native card. Their samples carry the `feature_*` fields and `luau_used_bytes`. |
+| `BOT_MEMORY_SCENARIO` | Scenario for `active`/`lifecycle`; default `thiever`. `gatherer` uses the Draynor tree fixture; its multi-slot cells start the native Gatherer. Catalog cells include `moss_giant_bank_start` and `duel_arena`. `luau_gatherer` and `luau_gatherer_feature_off` (active, N >= 2) run the `gatherer` fleet: the first starts each bot as a Luau script over the native Gatherer session (`crates/host/src/memory_luau_gatherer.luau`), the second starts the native card. Their samples carry the `feature_*` fields and `luau_used_bytes`. |
 | `BOT_MEMORY_WARMUP_S` / `BOT_MEMORY_OBSERVE_S` | Positive seconds, defaults 120 / 600. |
 | `BOT_MEMORY_TEARDOWN_S` | Positive teardown seconds after scripts Stop; default 60. |
 | `BOT_MEMORY_SUSTAIN=1` | Active/lifecycle Thiever only: four food initially, stock in the bank, target 22 food and restocking at three. Other scenarios reject this setting. |
@@ -1616,7 +1618,7 @@ the two Luau Gatherer scenarios.
 
 Fatal memory TUI errors use `host_log!`.
 Their error text and exit code are unchanged. In-process allocation, layout,
-V8 shape and heap-bound tests remain separate from lab process-memory results.
+QuickJS-ng shape and heap-bound tests remain separate from lab process-memory results.
 
 ### Common workload phase gates
 
@@ -1784,7 +1786,7 @@ bot did useful work for the whole interval.
 ## Reading results
 
 `samples.jsonl` separates current resident bytes from process-lifetime peak RSS.
-It also records cumulative process CPU, optional allocator counts, V8 sample
+It also records cumulative process CPU, optional allocator counts, QuickJS-ng heap sample
 coverage/age, snapshot capacity and tracked GPU buffer/texture bytes. Host
 mainloop/observe/raster fields are cumulative **wall-time** counters, including
 waits, preemption and contention; they are not CPU time. Retired slot counters

@@ -48,7 +48,7 @@ cargo run --release -p panel --bin panel-play -- --profile local-289
 # CLI: run one or more vaulted profiles (missing users, including the default
 # test user, are created with a fresh random game password).
 # Asks for the vault passphrase on the terminal; a new vault asks twice.
-cargo run --release -p host-play -- --profile local-289 --user test
+cargo run --release -p host --bin host-play -- --profile local-289 --user test
 
 # TUI: same vault, raster Off (no GPU). Its `--user` only selects a profile
 # already in the vault (the host-play run above created `test`); it creates
@@ -60,11 +60,9 @@ cargo run --release -p tui --bin tui-play -- --profile local-289 --user test
 cargo run --release -p panel --bin panel-play -- --profile local-289 --live null_raster
 # Nav execute corpus (selected profile's engine; unique live account):
 # cargo run --release -p panel --bin panel-play -- --profile local-289 --live script_nav_routes
-# Headless twin (needs a local-274 engine on 127.0.0.1:43594): LIVE=1 cargo test -p host-play --test null_raster -- --ignored --test-threads=1
+Headed live null-raster cell: `panel-play --profile local-289 --live null_raster`.
 
-# Headless RSS ladder (needs a local-274 engine on 127.0.0.1:43594; all slots Null / set_draw=false). One N per process.
-# Prints rss=…; does not fail on size. Not a Started-JS isolate ladder.
-LIVE=1 RSS_N=1 cargo test -p host-play --test rss_ladder -- --ignored --test-threads=1 --nocapture
+# Process RSS ladder: `LIVE=1 RSS_N=1 cargo test -p host --lib rss::live_rss_ladder -- --ignored --nocapture`.
 
 # 50-bot RAM watch (cap-only; Game 50 fps; rail skip-paint; 10 min; local engine)
 cargo run --release -p panel --bin panel-play -- --profile local-289 --live stress50
@@ -90,14 +88,14 @@ The panel only starts the **focused** vault profile; switching the combo starts 
 
 ## Builds with and without JavaScript and Luau
 
-`panel`, `tui`, `host-play` and `scenario` enable the `js` and `luau` features by
-default. These are the full builds. The `js` feature adds the JavaScript runtime,
-with catalog and external JavaScript/TypeScript scripts. The `luau` feature adds
-the Luau script surface, the `script-luau` crate. It compiles the Luau VM from
-source, so it needs a C++17 compiler (see
-[Requirements](../../CONTRIBUTING.md#requirements)). The Luau surface has no run
-lifecycle yet, so no card starts through it. The native `script` kernel has no
-dependency on either runtime.
+`panel`, `tui`, `host` and `scenario` enable the `js`, `luau` and
+`neural-combat` features by default. These are the full builds. The `js` feature
+adds the QuickJS-ng JavaScript runtime through `rquickjs`, with catalog and
+external JavaScript/TypeScript scripts; `deno_ast` handles parsing and
+TypeScript-to-JavaScript lowering. The `luau` feature adds the Luau script
+surface, the `script-luau` crate. It compiles the Luau VM from source, so it
+needs a C++17 compiler (see [Requirements](../../CONTRIBUTING.md#requirements)).
+The native `script` kernel has no dependency on either runtime.
 
 The two features build in four compositions. Build each application separately.
 
@@ -109,18 +107,18 @@ The two features build in four compositions. Build each application separately.
 | Neither (the native build) | `--no-default-features` |
 
 A build without a feature has none of that surface's crates in its dependency
-graph: no `script-js`, V8 or `flatbuffers` without `js`, and no `script-luau`,
-`mlua` or `luau0-src` without `luau`. `python3 tools/architecture/native_dependencies.py`
-checks every composition of `panel`, `tui` and `host-play`. It also fails if
-any build depends on `rustyscript`, `deno_core` or `serde_v8` (the JS surface
-embeds V8 directly), or if `script-js` depends on `tokio`.
+graph: no `script-js`, `rquickjs`, `deno_ast` or `flatbuffers` without `js`, and
+no `script-luau`, `mlua` or `luau0-src` without `luau`.
+`python3 tools/architecture/native_dependencies.py` checks every composition of
+`panel`, `tui` and `host`. It also fails if any build depends on a retired
+JavaScript engine or embedder, or if `script-js` depends on `tokio`.
 
 Build each application without both features for the native build:
 
 ```bash
 cargo build --release -p panel --bin panel-play --no-default-features
 cargo build --release -p tui --bin tui-play --no-default-features
-cargo build --release -p host-play --no-default-features
+cargo build --release -p host --bin host-play --no-default-features
 ```
 
 These builds keep Gatherer, Grinch and Quester, their settings, and native
@@ -132,13 +130,13 @@ On Linux, panel keeps its existing Wayland window decorations. Their
 `winit` → `sctk-adwaita` path uses `tiny-skia` and `ab_glyph`, independently
 of the script runtime. The native build does not enable the script canvas raster
 or its embedded Liberation fonts. A `panel` or `tui` build with `luau` does,
-because Luau scripts paint through that canvas. `host-play` without `js` never
+because Luau scripts paint through that canvas. `host` without `js` never
 does.
 
 Saved File and catalog assignments remain stored and readable. Start refuses
 them because no JS factory is available; it does not discard the assignment
 or start another card. Omit `--no-default-features`, or add `--features js`,
-to build with JavaScript again. `host-play`'s `memory-profile` feature also
+to build with JavaScript again. `host`'s `memory-profile` feature also
 enables `js`, because that benchmark starts JS bots.
 
 ## Game data and navigation
@@ -193,7 +191,7 @@ navigation with the canonical builder when the engine checkout changes.
 
 ## Live tests
 
-`-p scenario`, `null_raster` and `rss_ladder` connect to a **local-274** engine on `127.0.0.1:43594`; the panel/TUI `--live` runs and the 289-gated host-play tests use the selected profile. Quiet unless `BOT_DEBUG=1`. Failures print `FAIL:` and `exit(1)`. Wait `ingame && scene_state == 2`.
+`-p scenario`, `null_raster` and `rss_ladder` connect to a **local-274** engine on `127.0.0.1:43594`; the panel/TUI `--live` runs and the 289-gated host tests use the selected profile. Quiet unless `BOT_DEBUG=1`. Failures print `FAIL:` and `exit(1)`. Wait `ingame && scene_state == 2`.
 
 ```bash
 LIVE=1 cargo test -p scenario -- --ignored --test-threads=1
@@ -215,6 +213,6 @@ NAV_CACHE="$ENGINE_DIR/data/pack/client/config" \
 cargo test -p nav-planner --lib -- --ignored
 ```
 
-Nav, panel and scenario twins live in `crates/scenario/tests`. Login, RSS and null-raster twins live in `crates/host-play`. The memory fleet harness is in [docs/dev/harness.md](harness.md). `cargo test` here does not run Fairy-Ring client integration tests.
+Nav, panel and scenario twins live in `crates/scenario/tests`. Login, RSS and null-raster twins live in `crates/host`. The memory fleet harness is in [docs/dev/harness.md](harness.md). `cargo test` here does not run Fairy-Ring client integration tests.
 
 `tui-play --live script_<name>` runs the same scenario harness as `panel-play --live`. Paired capability gold uses disposable profiles minted by the local engine; never substitute public accounts. Run it headlessly with `tui-play --profile local-289 --live script_clue_duel_3554` or `script_jive_kq_four`. KQ uses disposable max-stat qualification fixtures at the normal 600 ms tick and intentionally continues through two kills, two bank returns and the second descent; do not accelerate it or stop the fleet in the lair. The headed twin is the `panel` `pair_watch` example.

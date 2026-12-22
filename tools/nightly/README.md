@@ -859,9 +859,7 @@ administrator, once.
    when it is missing or stale), `fixtures\274bot-289-v19.navpack` with its
    `.navflags` sidecar for pre-ADR test lanes. Post-ADR lanes use the tested
    tree's generated navpack; `fixtures\inspect.fb` (the old inspection capture
-   `T5W_INSPECT_CAPTURE_BASELINE` for the host-play route-inspect test) and
-   `fixtures\rusty_v8_release_x86_64-pc-windows-msvc.lib.gz` (the platform gate's
-   prebuilt V8, for `v8` 137.2.1; replace it when `Cargo.lock` moves `v8`).
+   `T5W_INSPECT_CAPTURE_BASELINE` for the host route-inspect test).
 4. Install the engine's JavaScript dependencies for local-data generation. The
    `tools/game-data/generate.ts` script imports TypeScript from this tree. After
    you copy the engine, run this once before the nightly starts:
