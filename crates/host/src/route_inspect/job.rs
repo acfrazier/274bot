@@ -43,15 +43,9 @@ impl api::work::WorkFamilySpec for InspectWorkFamily {
     }
 }
 
-#[expect(
-    clippy::large_enum_variant,
-    reason = "The admitted job charges the inline phase union and moves cursors without a per-phase allocation."
-)]
 pub(super) enum InspectJobPhase {
     Start,
-    BuildSearch {
-        builder: InspectSearchBuilder,
-    },
+    BuildSearch(Box<InspectSearchBuilder>),
     Search {
         cursor: nav_planner::router::SearchCursor,
         purpose: InspectSearchPurpose,
@@ -64,19 +58,21 @@ pub(super) enum InspectJobPhase {
     ApplyBank {
         plan: BankFetchPlan,
     },
-    BuildZoneFilter {
-        filter: ZoneFilterOwned,
-        from: WorldTile,
-        to: WorldTile,
-        options: FindOptions,
-        bank_planned: bool,
-        preflight: nav_planner::router::SearchPreflight,
-    },
+    BuildZoneFilter(Box<InspectZoneFilter>),
     BlockerDetail {
         cursor: BlockingDetailCursor,
         bank_planned: bool,
     },
     Ready(InspectJobOutput),
+}
+
+pub(super) struct InspectZoneFilter {
+    pub(super) filter: ZoneFilterOwned,
+    pub(super) from: WorldTile,
+    pub(super) to: WorldTile,
+    pub(super) options: FindOptions,
+    pub(super) bank_planned: bool,
+    pub(super) preflight: nav_planner::router::SearchPreflight,
 }
 
 pub(super) struct InspectJob {
@@ -116,7 +112,7 @@ impl InspectJob {
     fn phase_retained_bytes(&self, bytes: &mut usize) -> Option<()> {
         match &self.phase {
             InspectJobPhase::Start => {}
-            InspectJobPhase::BuildSearch { builder } => {
+            InspectJobPhase::BuildSearch(builder) => {
                 add_bytes(bytes, builder.retained_bytes()?)?;
                 Self::add_purpose_planning(bytes, &builder.purpose)?;
             }
@@ -137,8 +133,8 @@ impl InspectJob {
                 )?;
             }
             InspectJobPhase::ApplyBank { plan } => add_bytes(bytes, plan.retained_bytes())?,
-            InspectJobPhase::BuildZoneFilter { filter, .. } => {
-                add_bytes(bytes, filter.retained_bytes()?)?
+            InspectJobPhase::BuildZoneFilter(payload) => {
+                add_bytes(bytes, payload.filter.retained_bytes()?)?
             }
             InspectJobPhase::BlockerDetail { cursor, .. } => {
                 add_bytes(bytes, cursor.retained_heap_bytes()?)?
@@ -275,16 +271,14 @@ impl InspectJob {
         purpose: InspectSearchPurpose,
         preflight: nav_planner::router::SearchPreflight,
     ) {
-        self.phase = InspectJobPhase::BuildSearch {
-            builder: InspectSearchBuilder::new(
-                (from, to),
-                options,
-                max_settles,
-                InspectSearchInput::Single,
-                purpose,
-                preflight,
-            ),
-        };
+        self.phase = InspectJobPhase::BuildSearch(Box::new(InspectSearchBuilder::new(
+            (from, to),
+            options,
+            max_settles,
+            InspectSearchInput::Single,
+            purpose,
+            preflight,
+        )));
     }
 
     pub(in crate::script_runtime::route_inspect) fn start_first(
@@ -300,16 +294,14 @@ impl InspectJob {
             .first()
             .copied()
             .ok_or(InspectJobError::SearchCursor)?;
-        self.phase = InspectJobPhase::BuildSearch {
-            builder: InspectSearchBuilder::new(
-                (from, to),
-                options,
-                max_settles,
-                InspectSearchInput::First(targets),
-                purpose,
-                preflight,
-            ),
-        };
+        self.phase = InspectJobPhase::BuildSearch(Box::new(InspectSearchBuilder::new(
+            (from, to),
+            options,
+            max_settles,
+            InspectSearchInput::First(targets),
+            purpose,
+            preflight,
+        )));
         Ok(())
     }
 
@@ -395,16 +387,14 @@ impl InspectJob {
             .take()
             .ok_or(InspectJobError::SearchCursor)?;
         let capture = self.capture_ref();
-        self.phase = InspectJobPhase::BuildSearch {
-            builder: InspectSearchBuilder::new(
-                (capture.from, capture.to),
-                capture.opts,
-                strict_budget(capture),
-                InspectSearchInput::Missing,
-                InspectSearchPurpose::Missing,
-                preflight,
-            ),
-        };
+        self.phase = InspectJobPhase::BuildSearch(Box::new(InspectSearchBuilder::new(
+            (capture.from, capture.to),
+            capture.opts,
+            strict_budget(capture),
+            InspectSearchInput::Missing,
+            InspectSearchPurpose::Missing,
+            preflight,
+        )));
         Ok(())
     }
 
@@ -440,14 +430,14 @@ impl InspectJob {
         .ok_or(InspectJobError::SearchCursor)?;
         let endpoints = [from, to];
         let filter = ZoneFilterOwned::new(zone_count, combat_level, &endpoints, options.zones)?;
-        self.phase = InspectJobPhase::BuildZoneFilter {
+        self.phase = InspectJobPhase::BuildZoneFilter(Box::new(InspectZoneFilter {
             filter,
             from,
             to,
             options,
             bank_planned,
             preflight,
-        };
+        }));
         Ok(())
     }
 }

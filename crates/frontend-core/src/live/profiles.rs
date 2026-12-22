@@ -276,6 +276,29 @@ pub struct LiveVault<'a> {
     pub fight: &'a [&'a str],
 }
 
+fn live_vault_changes(spec: &LiveVault<'_>) -> Vec<vault::VaultChange> {
+    use vault::{Profile, ProfileSettings, RandomEventPolicy, VaultChange};
+    spec.entries
+        .iter()
+        .enumerate()
+        .map(|(index, (username, password))| {
+            let mut settings = ProfileSettings {
+                auto_login: spec.auto_login,
+                ..ProfileSettings::default()
+            };
+            for event in spec.fight {
+                settings.set_random_event_policy(event, RandomEventPolicy::Fight);
+            }
+            VaultChange::Upsert(Box::new(Profile {
+                username: username.clone(),
+                password: password.clone().into(),
+                uid: spec.uid_base + index as i32,
+                settings,
+            }))
+        })
+        .collect()
+}
+
 fn create_live_vault<Io>(
     core: &crate::OperatorSession<Io>,
     server: &str,
@@ -283,7 +306,6 @@ fn create_live_vault<Io>(
     spec: &LiveVault<'_>,
 ) -> Result<PathBuf, String> {
     use host::profile_vault::{create, ProfileStore, VaultTarget};
-    use vault::{Profile, ProfileSettings, RandomEventPolicy, VaultChange};
 
     let service = core
         .local_state()
@@ -298,26 +320,7 @@ fn create_live_vault<Io>(
     let target = VaultTarget::new(server, &path).map_err(|error| format!("live vault: {error}"))?;
     let vault = create(&service, &target, spec.passphrase)
         .map_err(|error| format!("live vault: {error}"))?;
-    let changes: Vec<VaultChange> = spec
-        .entries
-        .iter()
-        .enumerate()
-        .map(|(index, (username, password))| {
-            let mut settings = ProfileSettings {
-                auto_login: spec.auto_login,
-                ..ProfileSettings::default()
-            };
-            for event in spec.fight {
-                settings.set_random_event_policy(event, RandomEventPolicy::Fight);
-            }
-            VaultChange::Upsert(Profile {
-                username: username.clone(),
-                password: password.clone().into(),
-                uid: spec.uid_base + index as i32,
-                settings,
-            })
-        })
-        .collect();
+    let changes = live_vault_changes(spec);
     ProfileStore::joined(vault.store(), service)
         .commit(&changes)
         .map_err(|error| format!("live vault: {error}"))?;

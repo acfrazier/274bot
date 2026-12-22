@@ -37,18 +37,16 @@ pub(crate) struct RouteJobOutput {
     pub(super) bank_avoid_copy: Vec<AvoidRect>,
 }
 
-#[expect(
-    clippy::large_enum_variant,
-    reason = "The bank outcome retains both charged routes without a separate result allocation."
-)]
 pub(super) enum RouteJobOutcome {
-    Route(CompactRoute),
-    Bank {
-        steps: VecDeque<BankStep>,
-        route: Option<CompactRoute>,
-        final_route: CompactRoute,
-    },
+    Route(Box<CompactRoute>),
+    Bank(Box<BankRouteOutcome>),
     NoPath,
+}
+
+pub(super) struct BankRouteOutcome {
+    pub(super) steps: VecDeque<BankStep>,
+    pub(super) route: Option<CompactRoute>,
+    pub(super) final_route: CompactRoute,
 }
 
 #[path = "route_output/output_prereq.rs"]

@@ -111,10 +111,10 @@ impl Vault {
     /// Inserts or replaces a profile through the fixture’s joined writer.
     /// On error the vault is unchanged both on disk and in memory.
     pub fn upsert(&mut self, profile: Profile) -> Result<(), VaultError> {
-        let change = VaultChange::Upsert(profile);
+        let change = VaultChange::Upsert(Box::new(profile));
         self.persist_fixture(std::slice::from_ref(&change))?;
         if let VaultChange::Upsert(profile) = change {
-            self.stage_upsert(profile);
+            self.stage_upsert(*profile);
         }
         Ok(())
     }
@@ -145,13 +145,9 @@ pub type FixtureWriter =
     std::sync::Arc<dyn Fn(VaultStore, &[VaultChange]) -> Result<(), String> + Send + Sync>;
 
 /// One profile change for a profile store commit.
-#[expect(
-    clippy::large_enum_variant,
-    reason = "Upsert is transient and small; boxing it would allocate on every profile save"
-)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum VaultChange {
-    Upsert(Profile),
+    Upsert(Box<Profile>),
     Remove(String),
 }
 
@@ -211,7 +207,7 @@ impl VaultStore {
         for change in changes {
             match change {
                 VaultChange::Upsert(profile) => {
-                    next.insert(profile.username.clone(), profile.clone());
+                    next.insert(profile.username.clone(), (**profile).clone());
                 }
                 VaultChange::Remove(username) => {
                     next.remove(username);

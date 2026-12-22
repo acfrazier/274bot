@@ -9,7 +9,7 @@ impl RouteJob {
     pub(super) fn begin_fetchable_first(&mut self) -> Result<(), RouteJobError> {
         if !self.request.opts.allow_bank_fetch {
             if let Some(route) = self.strict_fallback.take() {
-                self.outcome = Some(RouteJobOutcome::Route(route));
+                self.outcome = Some(RouteJobOutcome::Route(Box::new(route)));
                 self.stage = RouteJobStage::Assess;
             } else {
                 self.begin_diagnostics();

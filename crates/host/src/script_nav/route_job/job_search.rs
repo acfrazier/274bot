@@ -90,7 +90,7 @@ impl RouteJob {
             self.record_budget_stop(settled);
         }
         if let Ok(route) = preferred {
-            self.outcome = Some(RouteJobOutcome::Route(route));
+            self.outcome = Some(RouteJobOutcome::Route(Box::new(route)));
             self.stage = RouteJobStage::Assess;
             return Ok(());
         }
@@ -201,7 +201,7 @@ impl RouteJob {
     fn handle_strict_single(&mut self, route: Result<CompactRoute, RouteError>, settled: usize) {
         match route {
             Ok(route) => {
-                self.outcome = Some(RouteJobOutcome::Route(route));
+                self.outcome = Some(RouteJobOutcome::Route(Box::new(route)));
                 self.stage = RouteJobStage::Assess;
             }
             Err(RouteError::BudgetExhausted) => {
@@ -233,7 +233,7 @@ impl RouteJob {
             self.selected_route = Some(route);
             self.start_restore_fetchable(RouteRestoreNext::MissingRoute)?;
         } else if let Some(route) = self.strict_fallback.take() {
-            self.outcome = Some(RouteJobOutcome::Route(route));
+            self.outcome = Some(RouteJobOutcome::Route(Box::new(route)));
             self.start_restore_fetchable(RouteRestoreNext::AssessRoute)?;
         } else {
             self.start_restore_fetchable(RouteRestoreNext::Diagnostics)?;
@@ -299,7 +299,7 @@ impl RouteJob {
                     .selected_route
                     .take()
                     .ok_or(RouteJobError::ResultShape)?;
-                self.outcome = Some(RouteJobOutcome::Route(route));
+                self.outcome = Some(RouteJobOutcome::Route(Box::new(route)));
                 self.stage = RouteJobStage::Assess;
             }
             Some(_) => {
@@ -367,11 +367,11 @@ impl RouteJob {
         self.bank_plan_capture_step = 0;
         self.planned_rows = None;
         self.fetchable_rows = None;
-        self.outcome = Some(RouteJobOutcome::Bank {
+        self.outcome = Some(RouteJobOutcome::Bank(Box::new(BankRouteOutcome {
             steps,
             route,
             final_route,
-        });
+        })));
         self.prepare_bank_avoid_copy()
     }
 
@@ -474,7 +474,7 @@ impl RouteJob {
     fn handle_unknown_gate_route(&mut self, route: Result<CompactRoute, RouteError>) {
         if let Ok(route) = route {
             self.native_failure = None;
-            self.outcome = Some(RouteJobOutcome::Route(route));
+            self.outcome = Some(RouteJobOutcome::Route(Box::new(route)));
             self.stage = RouteJobStage::Assess;
         } else {
             self.stage = RouteJobStage::Diagnostics;

@@ -397,7 +397,7 @@ fn assess_access_route(
     *bot.admission.as_deref_mut().expect("active admission") = admission;
     let route = match outcome {
         crate::RouteOutcome::Routed(route) => Some(route),
-        crate::RouteOutcome::BankSession { .. } => {
+        crate::RouteOutcome::BankSession(_) => {
             unreachable!("bank access search cannot start another session")
         }
         crate::RouteOutcome::IncompleteSearch { .. } | crate::RouteOutcome::NoPath => None,

@@ -319,7 +319,7 @@ pub(crate) struct CompactRouteHandover {
 fn walk_arm_outcome_tag(outcome: &RouteOutcome) -> &'static str {
     match outcome {
         RouteOutcome::Routed(_) => "Routed",
-        RouteOutcome::BankSession { .. } => "BankSession",
+        RouteOutcome::BankSession(_) => "BankSession",
         RouteOutcome::IncompleteSearch { .. } => "IncompleteSearch",
         RouteOutcome::NoPath => "NoPath",
     }

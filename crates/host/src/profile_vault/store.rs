@@ -94,7 +94,7 @@ impl ProfileStore {
         ];
         let next = self.vault.applied(&[
             VaultChange::Remove(old.into()),
-            VaultChange::Upsert(profile.clone()),
+            VaultChange::Upsert(Box::new(profile.clone())),
         ]);
         self.persist(next, rows, true, "profile-rename")
     }

@@ -2,7 +2,7 @@
 
 use crate::script_runtime::route_inspect::error::InspectJobError;
 use crate::script_runtime::route_inspect::job::{
-    post_budget, strict_budget, InspectJob, InspectJobPhase,
+    post_budget, strict_budget, InspectJob, InspectJobPhase, InspectZoneFilter,
 };
 use crate::script_runtime::route_inspect::search::{
     BankRowsInput, InspectBankAccess, InspectBankPlanning, InspectSearchBuilder,
@@ -138,7 +138,7 @@ impl InspectJob {
     ) -> Option<StepOutcome<InspectJobOutput, InspectJobError>> {
         match phase {
             InspectJobPhase::Start => self.step_start(),
-            InspectJobPhase::BuildSearch { builder } => self.step_build_search(context, builder),
+            InspectJobPhase::BuildSearch(builder) => self.step_build_search(context, *builder),
             InspectJobPhase::Search { cursor, purpose } => {
                 self.step_search(context, cursor, purpose)
             }
@@ -147,17 +147,20 @@ impl InspectJob {
             }
             InspectJobPhase::BankPlan(planning) => self.step_bank_plan(context, planning),
             InspectJobPhase::ApplyBank { plan } => self.step_apply_bank(context, plan),
-            InspectJobPhase::BuildZoneFilter {
-                filter,
-                from,
-                to,
-                options,
-                bank_planned,
-                preflight,
-            } => self.step_build_zone_filter(
-                context,
-                (filter, from, to, options, bank_planned, preflight),
-            ),
+            InspectJobPhase::BuildZoneFilter(payload) => {
+                let InspectZoneFilter {
+                    filter,
+                    from,
+                    to,
+                    options,
+                    bank_planned,
+                    preflight,
+                } = *payload;
+                self.step_build_zone_filter(
+                    context,
+                    (filter, from, to, options, bank_planned, preflight),
+                )
+            }
             InspectJobPhase::BlockerDetail {
                 cursor,
                 bank_planned,
@@ -214,7 +217,7 @@ impl InspectJob {
                 return Some(StepOutcome::Failed(error));
             }
         } else {
-            self.phase = InspectJobPhase::BuildSearch { builder };
+            self.phase = InspectJobPhase::BuildSearch(Box::new(builder));
         }
         self.after_unit(context)
     }
@@ -400,25 +403,23 @@ impl InspectJob {
                 return Some(StepOutcome::Failed(InspectJobError::WrongOutcome));
             }
             filter.select_destination(Some(to));
-            self.phase = InspectJobPhase::BuildSearch {
-                builder: InspectSearchBuilder::new(
-                    (from, to),
-                    options,
-                    strict_budget(self.capture_ref()),
-                    InspectSearchInput::Blocking(filter),
-                    InspectSearchPurpose::Blockers { bank_planned },
-                    preflight,
-                ),
-            };
+            self.phase = InspectJobPhase::BuildSearch(Box::new(InspectSearchBuilder::new(
+                (from, to),
+                options,
+                strict_budget(self.capture_ref()),
+                InspectSearchInput::Blocking(filter),
+                InspectSearchPurpose::Blockers { bank_planned },
+                preflight,
+            )));
         } else {
-            self.phase = InspectJobPhase::BuildZoneFilter {
+            self.phase = InspectJobPhase::BuildZoneFilter(Box::new(InspectZoneFilter {
                 filter,
                 from,
                 to,
                 options,
                 bank_planned,
                 preflight,
-            };
+            }));
         }
         self.after_unit(context)
     }

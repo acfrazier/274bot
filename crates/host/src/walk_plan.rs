@@ -274,22 +274,20 @@ impl std::fmt::Display for RouteSearchResultKind {
     }
 }
 
-#[expect(
-    clippy::large_enum_variant,
-    reason = "The route result retains both bank routes inline without an extra result allocation."
-)]
 /// Outcome of a walk-arm route attempt: a direct route, a BankBudget
 /// session plus the post-session route, an incomplete search, or no path.
 pub(super) enum RouteOutcome {
     Routed(Route),
-    BankSession {
-        pending: PendingBankFetch,
-        route: Route,
-    },
+    BankSession(Box<BankSessionOutcome>),
     IncompleteSearch {
         search_result: RouteSearchResultKind,
     },
     NoPath,
+}
+
+pub(super) struct BankSessionOutcome {
+    pub(super) pending: PendingBankFetch,
+    pub(super) route: Route,
 }
 
 /// One route leg: its endpoints and the search options it is planned with.
@@ -435,7 +433,7 @@ fn shorter_bank_fetch_route(
         return None;
     }
     let final_route = RoutePath::legacy(Arc::new(post.clone()));
-    Some(RouteOutcome::BankSession {
+    Some(RouteOutcome::BankSession(Box::new(BankSessionOutcome {
         pending: PendingBankFetch {
             steps: fetch.steps.into(),
             dest: leg.to,
@@ -445,7 +443,7 @@ fn shorter_bank_fetch_route(
             progress: StepProgress::default(),
         },
         route: post,
-    })
+    })))
 }
 
 fn bank_approach_cost(
@@ -550,7 +548,7 @@ fn session_route(
         Err(nav_planner::router::RouteError::NoPath) => return None,
     };
     let final_route = RoutePath::legacy(Arc::new(route.clone()));
-    Some(RouteOutcome::BankSession {
+    Some(RouteOutcome::BankSession(Box::new(BankSessionOutcome {
         pending: PendingBankFetch {
             steps: fetch.steps.into(),
             dest: to,
@@ -560,5 +558,5 @@ fn session_route(
             progress: StepProgress::default(),
         },
         route,
-    })
+    })))
 }

@@ -308,11 +308,12 @@ impl RouteJob {
             Some(RouteJobOutcome::Route(route)) => {
                 bytes = bytes.checked_add(route.try_retained_bytes()?)?;
             }
-            Some(RouteJobOutcome::Bank {
-                steps,
-                route,
-                final_route,
-            }) => {
+            Some(RouteJobOutcome::Bank(bank)) => {
+                let BankRouteOutcome {
+                    steps,
+                    route,
+                    final_route,
+                } = &**bank;
                 if let Some(route) = route {
                     bytes = bytes.checked_add(route.try_retained_bytes()?)?;
                 }

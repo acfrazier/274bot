@@ -132,9 +132,8 @@ pub(crate) fn route(
         Vec::new()
     };
     let route = match &outcome {
-        crate::RouteOutcome::Routed(route) | crate::RouteOutcome::BankSession { route, .. } => {
-            Some(route)
-        }
+        crate::RouteOutcome::Routed(route) => Some(route),
+        crate::RouteOutcome::BankSession(session) => Some(&session.route),
         crate::RouteOutcome::IncompleteSearch { .. } | crate::RouteOutcome::NoPath => None,
     };
     let assessment = route.map(|route| assess(route, world, admission));

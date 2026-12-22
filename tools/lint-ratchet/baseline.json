@@ -48,10 +48,6 @@
       }
     },
     "host": {
-      "clippy::large_enum_variant": {
-        "non_test": 5,
-        "test": 0
-      },
       "clippy::permissions_set_readonly_false": {
         "non_test": 1,
         "test": 0
@@ -121,12 +117,6 @@
     },
     "script-luau": {
       "unsafe_code": {
-        "non_test": 1,
-        "test": 0
-      }
-    },
-    "vault": {
-      "clippy::large_enum_variant": {
         "non_test": 1,
         "test": 0
       }

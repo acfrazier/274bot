@@ -367,12 +367,12 @@ fn mint_profile_changes(names: &[String], choices: &PrepareChoices) -> Vec<vault
         if let Some(plan) = &choices.raster_plan {
             settings.raster = plan[i];
         }
-        changes.push(VaultChange::Upsert(Profile {
+        changes.push(VaultChange::Upsert(Box::new(Profile {
             username: name.clone(),
             password: name.clone().into(),
             uid: 274_900_000 + i as i32,
             settings,
-        }));
+        })));
     }
     changes
 }

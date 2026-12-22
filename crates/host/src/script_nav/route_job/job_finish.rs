@@ -154,11 +154,10 @@ impl RouteJob {
     ) {
         match outcome {
             RouteJobOutcome::Route(route) => (self.prereq_content_for_route(route), None),
-            RouteJobOutcome::Bank {
-                route, final_route, ..
-            } => {
-                let final_content = self.prereq_content_for_route(final_route);
-                let current_content = route
+            RouteJobOutcome::Bank(bank) => {
+                let final_content = self.prereq_content_for_route(&bank.final_route);
+                let current_content = bank
+                    .route
                     .as_ref()
                     .map(|route| self.prereq_content_for_route(route))
                     .unwrap_or_else(|| final_content.clone());
@@ -203,10 +202,8 @@ impl RouteJob {
             ));
         }
         let final_goal = match outcome {
-            RouteJobOutcome::Route(route)
-            | RouteJobOutcome::Bank {
-                final_route: route, ..
-            } => Some(route.destination()),
+            RouteJobOutcome::Route(route) => Some(route.destination()),
+            RouteJobOutcome::Bank(bank) => Some(bank.final_route.destination()),
             RouteJobOutcome::NoPath => None,
         };
         if let (Some(goals), Some(goal)) = (&self.request.candidate_goals, final_goal) {

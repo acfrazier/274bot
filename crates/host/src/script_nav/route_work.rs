@@ -230,13 +230,9 @@ impl RouteDemand {
 
 pub(super) struct RouteWorkSpec;
 
-#[expect(
-    clippy::large_enum_variant,
-    reason = "A completed result retains its charged inline state without another allocation."
-)]
 pub(super) enum RouteStageResult {
     Continue(Box<RouteJob>),
-    Complete(RouteJobOutput),
+    Complete(Box<RouteJobOutput>),
 }
 
 pub(super) struct RouteWorkJob {
@@ -279,7 +275,7 @@ impl CooperativeJob for RouteWorkJob {
             }
             StepOutcome::Yielded => StepOutcome::Yielded,
             StepOutcome::Completed(output) => {
-                StepOutcome::Completed(RouteStageResult::Complete(output))
+                StepOutcome::Completed(RouteStageResult::Complete(Box::new(output)))
             }
             StepOutcome::Failed(error) => StepOutcome::Failed(error),
         }

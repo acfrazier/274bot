@@ -396,7 +396,7 @@ impl<Io> OperatorSession<Io> {
         }
         self.ensure_writer();
         self.hold_durable(&pending.profile.username);
-        let mut changes = vec![VaultChange::Upsert(pending.profile.clone())];
+        let mut changes = vec![VaultChange::Upsert(Box::new(pending.profile.clone()))];
         if let Some(old) = pending.renamed_from {
             self.hold_durable(&old);
             self.cancel_profile_start(&old);

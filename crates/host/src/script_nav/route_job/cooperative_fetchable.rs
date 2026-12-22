@@ -42,7 +42,7 @@ impl RouteJob {
                 }
                 Some(false) => {
                     let next = if let Some(route) = self.strict_fallback.take() {
-                        self.outcome = Some(RouteJobOutcome::Route(route));
+                        self.outcome = Some(RouteJobOutcome::Route(Box::new(route)));
                         RouteRestoreNext::AssessRoute
                     } else {
                         RouteRestoreNext::Diagnostics

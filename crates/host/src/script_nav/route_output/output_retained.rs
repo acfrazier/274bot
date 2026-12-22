@@ -22,11 +22,13 @@ pub(super) fn route_output_retained_bytes(
     let retained = match &output.outcome {
         RouteJobOutcome::NoPath => return Ok(None),
         RouteJobOutcome::Route(route) => route_outcome_bytes(route, &shared)?,
-        RouteJobOutcome::Bank {
-            steps,
-            route,
-            final_route,
-        } => bank_outcome_bytes(output, steps, route.as_ref(), final_route, &shared)?,
+        RouteJobOutcome::Bank(bank) => bank_outcome_bytes(
+            output,
+            &bank.steps,
+            bank.route.as_ref(),
+            &bank.final_route,
+            &shared,
+        )?,
     };
     Ok(Some(retained))
 }

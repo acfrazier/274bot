@@ -301,16 +301,9 @@ impl EvidenceJob {
     }
 }
 
-#[cfg_attr(
-    feature = "render-diagnostics",
-    expect(
-        clippy::large_enum_variant,
-        reason = "The bounded queue charges inline job storage and avoids one allocation per capture"
-    )
-)]
 enum QueuedRequest {
     Native(EvidenceRequest),
-    Rgba(RgbaEvidenceRequest),
+    Rgba(Box<RgbaEvidenceRequest>),
 }
 
 impl QueuedRequest {
@@ -400,7 +393,7 @@ impl EvidenceWriter {
 
     /// Hand owned RGBA bytes and their raw JSON sidecar to the background thread.
     pub fn submit_rgba(&self, request: RgbaEvidenceRequest) -> EvidenceJob {
-        self.submit_request(QueuedRequest::Rgba(request))
+        self.submit_request(QueuedRequest::Rgba(Box::new(request)))
     }
 
     fn submit_request(&self, request: QueuedRequest) -> EvidenceJob {
@@ -549,11 +542,12 @@ fn complete_dropped_request(
             drop(request);
             EvidenceJob::completed(id, outcome)
         }
-        QueuedRequest::Rgba(RgbaEvidenceRequest {
-            rgba,
-            readback_permit,
-            ..
-        }) => {
+        QueuedRequest::Rgba(request) => {
+            let RgbaEvidenceRequest {
+                rgba,
+                readback_permit,
+                ..
+            } = *request;
             drop(rgba);
             let job = EvidenceJob::completed(id, outcome);
             drop(readback_permit);
@@ -589,7 +583,7 @@ fn worker_loop(inner: Arc<WriterInner>) {
                 (outcome, request.png_path, None)
             }
             QueuedRequest::Rgba(request) => {
-                let (outcome, png_path, permit) = rgba::write_rgba_capture(job.id, request);
+                let (outcome, png_path, permit) = rgba::write_rgba_capture(job.id, *request);
                 (outcome, png_path, Some(permit))
             }
         };

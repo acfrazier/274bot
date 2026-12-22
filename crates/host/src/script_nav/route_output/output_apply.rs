@@ -202,7 +202,7 @@ fn walk_route_parts(
                 return None;
             };
             let (path, custody) = make_compact_route_path(
-                route,
+                *route,
                 lease,
                 output.identity,
                 output.revision,
@@ -211,11 +211,12 @@ fn walk_route_parts(
             );
             Some(Some((path, None, custody)))
         }
-        RouteJobOutcome::Bank {
-            steps,
-            route,
-            final_route,
-        } => {
+        RouteJobOutcome::Bank(bank) => {
+            let BankRouteOutcome {
+                steps,
+                route,
+                final_route,
+            } = *bank;
             let Some(reservation) = reservation else {
                 publish_accepted_route_failure(
                     nav,
@@ -555,10 +556,10 @@ fn settle_completed_route(
     } = meta;
     match (stage, reservation) {
         (RouteStageResult::Complete(output), RouteReservation::Reserved(reservation)) => {
-            apply_route_output(nav, name, output, reservation);
+            apply_route_output(nav, name, *output, reservation);
         }
         (RouteStageResult::Complete(output), RouteReservation::NotNeeded) => {
-            apply_route_output(nav, name, output, None);
+            apply_route_output(nav, name, *output, None);
         }
         (RouteStageResult::Continue(job), RouteReservation::Reserved(Some(reservation))) => {
             retain_route_continuation(nav, job, identity, revision, reservation);

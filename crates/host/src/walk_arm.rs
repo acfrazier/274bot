@@ -201,7 +201,7 @@ pub(crate) fn arm_walk_on_with_prereq(
     } = admit_arm(route);
     let generation = admission.generation;
     match outcome {
-        outcome @ (RouteOutcome::Routed(_) | RouteOutcome::BankSession { .. }) => {
+        outcome @ (RouteOutcome::Routed(_) | RouteOutcome::BankSession(_)) => {
             Ok(latch_found_route(
                 &target,
                 outcome,
@@ -338,7 +338,7 @@ fn search_result_kind(admitted: &RouteAdmission) -> Option<RouteSearchResultKind
         RouteOutcome::NoPath if !admitted.blocked.is_empty() => Some(RouteSearchResultKind::Danger),
         RouteOutcome::NoPath if admitted.refusal.is_some() => Some(RouteSearchResultKind::Refusal),
         RouteOutcome::NoPath => Some(RouteSearchResultKind::NoPath),
-        RouteOutcome::Routed(_) | RouteOutcome::BankSession { .. } => None,
+        RouteOutcome::Routed(_) | RouteOutcome::BankSession(_) => None,
     }
 }
 
@@ -374,14 +374,15 @@ fn latch_found_route(
     crate::admission::log(target.focused, &assessment, false);
     let (route, bank_fetch) = match outcome {
         RouteOutcome::Routed(route) => (Arc::new(route), None),
-        RouteOutcome::BankSession { pending, .. } => (
+        RouteOutcome::BankSession(session) => (
             Arc::clone(
-                pending
+                session
+                    .pending
                     .final_route
                     .legacy_route()
                     .expect("panel route session retains its legacy route"),
             ),
-            Some(pending),
+            Some(session.pending),
         ),
         RouteOutcome::IncompleteSearch { .. } | RouteOutcome::NoPath => unreachable!(),
     };

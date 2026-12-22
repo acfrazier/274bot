@@ -8,9 +8,7 @@ impl RouteJobOutcome {
     pub(in super::super) fn current_route(&self) -> Option<&CompactRoute> {
         match self {
             Self::Route(route) => Some(route),
-            Self::Bank {
-                route, final_route, ..
-            } => Some(route.as_ref().unwrap_or(final_route)),
+            Self::Bank(bank) => Some(bank.route.as_ref().unwrap_or(&bank.final_route)),
             Self::NoPath => None,
         }
     }

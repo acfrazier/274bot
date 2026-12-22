@@ -1,5 +1,5 @@
 use super::*;
-use crate::walk_plan::RouteSearchResultKind;
+use crate::walk_plan::{BankSessionOutcome, RouteSearchResultKind};
 use api::identity::Cancellation;
 use api::identity::WorkIdentity;
 use api::work::InputRevision;
@@ -322,7 +322,8 @@ impl NavBot {
                 });
                 (Arc::new(route), None)
             }
-            RouteOutcome::BankSession { pending, route } => {
+            RouteOutcome::BankSession(session) => {
+                let BankSessionOutcome { pending, route, .. } = *session;
                 log_walk_arm_bot(|| {
                     format!(
                         "publish_route BankSession request_id={request_id} walk_request_id={} \
@@ -340,7 +341,7 @@ impl NavBot {
                     let search_result = match &outcome {
                         RouteOutcome::NoPath => RouteSearchResultKind::NoPath,
                         RouteOutcome::IncompleteSearch { search_result } => *search_result,
-                        RouteOutcome::Routed(_) | RouteOutcome::BankSession { .. } => {
+                        RouteOutcome::Routed(_) | RouteOutcome::BankSession(_) => {
                             unreachable!()
                         }
                     };

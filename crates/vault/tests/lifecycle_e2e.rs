@@ -132,8 +132,8 @@ fn accounts_survive_add_update_delete_close_and_reopen() -> TestResult {
     commit(
         &mut store,
         &[
-            VaultChange::Upsert(account("alice", "first-password", 1)),
-            VaultChange::Upsert(account("bob", "bob-password", 2)),
+            VaultChange::Upsert(Box::new(account("alice", "first-password", 1))),
+            VaultChange::Upsert(Box::new(account("bob", "bob-password", 2))),
         ],
     )?;
     commit(
@@ -144,7 +144,7 @@ fn accounts_survive_add_update_delete_close_and_reopen() -> TestResult {
         &mut store,
         &[
             VaultChange::Remove("bob".into()),
-            VaultChange::Upsert(account("carol", "carol-password", 3)),
+            VaultChange::Upsert(Box::new(account("carol", "carol-password", 3))),
         ],
     )?;
     assert_eq!(
@@ -246,8 +246,8 @@ fn rekeying_locks_out_the_old_passphrase_and_keeps_every_account() -> TestResult
     commit(
         &mut store,
         &[
-            VaultChange::Upsert(account("alice", "alice-password", 1)),
-            VaultChange::Upsert(account("bob", "bob-password", 2)),
+            VaultChange::Upsert(Box::new(account("alice", "alice-password", 1))),
+            VaultChange::Upsert(Box::new(account("bob", "bob-password", 2))),
         ],
     )?;
     drop(store);

@@ -42,7 +42,7 @@ impl<Io> OperatorSession<Io> {
         }
         Ok(self.submit_write(
             ActionKind::SaveProfile,
-            vec![VaultChange::Upsert(profile)],
+            vec![VaultChange::Upsert(Box::new(profile))],
             mirror,
             label,
             assignment_action,
@@ -102,7 +102,7 @@ impl<Io> OperatorSession<Io> {
         Ok(self.submit_write(
             ActionKind::SaveProfile,
             vec![
-                VaultChange::Upsert(profile),
+                VaultChange::Upsert(Box::new(profile)),
                 VaultChange::Remove(old.to_string()),
             ],
             mirror,
