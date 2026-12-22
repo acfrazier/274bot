@@ -214,13 +214,15 @@ class Release(NamedTuple):
     keys: Keys
     luau_opt_in: bool = False
     quester_queue_schema: bool = False
+    loadout_has_unassigned: bool = False
 
 
 SWEEP_031 = Keys(fleet='F2', bot='F3', map='F4', script='F5', chat='F6', log='F7')
 SWEEP_032 = Keys(fleet='F2', bot='F4', map='F6', script='F5', chat='F7', log='F9')
 RELEASES = {
-    '0.3.1': Release(9, SWEEP_031, luau_opt_in=True),
+    '0.3.1': Release(9, SWEEP_031, luau_opt_in=True, loadout_has_unassigned=True),
     '0.3.2': Release(9, SWEEP_032, quester_queue_schema=True),
+    '0.9.0': Release(9, SWEEP_032, quester_queue_schema=True),
 }
 
 
@@ -368,16 +370,19 @@ class Pane:
 
     def select(self, card, badges='[Compiled] [Builtin]'):
         self.key('b')
-        self.until(lambda s: '[Compiled] [Builtin]' in s, 'native picker not visible')
+        self.until(lambda s: 'script — browse' in s, 'native picker not visible')
         selected = re.compile(r'>\s*(?:✓\s+)?' + re.escape(card) + r'\s+' + re.escape(badges))
-        for _ in range(128):
-            screen = self.screen()
-            if selected.search(screen):
-                self.key('Enter')
-                self.until(lambda s: 'script — browse' not in s, 'picker did not close')
-                return
-            self.key('Down')
-            self.until(lambda s: s != screen, 'picker did not advance')
+        for direction in ('Down', 'Up'):
+            for _ in range(128):
+                screen = self.screen()
+                if selected.search(screen):
+                    self.key('Enter')
+                    self.until(lambda s: 'script — browse' not in s, 'picker did not close')
+                    return
+                self.key(direction)
+                time.sleep(0.08)
+                if self.screen() == screen:
+                    break
         raise Failure(f'{self.phase}: missing {badges} card {card}')
 
     def parameter(self, card, setting):
@@ -392,8 +397,8 @@ class Pane:
         for card, setting in CARDS.items():
             self.select(card)
             if self.release.quester_queue_schema and card == 'Quester':
-                self.parameter(card, 'Allow Teleports: true')
-                print(f'{self.phase}: {card}: schema loaded (Allow Teleports: true)', flush=True)
+                self.parameter(card, 'Allow Teleports: On (script opt-in)')
+                print(f'{self.phase}: {card}: schema loaded (Allow Teleports: On (script opt-in))', flush=True)
                 continue
             self.parameter(card, setting)
             idle = re.compile(r'script: idle\s+sel: ' + card + r'\b')
@@ -691,11 +696,12 @@ def auto_settings(p):
 def auto_loadout(p):
     p.key('l')
     p.until(lambda s: '┌loadouts' in s, 'loadouts popup did not open')
-    p.key(*(['Down'] * 5), 'Enter')
+    new_row = 5 if p.release.loadout_has_unassigned else 4
+    p.key(*(['Down'] * new_row), 'Enter')
     time.sleep(0.25)
-    p.key(*(['Up'] * 4), *(['BSpace'] * 25))
+    p.key(*(['Up'] * (new_row - 1)), *(['BSpace'] * 25))
     p.type_text('upgrade')
-    p.key('Tab', 'Tab', 'Tab')
+    p.key(*(['Tab'] * (new_row - 2)))
     p.type_text('Lobster:7')
     p.key('Enter')
     p.until(lambda s: 'selected: upgrade' in s and 'carry item:qty: Lobster:7' in s,
@@ -777,6 +783,8 @@ def auto_writer(args, state, work, password, sock, since):
     p.set_text('mode:', 'profile')
     p.probe('profile', json.dumps(RAW))
     for card, params in CARD_SETUP.items():
+        if p.release.quester_queue_schema and card == 'Quester':
+            continue
         p.select(card)
         for kind, row, value in params:
             if kind == 'text':
