@@ -288,7 +288,7 @@ impl<'js> Scope<'js> {
                 TypedArrayFill::NotArrayBufferView
             });
         }
-        if !is_integer_typed_array_type(ta_type as u32) {
+        if !is_integer_typed_array_type(ta_type) {
             return Ok(TypedArrayFill::NotIntegerTypedArray);
         }
         self.fill_typed_array_bytes(raw_val, max_bytes, fill)
@@ -379,17 +379,19 @@ impl<'js> Scope<'js> {
     }
 }
 
-fn is_integer_typed_array_type(ta_type: u32) -> bool {
+fn is_integer_typed_array_type(ta_type: std::ffi::c_int) -> bool {
+    const UINT8C: i64 = rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_UINT8C as i64;
+    const INT8: i64 = rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_INT8 as i64;
+    const UINT8: i64 = rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_UINT8 as i64;
+    const INT16: i64 = rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_INT16 as i64;
+    const UINT16: i64 = rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_UINT16 as i64;
+    const INT32: i64 = rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_INT32 as i64;
+    const UINT32: i64 = rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_UINT32 as i64;
+    const BIG_INT64: i64 = rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_BIG_INT64 as i64;
+    const BIG_UINT64: i64 = rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_BIG_UINT64 as i64;
+
     matches!(
-        ta_type,
-        rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_UINT8C
-            | rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_INT8
-            | rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_UINT8
-            | rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_INT16
-            | rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_UINT16
-            | rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_INT32
-            | rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_UINT32
-            | rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_BIG_INT64
-            | rquickjs::qjs::JSTypedArrayEnum_JS_TYPED_ARRAY_BIG_UINT64
+        i64::from(ta_type),
+        UINT8C | INT8 | UINT8 | INT16 | UINT16 | INT32 | UINT32 | BIG_INT64 | BIG_UINT64
     )
 }
