@@ -138,7 +138,11 @@ fn accounts_survive_add_update_delete_close_and_reopen() -> TestResult {
     )?;
     commit(
         &mut store,
-        &[VaultChange::Upsert(account("alice", "second-password", 1))],
+        &[VaultChange::Upsert(Box::new(account(
+            "alice",
+            "second-password",
+            1,
+        )))],
     )?;
     commit(
         &mut store,
@@ -193,7 +197,11 @@ fn a_wrong_passphrase_fails_without_touching_the_file() -> TestResult {
         let mut store = Vault::joined(path.clone(), key, binding(), BTreeMap::new()).store();
         commit(
             &mut store,
-            &[VaultChange::Upsert(account("alice", "alice-password", 1))],
+            &[VaultChange::Upsert(Box::new(account(
+                "alice",
+                "alice-password",
+                1,
+            )))],
         )?;
         unlock(&path, PASSPHRASE)?
     };

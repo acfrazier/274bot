@@ -216,7 +216,8 @@ fn unlock_and_seed_profiles(
             Some(existing) => profiles.push(existing.clone()),
             None => {
                 let account = new_account(username, i);
-                if let Err(error) = store.commit(&[VaultChange::Upsert(account.clone())]) {
+                if let Err(error) = store.commit(&[VaultChange::Upsert(Box::new(account.clone()))])
+                {
                     eprintln!(
                         "host-play: could not save profile {username} to vault {}: {error}",
                         vault_path.display()
