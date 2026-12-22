@@ -1542,7 +1542,7 @@ fn run_cells(
     }
     if mode.is_pair() {
         let partner_prefix = if !env.partner_name_prefix.trim().is_empty() {
-            env.partner_name_prefix.clone()
+            env.partner_name_prefix
         } else if start_family.is_some() {
             let tail: String = primary_name_prefix.chars().take(2).collect();
             format!("p{tail}")

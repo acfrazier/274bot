@@ -249,5 +249,5 @@ Paths below are relative to the lostcity-289 content or engine roots.
 - `content/scripts/skill_agility/scripts/agility.rs2:18-43,93-101,123-139`: per-tile movement, exact movement, and forced movement.
 - `engine/src/engine/script/handlers/PlayerOps.ts:359-379,591-600`: arrival delay, `p_delay`, and `STAT_RANDOM`.
 - `content/scripts/skill_combat/scripts/combat.rs2:14-39,63-71`, `configs/combat.dbrow:140-148`, `content/scripts/player/scripts/equip.rs2:244-285`, and `player_melee.rs2:52-57`: unarmed styles, crush damage, zero worn bonuses, and attack interval.
-- Product `crates/host-play/src/admission.rs:419-420`: crossing admission accepts a survivable assessment.
+- Product `crates/host/src/admission.rs:419-420`: crossing admission accepts a survivable assessment.
 - Product `crates/script/src/combat/risk/replay.rs`: named zone grants do not bypass the survivability bound.

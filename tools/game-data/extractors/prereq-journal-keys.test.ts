@@ -69,7 +69,7 @@ function journalProgram(content: string, row: JournalRow) {
 
 const content = revisions.find((revision) => revision.revision === 289)!.content;
 const repository = path.resolve(import.meta.dirname, '../../..');
-const guidesDirectory = path.join(repository, 'crates/script/paths/289');
+const guidesDirectory = path.join(repository, 'crates/script/paths_v2/289');
 const writerDomains = captureProgressWriterDomains(content);
 const rows = extractQuestIdentityFacts(content, 289, writerDomains).rows as JournalRow[];
 const rowsById = new Map(rows.map((row) => [row.id, row]));
@@ -113,9 +113,9 @@ for (const name of fs
             rejectedRules += 1;
             assert.equal(
                 row !== undefined
-                    && row.journal_stage_keys.some((candidate) =>
-                        JSON.stringify([candidate.stage, candidate.all, candidate.any]) === identity,
-                    ),
+                && row.journal_stage_keys.some((candidate) =>
+                    JSON.stringify([candidate.stage, candidate.all, candidate.any]) === identity,
+                ),
                 false,
                 `${name}:${rule.stage} must not emit an unproved key`,
             );

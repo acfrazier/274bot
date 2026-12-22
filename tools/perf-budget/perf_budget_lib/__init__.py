@@ -1,1 +1,0 @@
-"""Domain modules for validating versioned performance receipts."""

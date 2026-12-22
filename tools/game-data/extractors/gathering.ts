@@ -2695,9 +2695,8 @@ export function gatherSites(facts: GatheringFacts, resources: GatherResourceWire
 }
 
 /**
- * The hidden sites' regions per revision, committed beside the 0.2.0 snapshot
- * for the reachability guard (`crates/script/tests/gather_sites_reach.rs`):
- * id -> `[min_x, min_z, max_x, max_z, level]`.
+ * Hidden gather-site regions per revision (`id -> [min_x, min_z, max_x, max_z, level]`),
+ * consumed by local-data builds and nightly staging.
  */
 export const HIDDEN_SITES_FILE = 'tools/game-data/gather-sites-hidden.json';
 export type HiddenSitesRecord = Record<string, number[]>;

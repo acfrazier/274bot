@@ -1,1 +1,0 @@
-"""Helpers for the Grinch live-cell runner: scratch capture, instrumentation and self-tests."""

@@ -29,11 +29,7 @@ pub(super) fn flatbuffers_step(
 }
 
 fn resolve_schema_root(root: &Path) -> Result<PathBuf, String> {
-    let schema_root = if root.join("crates/script-js/schema/isolate.fbs").is_file() {
-        root.join("crates/script-js/schema")
-    } else {
-        root.join("crates/script/schema")
-    };
+    let schema_root = root.join("crates/script-js/schema");
     let schema = schema_root.join("isolate.fbs");
     if !schema.is_file() {
         return Err(format!(

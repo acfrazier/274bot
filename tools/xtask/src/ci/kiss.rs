@@ -24,7 +24,6 @@ pub(super) const KISS_TOOL_PACKAGES: &[&str] = &[
     "tools/lint-ratchet",
     "tools/local-data",
     "tools/nightly",
-    "tools/perf-budget",
     "tools/release",
     "tools/ci",
 ];

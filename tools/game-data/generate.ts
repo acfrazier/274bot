@@ -2685,8 +2685,6 @@ async function generate(spec: Revision, stage: GenerationStage) {
     if (spec.revision !== 377) {
         for (const [file, bytes] of Object.entries(extractGatherCatalogFiles(spec.content, items, bankCatalog))) fs.writeFileSync(path.join(root, 'crates/api/data/game-data', file), bytes);
     }
-    fs.rmSync(path.join(root, 'crates/api/data/game-data/bank-catalog.rs'), { force: true });
-    fs.rmSync(path.join(root, 'crates/api/data/game-data/cook-catalog.rs'), { force: true });
     const shops = extractShopFacts(spec.content, items, spec.revision);
     const shopStock = spec.revision === 377 ? undefined : extractShopStock(spec.content, new Set(items.flatMap((item) => item.alias === null ? [] : [item.alias])));
     const gatherItemNames = new Map<number, string>();

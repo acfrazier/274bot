@@ -101,7 +101,7 @@ from = "host"
 to = "script-js"
 kinds = ["optional", "dev"]
 default_activated = true
-reason = "script-js is optional (feature js) so native-only and luau-only builds exclude V8."
+reason = "script-js is optional (feature js) so native-only and luau-only builds exclude QuickJS."
 
 [[allow]]
 from = "host"
@@ -334,7 +334,7 @@ from = "frontend-core"
 to = "script-js"
 kinds = ["optional"]
 default_activated = true
-reason = "script-js is optional (feature js) so native-only and luau-only builds exclude V8."
+reason = "script-js is optional (feature js) so native-only and luau-only builds exclude QuickJS."
 
 [[allow]]
 from = "frontend-core"
