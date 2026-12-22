@@ -191,8 +191,8 @@ pub struct Sample {
     pub rust_live_bytes: Option<u64>,
     pub snapshot_inflight_bytes: Option<u64>,
     pub snapshot_inflight_capacity: Option<u64>,
-    pub v8_used_bytes: Option<u64>,
-    pub v8_total_bytes: Option<u64>,
+    pub js_used_bytes: Option<u64>,
+    pub js_total_bytes: Option<u64>,
     pub gpu_tracked_bytes: Option<u64>,
     /// Native allocator counters; null when the platform has no supported sampler.
     pub native_allocator: Option<serde_json::Value>,
@@ -216,8 +216,8 @@ impl Sample {
             "rust_live_bytes": self.rust_live_bytes,
             "snapshot_inflight_bytes": self.snapshot_inflight_bytes,
             "snapshot_inflight_capacity": self.snapshot_inflight_capacity,
-            "v8_used_bytes": self.v8_used_bytes,
-            "v8_total_bytes": self.v8_total_bytes,
+            "js_used_bytes": self.js_used_bytes,
+            "js_total_bytes": self.js_total_bytes,
             "gpu_tracked_bytes": self.gpu_tracked_bytes,
             "native_allocator": self.native_allocator,
         })

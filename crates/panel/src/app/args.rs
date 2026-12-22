@@ -84,7 +84,7 @@ pub fn parse_operator_args(
     args: impl IntoIterator<Item = impl AsRef<str>>,
 ) -> Result<PanelArgs, (i32, String)> {
     let (memory_override, args) = parse_memory_override(args)?;
-    let (vault_pass_stdin, args) = parse_vault_pass_flags(args.into_iter().collect::<Vec<_>>())?;
+    let (vault_pass_stdin, args) = parse_vault_pass_flags(args.into_iter().collect::<Vec<_>>());
     let (profile, rest) = frontend_core::launch::parse_profile_args(args)
         .map_err(|msg| (2, format!("panel-play: {msg}")))?;
     if let Some(arg) = rest.into_iter().next() {
@@ -186,7 +186,7 @@ fn parse_flags(
     args: impl IntoIterator<Item = impl AsRef<str>>,
 ) -> Result<(ParsedFlags, Vec<String>), (i32, String)> {
     let (memory_override, args) = parse_memory_override(args)?;
-    let (vault_pass_stdin, args) = parse_vault_pass_flags(args)?;
+    let (vault_pass_stdin, args) = parse_vault_pass_flags(args);
     let (profile, rest) = frontend_core::launch::parse_profile_args(args)
         .map_err(|msg| (2, format!("panel-play: {msg}")))?;
     let (nav_paints, rest) = parse_nav_paints(rest)?;
@@ -323,25 +323,18 @@ fn validate_mode_requirements(
     Ok(())
 }
 
-/// Consumes `--vault-pass-stdin` and rejects the removed `--vault-pass`
-/// (either spelling) without echoing its value.
-fn parse_vault_pass_flags(args: Vec<String>) -> Result<(bool, Vec<String>), (i32, String)> {
+/// Consumes `--vault-pass-stdin`.
+fn parse_vault_pass_flags(args: Vec<String>) -> (bool, Vec<String>) {
     let mut from_stdin = false;
     let mut rest = Vec::with_capacity(args.len());
     for arg in args {
-        if frontend_core::launch::is_removed_passphrase_flag(&arg) {
-            return Err((
-                2,
-                frontend_core::launch::removed_passphrase_flag_error("panel-play"),
-            ));
-        }
         if arg == "--vault-pass-stdin" {
             from_stdin = true;
         } else {
             rest.push(arg);
         }
     }
-    Ok((from_stdin, rest))
+    (from_stdin, rest)
 }
 
 #[derive(Debug, Default)]

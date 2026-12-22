@@ -132,7 +132,7 @@ fn parent() {
         let text = serde_json::to_string_pretty(&all).expect("the runs serialize");
         std::fs::write(&out, text).expect("write V8_POOL_AB_OUT");
     }
-    println!("\nPASS v8 pool A/B: the shared isolate holds less V8 heap for the same fleet");
+    println!("\nPASS js pool A/B: the shared isolate holds less V8 heap for the same fleet");
 }
 
 /// Run one arm of one fleet in a fresh process and read its result row.
@@ -176,9 +176,9 @@ fn median(runs: &[Value], pointer: &str) -> f64 {
 const MEMORY_ROWS: [(&str, &str, f64); 10] = [
     ("RSS growth, loaded", "/rss_loaded_kb", 1024.0),
     ("RSS growth, after full GC", "/rss_collected_kb", 1024.0),
-    ("V8 used_heap_size, loaded", "/loaded/used_heap_size", MIB),
+    ("JS used_heap_size, loaded", "/loaded/used_heap_size", MIB),
     (
-        "V8 used_heap_size, after full GC",
+        "JS used_heap_size, after full GC",
         "/collected/used_heap_size",
         MIB,
     ),

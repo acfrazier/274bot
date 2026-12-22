@@ -1,8 +1,8 @@
-//! Quest records exposed to JS/catalog scripts, built from selected content and Quester v2 docs.
+//! Quest records exposed to JS/catalog scripts, built from selected content and Quester docs.
 
 use api::game_data::{QuestIdentityRow, SelectedGameData};
-use script::quester_v2::registry::bundled_quest;
-use script::quester_v2::schema::QuestDoc;
+use script::quester::registry::bundled_quest;
+use script::quester::schema::QuestDoc;
 
 /// Content ids that rs2b0t names differently (`AccountLeveler/dragons.ts:8`).
 const RS2B0T_IDS: [(&str, &str); 1] = [("fortress", "blackknight")];

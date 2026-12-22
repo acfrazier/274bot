@@ -42,21 +42,21 @@ fn account_store_isolates_drafts_filters_and_policies_across_account_switches() 
 fn live_quester_view_reads_strictly_per_account() {
     let a = "fc_quester_ui_test_a";
     let b = "fc_quester_ui_test_b";
-    script::quester_v2::clear_ui_state(a);
-    script::quester_v2::clear_ui_state(b);
+    script::quester::clear_ui_state(a);
+    script::quester::clear_ui_state(b);
 
-    script::quester_v2::publish_ui_state(
+    script::quester::publish_ui_state(
         a,
-        script::quester_v2::QuesterUiSnapshot {
+        script::quester::QuesterUiSnapshot {
             active_quest_display: Some("Cook's Assistant".to_owned()),
             current_task: "Talk Cook".to_owned(),
             running: true,
             ..Default::default()
         },
     );
-    script::quester_v2::publish_ui_state(
+    script::quester::publish_ui_state(
         b,
-        script::quester_v2::QuesterUiSnapshot {
+        script::quester::QuesterUiSnapshot {
             active_quest_display: Some("Dragon Slayer".to_owned()),
             current_task: "Combat Elvarg".to_owned(),
             running: true,
@@ -84,8 +84,8 @@ fn live_quester_view_reads_strictly_per_account() {
     assert!(view_b.neural_combat);
     assert_eq!(view_b.preflight_shortages.len(), 1);
 
-    script::quester_v2::clear_ui_state(a);
-    script::quester_v2::clear_ui_state(b);
+    script::quester::clear_ui_state(a);
+    script::quester::clear_ui_state(b);
 }
 
 #[test]

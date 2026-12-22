@@ -87,8 +87,8 @@ Offline proofs (allocation, ABI, thinness, schemas) belong to
 5. Run `--check-map`, `--self-test`, and
    `--paths <a changed file> <the test file>`; expect exit `0`.
 
-`map.toml` has real rows to copy, for example the `host.quester-v2-*` cells for
-`crates/script/src/quester_v2/**`.
+`map.toml` has real rows to copy, for example the `host.quester-*` cells for
+`crates/script/src/quester/**`.
 
 ## Run cells
 

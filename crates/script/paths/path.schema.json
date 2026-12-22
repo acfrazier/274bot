@@ -1,0 +1,1360 @@
+{
+  "$defs": {
+    "AcquireMethod": {
+      "description": "Optional caller method filter for [`SourceSet`] acquisition.",
+      "enum": [
+        "auto",
+        "bank",
+        "shop",
+        "ground",
+        "gather",
+        "craft"
+      ],
+      "type": "string"
+    },
+    "GearSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "forbid_slots": {
+          "default": [],
+          "description": "Worn-slot ids that must stay empty (e.g. `[\"righthand\", \"torso\"]`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "locked_slots": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Map of worn-slot id (e.g. `\"lefthand\"`, `\"righthand\"`) -> item alias/name.",
+          "type": "object"
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GearStyle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
+    },
+    "GearStyle": {
+      "description": "Combat style that guides weapon, ammo, and armour scoring.",
+      "enum": [
+        "melee",
+        "ranged",
+        "magic",
+        "unarmed"
+      ],
+      "type": "string"
+    },
+    "QuestItemReq": {
+      "additionalProperties": false,
+      "properties": {
+        "item": {
+          "type": "string"
+        },
+        "method": {
+          "$ref": "#/$defs/AcquireMethod",
+          "default": "auto"
+        },
+        "optional": {
+          "default": false,
+          "type": "boolean"
+        },
+        "qty": {
+          "default": 1,
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "item"
+      ],
+      "type": "object"
+    },
+    "QuestSequence": {
+      "additionalProperties": false,
+      "description": "One quest-stage block (like Questionable's `QuestSequence`).",
+      "properties": {
+        "comment": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "journal_markers": {
+          "default": [],
+          "description": "Exact substrings from `*_journal.rs2` used to resume mid-quest when varps are not transmitted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "stage": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "stage_max": {
+          "default": null,
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/QuestStep"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "stage",
+        "steps"
+      ],
+      "type": "object"
+    },
+    "QuestStep": {
+      "description": "The step verbs of Quester.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "choices": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "comment": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "continue_only": {
+              "default": false,
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "talk",
+              "type": "string"
+            },
+            "npc": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "npc_id": {
+              "default": null,
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "radius": {
+              "default": 6,
+              "format": "int32",
+              "type": "integer"
+            },
+            "rewind_to": {
+              "default": null,
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "skip_if": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SkipCondition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "tile": {
+              "default": null,
+              "items": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "until_dialog": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "until_item": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "allow_teleports": {
+              "default": null,
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "allow_wilderness": {
+              "default": null,
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "choices": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "comment": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "drop_items": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "id": {
+              "default": null,
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "interact",
+              "type": "string"
+            },
+            "name": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "radius": {
+              "default": 6,
+              "format": "int32",
+              "type": "integer"
+            },
+            "rewind_to": {
+              "default": null,
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "skip_if": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SkipCondition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "target_kind": {
+              "$ref": "#/$defs/TargetKind"
+            },
+            "tile": {
+              "default": null,
+              "items": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "until_chat": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "until_in_area": {
+              "default": null,
+              "items": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "maxItems": 5,
+              "minItems": 5,
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "until_item": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "until_not_in_area": {
+              "default": null,
+              "items": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "maxItems": 5,
+              "minItems": 5,
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "until_qty": {
+              "default": 1,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "target_kind",
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "choices": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "comment": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "item": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "use",
+              "type": "string"
+            },
+            "radius": {
+              "default": 6,
+              "format": "int32",
+              "type": "integer"
+            },
+            "repeat": {
+              "default": null,
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "rewind_to": {
+              "default": null,
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "skip_if": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SkipCondition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "skip_if_missing": {
+              "default": false,
+              "type": "boolean"
+            },
+            "target": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "target_id": {
+              "default": null,
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "target_kind": {
+              "$ref": "#/$defs/TargetKind"
+            },
+            "tile": {
+              "default": null,
+              "items": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "item",
+            "target_kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "allow_wilderness": {
+              "default": null,
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "comment": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "item": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "acquire",
+              "type": "string"
+            },
+            "method": {
+              "$ref": "#/$defs/AcquireMethod",
+              "default": "auto"
+            },
+            "qty": {
+              "default": 1,
+              "format": "int32",
+              "type": "integer"
+            },
+            "skip_if": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SkipCondition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "kind",
+            "item"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "comment": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "food_hp": {
+              "default": null,
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "forbid_slots": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "equip",
+              "type": "string"
+            },
+            "locked_slots": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "default": {},
+              "type": "object"
+            },
+            "min_free_slots": {
+              "default": null,
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "reserved_slots": {
+              "default": null,
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "skip_if": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SkipCondition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "style": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/GearStyle"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "unequip_only": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "budget_ticks": {
+              "default": 600,
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "comment": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kill_count": {
+              "default": 1,
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "combat",
+              "type": "string"
+            },
+            "loot": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "neural": {
+              "default": true,
+              "type": "boolean"
+            },
+            "npc": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "npc_id": {
+              "default": null,
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "radius": {
+              "default": 6,
+              "format": "int32",
+              "type": "integer"
+            },
+            "skip_if": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SkipCondition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "tile": {
+              "default": null,
+              "items": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "allow_teleports": {
+              "default": null,
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "allow_wilderness": {
+              "default": null,
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "comment": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "direct": {
+              "default": false,
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "walk",
+              "type": "string"
+            },
+            "radius": {
+              "default": 2,
+              "format": "int32",
+              "type": "integer"
+            },
+            "rewind_to": {
+              "default": null,
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "skip_if": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SkipCondition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "tile": {
+              "items": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "tile"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "choices": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "comment": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "component_id": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "kind": {
+              "const": "widget",
+              "type": "string"
+            },
+            "make_item_id": {
+              "default": null,
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "make_slot": {
+              "default": null,
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "radius": {
+              "default": 6,
+              "format": "int32",
+              "type": "integer"
+            },
+            "repeat": {
+              "default": null,
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "skip_if": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SkipCondition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "target": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "target_id": {
+              "default": null,
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "target_kind": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TargetKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "tile": {
+              "default": null,
+              "items": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "until_chat": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "component_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "close_modal": {
+              "default": false,
+              "type": "boolean"
+            },
+            "comment": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "wait",
+              "type": "string"
+            },
+            "no_eat": {
+              "default": false,
+              "type": "boolean"
+            },
+            "skip_if": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SkipCondition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "ticks": {
+              "default": 3,
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "until_chat": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "args": {
+              "default": null
+            },
+            "comment": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "handler": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "custom",
+              "type": "string"
+            },
+            "skip_if": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SkipCondition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "kind",
+            "handler"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "comment": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "repeat",
+              "type": "string"
+            },
+            "max_iters": {
+              "default": 20,
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "skip_if": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SkipCondition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/QuestStep"
+              },
+              "type": "array"
+            },
+            "until": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SkipCondition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "kind",
+            "steps"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "comment": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "call",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "skip_if": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SkipCondition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SkillReq": {
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "skill": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "skill",
+        "level"
+      ],
+      "type": "object"
+    },
+    "SkipCondition": {
+      "additionalProperties": false,
+      "description": "Declarative skip condition checked before executing a step.",
+      "properties": {
+        "any": {
+          "default": [],
+          "description": "Optional OR combinator: skip if any sub-condition holds (fields on the\nsame `SkipCondition` object are ANDed together).",
+          "items": {
+            "$ref": "#/$defs/SkipCondition"
+          },
+          "type": "array"
+        },
+        "chat_contains": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "has_item": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "has_qty": {
+          "default": null,
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "in_area": {
+          "default": null,
+          "description": "`[min_x, min_z, max_x, max_z, level]`",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 5,
+          "minItems": 5,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "lacks_item": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "not_in_area": {
+          "default": null,
+          "description": "Skip unless the player is inside `[min_x, min_z, max_x, max_z, level]`.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": 5,
+          "minItems": 5,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "on_level": {
+          "default": null,
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "varp_bit_clear": {
+          "default": null,
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "varp_bit_set": {
+          "default": null,
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "worn_item": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "TargetKind": {
+      "description": "Entity kind for `interact` and `use` steps.",
+      "enum": [
+        "loc",
+        "npc",
+        "ground",
+        "item"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Complete authored quest document (`crates/script/paths/289/<id>.json`).",
+  "properties": {
+    "complete": {
+      "default": 0,
+      "description": "Varp value at which the quest is complete (for linear stage varps).",
+      "format": "int32",
+      "type": "integer"
+    },
+    "complete_bit": {
+      "default": null,
+      "description": "Completion bit index for bitmask varps (e.g. `elemental_workshop_bits` bit 20).",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "display": {
+      "type": "string"
+    },
+    "extra_coins": {
+      "default": 0,
+      "description": "Direct coin fees spent during the quest (boat fares, quest NPC fees).",
+      "format": "int64",
+      "type": "integer"
+    },
+    "food_hp": {
+      "default": null,
+      "description": "Optional upfront food HP budget.",
+      "format": "int32",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "gear": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GearSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional upfront combat gear check."
+    },
+    "id": {
+      "type": "string"
+    },
+    "items": {
+      "default": [],
+      "description": "Whole-quest upfront item manifest verified before walking anywhere.",
+      "items": {
+        "$ref": "#/$defs/QuestItemReq"
+      },
+      "type": "array"
+    },
+    "macros": {
+      "additionalProperties": {
+        "items": {
+          "$ref": "#/$defs/QuestStep"
+        },
+        "type": "array"
+      },
+      "default": {},
+      "description": "Reusable named step sequences expanded at load time via `kind: \"call\"`.",
+      "type": "object"
+    },
+    "members": {
+      "default": false,
+      "type": "boolean"
+    },
+    "min_qp": {
+      "default": 0,
+      "format": "int32",
+      "type": "integer"
+    },
+    "must_keep": {
+      "default": [],
+      "description": "Item aliases or names that must NEVER be deposited or dropped (e.g. `\"iou\"`).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "prereqs": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "reserved_slots": {
+      "default": null,
+      "description": "Backpack slots reserved for quest items/loot when budgeting food.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "sequences": {
+      "description": "Stage-indexed sequences executed in order as quest progress advances.",
+      "items": {
+        "$ref": "#/$defs/QuestSequence"
+      },
+      "type": "array"
+    },
+    "skills": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SkillReq"
+      },
+      "type": "array"
+    },
+    "varp": {
+      "description": "Progress varp name in content (e.g. `\"cookquest\"`, `\"hunt\"`).",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "display",
+    "varp",
+    "sequences"
+  ],
+  "title": "QuestDoc",
+  "type": "object"
+}

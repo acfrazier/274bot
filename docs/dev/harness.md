@@ -1549,7 +1549,7 @@ harness. Build with `memory-profile` for allocation counters, or
 `memory-profile-no-alloc` to use the system allocator directly. The latter leaves
 allocator fields null while retaining real CPU, RSS and tracked GPU samples. The
 memory-profile build also records QuickJS-ng heap usage in the existing
-`v8_*` JSON fields.
+`js_used_bytes`, `js_total_bytes` and `js_heap_samples` JSON fields.
 Unset `BOT_MEMORY_N` for normal interactive use.
 
 ```sh

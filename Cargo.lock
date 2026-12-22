@@ -164,7 +164,6 @@ dependencies = [
  "api",
  "flate2",
  "parking_lot 0.12.5",
- "schemars",
  "serde",
  "serde_json",
  "sha2 0.10.9",

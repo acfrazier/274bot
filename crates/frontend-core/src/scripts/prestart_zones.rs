@@ -1,4 +1,4 @@
-//! Pre-start zone disclosure cache for Quester (v2 delegates danger/wilderness gating
+//! Pre-start zone disclosure cache for Quester (it delegates danger/wilderness gating
 //! directly to card travel toggles and upfront preflight).
 
 use crate::quester_paths::quester_registry_revision;

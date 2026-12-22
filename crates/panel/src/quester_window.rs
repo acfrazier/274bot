@@ -8,8 +8,8 @@ use std::path::Path;
 
 use dear_imgui_rs::{Condition, Ui, WindowFlags};
 use frontend_core::scripts::{
-    available_quester_v2_quests, live_quester_view, truncate_task_label, CardSource,
-    CompiledCardId, QuesterLiveView, ScriptRunState,
+    available_quester_quests, live_quester_view, truncate_task_label, CardSource, CompiledCardId,
+    QuesterLiveView, ScriptRunState,
 };
 use serde_json::Value;
 
@@ -297,7 +297,7 @@ fn draw_quest_picker(
     }
     let needle = search.trim().to_ascii_lowercase();
     let mut added = false;
-    for (id, display) in available_quester_v2_quests() {
+    for (id, display) in available_quester_quests() {
         if !needle.is_empty()
             && !id.to_ascii_lowercase().contains(&needle)
             && !display.to_ascii_lowercase().contains(&needle)

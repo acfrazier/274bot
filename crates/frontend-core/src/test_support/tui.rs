@@ -100,12 +100,12 @@ pub fn remove_saved_profile<Io>(core: &mut OperatorSession<Io>, username: &str) 
         .expect("rewrite the vault");
 }
 
-/// Ids of the process-wide Quester folder rows (v2 bundles all quests directly).
+/// Ids of the process-wide Quester folder rows (all quests are bundled).
 pub fn quester_folder_path_ids() -> Vec<String> {
     Vec::new()
 }
 
-/// Ids of the process-wide Quester draft rows (v2 has no draft gate).
+/// Ids of the process-wide Quester draft rows (there is no draft gate).
 pub fn quester_draft_path_ids() -> Vec<String> {
     Vec::new()
 }

@@ -171,11 +171,6 @@ fn apply_flags(
 ) -> Result<(), String> {
     let mut it = rest.into_iter();
     while let Some(arg) = it.next() {
-        if frontend_core::launch::is_removed_passphrase_flag(&arg) {
-            return Err(frontend_core::launch::removed_passphrase_flag_error(
-                "tui-play",
-            ));
-        }
         if matches!(arg.as_str(), "--help" | "-h") {
             return Err("usage".into());
         }

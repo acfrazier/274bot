@@ -1,5 +1,5 @@
 //! The start path: gate a progress request against the seat's live state,
-//! resolve the bundled v2 `QuestDoc`, and submit the bounded preparation job.
+//! resolve the bundled `QuestDoc`, and submit the bounded preparation job.
 
 use super::submission::{submit_progress, ProgressSubmission};
 use super::*;
@@ -84,7 +84,7 @@ fn prepare_progress_request(
     let doc = if prep.journal_only {
         None
     } else {
-        let Some(doc) = crate::quester_v2::registry::bundled_quest(prep.quest) else {
+        let Some(doc) = crate::quester::registry::bundled_quest(prep.quest) else {
             refuse_progress_page(seat, prep.token, "unknown-path");
             return None;
         };

@@ -593,12 +593,11 @@ fn map_script_setting(
                     "not one of this parameter's options",
                 ));
             }
-            let value = script::migrate_legacy_setting_value(script, setting, &converted.value);
             mapped.params.push(ParamImport {
                 card: card.assignment.key(),
                 item,
                 setting: setting.to_owned(),
-                value,
+                value: converted.value,
                 note: converted.note,
             });
         }

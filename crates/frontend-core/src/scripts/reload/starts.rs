@@ -314,20 +314,14 @@ impl Scripts {
             }
         };
         let identity = card.identity_key();
-        let bag = match self.merged_profile_bag(
+        let bag = self.merged_profile_bag(
             core,
             profile,
             CardSource::from_script(source),
             &card.name,
             &card.path,
             SchemaRef::new(&card.settings_schema),
-        ) {
-            Ok(bag) => bag,
-            Err(error) => {
-                self.report_demand_failure(profile, &preparation.demand, error);
-                return true;
-            }
-        };
+        );
         let bag = (!bag.is_empty()).then_some(bag);
         let fingerprint = self.js.stored_fingerprint(&identity).map(str::to_owned);
         preparation.stage = StartStage::Ready {

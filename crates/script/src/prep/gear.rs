@@ -22,6 +22,7 @@ mod tests;
 
 /// Combat style that guides weapon, ammo, and armour scoring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum GearStyle {
     Melee,

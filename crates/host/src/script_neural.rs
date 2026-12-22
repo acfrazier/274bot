@@ -209,7 +209,7 @@ impl ScriptNeural<'_> {
         }
     }
 
-    /// Delegate a compiled script's (e.g. Quester v2) combat offer to `NeuralCombatHub`,
+    /// Delegate a compiled script's (e.g. Quester) combat offer to `NeuralCombatHub`,
     /// defaulting to the bundled `"pve"` model when no custom `.rlg` policy is configured.
     fn try_delegate_compiled_combat(
         &self,

@@ -145,16 +145,6 @@ pub(crate) fn reset_vault(
 /// roster name, or the legacy local 274 server for a direct connection.
 pub(crate) const LEGACY_LOCAL_SERVER: &str = "local-274";
 
-/// Whether `arg` is a removed passphrase flag.
-pub fn is_removed_passphrase_flag(arg: &str) -> bool {
-    host::passphrase::is_removed_flag(arg)
-}
-
-/// The error a removed passphrase flag reports for `program`.
-pub fn removed_passphrase_flag_error(program: &str) -> String {
-    host::passphrase::removed_flag_error(program)
-}
-
 /// Why reading the vault passphrase failed: it could not be asked for or
 /// read (no terminal, closed or unreadable input, a refused new
 /// passphrase). The sentence is the one `host-play` reports.

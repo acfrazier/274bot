@@ -208,7 +208,7 @@ class LiveMapTests(unittest.TestCase):
     def test_wildcard_covers_and_non_test_exact_covers_stay_not_live(self) -> None:
         config = load_map()
         for path in (
-            "crates/script/src/quester_v2/custom_mm_temple_tests.rs",
+            "crates/script/src/quester/custom_mm_temple_tests.rs",
             "Cargo.lock",
         ):
             with self.subTest(path=path):
@@ -231,7 +231,7 @@ class LiveMapTests(unittest.TestCase):
             _git(repo, "branch", "baseline")
             changed = [
                 "crates/host/tests/revision_377_live/menu.rs",
-                "crates/host/tests/quester_v2_pilots_live.rs",
+                "crates/host/tests/quester_pilots_live.rs",
                 "crates/host/tests/revision_377_live/cook.rs",
                 "crates/host/tests/revision_377_live/quantity.rs",
                 "crates/host/tests/revision_377_live/varbit.rs",
@@ -246,7 +246,7 @@ class LiveMapTests(unittest.TestCase):
             plan = make_plan(paths, config)
         selected = {cell.name for cell in plan.cells}
         self.assertIn("host.menu-377-trade-duel-loc-live", selected)
-        self.assertIn("host.quester-v2-cook-bare-engine-q", selected)
+        self.assertIn("host.quester-cook-bare-engine-q", selected)
         self.assertIn("host.receipt-377-cook-raster-live", selected)
         self.assertIn("host.quantity-377-make-x-live", selected)
         self.assertIn("host.varbit-377-known-missing-live", selected)

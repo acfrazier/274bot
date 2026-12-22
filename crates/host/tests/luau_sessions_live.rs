@@ -809,7 +809,7 @@ return {
     assert_eq!(status_missing, ["false", "not-on-tab"]);
 
     let paths = logged_fields(&logs, "l4c:paths");
-    let expected_paths = script::quester_v2::registry::released_paths()
+    let expected_paths = script::quester::registry::released_paths()
         .iter()
         .map(|row| row.id.as_ref())
         .collect::<Vec<_>>()

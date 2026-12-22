@@ -181,24 +181,3 @@ def bootstrap_nav_snapshot(tree: Path, run_dir: Path, build_log: Path, timeout: 
     staging.rename(run_nightly.NAV_SNAPSHOT)
     run_nightly.rmtree(work)
     run_nightly.log(f"nav snapshot ready: {[path.name for path in decoded]}")
-
-
-def apply_274_inventory_overlay(tree: Path) -> None:
-    """Use the pinned-content inventory for the revision-274 nav bake.
-
-    The tested branch's manifest includes a test-only script absent from the
-    pinned 274 content commit. Keep the lane-specific correction in the runner
-    checkout and overlay it only on revision-274 build trees.
-    """
-    if run_nightly.REVISION != "274":
-        return
-    target = tree / "crates" / "nav-planner" / "src" / "required-content-274.tsv"
-    if not run_nightly.NAV_274_REQUIRED_CONTENT.is_file():
-        raise RuntimeError(f"revision-274 nav inventory missing: {run_nightly.NAV_274_REQUIRED_CONTENT}")
-    if not target.is_file():
-        raise RuntimeError(f"tested tree's revision-274 nav inventory missing: {target}")
-    if run_nightly.NAV_274_REQUIRED_CONTENT.read_bytes() != target.read_bytes():
-        run_nightly.shutil.copyfile(run_nightly.NAV_274_REQUIRED_CONTENT, target)
-        run_nightly.log("274: applied pinned-content nav inventory overlay")
-    else:
-        run_nightly.log("274: pinned-content nav inventory overlay already current")

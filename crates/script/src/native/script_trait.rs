@@ -91,7 +91,7 @@ pub trait Script: Send {
     fn neural_combat_token(&self) -> Option<u64> {
         None
     }
-    /// Pending neural PvE combat delegation offer from this compiled script (e.g. Quester v2).
+    /// Pending neural PvE combat delegation offer from this compiled script (e.g. Quester).
     #[cfg(feature = "neural-combat")]
     fn neural_combat_offer(&self) -> Option<crate::neural_combat::NativeCombatNeuralOffer> {
         None

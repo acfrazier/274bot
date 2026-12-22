@@ -39,9 +39,8 @@ pub use profile_args::{parse_profile_args, ProfileArgs, ProfileEnv};
 pub use profile_view::{BoundProfile, ProfileClass};
 pub use progress::{ProgressStage, ProgressUnit, ProgressView};
 pub use vault_passphrase::{
-    is_removed_passphrase_flag, obtain_passphrase, removed_passphrase_flag_error,
-    warn_legacy_passphrase_env, Passphrase, PassphraseError, PassphraseMode, UnlockError,
-    UnlockStage,
+    obtain_passphrase, warn_legacy_passphrase_env, Passphrase, PassphraseError, PassphraseMode,
+    UnlockError, UnlockStage,
 };
 pub(crate) use vault_passphrase::{open_vault_typed, reset_vault};
 

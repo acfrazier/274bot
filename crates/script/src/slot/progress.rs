@@ -6,7 +6,7 @@ pub use crate::preparation::{self, PreparationInput, PreparationKind, PreparedTa
 pub use crate::quest_journal::{
     normalize_journal, title_matches, JournalMachine, JournalRequest, ROOT_289, TITLE_289,
 };
-pub use crate::quester_v2::schema::QuestDoc;
+pub use crate::quester::schema::QuestDoc;
 pub use api::identity::{Cancellation, Scope, SlotKey};
 pub use api::quest_facts::QuestCatalog;
 pub use api::selected::Knowledge;

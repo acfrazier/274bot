@@ -22,10 +22,10 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-#[path = "router_timing/rich_state.rs"]
+#[path = "shared/rich_state.rs"]
 mod rich_state;
 use rich_state::rich_state;
-#[path = "router_timing/live_state.rs"]
+#[path = "shared/live_state.rs"]
 mod live_state;
 use live_state::live_state;
 

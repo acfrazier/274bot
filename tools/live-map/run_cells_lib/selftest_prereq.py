@@ -317,7 +317,7 @@ class PrerequisiteBindingTests(unittest.TestCase):
                     self.prerequisite_env(cell, 47594, 3080)
 
     def test_quest_prerequisites_bind_their_pinned_endpoint(self) -> None:
-        cell = run_cells.resolve_cells(live_map.load_map(), ["host.quester-v2-cook-bare-engine-q"])[0]
+        cell = run_cells.resolve_cells(live_map.load_map(), ["host.quester-cook-bare-engine-q"])[0]
         with tempfile.TemporaryDirectory() as temp:
             with unittest.mock.patch.dict(
                 os.environ, {"ENGINE_Q_DIR": temp}, clear=True

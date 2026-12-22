@@ -327,7 +327,7 @@ impl Scripts {
         }
         self.cancel_queued(profile);
         let card = &prepared.card;
-        let bag = self.prepared_start_bag(core, profile, card)?;
+        let bag = self.prepared_start_bag(core, profile, card);
         #[cfg(any(test, feature = "test-support"))]
         if self.fail_reload_start_for.as_deref() == Some(profile) {
             return Err("injected start failure".into());
@@ -353,11 +353,11 @@ impl Scripts {
     }
 
     fn prepared_start_bag<Io>(
-        &mut self,
-        core: &mut OperatorSession<Io>,
+        &self,
+        core: &OperatorSession<Io>,
         profile: &str,
         card: &script_js::JsCard,
-    ) -> Result<Option<serde_json::Map<String, serde_json::Value>>, String> {
+    ) -> Option<serde_json::Map<String, serde_json::Value>> {
         let bag = self.merged_profile_bag(
             core,
             profile,
@@ -365,8 +365,8 @@ impl Scripts {
             &card.name,
             &card.path,
             crate::scripts::SchemaRef::new(&card.settings_schema),
-        )?;
-        Ok((!bag.is_empty()).then_some(bag))
+        );
+        (!bag.is_empty()).then_some(bag)
     }
 
     /// Replace every warned run still eligible: same identity, the warned

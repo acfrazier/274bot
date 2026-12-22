@@ -327,149 +327,65 @@ scripts end their live step at either boundary.
 
 ### Quester queue and provisioning
 
-Quester uses the ordered `BUNDLED_289` release roster
-(`crates/script/src/quester_v2/registry.rs`), built from the guides in
-`crates/script/paths_v2/289/`.
-Release builds accept only rows with `"status": "qualified"`. Currently, only
-The Restless Ghost is qualified. `quests` selects quest IDs. An empty list
-queues all qualified Paths in roster order. An explicit draft quest or
-priority pick refuses Start with the typed `unqualified-path` reason. The
-reason names every refused guide and the setting that allows them.
-`order_override` prioritizes selected IDs and `skip` excludes IDs.
+The Quester card (`Quester`, category Quests, settings schema 4, which also reads
+schema 3) runs one quest guide per quest, in queue order, for revision 289. The
+bundled guides are the JSON files in `crates/script/paths/289/`. The roster is
+`BUNDLED_289` in `crates/script/src/quester/registry.rs`, and `api.questPaths()`
+lists one row per guide: `id`, `display`, `journal` (true when a sequence carries
+`journal_markers`), `draft` (always `false`: every bundled guide is released) and
+the stage values of its sequences plus `complete`.
 
-The `include_draft_guides` setting (label "Allow unqualified guides", off when
-absent, the key that 0.2.8 saved) lets Start run unqualified guides. With it
-on, explicit `quests` and `order_override` picks start, and an empty `quests`
-list queues every draft guide too. `prepare` then logs one `Warn` line that
-names the unqualified guides (`unqualified_warning`), and the pre-start
-disclosure shows the same text. The quest pickers offer draft rows while it is
-on. Qualification tests can also admit drafts through `host/test-support`,
-which enables `script/test-hooks`.
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `quests` | `[]` | Quest ids to run, in order. A comma-separated string is also accepted. |
+| `allow_wilderness` | `false` | Lets walks and acquisitions enter the Wilderness. |
+| `allow_teleports` | `true` | Lets walks use teleports. |
+| `allow_bank_fetch` | `true` | Lets walks detour to a bank. |
 
-`partner_account` and `gang` are per-account settings, not bulk-copy settings.
-Partner selection uses configured vault identities, including saved accounts
-not currently loaded.
+An empty `quests` list queues nothing, so Start completes at once with the status
+`Queue complete`. A step can override `allow_wilderness` and `allow_teleports` for
+itself. The optional `folder` setting names a directory; a file `<folder>/<id>.json`
+replaces the bundled guide with that id.
 
-A roster row can be unavailable on this server: it carries `name` and an
-end-user `unavailable` reason instead of being released (it may keep its
-authored `file` for validation). The queue keeps such a row blocked with that
-reason and never compiles or starts it; an empty selection leaves it out, and a
-selection of only unavailable quests refuses Start with their reasons. Quest
-pickers list it as non-selectable, and a stored pick shows the reason.
+Start prepares the queue off the game pump. Each id is loaded, its macros are
+expanded and the document is validated against the selected game data: items,
+NPCs, locs, actions, tile levels, worn slots, skills, custom handlers and macro
+names. Start refuses with a typed reason on the `quests` setting:
 
-`crest_gauntlets` is also per-account: `chaos` (the default), `cooking`, or
-`goldsmith`. Runtime account choices are available to quest handlers when a step
-begins, without specializing the shared compiled Path. Omitted saved values use
-`chaos`, and unknown or random values are refused.
+| Reason | Cause |
+| --- | --- |
+| `invalid-quests`, `invalid-quest` | `quests` is not a string array, or holds an empty entry. |
+| `unknown-quest` | The id is neither in the folder nor bundled. |
+| `invalid-quest-doc` | The document fails validation; the message lists every error. |
 
-In the panel, edit these settings in **Script prefs**; in the TUI, use **Params**.
-For The Restless Ghost alone, set `quests` to `priest` while stopped, then Start.
-The embedded index also retains drafted Paths for qualification work.
-`api.questPaths()` lists their metadata, but release Start accepts only explicitly
-qualified rows. Embedding a Path does not qualify it.
-The roster also carries one unavailable row, Haunted Mine, which pickers list
-as non-selectable with its reason.
+The running card handles one guide at a time. It waits for a hydrated login
+snapshot, then runs the guide's preflight: members world, `min_qp`, `prereqs`,
+`skills`, `items`, `gear`, `food_hp` and `extra_coins`. An unknown bank starts one
+bank scan before the verdict. A shortage blocks the run with `preflight-shortage`
+and the joined shortage list; Stop and Start re-run the preflight.
 
-`max_deaths` defaults to **2**, using the Gatherer's `maxDeaths` limit policy:
-two deaths can recover, and the third stops Quester as blocked with a
-maximum-deaths reason. The count spans the queued Paths in one run.
-The additive setting keeps schema version 3; saved records without it receive
-the default. An explicit Start begins a new death allowance.
+The runner reads quest progress from the quest list status, falls back to the
+quest varp, and resumes a mid-quest start from `journal_markers` when the guide
+has any. It runs the sequence whose `stage` range holds the progress value, one
+step at a time. A step whose `skip_if` holds is skipped. When a sequence ends and
+the stage does not change within 20 ticks, the sequence runs again, and a fourth
+failure stops with `stage-did-not-advance`. A stage with no sequence stops with
+`missing-stage`. An action that fails for a lasting reason stops with
+`step-blocked`, unless the step has a `rewind_to` target: a blocked step then jumps
+back to it, at most eight times. When the quest reads as complete, the card moves
+to the next quest.
 
-The pair machinery below is Path-authoring reference (no bundled Beta 2 Path uses
-`partner` yet): Shield of Arrav and Hero's Quest require two accounts explicitly
-running their own Quester in the same Play, with reciprocal partner settings and opposite
-effective gangs. A separate panel or TUI process is not the same Play. The owned
-Arrav journal determines existing membership; an unjoined account must explicitly
-choose its irreversible gang. Conflicting or ambiguous membership blocks before
-either account joins. A completed quest does not enlist a partner.
-Starts and queue order need not match. An account waits up to ten minutes of
-active admission time for its saved partner to Start, become ready and reach
-the same compiled paired Path; expiry parks the Path with
-`partner admission timed out; Stop and Start both accounts`. A peer on an earlier
-solo row or a different Path is not reserved, cancelled or suspended by that wait.
-When a same-Path lease ends before its peer joins, the reservation is released
-without cancelling that peer's run; only joined sides are cancelled.
-Beginning a handoff while the peer is held also waits, without spending failed
-attempts or reserving either account, for up to ten minutes of the actor's active
-time. Expiry parks with
-`partner phase begin timed out after 10 minutes of active time; Stop and Start both accounts`.
+Combat steps hand their fights to neural combat by default; `neural: false`, or a
+neural policy that fails to load, uses the deterministic combat machine. Outside combat the card eats food at low hitpoints and never
+eats `must_keep` or `items` rows. The native status carries one `step` field with
+the active step's summary. The panel and TUI read a per-account snapshot of the
+active quest, stage, step position, remaining steps, preflight shortages and
+queue. The snapshot is cleared on operator Stop, replacement and removal.
 
-Gang proofs belong to the current run, selected content and world. Outside a
-reserved phase, losing readiness clears the cached proof; the same run rereads
-its own Arrav journal before continuing. A transient reserved-phase hold retains
-the role's owned proof without opening a competing journal transaction. Changing
-world or losing the session clears the proof and revokes the phase.
-Saved profile names remain exact vault identities. In-game counterpart matching
-uses the client's account ID, which treats case, spaces and underscores consistently.
-Two saved names for the same in-game account cannot form a pair.
+[Quest paths for contributors](../dev/quest-paths.md) describes the code, and
+[Write a quest guide](../scripting/quest-guides.md) describes the guide format.
 
-Each handoff reserves a finite reciprocal phase and dispatches only the actor's
-own role action. Trades check the configured counterpart and exact unnoted offers
-on both offer and confirmation screens; acceptance clicks do not prove success.
-Both inventories must prove the transfer. Stop, Pause, removal, session loss or a
-failed role revokes both phase-owned action authorities before queued work drains.
-Transient guardian, readiness, welcome and same-session boundary holds retain a
-reserved phase. Either account's hold fences both accounts' phase actions and
-pauses the ten-minute inactivity deadline until both accounts are ready again.
-The phase's total limit remains **sixty minutes of wall-clock time**, including
-all holds; expiry revokes both reservations and parks with
-`pair phase exceeded 60-minute wall-clock limit; Stop and Start both accounts`.
-Death, an actual session loss, or the explicit revokers above still cancel the phase.
-The peer blocks rather than being stopped or automatically restarted; explicitly
-Start both accounts again after inspecting server-side items and quest progress.
-Transfer recovery checks bounded native backpack receipts from the matching active
-reciprocal roles. A missing local shield half is not collected again when its
-counterpart already holds that half or the resulting certificates. Missing,
-stale or mismatched peer evidence remains unknown; it is never treated as an
-empty backpack or replaced with a saved session counter.
-
-A paired waiter, including admission before a lease exists, suspends only its
-own gameplay-wedge clock. The actor's gameplay watchdog and both scheduler
-watchdogs remain live. New observed gameplay from a
-joined role, or a peer bound to the same compiled pair, can extend a phase's
-ten-minute inactivity bound, never its sixty-minute wall-clock total bound.
-Unrelated gameplay, polls and duplicate receipts cannot extend either deadline.
-Retryable trade-start conditions keep the planned transfer and wait for the next
-eligible frame. A trade's own limits (`timeout_ticks`, the waits for the other
-account's accept and for the screen to close, and the cleanup limit) count observed
-game ticks on which the run is driven and its pair is ready: a transient hold
-spends none of them. A failed, still-owned trade enters bounded cleanup, one
-close-modal request, and retains the original failure until screen closure is
-observed and debounced or the cleanup deadline expires. Revoked owners cannot
-send cleanup input.
-
-Miniquest Paths use an owned typed progress reader instead of inventing a quest-tab
-row. The reader runs initially and after advancing steps, and only matching fresh
-run, selected-pin, binding and role evidence is accepted. Nearest-first sequences
-choose the closest uncompleted authored anchor; unknown guards still block selection.
-For `talk`, `interact`, and `use_on`, that anchor is the authored approach `anchor`,
-not an exact `target.tile`. Nearest-first compilation refuses a step without that approach anchor.
-
-A Path's existing preparation worker loads selected gathering data for any
-`gather` step in its preludes, sequences, acquisition recipes or role's
-`progress_reader`. Gang-specific compilation uses that same worker capability.
-
-Progress returned by a completed step must be newer than that step's begin
-stamp and must have the same stamp as its final outcome. These are separate
-checks: matching outcome and progress stamps are required, not stale evidence.
-Future or foreign-run evidence is never accepted.
-
-
-Quester uses the Gatherer's slot-retained recovery lifecycle: watchdog
-recreation and reconnect preserve its death count, consumed chat watermark,
-last quest stand and completion count. An old death
-message does not count again; a new one received during recreation still does.
-The shared slot watchdog walks a displaced Quester back to that stand without
-recreating its instance. If it must recreate the card, Quester rereads server
-quest evidence instead of treating its discarded local step cursor as progress.
-Operator Stop releases retained run memory; Stop/Start begins a fresh budget.
-
-The Quester's no-progress window counts unchanged step boundaries (warn at
-three, block at eight), not time spent paused or held. Pause/Resume, guardian
-holds, reconnect and death reset that window, including ineligible frames
-without an explicit hold callback. This remains distinct from the shared slot's
-wall-clock wedge clock and Gatherer's eligible-gameplay-tick idle bound.
+### Death, random events and bank selection
 
 Rust-native cards and the compatibility clue machine observe death through the
 same death-chat latch. Quester, Sherlock and compatibility clues temporarily
@@ -491,99 +407,6 @@ host guardian handling; this is not a general-purpose decline hook. Ignoring
 Maze or Mime declines the guardian's solve/hold, not the slot's terminal
 `random-trapped` protection if the script is left unheld on the trap square.
 
-Eligibility publishes DONE, READY, or BLOCKED with the requirement's reason.
-A members quest is BLOCKED on a free-to-play world (`quest requires a members
-world`) and while the world's membership is unobserved.
-Item requirements gate a new quest, not an in-progress quest whose hand-ins
-already consumed them. An unread bank is unknown, not an empty bank: a
-`must_have` item blocks only when the pack, the worn items and a bank seen open
-this login together hold less than required. An unseen bank, or one known only
-from the saved record, never blocks, and a worn item counts as carried.
-
-An unobserved quest-list family waits without compiling a Path or sending gameplay
-effects for up to 30 seconds of eligible active time. It admits automatically when
-the family arrives; otherwise it blocks with normal-login recovery instructions.
-Missing individual quest rows and unknown colours remain fail-closed. Excluding
-every selected quest is a blocked queue, not successful completion.
-The existing panel script section and TUI status show the native phase and the
-current wait or refusal reason, including how to resolve it before Stop/Start.
-
-For Paths that do not own their inventory, provisioning checks the pack before
-withdrawing or acquiring supplies. It preserves record items, tools and floats;
-there is no unconditional inventory freshen or deposit sweep. Preparation banks
-only enough unrelated rows for the next withdrawals or acquisition. Completion
-ends in place, and the next queued Path assesses the inventory it inherits.
-An `acquirable` row with `acquire: null` is a best-effort bank withdrawal hint;
-its authored Path steps perform acquisition. Future authored goals are not
-reserved as simultaneous inventory needs, and hints that cannot fit are deferred
-to those steps. Missing `must_have` supplies still block. Tools are preservation
-hints only: missing tools do not cause a scan or withdrawal. An active recipe's
-declared inputs can independently request those items.
-Missing coin and active-loadout carry floats scan an unknown bank and draw
-available stock when it fits; a float that doesn't fit is skipped, since floats
-are optional. Held floats skip that scan. A satisfied float is latched for
-the pass rather than replenished after every dose or meal; death resets those
-latches. Paths marked `owns_inventory` retain their authored inventory steps.
-Automatic coin funding is not provided.
-
-Needs are planned from the account's bank memory. The host keeps one per
-account: the rows of the bank as last seen open, saved through the process
-local-state service into the state database `<state root>/state/state.sqlite3`
-(the state root is `~/.274bot`, resolved once at launch) when the bank closes
-and loaded at login as an advisory hint. Each hint is stored under the account
-and the revision and content it was observed under, so a hint from other
-content is a separate hint: it is neither loaded nor overwritten.
-After a new login the rows stay but
-count only as that hint until the bank is opened again. A bank never seen costs one scan trip,
-and a shortage that only the saved hint predicts costs one verifying trip. A
-shortage in a bank seen open this login is final: a required provisioning item
-blocks in place, and an authored `bank` `withdraw` refuses before any walk with
-the counts (for example `need 300 Coins; held 0, banked 0`); with `partial_ok`
-it refuses only when none of its items is obtainable. The Quester keeps no bank
-table of its own, so Stop/Start and watchdog recreation do not forget what the
-bank held.
-
-Acquisition recipes can call other recipes with `acquire` steps. The compiler
-binds dependencies first and compiles each recipe once, independent of its
-declaration order. A chain can contain at most 32 recipes. A cycle returns
-`recipe-cycle` with the cycle's recipe names. A missing dependency remains
-`unresolved-recipe`; excess nesting returns `recipe-nesting-limit`.
-A scan inside a nested acquisition recipe needs no receipt hand-off: the host
-observes the open bank into the account's bank memory every frame, so later
-children and settlement predicates read the stock the scan saw. This applies to
-authored acquisition steps and loadout provisioning.
-Recipe settlement receives its completed child's outcome, including outcome facts.
-An observed empty bank is known zero stock; missing bank evidence remains unknown.
-Finishing an acquisition outside the bank leaves the memory alone: inventory
-changes do not change bank stock. Cancel or Stop discards pending child evidence;
-the memory belongs to the host, so a recreated Quester reads the same rows.
-
-When an acquisition child fails, parked status retains its recipe and child
-step IDs alongside the failure reason. A settle-timeout park shows the timed-out
-step and its index while keeping the existing runtime reset to the stage's first
-step for retry selection; Start still rereads server quest evidence. Panel and
-TUI consume the same status fields.
-
-Path loadout headers use selected item aliases, such as `rune_scimitar` and
-`4doseprayerrestore`. Compilation builds the display-name rows consumed by
-Loadouts. Ordinary native loadout actions, readiness checks and provisioning
-preserve authored aliases' exact item IDs and stackability even when names
-collide. Combat-kit worn and carried items still resolve by display name.
-Operator overrides remain ordinary display-name Loadouts rows.
-Certificate aliases in either header section are rejected before that conversion;
-the shared display name must not erase a certificate's distinct item identity.
-
-An authored `loadout` step waits for posted inventory and equipment before
-planning bank or equipment actions. A newly observed held carry can satisfy the
-step without an unnecessary withdrawal.
-The wait shows `Waiting for inventory/equipment observation`. It has a
-30-second active-time limit. Missing observations at that limit park the step
-with a `needs-evidence` reason, rather than waiting indefinitely.
-A loadout trip does not close an open bank before its equipment request; the
-Wear interaction closes the bank itself, and an exclusive loadout's Unequip
-of extra worn items closes it the same way on 289. A carry-only loadout
-leaves the bank open for the next bank run to reuse.
-
 Native Quester and Gatherer bank selection chooses the eligible, routable bank
 with the lowest walking-route cost in ticks; teleport grants and held runes do
 not change that ranking. A bank must have usable packed or declared access.
@@ -604,23 +427,6 @@ arguments and grants. Gatherer, acquisition and bank-opening callers share this
 owner. A proven-false gate stays closed, and a strictly reachable candidate wins
 without a journal read. Failed or inconclusive reads do not select a bank.
 The journal and reissue limits do not change. A genuine `NoPath` keeps its detail.
-
-An authored Path bank tile is not an exclusive destination by default:
-`{"tile": [3092, 3242, 0], "source": "author reference"}` still selects the
-cheapest routable bank. Add `"required": true` only when that particular bank
-is necessary. Required tiles must resolve to an eligible named bank with access
-and a successful route; an unmatched or unreachable required bank refuses
-rather than substituting another bank. `"bank": "nearest"` is unchanged.
-
-The native status producer exposes active quest progress under `quest`, its
-name under `display`, queue states, requirement and provisioning details, and
-step/session counters. `required_vs_live` counts skill gates; `required_<skill>`
-and `live_<skill>` carry integer base levels (a missing live field means
-unobserved). `tested_stats_warning` reports absent qualification or levels below
-the recorded profile. An active draft Path adds the short status row
-`draft_status: Untested draft Path`. `journal_lines` is sent only once after a
-fresh read; consumers retain the last received lines. These fields add no
-panel window or TUI pane.
 
 ### Quester combat outcomes
 
@@ -1169,7 +975,6 @@ Without a matching expected-combat handoff, Quester neither settles the step
 nor requests an advancement journal read.
 The runner selects again and retries within the step's bound.
 It does not fight automatically. The Path must supply a reachable combat guard.
-See "Interrupted conversation" in [Write a quest guide](../scripting/quest-guides.md#gaps-waits-and-combat-finish).
 
 A journal transaction
 that loses ownership or becomes transiently busy is retried only after both

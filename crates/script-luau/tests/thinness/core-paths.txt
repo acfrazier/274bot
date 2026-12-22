@@ -129,7 +129,7 @@ script::native::snapshot_source::TileInput <- walkable_out
 script::native_shop::ShopSeatArgs::BuyFromKeeper <- shop_buy_args
 script::neural_combat::NeuralCombatConfig::new <- neural_request
 script::neural_combat::NeuralRipcord <- neural_ripcord
-script::quester_v2::registry::released_paths <- quest_paths
+script::quester::registry::released_paths <- quest_paths
 script::surface::client::SeatClient::await_next_tick <- RunState::await_next_tick
 script::surface::client::SeatClient::queue_interaction <- RunState::queue_interaction
 script::surface::client::SeatClient::queue_walk <- RunState::await_walk

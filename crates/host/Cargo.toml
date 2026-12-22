@@ -188,7 +188,7 @@ name = "native_survival_cure_live"
 required-features = ["live-harness", "test-support"]
 
 [[test]]
-name = "quester_v2_pilots_live"
+name = "quester_pilots_live"
 required-features = ["live-harness", "test-support"]
 
 [[test]]

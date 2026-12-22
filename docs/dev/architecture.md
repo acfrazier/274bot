@@ -191,10 +191,10 @@ product data; candidate inventory exceptions are not. Do not add a hidden graph.
 
 | Crate | Features |
 | --- | --- |
- | `script` | `canvas-raster`: raster, fonts and composition; `path-schema`: Path JSON Schema generation; `neural-combat`: neural combat session types; `test-hooks`: integration-only seams. No JS dependencies. |
+ | `script` | `canvas-raster`: raster, fonts and composition; `path-schema`: Quest document JSON Schema generation; `neural-combat`: neural combat session types; `test-hooks`: integration-only seams. No JS dependencies. |
  | `script-js` | QuickJS-ng (`rquickjs`) isolate, `deno_ast` parsing/transpilation, compat machines, catalog and library, isolate wire schema. `test-hooks`: integration-only isolate seams; `memory-profile`: QuickJS-ng heap and snapshot counters for the host memory harness. |
  | `script-luau` | Luau script surface. `neural-combat` (default): `api.combat.neural`; `test-hooks`: integration-only seams, forwarded from `script`. Builds the Luau VM from source with `mlua` (`luau` and `send`), so it needs a C++17 compiler. |
-| `api` | `path-schema`, `debug-catalog`, `test-hooks` |
+| `api` | `debug-catalog`, `test-hooks` |
 | `vault` | `test-support` (fixture writers over both stores and the directory-sync failure hook; dev-only, never production) |
 | `host` | `js`, `luau` and `neural-combat` (default); `render-diagnostics`, `performance-profile`, `journal-paint-proof`, `lockstep`, `live-harness` (pulls in `scenario`), `memory-profile` and `memory-profile-no-alloc` (the JS-enabled fleet memory harness), `test-support`, `live-probe`, `debug-catalog`, `journal-paint-proof` |
 | `panel` | `js`, `luau` and `neural-combat` (default, forwarded to `frontend-core`), `render-diagnostics`, `memory-profile`, `memory-profile-no-alloc` |
@@ -574,7 +574,6 @@ recovered CPU output advances the generation but keeps its typed fault visible.
 | `contract/route.rs` | retained route plans and borrowed leg views | the traveller materializes only the current leg for transport execution or phase callbacks |
 | `test_support.rs`, `test_support/source_scan.rs` | planner fixture builders and source scanner | test scope plus `test-support` feature gates |
 | `walk_destinations.rs` | shared walk-destination pins | town tiles for WalkTo confirm |
-| `required-content-{274,289}.tsv` | semantic navigation coverage inputs | Quester coverage and nav-coverage facts |
 | `world.rs` | bound world handle | packed collision plus transport graph |
 | `world_state.rs` | search gating facts | fail-closed edge requirements |
 | `zones.rs`, `zones/curated.rs` | exclusion data, spatial index and search exemptions | shared runtime hazard facts |
@@ -863,7 +862,7 @@ exact reach plane. The snapshot query shares the existing footprint,
 force-approach, directional-wall and stand-ranking rules. It does not copy
 the scene, build a second flood, or allocate a temporary stand vector.
 
- The Core crate root holds the data the native modules embed: `paths_v2/289/` (the built-in
+ The Core crate root holds the data the native modules embed: `paths/289/` (the built-in
  Quester guide documents), `fonts/` and `examples/`.
  The JS runtime crate root holds its own data: `crates/script-js/schema/isolate.fbs`
  with its checked-in `crates/script-js/schema/generated` bindings and
@@ -1187,7 +1186,7 @@ snapshot Rust already holds.
 
 | Machine | Card | What it does |
 | --- | --- | --- |
-| Quester (`script/src/quester_v2/`) | `Quester` | Runs built-in quest Paths for revision 289: the Path compiler turns one authored quest document into stage-gated steps, the runner executes them on host verbs (bank, shop, production, gather and combat adapters), and progress resolves from journal evidence. Paths are documented in [quest-paths.md](quest-paths.md). |
+| Quester (`script/src/quester/`) | `Quester` | Runs built-in quest Paths for revision 289: the Path compiler turns one authored quest document into stage-gated steps, the runner executes them on host verbs (bank, shop, production, gather and combat adapters), and progress resolves from journal evidence. Paths are documented in [quest-paths.md](quest-paths.md). |
 | Grinch (`script/src/grinch.rs`) | `Grinch` | Collects selected visible base ground-item IDs inside a same-plane anchor square, deposits selected IDs only, then returns to the exact anchor. |
  | Combat (`script/src/combat/`) | shared machine, no card | One observed-state planner for melee, ranged and magic: prayers, sips and eating. Quester combat steps drive it through the typed Path adapter; Load scripts drive it through `api.combat` sessions (`slot/combat.rs`, `api_combat.rs`, `combat_session.rs`). |
  | Sherlock (`script/src/clue/sherlock.rs` on `script/src/clue/`) | `Sherlock` | Runs clue trails on the one clue step machine, one phase slice each, on the slot's pump thread. The card and the machine both live in `script`: the card lends its observed frame to the machine as the borrowed `clue::scene::Pages` lens and maps the machine's verbs onto the slot's interact queue. The card never creates a JavaScript isolate. |

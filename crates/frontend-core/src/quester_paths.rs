@@ -1,4 +1,4 @@
-//! Durable operator configuration for optional Quester v2 quest folder overrides.
+//! Durable operator configuration for optional Quester quest folder overrides.
 
 use nav_planner::contract::NavLease;
 use std::path::{Path, PathBuf};
@@ -24,7 +24,7 @@ pub(crate) fn quester_registry_revision() -> u64 {
     REGISTRY_REVISION.load(Ordering::Acquire)
 }
 
-/// Persisted host-wide folder source for optional Quester v2 JSON overrides.
+/// Persisted host-wide folder source for optional Quester JSON overrides.
 #[derive(Debug, PartialEq, Eq)]
 pub struct QuesterPathsView {
     enabled: bool,
@@ -196,9 +196,9 @@ impl QuesterPathsController {
             self.settled_reload = Some((request, Err(msg)));
             return Ok(());
         }
-        let count = script::quester_v2::registry::bundled_quest_list().len();
+        let count = script::quester::registry::bundled_quest_list().len();
         self.set_notice(Ok(Arc::from(format!(
-            "Quester v2 ready ({count} bundled quests)."
+            "Quester ready ({count} bundled quests)."
         ))));
         self.settled_reload = Some((request, Ok(())));
         Ok(())

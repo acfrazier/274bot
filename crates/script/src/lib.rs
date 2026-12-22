@@ -54,10 +54,10 @@ pub mod keep_list;
 pub mod loadouts_store;
 pub mod local_state;
 pub mod manifest;
-/// Shared gear, food, inventory juggling, and preflight planners for Quester v2 and scripts.
+/// Shared gear, food, inventory juggling, and preflight planners for Quester and scripts.
 pub mod prep;
 /// Questionable-style thin quest choreography engine backed by shared host capabilities.
-pub mod quester_v2;
+pub mod quester;
 
 pub mod native;
 pub mod native_bank;
@@ -101,10 +101,10 @@ pub use card::{
 pub use ctx::{CompiledTick, DetectedRandom, FindOptions, RandomClaim, ScriptCtx};
 pub use duel_arena::{duel_name, duel_partner_name};
 pub use identity::{
-    card_assignment, card_identity_id, card_identity_key, claim_legacy_overrides,
-    combine_fingerprints, compiled_assignment, compiled_identity_key, file_identity,
-    migrate_legacy_setting_value, migrate_overrides, missing_file_assignment, parse_source_kind,
-    paths_match, raw_sha, source_kind, NOTHING_CHANGED_CATALOG, NOTHING_CHANGED_RELOAD,
+    card_assignment, card_identity_id, card_identity_key, combine_fingerprints,
+    compiled_assignment, compiled_identity_key, file_identity, missing_file_assignment,
+    parse_source_kind, paths_match, raw_sha, source_kind, NOTHING_CHANGED_CATALOG,
+    NOTHING_CHANGED_RELOAD,
 };
 pub use isolated_env::{bot_file, bot_home, rs2b0t_env, IsolatedEnv};
 

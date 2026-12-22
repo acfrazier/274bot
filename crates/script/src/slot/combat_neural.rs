@@ -62,7 +62,7 @@ impl SlotScript {
         }
     }
 
-    /// Pending neural PvE combat offer from a running compiled script (e.g. Quester v2).
+    /// Pending neural PvE combat offer from a running compiled script (e.g. Quester).
     pub fn compiled_neural_offer(&self) -> Option<crate::neural_combat::NativeCombatNeuralOffer> {
         if self.state != RunState::Running {
             return None;

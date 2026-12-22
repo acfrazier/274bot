@@ -9,7 +9,7 @@ publish = false
 # Preserve map order in test-hook fixtures and snapshots.
 test-hooks = ["api/test-hooks", "api/test-support", "serde_json/preserve_order"]
 canvas-raster = ["dep:tiny-skia", "dep:ab_glyph"]
-path-schema = ["dep:schemars", "api/path-schema"]
+path-schema = ["dep:schemars"]
 neural-combat = []
 
 [dependencies]
@@ -36,7 +36,15 @@ api = { path = "../api", features = ["test-support"] }
 allocation-counter = "0.8.1"
 # Snapshot and selected-revision tests use the real client types through the adapter.
 client-adapter = { workspace = true, features = ["test-support"] }
-script = { path = ".", default-features = false, features = ["test-hooks", "path-schema"] }
+script = { path = ".", default-features = false, features = ["test-hooks"] }
+
+[[example]]
+name = "regen_path_schema"
+required-features = ["path-schema"]
+
+[[test]]
+name = "path_schema"
+required-features = ["path-schema"]
 
 [lints]
 workspace = true

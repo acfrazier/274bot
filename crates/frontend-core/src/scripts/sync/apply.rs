@@ -14,9 +14,7 @@ impl Scripts {
     #[cfg(any(feature = "js", feature = "luau"))]
     /// Freeze an Apply-to-all of `source`'s parameters for one card: wall
     /// members already on the card. Unassigned members are skipped; *Apply
-    /// to marked* promotes marked unassigned rows afterwards. Read-only: a
-    /// source that has not used the card yet contributes the legacy
-    /// overrides its first read would migrate, without claiming them.
+    /// to marked* promotes marked unassigned rows afterwards.
     /// Nothing is written until [`Self::apply_settings_sync`].
     pub(crate) fn prepare_settings_sync<Io>(
         &mut self,
@@ -33,7 +31,7 @@ impl Scripts {
                 "waiting for settings copy confirmation from {source}; waiting for Apply or Cancel"
             ))
         });
-        let overrides = self.peek_profile_overrides(core, source, &card, card_name);
+        let overrides = self.current_setting_bag(core, source, &card);
         let mut targets = Vec::new();
         let mut skipped = Vec::new();
         for member in core.members().iter().filter(|m| *m != source) {

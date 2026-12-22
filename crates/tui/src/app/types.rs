@@ -521,7 +521,7 @@ pub struct TuiApp {
         Option<Arc<Result<frontend_core::scripts::QuesterStartZones, String>>>,
     /// Vertical scroll through the complete pre-start disclosure.
     pub(crate) quester_start_zone_scroll: u16,
-    /// Live Quester v2 telemetry for the focused account (strictly per-account).
+    /// Live Quester telemetry for the focused account (strictly per-account).
     pub(crate) quester_live: Option<frontend_core::scripts::QuesterLiveView>,
     /// The operator picked a card in Browse since the last pump: the
     /// binary records it as the focused profile's pending selection.

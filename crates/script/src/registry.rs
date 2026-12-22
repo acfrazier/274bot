@@ -20,7 +20,7 @@ pub enum CardInstallError {
 static CARDS: &[CompiledCard] = &[
     crate::gatherer::CARD,
     crate::grinch::CARD,
-    crate::quester_v2::CARD,
+    crate::quester::CARD,
     crate::clue::sherlock::CARD,
 ];
 

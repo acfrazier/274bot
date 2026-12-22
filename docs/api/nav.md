@@ -308,8 +308,7 @@ pure decoders with embedded game data disabled.
 generated game-data files. Missing files, unreadable files, malformed content,
 and malformed game-data JSON report ordinary I/O or decode errors. The producer
 does not compare source manifests, input fingerprints, cache identities, or
-file digests. `required-content-{274,289}.tsv` remains for Quester and semantic
-nav-coverage; it does not authenticate bake inputs.
+file digests.
 
 ### Payload decoding and lazy paint
 

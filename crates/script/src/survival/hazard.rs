@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 
 /// The Hitpoints value used to evaluate a step's damage formula.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum HazardStat {
     /// A constant formula that uses only `plus`.

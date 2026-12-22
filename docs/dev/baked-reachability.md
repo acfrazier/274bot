@@ -369,9 +369,6 @@ the payloads to source hashes, cache identities, or manifests. `PackId` still
 keeps component and placement keys within the loaded world. Ownership, session,
 generation, causal-evidence, and cancellation fences remain runtime rules.
 
-`required-content-{274,289}.tsv` remains a semantic coverage input for Quester
-and nav-coverage. It is not a bake identity manifest.
-
 The product host has no build dependency on `nav-bake`. It stages only
 `274bot.navpack` and `274bot.navflags` from
 `target/local-data/nav/<revision>/`; the other payloads live in optional pack

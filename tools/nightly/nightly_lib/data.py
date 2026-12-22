@@ -375,8 +375,7 @@ def prepare_build_data(tree: Path, target: Path, build_log: Path,
 
 def prepare_nightly_data(tree: Path, target: Path, build_log: Path,
                          timeout: float | None = None) -> None:
-    """Apply lane-specific inputs and prepare the tree's game data."""
-    run_nightly.apply_274_inventory_overlay(tree)
+    """Prepare the tree's game data."""
     try:
         run_nightly.prepare_build_data(tree, target, build_log, timeout)
     except run_nightly.subprocess.TimeoutExpired:

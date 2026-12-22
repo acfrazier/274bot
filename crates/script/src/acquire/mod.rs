@@ -121,6 +121,7 @@ impl SourceSet {
 
 /// Optional caller method filter for [`SourceSet`] acquisition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum AcquireMethod {
     #[default]

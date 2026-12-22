@@ -90,7 +90,6 @@ DEFAULT_ROOT = r"C:\274bot-nightly" if IS_WINDOWS else (
 ROOT = Path(os.environ.get("NIGHTLY_ROOT", DEFAULT_ROOT))
 REPO_URL = os.environ.get("NIGHTLY_REPO", "https://github.com/acfrazier/274bot")
 RUNNER_REPO = HERE.parent.parent
-NAV_274_REQUIRED_CONTENT = RUNNER_REPO / "crates" / "nav-planner" / "src" / "required-content-274.tsv"
 PURGED_DATA_DIR = Path(os.environ.get("NIGHTLY_PURGED_DATA_DIR") or str(ROOT / "purged-data"))
 
 

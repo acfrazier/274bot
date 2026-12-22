@@ -63,33 +63,16 @@ impl Session {
     }
 
     #[cfg(feature = "js")]
-    pub fn profile_overrides(
-        &mut self,
-        profile: &str,
-        key: &str,
-        card_name: &str,
-    ) -> Result<Map<String, Value>, String> {
-        let bag = self
-            .scripts
-            .profile_overrides(&mut self.core, profile, key, card_name);
-        self.apply_script_notice();
-        bag
-    }
-
-    #[cfg(feature = "js")]
     pub fn merged_profile_bag(
-        &mut self,
+        &self,
         profile: &str,
         source: CardSource,
         name: &str,
         path: &Path,
         schema: SchemaRef<'_>,
-    ) -> Result<Map<String, Value>, String> {
-        let bag =
-            self.scripts
-                .merged_profile_bag(&mut self.core, profile, source, name, path, schema);
-        self.apply_script_notice();
-        bag
+    ) -> Map<String, Value> {
+        self.scripts
+            .merged_profile_bag(&self.core, profile, source, name, path, schema)
     }
 
     /// Set one parameter on `profile`'s bag through the settings command.

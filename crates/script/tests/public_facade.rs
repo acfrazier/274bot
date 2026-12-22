@@ -43,7 +43,7 @@ fn public_modules_match_the_reviewed_facade() {
         "prereq",
         "production",
         "quest_journal",
-        "quester_v2",
+        "quester",
         "reach",
         "reach_rules",
         "registry",

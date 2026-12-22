@@ -69,7 +69,7 @@ function journalProgram(content: string, row: JournalRow) {
 
 const content = revisions.find((revision) => revision.revision === 289)!.content;
 const repository = path.resolve(import.meta.dirname, '../../..');
-const guidesDirectory = path.join(repository, 'crates/script/paths_v2/289');
+const guidesDirectory = path.join(repository, 'crates/script/paths/289');
 const writerDomains = captureProgressWriterDomains(content);
 const rows = extractQuestIdentityFacts(content, 289, writerDomains).rows as JournalRow[];
 const rowsById = new Map(rows.map((row) => [row.id, row]));

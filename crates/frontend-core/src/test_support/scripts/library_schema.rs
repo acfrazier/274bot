@@ -187,7 +187,7 @@ impl TestSchema {
     /// The built-in Quester card's schema (tests).
     pub fn quester_card() -> Self {
         Self {
-            defs: (script::quester_v2::CARD.schema)().to_vec(),
+            defs: (script::quester::CARD.schema)().to_vec(),
         }
     }
 }
@@ -197,5 +197,5 @@ pub fn unavailable_quest(_id: &str) -> Option<&'static str> {
     None
 }
 
-/// Reset the quester folder registry (no-op in Quester v2).
+/// Reset the quester folder registry (no-op in Quester).
 pub fn reset_quester_registry() {}

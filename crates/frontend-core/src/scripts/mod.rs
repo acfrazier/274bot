@@ -52,7 +52,7 @@ pub use prestart_zones::{
     START_ZONE_UNAVAILABLE_NOTICE,
 };
 pub use quester_ui::{
-    available_quester_v2_quests, live_quester_view, truncate_task_label, QuesterAccountUi,
+    available_quester_quests, live_quester_view, truncate_task_label, QuesterAccountUi,
     QuesterLiveView, QuesterUiStore,
 };
 pub use vocab::{

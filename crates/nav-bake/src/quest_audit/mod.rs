@@ -1,4 +1,4 @@
-//! Offline Quester v2 verifier backed by `rs2vm`, `.jm2` maps, client config, and `nav-planner`.
+//! Offline Quester verifier backed by `rs2vm`, `.jm2` maps, client config, and `nav-planner`.
 
 mod inv_check;
 mod map_check;

@@ -26,17 +26,6 @@ impl<'de> Deserialize<'de> for FactKey {
     }
 }
 
-#[cfg(feature = "path-schema")]
-impl schemars::JsonSchema for FactKey {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        "FactKey".into()
-    }
-
-    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({ "type": "string", "minLength": 1 })
-    }
-}
-
 /// Decode-local string interning for keys, source paths and gap codes.
 /// Drop after preparation: only the returned Arcs then retain their strings.
 #[derive(Default)]
@@ -290,7 +279,7 @@ pub enum QuestGate {
     WindowOrComplete(StageWindow),
 }
 
-/// Active-quest gate bypass supplied by the caller (e.g. Quester v2).
+/// Active-quest gate bypass supplied by the caller (e.g. Quester).
 ///
 /// Only admits `Window` / `WindowOrComplete` gates for the named quest whose
 /// stage window contains `stage` (or any window when `stage` is `None`).
@@ -313,7 +302,6 @@ pub struct ItemAmount {
     pub count: u32,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SkillMinimum {
     pub skill: u8,

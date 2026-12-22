@@ -12,8 +12,7 @@
 //!
 //! The panel additionally has its in-window prompt. `BOT_VAULT_PASS` and
 //! `--vault-pass PASS` are gone with no alias: [`legacy_env_notice`] tells an
-//! operator whose shell still exports the variable that it is ignored, and
-//! [`removed_flag_error`] rejects the flag without echoing the value.
+//! operator whose shell still exports the variable that it is ignored.
 //!
 //! Wiping is best effort. The buffers that carry the passphrase from here are
 //! reserved at [`MAX_PASSPHRASE_BYTES`] up front (input past it is refused, or
@@ -261,18 +260,4 @@ pub fn warn_legacy_env(program: &str) {
     if let Some(notice) = legacy_env_notice(program, |name| std::env::var_os(name)) {
         let _ = writeln!(std::io::stderr(), "{notice}");
     }
-}
-
-/// True for `--vault-pass` and `--vault-pass=VALUE`, the removed flag.
-pub fn is_removed_flag(arg: &str) -> bool {
-    arg == "--vault-pass" || arg.starts_with("--vault-pass=")
-}
-
-/// The error for the removed flag. It never repeats the flag's value.
-pub fn removed_flag_error(program: &str) -> String {
-    format!(
-        "{program}: --vault-pass was removed: a passphrase on the command line is visible to \
-         every local user in the process list. Enter it at the prompt, or pipe it in and pass \
-         --vault-pass-stdin"
-    )
 }

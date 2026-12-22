@@ -422,11 +422,8 @@ impl Scripts {
         prepared: &PreparedLuauFile,
     ) -> Result<(), ScriptStartError> {
         let card = &prepared.card;
-        let identity = card.identity_id();
         let schema = super::super::SchemaRef::new(card.manifest().settings_schema());
-        let overrides = self
-            .profile_overrides(core, &demand.profile, &card.identity_key(), &identity)
-            .map_err(ScriptStartError::refused)?;
+        let overrides = self.current_setting_bag(core, &demand.profile, &card.identity_key());
         super::super::parameter_edit::validate_manifest_profile_settings_for_schema(
             core,
             schema.defs(),

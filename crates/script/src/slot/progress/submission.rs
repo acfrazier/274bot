@@ -1,4 +1,4 @@
-//! The preparation submission: build the quest catalog and bind the v2 `QuestDoc`.
+//! The preparation submission: build the quest catalog and bind the `QuestDoc`.
 
 use super::*;
 

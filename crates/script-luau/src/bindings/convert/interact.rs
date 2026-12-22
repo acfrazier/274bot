@@ -58,7 +58,7 @@ fn walk_options(lua: &Lua, value: &Value) -> Result<WalkOptions, Refusal> {
 }
 
 /// The core walk row of `walk.to` and `walk.near`. The seat client stamps
-/// its request id. Prerequisite grants inherit, as for a JS v2 walk op.
+/// its request id. Prerequisite grants inherit, as for a JS walk op.
 pub(crate) fn walk_request(
     lua: &Lua,
     args: &Args,

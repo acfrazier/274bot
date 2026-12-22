@@ -3,7 +3,6 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use vault::{assignment_key, ScriptAssignment};
 
@@ -128,47 +127,4 @@ pub fn combine_fingerprints(entry_sha: &str, siblings: &[(String, String)]) -> S
         buf.push_str(&sha);
     }
     raw_sha(buf.as_bytes())
-}
-
-/// SmithingBot persisted bar labels: Adamant/Rune → Adamantite/Runite.
-/// Unknown values stay visible. Other cards are untouched.
-pub fn migrate_legacy_setting_value(card_name: &str, id: &str, value: &Value) -> Value {
-    let smithing = card_name == "SmithingBot" || card_name == "Smithing";
-    if !smithing || id != "bar" {
-        return value.clone();
-    }
-    match value.as_str() {
-        Some("Adamant") => Value::String("Adamantite".into()),
-        Some("Rune") => Value::String("Runite".into()),
-        _ => value.clone(),
-    }
-}
-
-pub fn migrate_overrides(card_name: &str, overrides: &Map<String, Value>) -> Map<String, Value> {
-    let mut out = Map::new();
-    for (k, v) in overrides {
-        out.insert(k.clone(), migrate_legacy_setting_value(card_name, k, v));
-    }
-    out
-}
-
-/// Copy a present operator bag into a profile key only once.
-///
-/// An absent operator card has no profile key to claim. A present empty bag
-/// is copied as an empty profile bag. Existing profile keys are unchanged.
-pub fn claim_legacy_overrides(
-    profile: &mut vault::ProfileSettings,
-    key: &str,
-    card_name: &str,
-    legacy: Option<&Map<String, Value>>,
-) {
-    if profile.script_settings.contains_key(key) {
-        return;
-    }
-    let Some(legacy) = legacy else {
-        return;
-    };
-    profile
-        .script_settings
-        .insert(key.to_string(), migrate_overrides(card_name, legacy));
 }

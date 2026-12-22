@@ -55,9 +55,6 @@ where
     };
     let mut it = remaining.into_iter();
     while let Some(arg) = it.next() {
-        if passphrase::is_removed_flag(&arg) {
-            return Err(passphrase::removed_flag_error("host-play"));
-        }
         match arg.as_str() {
             "--vault-pass-stdin" => parsed.pass_stdin = true,
             "--lowmem" => parsed.lowmem = true,

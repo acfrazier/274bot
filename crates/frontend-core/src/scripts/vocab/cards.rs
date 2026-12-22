@@ -26,8 +26,8 @@ impl CompiledCardId {
         self.0
     }
 
-    /// The built-in Quester card (Quester v2).
-    pub const QUESTER: Self = Self(script::quester_v2::CARD.id.0);
+    /// The built-in Quester card (Quester).
+    pub const QUESTER: Self = Self(script::quester::CARD.id.0);
 
     /// Whether this card is the Quester card.
     pub const fn is_quester(self) -> bool {

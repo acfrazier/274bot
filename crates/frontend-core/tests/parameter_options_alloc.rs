@@ -17,7 +17,7 @@ fn events() -> usize {
     CountingAllocator::events()
 }
 fn quest_options_for(stored: serde_json::Value) -> frontend_core::scripts::ParameterOptions {
-    let schema = (script::quester_v2::CARD.schema)();
+    let schema = (script::quester::CARD.schema)();
     let quests = schema
         .iter()
         .find(|field| field.id == "quests")

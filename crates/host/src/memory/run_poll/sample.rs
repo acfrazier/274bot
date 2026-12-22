@@ -4,8 +4,8 @@ use super::*;
 pub(super) struct SampleReads {
     allocs: (u64, u64, u64),
     metrics: Vec<serde_json::Value>,
-    v8_live: u64,
-    v8_sampled: u64,
+    js_live: u64,
+    js_sampled: u64,
     gpu: client_adapter::profiling::GpuBytes,
 }
 
@@ -13,17 +13,17 @@ impl SampleReads {
     fn read() -> Self {
         let allocs = rust_allocator_counts();
         let metrics = script_js::runtime::memory_profile::snapshots();
-        let v8_live = sum_metric(&metrics, "v8_live");
-        let v8_sampled = metrics
+        let js_live = sum_metric(&metrics, "js_live");
+        let js_sampled = metrics
             .iter()
-            .filter(|m| m["v8_live"] == 1 && m["v8_heap_samples"].as_u64().unwrap_or(0) > 0)
+            .filter(|m| m["js_live"] == 1 && m["js_heap_samples"].as_u64().unwrap_or(0) > 0)
             .count() as u64;
         let gpu = client_adapter::profiling::gpu_bytes();
         Self {
             allocs,
             metrics,
-            v8_live,
-            v8_sampled,
+            js_live,
+            js_sampled,
             gpu,
         }
     }
@@ -101,8 +101,8 @@ impl Run {
             rust_live_bytes: counted.then_some(live_bytes),
             snapshot_inflight_bytes: Some(sum("snapshot_inflight_bytes")),
             snapshot_inflight_capacity: Some(sum("snapshot_inflight_capacity")),
-            v8_used_bytes: (reads.v8_live == reads.v8_sampled).then(|| sum("v8_used_bytes")),
-            v8_total_bytes: (reads.v8_live == reads.v8_sampled).then(|| sum("v8_total_bytes")),
+            js_used_bytes: (reads.js_live == reads.js_sampled).then(|| sum("js_used_bytes")),
+            js_total_bytes: (reads.js_live == reads.js_sampled).then(|| sum("js_total_bytes")),
             gpu_tracked_bytes: Some(reads.gpu.buffers + reads.gpu.textures),
             native_allocator: native_allocator_sample(),
         }
@@ -270,8 +270,8 @@ fn render_diagnostics_fields(value: &mut serde_json::Value) {
 
 /// V8 isolate counts, sample age, and script tick counters.
 fn v8_sample_fields(value: &mut serde_json::Value, reads: &SampleReads) {
-    value["v8_live_isolates"] = reads.v8_live.into();
-    value["v8_sampled_isolates"] = reads.v8_sampled.into();
+    value["v8_live_isolates"] = reads.js_live.into();
+    value["v8_sampled_isolates"] = reads.js_sampled.into();
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -279,7 +279,7 @@ fn v8_sample_fields(value: &mut serde_json::Value, reads: &SampleReads) {
     value["v8_max_sample_age_ms"] = reads
         .metrics
         .iter()
-        .filter(|m| m["v8_live"] == 1)
+        .filter(|m| m["js_live"] == 1)
         .filter_map(|m| m["v8_updated_ms"].as_u64())
         .map(|t| now_ms.saturating_sub(t))
         .max()

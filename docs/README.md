@@ -25,7 +25,6 @@ it, or work on its code.
 | Let a neural policy fight for your bots | [Fight with a neural policy](manual/neural-combat.md) |
 | Send bots across the map | [Navigation](api/nav.md) |
 | Upgrade saved state to 0.3.2 | [Upgrading to 0.3.2](../FIRST-START.md#upgrading-to-032) |
-| Upgrade from 0.1.9.1 or read earlier release changes | [Upgrade guide](upgrade-0.2.0.md) |
 | See what changed in each release | [CHANGELOG](../CHANGELOG.md) |
 | Look up a word | [Glossary](manual/glossary.md) |
 

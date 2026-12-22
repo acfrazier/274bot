@@ -42,7 +42,6 @@ impl PairQuest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct AccountKey(pub Arc<str>);
 impl std::borrow::Borrow<str> for AccountKey {
@@ -51,20 +50,17 @@ impl std::borrow::Borrow<str> for AccountKey {
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
 pub enum Gang {
     Phoenix,
     BlackArm,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PartnerRole {
     pub id: FactKey,
     pub gang: Gang,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PartnerDeclaration {
     pub protocol: FactKey,

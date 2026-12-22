@@ -1,4 +1,4 @@
-//! Per-account Quester v2 UI state & live snapshot bridge for Panel and TUI.
+//! Per-account Quester UI state & live snapshot bridge for Panel and TUI.
 //!
 //! Strictly keys every piece of UI state (queue draft, travel toggles, search
 //! filter, minimize/collapse state) by account name in a `BTreeMap` so
@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::{CompiledCardId, Scripts};
 use crate::session::OperatorSession;
 
-/// Live Quester v2 telemetry for one account, projected from `script::quester_v2`.
+/// Live Quester telemetry for one account, projected from `script::quester`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct QuesterLiveView {
     pub active_quest_id: Option<String>,
@@ -137,9 +137,9 @@ fn hydrate_from_bag(ui: &mut QuesterAccountUi, bag: &serde_json::Map<String, Val
         .unwrap_or(true);
 }
 
-/// Read live Quester v2 state strictly for `account`.
+/// Read live Quester state strictly for `account`.
 pub fn live_quester_view(account: &str) -> Option<QuesterLiveView> {
-    let snap = script::quester_v2::read_ui_state(account)?;
+    let snap = script::quester::read_ui_state(account)?;
     Some(QuesterLiveView {
         active_quest_id: snap.active_quest_id,
         active_quest_display: snap.active_quest_display,
@@ -157,9 +157,9 @@ pub fn live_quester_view(account: &str) -> Option<QuesterLiveView> {
     })
 }
 
-/// Bundled Quester v2 `(id, display)` catalog for UI quest pickers.
-pub fn available_quester_v2_quests() -> Vec<(String, String)> {
-    script::quester_v2::registry::bundled_quest_list()
+/// Bundled Quester `(id, display)` catalog for UI quest pickers.
+pub fn available_quester_quests() -> Vec<(String, String)> {
+    script::quester::registry::bundled_quest_list()
 }
 
 /// Truncate one task row to Questionable's compact 44-character display width.

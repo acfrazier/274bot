@@ -45,7 +45,7 @@ fn resolve_parameter_options_inner(
     let source = SettingView::new(def).options_from();
     let gather = match source {
         Some(OptionsSource::ReleasedPaths | OptionsSource::ReleasedPathOrder) => {
-            return Ok(resolve_bundled_v2_options(def, bag));
+            return Ok(resolve_bundled_options(def, bag));
         }
         Some(
             OptionsSource::GatherSites
@@ -91,12 +91,12 @@ fn resolve_parameter_options_inner(
     Ok(options)
 }
 
-fn resolve_bundled_v2_options(
+fn resolve_bundled_options(
     def: &script::SettingDef,
     bag: &serde_json::Map<String, Value>,
 ) -> ParameterOptions {
     let mut options = ParameterOptions::default();
-    for (id, label) in script::quester_v2::registry::bundled_quest_list() {
+    for (id, label) in script::quester::registry::bundled_quest_list() {
         options.values.push(id);
         options.labels.push(label);
     }

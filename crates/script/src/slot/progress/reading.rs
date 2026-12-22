@@ -1,4 +1,4 @@
-//! The `Reading` phase of a progress attempt backed by Quester v2 `QuestDoc`.
+//! The `Reading` phase of a progress attempt backed by Quester `QuestDoc`.
 
 use super::failure::error_reason;
 use super::*;
@@ -67,7 +67,7 @@ fn resolve_colour_row(
     })
 }
 
-fn seq_matches_journal(seq: &crate::quester_v2::schema::QuestSequence, normalized: &str) -> bool {
+fn seq_matches_journal(seq: &crate::quester::schema::QuestSequence, normalized: &str) -> bool {
     !seq.journal_markers.is_empty()
         && seq
             .journal_markers

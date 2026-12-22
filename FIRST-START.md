@@ -209,12 +209,6 @@ the terminal. See the
 For the steps to reach 0.3.2, read [Upgrading to 0.3.2](#upgrading-to-032) and,
 from an older version, [Upgrading to 0.3.1](#upgrading-to-031).
 
-To upgrade from 0.1.9.1 to 0.2.0, read "Upgrading from 0.1.9.1" in the release
-notes. The same text is in `CHANGELOG.md` in the repository and in the
-[upgrade guide](https://github.com/acfrazier/274bot/blob/main/docs/upgrade-0.2.0.md).
-Server profiles, the vault passphrase prompt, local engine paths, self-baked
-navigation packs and the graphics defaults changed.
-
 ## Build from source
 
 To build 274bot yourself or use your own game server, see

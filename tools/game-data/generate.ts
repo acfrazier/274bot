@@ -2671,14 +2671,11 @@ async function generate(spec: Revision, stage: GenerationStage) {
     const talkKey = extractTalkKeyFacts(spec.content, objModule.default.configs);
     const trioGivers = extractTrioGiversFacts(spec.content, spec.revision);
 
-    const bankNpcEvidence = extractNpcBankAccesses(spec.content);
-    const bankNpcAccesses = bankNpcEvidence.rows;
+    const bankNpcAccesses = extractNpcBankAccesses(spec.content).rows;
     const bankCatalog = extractBankCatalog(spec.content, bankNpcAccesses);
     const bankPlacements = extractBankPlacements(spec.content, bankCatalog, bankNpcAccesses);
     const bankNpcFile = path.join(path.dirname(spec.output), String(spec.revision), 'bank_npcs.json');
-    const bankNpcRefusalsFile = path.join(path.dirname(spec.output), String(spec.revision), 'bank_npc_refusals.json');
     fs.writeFileSync(bankNpcFile, `${JSON.stringify({ schema: 1, revision: spec.revision, facts: { rows: bankNpcAccesses } }, null, 2)}\n`);
-    fs.writeFileSync(bankNpcRefusalsFile, `${JSON.stringify({ schema: 1, revision: spec.revision, facts: { refusals: bankNpcEvidence.refusals } }, null, 2)}\n`);
     if (spec.revision !== 377) fs.writeFileSync(path.join(root, 'crates/api/data/game-data/bank-catalog.json'), bankCatalogJson(bankCatalog));
     const cookSurfaces = extractCookSurfaces(spec.content);
     if (spec.revision !== 377) fs.writeFileSync(path.join(root, 'crates/api/data/game-data/cook-catalog.json'), cookCatalogJson());
@@ -2767,7 +2764,6 @@ async function generate(spec: Revision, stage: GenerationStage) {
         ],
         gathering: gathering.summary,
         recipes: recipes && { recipes: recipes.recipes.length, harvests: recipes.harvests.length, shops: recipes.shops.length },
-        bank_npc_refusals: { output: path.relative(root, bankNpcRefusalsFile), rows: bankNpcEvidence.refusals },
         cook_surfaces: cookSurfaces.facts.rows.length,
     };
 }

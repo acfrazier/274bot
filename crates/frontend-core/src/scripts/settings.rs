@@ -238,93 +238,6 @@ impl Scripts {
         Ok(())
     }
     #[cfg(any(feature = "js", feature = "luau"))]
-    /// Copy a present operator bag into the profile once, without replacing a
-    /// profile bag that another writer already created.
-    fn claim_operator_for<Io>(
-        &mut self,
-        core: &mut OperatorSession<Io>,
-        profile: &str,
-        key: &str,
-        card_name: &str,
-    ) -> Result<(), String> {
-        if core
-            .vault()
-            .and_then(|vault| vault.get(profile))
-            .is_some_and(|row| row.settings.script_settings.contains_key(key))
-        {
-            return Ok(());
-        }
-        if let Err(error) = self.operator_settings_ready() {
-            if self.operator_settings_error.as_deref() != Some(&error) {
-                self.operator_settings_error = Some(error.clone());
-                self.show(error.clone());
-            }
-            return Err(error);
-        }
-        let source = script::parse_source_kind(key.split(':').next().unwrap_or("catalog"))
-            .unwrap_or(script::ScriptSource::Catalog);
-        let Some(operator_bag) = self.operator_overrides_for(source, card_name) else {
-            return Ok(());
-        };
-        self.upsert_profile_settings(
-            core,
-            profile,
-            ArmMirror::none(),
-            "operator claim",
-            |settings| {
-                script::claim_legacy_overrides(
-                    settings,
-                    key,
-                    card_name,
-                    Some(operator_bag.as_ref()),
-                );
-            },
-        )?;
-        Ok(())
-    }
-
-    #[cfg(any(feature = "js", feature = "luau"))]
-    /// `profile`'s overrides bag for the card `key`, claiming a present
-    /// operator bag into the profile on first use. Reads that must not write
-    /// use [`Self::peek_profile_overrides`].
-    pub fn profile_overrides<Io>(
-        &mut self,
-        core: &mut OperatorSession<Io>,
-        profile: &str,
-        key: &str,
-        card_name: &str,
-    ) -> Result<Map<String, Value>, String> {
-        self.claim_operator_for(core, profile, key, card_name)?;
-        Ok(self.peek_profile_overrides(core, profile, key, card_name))
-    }
-
-    #[cfg(any(feature = "js", feature = "luau"))]
-    /// Read profile overrides or, before a claim, the migrated operator bag.
-    /// Writes nothing and queues nothing.
-    pub fn peek_profile_overrides<Io>(
-        &self,
-        core: &OperatorSession<Io>,
-        profile: &str,
-        key: &str,
-        card_name: &str,
-    ) -> Map<String, Value> {
-        let Some(row) = core.vault().and_then(|vault| vault.get(profile)) else {
-            return Map::new();
-        };
-        match row.settings.script_settings.get(key) {
-            Some(own) => own.clone(),
-            None => self
-                .operator_overrides_for(
-                    script::parse_source_kind(key.split(':').next().unwrap_or("catalog"))
-                        .unwrap_or(script::ScriptSource::Catalog),
-                    card_name,
-                )
-                .map(|values| script::migrate_overrides(card_name, &values))
-                .unwrap_or_default(),
-        }
-    }
-
-    #[cfg(any(feature = "js", feature = "luau"))]
     /// A present operator bag for this card, preserving absent versus empty.
     fn operator_overrides_for(
         &self,
@@ -363,19 +276,17 @@ impl Scripts {
     #[cfg(any(feature = "js", feature = "luau"))]
     /// What a Start receives: schema defaults, profile overrides, then inject.
     pub fn merged_profile_bag<Io>(
-        &mut self,
-        core: &mut OperatorSession<Io>,
+        &self,
+        core: &OperatorSession<Io>,
         profile: &str,
         source: CardSource,
         name: &str,
         path: &Path,
         schema: SchemaRef<'_>,
-    ) -> Result<Map<String, Value>, String> {
-        let schema = schema.defs();
-        let source = source.to_script();
-        let key = script::card_identity_key(source, path, name);
-        let overrides = self.profile_overrides(core, profile, &key, name)?;
-        Ok(self.run_bag(core, profile, schema, &overrides))
+    ) -> Map<String, Value> {
+        let key = script::card_identity_key(source.to_script(), path, name);
+        let overrides = self.current_setting_bag(core, profile, &key);
+        self.run_bag(core, profile, schema.defs(), &overrides)
     }
 
     /// The bag a run on `profile` receives on every path: the card's merged
@@ -513,7 +424,7 @@ impl Scripts {
                 let overrides = match profile {
                     Some(profile) => {
                         let key = script::card_identity_key(*source, path, name);
-                        self.peek_profile_overrides(core, profile, &key, name)
+                        self.current_setting_bag(core, profile, &key)
                     }
                     None => self
                         .operator_overrides_for(*source, name)
@@ -544,8 +455,13 @@ impl Scripts {
                 let (schema, path, card_name) = self.loaded_settings_context(*source, lookup)?;
                 let identity = script::card_identity_key(*source, path, card_name);
                 let overrides = match profile {
-                    Some(profile) => self
-                        .durable_profile_overrides(core, profile, *source, &identity, card_name)?,
+                    Some(profile) => core
+                        .durable_profile(profile)?
+                        .settings
+                        .script_settings
+                        .get(&identity)
+                        .cloned()
+                        .unwrap_or_default(),
                     None => self
                         .operator_settings
                         .as_ref()
@@ -580,25 +496,6 @@ impl Scripts {
     }
 
     #[cfg(any(feature = "js", feature = "luau"))]
-    fn durable_profile_overrides<Io>(
-        &self,
-        core: &OperatorSession<Io>,
-        profile: &str,
-        source: script::ScriptSource,
-        identity: &str,
-        card_name: &str,
-    ) -> Option<Map<String, Value>> {
-        let row = core.durable_profile(profile)?;
-        if let Some(stored) = row.settings.script_settings.get(identity).cloned() {
-            return Some(stored);
-        }
-        let migrated = self
-            .operator_overrides_for(source, card_name)
-            .map(|values| script::migrate_overrides(card_name, values.as_ref()));
-        Some(migrated.unwrap_or_default())
-    }
-
-    #[cfg(any(feature = "js", feature = "luau"))]
     /// Set one typed parameter on `profile`'s bag for a card. The matching run (same
     /// card identity and generation) receives the merged bag only once the write is
     /// durable; the result arrives as a [`SettingsWrite`]. A prepared bulk sync from
@@ -614,19 +511,17 @@ impl Scripts {
         let SettingRef { name, path, id } = setting;
         let source = source.to_script();
         let lookup = lookup_name(source, name, path);
-        let (setting_type, operator_name) = self
+        let setting_type = self
             .setting_context(source, &lookup, id)
             .ok_or_else(|| "parameters unavailable".to_string())?;
         self.validate_manifest_setting_value(core, source, &lookup, id, &value)?;
         let key = script::card_identity_key(source, path, name);
-        self.claim_operator_for(core, profile, &key, &operator_name)?;
         let mut bag = self.current_setting_bag(core, profile, &key);
-        let migrated = script::migrate_legacy_setting_value(name, id, &value);
-        let migrated = match setting_type {
-            Some(ty) => script::coerce_setting_value(&ty, &migrated),
-            None => migrated,
+        let value = match setting_type {
+            Some(ty) => script::coerce_setting_value(&ty, &value),
+            None => value,
         };
-        bag.insert(id.to_string(), migrated);
+        bag.insert(id.to_string(), value);
         let live = self.live_settings(core, profile, &key, CardLookup { source, name, path }, &bag);
         let result = self.upsert_profile_settings(
             core,
@@ -651,17 +546,18 @@ impl Scripts {
         source: script::ScriptSource,
         lookup: &str,
         id: &str,
-    ) -> Option<(Option<String>, String)> {
-        let (schema, _, card_name) = self.loaded_settings_context(source, lookup)?;
-        let setting_type = schema
-            .iter()
-            .find(|setting| setting.id == id)
-            .map(|setting| setting.ty.clone());
-        Some((setting_type, card_name.to_owned()))
+    ) -> Option<Option<String>> {
+        let (schema, _, _) = self.loaded_settings_context(source, lookup)?;
+        Some(
+            schema
+                .iter()
+                .find(|setting| setting.id == id)
+                .map(|setting| setting.ty.clone()),
+        )
     }
 
     #[cfg(any(feature = "js", feature = "luau"))]
-    fn current_setting_bag<Io>(
+    pub(super) fn current_setting_bag<Io>(
         &self,
         core: &OperatorSession<Io>,
         profile: &str,

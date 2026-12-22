@@ -11,7 +11,6 @@ workspace = true
 default = ["embedded-game-data"]
 embedded-game-data = []
 debug-catalog = []
-path-schema = ["dep:schemars"]
 test-hooks = []
 # Raw packet recorders for tests only. Product dependencies must not enable this.
 test-support = []
@@ -20,7 +19,6 @@ test-support = []
 flate2 = "1.1.9"
 parking_lot = "0.12"
 serde = { version = "1.0.219", features = ["derive", "rc"] }
-schemars = { version = "1.2.2", optional = true }
 serde_json = "1.0.140"
 smallvec = "1.15.2"
 thiserror = "2.0.20"

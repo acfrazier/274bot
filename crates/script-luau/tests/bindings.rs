@@ -1540,7 +1540,7 @@ fn quest_paths_matches_released_paths_index() {
     );
     assert_eq!(tick(&mut *run, &snapshot(1)), LentOutcome::Accepted);
     let logs = run.drain_logs();
-    let expected = script::quester_v2::registry::released_paths();
+    let expected = script::quester::registry::released_paths();
     assert_eq!(logs.len(), expected.len() + 1);
     for (actual, row) in logs.iter().zip(expected.iter()) {
         let stages = row
