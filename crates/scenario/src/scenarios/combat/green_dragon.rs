@@ -91,11 +91,11 @@ const GREEN_DRAGON_BANK_QUALIFICATION_DEADLINE: Duration = Duration::from_secs(6
 pub(crate) const GREEN_DRAGON_BANK_DEFAULT_PREPARED_QUALIFICATION_DEADLINE: Duration =
     Duration::from_secs(2417);
 const GREEN_DRAGON_BANK_DEFAULT_PREPARED_QUALIFICATION_WATCH_TICKS: u32 = 1800;
-/// The measured GreenDragon teleport/Edgeville/return path predicts 475.2s
+/// The measured JiveDragons teleport/Edgeville/return path predicts 475.2s
 /// including fresh post-return XP and route margin.
 const GREEN_DRAGON_TELE_QUALIFICATION_DEADLINE: Duration = Duration::from_secs(480);
 const GREEN_DRAGON_TELE_QUALIFICATION_WATCH_TICKS: u32 = 1200;
-/// The pinned GreenDragon source only enters `Escape` when it is both foodless
+/// The pinned JiveDragons source only enters `Escape` when it is both foodless
 /// and below `panicHp`. At 70/99 HP and a configured 98% threshold the branch
 /// is deterministic while retaining enough absolute health for the south run.
 use crate::catalog_constants::{GREEN_DRAGON_TELE_PREPARED_HP, GREEN_DRAGON_TELE_PREPARED_LEVEL};
@@ -139,27 +139,31 @@ const GREEN_DRAGON_BANK_ROUTE_WATCH_TICKS: u32 = 420;
 pub(crate) const GREEN_DRAGON_BANK_DEADLINE: Duration = Duration::from_secs(540);
 const GREEN_DRAGON_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
+        id: "site",
+        value: ScriptInjectValue::Str("wilderness-green"),
+    },
+    ScriptSettingInject {
         id: "loadout",
         value: ScriptInjectValue::Str("Scenario Green Dragon food"),
     },
     ScriptSettingInject {
-        id: "combatStyle",
+        id: "wild_combatStyle",
         value: ScriptInjectValue::Str("melee"),
     },
     ScriptSettingInject {
-        id: "meleeStyle",
+        id: "wild_meleeStyle",
         value: ScriptInjectValue::Str("strength"),
     },
     ScriptSettingInject {
-        id: "useSpecial",
+        id: "wild_useSpecial",
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "usePotions",
+        id: "wild_usePotions",
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "escape",
+        id: "wild_escape",
         value: ScriptInjectValue::Str("Flee to bank"),
     },
     ScriptSettingInject {
@@ -171,45 +175,49 @@ const GREEN_DRAGON_INJECT: &[ScriptSettingInject] = &[
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "weapon",
+        id: "wild_weapon",
         value: ScriptInjectValue::Str("Rune scimitar"),
     },
     ScriptSettingInject {
-        id: "shield",
+        id: "wild_shield",
         value: ScriptInjectValue::Str("Dragonfire shield"),
     },
 ];
 const GREEN_DRAGON_MAGE_PREPARED_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
+        id: "site",
+        value: ScriptInjectValue::Str("wilderness-green"),
+    },
+    ScriptSettingInject {
         id: "loadout",
         value: ScriptInjectValue::Str("Scenario Green Dragon trip food"),
     },
     ScriptSettingInject {
-        id: "combatStyle",
+        id: "wild_combatStyle",
         value: ScriptInjectValue::Str("mage"),
     },
     ScriptSettingInject {
-        id: "spell",
+        id: "wild_spell",
         value: ScriptInjectValue::Str("Fire Strike"),
     },
     ScriptSettingInject {
-        id: "staff",
+        id: "wild_staff",
         value: ScriptInjectValue::Str("Staff of fire"),
     },
     ScriptSettingInject {
-        id: "runesWithdraw",
+        id: "wild_runesWithdraw",
         value: ScriptInjectValue::Num(AUTO_FIGHTER_MAGE_CASTS as f64),
     },
     ScriptSettingInject {
-        id: "useSpecial",
+        id: "wild_useSpecial",
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "usePotions",
+        id: "wild_usePotions",
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "escape",
+        id: "wild_escape",
         value: ScriptInjectValue::Str("Flee to bank"),
     },
     ScriptSettingInject {
@@ -221,33 +229,37 @@ const GREEN_DRAGON_MAGE_PREPARED_INJECT: &[ScriptSettingInject] = &[
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "shield",
+        id: "wild_shield",
         value: ScriptInjectValue::Str("Dragonfire shield"),
     },
 ];
 const GREEN_DRAGON_SPECIAL_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
+        id: "site",
+        value: ScriptInjectValue::Str("wilderness-green"),
+    },
+    ScriptSettingInject {
         id: "loadout",
         value: ScriptInjectValue::Str("Scenario Green Dragon trip food"),
     },
     ScriptSettingInject {
-        id: "combatStyle",
+        id: "wild_combatStyle",
         value: ScriptInjectValue::Str("melee"),
     },
     ScriptSettingInject {
-        id: "meleeStyle",
+        id: "wild_meleeStyle",
         value: ScriptInjectValue::Str("strength"),
     },
     ScriptSettingInject {
-        id: "useSpecial",
+        id: "wild_useSpecial",
         value: ScriptInjectValue::Bool(true),
     },
     ScriptSettingInject {
-        id: "usePotions",
+        id: "wild_usePotions",
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "escape",
+        id: "wild_escape",
         value: ScriptInjectValue::Str("Flee to bank"),
     },
     ScriptSettingInject {
@@ -259,37 +271,41 @@ const GREEN_DRAGON_SPECIAL_INJECT: &[ScriptSettingInject] = &[
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "weapon",
+        id: "wild_weapon",
         value: ScriptInjectValue::Str("Dragon dagger"),
     },
     ScriptSettingInject {
-        id: "shield",
+        id: "wild_shield",
         value: ScriptInjectValue::Str("Dragonfire shield"),
     },
 ];
 const GREEN_DRAGON_POTIONS_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
+        id: "site",
+        value: ScriptInjectValue::Str("wilderness-green"),
+    },
+    ScriptSettingInject {
         id: "loadout",
         value: ScriptInjectValue::Str("Scenario Green Dragon trip food"),
     },
     ScriptSettingInject {
-        id: "combatStyle",
+        id: "wild_combatStyle",
         value: ScriptInjectValue::Str("melee"),
     },
     ScriptSettingInject {
-        id: "meleeStyle",
+        id: "wild_meleeStyle",
         value: ScriptInjectValue::Str("strength"),
     },
     ScriptSettingInject {
-        id: "useSpecial",
+        id: "wild_useSpecial",
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "usePotions",
+        id: "wild_usePotions",
         value: ScriptInjectValue::Bool(true),
     },
     ScriptSettingInject {
-        id: "escape",
+        id: "wild_escape",
         value: ScriptInjectValue::Str("Flee to bank"),
     },
     ScriptSettingInject {
@@ -301,37 +317,41 @@ const GREEN_DRAGON_POTIONS_INJECT: &[ScriptSettingInject] = &[
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "weapon",
+        id: "wild_weapon",
         value: ScriptInjectValue::Str("Rune scimitar"),
     },
     ScriptSettingInject {
-        id: "shield",
+        id: "wild_shield",
         value: ScriptInjectValue::Str("Dragonfire shield"),
     },
 ];
 const GREEN_DRAGON_TELE_PREPARED_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
+        id: "site",
+        value: ScriptInjectValue::Str("wilderness-green"),
+    },
+    ScriptSettingInject {
         id: "loadout",
         value: ScriptInjectValue::Str("Scenario Green Dragon trip food"),
     },
     ScriptSettingInject {
-        id: "combatStyle",
+        id: "wild_combatStyle",
         value: ScriptInjectValue::Str("melee"),
     },
     ScriptSettingInject {
-        id: "meleeStyle",
+        id: "wild_meleeStyle",
         value: ScriptInjectValue::Str("strength"),
     },
     ScriptSettingInject {
-        id: "useSpecial",
+        id: "wild_useSpecial",
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "usePotions",
+        id: "wild_usePotions",
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "escape",
+        id: "wild_escape",
         value: ScriptInjectValue::Str("Teleport to Varrock"),
     },
     ScriptSettingInject {
@@ -351,11 +371,11 @@ const GREEN_DRAGON_TELE_PREPARED_INJECT: &[ScriptSettingInject] = &[
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "weapon",
+        id: "wild_weapon",
         value: ScriptInjectValue::Str("Rune scimitar"),
     },
     ScriptSettingInject {
-        id: "shield",
+        id: "wild_shield",
         value: ScriptInjectValue::Str("Dragonfire shield"),
     },
 ];
@@ -375,27 +395,31 @@ pub(crate) const LOST_CITY_PREREQ: NativeQuestPrereq = NativeQuestPrereq {
 };
 const GREEN_DRAGON_BANK_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
+        id: "site",
+        value: ScriptInjectValue::Str("wilderness-green"),
+    },
+    ScriptSettingInject {
         id: "loadout",
         value: ScriptInjectValue::Str("Scenario Green Dragon trip food"),
     },
     ScriptSettingInject {
-        id: "combatStyle",
+        id: "wild_combatStyle",
         value: ScriptInjectValue::Str("melee"),
     },
     ScriptSettingInject {
-        id: "meleeStyle",
+        id: "wild_meleeStyle",
         value: ScriptInjectValue::Str("strength"),
     },
     ScriptSettingInject {
-        id: "useSpecial",
+        id: "wild_useSpecial",
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "usePotions",
+        id: "wild_usePotions",
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "escape",
+        id: "wild_escape",
         value: ScriptInjectValue::Str("Flee to bank"),
     },
     ScriptSettingInject {
@@ -407,37 +431,41 @@ const GREEN_DRAGON_BANK_INJECT: &[ScriptSettingInject] = &[
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "weapon",
+        id: "wild_weapon",
         value: ScriptInjectValue::Str("Rune scimitar"),
     },
     ScriptSettingInject {
-        id: "shield",
+        id: "wild_shield",
         value: ScriptInjectValue::Str("Dragonfire shield"),
     },
 ];
 const GREEN_DRAGON_BANK_PREPARED_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
+        id: "site",
+        value: ScriptInjectValue::Str("wilderness-green"),
+    },
+    ScriptSettingInject {
         id: "loadout",
         value: ScriptInjectValue::Str("Scenario Green Dragon trip food"),
     },
     ScriptSettingInject {
-        id: "combatStyle",
+        id: "wild_combatStyle",
         value: ScriptInjectValue::Str("melee"),
     },
     ScriptSettingInject {
-        id: "meleeStyle",
+        id: "wild_meleeStyle",
         value: ScriptInjectValue::Str("strength"),
     },
     ScriptSettingInject {
-        id: "useSpecial",
+        id: "wild_useSpecial",
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "usePotions",
+        id: "wild_usePotions",
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "escape",
+        id: "wild_escape",
         value: ScriptInjectValue::Str("Flee to bank"),
     },
     ScriptSettingInject {
@@ -457,45 +485,50 @@ const GREEN_DRAGON_BANK_PREPARED_INJECT: &[ScriptSettingInject] = &[
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "weapon",
+        id: "wild_weapon",
         value: ScriptInjectValue::Str("Rune scimitar"),
     },
     ScriptSettingInject {
-        id: "shield",
+        id: "wild_shield",
         value: ScriptInjectValue::Str("Dragonfire shield"),
     },
     ScriptSettingInject {
-        id: "loot",
+        id: "wild_loot",
         value: ScriptInjectValue::StrList(&["Dragon bones", "Dragonhide"]),
     },
 ];
 /// Same prepared inventory-pressure loadout as `green_dragon_bank_prepared`,
-/// but the `loot` setting is omitted so the generated Green default
-/// (`DROP_DB["Green dragon"]` minus `Bass`) is the catalog that must earn
-/// both guaranteed drops. Existing accepted inject stays untouched.
+/// but the `wild_loot` setting is omitted so the wilderness default
+/// (`DEFAULT_LOOT`, the green dragon drop table minus `Bass`) is the
+/// catalog that must earn both guaranteed drops. Existing accepted inject stays
+/// untouched.
 const GREEN_DRAGON_BANK_DEFAULT_PREPARED_INJECT: &[ScriptSettingInject] = &[
+    ScriptSettingInject {
+        id: "site",
+        value: ScriptInjectValue::Str("wilderness-green"),
+    },
     ScriptSettingInject {
         id: "loadout",
         value: ScriptInjectValue::Str("Scenario Green Dragon trip food"),
     },
     ScriptSettingInject {
-        id: "combatStyle",
+        id: "wild_combatStyle",
         value: ScriptInjectValue::Str("melee"),
     },
     ScriptSettingInject {
-        id: "meleeStyle",
+        id: "wild_meleeStyle",
         value: ScriptInjectValue::Str("strength"),
     },
     ScriptSettingInject {
-        id: "useSpecial",
+        id: "wild_useSpecial",
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "usePotions",
+        id: "wild_usePotions",
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "escape",
+        id: "wild_escape",
         value: ScriptInjectValue::Str("Flee to bank"),
     },
     ScriptSettingInject {
@@ -515,11 +548,11 @@ const GREEN_DRAGON_BANK_DEFAULT_PREPARED_INJECT: &[ScriptSettingInject] = &[
         value: ScriptInjectValue::Bool(false),
     },
     ScriptSettingInject {
-        id: "weapon",
+        id: "wild_weapon",
         value: ScriptInjectValue::Str("Rune scimitar"),
     },
     ScriptSettingInject {
-        id: "shield",
+        id: "wild_shield",
         value: ScriptInjectValue::Str("Dragonfire shield"),
     },
 ];

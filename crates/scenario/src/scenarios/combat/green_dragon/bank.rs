@@ -1,5 +1,5 @@
 use super::*;
-/// GreenDragon's food-gone BankRun to Edgeville at the unprepared 40-stat
+/// JiveDragons' food-gone BankRun to Edgeville at the unprepared 40-stat
 /// profile: the card eats its twelve Lobsters, walks to Edgeville, restocks
 /// Lobster to `foodWithdraw` 20 and walks back past the wilderness ditch.
 ///
@@ -13,7 +13,7 @@ pub(crate) fn green_dragon_bank_scenario() -> Scenario {
     let mut scenario = combat_bank_scenario(
         CombatSite {
             name: "green_dragon_bank",
-            card: "GreenDragon",
+            card: "JiveDragons",
             tele: GREEN_DRAGON_FIELD,
             radius: 22,
         },
@@ -47,7 +47,7 @@ pub(crate) fn green_dragon_bank_scenario() -> Scenario {
                     count: GREEN_DRAGON_BANK_RESTOCK,
                 },
             ),
-            ("watch GreenDragon close its bank", Proof::BankClosed),
+            ("watch JiveDragons close its bank", Proof::BankClosed),
             (
                 "watch return to the dragon field after banking",
                 Proof::ArrivedNear {
@@ -92,7 +92,7 @@ pub(crate) fn green_dragon_bank_prepared_scenario() -> Scenario {
     let mut scenario = remaining_prepared_combat_bank_scenario(RemainingPreparedCombatBank {
         site: CombatSite {
             name: "green_dragon_bank_prepared",
-            card: "GreenDragon",
+            card: "JiveDragons",
             tele: GREEN_DRAGON_FIELD,
             radius: 22,
         },
@@ -129,7 +129,7 @@ pub(crate) fn green_dragon_bank_prepared_scenario() -> Scenario {
                 },
             ),
             (
-                "watch prepared GreenDragon close its bank",
+                "watch prepared JiveDragons close its bank",
                 Proof::BankClosed,
             ),
             (
@@ -163,7 +163,7 @@ pub(crate) fn green_dragon_bank_default_prepared_scenario() -> Scenario {
     let mut scenario = remaining_prepared_combat_bank_scenario(RemainingPreparedCombatBank {
         site: CombatSite {
             name: "green_dragon_bank_default_prepared",
-            card: "GreenDragon",
+            card: "JiveDragons",
             tele: GREEN_DRAGON_FIELD,
             radius: 22,
         },
@@ -214,7 +214,7 @@ pub(crate) fn green_dragon_bank_default_prepared_scenario() -> Scenario {
                 },
             ),
             (
-                "watch default-loot GreenDragon close its bank",
+                "watch default-loot JiveDragons close its bank",
                 Proof::BankClosed,
             ),
             (
@@ -243,7 +243,7 @@ pub(crate) fn green_dragon_bank_default_prepared_scenario() -> Scenario {
 /// `escape=Teleport to Varrock`: Magic XP and a Varrock land, then the
 /// Edgeville booth restock and a return past the ditch. A south-walk flee
 /// without the teleport fails this cell. The pinned `escapeNeeded`
-/// (`GreenDragonLogic.ts:92-97`) only selects `Escape` when foodless *and*
+/// (`JiveDragons/wildernessLogic.ts:92-96`) only selects `Escape` when foodless *and*
 /// below `panicHp` away from the bank, so this is the prepared fixture:
 /// no carried food, the max-stat profile at a safe 70/99 HP, and
 /// `panicHp=98`. Seeding 12 Lobsters at the default `panicHp=30` left
@@ -254,7 +254,7 @@ pub(crate) fn green_dragon_tele_scenario() -> Scenario {
     let mut scenario = remaining_prepared_combat_bank_scenario(RemainingPreparedCombatBank {
         site: CombatSite {
             name: "green_dragon_tele",
-            card: "GreenDragon",
+            card: "JiveDragons",
             tele: GREEN_DRAGON_FIELD,
             radius: 22,
         },
@@ -305,7 +305,7 @@ pub(crate) fn green_dragon_tele_scenario() -> Scenario {
                 },
             ),
             (
-                "watch GreenDragon close its bank after the teleport",
+                "watch JiveDragons close its bank after the teleport",
                 Proof::BankClosed,
             ),
             (

@@ -109,7 +109,7 @@ pub(crate) fn jive_demons_scenario() -> Scenario {
         },
         deadline: Duration::from_secs(1500),
         inject: JIVE_DEMONS_INJECT,
-        fixture_loadouts: combat_fixture_loadouts("GreenDragon"),
+        fixture_loadouts: combat_fixture_loadouts("JiveDragons"),
     })
 }
 

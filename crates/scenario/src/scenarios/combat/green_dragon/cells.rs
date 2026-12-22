@@ -1,5 +1,5 @@
 use super::*;
-/// GreenDragon melee in the wilderness field. Shield 1540 is worn with the
+/// JiveDragons melee in the wilderness field. Shield 1540 is worn with the
 /// native fixture operation on the safe tile before hostile-field teleport;
 /// this does not qualify the frozen GearEquip branch. Catalog Start baseline
 /// and cycle both require worn 1540 plus real dragon combat and exact bones 536
@@ -7,7 +7,7 @@ use super::*;
 pub(crate) fn green_dragon_scenario() -> Scenario {
     combat_core_scenario(CombatCorePlan {
         name: "green_dragon",
-        card: "GreenDragon",
+        card: "JiveDragons",
         tele: GREEN_DRAGON_FIELD,
         radius: 22,
         food_alias: "lobster",
@@ -28,7 +28,7 @@ pub(crate) fn green_dragon_scenario() -> Scenario {
     })
 }
 
-/// Prepared GreenDragon melee core. The strict core needs one kill, its loot
+/// Prepared JiveDragons melee core. The strict core needs one kill, its loot
 /// and further work on a second dragon; the measured first 75-HP kill alone
 /// took 265 game ticks after the first Attack at 40/40/40 with the Rune scimitar,
 /// which leaves the 180s gold wall no room for the rest.
@@ -36,7 +36,7 @@ pub(crate) fn green_dragon_prepared_scenario() -> Scenario {
     let mut scenario = prepared_combat_core_scenario(
         CombatCorePlan {
             name: "green_dragon_prepared",
-            card: "GreenDragon",
+            card: "JiveDragons",
             tele: GREEN_DRAGON_FIELD,
             radius: 22,
             food_alias: "lobster",
@@ -108,7 +108,7 @@ fn green_dragon_mage_prepared_seed_step() -> Step {
     }
 }
 
-/// Prepared GreenDragon Fire Strike option. Exact AutoFighter mage rune
+/// Prepared JiveDragons Fire Strike option. Exact AutoFighter mage rune
 /// constants stay intact. No rune armour or scimitar; shield stays worn.
 pub(crate) fn green_dragon_mage_prepared_scenario() -> Scenario {
     let magic_xp = Proof::StatXpGain {
@@ -263,9 +263,9 @@ pub(crate) fn green_dragon_mage_prepared_scenario() -> Scenario {
             full_rate: true,
             require_mainland_base: true,
             deadline: COMBAT_QUALIFICATION_DEADLINE,
-            start_script: Some("GreenDragon"),
+            start_script: Some("JiveDragons"),
             script_settings_inject: Some(GREEN_DRAGON_MAGE_PREPARED_INJECT),
-            fixture_loadouts: combat_fixture_loadouts("GreenDragon"),
+            fixture_loadouts: combat_fixture_loadouts("JiveDragons"),
             terminal_shot: Some("green_dragon_mage_prepared"),
             nav: gold_script_nav(),
             ..Default::default()
@@ -287,7 +287,7 @@ fn green_dragon_special_scenario_with_preparation(
     let prepared_level = preparation.map(|prepared| prepared.level);
     let plan = CombatCorePlan {
         name,
-        card: "GreenDragon",
+        card: "JiveDragons",
         tele: GREEN_DRAGON_FIELD,
         radius: 22,
         food_alias: "lobster",
@@ -382,7 +382,7 @@ fn green_dragon_potions_scenario_with_preparation(
 ) -> Scenario {
     let plan = CombatCorePlan {
         name,
-        card: "GreenDragon",
+        card: "JiveDragons",
         tele: GREEN_DRAGON_FIELD,
         radius: 22,
         food_alias: "lobster",

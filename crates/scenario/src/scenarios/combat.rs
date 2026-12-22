@@ -90,7 +90,7 @@ pub(crate) fn combat_fixture_loadouts(card: &str) -> Option<&'static [FixtureLoa
         "ChaosDruidKiller" => Some(CHAOS_DRUID_FIXTURE_LOADOUTS),
         "MossGiant" => Some(MOSS_GIANT_FIXTURE_LOADOUTS),
         "HillGiant" => Some(HILL_GIANT_FIXTURE_LOADOUTS),
-        "GreenDragon" => Some(GREEN_DRAGON_FIXTURE_LOADOUTS),
+        "JiveDragons" => Some(GREEN_DRAGON_FIXTURE_LOADOUTS),
         "FireGiant" => Some(FIRE_GIANT_FIXTURE_LOADOUTS),
         "RockCrab" => Some(ROCK_CRAB_FIXTURE_LOADOUTS),
         "AutoFighter" => Some(AUTO_FIGHTER_FIXTURE_LOADOUTS),

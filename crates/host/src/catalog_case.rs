@@ -315,36 +315,36 @@ const CASE_ROWS: &[(CoreCase, &str, &str)] = &[
     ),
     (CoreCase::RockCrab, "rock_crab", "RockCrab"),
     (CoreCase::RockCrabRange, "rock_crab_range", "RockCrab"),
-    (CoreCase::GreenDragon, "green_dragon", "GreenDragon"),
+    (CoreCase::GreenDragon, "green_dragon", "JiveDragons"),
     (
         CoreCase::GreenDragonPrepared,
         "green_dragon_prepared",
-        "GreenDragon",
+        "JiveDragons",
     ),
     (
         CoreCase::GreenDragonMagePrepared,
         "green_dragon_mage_prepared",
-        "GreenDragon",
+        "JiveDragons",
     ),
     (
         CoreCase::GreenDragonSpecial,
         "green_dragon_special",
-        "GreenDragon",
+        "JiveDragons",
     ),
     (
         CoreCase::GreenDragonSpecialPrepared,
         "green_dragon_special_prepared",
-        "GreenDragon",
+        "JiveDragons",
     ),
     (
         CoreCase::GreenDragonPotions,
         "green_dragon_potions",
-        "GreenDragon",
+        "JiveDragons",
     ),
     (
         CoreCase::GreenDragonPotionsPrepared,
         "green_dragon_potions_prepared",
-        "GreenDragon",
+        "JiveDragons",
     ),
     (CoreCase::FireGiant, "fire_giant", "FireGiant"),
     (
@@ -378,22 +378,22 @@ const CASE_ROWS: &[(CoreCase, &str, &str)] = &[
     (
         CoreCase::GreenDragonBank,
         "green_dragon_bank",
-        "GreenDragon",
+        "JiveDragons",
     ),
     (
         CoreCase::GreenDragonBankPrepared,
         "green_dragon_bank_prepared",
-        "GreenDragon",
+        "JiveDragons",
     ),
     (
         CoreCase::GreenDragonBankDefaultPrepared,
         "green_dragon_bank_default_prepared",
-        "GreenDragon",
+        "JiveDragons",
     ),
     (
         CoreCase::GreenDragonTele,
         "green_dragon_tele",
-        "GreenDragon",
+        "JiveDragons",
     ),
     (
         CoreCase::FireGiantApproach,

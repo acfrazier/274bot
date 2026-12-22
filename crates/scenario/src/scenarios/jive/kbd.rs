@@ -141,7 +141,7 @@ pub(crate) fn jive_kbd_scenario() -> Scenario {
         },
         deadline: Duration::from_secs(2700),
         inject: JIVE_KBD_INJECT,
-        fixture_loadouts: combat_fixture_loadouts("GreenDragon"),
+        fixture_loadouts: combat_fixture_loadouts("JiveDragons"),
     })
 }
 

@@ -7382,14 +7382,14 @@ export default class NativeStop extends LoopingBot {{
             return;
         }
         let special = CoreCase::parse("green_dragon_special_prepared").unwrap();
-        assert_eq!(special.card_name(), "GreenDragon");
+        assert_eq!(special.card_name(), "JiveDragons");
         let special_spec = combat_spec(special).unwrap();
         assert_eq!(special_spec.consumable, CombatConsumable::Special);
         assert_eq!(special_spec.food_count, 12);
         assert!(combat_bank_spec(special).is_none());
 
         let potions = CoreCase::parse("green_dragon_potions_prepared").unwrap();
-        assert_eq!(potions.card_name(), "GreenDragon");
+        assert_eq!(potions.card_name(), "JiveDragons");
         let potions_spec = combat_spec(potions).unwrap();
         assert_eq!(potions_spec.consumable, CombatConsumable::Potions);
         assert_eq!(potions_spec.food_count, 12);
@@ -7411,7 +7411,7 @@ export default class NativeStop extends LoopingBot {{
         assert_eq!(green_trip.restock_count, None);
 
         let green_default = CoreCase::parse("green_dragon_bank_default_prepared").unwrap();
-        assert_eq!(green_default.card_name(), "GreenDragon");
+        assert_eq!(green_default.card_name(), "JiveDragons");
         let green_default_spec = combat_spec(green_default).unwrap();
         assert_eq!(green_default_spec.food_count, 26);
         assert_eq!(green_default_spec.loot, CombatLoot::DragonBonesAndHide);
@@ -7444,7 +7444,7 @@ export default class NativeStop extends LoopingBot {{
         assert!(combat_bank_spec(moss_dart).is_none());
 
         let mage = CoreCase::parse("green_dragon_mage_prepared").unwrap();
-        assert_eq!(mage.card_name(), "GreenDragon");
+        assert_eq!(mage.card_name(), "JiveDragons");
         let mage_spec = combat_spec(mage).unwrap();
         assert_eq!(mage_spec.style, CombatStyleWitness::FireStrike);
         assert_eq!(mage_spec.weapon_id, r289_item_id("staff_of_fire"));
@@ -10355,7 +10355,7 @@ export default class NativeStop extends LoopingBot {{
             assert_eq!(
                 case.card_name(),
                 if name.starts_with("green") {
-                    "GreenDragon"
+                    "JiveDragons"
                 } else {
                     "FireGiant"
                 }
@@ -10431,7 +10431,7 @@ export default class NativeStop extends LoopingBot {{
             case
         );
         assert_eq!(case.scenario_name(), "green_dragon_special_prepared");
-        assert_eq!(case.card_name(), "GreenDragon");
+        assert_eq!(case.card_name(), "JiveDragons");
         validate_case_catalog(case, CATALOG_COMMIT_A).unwrap();
         validate_case_catalog(case, CATALOG_COMMIT_B).unwrap();
 
@@ -11908,8 +11908,8 @@ export default class NativeStop extends LoopingBot {{
         for (name, card) in [
             ("auto_fighter_range", "AutoFighter"),
             ("rock_crab_range", "RockCrab"),
-            ("green_dragon_special", "GreenDragon"),
-            ("green_dragon_potions", "GreenDragon"),
+            ("green_dragon_special", "JiveDragons"),
+            ("green_dragon_potions", "JiveDragons"),
         ] {
             let case = CoreCase::parse(name).expect("option branch registered");
             assert_eq!(case.card_name(), card);
@@ -13329,12 +13329,12 @@ export default class NativeStop extends LoopingBot {{
             ),
             (
                 "green_dragon_bank",
-                "GreenDragon",
+                "JiveDragons",
                 "src/bot/scripts/GreenDragon/GreenDragon.ts",
             ),
             (
                 "green_dragon_tele",
-                "GreenDragon",
+                "JiveDragons",
                 "src/bot/scripts/GreenDragon/GreenDragon.ts",
             ),
             (
@@ -13408,7 +13408,7 @@ export default class NativeStop extends LoopingBot {{
         ];
 
         let case = CoreCase::parse("green_dragon_tele").expect("green tele registered");
-        assert_eq!(case.card_name(), "GreenDragon");
+        assert_eq!(case.card_name(), "JiveDragons");
         let mut baseline = bank_obs(
             case,
             GREEN_DRAGON_FIELD,

@@ -165,7 +165,7 @@ pub(crate) fn jive_dragons_scenario() -> Scenario {
         },
         deadline: Duration::from_secs(1800),
         inject: JIVE_DRAGONS_BLUE_INJECT,
-        fixture_loadouts: combat_fixture_loadouts("GreenDragon"),
+        fixture_loadouts: combat_fixture_loadouts("JiveDragons"),
     })
 }
 
@@ -313,7 +313,7 @@ pub(crate) fn jive_dragons_black_range_scenario() -> Scenario {
         },
         deadline: Duration::from_secs(1200),
         inject: JIVE_DRAGONS_BLACK_INJECT,
-        fixture_loadouts: combat_fixture_loadouts("GreenDragon"),
+        fixture_loadouts: combat_fixture_loadouts("JiveDragons"),
     })
 }
 
@@ -529,7 +529,7 @@ pub(crate) fn jive_dragons_potion_restock_scenario() -> Scenario {
         },
         deadline: Duration::from_secs(300),
         inject: JIVE_DRAGONS_POTION_INJECT,
-        fixture_loadouts: combat_fixture_loadouts("GreenDragon"),
+        fixture_loadouts: combat_fixture_loadouts("JiveDragons"),
     })
 }
 
@@ -679,7 +679,7 @@ pub(crate) fn jive_dragons_mixed_food_restock_scenario() -> Scenario {
         },
         deadline: Duration::from_secs(300),
         inject: JIVE_DRAGONS_POTION_INJECT,
-        fixture_loadouts: combat_fixture_loadouts("GreenDragon"),
+        fixture_loadouts: combat_fixture_loadouts("JiveDragons"),
     })
 }
 
