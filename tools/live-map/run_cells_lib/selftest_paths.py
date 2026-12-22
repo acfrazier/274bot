@@ -16,7 +16,7 @@ class PathRequirementTests(unittest.TestCase):
         with self.assertRaises(live_map.MapError) as context:
             run_cells.build_cell_env(
                 run_cells.CellEnvRequest(
-                    cell_name="host.quester-path-engine-q",
+                    cell_name="host.quester-v2-cook-bare-engine-q",
                     cell_command=(
                         "LIVE=1 QUESTER_TICK_MS=300 WORLD_GAME_PORT=44694 "
                         "WORLD_HTTP_PORT=1180 ${ISOHOME:?} cargo test"
@@ -36,7 +36,7 @@ class PathRequirementTests(unittest.TestCase):
                 )
             )
         self.assertIn("QUESTER_TICK_MS", str(context.exception))
-        self.assertIn("host.quester-path-engine-q", str(context.exception))
+        self.assertIn("host.quester-v2-cook-bare-engine-q", str(context.exception))
 
     def test_ensure_no_tick_override_rejects_a_list(self) -> None:
         bad = [live_map.Cell("quest", "LIVE=1 QUESTER_TICK_MS=300 cargo test", "")]
@@ -83,7 +83,7 @@ class PathRequirementTests(unittest.TestCase):
     def test_partner_prefix_is_required_for_two_account_cells(self) -> None:
         pair = [
             live_map.Cell(
-                "host.quester-partner-trade",
+                "host.two-account-trade",
                 "LIVE=1 BOT_LIVE_PARTNER_NAME_PREFIX=${BOT_LIVE_PARTNER_NAME_PREFIX:?} cargo test",
                 "",
             )

@@ -8,6 +8,7 @@ from typing import Any
 from live_map_lib.cells import _cell_fields, _cell_registry, _not_live_reason
 from live_map_lib.constants import MAP_PATH
 from live_map_lib.model import MapError
+from live_map_lib.repocheck import repo_files, stale_globs
 
 
 def _quote_step(char: str, escaped: bool) -> tuple[bool, bool]:
@@ -121,7 +122,7 @@ def _load_toml_310(path: Path) -> dict[str, Any]:
     return _TomlTable(path.read_text(encoding="utf-8").splitlines()).run()
 
 
-def load_map(path: Path = MAP_PATH) -> dict[str, Any]:
+def load_map(path: Path = MAP_PATH, repo_root: Path | None = None) -> dict[str, Any]:
     try:
         import tomllib
     except ModuleNotFoundError:
@@ -129,7 +130,7 @@ def load_map(path: Path = MAP_PATH) -> dict[str, Any]:
     else:
         with path.open("rb") as stream:
             raw = tomllib.load(stream)
-    return validate_map(raw)
+    return validate_map(raw, repo_root)
 
 
 def _validate_globs(globs: Any, label: str) -> None:
@@ -172,7 +173,8 @@ def _validate_cover_cell(cell_spec: str, label: str) -> None:
         )
 
 
-def validate_map(raw: dict[str, Any]) -> dict[str, Any]:
+def validate_map(raw: dict[str, Any], repo_root: Path | None = None) -> dict[str, Any]:
+    """Validate the map shape; with `repo_root`, also reject globs that match no file."""
     if set(raw) != {"live", "not_live", "cover"}:
         raise MapError("map.toml must contain only live, not_live, and cover")
     for section_name in ("live", "not_live"):
@@ -182,4 +184,8 @@ def validate_map(raw: dict[str, Any]) -> dict[str, Any]:
     for index in range(len(raw["cover"])):
         _validate_cover_row(raw, index)
     _cell_registry(raw)
+    if repo_root is not None:
+        stale = stale_globs(raw, repo_files(repo_root))
+        if stale:
+            raise MapError("map.toml globs match no file:\n  " + "\n  ".join(stale))
     return raw

@@ -10,7 +10,6 @@ _CELL_NAME = re.compile(r"[A-Za-z0-9_.:-]+\Z")
 UPSTREAM_CASES_PATH = Path(__file__).resolve().parent.parent / "upstream-cases.json"
 UPSTREAM_CASES_RELATIVE_PATH = "tools/live-map/upstream-cases.json"
 UPSTREAM_RUNNER_CELL = "host.upstream-e2e-adopted"
-CLIENT_SUBMODULE_PATH = "vendor/fr-client-rust"
 
 # These paths affect the shared ABI, Load runtime, or upstream test harness.
 # Family-specific behavior remains mapped by upstream-cases.json.

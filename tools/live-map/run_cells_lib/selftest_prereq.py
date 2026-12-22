@@ -317,13 +317,13 @@ class PrerequisiteBindingTests(unittest.TestCase):
                     self.prerequisite_env(cell, 47594, 3080)
 
     def test_quest_prerequisites_bind_their_pinned_endpoint(self) -> None:
-        cell = run_cells.resolve_cells(live_map.load_map(), ["host.prereq-holy-barrier"])[0]
+        cell = run_cells.resolve_cells(live_map.load_map(), ["host.quester-v2-cook-bare-engine-q"])[0]
         with tempfile.TemporaryDirectory() as temp:
             with unittest.mock.patch.dict(
                 os.environ, {"ENGINE_Q_DIR": temp}, clear=True
             ):
                 env, _ = self.prerequisite_env(cell, 47594, 3080)
-            self.assertEqual(env["WORLD_ENGINE_DIR"], temp)
+            self.assertEqual(env["ENGINE_Q_DIR"], temp)
             self.assertEqual((env["WORLD_GAME_PORT"], env["WORLD_HTTP_PORT"]), ("44694", "1180"))
 
     def test_dry_run_prints_all_prerequisite_bindings_without_running(self) -> None:

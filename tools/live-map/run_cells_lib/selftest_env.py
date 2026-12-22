@@ -137,7 +137,7 @@ class CellEnvTests(unittest.TestCase):
         self.assertEqual(args.partner_prefix, "def")
         env, _ = run_cells.build_cell_env(
             run_cells.CellEnvRequest(
-                cell_name="host.quester-partner-trade",
+                cell_name="host.two-account-trade",
                 cell_command="LIVE=1 ${ISOHOME:?} cargo test",
                 prefix="abc",
                 live_evidence_dir="/e/cell/pass1/evidence",

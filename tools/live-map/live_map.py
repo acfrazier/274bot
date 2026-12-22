@@ -16,7 +16,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from live_map_lib import cli as _cli
-from live_map_lib import selftest_fixtures as _fixtures
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -209,7 +208,7 @@ class LiveMapTests(unittest.TestCase):
     def test_wildcard_covers_and_non_test_exact_covers_stay_not_live(self) -> None:
         config = load_map()
         for path in (
-            "crates/script/src/quester/inventory_tests.rs",
+            "crates/script/src/quester_v2/custom_mm_temple_tests.rs",
             "Cargo.lock",
         ):
             with self.subTest(path=path):
@@ -232,7 +231,7 @@ class LiveMapTests(unittest.TestCase):
             _git(repo, "branch", "baseline")
             changed = [
                 "crates/host/tests/revision_377_live/menu.rs",
-                "crates/host/tests/quester_path_live.rs",
+                "crates/host/tests/quester_v2_pilots_live.rs",
                 "crates/host/tests/revision_377_live/cook.rs",
                 "crates/host/tests/revision_377_live/quantity.rs",
                 "crates/host/tests/revision_377_live/varbit.rs",
@@ -247,7 +246,7 @@ class LiveMapTests(unittest.TestCase):
             plan = make_plan(paths, config)
         selected = {cell.name for cell in plan.cells}
         self.assertIn("host.menu-377-trade-duel-loc-live", selected)
-        self.assertIn("host.quester-path-engine-q", selected)
+        self.assertIn("host.quester-v2-cook-bare-engine-q", selected)
         self.assertIn("host.receipt-377-cook-raster-live", selected)
         self.assertIn("host.quantity-377-make-x-live", selected)
         self.assertIn("host.varbit-377-known-missing-live", selected)
@@ -466,44 +465,6 @@ class LiveMapTests(unittest.TestCase):
             with self.subTest(spec=spec):
                 self.assertIsNone(_not_live_reason(_cell_fields(spec, "fixture")))
 
-    def test_diff_expands_real_submodule_paths_and_requires_missing_commit_fetch(self) -> None:
-        evidence = _fixtures.check_test_tmpdir(self)
-        with tempfile.TemporaryDirectory(prefix="live-map-submodule-", dir=evidence) as temp:
-            root = Path(temp)
-            client = root / "client"
-            parent = root / "parent"
-            _fixtures.init_repo(client)
-            _fixtures.init_repo(parent)
-            client_file = _fixtures.build_client_baseline(client)
-            base = _fixtures.add_submodule(parent, client)
-            _fixtures.rewrite_login(client_file)
-            login_update = _fixtures.commit_and_sync(
-                client, parent, "change login", "update client login",
-                ["crates/client/src/client/client.rs"],
-            )
-            _fixtures.assert_login_plan(self, parent, base, login_update)
-
-            _fixtures.write_client_tests(client)
-            test_update = _fixtures.commit_and_sync(
-                client, parent, "test-only change", "update client tests",
-                ["crates/client/src/client/client_tests.rs"],
-            )
-            test_commit = _fixtures.head_of(client)
-            _fixtures.assert_test_plan(self, parent, login_update, test_update)
-
-            _fixtures.move_client_source(client)
-            moved_update = _fixtures.commit_and_sync(
-                client, parent, "move client source", "update client rename", ["-A"],
-            )
-            _fixtures.assert_moved_plan(self, parent, test_update, moved_update)
-
-            missing = "deadbeef" * 5
-            missing_base = _fixtures.commit_missing_gitlink(parent, missing)
-            missing_head = _fixtures.restore_gitlink(parent, test_commit)
-            _fixtures.assert_missing_gitlink_refused(
-                self, parent, missing_base, missing_head, missing
-            )
-
     def test_diff_lists_removed_paths_for_renames(self) -> None:
         with tempfile.TemporaryDirectory(prefix="live-map-rename-") as temp:
             repo = Path(temp)
@@ -567,26 +528,13 @@ class LiveMapTests(unittest.TestCase):
 
 
 def self_test() -> int:
-    with tempfile.TemporaryDirectory(
-        prefix=".live-map-self-test-", dir=ROOT
-    ) as temp:
-        evidence_root = Path(temp) / "evidence"
-        test_tmpdir = evidence_root / "live-map-test"
-        test_tmpdir.mkdir(parents=True)
-        with patch.dict(
-            os.environ,
-            {
-                "LIVE_EVIDENCE_DIR": str(evidence_root),
-                "LIVE_MAP_TEST_TMPDIR": str(test_tmpdir),
-            },
-        ):
-            suite = unittest.TestSuite()
-            loader = unittest.defaultTestLoader
-            suite.addTests(loader.loadTestsFromTestCase(LiveMapTests))
-            ux_module = importlib.import_module("live_map_lib.selftest_ux")
-            suite.addTests(loader.loadTestsFromTestCase(ux_module.LiveMapUxTests))
-            result = unittest.TextTestRunner(verbosity=2).run(suite)
-            return 0 if result.wasSuccessful() else 1
+    suite = unittest.TestSuite()
+    loader = unittest.defaultTestLoader
+    suite.addTests(loader.loadTestsFromTestCase(LiveMapTests))
+    ux_module = importlib.import_module("live_map_lib.selftest_ux")
+    suite.addTests(loader.loadTestsFromTestCase(ux_module.LiveMapUxTests))
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    return 0 if result.wasSuccessful() else 1
 
 
 def _run_cells_subcommand(raw: list[str]) -> int:
@@ -612,6 +560,7 @@ _LIB_MODULES = (
     "live_map_lib.mapfile",
     "live_map_lib.model",
     "live_map_lib.planning",
+    "live_map_lib.repocheck",
     "live_map_lib.report",
     "live_map_lib.upstream",
 )

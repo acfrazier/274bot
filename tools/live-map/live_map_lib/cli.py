@@ -8,9 +8,11 @@ import sys
 
 from live_map_lib.cells import list_cells, verify_cells
 from live_map_lib.gitdiff import diff_paths
+from live_map_lib.constants import ROOT
 from live_map_lib.mapfile import load_map
 from live_map_lib.model import MapError
 from live_map_lib.planning import make_plan
+from live_map_lib.repocheck import check_map
 from live_map_lib.report import (
     cell_list_to_dict,
     format_cell_list,
@@ -26,6 +28,20 @@ def _verify_cells_or_error(name_filter: str | None = None) -> int:
     except (MapError, OSError) as error:
         print(f"live-map: {error}", file=sys.stderr)
         return 2
+
+
+def _check_map_or_error() -> int:
+    try:
+        findings = check_map(load_map(), ROOT)
+    except (MapError, OSError) as error:
+        print(f"live-map: {error}", file=sys.stderr)
+        return 2
+    for finding in findings:
+        print(f"live-map: {finding}", file=sys.stderr)
+    if findings:
+        return 1
+    print("map.toml: every glob matches a file and every cell --test target exists")
+    return 0
 
 
 def _list_cells_or_error(name_filter: str, as_json: bool, verbose: bool) -> int:
@@ -73,6 +89,7 @@ def build_parser(description: str | None = None) -> argparse.ArgumentParser:
         "  live_map.py --paths crates/script/src/clue/talk.rs --json\n"
         "  live_map.py --diff dev..HEAD\n"
         "  live_map.py --verify-cells e2e.\n"
+        "  live_map.py --check-map\n"
         "  live_map.py run --suite e2e. --evidence /path/to/evidence --dry-run"
     )
     parser = argparse.ArgumentParser(
@@ -103,6 +120,11 @@ def build_parser(description: str | None = None) -> argparse.ArgumentParser:
         default=None,
         metavar="FILTER",
         help="Verify cargo-test selectors (all cells, or those matching FILTER).",
+    )
+    group.add_argument(
+        "--check-map",
+        action="store_true",
+        help="Fail on map.toml globs that match no file and on cell --test targets that do not exist.",
     )
     group.add_argument("--self-test", action="store_true", help="Run the live-map unit tests.")
     parser.add_argument(
@@ -138,6 +160,8 @@ def dispatch(
         return _verify_cells_or_error(args.verify_cells)
     if args.self_test:
         return self_test_fn()
+    if args.check_map:
+        return _check_map_or_error()
     if args.list is not None:
         return _list_cells_or_error(args.list, as_json=args.json, verbose=args.verbose)
     plan = _plan_for_paths(args.paths) if args.paths is not None else _plan_for_diff(args.diff)

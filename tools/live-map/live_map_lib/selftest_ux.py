@@ -4,18 +4,51 @@ from __future__ import annotations
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import os
+from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
 from live_map_lib.cells import _test_selector_from_command, list_cells, verify_cells
-from live_map_lib.mapfile import load_map
+from live_map_lib.constants import ROOT
+from live_map_lib.mapfile import load_map, validate_map
+from live_map_lib.model import MapError
 from live_map_lib.planning import make_plan
+from live_map_lib.repocheck import check_map
 from live_map_lib.report import cell_list_to_dict, format_cell_list, format_plan, plan_to_dict
 
 
 class LiveMapUxTests(unittest.TestCase):
+    def test_real_map_has_no_stale_globs_or_broken_test_targets(self) -> None:
+        self.assertEqual(check_map(load_map(), ROOT), [])
+
+    def test_validate_map_rejects_globs_that_match_no_file_and_missing_test_targets(self) -> None:
+        cell = "one|LIVE=1 cargo test --locked -p nav --test gone -- --ignored"
+        raw = {
+            "live": {"globs": ["src/**"]},
+            "not_live": {"globs": ["docs/**"]},
+            "cover": [{"globs": ["src/lib.rs", "src/missing.rs"], "cells": [cell]}],
+        }
+        with tempfile.TemporaryDirectory(prefix="live-map-stale-") as temp:
+            repo = Path(temp)
+            (repo / "src").mkdir()
+            (repo / "src/lib.rs").write_text("", encoding="utf-8")
+            (repo / "nav").mkdir()
+            (repo / "nav/Cargo.toml").write_text('[package]\nname = "nav"\n', encoding="utf-8")
+            subprocess.run(["git", "init", "--quiet"], cwd=repo, check=True)
+            validate_map(raw)
+            with self.assertRaises(MapError) as error:
+                validate_map(raw, repo)
+            message = str(error.exception)
+            self.assertIn("not_live: docs/**", message)
+            self.assertIn("cover row 1: src/missing.rs", message)
+            self.assertNotIn("src/lib.rs", message)
+            self.assertEqual(
+                check_map(raw, repo)[-1], "one: --test gone has no file in nav/tests"
+            )
+
     def test_selector_strips_shell_redirections_and_operators(self) -> None:
         cases = (
             (
@@ -42,14 +75,10 @@ class LiveMapUxTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(_test_selector_from_command(command), expected)
 
-    def test_upkeep_cell_selector_in_real_map_has_no_redirection(self) -> None:
-        cells = {cell.name: cell for cell in list_cells(load_map())}
-        cell = cells["host.quester-upkeep-cell-rock-engine-q"]
-        self.assertNotIn("2>", cell.selector)
-        self.assertNotIn("script-trace.log", cell.selector)
-        self.assertTrue(
-            cell.selector.endswith("--ignored --exact live_quester_upkeep_cell_rock_engine_q")
-        )
+    def test_real_map_selectors_have_no_shell_redirection(self) -> None:
+        for cell in list_cells(load_map()):
+            with self.subTest(cell=cell.name):
+                self.assertNotRegex(cell.selector, r"(^|\s)\d*>|<|&>|\|")
 
     def test_format_plan_and_list_helpers(self) -> None:
         config = load_map()
@@ -82,7 +111,7 @@ class LiveMapUxTests(unittest.TestCase):
             "e2e.gatherer-hazard-multitool-upgrade",
         }
         for path, expected in (
-            ("crates/script/src/clue.rs", sherlock),
+            ("crates/script/src/clue/mod.rs", sherlock),
             ("crates/script/src/clue/talk.rs", sherlock),
             ("crates/host/tests/sherlock_e2e_live.rs", sherlock),
             ("crates/script/src/gatherer/runner.rs", gatherer),
