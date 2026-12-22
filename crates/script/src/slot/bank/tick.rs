@@ -236,7 +236,7 @@ impl SlotScript {
         let id = bank.rows[index].id;
         let seat = self.seat.as_mut().expect("admitted bank seat");
         let answer = seat.take_answer(id);
-        if scope == BankPoll::Answered && answer.is_none() {
+        if scope == BankPoll::Incoming && answer.is_none() && !bank.rows[index].unpolled {
             return false;
         }
         bank.rows[index].unpolled = false;

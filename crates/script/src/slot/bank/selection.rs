@@ -30,7 +30,7 @@ pub(in crate::slot) enum BankPoll {
     /// Every row: a game tick or an evidence wake.
     All,
     /// Only new rows and the owners of incoming callback answers.
-    Answered,
+    Incoming,
 }
 
 #[derive(Default)]

@@ -108,7 +108,7 @@ impl SlotScript {
             return false;
         }
         if self.bank_input_pending() {
-            self.tick_bank_scoped(ctx, bank_seat::BankPoll::Answered);
+            self.tick_bank_scoped(ctx, bank_seat::BankPoll::Incoming);
             self.capture_native_seat_rows();
         }
         debug_assert!(
