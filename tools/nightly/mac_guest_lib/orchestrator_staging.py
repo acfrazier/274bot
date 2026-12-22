@@ -28,13 +28,17 @@ class StagingMixin:
         nightly_mac_guest.copy_tree(self.settings.runner, input_root / "runner", kind="runner")
         nightly_mac_guest.copy_tree(self.settings.catalog, input_root / "catalog", kind="catalog")
         nightly_mac_guest.copy_tree(self.settings.engine_a, input_root / "engine-a", kind="engine")
-        nightly_mac_guest.copy_tree(self.settings.engine_q, input_root / "engine-q", kind="engine")
-        self.engine_commits = {
-            job: commits
-            for job, commits in (("main", nightly_mac_guest.engine_commits(self.settings.engine_a)),
-                                 ("quest", nightly_mac_guest.engine_commits(self.settings.engine_q)))
-            if commits is not None
-        }
+        engines = {"main": self.settings.engine_a}
+        if self.settings.engine_q is not None:
+            nightly_mac_guest.copy_tree(self.settings.engine_q, input_root / "engine-q", kind="engine")
+            engines["quest"] = self.settings.engine_q
+        self.engine_commits = {job: commits for job, root in engines.items()
+                               if (commits := nightly_mac_guest.engine_commits(root)) is not None}
+        patched = self.settings.lockstep_engine
+        if patched is not None:
+            if not (patched / "src/app.ts").is_file():
+                patched = patched / "engine"
+            nightly_mac_guest.copy_tree(patched, input_root / "lockstep-engine", kind="engine")
 
     def _stage_optional_inputs(self, input_root: Path) -> None:
         if self.settings.purged_data.is_dir():

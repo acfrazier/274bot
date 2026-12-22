@@ -38,7 +38,7 @@ def launch_profile() -> str:
 
 
 def cell_env(home: Path, tmp: Path, evidence: Path, cell: str, prefix: str,
-             game_port: int | None = None, *, shared_engine_parallel: bool = False) -> dict:
+             game_port: int | None = None, *, shared_engine_parallel: bool = False, world=None) -> dict:
     del game_port  # Endpoint overrides travel on the CLI via engine_flags().
     env = run_nightly.base_env()
     env.update(run_nightly.private_dirs(home, tmp))
@@ -52,7 +52,9 @@ def cell_env(home: Path, tmp: Path, evidence: Path, cell: str, prefix: str,
         "BOT_NAV_SNAPSHOT_ROOT": str(run_nightly.NAV_SNAPSHOT),
     })
     env.pop("QUESTER_TICK_MS", None)
-    if run_nightly.JOB_DEFAULTS["tick_ms"] is not None and not shared_engine_parallel:
+    if world is not None:
+        env.update(ENGINE_DIR=str(world.engine_dir), BOT_LOCKSTEP_SOCK=world.sock)
+    elif run_nightly.JOB_DEFAULTS["tick_ms"] is not None and not shared_engine_parallel:
         env["QUESTER_TICK_MS"] = str(run_nightly.JOB_DEFAULTS["tick_ms"])
     quest_id = run_nightly.quester_path_id(cell)
     if quest_id is not None:
@@ -94,22 +96,20 @@ def engine_flags(game_port: int | None = None, http_port: int | None = None,
 
 def tui_cmd(binary: Path, cell: str, gate: str | None = None,
             game_port: int | None = None, http_port: int | None = None,
-            engine_host: str | None = None) -> list[str]:
+            engine_host: str | None = None, world=None) -> list[str]:
     live_name = run_nightly.live_cell_name(cell)
+    if world is not None:
+        game_port, http_port, engine_host = world.game, world.web, "127.0.0.1"
     cmd = [str(binary), "--profile", run_nightly.launch_profile(),
            *run_nightly.engine_flags(game_port, http_port=http_port, host=engine_host),
-           "--engine", str(run_nightly.ENGINE_RUN / "engine"),
+           "--engine", str(world.engine_dir if world is not None else run_nightly.ENGINE_RUN / "engine"),
            "--catalog", str(run_nightly.CATALOG), "--live", f"script_{live_name}"]
     return cmd + [gate] if gate else cmd
 
 
 def panel_cmd(binary: Path, cell: str, game_port: int | None = None,
-              http_port: int | None = None, engine_host: str | None = None) -> list[str]:
-    live_name = run_nightly.live_cell_name(cell)
-    return [str(binary), "--profile", run_nightly.launch_profile(),
-            *run_nightly.engine_flags(game_port, http_port=http_port, host=engine_host),
-            "--engine", str(run_nightly.ENGINE_RUN / "engine"),
-            "--catalog", str(run_nightly.CATALOG), "--live", f"script_{live_name}"]
+              http_port: int | None = None, engine_host: str | None = None, world=None) -> list[str]:
+    return tui_cmd(binary, cell, game_port=game_port, http_port=http_port, engine_host=engine_host, world=world)
 
 
 def run_tui(cmd: list[str], env: dict, cwd: Path, stderr_path: Path, cap_s: float

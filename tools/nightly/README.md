@@ -1,23 +1,21 @@
 # Nightly live run
 
-The nightly runs main (non-quest) cells and a separate quest job. Linux
-`malbec` runs both jobs on private Engine A and Engine Q copies. Windows runs
-both jobs on Engine B without changing its tick rate. Mac `merlot` starts a
-fresh Tart clone and runs client work there: main uses the helper's Engine A
-forward, while quest uses a private Engine Q copy.
+The revision-289 nightly runs one main job including quests. Linux uses a
+private Engine A copy, Windows uses Engine B, and Mac clients run in a fresh
+Tart clone through the helper's Engine A forward. No job changes a shared
+world's tick rate.
 Each job writes its own summary. The archive host collects Linux and Windows
 runs. Merlot also stores finished malbec runs in its `NIGHTLY/` mirror.
 
 ```
 merlot macOS user LaunchAgent (20:00 America/New_York)
   Tart clone from baked base: 8 vCPU, 16 GiB RAM, 160 GB disk
-  main Engine A via helper forward (44594/1080); private Engine Q for quest
+  Engine A via helper forward (44594/1080)
   $NIGHTLY_MAC_RUNS/<run>-mac/
-  $NIGHTLY_MAC_RUNS/<run>-mac-quest/
   FLOOR status: $NIGHTLY_MAC_STATUS (default: $NIGHTLY_MAC_RUNS/.mac-nightly-running)
 
 malbec nightly (02:00 America/New_York)
-  /srv/nightly/runs/<run>/ and /srv/nightly/runs/<run>-quest/
+  /srv/nightly/runs/<run>/
        | read-only rrsync pull, archive host (hourly)
        v
 archive host  tank/274bot-nightly/<run>/ + ZFS snapshot
@@ -27,7 +25,7 @@ macOS host $NIGHTLY_MAC_RUNS/<linux-run>/
        (hourly at minute :51; finished runs only, SHA256SUMS verified)
 
 Windows BotTest nightly (23:00 America/New_York)
-  C:\274bot-nightly\runs\<run>-windows\ and <run>-windows-quest\
+  C:\274bot-nightly\runs\<run>-windows\
   Engine B 127.0.0.1:47594/3080; no 300 ms tick override
 ```
 
@@ -53,22 +51,18 @@ the harness binaries `tui-harness` and `panel-harness`, built with
 `--features <pkg>/live-harness` (plus `<pkg>/scenario-luau`); the tree's
 `tools/nightly/tree_entry.py describe` names each binary and its features. A
 tree without `tree_entry.py` builds `tui-play` and `panel-play` instead.
-The catalog comes from `crates/scenario/src/catalog.rs`. The main job runs
-every catalog cell except names beginning `quester_`. The quest job runs only
-those names. `--cells` and `NIGHTLY_CELLS_FILE` intersect with the job's cells.
-An explicit list cannot move a quest cell onto Engine A.
+The catalog comes from `crates/scenario/src/catalog.rs`. The revision-289
+main job also discovers solo `quester_path_<id>` cells from the bundled Path
+index. `--cells` and `NIGHTLY_CELLS_FILE` intersect with the selected cells.
+Set `NIGHTLY_INCLUDE_QUESTS=0` to omit `quester_*` from main. Revision 274
+continues to exclude them. `NIGHTLY_JOB=quest` is a legacy quest-only run.
+For an explicit split on Mac, set `NIGHTLY_INCLUDE_QUESTS=0`,
+`NIGHTLY_MAC_JOBS=main,quest` and `NIGHTLY_MAC_ENGINE_Q`. Otherwise a
+`main,quest` list runs only main.
 
-Jobs run sequentially and share the runner's lock and build tree:
-
-- **Linux, malbec:** main uses `/srv/nightly/engine-pristine` and starts/stops its
-  private Engine A copy on loopback `1080/44594/9898`. `ExecStartPost` invokes a
-  second runner process with `NIGHTLY_JOB=quest`, which copies the separate
-  `/srv/nightly/engine-q-pristine` to `engine-q-run` and starts/stops it with
-  `start-289q.sh` on `1180/44694/9988`. It sets both parallel limits to 1
-  because the Q world permits one connected client. Only quest cells get
-  `QUESTER_TICK_MS=300` and `local-289q`.
-  Non-Windows quest cells write `local-289q` into each isolated HOME, so they
-  do not use the operator's `~/.274bot/servers.json`.
+- **Linux:** main starts and stops one private Engine A copy on loopback
+  `1080/44594/9898`. The systemd post-hook runs a separate quest job only
+  with both `NIGHTLY_INCLUDE_QUESTS=0` and `NIGHTLY_ENABLE_QUEST=1`.
 - **macOS, merlot:** the `local.274bot-nightly-mac` LaunchAgent starts a fresh
   clone of the local `274bot-mac-base` image at 20:00 America/New_York. The base
   runs macOS 27.2.1. The clone uses 8 vCPU, 16 GiB RAM and a 160 GB disk.
@@ -82,8 +76,7 @@ Jobs run sequentially and share the runner's lock and build tree:
   remains. It stages the same pinned inputs, runs those GUI steps in the clone,
   and stops it as soon as they finish; it does not hold a clone across headless
   work. Main connects to host Engine A through `mac_vm.py`'s loopback forward on
-  `44594/1080`; quest starts private Engine Q in the guest. Quest cells use one
-  connection because Engine Q sets `maxConnected=1`. Set
+  `44594/1080`. Set
   `NIGHTLY_MAC_ALL_IN_GUEST=1` to opt into running every selected step in Tart.
   `NIGHTLY_MAC_CUTOFF_LOCAL=HH:MM` optionally sets a local 24-hour morning
   cutoff (unset by default). The cutoff wraps to the next day when needed. The
@@ -106,11 +99,8 @@ Jobs run sequentially and share the runner's lock and build tree:
   active live cell at its next boundary and records it as `UNAVAILABLE` with a
   `MAC-QUIET` reason. It does not start another job. FLOOR can read
   `NIGHTLY_MAC_STATUS` (default: `$NIGHTLY_MAC_RUNS/.mac-nightly-running`).
-- **Windows, BotTest:** the task runs main with `lanes,panel,tui`, then quest
-  with `panel,tui`, both against existing Engine B (`47594/3080`). Engine Q is
-  bound to merlot's loopback and is not reachable from Windows without changing
-  Engine B, so Windows quest cells retain the existing 600 ms tick and never
-  set `QUESTER_TICK_MS`.
+- **Windows, BotTest:** the task runs main once with `lanes,panel,tui` on
+  existing Engine B (`47594/3080`) without setting `QUESTER_TICK_MS`.
 
 Each cell gets an isolated `HOME` and evidence directory, `BOT_CPU=1` unless
 its name matches `NIGHTLY_GPU_CELLS`, and its job's distinct name prefix.
@@ -124,14 +114,26 @@ one cell's cap. The summary records each cap in `cell_caps_s`. A paired
 proof refuses to start without the pair witness. The runner retries it
 with `--pair-core` and records the gate.
 
-Within each `panel` or `tui` pool, the runner submits known long cells first
-using the coarse per-frontend `CELL_RUNTIME_HINTS_S` in `run_nightly.py`.
-Unhinted cells and ties keep catalog order. Refresh the hints when completed
-run summaries show materially different outliers. This changes dispatch order
-only: the selected cells, summary row order, `NIGHTLY_PARALLEL` /
-`NIGHTLY_PANEL_PARALLEL` limits, and sequential build/lane/frontend steps stay
-unchanged. The same cutoff and `MAC-QUIET.lock` checks still run before each
-cell starts. No new parallelism setting is required.
+Panel and TUI share one worker pool. `NIGHTLY_PARALLEL` defaults to 6 on
+Linux and macOS and 8 on Windows. `NIGHTLY_PANEL_PARALLEL` limits panel
+windows within the pool (default 3). The longest estimated cells across both
+frontends start first; summaries retain catalog order. Each dedicated
+`NIGHTLY_ENGINE_SLOTS` endpoint serves at most one worker at a time.
+
+### Optional lockstep worlds
+
+Set `NIGHTLY_LOCKSTEP=1` for revision 289. Set `NIGHTLY_LOCKSTEP_ENGINE` to
+a prepared Engine-TS checkout with the TCP-capable lockstep patch, or leave
+it unset to use the patched pristine copy. The engine needs Node on `PATH`
+(or `NODE_BIN`), `tsx`, packed data, a migrated SQLite database and the
+expected cache identity. Mac stages and installs the dependencies in its
+private workspace. Both frontends must support the `lockstep` feature.
+
+Each eligible cell gets a fresh world with its own loopback ports, player
+saves, database and `lockstep-engine.log`. Multi-account, timing-sensitive,
+render and latency-proxy cells still use the normal engine. A missing patch
+or failed launch reports `UNAVAILABLE`, not a pass on the shared world.
+Lockstep runs never reuse a previous run.
 
 The runner writes `SHA256SUMS` from the completed run files before it writes
 `DONE`. A read-only malbec mirror checks each transferred file against that
@@ -180,10 +182,7 @@ Old cell results are not copied. A skip is written as a new
 archive or metadata cannot be read, no candidate is staged and the guest runs
 the branch.
 
-The Mac quest job stages its engine without `.git`, so it cannot record the local engine identity; it therefore always runs and never skips (accepted limit, 2026-11-19).
-
-Cells listed in [`skip.conf`](skip.conf) still appear as `SKIP`. Quest cells do
-not belong in that file; the job filter routes them to Engine Q. An
+Cells listed in [`skip.conf`](skip.conf) still appear as `SKIP`. An
 input-dependent scenario (a fallible `Entry::fallible` factory such as
 `quest_watch_seed` or `quest_watch_speed`) belongs there too: the plain sweep
 passes no per-cell inputs, so run it through its own harness instead.
@@ -348,8 +347,7 @@ Settings for the Windows host live in `C:\274bot-nightly\nightly.env`
 On merlot, `nightly-mac.sh` reads
 `~/.config/274bot-nightly/mac-nightly.env` and starts
 `nightly-mac-guest.py`. The controller starts one Tart clone from the baked
-`274bot-mac-base` image. Main uses `mac_vm.py`'s host Engine A forward; quest
-starts a private Engine Q in the clone. Both jobs' clients run in the guest.
+`274bot-mac-base` image. Clients in the guest use `mac_vm.py`'s host Engine A forward.
 The host fetches each branch in `branches.conf` from `NIGHTLY_MAC_SOURCE_REPO`.
 It pins every branch to the fetched commit before it starts the guest jobs.
 The status file records the branch commits and the Tart session ID.
@@ -365,7 +363,7 @@ NIGHTLY274_ACTION=nightly-mac \
   "$HOME/.local/libexec/274bot-nightly/nightly274-launch"
 ```
 
-The guest writes `-mac` and `-mac-quest` run folders. The controller copies
+The guest writes `-mac` or split `-mac-gui` run folders. The controller copies
 completed folders to `NIGHTLY/` and checks each `SHA256SUMS` file. The host
 status file is `$NIGHTLY_MAC_STATUS` (default: `$NIGHTLY_MAC_RUNS/.mac-nightly-running`).
 If `MAC-QUIET.lock` appears, the controller creates the matching guest lock.
@@ -498,12 +496,11 @@ Manual refresh is only a fallback for a checkout without the opt-in:
    that each checkout contains `systemd/run-quest-job.sh`. Keep malbec's
    `274bot-nightly.timer` unchanged. Keep zinfandel's
    `274bot-nightly-274.timer` unchanged. Both timers start the shared service.
-   Set `NIGHTLY_ENABLE_QUEST=1` only in malbec's `/etc/274bot-nightly.env`.
-   Leave that variable unset on zinfandel.
+   No additional job or engine is needed for quests in the default configuration.
 7. Pull key: append the archive host's public key to `~bot/.ssh/authorized_keys` as
    `restrict,from="<archive host IP>",command="/usr/bin/rrsync -ro /srv/nightly/runs/" ssh-ed25519 … 274bot-nightly-pull`.
    The VM holds no push credentials and no key for any other machine.
-8. Outside an active nightly, update the checkout before copying the quest-engine
+8. **Only for an explicit legacy split:** outside an active nightly, update the checkout before copying the quest-engine
    assets; never point the quest runner at `/srv/nightly/engine-pristine` or Engine A's ports:
    ```sh
    set -e
@@ -535,7 +532,7 @@ Manual refresh is only a fallback for a checkout without the opt-in:
    The runner sets `QUESTER_TICK_MS=300` only in quest-cell environments, so
    the harness's world-wide `::speed` command cannot affect Engine A.
    Keep global quest ports, profile, run suffix and tick variables out of
-   `/etc/274bot-nightly.env`. Set `NIGHTLY_ENABLE_QUEST=1` there on malbec only.
+   `/etc/274bot-nightly.env`. Set `NIGHTLY_INCLUDE_QUESTS=0` and `NIGHTLY_ENABLE_QUEST=1` for the split.
    The shared service helper skips the quest job when the switch is absent. It
    also refuses to run that job when `NIGHTLY_REVISION` is not `289`.
 9. Install the updated service and reload systemd on both hosts. Run these
@@ -545,10 +542,7 @@ Manual refresh is only a fallback for a checkout without the opt-in:
      /etc/systemd/system/274bot-nightly.service
    sudo systemctl daemon-reload
    ```
-   Do not change either timer. Zinfandel's revision-274 timer still starts the
-   shared service, but its unset quest switch makes the helper skip Engine Q.
-   Malbec's switch enables the quest run after the main run. Check each
-   `<run>/DONE` file after the timer fires.
+   Do not change either timer. Check each `<run>/DONE` file after the timer fires.
 
 ### Archive host (Proxmox, root)
 
@@ -693,8 +687,7 @@ If two guests already run, the nightly refuses to clone.
    use a task worktree because cleanup can remove it.
    Stop if the nightly run lock exists. Do not refresh during a nightly run.
    The host stages the runner, catalog, fixtures, engines and isohome helper
-   as read-only inputs. Main uses the host Engine A forward; quest runs private
-   Engine Q in the clone.
+   as read-only inputs. Main uses the host Engine A forward.
    Keep `<NIGHTLY_MAC_ROOT>/fixtures/274bot-289-v19.navpack` and its
    `.navflags` sidecar available for pre-ADR tests. The guest stages the whole
    fixtures directory read-only; post-ADR trees use their generated local-data
@@ -733,7 +726,6 @@ If two guests already run, the nightly refuses to clone.
    : "${NIGHTLY_MAC_RUNS:?set NIGHTLY_MAC_RUNS in local lab.env}"
    : "${NIGHTLY_MAC_CATALOG:?set NIGHTLY_MAC_CATALOG in local lab.env}"
    : "${NIGHTLY_MAC_ENGINE_A:?set NIGHTLY_MAC_ENGINE_A in local lab.env}"
-   : "${NIGHTLY_MAC_ENGINE_Q:?set NIGHTLY_MAC_ENGINE_Q in local lab.env}"
    : "${NIGHTLY_MAC_QUIET_LOCK:?set NIGHTLY_MAC_QUIET_LOCK in local lab.env}"
    : "${NIGHTLY_MAC_ISOHOME:?set NIGHTLY_MAC_ISOHOME in local lab.env}"
    : "${NIGHTLY_MAC_PYTHON:?set NIGHTLY_MAC_PYTHON in local lab.env}"
@@ -755,7 +747,10 @@ If two guests already run, the nightly refuses to clone.
    NIGHTLY_MAC_RUNS=$NIGHTLY_MAC_RUNS
    NIGHTLY_MAC_CATALOG=$NIGHTLY_MAC_CATALOG
    NIGHTLY_MAC_ENGINE_A=$NIGHTLY_MAC_ENGINE_A
-   NIGHTLY_MAC_ENGINE_Q=$NIGHTLY_MAC_ENGINE_Q
+   NIGHTLY_MAC_ENGINE_Q=${NIGHTLY_MAC_ENGINE_Q:-}
+   NIGHTLY_INCLUDE_QUESTS=${NIGHTLY_INCLUDE_QUESTS:-1}
+   NIGHTLY_LOCKSTEP=${NIGHTLY_LOCKSTEP:-0}
+   NIGHTLY_LOCKSTEP_ENGINE=${NIGHTLY_LOCKSTEP_ENGINE:-}
    NIGHTLY_MAC_NAV_SNAPSHOT=${NIGHTLY_MAC_NAV_SNAPSHOT:-}
    NIGHTLY_MAC_NAV_FIXTURE=${NIGHTLY_MAC_NAV_FIXTURE:-}
    NIGHTLY_MAC_MULTIWAY_CSV=${NIGHTLY_MAC_MULTIWAY_CSV:-}
@@ -883,19 +878,15 @@ administrator, once.
    `Match User 274bot-pull` block (chroot `runs\`, `internal-sftp -R`, no forwarding,
    no TTY) after `sshd -t` accepts it. `-Undo` removes all of it.
 
-For the quest split, BotTest needs only the runner/task update; Engine Q is bound
-to merlot's loopback and cannot be reached from Windows without changing Engine B.
-The checked-in task script runs the main job and then the quest job on the
-existing Engine B endpoint `127.0.0.1:47594`/`3080`. It removes
-`QUESTER_TICK_MS` for each process, so Windows quest cells keep Engine B's
-current 600 ms setting. Do not copy Engine Q, change Engine B, or add tick/port
-overrides to `nightly.env`. After the `dev` update:
+The checked-in task runs main once on the existing Engine B endpoint
+`127.0.0.1:47594`/`3080`. It removes `QUESTER_TICK_MS` so Windows quest
+cells keep Engine B's current 600 ms setting. After the `dev` update:
 
 ```powershell
 git -C C:\274bot-nightly\runner pull --ff-only
 Start-ScheduledTask -TaskName 274bot-nightly
-Get-ChildItem C:\274bot-nightly\logs\*-main-night.log,C:\274bot-nightly\logs\*-quest-night.log |
-  Sort-Object LastWriteTime | Select-Object -Last 2
+Get-ChildItem C:\274bot-nightly\logs\*-main-night.log |
+  Sort-Object LastWriteTime | Select-Object -Last 1
 ```
 
 ## Keys
@@ -1138,13 +1129,13 @@ error in it. If the task is stopped during that step, the missed night has no su
    proofs are `UNAVAILABLE` here (the panel step runs without `--pair-core`); the `tui` step runs
    them under the gate.
 5. `tui` (6 h): every cell as on the Linux VM, with the same engine flags, on ConPTY
-   (pywinpty; a `cmd /c … 2>stderr.log` shim inside the console keeps stderr apart), 4 at
-   a time, prefix `nw`.
+   (pywinpty; a `cmd /c … 2>stderr.log` shim inside the console keeps stderr apart),
+   prefix `nw`. Steps 4 and 5 run together with up to eight total workers.
 
 In both cell steps every cell gets a throwaway `HOME`/`USERPROFILE`/`APPDATA`/
 `LOCALAPPDATA`/`TEMP`, and `BOT_CPU=1` unless its name matches `NIGHTLY_GPU_CELLS`
 (`^render_`: those draw with the GPU). The outer cap is 1200 s on this host
-(`NIGHTLY_CELL_CAP_S`). `jive_kbd` and `quester_queue` keep 3600 s.
+(`NIGHTLY_CELL_CAP_S`). `jive_kbd` and `quester_queue` keep 3600 s and 7500 s respectively.
 `NIGHTLY_RUN_DEADLINE_S` defaults to 0 on all hosts, so the runner has no
 whole-run deadline unless configured. Per-step deadlines and per-cell caps
 still apply. Separately, Windows Task Scheduler gives `274bot-nightly` an

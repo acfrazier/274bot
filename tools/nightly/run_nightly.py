@@ -5,19 +5,12 @@ The runner fetches each branch anonymously, builds with `--locked`, runs the
 selected catalog cells, and writes `summary.json`, `summary.md`, per-cell
 receipts and a source-side `SHA256SUMS`. `DONE` is written last.
 
-Linux (malbec) runs two sequential jobs: the main job runs non-quest cells on
-its private Engine A copy; the quest job runs only `quester_*` cells on its
-separate local Engine Q copy. Both use `tui-harness`.
-
-macOS (merlot) runs main cells through `lanes,panel,tui` against already-running
-Engine A, then `quester_*` cells through `panel,tui` against Engine Q. Remote
-engines are checked but never started, stopped, or changed. `MAC-QUIET.lock`
-prevents startup, stops active live cells promptly, and marks those cells
-UNAVAILABLE.
-
-Windows runs the main job's CI lanes and cells through `panel-harness` and
-`tui-harness` on ConPTY, then a separate quest job on Engine B. Engine B remains
-at its existing tick rate; the quest job does not set `QUESTER_TICK_MS`.
+Revision 289 includes quests in main unless NIGHTLY_INCLUDE_QUESTS=0.
+NIGHTLY_JOB=quest selects only quests for legacy dispatchers. Panel and TUI
+share one heavy-first worker pool. NIGHTLY_LOCKSTEP=1 gives eligible cells
+private patched engines; other cells use the shared engine or dedicated slots.
+Remote engines are checked but never started, stopped, or changed.
+`MAC-QUIET.lock` prevents startup and stops active live cells.
 
 The revision-274 lane uses this same script with `NIGHTLY_REVISION=274`, a
 single branch (`dev`) and its exact cell list. It reports only; it never gates
@@ -115,8 +108,8 @@ ENGINE_B_289_CRC_SHA256 = (
 
 
 
-# The nightly job controls which catalog cells run. Quest cells need a separate
-# Engine Q because `::speed` changes the whole world.
+# The unified main job never changes the shared world's tick rate.
+INCLUDE_QUESTS = os.environ.get("NIGHTLY_INCLUDE_QUESTS") != "0"
 JOB = os.environ.get("NIGHTLY_JOB", "main")
 if JOB not in ("main", "quest"):
     raise SystemExit(f"NIGHTLY_JOB must be main or quest, got {JOB!r}")
@@ -251,6 +244,8 @@ PANEL_PARALLEL = int(os.environ.get("NIGHTLY_PANEL_PARALLEL", "3"))
 GPU_CELLS = re.compile(os.environ.get("NIGHTLY_GPU_CELLS", "^render_" if IS_WINDOWS else "(?!)"))
 NIGHT_START = os.environ.get("NIGHTLY_START", "23:00")
 ENGINE_PRISTINE = Path(os.environ.get("NIGHTLY_ENGINE_PRISTINE", str(JOB_DEFAULTS["pristine"])))
+LOCKSTEP = REVISION == "289" and os.environ.get("NIGHTLY_LOCKSTEP") == "1"
+LOCKSTEP_ENGINE = lockstep_source(Path(os.environ.get("NIGHTLY_LOCKSTEP_ENGINE") or ENGINE_PRISTINE)) if LOCKSTEP else None
 ENGINE_RUN = Path(os.environ.get("NIGHTLY_ENGINE_RUN", str(JOB_DEFAULTS["run"])))
 CATALOG = Path(os.environ.get("NIGHTLY_CATALOG", str(ROOT / "rs2b0t")))
 NAV_SNAPSHOT = Path(os.environ.get("NIGHTLY_NAV_SNAPSHOT", str(ROOT / "nav-snapshot")))
@@ -709,7 +704,7 @@ ORDER = ["FAIL", "TIMEOUT", "ERROR", "UNAVAILABLE", "NOT_RUN", "SKIP", "PASS"]
 # modules load.
 for _module_name in ("settings", "proc", "fs", "disk", "gitops", "selfupdate",
                      "api_drift", "trees", "data", "engine", "records", "cellenv",
-                     "cellrun", "latency", "summary", "unchanged", "tree_contract",
+                     "lockstep", "cellrun", "latency", "summary", "unchanged", "tree_contract",
                      "orchestration"):
     _module = importlib.import_module(f"nightly_lib.{_module_name}")
     for _name in dir(_module):

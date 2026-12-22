@@ -44,6 +44,15 @@ def env_flag(name: str, default: bool) -> bool:
     return run_nightly.os.environ.get(name, "1" if default else "0") not in ("", "0", "false", "no")
 
 
+def lockstep_source(root: Path) -> Path | None:
+    """Accept a direct Engine-TS checkout or the nightly engine/content layout."""
+    engine = root if (root / "src/app.ts").is_file() else root / "engine"
+    world = engine / "src/engine/World.ts"
+    if world.is_file() and "LOCKSTEP_SOCK" in world.read_text(encoding="utf-8"):
+        return engine.resolve()
+    return None
+
+
 def revision_defaults(revision: str, windows: bool) -> dict:
     """The settings a game revision implies, before any specific override.
 

@@ -66,10 +66,14 @@ def discover_quester_path_cells(tree: Path) -> list[str]:
     return cells
 
 
+def unified_quests() -> bool:
+    return run_nightly.REVISION == "289" and run_nightly.INCLUDE_QUESTS
+
+
 def extend_quest_cells(cells: list[str], tree: Path) -> list[str]:
-    """Append discovered 289 solo quest-path cells when running the 289 quest job."""
+    """Add the solo Paths to revision 289's unified main or explicit quest run."""
     out = list(cells)
-    if run_nightly.JOB != "quest" or str(run_nightly.REVISION) != "289":
+    if run_nightly.REVISION != "289" or (run_nightly.JOB == "main" and not unified_quests()):
         return out
     seen = set(out)
     for path_cell in run_nightly.discover_quester_path_cells(tree):
@@ -80,10 +84,12 @@ def extend_quest_cells(cells: list[str], tree: Path) -> list[str]:
 
 
 def select_job_cells(cells: list[str], only: list[str] | None, job: str) -> list[str]:
-    """Select the job's quest or non-quest cells without changing catalog order."""
+    """Intersect the operator's selection with this job in catalog order."""
     if job not in ("main", "quest"):
         raise ValueError(f"nightly job must be main or quest, got {job!r}")
     selected = cells if only is None else [cell for cell in cells if cell in only]
+    if job == "main" and unified_quests():
+        return selected
     quest_job = job == "quest"
     return [cell for cell in selected if cell.startswith("quester_") == quest_job]
 

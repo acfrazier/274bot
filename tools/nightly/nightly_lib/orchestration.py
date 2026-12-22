@@ -249,6 +249,9 @@ def _unchanged_previous(st: dict) -> tuple | None:
     """The previous run this night can skip, or None when any input is unavailable or the tree is missing."""
     if not (not st["input_unavailable"] and st["build_ok"] and st["tree"] is not None and st["cells"] and st["cell_steps"]):
         return None
+    # A separate patched checkout is not covered by the shared engine identity.
+    if run_nightly.LOCKSTEP:
+        return None
     return run_nightly.find_unchanged_run(
         st["expected"], st["cells"], st["cell_steps"], st["step_deadlines"],
         lane_names=st["lane_names"],
@@ -394,12 +397,34 @@ def _run_build(st: dict) -> None:
 
 
 def _cell_steps(st: dict) -> None:
-    """The frontend steps (panel, tui): resolve each one's reason, run it, record rows and engine status."""
+    """Gate each step separately, then share the engine and workers until both drain."""
+    start = run_nightly.time.monotonic()
+    batches = {}
     for frontend in st["cell_steps"]:
-        step = st["steps"][frontend]
-        step_start = run_nightly.time.monotonic()
-        _run_frontend(st, frontend, step, step_start)
-        step["wall_s"] = round(run_nightly.time.monotonic() - step_start, 1)
+        unavailable, not_run, binary = _frontend_reasons(st, frontend)
+        rows, cells = run_nightly.cell_rows(frontend, st["cells"], st["run_dir"], st["cell_base"],
+                                            st["skips"], unavailable, not_run)
+        if cells:
+            deadline = run_nightly.step_deadline(frontend, start)
+            batches[frontend] = run_nightly.CellBatch(frontend, binary, cells, deadline, rows)
+        else:
+            _finish_step(st, frontend, rows, start, unavailable, not_run)
+    if not batches:
+        return
+    shared = any(not run_nightly.uses_lockstep(cell) for batch in batches.values() for cell in batch.cells)
+    try:
+        if shared:
+            _start_shared_engine(st, batches, start)
+        else:
+            st["engine_status"] = "per-cell lockstep"
+        if batches:
+            parallel = st["parallel"] if "tui" in batches else run_nightly.PANEL_PARALLEL
+            run_nightly.run_cell_batches(batches, st["run_dir"], st["work"], st["cell_base"], parallel, st["branch"])
+    finally:
+        if shared and run_nightly.ENGINE_MODE == "local":
+            run_nightly.engine_stop(st["run_dir"])
+    for batch in batches.values():
+        _finish_step(st, batch.frontend, batch.rows, start, finished=batch.finished)
 
 
 def _frontend_reasons(st: dict, frontend: str) -> tuple:
@@ -423,30 +448,36 @@ def _frontend_reasons(st: dict, frontend: str) -> tuple:
     return reason_unavailable, reason_not_run, binary
 
 
-def _run_frontend(st: dict, frontend: str, step: dict, step_start: float) -> None:
-    """Run one frontend step: gates, engine start, cells, stop, sort and record."""
-    reason_unavailable, reason_not_run, binary = _frontend_reasons(st, frontend)
-    if not reason_unavailable and not reason_not_run:
-        try:
-            ok, detail = run_nightly.engine_start(st["run_dir"])
-        except run_nightly.QuietLockError as error:
-            ok, detail = False, str(error)
-        st["engine_status"] = detail
-        if not ok:
-            reason_unavailable, reason_not_run = _engine_failure(st, detail)
-    rows, runnable = run_nightly.cell_rows(frontend, st["cells"], st["run_dir"], st["cell_base"],
-                                           st["skips"], reason_unavailable, reason_not_run)
-    if runnable and binary is not None:
-        rows += run_nightly.run_cells(frontend, binary, runnable, st["run_dir"], st["work"], st["cell_base"],
-                                      st["parallel"] if frontend == "tui" else run_nightly.PANEL_PARALLEL,
-                                      run_nightly.step_deadline(frontend, step_start), st["branch"])
-        step["status"] = "ran: " + run_nightly.counts_text(run_nightly.count(rows))
-    elif reason_unavailable:
-        step["status"] = f"unavailable: {reason_unavailable}"
+def _start_shared_engine(st: dict, batches: dict, start: float) -> None:
+    """An unavailable shared engine must not block independent lockstep cells."""
+    try:
+        ok, detail = run_nightly.engine_start(st["run_dir"])
+    except (run_nightly.QuietLockError, OSError, run_nightly.subprocess.CalledProcessError) as error:
+        ok, detail = False, str(error)
+    st["engine_status"] = detail
+    if ok:
+        return
+    unavailable, not_run = _engine_failure(st, detail)
+    for frontend, batch in list(batches.items()):
+        blocked = [cell for cell in batch.cells if not run_nightly.uses_lockstep(cell)]
+        rows, _ = run_nightly.cell_rows(frontend, blocked, st["run_dir"], st["cell_base"], {}, unavailable, not_run)
+        batch.rows.extend(rows)
+        batch.cells = [cell for cell in batch.cells if run_nightly.uses_lockstep(cell)]
+        if not batch.cells:
+            _finish_step(st, frontend, batch.rows, start, unavailable, not_run)
+            del batches[frontend]
+
+
+def _finish_step(st: dict, frontend: str, rows: list, start: float, unavailable=None, not_run=None,
+                 *, finished=None) -> None:
+    step = st["steps"][frontend]
+    if unavailable:
+        step["status"] = f"unavailable: {unavailable}"
+    elif not_run:
+        step["status"] = f"not run: {not_run}"
     else:
-        step["status"] = f"not run: {reason_not_run}"
-    if run_nightly.ENGINE_MODE == "local":
-        run_nightly.engine_stop(st["run_dir"])
+        step["status"] = "ran: " + run_nightly.counts_text(run_nightly.count(rows))
+    step["wall_s"] = round((finished if finished is not None else run_nightly.time.monotonic()) - start, 1)
     _record_frontend(st, frontend, rows)
 
 
@@ -496,6 +527,8 @@ def _write_summary(st: dict) -> "run_nightly.Path":
         st["engine_status"] = "not started (build failed)"
     meta = _build_meta(st)
     meta["cutoff_reached"] = run_nightly.cutoff_reached()
+    if run_nightly.LOCKSTEP:
+        meta["lockstep"] = True
     controller_run_id = run_nightly.os.environ.get("NIGHTLY_RUN_ID")
     if controller_run_id:
         meta["nightly_run_id"] = controller_run_id
@@ -556,7 +589,7 @@ def _build_parser():
     parser.add_argument("--lanes", help="comma-separated CI lane names (default: every lane)")
     parser.add_argument(
         "--parallel", type=int,
-        default=int(run_nightly.os.environ.get("NIGHTLY_PARALLEL", str(len(run_nightly.ENGINE_SLOTS) if run_nightly.ENGINE_SLOTS else 4))),
+        default=int(run_nightly.os.environ.get("NIGHTLY_PARALLEL", "8" if run_nightly.IS_WINDOWS else "6")),
     )
     parser.add_argument(
         "--engine-slots",
@@ -596,7 +629,8 @@ def _parse_latency_bands(parser, args) -> "list[int] | None":
 def _list_cells(args, latency_bands) -> int:
     """The --list query: print the catalog cell list (and the latency lane's) and exit."""
     skips = run_nightly.read_skips(run_nightly.HERE / "skip.conf")
-    listed = run_nightly.catalog_cells(args.tree or run_nightly.Path.cwd())
+    tree = args.tree or run_nightly.Path.cwd()
+    listed = run_nightly.extend_quest_cells(run_nightly.catalog_cells(tree), tree)
     for cell in listed:
         print(f"{cell}\tSKIP: {skips[cell]}" if cell in skips else cell)
     bands = run_nightly.LATENCY_BANDS if latency_bands is None else latency_bands

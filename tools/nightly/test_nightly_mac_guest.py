@@ -688,7 +688,15 @@ class NightlyOrchestrationTests(unittest.TestCase):
     def test_stages_readonly_lab_inputs_and_an_independent_frozen_worktree(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            settings = self.make_settings(root)
+            patched = root / "patched"
+            (patched / "src").mkdir(parents=True)
+            (patched / "src/app.ts").touch()
+            (patched / "data/pack/.cache").mkdir(parents=True)
+            (patched / "data/pack/.cache/maps").write_bytes(b"maps")
+            (patched / "data/players").mkdir()
+            (patched / "data/players/alice").touch()
+            settings = self.make_settings(root, {"NIGHTLY_MAC_ENGINE_Q": "", "NIGHTLY_LOCKSTEP": "1",
+                                                 "NIGHTLY_LOCKSTEP_ENGINE": str(patched)})
             settings.nav_snapshot = root / "decoded"
             snapshot = settings.nav_snapshot / "37214163f1e6ceca/versionlist"
             snapshot.parent.mkdir(parents=True)
@@ -718,6 +726,7 @@ class NightlyOrchestrationTests(unittest.TestCase):
                 staged = controller.input_root
                 for relative, expected in (
                     ("nav-snapshot/37214163f1e6ceca/versionlist", b"decoded versionlist"),
+                    ("lockstep-engine/data/pack/.cache/maps", b"maps"),
                     ("fixtures/nav-fixture.navpack", b"pack"),
                     ("fixtures/nav-fixture.navflags", b"flags"),
                     ("multiway.csv", b"1,2,3,4\n"),
@@ -745,11 +754,13 @@ class NightlyOrchestrationTests(unittest.TestCase):
                     self.assertEqual(environment[key], f"{nightly.GUEST_SHARE}/input/{relative}")
                 self.assertEqual(environment["NIGHTLY_NAV_SNAPSHOT"], "/guest/nightly/nav-snapshot")
                 self.assertEqual(snapshot.stat().st_mode & 0o200, 0o200)
-                self.assertEqual(environment["NIGHTLY_PARALLEL"], "4")
+                self.assertEqual(environment["NIGHTLY_PARALLEL"], "6")
                 self.assertEqual(environment["NIGHTLY_PANEL_PARALLEL"], "3")
-                quest_environment = controller.job_environment("dev", "quest", tools)
-                self.assertEqual(quest_environment["NIGHTLY_PARALLEL"], "4")
-                self.assertEqual(quest_environment["NIGHTLY_PANEL_PARALLEL"], "3")
+                self.assertEqual(environment["NIGHTLY_INCLUDE_QUESTS"], "1")
+                self.assertFalse((staged / "engine-q").exists())
+                self.assertFalse((staged / "lockstep-engine/data/players").exists())
+                self.assertEqual(environment["NIGHTLY_LOCKSTEP_ENGINE"], "/guest/nightly/lockstep-engine")
+                self.assertEqual(environment["NIGHTLY_LOCKSTEP"], "1")
             finally:
                 nightly.make_writable_and_remove(share / "input")
                 nightly.make_writable_and_remove(share / "control")
@@ -757,7 +768,7 @@ class NightlyOrchestrationTests(unittest.TestCase):
     def test_guest_jobs_receive_engine_and_content_commits_for_each_layout(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            settings = self.make_settings(root)
+            settings = self.make_settings(root, {"NIGHTLY_MAC_JOBS": "main,quest", "NIGHTLY_INCLUDE_QUESTS": "0"})
 
             def commit_repository(path: Path) -> str:
                 path.mkdir(parents=True, exist_ok=True)
@@ -845,7 +856,7 @@ class NightlyOrchestrationTests(unittest.TestCase):
                 )
                 self.assertEqual(controller.run(), 0)
                 self.assertEqual([key for _command, key in vm.run_calls],
-                                 ["bootstrap", "dev-main", "dev-quest"])
+                                 ["bootstrap", "dev-main"])
                 for command, key in vm.run_calls[1:]:
                     environment = dict(item.split("=", 1) for item in command[1:] if "=" in item)
                     reason = environment["NIGHTLY_INPUT_UNAVAILABLE"]
@@ -872,7 +883,7 @@ class NightlyOrchestrationTests(unittest.TestCase):
             self.assertIn(str(pack.with_suffix(".navflags")),
                           environment["NIGHTLY_INPUT_UNAVAILABLE"])
 
-    def test_controller_publishes_real_unavailable_summaries_for_both_jobs(self):
+    def test_controller_publishes_one_unavailable_summary_including_quests(self):
         import run_nightly as runner
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -927,16 +938,15 @@ class NightlyOrchestrationTests(unittest.TestCase):
                 for path in settings.runs.glob("*/summary.json")
             ]
             summaries = [(run, summary) for run, summary in summaries if "job" in summary]
-            self.assertEqual({summary["job"] for _run, summary in summaries}, {"main", "quest"})
-            self.assertEqual(len(summaries), 2)
+            self.assertEqual([summary["job"] for _run, summary in summaries], ["main"])
             for run, summary in summaries:
                 self.assertIn("NIGHTLY_MAC_NAV_SNAPSHOT", summary["unavailable"])
                 self.assertIn(str(missing), summary["unavailable"])
-                self.assertEqual(len(summary["cells"]), 1)
-                self.assertEqual(summary["cells"][0]["result"], "UNAVAILABLE")
-                cell = summary["cells"][0]["cell"]
-                verdict = json.loads((run / "cells" / cell / "result.json").read_text())
-                self.assertEqual(verdict["reason"], summary["unavailable"])
+                self.assertEqual([row["cell"] for row in summary["cells"]], ["walk", "quester_path"])
+                for row in summary["cells"]:
+                    self.assertEqual(row["result"], "UNAVAILABLE")
+                    verdict = json.loads((run / "cells" / row["cell"] / "result.json").read_text())
+                    self.assertEqual(verdict["reason"], summary["unavailable"])
                 self.assertTrue((run / "DONE").is_file())
             self.assertEqual(vm.stop_calls, 1)
             self.assertFalse(settings.lock_dir.exists())
@@ -1067,7 +1077,7 @@ class NightlyOrchestrationTests(unittest.TestCase):
     def test_previous_run_candidates_include_split_gui_suffixes_and_reruns(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            settings = self.make_settings(root)
+            settings = self.make_settings(root, {"NIGHTLY_MAC_JOBS": "main,quest", "NIGHTLY_INCLUDE_QUESTS": "0"})
             commit = nightly.git([
                 "-C", str(settings.source_repo), "rev-parse", "dev"
             ]).stdout.strip()
@@ -1094,7 +1104,7 @@ class NightlyOrchestrationTests(unittest.TestCase):
     def test_stages_only_matching_prior_summaries_for_guest_matching(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            settings = self.make_settings(root)
+            settings = self.make_settings(root, {"NIGHTLY_MAC_JOBS": "main,quest", "NIGHTLY_INCLUDE_QUESTS": "0"})
             commit = nightly.git([
                 "-C", str(settings.source_repo), "rev-parse", "dev"
             ]).stdout.strip()
@@ -1230,9 +1240,10 @@ class NightlyOrchestrationTests(unittest.TestCase):
                 "274bot-289-v19.navpack"
             ))
 
-    def test_runs_main_and_quest_for_each_branch_then_stops_and_publishes(self):
+    def test_explicit_split_runs_main_and_quest_for_each_branch_then_stops_and_publishes(self):
         with tempfile.TemporaryDirectory() as temporary:
-            settings = self.make_settings(Path(temporary))
+            settings = self.make_settings(Path(temporary), {"NIGHTLY_MAC_JOBS": "main,quest",
+                                                            "NIGHTLY_INCLUDE_QUESTS": "0"})
             created = []
 
             def vm_factory(*args):
@@ -1706,6 +1717,7 @@ class NightlyHostAndCutoffTests(unittest.TestCase):
                 {
                     "NIGHTLY_MAC_STEPS": "lanes",
                     "NIGHTLY_MAC_JOBS": "main,quest",
+                    "NIGHTLY_INCLUDE_QUESTS": "0",
                     "NIGHTLY_MAC_ALL_IN_GUEST": "0",
                 },
             )
@@ -1775,7 +1787,7 @@ class NightlyHostAndCutoffTests(unittest.TestCase):
             )
             self.assertEqual(
                 [key for _command, key in vm.run_calls],
-                ["bootstrap", "dev-main", "dev-quest"],
+                ["bootstrap", "dev-main"],
             )
             guest_commands = [command for command, key in vm.run_calls if key != "bootstrap"]
             self.assertTrue(all(
@@ -1980,6 +1992,7 @@ class NightlyHostAndCutoffTests(unittest.TestCase):
                     {
                         "NIGHTLY_MAC_JOBS": "main,quest",
                         "NIGHTLY_MAC_STEPS": "lanes",
+                        "NIGHTLY_INCLUDE_QUESTS": "0",
                         "NIGHTLY_MAC_CUTOFF_LOCAL": "20:01",
                         "NIGHTLY_MAC_ALL_IN_GUEST": "0",
                     },

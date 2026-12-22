@@ -35,7 +35,7 @@ def copy_guest_input(source: Path, destination: Path) -> None:
 
 
 def guest_bootstrap(input_root: Path, guest_root: Path, guest_home: Path) -> Dict[str, str]:
-    """Install pinned guest tools and prepare the private Engine Q tree."""
+    """Install pinned guest tools and prepare the selected engine trees."""
     input_root = input_root.resolve(strict=True)
     home, tools_root, temp_root, isohome = _prepare_guest_home(input_root, guest_root, guest_home)
     _copy_engine_inputs(input_root, guest_root)
@@ -87,11 +87,12 @@ def _copy_engine_inputs(input_root: Path, guest_root: Path) -> None:
     input_engine_a = input_root / "engine-a"
     input_engine_q = input_root / "engine-q"
     nightly_mac_guest.copy_guest_input(input_engine_a, guest_root / "engine-pristine")
-    nightly_mac_guest.copy_guest_input(input_engine_q, guest_root / "engine-q-pristine")
+    if input_engine_q.is_dir():
+        nightly_mac_guest.copy_guest_input(input_engine_q, guest_root / "engine-q-pristine")
     input_purged_data = input_root / "purged-data"
     if input_purged_data.is_dir():
         nightly_mac_guest.copy_guest_input(input_purged_data, guest_root / "purged-data")
-    for name in ("game-data-274-engine", "game-data-274-content"):
+    for name in ("game-data-274-engine", "game-data-274-content", "lockstep-engine"):
         source = input_root / name
         if source.is_dir():
             nightly_mac_guest.copy_guest_input(source, guest_root / name)
@@ -121,18 +122,22 @@ def _build_guest_env(home: Path, temp_root: Path, node_bin: Path, cargo_home: Pa
 
 
 def _prepare_engines(guest_root: Path, node_bin: Path, env: Dict[str, str]) -> Path:
-    engine = guest_root / "engine-q-pristine"
-    engine_dir = engine / "engine"
-    if not (engine_dir / "package-lock.json").is_file():
-        raise nightly_mac_guest.NightlyError(f"Engine Q package-lock.json is missing: {engine_dir}")
-    nightly_mac_guest.run_command([str(node_bin / "npm"), "ci", "--ignore-scripts"], cwd=engine_dir, env=env)
-    nightly_mac_guest.run_command([str(node_bin / "npm"), "run", "sqlite:migrate"], cwd=engine_dir, env=env)
+    for name in ("engine-q-pristine/engine", "lockstep-engine"):
+        engine_dir = guest_root / name
+        if engine_dir.is_dir():
+            if not (engine_dir / "package-lock.json").is_file():
+                raise nightly_mac_guest.NightlyError(f"missing engine package-lock.json: {engine_dir}")
+            nightly_mac_guest.run_command([str(node_bin / "npm"), "ci", "--ignore-scripts"], cwd=engine_dir, env=env)
+            nightly_mac_guest.run_command([str(node_bin / "npm"), "run", "sqlite:migrate"], cwd=engine_dir, env=env)
     # The tree copy deliberately excludes node_modules. Install the locked
     # Engine-TS dependencies needed by the local-data generator in the guest.
     engine_a_dir = guest_root / "engine-pristine" / "engine"
     if not (engine_a_dir / "package-lock.json").is_file():
         raise nightly_mac_guest.NightlyError(f"Engine A package-lock.json is missing: {engine_a_dir}")
     nightly_mac_guest.run_command([str(node_bin / "npm"), "ci", "--ignore-scripts"], cwd=engine_a_dir, env=env)
+    world = engine_a_dir / "src/engine/World.ts"
+    if world.is_file() and "LOCKSTEP_SOCK" in world.read_text(encoding="utf-8"):
+        nightly_mac_guest.run_command([str(node_bin / "npm"), "run", "sqlite:migrate"], cwd=engine_a_dir, env=env)
     engine_274_dir = guest_root / "game-data-274-engine"
     if engine_274_dir.is_dir():
         if not (engine_274_dir / "package-lock.json").is_file():

@@ -96,6 +96,7 @@ def completed_run_matches(run_dir: Path, summary: dict, expected: dict, selected
             or not selected_cells or not cell_steps
             or any(summary.get(key) != expected[key] for key in run_nightly.UNCHANGED_MATCH_FIELDS)
             or summary.get("catalog_identity") != expected.get("catalog_identity")
+            or summary.get("lockstep", False) != expected.get("lockstep", False)
             or not _build_and_run_ok(summary)
             or not _steps_match(summary, step_deadlines)
             or not _cell_rows_match(summary, selected_cells, cell_steps)):

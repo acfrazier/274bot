@@ -69,7 +69,7 @@ def guest_engine_slot_mapping(raw: str) -> Tuple[str, str, int]:
 class Settings:
     REQUIRED = (
         "NIGHTLY_MAC_RUNNER", "NIGHTLY_MAC_ROOT", "NIGHTLY_MAC_RUNS",
-        "NIGHTLY_MAC_CATALOG", "NIGHTLY_MAC_ENGINE_A", "NIGHTLY_MAC_ENGINE_Q",
+        "NIGHTLY_MAC_CATALOG", "NIGHTLY_MAC_ENGINE_A",
         "NIGHTLY_MAC_QUIET_LOCK", "NIGHTLY_MAC_ISOHOME", "NIGHTLY_MAC_PYTHON",
         "NIGHTLY_MAC_VM_TOOL", "NIGHTLY_MAC_DISK_ROOT",
     )
@@ -95,7 +95,9 @@ class Settings:
         self.runs = Path(values["NIGHTLY_MAC_RUNS"]).expanduser()
         self.catalog = Path(values["NIGHTLY_MAC_CATALOG"]).expanduser().resolve()
         self.engine_a = Path(values["NIGHTLY_MAC_ENGINE_A"]).expanduser().resolve()
-        self.engine_q = Path(values["NIGHTLY_MAC_ENGINE_Q"]).expanduser().resolve()
+        self.lockstep = values.get("NIGHTLY_LOCKSTEP") == "1"
+        patched = values.get("NIGHTLY_LOCKSTEP_ENGINE")
+        self.lockstep_engine = Path(patched).expanduser().resolve() if self.lockstep and patched else None
 
     def _init_data_paths(self, values: Dict[str, str]) -> None:
         self.purged_data = Path(
@@ -146,13 +148,19 @@ class Settings:
         )
 
     def _init_jobs(self, values: Dict[str, str]) -> None:
-        jobs = [job.strip() for job in values.get("NIGHTLY_MAC_JOBS", "main,quest").split(",")]
+        self.include_quests = values.get("NIGHTLY_INCLUDE_QUESTS") != "0"
+        jobs = [job.strip() for job in values.get("NIGHTLY_MAC_JOBS", "main").split(",")]
         if (not jobs or any(not job for job in jobs) or len(set(jobs)) != len(jobs)
                 or any(job not in ("main", "quest") for job in jobs)):
             raise nightly_mac_guest.NightlyError(
                 "NIGHTLY_MAC_JOBS must be a comma-separated list of main and/or quest"
             )
-        self.jobs = tuple(jobs)
+        self.jobs = ("main",) if self.include_quests and "main" in jobs else tuple(jobs)
+        self.engine_q = None
+        if "quest" in self.jobs:
+            if not values.get("NIGHTLY_MAC_ENGINE_Q"):
+                raise nightly_mac_guest.NightlyError("missing host configuration: NIGHTLY_MAC_ENGINE_Q")
+            self.engine_q = Path(values["NIGHTLY_MAC_ENGINE_Q"]).expanduser().resolve()
 
     def _init_steps(self, values: Dict[str, str]) -> None:
         steps_value = values.get("NIGHTLY_MAC_STEPS")
@@ -186,9 +194,10 @@ class Settings:
 
     def _init_parallel(self, values: Dict[str, str]) -> None:
         self.parallel: Optional[int] = None
-        if values.get("NIGHTLY_MAC_PARALLEL"):
+        parallel = values.get("NIGHTLY_MAC_PARALLEL") or values.get("NIGHTLY_PARALLEL")
+        if parallel:
             try:
-                self.parallel = int(values["NIGHTLY_MAC_PARALLEL"])
+                self.parallel = int(parallel)
             except ValueError as error:
                 raise nightly_mac_guest.NightlyError("NIGHTLY_MAC_PARALLEL must be an integer") from error
             if self.parallel < 1:
@@ -216,6 +225,10 @@ class Settings:
         return cls(env)
 
     def validate(self) -> None:
+        if self.engine_q is not None:
+            for name in ("engine/package-lock.json", "start-289q.sh"):
+                if not (self.engine_q / name).is_file():
+                    raise nightly_mac_guest.NightlyError(f"missing Engine Q input: {self.engine_q / name}")
         for path, label in (
             (self.runner / "tools/nightly/run_nightly.py", "nightly runner"),
             (self.runner / "tools/nightly/nightly-mac-guest.py", "Mac nightly controller"),
@@ -223,8 +236,6 @@ class Settings:
             (self.catalog, "catalog"),
             (self.engine_a / "engine/package-lock.json", "Engine A package lock"),
             (self.engine_a / "start-289.sh", "Engine A start script"),
-            (self.engine_q / "engine/package-lock.json", "Engine Q package lock"),
-            (self.engine_q / "start-289q.sh", "Engine Q start script"),
             (self.root / "fixtures/inspect.fb", "nightly inspect fixture"),
             (self.isohome, "isohome helper"),
             (self.vm_tool, "mac_vm.py"),

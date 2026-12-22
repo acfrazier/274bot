@@ -7,6 +7,9 @@ monkeypatches stay effective.
 
 from __future__ import annotations
 
+from collections import deque
+from contextlib import nullcontext
+from dataclasses import dataclass
 from typing import NamedTuple
 
 import run_nightly
@@ -93,7 +96,7 @@ class _CellRunFacts(NamedTuple):
 def _run_cell_frontend(frontend: str, binary: Path, cell: str, cell_dir: Path, scratch: Path,
                        prefix: str, *, deadline: float, game_port: int | None = None,
                        http_port: int | None = None, engine_host: str | None = None,
-                       shared_engine_parallel: bool = False) -> _CellRunFacts:
+                       shared_engine_parallel: bool = False, world=None) -> _CellRunFacts:
     """Run one cell attempt, retrying once with --pair-core; return the run facts."""
     gate = None
     quiet_stopped = False
@@ -106,20 +109,18 @@ def _run_cell_frontend(frontend: str, binary: Path, cell: str, cell_dir: Path, s
         tmp.mkdir(parents=True)
         cap = min(run_nightly.cell_cap_s(cell), max(1.0, deadline - run_nightly.time.monotonic()))
         cut_by_deadline = cap < run_nightly.cell_cap_s(cell)
-        env = (run_nightly.cell_env(home, tmp, cell_dir / "evidence", cell, prefix,
-                                    game_port=game_port, shared_engine_parallel=True)
-               if shared_engine_parallel
-               else run_nightly.cell_env(home, tmp, cell_dir / "evidence", cell, prefix, game_port=game_port))
+        env = run_nightly.cell_env(home, tmp, cell_dir / "evidence", cell, prefix, game_port=game_port,
+                                   shared_engine_parallel=shared_engine_parallel, world=world)
         env["BOT_LIVE_CATALOG_WITNESS"] = str(scratch / "catalog-start.jsonl")
         if frontend == "tui":
             cmd = run_nightly.isolated_command(run_nightly.tui_cmd(
-                binary, cell, gate, game_port=game_port, http_port=http_port, engine_host=engine_host))
+                binary, cell, gate, game_port=game_port, http_port=http_port, engine_host=engine_host, world=world))
             run_nightly.wtext(cell_dir / "command.txt", " ".join(cmd) + "\n")
             exit_code, timed_out, out_text, quiet_stopped = run_nightly.run_tui(
                 cmd, env, scratch, cell_dir / "stderr.log", cap)
         else:
             cmd = run_nightly.isolated_command(run_nightly.panel_cmd(
-                binary, cell, game_port=game_port, http_port=http_port, engine_host=engine_host))
+                binary, cell, game_port=game_port, http_port=http_port, engine_host=engine_host, world=world))
             run_nightly.wtext(cell_dir / "command.txt", " ".join(cmd) + "\n")
             exit_code, timed_out, quiet_stopped = run_nightly.run_panel(
                 cmd, env, scratch, cell_dir / stdout_name, cell_dir / "stderr.log", cap)
@@ -179,10 +180,20 @@ def run_cell(cell: str, frontend: str, binary: Path, run_dir: Path, work: Path, 
     started = run_nightly.time.monotonic()
     result.started = run_nightly.now_iso()
     stdout_name = "tty.log" if frontend == "tui" else "stdout.log"
-    facts = _run_cell_frontend(frontend, binary, cell, cell_dir, scratch, prefix, deadline=deadline,
-                               game_port=kwargs.get("game_port"), http_port=kwargs.get("http_port"),
-                               engine_host=kwargs.get("engine_host"),
-                               shared_engine_parallel=bool(kwargs.get("shared_engine_parallel", False)))
+    engine = (run_nightly.lockstep_world(work, cell_dir, deadline)
+              if run_nightly.uses_lockstep(cell, step) else nullcontext())
+    try:
+        with engine as world:
+            if world is not None and _cell_block(result, cell_dir, deadline, step or frontend) is not None:
+                return result
+            facts = _run_cell_frontend(frontend, binary, cell, cell_dir, scratch, prefix, deadline=deadline,
+                                       game_port=kwargs.get("game_port"), http_port=kwargs.get("http_port"),
+                                       engine_host=kwargs.get("engine_host"), world=world,
+                                       shared_engine_parallel=kwargs.get("shared_engine_parallel", False))
+    except run_nightly.LockstepError as error:
+        result.result, result.reason = "UNAVAILABLE", str(error)
+        result.wall_s = round(run_nightly.time.monotonic() - started, 1)
+        return run_nightly.write_cell(cell_dir, result)
     result.gate = facts.gate
     result.wall_s = round(run_nightly.time.monotonic() - started, 1)
     result.exit_code = facts.exit_code
@@ -198,100 +209,114 @@ def run_cell(cell: str, frontend: str, binary: Path, run_dir: Path, work: Path, 
     return run_nightly.write_cell(cell_dir, result)
 
 
+@dataclass
+class CellBatch:
+    frontend: str
+    binary: Path
+    cells: list[str]
+    deadline: float
+    rows: list[CellResult]
+    finished: float | None = None
+    active: int = 0
+
+
 def run_cells(frontend: str, binary: Path, cells: list[str], run_dir: Path, work: Path, *args, **kwargs) -> list[CellResult]:
-    parallel, branch = args[1], args[3]
-    label = kwargs.get("label") or frontend
-    engine_slots = kwargs.get("engine_slots")
-    game_port = kwargs.get("game_port")
-    slots = list(run_nightly.ENGINE_SLOTS) if (engine_slots is None and game_port is None) else list(engine_slots or ())
-    effective_parallel = min(parallel, len(slots)) if slots else parallel
-    if slots:
-        run_nightly.log(f"{branch}: {label}: running {len(cells)} cells, {effective_parallel} in parallel across {len(slots)} engine slots")
-    else:
-        run_nightly.log(f"{branch}: {label}: running {len(cells)} cells, {effective_parallel} in parallel")
-    cfg = {"frontend": frontend, "binary": binary, "run_dir": run_dir, "work": work,
-           "base": args[0], "deadline": args[2], "branch": branch, "label": label,
-           "game_port": game_port, "name_prefix": kwargs.get("name_prefix"),
-           "root_name": kwargs.get("root_name"), "step": kwargs.get("step"),
-           "slots": slots, "effective_parallel": effective_parallel}
-    results: list[CellResult] = []
-    with run_nightly.concurrent.futures.ThreadPoolExecutor(max_workers=max(1, effective_parallel)) as pool:
-        _run_cell_pool(pool, results, cells, cfg)
-    return results
+    """Single-step entry point, including proxy-backed latency bands."""
+    base, parallel, deadline, branch = args
+    batch = CellBatch(frontend, binary, cells, deadline, [])
+    run_cell_batches({frontend: batch}, run_dir, work, base, parallel, branch, **kwargs)
+    return batch.rows
 
 
-def _run_cell_pool(pool, results: list, cells: list[str], cfg: dict) -> None:
-    """Drive the cell thread pool: dispatch, await, collect, until cells run out or cutoff."""
-    pending: dict = {}
-    free_slots: list = list(cfg["slots"])
-    remaining = iter(run_nightly.schedule_cells(cells, cfg["frontend"]))
-    exhausted = stopped = False
-    while pending or not exhausted:
-        while not stopped and not exhausted and len(pending) < cfg["effective_parallel"]:
-            cell = next(remaining, None)
-            if cell is None:
-                exhausted = True
-                break
-            if run_nightly.cutoff_reached():
-                stopped = _handle_cutoff(results, remaining, cfg, cell)
-                exhausted = True
-                break
-            leased = free_slots.pop(0) if free_slots else None
-            shared_parallel = cfg["effective_parallel"] > 1 and leased is None
-            pending[pool.submit(run_nightly.run_cell, cell, cfg["frontend"], cfg["binary"], cfg["run_dir"],
-                                cfg["work"], cfg["base"], cfg["deadline"],
-                                **_cell_call_kwargs(leased, cfg["game_port"], cfg["name_prefix"],
-                                                   cfg["root_name"], cfg["step"],
-                                                   shared_parallel))] = (cell, leased)
-        if not pending:
-            break
-        completed, _ = run_nightly.concurrent.futures.wait(pending, return_when=run_nightly.concurrent.futures.FIRST_COMPLETED)
-        _collect_done(pending, free_slots, completed, results, cfg)
+def _cell_queues(batches: dict, step: str | None) -> dict:
+    """One ordered queue per frontend and engine kind, so a busy slot cannot block independent work."""
+    queues = {}
+    for frontend, batch in batches.items():
+        hints = run_nightly.CELL_RUNTIME_HINTS_S.get(frontend, {})
+        for index, cell in enumerate(run_nightly.schedule_cells(batch.cells, frontend)):
+            key = (frontend, run_nightly.uses_lockstep(cell, step))
+            if key not in queues:
+                queues[key] = deque()
+            queues[key].append((-hints.get(cell, 0), index, cell))
+    return queues
 
 
-def _collect_done(pending: dict, free_slots: list, completed, results: list, cfg: dict) -> None:
-    """Return finished cells' results, freeing their engine slots for the next dispatch."""
+def _next_queue(queues: dict, batches: dict, slot_available: bool):
+    """Choose the heaviest runnable head, alternating frontends on equal estimates."""
+    ready = (key for key in queues
+             if (slot_available or key[1])
+             and (key[0] != "panel" or batches["panel"].active < max(1, run_nightly.PANEL_PARALLEL)))
+    return min(ready, key=lambda key: queues[key][0][:2], default=None)
+
+
+def run_cell_batches(batches: dict, run_dir: Path, work: Path, base: CellResult, parallel: int, branch: str,
+                     *, engine_slots=None, game_port=None, name_prefix=None, root_name=None, step=None, label=None) -> None:
+    """Dispatch both frontends under a single worker budget and exclusive slot leases."""
+    if engine_slots is None and game_port is None:
+        engine_slots = run_nightly.ENGINE_SLOTS
+    free = list(engine_slots or ())
+    queues = _cell_queues(batches, step)
+    pending = {}
+    parallel = max(1, parallel)
+    run_nightly.log(f"{branch}: {label or '+'.join(batches)}: running {sum(map(len, queues.values()))} cells, "
+                    f"up to {parallel} in parallel, {len(free)} dedicated slots")
+    with run_nightly.concurrent.futures.ThreadPoolExecutor(max_workers=parallel) as pool:
+        while queues or pending:
+            while queues and len(pending) < parallel:
+                key = _next_queue(queues, batches, not engine_slots or bool(free))
+                if key is None:
+                    break
+                if run_nightly.cutoff_reached():
+                    _cutoff_queues(queues, batches, run_dir, base, root_name)
+                    break
+                frontend, isolated = key
+                batch = batches[frontend]
+                _, _, cell = queues[key].popleft()
+                if not queues[key]:
+                    del queues[key]
+                leased = free.pop(0) if free and not isolated else None
+                kwargs = _cell_call_kwargs(leased, game_port, name_prefix, root_name, step, parallel > 1)
+                future = pool.submit(run_nightly.run_cell, cell, frontend, batch.binary, run_dir,
+                                     work, base, batch.deadline, **kwargs)
+                batch.active += 1
+                pending[future] = (batch, leased)
+            if pending:
+                _collect_done(pending, free, branch, label)
+
+
+def _collect_done(pending: dict, free: list, branch: str, label: str | None) -> None:
+    completed, _ = run_nightly.concurrent.futures.wait(pending, return_when=run_nightly.concurrent.futures.FIRST_COMPLETED)
     for future in completed:
-        _cell, leased = pending.pop(future)
+        batch, leased = pending.pop(future)
         if leased is not None:
-            free_slots.append(leased)
+            free.append(leased)
+        batch.active -= 1
         outcome = future.result()
-        results.append(outcome)
-        run_nightly.log(f"{cfg['branch']}: {cfg['label']}: {outcome.cell} {outcome.result} ({run_nightly.fmt_s(outcome.wall_s)})")
+        batch.rows.append(outcome)
+        batch.finished = run_nightly.time.monotonic()
+        run_nightly.log(f"{branch}: {label or batch.frontend}: {outcome.cell} {outcome.result} "
+                        f"({run_nightly.fmt_s(outcome.wall_s)})")
 
 
-def _handle_cutoff(results: list, remaining, cfg: dict, cell: str) -> bool:
-    """Record the cutoff cell and all remaining cells as NOT_RUN; return the stopped flag."""
-    run_nightly.log(f"{cfg['branch']}: {cfg['label']}: morning cutoff reached; remaining cells will not start")
-    results.append(_cell_not_run(cfg["base"], cfg["frontend"], cfg["run_dir"], cfg["root_name"], cell))
-    results.extend(_cell_not_run(cfg["base"], cfg["frontend"], cfg["run_dir"], cfg["root_name"], rest)
-                   for rest in remaining)
-    return True
+def _cutoff_queues(queues: dict, batches: dict, run_dir: Path, base: CellResult, root_name: str | None) -> None:
+    reason = "morning cutoff reached before this cell started"
+    run_nightly.log(f"{base.branch}: morning cutoff reached; remaining cells will not start")
+    for (frontend, _), queue in queues.items():
+        batch = batches[frontend]
+        rows, _ = run_nightly.cell_rows(frontend, [cell for _, _, cell in queue], run_dir, base,
+                                        {}, None, reason, root_name=root_name)
+        batch.rows.extend(rows)
+        batch.finished = run_nightly.time.monotonic()
+    queues.clear()
 
 
-def _cell_not_run(base: CellResult, frontend: str, run_dir: Path, root_name: str | None, cell: str) -> CellResult:
-    """Record a cell that will not start because the morning cutoff was reached."""
-    row = run_nightly.CellResult(**{
-        **run_nightly.asdict(base), "cell": cell, "frontend": frontend,
-        "renderer": "gpu" if run_nightly.GPU_CELLS.search(cell) else "cpu",
-        "result": "NOT_RUN", "reason": "morning cutoff reached before this cell started",
-    })
-    cell_dir = (run_dir / root_name / cell) if root_name else run_nightly.cells_root(run_dir, frontend) / cell
-    cell_dir.mkdir(parents=True, exist_ok=True)
-    return run_nightly.write_cell(cell_dir, row)
-
-
-def _cell_call_kwargs(leased, game_port, name_prefix, root_name, step,
-                      shared_engine_parallel: bool = False) -> dict:
-    """Build the run_cell keyword arguments for one leased engine slot (or the fallback port)."""
-    call_kwargs: dict = {"game_port": leased[1] if leased is not None else game_port,
-                         "name_prefix": name_prefix, "root_name": root_name, "step": step}
-    if shared_engine_parallel and run_nightly.JOB == "quest":
-        call_kwargs["shared_engine_parallel"] = True
+def _cell_call_kwargs(leased, game_port, name_prefix, root_name, step, parallel: bool) -> dict:
+    kwargs = {"game_port": game_port, "name_prefix": name_prefix, "root_name": root_name, "step": step}
     if leased is not None:
-        call_kwargs["http_port"] = leased[2]
-        call_kwargs["engine_host"] = leased[0]
-    return call_kwargs
+        kwargs.update(engine_host=leased[0], game_port=leased[1], http_port=leased[2])
+    elif parallel and run_nightly.JOB == "quest":
+        kwargs["shared_engine_parallel"] = True
+    return kwargs
 
 
 def _lane_verdict(result: LaneResult, text: str, timed_out: bool, exit_code: int | None) -> None:

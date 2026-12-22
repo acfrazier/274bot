@@ -2207,12 +2207,17 @@ class BuildFailureTests(unittest.TestCase):
 
 
 class QuestJobTests(unittest.TestCase):
-    def test_catalog_cells_are_partitioned_and_explicit_selection_is_intersected(self):
+    def test_main_includes_quests_and_respects_selection_revision_and_opt_out(self):
         catalog = ["walk", "quester_path", "cook", "quester_hint"]
-        self.assertEqual(rn.select_job_cells(catalog, None, "main"), ["walk", "cook"])
+        only = ["quester_hint", "walk"]
+        self.assertEqual(rn.select_job_cells(catalog, None, "main"), catalog)
+        self.assertEqual(rn.select_job_cells(catalog, only, "main"), ["walk", "quester_hint"])
         self.assertEqual(rn.select_job_cells(catalog, None, "quest"), ["quester_path", "quester_hint"])
-        self.assertEqual(rn.select_job_cells(catalog, ["quester_hint", "walk"], "main"), ["walk"])
-        self.assertEqual(rn.select_job_cells(catalog, ["quester_hint", "walk"], "quest"), ["quester_hint"])
+        with mock.patch.object(rn, "INCLUDE_QUESTS", False):
+            self.assertEqual(rn.select_job_cells(catalog, only, "main"), ["walk"])
+            self.assertEqual(rn.select_job_cells(catalog, only, "quest"), ["quester_hint"])
+        with mock.patch.object(rn, "REVISION", "274"):
+            self.assertEqual(rn.select_job_cells(catalog, None, "main"), ["walk", "cook"])
 
     def test_quest_job_uses_engine_q_and_distinct_run_identity(self):
         root = Path(tempfile.gettempdir()) / "nightly-job-defaults"
@@ -2756,9 +2761,14 @@ class SystemdQuestGateTests(unittest.TestCase):
             self.assertEqual(zinfandel.returncode, 0, zinfandel.stderr)
             self.assertFalse(capture.exists())
 
+            common_env["NIGHTLY_ENABLE_QUEST"] = "1"
+            unified = subprocess.run(["/bin/sh", str(helper)], env=common_env, capture_output=True, text=True)
+            self.assertEqual(unified.returncode, 0, unified.stderr)
+            self.assertFalse(capture.exists())
+            common_env["NIGHTLY_INCLUDE_QUESTS"] = "0"
             malbec = subprocess.run(
                 ["/bin/sh", str(helper)],
-                env={**common_env, "NIGHTLY_REVISION": "289", "NIGHTLY_ENABLE_QUEST": "1"},
+                env={**common_env, "NIGHTLY_REVISION": "289"},
                 capture_output=True, text=True, check=False,
             )
             self.assertEqual(malbec.returncode, 0, malbec.stderr)
@@ -4165,6 +4175,14 @@ class UnchangedRunTests(unittest.TestCase):
                 json.dumps({"id": "blackarmgang", "partner": {"role": "phoenix"}}), encoding="utf-8")
             cells = rn.discover_quester_path_cells(root)
             self.assertEqual(cells, ["quester_path_mm", "quester_path_legends"])
+            catalog = ["walk", "quester_path_mm"]
+            self.assertEqual(rn.extend_quest_cells(catalog, root), ["walk", *cells])
+            with mock.patch.object(rn, "INCLUDE_QUESTS", False):
+                self.assertEqual(rn.extend_quest_cells(catalog, root), catalog)
+                with mock.patch.object(rn, "JOB", "quest"):
+                    self.assertEqual(rn.extend_quest_cells(catalog, root), ["walk", *cells])
+            with mock.patch.object(rn, "REVISION", "274"):
+                self.assertEqual(rn.extend_quest_cells(catalog, root), catalog)
             env = rn.cell_env(root / "h", root / "t", root / "e", "quester_path_mm", "nq",
                               shared_engine_parallel=True)
             self.assertEqual(env["QUESTER_PATH"], "mm")
@@ -4359,6 +4377,38 @@ class MorningCutoffTests(unittest.TestCase):
 
 
 class CellSchedulingTests(unittest.TestCase):
+    def test_both_frontends_dispatch_in_one_hint_order_and_write_separate_results(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = rn.CellResult("", "NOT_RUN", "dev", "abc", "test")
+            completed = []
+            # Expired step deadlines exercise real worker dispatch and filesystem
+            # results without launching a frontend. One worker makes ordering exact.
+            batches = {name: rn.CellBatch(name, root / name, ["a", "b"], 0, completed)
+                       for name in ("panel", "tui")}
+            hints = {"panel": {"a": 30, "b": 10}, "tui": {"a": 20, "b": 40}}
+            with mock.patch.object(rn, "CELL_RUNTIME_HINTS_S", hints):
+                rn.run_cell_batches(batches, root, root / "work", base, 1, "dev")
+            self.assertEqual([(row.frontend, row.cell) for row in completed],
+                             [("tui", "b"), ("panel", "a"), ("tui", "a"), ("panel", "b")])
+            for row in completed:
+                folder = "panel-cells" if row.frontend == "panel" else "cells"
+                result = json.loads((root / folder / row.cell / "result.json").read_text())
+                self.assertEqual(result["result"], "NOT_RUN")
+                self.assertIn(f"step {row.frontend}", result["reason"])
+
+    def test_busy_panel_or_shared_slot_does_not_block_a_private_tui_world(self):
+        batches = {name: rn.CellBatch(name, Path(name), ["pair_walk", "quester_cook"], 0, [])
+                   for name in ("panel", "tui")}
+        hints = {"panel": {"pair_walk": 40, "quester_cook": 30}, "tui": {"pair_walk": 20}}
+        with mock.patch.object(rn, "LOCKSTEP", True), mock.patch.object(rn, "CELL_RUNTIME_HINTS_S", hints):
+            queues = rn._cell_queues(batches, None)
+            self.assertEqual(rn._next_queue(queues, batches, True), ("panel", False))
+            self.assertEqual(rn._next_queue(queues, batches, False), ("panel", True))
+            batches["panel"].active = rn.PANEL_PARALLEL
+            self.assertEqual(rn._next_queue(queues, batches, True), ("tui", False))
+            self.assertEqual(rn._next_queue(queues, batches, False), ("tui", True))
+
     def test_runtime_hints_are_sorted_first_with_stable_fallback(self):
         cells = ["unknown-a", "tie-a", "large", "unknown-b", "tie-b", "middle"]
         hints = {"tui": {"large": 30, "middle": 10, "tie-a": 5, "tie-b": 5}}
@@ -4418,6 +4468,95 @@ class CellSchedulingTests(unittest.TestCase):
                 "long": "PASS", "short": "NOT_RUN", "later": "NOT_RUN",
             })
             self.assertTrue(all("cutoff" in row.reason for row in rows if row.cell != "long"))
+
+
+class LockstepCellTests(unittest.TestCase):
+    def test_lockstep_excludes_companions_timing_and_proxy_reruns(self):
+        for cell in ("quester_queue", "quester_cook_login", "quester_path_mm", "walk", "alcher"):
+            self.assertTrue(rn.lockstep_eligible(cell), cell)
+        for cell in ("pair_duel", "jive_kq_four", "nav_door", "flax_runner", "script_trade",
+                     "mule_crafter_air", "nature_crafter_air", "duel_arena", "clue_duel_3554",
+                     "relog", "latency_50", "world_boundary", "rate_limit_login", "render_smoke"):
+            self.assertFalse(rn.lockstep_eligible(cell), cell)
+        with mock.patch.object(rn, "LOCKSTEP", True):
+            self.assertFalse(rn.uses_lockstep("walk", "latency"))
+
+    def test_private_world_uses_fresh_ports_local_saves_and_matching_frontend_endpoints(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "engine"
+            (source / "src/engine").mkdir(parents=True)
+            (source / "src/app.ts").touch()
+            (source / "src/engine/World.ts").write_text("process.env.LOCKSTEP_SOCK", encoding="utf-8")
+            self.assertEqual(rn.lockstep_source(root), source.resolve())
+            self.assertEqual(rn.lockstep_source(source), source.resolve())
+            config = source / "data/config/world.json"
+            config.parent.mkdir(parents=True)
+            original = {"node": {"port": 44594}, "web": {"port": 1080}, "build": {"startup": True}}
+            config.write_text(json.dumps(original), encoding="utf-8")
+            (source / "db.sqlite").write_bytes(b"pristine")
+            with rn._lease_world(root / "one") as world, rn._lease_world(root / "two") as other:
+                self.assertEqual(len(set((*world[1:], *other[1:]))), 8)
+                rn.stage_lockstep_world(source, world)
+                staged = json.loads((world.engine_dir / "data/config/world.json").read_text())
+                self.assertEqual(staged["node"]["port"], world.game)
+                self.assertEqual(staged["web"]["port"], world.web)
+                self.assertEqual(staged["web"]["managementPort"], world.management)
+                self.assertFalse(staged["build"]["startup"])
+                (world.engine_dir / "db.sqlite").write_bytes(b"one")
+                self.assertEqual((source / "db.sqlite").read_bytes(), b"pristine")
+                self.assertEqual(json.loads(config.read_text()), original)
+                env = rn.cell_env(root / "h", root / "t", root / "e", "quester_path_mm", "np", world=world)
+                self.assertEqual(env["BOT_LOCKSTEP_SOCK"], f"tcp://127.0.0.1:{world.control}")
+                engine_env = rn.lockstep_env(world)
+                self.assertEqual(engine_env["LOCKSTEP_SOCK"], env["BOT_LOCKSTEP_SOCK"])
+                self.assertNotEqual(engine_env["HOME"], env["HOME"])
+                self.assertNotIn("LOCKSTEP_SOCK", env)
+                self.assertNotIn("BOT_LOCKSTEP_SOCK", engine_env)
+                self.assertEqual(env["QUESTER_PATH"], "mm")
+                self.assertNotIn("QUESTER_TICK_MS", env)
+                for command in (rn.tui_cmd, rn.panel_cmd):
+                    args = command(Path("frontend"), "quester_path_mm", world=world)
+                    for flag, expected in (("--engine", env["ENGINE_DIR"]), ("--port", str(world.game)),
+                                           ("--http-port", str(world.web)), ("--host", "127.0.0.1"),
+                                           ("--asset-host", "127.0.0.1")):
+                        self.assertEqual(args[args.index(flag) + 1], expected)
+
+    def test_unified_steps_skip_shared_engine_and_keep_independent_deadlines_and_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            steps = {"panel": {}, "tui": {}}
+            state = dict(cell_steps=list(steps), steps=steps, unavailable=None, build_ok=True,
+                         binaries={name: root / name for name in steps}, branch="dev", parallel=2,
+                         cell_base=rn.CellResult("", "NOT_RUN", "dev", "abc", "test"),
+                         cells=["walk", "quester_cook", "render_smoke"], skips={"render_smoke": "visual only"},
+                         run_dir=root, work=root / "work")
+            with (mock.patch.object(rn, "LOCKSTEP", True), mock.patch.object(rn, "LOCKSTEP_ENGINE", None),
+                  mock.patch.object(rn, "REQUIRE_CONSOLE", False),
+                  mock.patch.object(rn, "STEP_DEADLINE_S", {"panel": 0, "tui": 60})):
+                rn._cell_steps(state)
+            for key, name, result in (("panel", "panel", "NOT_RUN"), ("results", "tui", "UNAVAILABLE")):
+                self.assertEqual([row.cell for row in state[key]], state["cells"])
+                self.assertEqual([row.result for row in state[key]], [result, result, "SKIP"])
+                self.assertIn(f"{result} 2", steps[name]["status"])
+                self.assertIn("SKIP 1", steps[name]["status"])
+                self.assertGreaterEqual(steps[name]["wall_s"], 0)
+
+    def test_launch_failure_is_a_cell_result_and_releases_stage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / "data/config/world.json"
+            config.parent.mkdir(parents=True)
+            config.write_text('{"node":{},"web":{},"build":{}}', encoding="utf-8")
+            base = rn.CellResult("", "NOT_RUN", "dev", "abc", "test")
+            with (mock.patch.object(rn, "LOCKSTEP", True),
+                  mock.patch.object(rn, "LOCKSTEP_ENGINE", root),
+                  mock.patch.dict(os.environ, {"NODE_BIN": sys.executable})):
+                result = rn.run_cell("walk", "panel", root / "frontend", root, root / "work",
+                                     base, time.monotonic() + 10)
+            self.assertEqual(result.result, "UNAVAILABLE")
+            self.assertIn("lockstep engine exited", result.reason)
+            self.assertEqual(list((root / "work").iterdir()), [])
 
 
 class EngineSlotPoolTests(unittest.TestCase):

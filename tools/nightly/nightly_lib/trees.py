@@ -101,10 +101,14 @@ def cargo_frontends(tree: Path, env: dict, build_log: Path, pkgs: list[str],
     builds = run_nightly.frontend_builds(tree, pkgs)
     cmd = ["cargo", "build", "--locked", "--release"]
     features = [f"{pkg}/{feature}" for pkg in pkgs for feature in builds[pkg][1]]
+    if run_nightly.LOCKSTEP_ENGINE is not None:
+        features.extend(f"{pkg}/lockstep" for pkg in pkgs if "lockstep" not in builds[pkg][1])
     if features:
         cmd += ["--features", ",".join(features)]
     for pkg in pkgs:
         cmd += ["-p", pkg, "--bin", builds[pkg][0]]
+        if run_nightly.LOCKSTEP_ENGINE is not None and pkg == "panel" and builds[pkg][0] != "panel-play":
+            cmd += ["--bin", "panel-play"]
     run_nightly.run(cmd, cwd=tree, env=env, log_to=build_log, timeout=timeout)
     return {pkg: builds[pkg][0] for pkg in pkgs}
 

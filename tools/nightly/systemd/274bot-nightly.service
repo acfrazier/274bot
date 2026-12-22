@@ -1,5 +1,4 @@
-# Shared malbec/zinfandel service. The revision-289 quest job runs only when
-# NIGHTLY_ENABLE_QUEST=1 is set in malbec's /etc/274bot-nightly.env.
+# Revision 289 includes quests in main. The post-hook supports explicit split runs only.
 [Unit]
 Description=274bot nightly live-cell run
 Wants=network-online.target

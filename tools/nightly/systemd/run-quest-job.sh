@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
 
+if [ "${NIGHTLY_INCLUDE_QUESTS:-1}" != 0 ]; then
+    exit 0
+fi
 if [ "${NIGHTLY_ENABLE_QUEST:-}" != 1 ]; then
     printf '%s\n' 'nightly: quest job disabled; NIGHTLY_ENABLE_QUEST is not 1'
     exit 0
@@ -25,7 +28,7 @@ exec /usr/bin/env \
     NIGHTLY_NAME_PREFIX=nq \
     NIGHTLY_PANEL_NAME_PREFIX=nqp \
     NIGHTLY_STEPS=tui \
-    NIGHTLY_PARALLEL="${NIGHTLY_QUEST_PARALLEL:-4}" \
+    NIGHTLY_PARALLEL="${NIGHTLY_QUEST_PARALLEL:-${NIGHTLY_PARALLEL:-6}}" \
     NIGHTLY_PANEL_PARALLEL=1 \
     NIGHTLY_TUI_DEADLINE_S="${NIGHTLY_QUEST_TUI_DEADLINE_S:-43200}" \
     python3 "$SCRIPT_DIR/../run_nightly.py"

@@ -47,11 +47,11 @@ def _engine_skip(name: str, parts) -> bool:
     if name in {".git", ".DS_Store", "runtime", "node_modules"}:
         return True
     # The engine reads packed server maps from this runtime artifact directory.
-    if name == ".cache" and parts != ("engine", "data", "pack", ".cache"):
+    if name == ".cache" and parts not in (("engine", "data", "pack", ".cache"), ("data", "pack", ".cache")):
         return True
     if name.startswith("db.sqlite"):
         return True
-    return len(parts) >= 3 and parts[:3] == ("engine", "data", "players")
+    return parts[:3] == ("engine", "data", "players") or parts[:2] == ("data", "players")
 
 
 

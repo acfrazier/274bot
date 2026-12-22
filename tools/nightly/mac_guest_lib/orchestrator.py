@@ -335,10 +335,8 @@ class NightlyOrchestrator(HostJobsMixin, StagingMixin):
             "NIGHTLY_ENGINE_HOST": "127.0.0.1",
             "NIGHTLY_TZ": "America/New_York",
             "NIGHTLY_PANEL_PARALLEL": str(self.settings.panel_parallel or 3),
-            "NIGHTLY_PARALLEL": (
-                str(self.settings.parallel or self.settings.engine_slot_count or 4)
-                if main else str(min(self.settings.parallel or 4, 4))
-            ),
+            "NIGHTLY_PARALLEL": str(self.settings.parallel or 6),
+            "NIGHTLY_INCLUDE_QUESTS": "1" if self.settings.include_quests else "0",
             "NIGHTLY_TUI_DEADLINE_S": "21600" if main else "43200",
             "NIGHTLY_PANEL_DEADLINE_S": "12600" if main else "28800",
             "NIGHTLY_TARGET_CAP_GB": "32",
@@ -385,6 +383,10 @@ class NightlyOrchestrator(HostJobsMixin, StagingMixin):
             env["NIGHTLY_INPUT_UNAVAILABLE"] = self.input_unavailable
 
     def _job_optional_environment(self, env: Dict[str, str], paths: Dict[str, str]) -> None:
+        if self.settings.lockstep:
+            env["NIGHTLY_LOCKSTEP"] = "1"
+            if self.settings.lockstep_engine is not None:
+                env["NIGHTLY_LOCKSTEP_ENGINE"] = f"{paths['guest_root']}/lockstep-engine"
         if self.settings.game_data_274_engine is not None:
             env["NIGHTLY_GAME_DATA_274_ENGINE"] = paths["game_data_274_engine"]
         if self.settings.game_data_274_content is not None:
