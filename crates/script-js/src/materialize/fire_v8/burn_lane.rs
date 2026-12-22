@@ -235,7 +235,6 @@ fn burn_lane_need<'js>(scope: &Scope<'js>, want: &Val<'js>) -> JsResult<'js, f64
     Ok(want.clamp(1.0, 27.0))
 }
 
-/// The best lane after trying every candidate start tile for one direction.
 fn find_burn_lane_direction<'js>(
     scope: &Scope<'js>,
     context: &BurnLaneContext<'js>,
@@ -305,8 +304,6 @@ fn burn_lane_candidate<'js>(
     Ok(Some(best))
 }
 
-/// Walk the lane from the candidate tile `(x, z)` on the plot's level in `dir`:
-/// the start tile and the number of tiles the walk covered.
 fn walk_burn_lane<'js>(
     scope: &Scope<'js>,
     context: &BurnLaneContext<'js>,
@@ -345,7 +342,6 @@ fn walk_burn_lane<'js>(
     Ok((start, run))
 }
 
-/// Chebyshev distance from the posted `here` tile to `(x, z)`; NaN propagates.
 fn lane_distance<'js>(scope: &Scope<'js>, here: &Val<'js>, x: f64, z: f64) -> JsResult<'js, f64> {
     let here_x_value = get(scope, here, "x")?;
     let here_x = number(scope, &here_x_value)?;
@@ -405,8 +401,6 @@ fn is_burn_west<'js>(scope: &Scope<'js>, dir: &Val<'js>) -> JsResult<'js, bool> 
     Ok(dz.strict_equals(&cb::num(scope, 0.0)))
 }
 
-/// One lane tile: `Some(next)` to step on, `None` to stop. `walkable` /
-/// `canStep` may be builtins, so the loop polls for termination.
 fn lane_step<'js>(
     scope: &Scope<'js>,
     a: &RunArgs<'js>,
@@ -440,8 +434,6 @@ fn lane_step<'js>(
     Ok(Some(next))
 }
 
-/// Frozen `inFirePlot(t, plot)`:
-/// `t.x >= plot.x0 && t.x <= plot.x1 && t.z >= plot.z0 && t.z <= plot.z1 && t.level === plot.bank.level`.
 fn in_fire_plot<'js>(scope: &Scope<'js>, t: &Val<'js>, plot: &Val<'js>) -> JsResult<'js, bool> {
     for (axis, bound, inclusive_low) in [
         ("x", "x0", true),

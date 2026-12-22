@@ -285,7 +285,6 @@ impl<'js> Val<'js> {
             // we copy into an owned Vec<u8> immediately and drop the slice.
             let out = unsafe { ta.as_bytes() }.map(|b| b.to_vec());
             if out.is_none() {
-                // Clear any TypeError left pending by `JS_GetTypedArrayBuffer` on detached/OOB views.
                 let _ = self.0.ctx().catch();
             }
             return out;
@@ -301,7 +300,6 @@ impl<'js> Val<'js> {
                 }
                 return out;
             }
-            // Clear the TypeError left pending by `JS_GetArrayBuffer` on detached ArrayBuffers.
             let _ = self.0.ctx().catch();
         }
         None

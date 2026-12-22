@@ -40,8 +40,6 @@ struct PendingOuter {
     reject: RootFn,
 }
 
-/// JS owns the callback data, including cycles such as child → callback → owner.
-/// A Rust closure holding a persistent root would hide those edges from the GC.
 const ACTIVITY_OPS: &str = "[
     (value, ctor) => value instanceof ctor,
     (callback, data) => value => callback(data, value),

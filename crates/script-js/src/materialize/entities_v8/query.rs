@@ -277,7 +277,6 @@ pub(super) fn query_for_each_match<'js>(
     Ok(scope.undefined())
 }
 
-/// One supplied snapshot: `true` once the caller's `seen` asks to stop.
 fn match_entity<'js>(
     scope: &Scope<'js>,
     snapshots: &ForOf<'js>,
@@ -481,7 +480,6 @@ fn rank_result_pool<'js>(
     Ok(best)
 }
 
-/// `Some(entity)` when it ranks ahead of `best`.
 fn rank_pool_candidate<'js>(
     scope: &Scope<'js>,
     entity: &Val<'js>,

@@ -339,6 +339,7 @@ SCRIPT_JS_RUST_BASELINE_REL = "tools/architecture/script-js-rust-baseline.json"
 SCRIPT_JS_PLUMBING_ENTRIES = frozenset({
     "lib.rs",
     "surface.rs",
+    "js_engine",
     "library",
     "materialize",
     "runtime",

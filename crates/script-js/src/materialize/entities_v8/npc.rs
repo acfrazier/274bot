@@ -19,7 +19,6 @@ pub(super) fn npc_size<'js>(scope: &Scope<'js>, instance: &Val<'js>) -> JsResult
     entity_snap_field(scope, instance, "size")
 }
 
-/// Refuse unless the NPC's `size` is an integer of at least 1.
 fn require_positive_integer_size<'js>(
     scope: &Scope<'js>,
     instance: &Val<'js>,
@@ -56,7 +55,6 @@ pub(super) fn npc_network_origin<'js>(
     cb::call_method(scope, tile_ctor, "from", &[input], "Tile.from")
 }
 
-/// Refuse a network origin unless the NPC's size and network coordinates are integers.
 fn npc_origin_guard<'js>(scope: &Scope<'js>, instance: &Val<'js>) -> JsResult<'js, ()> {
     require_positive_integer_size(scope, instance, "Npc.networkOrigin")?;
     for key in ["nx", "nz"] {

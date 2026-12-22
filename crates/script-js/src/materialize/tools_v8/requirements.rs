@@ -34,8 +34,6 @@ pub(super) fn has_all<'js>(
     Ok(scope.bool(every))
 }
 
-/// One `every` index: a hole is skipped (no JS runs, hence the [`Poll`]); a
-/// failing requirement ends the scan with `false`.
 fn every_iteration<'js>(
     scope: &mut Scope<'js>,
     poll: &Poll,

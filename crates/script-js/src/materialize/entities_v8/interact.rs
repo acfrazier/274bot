@@ -177,7 +177,6 @@ pub(super) fn input_take_obj<'js>(
     Ok(scope.bool(true))
 }
 
-/// Read the four ground-take inputs as integers, or `None` when any is not one.
 fn take_coordinates<'js>(
     scope: &Scope<'js>,
     lx: &Val<'js>,
@@ -211,7 +210,6 @@ fn take_coordinates<'js>(
     Some((lx, lz, id, slot))
 }
 
-/// The ground item a take names in the current scene's pages, as request values.
 fn ground_take_target<'js>(
     scope: &Scope<'js>,
     lx: i32,
@@ -244,7 +242,6 @@ fn ground_take_target<'js>(
     ])
 }
 
-/// The level of the scene's current tile, when the scene has one.
 fn here_level() -> Option<i32> {
     let here = crate::scene::observed::with(|scene| scene.latest().here());
     here.map(|tile| tile.level)

@@ -71,8 +71,6 @@ unsafe impl Allocator for CappedAllocator {
             self.heap.trip();
             return ptr::null_mut();
         }
-        // Adjust reservation from requested size to exact usable_size so dealloc
-        // always subtracts the exact amount added.
         // SAFETY: `ptr` is non-null and was just returned by `RustAllocator::alloc`.
         let usable = unsafe { RustAllocator::usable_size(ptr) };
         if usable > size {

@@ -3,7 +3,6 @@
 
 use super::*;
 
-/// The global slot that remembers the open modal session between observations.
 const MODAL_SESSION_KEY: &str = "__rs2b0t_client_adapter_modal_session";
 
 /// A modal id as the shim read it: a number, else `-1`.
@@ -130,7 +129,6 @@ pub(super) fn main_modal_button_near_text<'js>(
     Ok(scope.int(id))
 }
 
-/// A text row (`type_` 4) whose lowercased text contains `wanted`.
 fn text_row_matches<'js>(scope: &Scope<'js>, row: &Val<'js>, wanted: &str) -> JsResult<'js, bool> {
     if object_i32(scope, row, "type_")? != Some(4) {
         return Ok(false);
@@ -141,7 +139,6 @@ fn text_row_matches<'js>(scope: &Scope<'js>, row: &Val<'js>, wanted: &str) -> Js
         .is_some_and(|text| text.to_lowercase().contains(wanted)))
 }
 
-/// The centre of a widget row, as `(x, y)` in the tile plane.
 fn widget_centre<'js>(scope: &Scope<'js>, row: &Val<'js>) -> JsResult<'js, (f64, f64)> {
     let x = object_i32(scope, row, "x")?.unwrap_or(0);
     let y = object_i32(scope, row, "y")?.unwrap_or(0);
@@ -153,7 +150,6 @@ fn widget_centre<'js>(scope: &Scope<'js>, row: &Val<'js>) -> JsResult<'js, (f64,
     ))
 }
 
-/// The id of the button row nearest `(tx, ty)`, or `-1` when no button row is near.
 fn nearest_button_id<'js>(
     scope: &Scope<'js>,
     rows: &[Val<'js>],
@@ -205,7 +201,6 @@ pub(super) fn modal_buttons<'js>(
     Ok(output.into_val())
 }
 
-/// One modal button's `{ comId, label, menu, hidden, pause }` object.
 fn modal_button<'js>(
     scope: &Scope<'js>,
     row: &Val<'js>,
@@ -249,7 +244,6 @@ pub(super) fn trade_confirm_ready<'js>(
     Ok(scope.bool(mine_ready && theirs_ready))
 }
 
-/// Whether one side of the trade confirm screen shows offered items or its status text.
 fn side_has_items<'js>(
     scope: &Scope<'js>,
     facts: &Val<'js>,
@@ -263,7 +257,6 @@ fn side_has_items<'js>(
     Ok(lists.iter().any(has_item_rows) || widget_text_nonempty(scope, facts, text_id)?)
 }
 
-/// Whether a component's item list is an array with at least one row.
 fn has_item_rows(rows: &Val<'_>) -> bool {
     array(rows).is_some_and(|rows| rows.len() > 0)
 }
@@ -310,7 +303,6 @@ pub(super) fn duel_offers<'js>(
     Ok(result.into_val())
 }
 
-/// Whether the widget row `component_id` exists and has its inventory ready.
 fn inventory_ready<'js>(
     scope: &Scope<'js>,
     facts: &Val<'js>,
@@ -322,8 +314,6 @@ fn inventory_ready<'js>(
     }
 }
 
-/// Whether both duel sides are ready: the inventory flags on the first duel modal, else both
-/// sides' "Absolutely nothing!" text.
 fn duel_ready<'js>(
     scope: &Scope<'js>,
     facts: &Val<'js>,
@@ -342,7 +332,6 @@ fn duel_ready<'js>(
         && trim_string(&their_text) == "Absolutely nothing!")
 }
 
-/// The `text` of the widget row `component_id`, or `null` when there is no such row.
 fn duel_text<'js>(
     scope: &Scope<'js>,
     facts: &Val<'js>,
@@ -387,12 +376,10 @@ pub(super) fn modal_close_observation<'js>(
     Ok(result.into_val())
 }
 
-/// Whether a count is a finite whole number within the exact integer range of a double.
 fn is_safe_count(value: f64) -> bool {
     value.is_finite() && value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0
 }
 
-/// The token of the stored modal session when it is the same session, else a fresh symbol.
 fn modal_session_token<'js>(
     scope: &Scope<'js>,
     global: &Obj<'js>,

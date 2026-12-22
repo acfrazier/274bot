@@ -52,7 +52,6 @@ pub(super) fn obj_resolve_by_name<'js>(
     rows_by_id(scope, &by_id, &ids)
 }
 
-/// The catalog's `byId` map.
 fn catalog_by_id<'js>(scope: &Scope<'js>, catalog: &Val<'js>) -> JsResult<'js, Val<'js>> {
     if catalog.is_null_or_undefined() {
         return Err(fail(scope, "selected facts catalog object"));
@@ -65,12 +64,10 @@ fn catalog_by_id<'js>(scope: &Scope<'js>, catalog: &Val<'js>) -> JsResult<'js, V
     }
 }
 
-/// `by_id.get(id)` of the catalog's `byId` map.
 fn catalog_row<'js>(scope: &Scope<'js>, by_id: &Val<'js>, id: i32) -> JsResult<'js, Val<'js>> {
     cb::call_method(scope, by_id, "get", &[scope.int(id)], "byId.get")
 }
 
-/// The rows of `ids`, in order, from the catalog's `byId` map.
 fn rows_by_id<'js>(scope: &Scope<'js>, by_id: &Val<'js>, ids: &[i32]) -> JsResult<'js, Val<'js>> {
     let result = scope.new_array()?;
     for (index, id) in ids.iter().enumerate() {
@@ -138,7 +135,6 @@ pub(super) fn obj_catalog<'js>(scope: &Scope<'js>) -> JsResult<'js, Val<'js>> {
     Ok(catalog.into_val())
 }
 
-/// The catalog's `byId` rows, the listed `items` and the `aliases`, from the selected data.
 fn fill_catalog<'js>(
     scope: &Scope<'js>,
     data: &Arc<api::game_data::SelectedGameData>,

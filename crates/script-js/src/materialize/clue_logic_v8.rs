@@ -7,8 +7,6 @@ use crate::runtime::v8_runtime::Runtime;
 use crate::scene::selected_data;
 use serde_json::Value;
 
-/// Why the helper stops: a wrapper error token the shim reads as `{ ok: false }`,
-/// or a JS exception from the caller's own objects, which propagates unchanged.
 enum Failure<'js> {
     Token(String),
     Thrown(Throw<'js>),
@@ -58,10 +56,6 @@ fn run_clue_logic<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> Outcome<'js,
     }
 }
 
-/// The wrapper's order: `missing-selected-data`, then the helper's family
-/// token, then `none-held`, then the landed row. The page is the already
-/// posted `host().snapshot.inv`; nothing here rebuilds the tab or accepts a
-/// caller-supplied page.
 fn held_step_op<'js>(scope: &Scope<'js>) -> Outcome<'js, Val<'js>> {
     let Some(data) = selected_data::selected_data() else {
         return Err(selected_data::GAME_DATA_UNAVAILABLE.into());
@@ -79,10 +73,6 @@ fn held_step_op<'js>(scope: &Scope<'js>) -> Outcome<'js, Val<'js>> {
     }
 }
 
-/// The posted `(obj id, count)` page in posted order, from the host object the
-/// materializer wrote — including a delta that kept the last rows. A missing
-/// host handle, snapshot, or page is an empty held list, never a second
-/// snapshot error token. A row that is not an `i32` pair cannot be held.
 fn posted_page<'js>(scope: &Scope<'js>) -> Outcome<'js, Vec<(i32, i32)>> {
     let global = scope.global().into_val();
     let snapshot = match optional_field(scope, &global, "__rs2b0t_host")? {
@@ -115,9 +105,6 @@ fn posted_page<'js>(scope: &Scope<'js>) -> Outcome<'js, Vec<(i32, i32)>> {
     Ok(held)
 }
 
-/// The host writes page numbers as doubles. A finite integral value in `i32`
-/// range is a pair member; anything else (a string, a bigint, a fraction, a
-/// double out of range) is skipped the same way an unheld pair is.
 fn page_i32(value: &Val<'_>) -> Option<i32> {
     let number = value.as_f64()?;
     if !number.is_finite() || number.fract() != 0.0 {

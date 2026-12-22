@@ -61,7 +61,6 @@ pub(super) fn exact_tool<'js>(
     )
 }
 
-/// The loop state `toolsNeedingEquip` threads through each requirement row.
 struct EquipCtx<'js> {
     out: Arr<'js>,
     attack: Val<'js>,

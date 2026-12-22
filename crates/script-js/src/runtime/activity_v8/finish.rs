@@ -14,8 +14,6 @@ pub(super) fn activity_run_rejected<'js>(
     complete_run(scope, args.get(scope, 0), Err(args.get(scope, 1)))
 }
 
-/// A stale reaction has no outer promise to settle. Once taken, the resolver
-/// belongs to this reaction even if a hook starts another run synchronously.
 fn complete_run<'js>(
     scope: &mut Scope<'js>,
     data: Val<'js>,
@@ -39,7 +37,6 @@ fn complete_run<'js>(
     Ok(scope.undefined())
 }
 
-/// Update loop timing, classify failures and stop the owner before resolving.
 fn finish_run<'js>(
     scope: &mut Scope<'js>,
     state: &ActivityState,
@@ -65,8 +62,6 @@ fn finish_run<'js>(
     Ok(pending)
 }
 
-/// The generation and context of a run whose generation is still live and which still owns its
-/// child.
 fn live_context(
     state: &ActivityState,
     generation: Option<u64>,
@@ -79,7 +74,6 @@ fn live_context(
         .then_some((generation, context))
 }
 
-/// The error a `loop` run's own result settles to, when the run is a loop and that result fails.
 fn loop_result_error<'js>(
     scope: &mut Scope<'js>,
     data: &Val<'js>,
@@ -97,7 +91,6 @@ fn loop_result_error<'js>(
     }
 }
 
-/// The pending error once it is classified: a stop the run expected clears it.
 fn classified_error<'js>(
     scope: &mut Scope<'js>,
     data: &Val<'js>,
@@ -115,8 +108,6 @@ fn classified_error<'js>(
     }
 }
 
-/// Once the run has an outcome, its owner's `stop` runs; a failure there becomes the pending
-/// error.
 fn stop_after_outcome<'js>(
     scope: &mut Scope<'js>,
     context: &ScriptRuntimeContext,
@@ -133,7 +124,6 @@ fn stop_after_outcome<'js>(
     }
 }
 
-/// A `start` run whose child is still its owner's active one takes over the random events.
 fn adopt_started_run<'js>(
     scope: &mut Scope<'js>,
     state: &ActivityState,
@@ -172,8 +162,6 @@ pub(super) fn classify_run_error<'js>(
     Ok(false)
 }
 
-/// Whether a script abort ends the run without a failure: an abort outside an interrupt does, and
-/// so does one whose scheduler reports it aborted.
 fn aborted_stop<'js>(
     scope: &mut Scope<'js>,
     data: &Val<'js>,
@@ -200,7 +188,6 @@ fn is_interrupted(context: Option<&Arc<ScriptRuntimeContext>>) -> bool {
     context.is_some_and(|context| context.snapshot().activity.interrupted)
 }
 
-/// Records a failed run's outcome on its context and reports it through the run's `log`.
 fn record_failure<'js>(
     scope: &mut Scope<'js>,
     data: &Val<'js>,
@@ -221,7 +208,6 @@ fn record_failure<'js>(
     Ok(())
 }
 
-/// A failed run's reason as text: an `Error`'s message, else `String(error)`.
 fn failure_reason<'js>(scope: &mut Scope<'js>, error: &Val<'js>) -> JsResult<'js, String> {
     let global = scope.global();
     let error_ctor = global.get(scope, "Error")?;
@@ -274,7 +260,6 @@ pub(super) fn settle_loop_result<'js>(
     Ok(())
 }
 
-/// The absolute time a `time` cadence next runs at, or zero for any other cadence.
 fn next_time_at<'js>(
     scope: &mut Scope<'js>,
     cadence: &Val<'js>,
@@ -290,7 +275,6 @@ fn next_time_at<'js>(
     cb::add(scope, now, max)
 }
 
-/// The host tick a `server-tick` cadence next runs at, or zero for any other cadence.
 fn next_tick_at<'js>(
     scope: &mut Scope<'js>,
     bot_host: Val<'js>,

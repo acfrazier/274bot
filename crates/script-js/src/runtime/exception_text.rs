@@ -3,8 +3,6 @@
 
 use crate::js_engine::{Obj, Scope, Val};
 
-/// Whether `value` has `Error.prototype` on its prototype chain (the
-/// `instanceof Error` test, without running script code).
 fn is_error<'js>(scope: &Scope<'js>, value: &Val<'js>) -> bool {
     if value.is_error() {
         return true;
@@ -32,9 +30,6 @@ fn is_error<'js>(scope: &Scope<'js>, value: &Val<'js>) -> bool {
     false
 }
 
-/// The own or inherited string property `key`, read without a getter running
-/// twice. `None` when absent/throwing or not a string; `Some(None)` when
-/// `undefined`.
 fn string_property<'js>(
     scope: &Scope<'js>,
     object: &Obj<'js>,
@@ -104,7 +99,6 @@ pub(crate) fn render_exception<'js>(
     let text = text.unwrap_or_default();
     let stack = string_property(scope, &object, "stack").flatten();
     if let Some(stack) = stack.filter(|s| !s.trim().is_empty()) {
-        // QuickJS `error.stack` contains only the frame lines (without header).
         let stack = stack.trim_end();
         if stack.starts_with("    at ") || stack.starts_with("at ") {
             let bare = describe_error("", &name, &text);

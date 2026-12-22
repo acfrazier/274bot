@@ -313,8 +313,6 @@ impl<'js> Scope<'js> {
         if byte_length == 0 {
             return Ok(TypedArrayFill::Filled);
         }
-        // Populate Rust-owned staging bytes BEFORE borrowing QuickJS's backing store,
-        // so `fill` cannot alias or invalidate JS memory even if it re-enters JS.
         let mut staging = vec![0u8; byte_length];
         fill(&mut staging)?;
 

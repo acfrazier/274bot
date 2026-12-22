@@ -41,8 +41,6 @@ pub(super) fn queue_microtask<'js>(
     Ok(scope.undefined())
 }
 
-/// Discard the return value, including promises. A synchronous throw belongs
-/// to the next checkpoint, not to the promise used for scheduling.
 fn run_queued_microtask<'js>(
     scope: &mut Scope<'js>,
     args: CallArgs<'js>,

@@ -23,9 +23,6 @@ use std::rc::Rc;
 mod value_objects;
 use value_objects::machine_value;
 
-/// The host polls callback promises itself. Mark future rejections handled
-/// before a checkpoint can report them as uncaught, without consulting a
-/// script's replacement `promise.catch` or `promise.then`.
 struct PromiseObserver(RootFn);
 
 impl PromiseObserver {
@@ -54,7 +51,6 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_machine_take", take_callback)
 }
 
-/// Test seam: the machine host as JSON text, for the seat page tests.
 #[cfg(feature = "test-hooks")]
 fn test_host_callback<'js>(
     scope: &mut Scope<'js>,
@@ -158,8 +154,6 @@ fn start_callback<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<
     }
 }
 
-/// Read each declared hook once and preserve `hooks` as its receiver. A
-/// family without callbacks never reads `hooks`.
 fn hold_hooks<'js>(scope: &Scope<'js>, family: &str, hooks: Val<'js>) -> JsResult<'js, Vec<Hook>> {
     let names = machine::callbacks_of(family).unwrap_or_default();
     let mut held = Vec::with_capacity(names.len());
@@ -200,7 +194,6 @@ fn outcome_envelope<'js>(scope: &Scope<'js>, outcome: Outcome) -> JsResult<'js, 
     }
 }
 
-/// `{ kind, [field]: value }`.
 fn envelope<'js>(
     scope: &Scope<'js>,
     kind: &str,
@@ -210,8 +203,6 @@ fn envelope<'js>(
     cb::object(scope, &[("kind", scope.string(kind)?), (field, value)])
 }
 
-/// Length of `__rs2b0t_host.interact`: where machine ops sit in the tick
-/// batch relative to the rows JS queued.
 fn js_queue_len(scope: &Scope<'_>) -> usize {
     scope
         .global()
@@ -224,7 +215,6 @@ fn js_queue_len(scope: &Scope<'_>) -> usize {
         .map_or(0, |length| length as usize)
 }
 
-/// Drive a just-started row from the start callback's own scope.
 struct ScopeJs<'a, 'js> {
     scope: &'a mut Scope<'js>,
 }
@@ -251,8 +241,6 @@ impl machine::Js for ScopeJs<'_, '_> {
         poll_promise(self.scope, pending)
     }
 
-    /// The kick is still nested in the script call. Join's claim is checked
-    /// when that call returns; termination inside a hook ends the kick itself.
     fn claimed(&mut self) -> bool {
         false
     }
@@ -262,7 +250,6 @@ impl machine::Js for ScopeJs<'_, '_> {
     }
 }
 
-/// The isolate runtime as the machine host's script side.
 struct RuntimeJs<'r> {
     runtime: &'r mut Runtime,
     claimed: &'r dyn Fn() -> bool,
@@ -373,8 +360,6 @@ fn call_hook_inner(
             PromiseState::Fulfilled => (),
         }
     }
-    // A tick drains even on a synchronous throw. A nested kick must not run
-    // unrelated queued jobs before the script that started it continues.
     if drain_microtasks {
         crate::runtime::v8_runtime::microtask_checkpoint(scope);
     }
@@ -408,7 +393,6 @@ fn settled_value<'js>(scope: &Scope<'js>, value: Val<'js>) -> Reply {
     }
 }
 
-/// Keep the thrown value itself, not just the host-facing message.
 fn thrown<'js>(scope: &Scope<'js>, value: Val<'js>) -> Thrown {
     let message = error_message(scope, &value).unwrap_or_else(|| exception_message(scope, &value));
     Thrown::js(message, RootVal::new(scope, value))

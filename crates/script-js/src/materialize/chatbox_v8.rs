@@ -124,15 +124,12 @@ pub(crate) fn ingest_posted(runtime: &mut Runtime) -> Result<(), String> {
     })
 }
 
-/// `value` as an int32 (V8's `IsInt32`): an integral number in range, not `-0`.
 fn int32_of(value: &Val<'_>) -> Option<i32> {
     value
         .as_small_integer()
         .and_then(|number| i32::try_from(number).ok())
 }
 
-/// Ingest one posted chat row whose sequence is newer than `cursor`, returning
-/// that sequence; an older or equal row returns `None` and records nothing.
 fn ingest_row<'js>(
     scope: &Scope<'js>,
     state: &Rc<ChatboxState>,
@@ -192,7 +189,6 @@ fn game_messages_callback<'js>(
     }
 }
 
-/// The int32 opcode in argument 0.
 fn opcode_of<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, i32> {
     int32_of(&args.get(scope, 0))
         .ok_or_else(|| cb::type_error(scope, "GameMessages opcode must be int32"))
@@ -215,8 +211,6 @@ fn reset_op<'js>(scope: &Scope<'js>) -> JsResult<'js, Val<'js>> {
     Ok(scope.undefined())
 }
 
-/// Read `globalThis.__rs2b0t_host || {}`, then its snapshot and chat page,
-/// with the shim's short-circuiting truthiness and observable property reads.
 fn current_lines<'js>(scope: &Scope<'js>) -> JsResult<'js, Val<'js>> {
     let global_this = scope.global().get(scope, "globalThis")?;
     let host = cb::get(scope, &global_this, "__rs2b0t_host")?;
@@ -301,7 +295,6 @@ fn first_since<'js>(
     cb::call(scope, &find, rows, &[predicate], "ring.find")
 }
 
-/// `row => row.seq > mark && pattern.test(row.text)`.
 fn match_predicate<'js>(
     scope: &Scope<'js>,
     mark: Val<'js>,

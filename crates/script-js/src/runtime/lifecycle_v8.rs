@@ -39,7 +39,6 @@ const REGISTRY_DISPATCHER: &str = "__rs2b0t_script_registry";
 const SETTINGS_DISPATCHER: &str = "__rs2b0t_settings_store";
 const RUNTIME_DISPATCHER: &str = "__rs2b0t_script_runtime";
 
-/// Keep termination distinct from the dispatcher's own allocation errors.
 fn allocation_error<'js>(
     scope: &Scope<'js>,
     error: cb::Throw<'js>,
@@ -91,8 +90,6 @@ pub(crate) fn install(
     cb::install(runtime, CLEAN_STOP_DRAIN, clean_stop_drain_callback)
 }
 
-/// Capture the intrinsics before scripts can replace them. A refused write
-/// returns false, whereas a throwing setter propagates its original exception.
 struct PropertyOps {
     define: RootFn,
     set: RootFn,

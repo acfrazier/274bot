@@ -84,7 +84,6 @@ pub(crate) fn arrived(dest: WorldTile, radius: i32) -> bool {
     with_view(|view| is_arrived_over(here, dest, radius, view))
 }
 
-/// [`api::query::is_arrived`] over the cached reach `view`.
 fn is_arrived_over(here: WorldTile, dest: WorldTile, radius: i32, view: &ReachQueryView) -> bool {
     api::query::is_arrived(here, dest, radius, || view)
 }
@@ -137,8 +136,6 @@ pub(crate) fn arrived_at(x: f64, z: f64, level: f64, radius: f64) -> bool {
     with_view(|view| off_grid_arrived(view, x, z))
 }
 
-/// The off-grid case of [`arrived_at`] over the cached view: unavailable or
-/// outside the scene window is unprobeable, so arrived; inside it is not.
 fn off_grid_arrived(view: &ReachQueryView, x: f64, z: f64) -> bool {
     if !view.available {
         return true;
@@ -168,8 +165,6 @@ fn view_from_reader(r: Reach<'_>) -> ReachQueryView {
     }
 }
 
-/// The walkable, reachable and adjacent-reachable masks of a posted reach
-/// view; an absent column is empty.
 fn view_masks(r: &Reach<'_>) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
     (
         r.walkable().map(|v| v.iter().collect()).unwrap_or_default(),
@@ -182,7 +177,6 @@ fn view_masks(r: &Reach<'_>) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
     )
 }
 
-/// The exact and adjacent dequeue-rank columns of a posted reach view.
 fn view_ranks(r: &Reach<'_>) -> (Vec<u16>, Vec<u16>) {
     (
         r.exact_rank()
@@ -214,7 +208,6 @@ fn run_reach<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> EnvelopeResult<'j
     }
 }
 
-/// The v1 operations, named by their `kind` string.
 fn v1_reach<'js>(
     scope: &Scope<'js>,
     kind: &str,
@@ -275,10 +268,6 @@ fn v1_can_reach<'js>(
     bool_val(scope, with_view(|view| view.can_reach(tile, &options)))
 }
 
-/// `__rs2b0t_reach('arrived', dest, radius)`: [`arrived_at`] over JS
-/// `ToNumber` of `dest.x`, `dest.z` and `radius`, and a numeric
-/// `dest.level` (absent: 0; any other type is never equal).
-/// A missing dest is not arrived.
 fn v1_arrived<'js>(
     scope: &Scope<'js>,
     dest: &Val<'js>,
@@ -303,13 +292,10 @@ fn v1_arrived<'js>(
     bool_val(scope, arrived_at(x, z, level, radius))
 }
 
-/// JS `ToNumber` (`undefined` → NaN, `null` → 0).
 fn to_number<'js>(scope: &Scope<'js>, value: &Val<'js>) -> JsResult<'js, f64> {
     cb::number(scope, value)
 }
 
-/// The `{ ok, value }` envelope of a view query, or `missing-observation`
-/// while no observation is posted.
 fn observed_bool<'js>(
     scope: &Scope<'js>,
     query: impl FnOnce(&ReachQueryView) -> bool,
@@ -410,8 +396,6 @@ fn required_tile<'js>(scope: &Scope<'js>, value: &Val<'js>) -> EnvelopeResult<'j
     tile_or_none(scope, value)?.ok_or_else(EnvelopeError::invalid_args)
 }
 
-/// A field read where only a JS throw (never `invalid-args`) can fail: `value`
-/// is already known to be an object.
 fn field_or_throw<'js>(
     scope: &Scope<'js>,
     value: &Val<'js>,
@@ -420,7 +404,6 @@ fn field_or_throw<'js>(
     scope.to_object(value)?.get(scope, name)
 }
 
-/// A reader result as `None` when the value is unusable; a JS throw still fails.
 fn usable<'js, T>(read: EnvelopeResult<'js, T>) -> JsResult<'js, Option<T>> {
     match read {
         Ok(value) => Ok(Some(value)),

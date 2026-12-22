@@ -124,7 +124,6 @@ fn shared_engine_isolates_per_context_slots_and_globals() {
 
 #[test]
 fn hard_memory_limit_and_cross_thread_interrupt_stop_runaway_js() {
-    // 0. `throw null;` is a normal JS value throw, never misclassified as OOM
     let normal_engine = Engine::new(4 * 1024 * 1024).expect("normal engine");
     let normal_ctx = normal_engine.open_context().expect("normal ctx");
     normal_ctx.with_scope(|s| {
@@ -133,7 +132,6 @@ fn hard_memory_limit_and_cross_thread_interrupt_stop_runaway_js() {
     });
     assert!(!normal_engine.heap().is_exhausted());
 
-    // 1. Hard memory ceiling trips HeapLatch even when OOM unwinds a local IIFE
     let oom_engine = Engine::new(1024 * 1024).expect("oom engine");
     let oom_ctx = oom_engine.open_context().expect("oom ctx");
     oom_ctx.with_scope(|s| {
@@ -146,7 +144,6 @@ fn hard_memory_limit_and_cross_thread_interrupt_stop_runaway_js() {
     assert!(oom_engine.heap().is_exhausted());
     assert!(oom_engine.heap_usage().limit_bytes == 1024 * 1024);
 
-    // 2. Cross-thread interrupt terminates infinite loop promptly
     let irq_engine = Engine::new(8 * 1024 * 1024).expect("irq engine");
     let irq_ctx = irq_engine.open_context().expect("irq ctx");
     let irq = irq_engine.interrupt().clone();
@@ -171,8 +168,6 @@ fn detached_buffers_and_spoofed_typed_array_properties_stay_sound() {
     let ctx = engine.open_context().expect("ctx");
 
     ctx.with_scope(|s| {
-        // Detached Uint8Array and detached ArrayBuffer must not leave stale exceptions
-        // that poison subsequent module imports.
         let detached_ta = s
             .eval("const b1 = new ArrayBuffer(8); const u1 = new Uint8Array(b1); b1.transfer(); u1")
             .expect("detached ta");
@@ -197,7 +192,6 @@ fn detached_buffers_and_spoofed_typed_array_properties_stay_sound() {
         assert_eq!(p.state(), PromiseState::Fulfilled);
         assert_eq!(s.global().get(s, "__ok").expect("ok").as_f64(), Some(123.0));
 
-        // Spoofed byteOffset / Symbol.toStringTag must not overflow or spoof view checks.
         let spoofed = s
             .eval("const u = new Uint8Array(4); Object.defineProperty(u, 'byteOffset', { value: 1e300 }); u")
             .expect("spoofed ta");

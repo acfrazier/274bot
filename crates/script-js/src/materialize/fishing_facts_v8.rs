@@ -66,14 +66,11 @@ fn planner<'js>(scope: &Scope<'js>, op: &str, args: &CallArgs<'js>) -> JsResult<
     }
 }
 
-/// `new Set()`.
 fn new_set<'js>(scope: &Scope<'js>) -> JsResult<'js, Val<'js>> {
     let constructor = scope.global().get(scope, "Set")?;
     cb::construct(scope, &constructor, &[], "Set")
 }
 
-/// `WHIRLPOOL_IDS` from the selected content's NPC records; `undefined` (the shim
-/// then refuses) without them.
 fn whirlpool_ids<'js>(scope: &Scope<'js>) -> JsResult<'js, Val<'js>> {
     let Some(data) = crate::scene::selected_data::selected_data() else {
         return Ok(scope.undefined());
@@ -88,8 +85,6 @@ fn whirlpool_ids<'js>(scope: &Scope<'js>) -> JsResult<'js, Val<'js>> {
     Ok(set)
 }
 
-/// `FISHING_SHOP_COSTS` in table order: a plain `{ name: cost }` object. A build
-/// without local game data publishes the empty table, exactly as the catalog did.
 fn shop_costs<'js>(scope: &Scope<'js>) -> JsResult<'js, Val<'js>> {
     let Ok(costs) = fishing_gear::fishing_shop_costs() else {
         return cb::object(scope, &[]);
@@ -101,8 +96,6 @@ fn shop_costs<'js>(scope: &Scope<'js>) -> JsResult<'js, Val<'js>> {
     cb::object(scope, &fields)
 }
 
-/// `GERRANT_ONLY_FISHING`: the lowercase item names only Gerrant stocks, as a Set.
-/// A build without local game data publishes the empty set.
 fn gerrant_only<'js>(scope: &Scope<'js>) -> JsResult<'js, Val<'js>> {
     let set = new_set(scope)?;
     let Ok(only) = fishing_gear::gerrant_only_fishing() else {
@@ -114,9 +107,6 @@ fn gerrant_only<'js>(scope: &Scope<'js>) -> JsResult<'js, Val<'js>> {
     Ok(set)
 }
 
-/// `GERRANT_VENDOR` / `HARRY_VENDOR`: `{ keeper, stand, bankStand }` in that key order, the two stands as
-/// instances of the `Tile` class the caller's module passes. Without local game data, returns `undefined`
-/// so the shim binds a fail-closed `notImplValue` proxy instead of crashing unrelated module evaluation.
 fn vendor<'js>(
     scope: &Scope<'js>,
     tile_class: &Val<'js>,
@@ -136,7 +126,6 @@ pub(super) fn facts<'js, T>(
     result.map_err(|error| cb::type_error(scope, &format!("fishing facts: {error:?}")))
 }
 
-/// One `Set.add`.
 fn add_to_set<'js>(scope: &Scope<'js>, set: &Val<'js>, item: Val<'js>) -> JsResult<'js, ()> {
     cb::call_method(scope, set, "add", &[item], "set.add")?;
     Ok(())

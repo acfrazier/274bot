@@ -160,7 +160,6 @@ fn new_store<'js>(scope: &Scope<'js>) -> Result<Obj<'js>, String> {
         .ok_or_else(|| "paint state map allocation failed".to_string())
 }
 
-/// `Map.prototype.get` on `store`, from the methods captured at install.
 fn map_get<'js>(
     scope: &Scope<'js>,
     shapes: &PaintChromeShapes,
@@ -172,7 +171,6 @@ fn map_get<'js>(
         .map_err(|_| "paint state map get failed".to_string())
 }
 
-/// `Map.prototype.set` on `store`, from the methods captured at install.
 fn map_set<'js>(
     scope: &Scope<'js>,
     shapes: &PaintChromeShapes,
@@ -186,7 +184,6 @@ fn map_set<'js>(
         .map_err(|_| "paint state map set failed".to_string())
 }
 
-/// The exported singleton's owner, recorded at `stateNew`.
 fn singleton_owner<'js>(
     scope: &Scope<'js>,
     shapes: &PaintChromeShapes,
@@ -199,14 +196,10 @@ fn singleton_owner<'js>(
         .transpose()
 }
 
-/// The singleton paint store. Every chrome key lives here, and the exported
-/// `paintState` reads and writes the same map, so the heap cap bounds it.
 fn chrome_store<'js>(scope: &Scope<'js>, shapes: &PaintChromeShapes) -> Result<Obj<'js>, String> {
     open_obj(scope, &shapes.chrome_store.borrow(), "store")
 }
 
-/// The store for one owner: the chrome store for the recorded singleton,
-/// otherwise the owner's own map in the WeakMap.
 fn owner_store<'js>(
     scope: &Scope<'js>,
     owner: &Val<'js>,
@@ -278,14 +271,12 @@ pub(super) fn build_shapes(runtime: &mut Runtime) -> Result<Rc<PaintChromeShapes
     })
 }
 
-/// The `WeakMap` constructor and its `get` and `set` methods.
 struct WeakMapFns<'js> {
     ctor: FnVal<'js>,
     get: FnVal<'js>,
     set: FnVal<'js>,
 }
 
-/// A method of `global[ctor_name].prototype`.
 fn prototype_method<'js>(
     scope: &Scope<'js>,
     global: &Val<'js>,
@@ -313,7 +304,6 @@ fn weak_map_functions<'js>(
     })
 }
 
-/// `Map.prototype.get` and `Map.prototype.set`.
 fn map_functions<'js>(
     scope: &Scope<'js>,
     global: &Val<'js>,

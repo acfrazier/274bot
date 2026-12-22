@@ -35,7 +35,6 @@ const CREATE_LINEAR: i64 = 17;
 const CREATE_RADIAL: i64 = 18;
 const ADD_STOP: i64 = 19;
 
-/// Arguments per op code; `None` is a malformed tape.
 fn arity(op: i64) -> Option<usize> {
     Some(match op {
         SET | SET_NUM | MOVE_TO | LINE_TO => 2,
@@ -49,7 +48,6 @@ fn arity(op: i64) -> Option<usize> {
 }
 
 thread_local! {
-    /// The reused decode buffer for the typed tape (no per-flush allocation).
     static TAPE: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -57,7 +55,6 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_canvas_submit", submit_callback)
 }
 
-/// `undefined` on success; a failed tape answers its message, which the ctx throws.
 fn submit_callback<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
     match run(scope, &args) {
         Ok(()) => Ok(scope.undefined()),
@@ -75,7 +72,6 @@ fn run<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> Result<(), String> {
     })
 }
 
-/// A copy of the bytes the typed-array view covers.
 fn view_bytes<'js>(scope: &Scope<'js>, view: &Val<'js>) -> Result<Vec<u8>, String> {
     let not_view = || "canvas tape: expected a Float64Array".to_string();
     let global = scope.global();
@@ -100,8 +96,6 @@ fn view_bytes<'js>(scope: &Scope<'js>, view: &Val<'js>) -> Result<Vec<u8>, Strin
         .ok_or_else(not_view)
 }
 
-/// Decode the bytes as native-endian `f64` words, in order. A length that is
-/// not a whole number of 8-byte ops is an error.
 fn decode_ops(bytes: &[u8], ops: &mut Vec<f64>) -> Result<(), String> {
     if !bytes.len().is_multiple_of(8) {
         return Err(format!(
@@ -120,7 +114,6 @@ fn decode_ops(bytes: &[u8], ops: &mut Vec<f64>) -> Result<(), String> {
     Ok(())
 }
 
-/// The ctx's deduplicated string table: prop names, text and colors.
 fn string_table<'js>(scope: &Scope<'js>, value: &Val<'js>) -> Result<Vec<String>, String> {
     let arr = value
         .as_arr()
@@ -135,8 +128,6 @@ fn string_table<'js>(scope: &Scope<'js>, value: &Val<'js>) -> Result<Vec<String>
     Ok(out)
 }
 
-/// A string-table index argument. Only the ctx writes these: an in-range
-/// index, never a negative one.
 fn str_arg(strs: &[String], v: f64) -> &str {
     let index = if v >= 0.0 { v as usize } else { usize::MAX };
     strs.get(index).map(String::as_str).unwrap_or("")
@@ -158,7 +149,6 @@ fn replay(tape: &[f64], strs: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Route one decoded op to its family.
 fn apply(op: i64, args: &[f64], strs: &[String]) -> Result<(), String> {
     match op {
         SET | SET_NUM | FILL_GRADIENT | FILL_RECT | FILL_TEXT | SAVE | RESTORE => {
@@ -173,7 +163,6 @@ fn apply(op: i64, args: &[f64], strs: &[String]) -> Result<(), String> {
     }
 }
 
-/// Style, fill and state ops: colors, numbers, rectangles, text, save/restore.
 fn style_op(op: i64, args: &[f64], strs: &[String]) {
     match op {
         SET => script::canvas::set_style(str_arg(strs, args[0]), str_arg(strs, args[1])),
@@ -187,7 +176,6 @@ fn style_op(op: i64, args: &[f64], strs: &[String]) {
     }
 }
 
-/// Path and paint ops: path construction, curves, arcs, fill, stroke and clip.
 fn path_op(op: i64, args: &[f64]) -> Result<(), String> {
     match op {
         BEGIN_PATH => script::canvas::begin_path(),
@@ -205,9 +193,6 @@ fn path_op(op: i64, args: &[f64]) -> Result<(), String> {
     Ok(())
 }
 
-/// Gradient ops. The ctx assigns the same ids the recorder does (creation
-/// order), so `addColorStop` and `fillStyle = gradient` reference them
-/// without a return crossing.
 fn gradient_op(op: i64, args: &[f64], strs: &[String]) -> Result<(), String> {
     match op {
         CREATE_LINEAR => {

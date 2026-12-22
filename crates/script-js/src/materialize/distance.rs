@@ -22,7 +22,6 @@ fn distance_callback<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResu
     Ok(scope.num(js_tile_distance(from, to, planar)))
 }
 
-/// A thrown plain `Error` carrying `message`.
 fn error<'js>(scope: &Scope<'js>, message: &str) -> Throw<'js> {
     Throw::Value(scope.new_error(message))
 }
@@ -46,8 +45,6 @@ fn tiles_to_callback<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResu
     tiles_to_distance(scope, &args)
 }
 
-/// `Tile.tilesTo`'s distance from the posted `worldTile()` to `target`, or
-/// `null` when either side is missing.
 fn tiles_to_distance<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val<'js>> {
     let target = args.get(scope, 0);
     if !cb::truthy(&target) {
@@ -78,7 +75,6 @@ fn tile_callback<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'
     }
 }
 
-/// Operation 1: a new `Tile` offset from `args[2]` by `args[3]` and `args[4]`.
 fn offset_tile<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val<'js>> {
     let source = args.get(scope, 2);
     let x = cb::get(scope, &source, "x")?;
@@ -89,7 +85,6 @@ fn offset_tile<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, V
     cb::construct(scope, &args.get(scope, 1), &[x, z, level], "Tile")
 }
 
-/// Operation 2: whether two tile-like objects agree on `x`, `z` and `level`.
 fn same_tile<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val<'js>> {
     for field in ["x", "z", "level"] {
         let left = cb::get(scope, &args.get(scope, 1), field)?;
@@ -101,7 +96,6 @@ fn same_tile<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val
     Ok(scope.bool(true))
 }
 
-/// Operation 3: the `(x, z, level)` string of a tile-like object.
 fn tile_text<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val<'js>> {
     let mut text = cb::string(scope, "(");
     for (field, suffix) in [("x", ", "), ("z", ", "), ("level", ")")] {
@@ -153,8 +147,6 @@ fn posted_tile<'js>(
     }
 }
 
-/// `value instanceof constructor` by the constructor's `prototype` on the
-/// value's prototype chain.
 fn instance_of<'js>(
     scope: &Scope<'js>,
     value: &Val<'js>,
@@ -173,9 +165,6 @@ fn instance_of<'js>(
     Ok(false)
 }
 
-/// Whether one coordinate of a posted tile is a safe integer in `0..=maximum`
-/// (`level` may be absent). Each check reads the property again: script getters
-/// may change values or throw between the comparisons.
 fn posted_field_in_range<'js>(
     scope: &Scope<'js>,
     value: &Val<'js>,

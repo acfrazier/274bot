@@ -52,7 +52,6 @@ pub(super) fn start_inner<'js>(
     settle_started(scope, inner_resolver, start_call)
 }
 
-/// The generation and context a `start` call runs under, when no activity is running.
 fn start_context<'js>(
     scope: &mut Scope<'js>,
     state: &ActivityState,
@@ -74,8 +73,6 @@ fn start_context<'js>(
     Ok((generation, context))
 }
 
-/// The child the run's `meta.create` makes, checked to be a `LoopingBot`, with its settings bag
-/// assigned.
 fn create_child<'js>(scope: &mut Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val<'js>> {
     let meta = args.get(scope, 3);
     let create = cb::get(scope, &meta, "create")?;
@@ -98,7 +95,6 @@ fn create_child<'js>(scope: &mut Scope<'js>, args: &CallArgs<'js>) -> JsResult<'
     Ok(child)
 }
 
-/// The `bindLog` and `bindFinish` callbacks the child receives, each over its run's data.
 fn bind_child_callbacks<'js>(
     scope: &mut Scope<'js>,
     args: &CallArgs<'js>,
@@ -173,8 +169,6 @@ fn start_run_data<'js>(
     }
 }
 
-/// Records a start: the context takes the activity, the outer promise becomes pending, and the
-/// run becomes the state's active one.
 fn record_start<'js>(
     scope: &mut Scope<'js>,
     state: &ActivityState,
@@ -254,8 +248,6 @@ pub(super) fn loop_inner<'js>(
     settle_started(scope, inner_resolver, loop_call)
 }
 
-/// The run a `loop` call drives, when its generation and owner name a live activity that is
-/// not in flight.
 struct LoopTarget<'js> {
     context: Arc<ScriptRuntimeContext>,
     activity_id: u64,
@@ -286,8 +278,6 @@ fn loop_target<'js>(
     })
 }
 
-/// Whether the timing gates admit the loop now: the clock has reached the activity's next time
-/// and the host's tick its next tick. An admitted loop begins.
 fn loop_admitted<'js>(
     scope: &mut Scope<'js>,
     target: &LoopTarget<'js>,
@@ -369,7 +359,6 @@ pub(super) fn run_data<'js>(
     )
 }
 
-/// The JS wrapper captures the data and preserves the callback's arity of one.
 fn build_callback<'js>(
     scope: &Scope<'js>,
     callback: impl for<'a> Fn(&mut Scope<'a>, CallArgs<'a>) -> JsResult<'a, Val<'a>> + 'static,
@@ -386,7 +375,6 @@ fn build_callback<'js>(
     bind.call(scope, scope.undefined(), &[function.into_val(), data])
 }
 
-/// The completion and rejection callbacks of one run, each over the run's data.
 fn run_callbacks<'js>(
     scope: &mut Scope<'js>,
     data: &RunData<'js>,
@@ -407,7 +395,6 @@ fn run_callbacks<'js>(
     Ok((on_fulfilled, on_rejected))
 }
 
-/// Attaches the run's callbacks to its inner promise, inside the activity's lineage.
 fn attach_run<'js>(
     scope: &mut Scope<'js>,
     activity_id: u64,
@@ -444,7 +431,6 @@ pub(super) fn run_hook<'js>(
     }
 }
 
-/// Settles a run's inner promise with what its `onStart` or `loop` call produced.
 fn settle_started<'js>(
     scope: &mut Scope<'js>,
     inner_resolver: ResolverVal<'js>,

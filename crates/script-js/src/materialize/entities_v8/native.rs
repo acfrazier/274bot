@@ -70,7 +70,6 @@ fn native_rows<'js>(
     Ok(output.into_val())
 }
 
-/// The row object a page root keeps alive.
 fn page_row<'js>(scope: &Scope<'js>, original: &RootObj) -> JsResult<'js, Val<'js>> {
     original
         .open(scope)
@@ -108,7 +107,6 @@ pub(super) struct NativeWalk<'a> {
     category: EntityCategory,
 }
 
-/// One native row of a match walk: `true` once the caller's `seen` asks to stop.
 fn native_match_step<'js>(
     scope: &Scope<'js>,
     walk: &NativeWalk<'_>,
@@ -143,13 +141,11 @@ fn native_match_row<'js>(
     seen_stops(scope, search.seen, entity)
 }
 
-/// Hand one match to the caller's `seen` callback; a truthy answer stops the walk.
 fn seen_stops<'js>(scope: &Scope<'js>, seen: &Val<'js>, entity: Val<'js>) -> JsResult<'js, bool> {
     let result = cb::call(scope, seen, scope.undefined(), &[entity], "seen")?;
     Ok(cb::truthy(&result))
 }
 
-/// The query, collection and caller callback one native match walk serves.
 struct NativeQuery<'a, 'js> {
     query: &'a Val<'js>,
     collection: &'a Val<'js>,
@@ -344,7 +340,6 @@ fn native_filter_matches<'js>(
     }
 }
 
-/// `Some(verdict)` when every wanted name is an ASCII string, so the answer needs no JS.
 fn ascii_name_verdict<'js>(scope: &Scope<'js>, wanted: &Arr<'js>, name: &str) -> Option<bool> {
     let trimmed = name.trim();
     for i in 0..wanted.len() {
@@ -451,7 +446,6 @@ fn native_planar_matches<'js>(
     Ok(scope.bool(within))
 }
 
-/// `coordinate >= bound` / `<= bound`, with a native compare when `bound` is a number.
 fn bound_holds<'js>(
     scope: &Scope<'js>,
     coordinate: f64,

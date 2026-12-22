@@ -6,8 +6,6 @@ use crate::js_engine::{CallArgs, JsResult, Scope, Val};
 use api::query::SceneReachOptions;
 use api::snapshot::WorldTile;
 
-/// The posted route probe: its bit column and the
-/// `[baseX, baseZ, width, height, level]` frame the bits cover.
 struct RouteProbe {
     bits: Vec<u8>,
     frame: [i32; 5],
@@ -52,7 +50,6 @@ fn route_predicate<'js>(
     Ok(scope.bool(matched.unwrap_or(false)))
 }
 
-/// The bit of the posted route probe at `tile`, when the probe covers that tile.
 fn route_probe_hit(tile: WorldTile, probe: &RouteProbe) -> Option<bool> {
     let [base_x, base_z, width, height, level] = probe.frame;
     let (lx, lz) = (tile.x.checked_sub(base_x)?, tile.z.checked_sub(base_z)?);
@@ -88,8 +85,6 @@ fn arrival_predicate<'js>(
     Ok(scope.bool(matched))
 }
 
-/// Whether the arrival probe `operation` (0 canReach, 1 walkable, 2
-/// canReachAdjacent, 3 probeable) holds for `tile` over the cached view.
 fn arrival_hit(tile: WorldTile, operation: u32) -> bool {
     with_view(|view| match operation {
         0 | 2 => view.can_reach(

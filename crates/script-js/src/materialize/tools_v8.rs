@@ -42,7 +42,6 @@ fn tools<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<
     }
 }
 
-/// The tier reads and the equip list, by operation name.
 fn tiers_op<'js>(
     scope: &mut Scope<'js>,
     args: &CallArgs<'js>,
@@ -67,7 +66,6 @@ fn tiers_op<'js>(
     }
 }
 
-/// The wield and requirement checks, and the restock plan, by operation name.
 fn equip_op<'js>(
     scope: &mut Scope<'js>,
     args: &CallArgs<'js>,
@@ -88,7 +86,6 @@ fn equip_op<'js>(
     }
 }
 
-/// `hasToolReq`: one requirement row against the skill level and the counts.
 fn has_tool_req_op<'js>(scope: &mut Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val<'js>> {
     let req = args.get(scope, 1);
     let skill_level = args.get(scope, 2);
@@ -99,7 +96,6 @@ fn has_tool_req_op<'js>(scope: &mut Scope<'js>, args: &CallArgs<'js>) -> JsResul
     Ok(scope.bool(ok))
 }
 
-/// The kit labels, bank and held-name lists, by operation name.
 fn kit_op<'js>(scope: &mut Scope<'js>, args: &CallArgs<'js>, op: &str) -> JsResult<'js, Val<'js>> {
     let a1 = args.get(scope, 1);
     let a2 = args.get(scope, 2);
@@ -124,7 +120,6 @@ fn nullable<'js>(scope: &mut Scope<'js>, name: Option<&'static str>) -> Val<'js>
     }
 }
 
-/// `array[array.length] = value` on a native-built array.
 fn push<'js>(scope: &mut Scope<'js>, array: &Arr<'js>, value: Val<'js>) -> JsResult<'js, ()> {
     array.set(scope, array.len(), value)
 }

@@ -76,7 +76,6 @@ fn define_view_property<'js>(
     )
 }
 
-/// A native function bound to a run generation, not to the current context.
 fn view_function<'js>(
     scope: &Scope<'js>,
     operation: &'static str,

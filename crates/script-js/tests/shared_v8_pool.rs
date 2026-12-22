@@ -38,8 +38,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// A module with a singleton counter, a module that re-exports it through a
-/// second path, and the wrapper that publishes both on the global object.
 const COUNTER: &str =
     "let count = 0; export const bump = () => ++count; export const state = { tag: 'fresh' };";
 const VIEW: &str = "export { bump as bumpAgain, state } from './counter.js';";
@@ -56,7 +54,6 @@ fn pool() -> SharedV8Pool {
     SharedV8Pool::new(Some(256 * 1024 * 1024)).expect("create the shared isolate")
 }
 
-/// A slot with the counter module graph loaded.
 fn module_slot(pool: &SharedV8Pool) -> V8ContextSlot {
     let mut slot = pool.open().expect("open a slot");
     let side = [
@@ -152,15 +149,11 @@ fn a_failure_is_reported_to_its_own_slot() {
     assert_eq!(eval(&mut b, "bump()"), json!(2));
 }
 
-/// A runaway call that first queues a continuation and marks that it did.
 const RUNAWAY: &str =
     "Promise.resolve().then(() => { continued += 1; }); queued = true; for (;;) {}";
-/// How long the cutter lets a runaway call run, so the cut lands in its loop.
 const CUT_AFTER: Duration = Duration::from_millis(20);
-/// Runaway calls tried until one is cut after it queued its continuation.
 const CUT_ATTEMPTS: u64 = 50;
 
-/// Run [`RUNAWAY`] in `slot` and cut it from another thread.
 fn cut_a_runaway_call(interrupt: Interrupt, slot: &mut V8ContextSlot) {
     eval(
         slot,
@@ -195,9 +188,6 @@ fn a_cut_call_keeps_its_continuations_out_of_other_slots() {
         b.checkpoint()
             .expect("slot b's checkpoint runs only slot b");
         let seen = eval(&mut a, "[queued, continued]");
-        // QuickJS-ng uses a runtime-wide job queue, so slot a's queued microtask
-        // may drain during slot b's turn or slot a's next turn, while remaining
-        // strictly isolated to slot a's own realm and never failing slot b.
         queued = seen[0] == json!(true);
         if queued {
             assert_eq!(
@@ -252,7 +242,6 @@ fn a_finalizer_run_by_another_slots_checkpoint_fails_its_own_slot() {
     assert_eq!(eval(&mut b, "bump()"), json!(1));
 }
 
-/// Requests the hammer must land inside slot a's calls before the test ends.
 const REQUESTS: u64 = 200;
 
 #[test]
@@ -378,8 +367,6 @@ fn a_dropped_slot_is_reclaimed_and_the_others_keep_their_state() {
     );
 }
 
-/// A compat class card: the shim's `LoopingBot`, a shim module and a sibling
-/// module of its own, with per-instance and per-module state.
 const TICKER: &str = r#"
 import { Skills } from '../../api/skills/Skills.js';
 import { tally } from './tally.js';
@@ -419,7 +406,6 @@ fn ticker(pool: &SharedV8Pool, name: &str) -> V8ContextSlot {
     slot
 }
 
-/// One compat `loop()` turn: `null`, or the error text the runner caught.
 fn tick(slot: &mut V8ContextSlot) -> Value {
     eval(slot, "__rs2b0t_compat_loop()")
 }

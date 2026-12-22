@@ -31,7 +31,6 @@ impl Drop for InteractPushGuard<'_> {
     }
 }
 
-/// The installed carrier, for a callback that runs inside a guarded JS entry.
 fn guarded_state<'js>(scope: &Scope<'js>) -> JsResult<'js, Rc<CarrierState>> {
     let Some(state) = state_for_scope(scope) else {
         return Err(scope.type_error("lineage carrier is not installed"));
@@ -42,7 +41,6 @@ fn guarded_state<'js>(scope: &Scope<'js>) -> JsResult<'js, Rc<CarrierState>> {
     Ok(state)
 }
 
-/// The lineage every row of one admission carries: the resolved caller's.
 fn admitted_lineage<'js>(scope: &Scope<'js>) -> JsResult<'js, CapturedLineage> {
     let lineage = match resolve_lineage(scope) {
         Lineage::Root => CapturedLineage::default(),
@@ -57,8 +55,6 @@ fn admitted_lineage<'js>(scope: &Scope<'js>) -> JsResult<'js, CapturedLineage> {
     Ok(lineage)
 }
 
-/// A real array has an own, non-configurable data property for its length.
-/// Reject a proxy before even testing whether the value is an array.
 fn queue_len<'js>(scope: &Scope<'js>, value: &Val<'js>, message: &str) -> JsResult<'js, u32> {
     if value.is_proxy() || !value.is_array() {
         return Err(scope.type_error(message));
@@ -70,8 +66,6 @@ fn queue_len<'js>(scope: &Scope<'js>, value: &Val<'js>, message: &str) -> JsResu
         .ok_or_else(|| scope.type_error(message))
 }
 
-/// The rows one push admits. Only release ids that survive the append need
-/// persistent roots; all other values live for just the callback's scope.
 struct StagedInteract<'js> {
     rows: [Option<Val<'js>>; MAX_CAPTURED_INTERACT_ROWS],
     accepted: usize,
@@ -93,8 +87,6 @@ impl<'js> StagedInteract<'js> {
         }
     }
 
-    /// A repeated walk release does not count as overflow. Check duplicates
-    /// across both earlier pushes and the accepted prefix of this push.
     fn admit_release(&mut self, scope: &Scope<'js>, existing: &[RootVal], id: Val<'js>) -> bool {
         if existing
             .iter()
@@ -143,17 +135,12 @@ impl<'js> StagedInteract<'js> {
                     continue;
                 }
             }
-            // Ungated pushes are bounded up front; gated pushes are bounded
-            // by the independent gameplay and release caps above.
             staged.rows[staged.accepted] = Some(item);
             staged.accepted += 1;
         }
         Ok(staged)
     }
 
-    /// Define own indices to bypass numeric setters. Rust metadata is not
-    /// published until every definition succeeds, so rollback only needs to
-    /// truncate the JS queue to its original length.
     fn append(
         &mut self,
         scope: &Scope<'js>,
