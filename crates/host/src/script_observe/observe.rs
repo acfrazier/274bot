@@ -606,8 +606,7 @@ fn finish_observed_slot(
     );
     if (incoming[0].is_some() || slot.bank_input_pending())
         && frame.tick != 0
-        && !frame.hold
-        && !frame.ours
+        && !script_actions_frozen(frame, snapshot)
         && !phase.prayer_cleanup_hold
         && !phase.recovery_hold
         && !slot.watchdog().holds_script_actions()

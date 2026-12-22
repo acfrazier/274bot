@@ -282,3 +282,81 @@ fn quester_card_reads_031_schema_version_3_and_ignores_removed_fields() {
     assert_eq!(opts.allow_teleports, WalkBit::Allow);
     assert_eq!(opts.allow_wilderness, WalkBit::Forbid);
 }
+
+struct QuietOutput;
+
+impl crate::native::NativeOutput for QuietOutput {
+    fn status(&mut self, _status: crate::native::ScriptStatus) {}
+    fn paint(&mut self, _paint: std::sync::Arc<crate::paint::ScriptPaint>) {}
+    fn log(&mut self, _level: api::hostlog::Level, _message: &str) {}
+    fn settings_applied(&mut self, _revision: u64) {}
+}
+
+fn poll_dialogue_at(
+    drive: &mut super::dialogue::DialogueDrive,
+    snapshot: &GameSnapshot,
+    tick: u64,
+) -> super::dialogue::DialoguePoll {
+    let run = RunKey {
+        slot: 1,
+        run: 1,
+        session: 1,
+    };
+    let mut ledger = None;
+    let mut output = QuietOutput;
+    crate::native::with_test_tick(
+        crate::native::HostFrame::for_test(
+            None,
+            Some(snapshot),
+            None,
+            crate::CompiledTick::default(),
+        ),
+        (
+            EvidenceStamp {
+                run,
+                tick,
+                sequence: tick,
+            },
+            ClientRevision::R289,
+        ),
+        (std::time::Duration::ZERO, std::time::Instant::now()),
+        &mut ledger,
+        &mut output,
+        |native| drive.poll(native.actions, &mut native.cx),
+    )
+}
+
+#[test]
+fn unrelated_chat_does_not_restart_the_closed_dialogue_timer() {
+    use super::dialogue::{DialogueDrive, DialoguePoll};
+    let mut drive = DialogueDrive::new(Vec::new());
+    let mut open = GameSnapshot::default();
+    open.seed_ingame(2);
+    open.seed_chat_modal(1, vec!["Hello there".to_owned()]);
+    assert_eq!(
+        poll_dialogue_at(&mut drive, &open, 1),
+        DialoguePoll::Working
+    );
+    assert!(drive.saw_open());
+
+    let closed_at = 2;
+    let mut sequence = 0;
+    let mut outcomes = Vec::new();
+    for tick in closed_at..=10 {
+        let mut closed = GameSnapshot::default();
+        closed.seed_ingame(2);
+        closed.seed_chat_modal(-1, Vec::new());
+        if (tick - closed_at) % 3 == 0 {
+            sequence += 1;
+        }
+        closed.seed_chat_lines(vec![api::snapshot::ChatLineView {
+            type_: 0,
+            username: None,
+            text: "Someone shouted".into(),
+            sequence,
+        }]);
+        outcomes.push(poll_dialogue_at(&mut drive, &closed, tick));
+    }
+    let finished = outcomes.iter().position(|o| *o == DialoguePoll::Done);
+    assert_eq!(finished, Some(8), "{outcomes:?}");
+}
