@@ -328,7 +328,11 @@ impl CombatStepRunner {
             .map_err(|_| ActionError::Blocked("combat tables unavailable".into()))?;
         let req = Arc::new(self.build_legacy_request(npc_id, &cx.snapshot()));
         let handle = actions.begin::<Combat>((req, tables, PvpGlobals::fail_closed()), cx)?;
-        self.phase = Some(CombatPhase::Legacy(Box::new(handle)));
+        let handle = Box::new(handle);
+        if cx.may_continue_this_tick() {
+            return self.poll_legacy(handle, actions, cx, selected);
+        }
+        self.phase = Some(CombatPhase::Legacy(handle));
         Ok(POLL_LEGACY)
     }
 

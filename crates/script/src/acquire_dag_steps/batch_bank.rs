@@ -148,28 +148,39 @@ impl DagBankStep {
         tick: &mut NativeTick<'_>,
         gate: OpenGate,
     ) -> Result<Option<BatchBankReceipt>, ActionError> {
-        if self.poll_active(tick, gate)? {
-            return Ok(None);
+        loop {
+            if self.poll_active(tick, gate)? {
+                return Ok(None);
+            }
+            if self.phase == BankPhase::Done {
+                return Ok(Some(self.receipt()));
+            }
+            if !tick.cx.may_continue_this_tick() {
+                return Ok(None);
+            }
+            self.advance_phase(request, planned, tick, gate)?;
+            if self.phase == BankPhase::Done && !self.waiting() {
+                return Ok(Some(self.receipt()));
+            }
+            if !self.bank_handle_live() || !tick.cx.may_continue_this_tick() {
+                return Ok(None);
+            }
         }
-        if self.phase == BankPhase::Done {
-            return Ok(Some(BatchBankReceipt {
-                deposited: self.deposited,
-                deposited_root: self.deposited_root,
-                withdrew_any: self.withdrew_any,
-            }));
+    }
+
+    fn receipt(&self) -> BatchBankReceipt {
+        BatchBankReceipt {
+            deposited: self.deposited,
+            deposited_root: self.deposited_root,
+            withdrew_any: self.withdrew_any,
         }
-        if !tick.cx.may_continue_this_tick() {
-            return Ok(None);
-        }
-        self.advance_phase(request, planned, tick, gate)?;
-        if self.phase == BankPhase::Done && !self.waiting() {
-            return Ok(Some(BatchBankReceipt {
-                deposited: self.deposited,
-                deposited_root: self.deposited_root,
-                withdrew_any: self.withdrew_any,
-            }));
-        }
-        Ok(None)
+    }
+
+    fn bank_handle_live(&self) -> bool {
+        self.open.is_some()
+            || self.deposit.is_some()
+            || self.machine.is_some()
+            || self.close.is_some()
     }
 
     fn poll_active(
@@ -542,3 +553,11 @@ pub(super) fn bank_walk(
         allow: Default::default(),
     }
 }
+
+#[cfg(test)]
+#[path = "step_fixture.rs"]
+pub(super) mod step_fixture;
+
+#[cfg(test)]
+#[path = "batch_bank_tests.rs"]
+mod tests;

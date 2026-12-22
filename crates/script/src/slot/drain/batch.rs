@@ -74,9 +74,16 @@ impl SlotScript {
         observed_walk_outcome_seq: u64,
         machine_events: &[crate::native::seat_rows::SeatMachineEvent],
         nav: Option<&nav_planner::contract::NavLease>,
+        incoming: &mut host::IncomingSeats,
     ) {
         if self.admit_seat_batch(&batch) {
-            self.apply_seat_batch(batch, observed_walk_outcome_seq, machine_events, nav);
+            self.apply_seat_batch(
+                batch,
+                observed_walk_outcome_seq,
+                machine_events,
+                nav,
+                incoming,
+            );
         }
     }
 
@@ -88,7 +95,13 @@ impl SlotScript {
         observed_walk_outcome_seq: u64,
         machine_events: &[crate::native::seat_rows::SeatMachineEvent],
     ) {
-        self.consume_seat_batch(batch, observed_walk_outcome_seq, machine_events, None);
+        self.consume_seat_batch(
+            batch,
+            observed_walk_outcome_seq,
+            machine_events,
+            None,
+            &mut host::IncomingSeats::default(),
+        );
     }
 
     /// Preflight a batch before any of its rows reaches the seat. A
@@ -141,6 +154,7 @@ impl SlotScript {
         observed_walk_outcome_seq: u64,
         machine_events: &[crate::native::seat_rows::SeatMachineEvent],
         nav: Option<&nav_planner::contract::NavLease>,
+        incoming: &mut host::IncomingSeats,
     ) {
         let execution = self
             .seat_fence
@@ -155,10 +169,10 @@ impl SlotScript {
         seat.watermark(batch.consumed_terminal_seq);
         self.apply_seat_cancels(&batch);
         self.apply_seat_mirror_revokes(&batch);
-        self.apply_seat_decisions(&mut batch);
+        self.apply_seat_decisions(&mut batch, incoming);
         self.stop_cancelled_api_work();
         self.stop_cancelled_bank_work();
-        self.apply_seat_starts(&mut batch, execution, nav);
+        self.apply_seat_starts(&mut batch, execution, nav, incoming);
         self.apply_seat_machine_events(machine_events);
         self.dispatch_seat_rows();
         self.settle_api_seat_terminals();
@@ -192,20 +206,26 @@ impl SlotScript {
         }
     }
 
-    fn apply_seat_decisions(&mut self, batch: &mut DecodedSeatBatch) {
+    fn apply_seat_decisions(
+        &mut self,
+        batch: &mut DecodedSeatBatch,
+        incoming: &mut host::IncomingSeats,
+    ) {
+        use crate::native::seat::SeatDecisionStatus;
         let seat = self.seat.as_mut().expect("armed");
         for decision in &mut batch.decisions {
-            if seat.decide_with_answer(
+            match seat.decide_with_answer(
                 decision.of,
                 decision.sequence,
                 std::mem::take(&mut decision.answer),
-            ) == crate::native::seat::SeatDecisionStatus::Invalid
-            {
-                self.pending_logs.push(format!(
+            ) {
+                SeatDecisionStatus::Consumed => incoming.record(seat, decision.of),
+                SeatDecisionStatus::Invalid => self.pending_logs.push(format!(
                     "seat decision did not match a live prompt: {} seq {}",
                     decision.of.get(),
                     decision.sequence.get()
-                ));
+                )),
+                SeatDecisionStatus::Held | SeatDecisionStatus::Late => {}
             }
         }
     }
@@ -217,6 +237,7 @@ impl SlotScript {
         batch: &mut DecodedSeatBatch,
         execution: ExecutionId,
         nav: Option<&nav_planner::contract::NavLease>,
+        incoming: &mut host::IncomingSeats,
     ) {
         for start in &mut batch.starts {
             let stamp = RequestStamp::new(start.id, start.parent, None, execution)
@@ -247,7 +268,11 @@ impl SlotScript {
             };
             match admission {
                 Admission::Admitted => {
+                    let typed = !matches!(start.args, SeatStartArgs::Empty);
                     self.dispatch_admitted_seat_start(&batch.cancels, start, nav);
+                    if typed {
+                        incoming.record(self.seat.as_ref().expect("armed"), start.id);
+                    }
                 }
                 Admission::Deferred => break,
                 Admission::Refused(_)

@@ -37,7 +37,7 @@ pub struct DialogueDrive {
     saw_open: bool,
     start_tick: Option<u64>,
     last_send_tick: Option<u64>,
-    last_chat_seq: i32,
+    last_continue_page: Option<u64>,
     last_options: Vec<String>,
     closed_since_tick: Option<u64>,
     turns: u16,
@@ -62,7 +62,7 @@ impl DialogueDrive {
             saw_open: false,
             start_tick: None,
             last_send_tick: None,
-            last_chat_seq: 0,
+            last_continue_page: None,
             last_options: Vec::new(),
             closed_since_tick: None,
             turns: 0,
@@ -84,8 +84,8 @@ impl DialogueDrive {
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
     ) -> DialoguePoll {
-        if self.emit.busy() {
-            self.emit.poll(actions, cx);
+        let consumed = self.emit.busy();
+        if consumed && !(self.emit.poll(actions, cx) == Some(true) && cx.may_continue_this_tick()) {
             return DialoguePoll::Working;
         }
         if self.turns >= MAX_DIALOGUE_TURNS {
@@ -93,27 +93,26 @@ impl DialogueDrive {
         }
         let tick = cx.evidence().tick;
         let start = *self.start_tick.get_or_insert(tick);
-        let chat_seq = super::exec::latest_chat_seq(&cx.snapshot());
         self.observe_dialog_text(cx);
         let action = self.inspect_chat(cx);
+        if consumed && !self.is_new_page(&action, cx) {
+            return DialoguePoll::Working;
+        }
         match action {
             ChatAction::Answer(pick, used_idx, opts) => {
-                self.last_chat_seq = chat_seq;
                 self.send_answer(actions, cx, tick, pick, used_idx, opts);
                 DialoguePoll::Working
             }
             ChatAction::Continue(comp) => {
-                self.last_chat_seq = chat_seq;
                 self.send_continue(actions, cx, tick, comp);
                 DialoguePoll::Working
             }
             ChatAction::Wait => {
                 self.saw_open = true;
-                self.last_chat_seq = chat_seq;
                 self.closed_since_tick = None;
                 DialoguePoll::Working
             }
-            ChatAction::Closed => self.poll_closed(tick, start, chat_seq),
+            ChatAction::Closed => self.poll_closed(tick, start),
         }
     }
 
@@ -141,6 +140,7 @@ impl DialogueDrive {
                 *slot = true;
             }
             self.last_send_tick = Some(tick);
+            self.last_continue_page = None;
             self.last_options = opts;
             self.turns = self.turns.saturating_add(1);
         }
@@ -155,6 +155,7 @@ impl DialogueDrive {
     ) {
         self.saw_open = true;
         self.closed_since_tick = None;
+        let page = continue_page(cx);
         if self.last_send_tick != Some(tick)
             && self.emit.send(
                 actions,
@@ -163,8 +164,17 @@ impl DialogueDrive {
             )
         {
             self.last_send_tick = Some(tick);
+            self.last_continue_page = Some(page);
             self.last_options.clear();
             self.turns = self.turns.saturating_add(1);
+        }
+    }
+
+    fn is_new_page(&self, action: &ChatAction, cx: &ActionContext<'_>) -> bool {
+        match action {
+            ChatAction::Answer(..) => true,
+            ChatAction::Continue(_) => self.last_continue_page != Some(continue_page(cx)),
+            ChatAction::Wait | ChatAction::Closed => false,
         }
     }
 
@@ -211,13 +221,8 @@ impl DialogueDrive {
         }
     }
 
-    fn poll_closed(&mut self, tick: u64, start: u64, chat_seq: i32) -> DialoguePoll {
+    fn poll_closed(&mut self, tick: u64, start: u64) -> DialoguePoll {
         if self.saw_open {
-            if chat_seq > self.last_chat_seq {
-                self.last_chat_seq = chat_seq;
-                self.closed_since_tick = Some(tick);
-                return DialoguePoll::Working;
-            }
             let since = *self.closed_since_tick.get_or_insert(tick);
             if tick.saturating_sub(since) >= CLOSE_QUIET_TICKS {
                 if self.until_dialog.is_some() && !self.saw_until_dialog {
@@ -232,6 +237,12 @@ impl DialogueDrive {
         }
         DialoguePoll::Working
     }
+}
+
+fn continue_page(cx: &ActionContext<'_>) -> u64 {
+    cx.snapshot().chat_modal().map_or(0, |modal| {
+        api::snapshot::chat_page_fingerprint(modal.value.texts, std::iter::empty())
+    })
 }
 
 fn pick_option(

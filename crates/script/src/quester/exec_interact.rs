@@ -86,7 +86,9 @@ impl TalkExec {
         selected: &SelectedGameData,
         walk_opts: WalkOptions,
     ) -> Result<StepPoll, ActionError> {
-        if self.poll_busy_emit(actions, cx, selected)? {
+        if self.poll_busy_emit(actions, cx, selected)?
+            && (self.emit.busy() || self.dialogue.is_none() || !cx.may_continue_this_tick())
+        {
             return Ok(idle_working());
         }
         if self.recover_cant_reach(cx, selected)? {
@@ -109,10 +111,15 @@ impl TalkExec {
                 DialogueDrive::new(self.choices.clone())
                     .with_until_dialog(self.until_dialog.clone()),
             );
-            return Ok(idle_working());
+            if cx.may_continue_this_tick() {
+                self.poll_dialogue(actions, cx, selected)
+            } else {
+                Ok(idle_working())
+            }
+        } else {
+            self.try_talk_npc(actions, cx, selected)?;
+            Ok(idle_working())
         }
-        self.try_talk_npc(actions, cx, selected)?;
-        Ok(idle_working())
     }
 
     fn recover_cant_reach(
@@ -281,7 +288,9 @@ impl InteractExec {
         selected: &SelectedGameData,
         walk_opts: WalkOptions,
     ) -> Result<StepPoll, ActionError> {
-        if self.poll_busy_emit(actions, cx)? {
+        if self.poll_busy_emit(actions, cx)?
+            && (self.emit.busy() || self.dialogue.is_none() || !cx.may_continue_this_tick())
+        {
             return Ok(idle_working());
         }
         if let Some(poll) = self.poll_active_state(actions, cx, selected)? {

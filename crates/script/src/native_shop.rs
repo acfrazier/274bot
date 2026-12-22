@@ -1,6 +1,6 @@
 //! Compat `Shop.buyById` machine. The script opened the shop; this machine
 //! only presses Buy on the open page and settles each button on matching
-//! held, side-pack, stock and coin facts. It has no keeper, so it cannot use
+//! held, side-pack and coin facts. It has no keeper, so it cannot use
 //! the acquisition machine's ordered Trade roundtrip ([`crate::acquire::buy`]);
 //! both share [`crate::acquire::buy::buy_chunk`] for the 1/5/10 batch choice.
 pub mod buyout;
@@ -210,7 +210,6 @@ pub struct BuyReceipt {
 struct BatchFacts {
     held: i32,
     side: i32,
-    stock: i32,
     coins: i32,
 }
 
@@ -353,12 +352,7 @@ impl BuyMachine {
         if let Some(after) = Self::purchase_facts(cx, self.request.item_id) {
             let item_delta = after.held.saturating_sub(before.held);
             let side_delta = after.side.saturating_sub(before.side);
-            let stock_delta = before.stock.saturating_sub(after.stock);
-            if item_delta > 0
-                && item_delta == side_delta
-                && item_delta == stock_delta
-                && after.coins <= before.coins
-            {
+            if item_delta > 0 && item_delta == side_delta && after.coins <= before.coins {
                 self.phase = Phase::Buy;
                 return None;
             }
@@ -394,17 +388,9 @@ impl BuyMachine {
             .filter(|row| row.def.id == item_id)
             .map(|row| row.count)
             .fold(0_i32, i32::saturating_add);
-        let stock = shop
-            .value
-            .stock
-            .iter()
-            .filter(|row| row.def.id == item_id)
-            .map(|row| row.count)
-            .fold(0_i32, i32::saturating_add);
         Some(BatchFacts {
             held: snapshot.stock().held(item_id).unwrap_or(0),
             side,
-            stock,
             coins: snapshot
                 .stock()
                 .held(api::domain::COINS_ITEM_ID)

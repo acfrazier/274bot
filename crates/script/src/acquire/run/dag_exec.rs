@@ -399,6 +399,9 @@ impl DagExecutor {
             protected_len: 0,
         };
         self.drop_junk = Some(tick.actions.begin::<DropBatch>(args, &mut tick.cx)?);
+        if tick.cx.may_continue_this_tick() {
+            self.poll_junk_drop(tick)?;
+        }
         Ok(true)
     }
 

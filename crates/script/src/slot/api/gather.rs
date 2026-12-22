@@ -167,12 +167,12 @@ impl SlotScript {
     }
 
     /// Install one finished preparation as a running gather.
-    pub(in crate::slot) fn tick_api_gather_join(&mut self, seat: &mut ApiSeat) -> bool {
+    pub(in crate::slot) fn tick_api_gather_join(&mut self, seat: &mut ApiSeat) {
         if !matches!(
             &seat.gather,
             GatherSeat::Preparing { job, .. } if job.is_finished()
         ) {
-            return false;
+            return;
         }
         let GatherSeat::Preparing { token, job } = std::mem::take(&mut seat.gather) else {
             unreachable!()
@@ -189,12 +189,10 @@ impl SlotScript {
                     token,
                     run: Box::new(run),
                 };
-                true
             }
             Err(error) => {
                 seat.page = None;
                 seat.terminal = Some(gather_refused(token, refusal(error)));
-                false
             }
         }
     }

@@ -22,6 +22,8 @@ impl DrainedRunPolicyUpdate {
     }
 }
 
+pub(super) type IncomingSeats = [Option<api::identity::RequestId>; api::script_contract::MAX_LIVE];
+
 pub(crate) fn drain_observed_host_interacts(
     slot: &mut SlotScript,
     nav: Option<&nav_planner::contract::NavLease>,
@@ -29,9 +31,10 @@ pub(crate) fn drain_observed_host_interacts(
     Option<DrainedRunPolicyUpdate>,
     Vec<script::interact::QueuedInteract>,
     bool,
+    IncomingSeats,
 ) {
     let producer_generation = slot.runtime_generation();
-    let (update, interacts, owned) = slot.drain_host_interacts(nav);
+    let (update, interacts, owned, incoming) = slot.drain_host_interacts_with_incoming(nav);
     (
         update.map(|policy| DrainedRunPolicyUpdate {
             producer_generation,
@@ -39,6 +42,7 @@ pub(crate) fn drain_observed_host_interacts(
         }),
         interacts,
         owned,
+        incoming,
     )
 }
 
@@ -49,12 +53,12 @@ pub(super) fn drain_slot_interacts(
     nav: Option<&nav_planner::contract::NavLease>,
     prayer_cleanup_hold: bool,
     pass: &mut ObservePassState,
-) {
+) -> IncomingSeats {
     if slot.surface_active() {
         if slot.state() != script::RunState::Running {
-            return;
+            return Default::default();
         }
-        let (update, reqs, owned) = drain_observed_host_interacts(slot, nav);
+        let (update, reqs, owned, incoming) = drain_observed_host_interacts(slot, nav);
         if let Some(update) = update {
             pass.run_policy_update = Some(update);
         }
@@ -64,16 +68,19 @@ pub(super) fn drain_slot_interacts(
                 pass.interact
                     .extend(take_script_interacts(reqs, frame.slot_input));
             }
-            return;
+        } else {
+            resume_surface_interacts(frame, snapshot, slot, reqs, pass);
         }
-        resume_surface_interacts(frame, snapshot, slot, reqs, pass);
-    } else if (slot.state() == script::RunState::Running
+        return incoming;
+    }
+    if (slot.state() == script::RunState::Running
         && !slot.watchdog().holds_script_actions()
         && !prayer_cleanup_hold)
         || slot.completed_seat_dispatch_open()
     {
         drain_unowned_interacts(frame, slot, nav, pass);
     }
+    Default::default()
 }
 
 /// Admit a surface slot's drained interacts behind its carried walk: a resumed
@@ -108,7 +115,7 @@ fn drain_unowned_interacts(
     nav: Option<&nav_planner::contract::NavLease>,
     pass: &mut ObservePassState,
 ) {
-    let (update, reqs, _) = drain_observed_host_interacts(slot, nav);
+    let (update, reqs, _, _) = drain_observed_host_interacts(slot, nav);
     if let Some(update) = update {
         pass.run_policy_update = Some(update);
     }

@@ -389,7 +389,6 @@ impl SlotScript {
         }
         if matches!(&seat.combat, CombatSeat::Preparing { job, .. } if job.is_finished()) {
             self.install_finished_combat(seat);
-            return;
         }
         self.tick_running_combat(seat, ctx);
     }

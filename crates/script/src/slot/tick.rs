@@ -98,6 +98,14 @@ impl SlotScript {
     /// Poll just the new requests and owners of untaken answers. Returns
     /// whether observe owes a seat page, without dispatching a game tick.
     pub fn on_seat_answer(&mut self, ctx: &mut ScriptCtx<'_>) -> bool {
+        self.on_incoming_seats(ctx, &[])
+    }
+
+    pub fn on_incoming_seats(
+        &mut self,
+        ctx: &mut ScriptCtx<'_>,
+        incoming: &[Option<RequestId>],
+    ) -> bool {
         self.observe_lifecycle();
         if !self.dispatch_open()
             || ctx.compiled.hold
@@ -107,9 +115,8 @@ impl SlotScript {
         {
             return false;
         }
-        if self.bank_input_pending() {
-            self.tick_bank_scoped(ctx, bank_seat::BankPoll::Incoming);
-            self.capture_native_seat_rows();
+        if incoming.iter().any(Option::is_some) || self.bank_input_pending() {
+            self.tick_incoming_owners(ctx, incoming);
         }
         debug_assert!(
             !self
@@ -119,6 +126,57 @@ impl SlotScript {
             "a seat answer has an owner runtime that on_seat_answer polls"
         );
         self.seat_answer_owed()
+    }
+
+    fn tick_incoming_owners(&mut self, ctx: &mut ScriptCtx<'_>, incoming: &[Option<RequestId>]) {
+        let seat = self.seat.as_ref().expect("open seat");
+        let mut api = false;
+        let mut shop = false;
+        let mut acquire = false;
+        for id in incoming.iter().flatten().copied() {
+            let Some(entry) = seat.live().iter().find(|entry| entry.id == id) else {
+                continue;
+            };
+            api |= self
+                .api
+                .as_ref()
+                .is_some_and(|api| api.phase_for(id).is_some());
+            shop |= entry.kind == crate::native::request::NativeKind::Shop;
+            acquire |= self.acquire.as_ref().and_then(|run| run.active_owner()) == Some(id);
+        }
+        if api && self.may_begin_incoming(ctx) {
+            self.tick_api(ctx);
+        }
+        if self.bank_input_pending() {
+            self.tick_bank_scoped(ctx, bank_seat::BankPoll::Incoming);
+        }
+        if shop && self.may_begin_incoming(ctx) {
+            self.tick_shop(ctx);
+        }
+        if acquire && self.may_begin_incoming(ctx) {
+            self.tick_acquire(ctx);
+        }
+        self.capture_native_seat_rows();
+        self.settle_api_seat_terminals();
+    }
+
+    fn may_begin_incoming(&mut self, ctx: &ScriptCtx<'_>) -> bool {
+        let Some(revision) = self
+            .surface_start
+            .as_ref()
+            .and_then(|start| start.game_data.as_deref())
+            .and_then(|data| compiled::selected_revision(data).ok())
+        else {
+            return false;
+        };
+        let run = self.seat.as_ref().expect("open seat").run();
+        let mut retained = self
+            .retained
+            .get_or_insert_with(|| Arc::new(std::sync::Mutex::new(RetainedMemory::default())))
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        compiled::frame_context(ctx, run, revision, &mut retained, &mut self.native_runtime)
+            .may_begin_this_tick()
     }
 
     /// Dispatch the page that observe posted for a seat answer to the rows it

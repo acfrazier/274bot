@@ -314,10 +314,7 @@ impl SlotScript {
         };
         seat.reap();
         self.tick_api_gather_admit(&mut seat);
-        if self.tick_api_gather_join(&mut seat) {
-            self.api = Some(seat);
-            return;
-        }
+        self.tick_api_gather_join(&mut seat);
         self.tick_api_combat(&mut seat, ctx);
         self.tick_api_cast_npc(&mut seat, ctx);
         self.tick_api_compat_walk(&mut seat, ctx);
@@ -326,3 +323,7 @@ impl SlotScript {
         self.api = Some(seat);
     }
 }
+
+#[cfg(test)]
+#[path = "drain/api_tests.rs"]
+mod tests;

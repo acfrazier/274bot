@@ -384,8 +384,15 @@ fn dispatch_seat_answer(
     wrote: &mut bool,
     ctx: &mut ScriptCtx<'_>,
 ) {
+    let owed = match tick_input.incoming {
+        Some(ids) => slot.on_incoming_seats(ctx, ids),
+        None => slot.on_seat_answer(ctx),
+    };
+    if !owed {
+        return;
+    }
     if slot.surface_active() && matches!(slot.surface_input_delivery(), InputDelivery::Lent) {
-        if slot.on_seat_answer(ctx) {
+        if tick_input.incoming.is_none() {
             let carried = slot.seat_answer_seq();
             let carried_terminal = slot.seat_result_seq();
             let floor = slot.seat_terminal_dispatched();
@@ -415,7 +422,7 @@ fn dispatch_seat_answer(
         }
     } else {
         #[cfg(feature = "js")]
-        if slot.on_seat_answer(ctx) {
+        {
             let carried = slot.seat_answer_seq();
             let carried_terminal = slot.seat_result_seq();
             let floor = slot.seat_terminal_dispatched();

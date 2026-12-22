@@ -491,28 +491,33 @@ pub(super) fn dispatch_use_on(
     ) else {
         return false;
     };
-    let Some(target) = resolve_op_target(
-        context.snapshot,
-        context.obj_names,
-        OpTargetQuery {
-            kind: args.kind,
-            target_name: args.target_name,
-            target_item_id: args.target_item_id,
-            target_item_slot: args.target_item_slot,
-            tile: WorldTile {
-                x: args.x,
-                z: args.z,
-                level: args.level,
-            },
-            index: args.index,
-            target_id: None,
-        },
-    ) else {
+    let Some(target) = resolve_op_target(context.snapshot, context.obj_names, use_on_query(&args))
+    else {
         return false;
     };
     let sent = matches!(ix.use_item_on(item, target), SendResult::Sent { .. });
     sent
 }
+
+fn use_on_query<'a>(args: &UseOnArgs<'a>) -> OpTargetQuery<'a> {
+    OpTargetQuery {
+        kind: args.kind,
+        target_name: args.target_name,
+        target_item_id: args.target_item_id,
+        target_item_slot: args.target_item_slot,
+        tile: WorldTile {
+            x: args.x,
+            z: args.z,
+            level: args.level,
+        },
+        index: args.index,
+        target_id: args.target_item_id,
+    }
+}
+
+#[cfg(test)]
+#[path = "interact_walk_tests.rs"]
+mod use_on_tests;
 
 pub(super) fn dispatch_duel_accept(
     ix: &mut api::interact::Interactions<'_>,

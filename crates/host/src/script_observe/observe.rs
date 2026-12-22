@@ -333,10 +333,11 @@ fn observe_script_slot(
     pass: &mut ObservePassState,
 ) -> WorkOracleTickConsumed {
     let phase = settle_observed_slot(frame, driver, snapshot, slot, pass);
+    let input = phase.tick_input(frame, pass, None);
     #[cfg(feature = "memory-profile")]
-    let work_tick_consumed = run_observed_tick(frame, driver, snapshot, slot, pass, &phase);
+    let work_tick_consumed = run_observed_tick(frame, driver, snapshot, slot, pass, &input);
     #[cfg(not(feature = "memory-profile"))]
-    run_observed_tick(frame, driver, snapshot, slot, pass, &phase);
+    run_observed_tick(frame, driver, snapshot, slot, pass, &input);
     finish_observed_slot(frame, driver, snapshot, slot, pass, phase);
     #[cfg(feature = "memory-profile")]
     {
@@ -468,7 +469,7 @@ fn drain_starting_host_interacts(
         script::RunState::Starting | script::RunState::Paused
     ) && slot.surface_active()
     {
-        let (update, queued, _) = drain_observed_host_interacts(slot, nav);
+        let (update, queued, _, _) = drain_observed_host_interacts(slot, nav);
         if let Some(update) = update {
             pass.run_policy_update = Some(update);
         }
@@ -517,23 +518,39 @@ fn refresh_bank_preferences(
     slot.refresh_bank_preferences(snapshot.read(), allow_wilderness);
 }
 
+impl ObservedSlot {
+    fn tick_input<'a>(
+        &'a self,
+        frame: &ObserveFrame<'_>,
+        pass: &ObservePassState,
+        incoming: Option<&'a super::drain::IncomingSeats>,
+    ) -> SlotTickInput<'a> {
+        SlotTickInput {
+            #[cfg(any(feature = "js", feature = "luau"))]
+            incoming,
+            wake: if incoming.is_some() {
+                ObserveWake::SeatAnswer
+            } else {
+                self.wake
+            },
+            isolate_hold: frame.hold || self.recovery_hold || self.prayer_cleanup_hold,
+            walk_permissions: pass.walk_permissions,
+            nav: self.nav.as_ref(),
+        }
+    }
+}
+
 fn run_observed_tick(
     frame: &ObserveFrame<'_>,
     driver: &mut dyn Driver,
     snapshot: &SnapshotArgument<'_>,
     slot: &mut SlotScript,
     pass: &mut ObservePassState,
-    phase: &ObservedSlot,
+    tick_input: &SlotTickInput<'_>,
 ) -> WorkOracleTickConsumed {
-    if phase.wake == ObserveWake::None || slot.state() != script::RunState::Running {
+    if tick_input.wake == ObserveWake::None || slot.state() != script::RunState::Running {
         return WorkOracleTickConsumed::default();
     }
-    let tick_input = SlotTickInput {
-        wake: phase.wake,
-        isolate_hold: frame.hold || phase.recovery_hold || phase.prayer_cleanup_hold,
-        walk_permissions: pass.walk_permissions,
-        nav: phase.nav.as_ref(),
-    };
     #[cfg(feature = "memory-profile")]
     {
         let observer_consumed = tick_running_slot(
@@ -541,7 +558,7 @@ fn run_observed_tick(
             driver,
             snapshot.read(),
             slot,
-            &tick_input,
+            tick_input,
             &mut pass.wrote,
         );
         frame.tick_edge && !tick_input.isolate_hold && !frame.ours && observer_consumed
@@ -552,7 +569,7 @@ fn run_observed_tick(
         driver,
         snapshot.read(),
         slot,
-        &tick_input,
+        tick_input,
         &mut pass.wrote,
     );
 }
@@ -579,7 +596,7 @@ fn finish_observed_slot(
         slot.retain_held_seat_batches();
     }
     let journal_wall_now = step_slot_watchdog(frame, snapshot.read(), slot, &mut pass.interact);
-    drain_slot_interacts(
+    let incoming = drain_slot_interacts(
         frame,
         snapshot.read(),
         slot,
@@ -587,25 +604,19 @@ fn finish_observed_slot(
         phase.prayer_cleanup_hold,
         pass,
     );
-    #[cfg(feature = "js")]
-    if frame.up
+    if (incoming[0].is_some() || slot.bank_input_pending())
         && frame.tick != 0
         && !frame.hold
         && !frame.ours
         && !phase.prayer_cleanup_hold
         && !phase.recovery_hold
         && !slot.watchdog().holds_script_actions()
-        && slot.bank_input_pending()
-        && slot.surface_input_delivery() == script::surface::InputDelivery::Posted
     {
         if phase.wake == ObserveWake::None {
             refresh_walk_permissions(frame, snapshot, slot, pass, ObserveWake::SeatAnswer);
         }
-        let incoming = ObservedSlot {
-            wake: ObserveWake::SeatAnswer,
-            ..phase
-        };
-        run_observed_tick(frame, driver, snapshot, slot, pass, &incoming);
+        let input = phase.tick_input(frame, pass, Some(&incoming));
+        run_observed_tick(frame, driver, snapshot, slot, pass, &input);
     }
     record_post_observe(frame, slot, journal_wall_now, pass);
 }

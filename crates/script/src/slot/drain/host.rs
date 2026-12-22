@@ -3,6 +3,34 @@
 
 use super::*;
 
+#[derive(Default)]
+pub(super) struct IncomingSeats([Option<RequestId>; api::script_contract::MAX_LIVE]);
+
+impl IncomingSeats {
+    pub(super) fn record(&mut self, seat: &GameplaySeat<SeatEffect>, id: RequestId) {
+        use api::script_contract::AuthorityStatus;
+        if seat.lookup(id) != AuthorityStatus::Live || self.0.contains(&Some(id)) {
+            return;
+        }
+        let free = self
+            .0
+            .iter_mut()
+            .find(|entry| match entry {
+                Some(old) => seat.lookup(*old) != AuthorityStatus::Live,
+                None => true,
+            })
+            .expect("incoming owners are bounded by the live seat");
+        *free = Some(id);
+    }
+}
+
+pub type HostDrainWithIncoming = (
+    Option<Option<api::run_policy::RunPolicyOverride>>,
+    Vec<crate::interact::QueuedInteract>,
+    bool,
+    [Option<RequestId>; api::script_contract::MAX_LIVE],
+);
+
 impl SlotScript {
     /// Drain one host frame's decoded isolate messages, separating the latest
     /// run-policy replacement from game/lifecycle interacts. The outer option
@@ -15,6 +43,14 @@ impl SlotScript {
         Vec<crate::interact::QueuedInteract>,
         bool,
     ) {
+        let (policy, reqs, owned, _) = self.drain_host_interacts_with_incoming(nav);
+        (policy, reqs, owned)
+    }
+
+    pub fn drain_host_interacts_with_incoming(
+        &mut self,
+        nav: Option<&nav_planner::contract::NavLease>,
+    ) -> HostDrainWithIncoming {
         let mut batches = self
             .surface
             .as_ref()
@@ -33,7 +69,7 @@ impl SlotScript {
             .native_runtime
             .run_policy_override(self.native_run(), Instant::now());
         let policy = self.update_run_policy_output(compatibility_update, native_policy);
-        (policy, reqs, self.api_owns_foreground())
+        (policy, reqs, self.api_owns_foreground(), carry.incoming.0)
     }
 
     /// Drain one frame's seat batches into the carry state: reject stale or
@@ -74,7 +110,7 @@ impl SlotScript {
             }
             self.release_held_fold(&mut queued);
             if queued.held_fold {
-                if let Some(rest) = self.consume_held_fold(queued, nav) {
+                if let Some(rest) = self.consume_held_fold(queued, nav, &mut carry.incoming) {
                     paging = true;
                     carry.carried.push(rest);
                 }
@@ -85,6 +121,7 @@ impl SlotScript {
                 queued.observed_walk_outcome_seq,
                 &queued.machine_events,
                 nav,
+                &mut carry.incoming,
             );
         }
     }
@@ -265,6 +302,7 @@ fn held_abort_is_duplicate(
 /// accumulates.
 #[derive(Default)]
 struct HostDrainCarry {
+    incoming: IncomingSeats,
     carried: Vec<crate::native::seat_rows::QueuedSeatBatch>,
     /// Reserved rows of batches that a watchdog recovery hold drops.
     watchdog_kept: Vec<crate::interact::QueuedInteract>,

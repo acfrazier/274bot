@@ -1,5 +1,6 @@
 //! Ground spawn, `GatherCatalog` skill resource, and world-harvest execution.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::task::Poll;
 
@@ -7,7 +8,7 @@ use crate::ground_take::TakeOutcome;
 use api::game_data::SelectedGameData;
 use api::gather_methods::{known_rows, GatherCatalog};
 use api::recipes::Harvest;
-use api::snapshot::WorldTile;
+use api::snapshot::{SnapshotView, WorldTile};
 
 use super::demand::lookup_harvest;
 use super::gather_helpers::{
@@ -25,10 +26,20 @@ use crate::reach::UseOnAction;
 use crate::reach::{ApproachMode, ReachArgs, ReachKind};
 
 const MAX_SPOT_WAIT_TICKS: u64 = 40;
+const LOST_RACE_COOLDOWN_TICKS: u64 = 20;
+const MAX_LOST_RACES: u8 = 3;
+const HARVEST_SITE_RADIUS_SQ: i64 = 100;
 
 enum GatherFlavor {
     Ground,
     Harvest(HarvestOp),
+}
+
+#[derive(Clone, Copy)]
+struct LostSpawn {
+    tile: WorldTile,
+    until: u64,
+    losses: u8,
 }
 
 pub(crate) struct DagGatherStep {
@@ -42,6 +53,7 @@ pub(crate) struct DagGatherStep {
     use_on: Option<ActionHandle<UseOnAction>>,
     fishing: select::FishingSurvey,
     excluded: Vec<WorldTile>,
+    lost: Vec<LostSpawn>,
     active_tile: Option<WorldTile>,
     reached_tile: Option<WorldTile>,
     wait_until_tick: Option<u64>,
@@ -70,6 +82,7 @@ impl DagGatherStep {
             use_on: None,
             fishing: select::FishingSurvey::default(),
             excluded: Vec::new(),
+            lost: Vec::new(),
             active_tile: None,
             reached_tile: None,
             wait_until_tick: None,
@@ -120,7 +133,7 @@ impl DagGatherStep {
             self.cancel(tick.actions);
             return Ok(StepOutcome::Done);
         }
-        if self.poll_active(tick, held)? {
+        if self.poll_active(tick, held)? && !self.reach_site_expired(planned, tick) {
             return Ok(StepOutcome::Pending);
         }
         if !tick.cx.may_continue_this_tick() {
@@ -148,6 +161,44 @@ impl DagGatherStep {
             return false;
         };
         self.excluded.push(tile);
+        true
+    }
+
+    fn cool_active(&mut self, now: u64) {
+        self.reached_tile = None;
+        let Some(tile) = self.active_tile.take() else {
+            return;
+        };
+        if note_lost_race(&mut self.lost, tile, now) {
+            self.excluded.push(tile);
+        }
+    }
+
+    fn clear_active_lost_race(&mut self) {
+        if let Some(tile) = self.active_tile {
+            clear_lost_race(&mut self.lost, tile);
+        }
+    }
+
+    fn reach_site_expired(&mut self, planned: &PlannedDag, tick: &NativeTick<'_>) -> bool {
+        let (Some(anchor), Some(_), GatherFlavor::Harvest(HarvestOp::World { harvest, .. })) =
+            (self.active_tile, &self.reach, &self.flavor)
+        else {
+            return false;
+        };
+        let missing = lookup_harvest(&planned.recipes, harvest)
+            .is_some_and(|row| site_target_missing(row, anchor, tick.cx.snapshot()));
+        if !missing {
+            self.spot_wait_deadline = None;
+            return false;
+        }
+        if !self.spot_clock_expired(tick.cx.evidence().tick) {
+            return false;
+        }
+        if let Some(mut reach) = self.reach.take() {
+            reach.cancel();
+        }
+        self.exclude_active();
         true
     }
 
@@ -236,6 +287,12 @@ impl DagGatherStep {
             }
             Poll::Ready(Ok(TakeOutcome::Picked { .. })) => {
                 self.spot_wait_deadline = None;
+                self.clear_active_lost_race();
+                Ok(false)
+            }
+            Poll::Ready(Ok(TakeOutcome::LostRace)) => {
+                self.spot_wait_deadline = None;
+                self.cool_active(tick.cx.evidence().tick);
                 Ok(false)
             }
             Poll::Ready(Ok(_)) => {
@@ -310,16 +367,21 @@ impl DagGatherStep {
         tick: &mut NativeTick<'_>,
         here: WorldTile,
     ) -> Result<StepOutcome, ActionError> {
+        let now = tick.cx.evidence().tick;
+        let excluded = selection_exclusions(&self.excluded, &self.lost, now);
         let query = PlacementQuery {
             data,
             recipes: &planned.recipes,
             snapshot: tick.cx.snapshot(),
             here,
-            excluded: &self.excluded,
+            excluded: &excluded,
             allow_wilderness: stations::effective_allow_wilderness(request.walk, &tick.cx),
             wilderness: tick.cx.wilderness(),
         };
         let Some(tile) = stations::nearest_ground_spawn(&query, self.item_id) else {
+            if spawns_cooling(&self.lost, now) {
+                return Ok(StepOutcome::Pending);
+            }
             return Err(ActionError::Blocked(Arc::from(
                 "supply-missing: no reachable ground spawn remains",
             )));
@@ -495,13 +557,20 @@ impl DagGatherStep {
     }
 
     fn expire_spot_wait(&mut self, spot: WorldTile, now: u64) {
+        if self.spot_clock_expired(now) {
+            self.excluded.push(spot);
+        }
+    }
+
+    fn spot_clock_expired(&mut self, now: u64) -> bool {
         let deadline = *self
             .spot_wait_deadline
             .get_or_insert(now.saturating_add(MAX_SPOT_WAIT_TICKS));
-        if now >= deadline {
-            self.spot_wait_deadline = None;
-            self.excluded.push(spot);
+        if now < deadline {
+            return false;
         }
+        self.spot_wait_deadline = None;
+        true
     }
 
     fn begin_gather_handle(
@@ -581,8 +650,10 @@ impl DagGatherStep {
         if let Some(held_tool) = row.held {
             let req = harvest_use_on_req(row, held_tool, here, tick)?;
             let Some(req) = req else {
+                self.expire_spot_wait(anchor, tick.cx.evidence().tick);
                 return Ok(StepOutcome::Pending);
             };
+            self.spot_wait_deadline = None;
             self.baseline_held = held_now;
             self.use_on = Some(tick.actions.begin::<UseOnAction>(req, &mut tick.cx)?);
             return Ok(StepOutcome::Pending);
@@ -591,6 +662,7 @@ impl DagGatherStep {
         let op = row.op.clone().ok_or_else(|| {
             ActionError::Unavailable(Arc::from(format!("harvest {} missing loc op", row.id)))
         })?;
+        self.spot_wait_deadline = None;
         self.reach = Some(PrereqReach::begin(
             ReachArgs {
                 kind: ReachKind::Loc {
@@ -610,6 +682,58 @@ impl DagGatherStep {
         )?);
         Ok(StepOutcome::Pending)
     }
+}
+
+fn site_target_missing(row: &Harvest, anchor: WorldTile, snapshot: SnapshotView<'_>) -> bool {
+    let Some(locs) = snapshot.locs() else {
+        return false;
+    };
+    !locs.value.iter().any(|loc| {
+        row.locs.contains(&loc.id)
+            && stations::tile_dist_sq(anchor, loc.tile) <= HARVEST_SITE_RADIUS_SQ
+    })
+}
+
+fn note_lost_race(lost: &mut Vec<LostSpawn>, tile: WorldTile, now: u64) -> bool {
+    let until = now.saturating_add(LOST_RACE_COOLDOWN_TICKS);
+    let Some(index) = lost.iter().position(|entry| entry.tile == tile) else {
+        lost.push(LostSpawn {
+            tile,
+            until,
+            losses: 1,
+        });
+        return false;
+    };
+    lost[index].losses = lost[index].losses.saturating_add(1);
+    lost[index].until = until;
+    if lost[index].losses < MAX_LOST_RACES {
+        return false;
+    }
+    lost.swap_remove(index);
+    true
+}
+
+fn clear_lost_race(lost: &mut Vec<LostSpawn>, tile: WorldTile) {
+    if let Some(index) = lost.iter().position(|entry| entry.tile == tile) {
+        lost.swap_remove(index);
+    }
+}
+
+fn spawns_cooling(lost: &[LostSpawn], now: u64) -> bool {
+    lost.iter().any(|entry| entry.until > now)
+}
+
+fn selection_exclusions<'a>(
+    excluded: &'a [WorldTile],
+    lost: &[LostSpawn],
+    now: u64,
+) -> Cow<'a, [WorldTile]> {
+    if !spawns_cooling(lost, now) {
+        return Cow::Borrowed(excluded);
+    }
+    let mut all = excluded.to_vec();
+    all.extend(lost.iter().filter(|e| e.until > now).map(|e| e.tile));
+    Cow::Owned(all)
 }
 
 fn live_catalog_loc(
@@ -667,3 +791,7 @@ fn pick_catalog_spot(
         .min_by_key(|t| stations::tile_dist_sq(here, *t))
         .ok_or_else(|| ActionError::Blocked(Arc::from("no reachable gather spot remains")))
 }
+
+#[cfg(test)]
+#[path = "gather_step_tests.rs"]
+mod tests;

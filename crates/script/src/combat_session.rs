@@ -213,6 +213,9 @@ impl CombatSessionCard {
             Ok(handle) => {
                 self.begun = true;
                 self.fight = Some(Fight::Combat(handle));
+                if tick.cx.may_continue_this_tick() && self.poll_fight(tick).is_ready() {
+                    return self.clear_owned(tick);
+                }
                 None
             }
             Err(ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted) => None,

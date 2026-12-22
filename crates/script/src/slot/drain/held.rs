@@ -126,6 +126,7 @@ impl SlotScript {
         &mut self,
         mut queued: crate::native::seat_rows::QueuedSeatBatch,
         nav: Option<&nav_planner::contract::NavLease>,
+        incoming: &mut host::IncomingSeats,
     ) -> Option<crate::native::seat_rows::QueuedSeatBatch> {
         if !self.admit_seat_batch(&queued.batch) {
             return None;
@@ -143,6 +144,7 @@ impl SlotScript {
                     queued.observed_walk_outcome_seq,
                     &queued.machine_events,
                     nav,
+                    incoming,
                 );
                 return None;
             }

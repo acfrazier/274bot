@@ -53,6 +53,9 @@ impl Gatherer {
             Ok(handle) => {
                 self.active = Active::Drop(handle);
                 self.set_event("dropping observed products");
+                if tick.cx.may_continue_this_tick() {
+                    self.poll_active(tick);
+                }
             }
             Err(error) => self.action_failure(error),
         }
@@ -402,3 +405,7 @@ fn item_is_greegree(prepared: &Prepared, id: i32) -> bool {
         .and_then(|item| item.category.as_deref())
         == Some("mm_greegree")
 }
+
+#[cfg(test)]
+#[path = "gather_run_tests.rs"]
+mod tests;

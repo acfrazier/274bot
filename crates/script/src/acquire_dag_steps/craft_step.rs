@@ -283,6 +283,9 @@ impl DagCraftStep {
             },
             &mut tick.cx,
         )?);
+        if tick.cx.may_continue_this_tick() {
+            self.poll_make_or_wait(recipe, tick)?;
+        }
         Ok(StepOutcome::Pending)
     }
 

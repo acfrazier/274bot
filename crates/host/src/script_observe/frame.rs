@@ -225,6 +225,8 @@ pub(super) struct ObservePassState {
 
 /// Per-tick inputs passed into `tick_running_slot`.
 pub(super) struct SlotTickInput<'a> {
+    #[cfg(any(feature = "js", feature = "luau"))]
+    pub(super) incoming: Option<&'a super::drain::IncomingSeats>,
     pub(super) wake: ObserveWake,
     pub(super) isolate_hold: bool,
     pub(super) walk_permissions: Option<script::native::WalkPermissions>,

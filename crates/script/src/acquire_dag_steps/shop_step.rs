@@ -145,7 +145,7 @@ impl DagShopStep {
                 self.item_name
             ))));
         };
-        self.begin_candidate(request, tick, here, chosen)
+        self.begin_candidate(request, data, recipes, tick, here, chosen)
     }
 
     fn poll_walk(&mut self, tick: &mut NativeTick<'_>) -> Result<Option<StepOutcome>, ActionError> {
@@ -228,6 +228,8 @@ impl DagShopStep {
     fn begin_candidate(
         &mut self,
         request: &AcquireRequest,
+        data: &SelectedGameData,
+        recipes: &RecipeCatalog,
         tick: &mut NativeTick<'_>,
         here: WorldTile,
         chosen: ShopCandidate,
@@ -254,7 +256,12 @@ impl DagShopStep {
             &mut tick.cx,
         )?;
         self.buy = Some(Box::new(handle));
-        Ok((StepOutcome::Pending, 0))
+        if !tick.cx.may_continue_this_tick() {
+            return Ok((StepOutcome::Pending, 0));
+        }
+        Ok(self
+            .poll_buy(data, recipes, tick)?
+            .unwrap_or((StepOutcome::Pending, 0)))
     }
 }
 

@@ -147,6 +147,9 @@ impl BankScan {
         {
             Ok(open) => {
                 *self = Self::Open(open);
+                if tick.cx.may_continue_this_tick() {
+                    return self.poll_open(tick);
+                }
                 Ok(ScanPoll::Working(
                     "Opening bank for 1-time preflight scan...",
                 ))
@@ -173,6 +176,9 @@ impl BankScan {
         match tick.actions.begin::<Close>((), &mut tick.cx) {
             Ok(close) => {
                 *self = Self::Close(close);
+                if tick.cx.may_continue_this_tick() {
+                    return self.poll_close(tick);
+                }
                 Ok(ScanPoll::Working("Closing bank after preflight scan..."))
             }
             Err(ActionError::BudgetExhausted) => {
@@ -206,3 +212,7 @@ impl BankScan {
         ))
     }
 }
+
+#[cfg(test)]
+#[path = "bank_scan_tests.rs"]
+mod tests;

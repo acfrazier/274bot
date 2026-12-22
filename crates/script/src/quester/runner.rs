@@ -339,23 +339,7 @@ impl Quester {
             return Ok(false);
         }
         if let Some(handle) = self.journal_probe.take() {
-            return match tick.actions.poll(&handle, &mut tick.cx) {
-                Poll::Pending => {
-                    self.journal_probe = Some(handle);
-                    self.publish_ui("Reading quest journal to resume...", UI_RUNNING);
-                    Ok(true)
-                }
-                Poll::Ready(Ok(read)) => {
-                    self.seq_index = runner_progress::match_journal_sequence(doc, &read.lines);
-                    self.journal_synced = true;
-                    Ok(false)
-                }
-                Poll::Ready(Err(_)) => {
-                    self.seq_index = usize::from(doc.sequences.len() > 1);
-                    self.journal_synced = true;
-                    Ok(false)
-                }
-            };
+            return Ok(self.poll_journal_probe(handle, doc, tick));
         }
         let req = JournalRequest {
             quest: api::selected::FactKey::new(&doc.id),
@@ -363,12 +347,40 @@ impl Quester {
             modal_close: crate::interact::ModalCloseCapability::any_open_root(),
         };
         if let Ok(handle) = tick.actions.begin::<JournalMachine>(req, &mut tick.cx) {
+            if tick.cx.may_continue_this_tick() {
+                return Ok(self.poll_journal_probe(handle, doc, tick));
+            }
             self.journal_probe = Some(handle);
             self.publish_ui("Reading quest journal to resume...", UI_RUNNING);
             return Ok(true);
         }
         self.journal_synced = true;
         Ok(false)
+    }
+
+    fn poll_journal_probe(
+        &mut self,
+        handle: ActionHandle<JournalMachine>,
+        doc: &QuestDoc,
+        tick: &mut NativeTick<'_>,
+    ) -> bool {
+        match tick.actions.poll(&handle, &mut tick.cx) {
+            Poll::Pending => {
+                self.journal_probe = Some(handle);
+                self.publish_ui("Reading quest journal to resume...", UI_RUNNING);
+                true
+            }
+            Poll::Ready(Ok(read)) => {
+                self.seq_index = runner_progress::match_journal_sequence(doc, &read.lines);
+                self.journal_synced = true;
+                false
+            }
+            Poll::Ready(Err(_)) => {
+                self.seq_index = usize::from(doc.sequences.len() > 1);
+                self.journal_synced = true;
+                false
+            }
+        }
     }
 
     fn emit_status(&self, tick: &mut NativeTick<'_>, summary: &str) {

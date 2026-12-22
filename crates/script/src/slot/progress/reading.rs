@@ -274,26 +274,16 @@ fn progress_doc_terminal(
                 None,
             );
         }
-        return match actions.begin::<JournalMachine>(
+        return begin_journal_read(
+            token,
+            prepared,
             JournalRequest {
                 quest: api::selected::FactKey::new(doc.id.as_str()),
                 facts: Arc::clone(&prepared.quests),
                 modal_close: crate::interact::ModalCloseCapability::none(),
             },
-            cx,
-        ) {
-            Ok(handle) => {
-                *state.journal = Some(Box::new(handle));
-                (ProgressRead::Continue, None)
-            }
-            Err(error) => (
-                ProgressRead::Done(ProgressPage::Refused {
-                    token,
-                    reason: error_reason(error),
-                }),
-                None,
-            ),
-        };
+            (state.journal, actions, cx),
+        );
     }
     (
         ProgressRead::Done(ProgressPage::Done {
@@ -349,25 +339,43 @@ fn progress_name_terminal(
                 None,
             )
         }
-        Some(_) => match actions.begin::<JournalMachine>(
+        Some(_) => begin_journal_read(
+            token,
+            prepared,
             JournalRequest {
                 quest: facts.id.clone(),
                 facts: Arc::clone(&prepared.quests),
                 modal_close: crate::interact::ModalCloseCapability::none(),
             },
-            cx,
-        ) {
-            Ok(handle) => {
-                *journal = Some(Box::new(handle));
-                (ProgressRead::Continue, None)
+            (journal, actions, cx),
+        ),
+    }
+}
+
+fn begin_journal_read(
+    token: u64,
+    prepared: &PreparedProgress,
+    request: JournalRequest,
+    (journal, actions, cx): (
+        &mut Option<Box<ActionHandle<JournalMachine>>>,
+        &mut NativeActions,
+        &mut crate::native::ActionContext<'_>,
+    ),
+) -> (ProgressRead, Option<(EvidenceStamp, EvidenceStamp)>) {
+    match actions.begin::<JournalMachine>(request, cx) {
+        Ok(handle) => {
+            let handle = journal.insert(Box::new(handle));
+            if cx.may_continue_this_tick() {
+                return progress_journal_terminal(token, prepared, handle, actions, cx);
             }
-            Err(error) => (
-                ProgressRead::Done(ProgressPage::Refused {
-                    token,
-                    reason: error_reason(error),
-                }),
-                None,
-            ),
-        },
+            (ProgressRead::Continue, None)
+        }
+        Err(error) => (
+            ProgressRead::Done(ProgressPage::Refused {
+                token,
+                reason: error_reason(error),
+            }),
+            None,
+        ),
     }
 }
