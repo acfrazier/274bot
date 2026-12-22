@@ -255,7 +255,7 @@
       ]
     },
     "host": {
-      "count": 715,
+      "count": 684,
       "entries": [
         [
           "crates/host/src/admission.rs",
@@ -264,10 +264,6 @@
         [
           "crates/host/src/admission.rs",
           "nav_planner::quest_gates::QuestEvidence"
-        ],
-        [
-          "crates/host/src/admission.rs",
-          "nav_planner::router::AvoidRect"
         ],
         [
           "crates/host/src/admission.rs",
@@ -284,10 +280,6 @@
         [
           "crates/host/src/admission.rs",
           "nav_planner::zones::ZoneExempt"
-        ],
-        [
-          "crates/host/src/admission.rs",
-          "nav_planner::zones::ZoneKey"
         ],
         [
           "crates/host/src/bank_fetch_closed_live.rs",
@@ -1191,10 +1183,6 @@
         ],
         [
           "crates/host/src/route_inspect/capture.rs",
-          "nav_planner::router::AvoidRect"
-        ],
-        [
-          "crates/host/src/route_inspect/capture.rs",
           "nav_planner::router::FindOptions"
         ],
         [
@@ -1331,10 +1319,6 @@
         ],
         [
           "crates/host/src/route_inspect/queue.rs",
-          "nav_planner::router::AvoidRect"
-        ],
-        [
-          "crates/host/src/route_inspect/queue.rs",
           "nav_planner::router::FindOptions"
         ],
         [
@@ -1356,10 +1340,6 @@
         [
           "crates/host/src/route_inspect/search.rs",
           "nav_planner::bank_fetch::BankFetchCursor"
-        ],
-        [
-          "crates/host/src/route_inspect/search.rs",
-          "nav_planner::router::AvoidRect"
         ],
         [
           "crates/host/src/route_inspect/search.rs",
@@ -1459,10 +1439,6 @@
         ],
         [
           "crates/host/src/route_inspect/step.rs",
-          "nav_planner::zones::ZoneKey"
-        ],
-        [
-          "crates/host/src/route_inspect/step.rs",
           "nav_planner::zones::ZoneTable"
         ],
         [
@@ -1540,10 +1516,6 @@
         [
           "crates/host/src/route_inspect/terminal.rs",
           "nav_planner::producer::route_plan_cursor"
-        ],
-        [
-          "crates/host/src/route_inspect/terminal.rs",
-          "nav_planner::transport::TransportKind"
         ],
         [
           "crates/host/src/scatter.rs",
@@ -1759,10 +1731,6 @@
         ],
         [
           "crates/host/src/script_bank/request.rs",
-          "nav_planner::router::AvoidRect"
-        ],
-        [
-          "crates/host/src/script_bank/request.rs",
           "nav_planner::router::BANK_TARGET_BUDGET"
         ],
         [
@@ -1955,10 +1923,6 @@
         ],
         [
           "crates/host/src/script_interact/interact_walk.rs",
-          "nav_planner::router::AvoidRect"
-        ],
-        [
-          "crates/host/src/script_interact/interact_walk.rs",
           "nav_planner::router::FindOptions"
         ],
         [
@@ -1972,10 +1936,6 @@
         [
           "crates/host/src/script_nav.rs",
           "nav_planner::WorldState"
-        ],
-        [
-          "crates/host/src/script_nav.rs",
-          "nav_planner::arrival::ArrivalKind"
         ],
         [
           "crates/host/src/script_nav.rs",
@@ -2000,10 +1960,6 @@
         [
           "crates/host/src/script_nav.rs",
           "nav_planner::zones::ZoneExempt"
-        ],
-        [
-          "crates/host/src/script_nav.rs",
-          "nav_planner::zones::ZoneKey"
         ],
         [
           "crates/host/src/script_nav/route_exclusions.rs",
@@ -2032,10 +1988,6 @@
         [
           "crates/host/src/script_nav/route_job.rs",
           "nav_planner::producer::OwnerResultReservation"
-        ],
-        [
-          "crates/host/src/script_nav/route_job.rs",
-          "nav_planner::router::AvoidRect"
         ],
         [
           "crates/host/src/script_nav/route_job.rs",
@@ -2135,10 +2087,6 @@
         ],
         [
           "crates/host/src/script_nav/route_job/job_search_request.rs",
-          "nav_planner::router::AvoidRect"
-        ],
-        [
-          "crates/host/src/script_nav/route_job/job_search_request.rs",
           "nav_planner::router::BlockerDiagnosis"
         ],
         [
@@ -2175,10 +2123,6 @@
         ],
         [
           "crates/host/src/script_nav/route_job/job_setup.rs",
-          "nav_planner::router::AvoidRect"
-        ],
-        [
-          "crates/host/src/script_nav/route_job/job_setup.rs",
           "nav_planner::router::MissingRequirements"
         ],
         [
@@ -2200,10 +2144,6 @@
         [
           "crates/host/src/script_nav/route_output.rs",
           "nav_planner::quest_gates::QuestEvidence"
-        ],
-        [
-          "crates/host/src/script_nav/route_output.rs",
-          "nav_planner::router::AvoidRect"
         ],
         [
           "crates/host/src/script_nav/route_output.rs",
@@ -2299,10 +2239,6 @@
         ],
         [
           "crates/host/src/script_nav/route_output/output_retained.rs",
-          "nav_planner::router::AvoidRect"
-        ],
-        [
-          "crates/host/src/script_nav/route_output/output_retained.rs",
           "nav_planner::router::CompactRoute"
         ],
         [
@@ -2318,16 +2254,8 @@
           "nav_planner::quest_gates::QuestEvidence"
         ],
         [
-          "crates/host/src/script_nav/route_request.rs",
-          "nav_planner::router::AvoidRect"
-        ],
-        [
           "crates/host/src/script_nav/route_work.rs",
           "nav_planner::collision::WorldCollision"
-        ],
-        [
-          "crates/host/src/script_nav/route_work.rs",
-          "nav_planner::router::AvoidRect"
         ],
         [
           "crates/host/src/script_nav/route_work.rs",
@@ -2368,10 +2296,6 @@
         [
           "crates/host/src/script_nav/route_work/route_budget.rs",
           "nav_planner::quest_gates::QuestEvidence::owned_provider_bytes"
-        ],
-        [
-          "crates/host/src/script_nav/route_work/route_budget.rs",
-          "nav_planner::router::AvoidRect"
         ],
         [
           "crates/host/src/script_nav/route_work/route_budget.rs",
@@ -2467,10 +2391,6 @@
         ],
         [
           "crates/host/src/script_walk.rs",
-          "nav_planner::arrival::ArrivalKind"
-        ],
-        [
-          "crates/host/src/script_walk.rs",
           "nav_planner::quest_gates::QuestEvidence"
         ],
         [
@@ -2539,10 +2459,6 @@
         ],
         [
           "crates/host/src/script_walk/bank_helpers.rs",
-          "nav_planner::router::AvoidRect"
-        ],
-        [
-          "crates/host/src/script_walk/bank_helpers.rs",
           "nav_planner::router::FindOptions"
         ],
         [
@@ -2570,10 +2486,6 @@
           "nav_planner::world::NavWorld"
         ],
         [
-          "crates/host/src/script_walk/bank_helpers.rs",
-          "nav_planner::zones::ZoneKey"
-        ],
-        [
           "crates/host/src/script_walk/follow_route.rs",
           "nav_planner::bank_fetch::BankStep"
         ],
@@ -2584,18 +2496,6 @@
         [
           "crates/host/src/script_walk/follow_trace.rs",
           "nav_planner::router::Route"
-        ],
-        [
-          "crates/host/src/script_walk/follow_trace.rs",
-          "nav_planner::transport::TransportKind"
-        ],
-        [
-          "crates/host/src/script_walk/follow_trace.rs",
-          "nav_planner::transport::TransportKind::Door"
-        ],
-        [
-          "crates/host/src/script_walk/guard_abort.rs",
-          "nav_planner::arrival::ArrivalKind"
         ],
         [
           "crates/host/src/script_walk/guard_tick.rs",
@@ -2612,10 +2512,6 @@
         [
           "crates/host/src/script_walk/nav_step.rs",
           "nav_planner::WorldState"
-        ],
-        [
-          "crates/host/src/script_walk/nav_step.rs",
-          "nav_planner::arrival::ArrivalKind"
         ],
         [
           "crates/host/src/script_walk/nav_step.rs",
@@ -2696,10 +2592,6 @@
         [
           "crates/host/src/walk_arm.rs",
           "nav_planner::world::NavWorld"
-        ],
-        [
-          "crates/host/src/walk_arm.rs",
-          "nav_planner::zones::ZoneKey"
         ],
         [
           "crates/host/src/walk_arm/follow.rs",
@@ -2788,10 +2680,6 @@
         [
           "crates/host/src/walk_map/actions/command.rs",
           "nav_planner::zones::ZoneExempt::NONE"
-        ],
-        [
-          "crates/host/src/walk_map/actions/command.rs",
-          "nav_planner::zones::ZoneKey"
         ],
         [
           "crates/host/src/walk_map/actions/log.rs",
@@ -2927,10 +2815,6 @@
         ],
         [
           "crates/host/src/walk_map/catalogue.rs",
-          "nav_planner::transport::TransportKind"
-        ],
-        [
-          "crates/host/src/walk_map/catalogue.rs",
           "nav_planner::world::NavWorld"
         ],
         [
@@ -2988,10 +2872,6 @@
         [
           "crates/host/src/walk_permissions.rs",
           "nav_planner::zones::ZoneExempt"
-        ],
-        [
-          "crates/host/src/walk_permissions.rs",
-          "nav_planner::zones::ZoneKey"
         ],
         [
           "crates/host/src/walk_permissions.rs",
@@ -3064,10 +2944,6 @@
         [
           "crates/host/src/walk_plan.rs",
           "nav_planner::producer::route_view"
-        ],
-        [
-          "crates/host/src/walk_plan.rs",
-          "nav_planner::router::AvoidRect"
         ],
         [
           "crates/host/src/walk_plan.rs",
@@ -3225,7 +3101,7 @@
       ]
     },
     "panel": {
-      "count": 109,
+      "count": 108,
       "entries": [
         [
           "crates/panel/src/nav_paint_cache.rs",
@@ -3350,10 +3226,6 @@
         [
           "crates/panel/src/session.rs",
           "nav_planner::tile::Tile"
-        ],
-        [
-          "crates/panel/src/session.rs",
-          "nav_planner::transport::TransportKind"
         ],
         [
           "crates/panel/src/session.rs",
