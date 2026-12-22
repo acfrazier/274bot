@@ -78,7 +78,7 @@ pub(super) fn finish_teardown_hook(teardown: &Mutex<Teardown>) {
 
 pub(super) fn drain_bot_log(runtime: &mut Runtime, out: &Sender<ThreadMsg>) {
     let bot_log: Result<Vec<String>, JsError> =
-        crate::materialize::lineage_v8::call_global(runtime, "__rs2b0t_drain_log", ());
+        crate::materialize::lineage::call_global(runtime, "__rs2b0t_drain_log", ());
     if let Ok(rows) = bot_log {
         for line in rows {
             let _ = out.send(ThreadMsg::Log(line));
@@ -174,7 +174,7 @@ pub(super) fn teardown_once(
         .invoked
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let threw: Result<Option<String>, JsError> =
-        crate::materialize::lineage_v8::call_global(runtime, "__rs2b0t_invoke_on_stop", ());
+        crate::materialize::lineage::call_global(runtime, "__rs2b0t_invoke_on_stop", ());
     match threw {
         Ok(Some(msg)) => {
             let _ = out.send(ThreadMsg::Log(format!("onStop threw: {msg}")));
@@ -185,7 +185,7 @@ pub(super) fn teardown_once(
         }
     }
     drain_bot_log(runtime, out);
-    let _ = crate::materialize::lineage_v8::eval::<()>(
+    let _ = crate::materialize::lineage::eval::<()>(
         runtime,
         "if (globalThis.__rs2b0t_host) globalThis.__rs2b0t_host.interact = []",
     );

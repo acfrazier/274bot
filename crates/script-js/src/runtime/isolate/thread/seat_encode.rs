@@ -252,7 +252,7 @@ pub(super) fn take_seat_interact_overflow(
     tick: u64,
     generation: u64,
 ) -> usize {
-    match crate::materialize::lineage_v8::take_interact_overflow(runtime) {
+    match crate::materialize::lineage::take_interact_overflow(runtime) {
         Ok(dropped) => dropped,
         Err(error) => {
             let _ = out.send(ThreadMsg::TickError {

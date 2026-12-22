@@ -1,8 +1,8 @@
 //! Native sequencing for the published `TreeBot` contract.
 
 use crate::js_engine::{CallArgs, JsResult, Obj, RootFn, Scope, Val};
-use crate::materialize::callback_v8::{self as cb, Poll};
-use crate::runtime::v8_runtime::Runtime;
+use crate::materialize::callback::{self as cb, Poll};
+use crate::runtime::js_runtime::Runtime;
 use std::rc::Rc;
 
 /// Native operators that can run script hooks (`Symbol.hasInstance` and setters).

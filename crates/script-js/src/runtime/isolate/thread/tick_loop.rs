@@ -256,7 +256,7 @@ pub(super) fn tick_loop(
             break;
         }
     }
-    super::super::super::lifecycle_v8::clear_all(&mut st.runtime);
-    super::super::super::activity_v8::clear_all(&mut st.runtime);
+    super::super::super::lifecycle::clear_all(&mut st.runtime);
+    super::super::super::activity::clear_all(&mut st.runtime);
     crate::runtime::bindings::event_callbacks::clear_all(&mut st.runtime);
 }

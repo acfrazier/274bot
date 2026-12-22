@@ -6,7 +6,7 @@
 //! attack levels to 1, while selection policy lives here rather than in JS.
 //!
 //! The rs2b0t `Tools` exports that take caller callbacks (`bestAxe`,
-//! `bestPickaxe`, …) are one native call each (`load::tools_v8`): that helper
+//! `bestPickaxe`, …) are one native call each (`load::tools`): that helper
 //! calls [`best_tool`] with the script's own `available` callback and level
 //! conversion, so candidate order, the use gate and the first-hit exit are
 //! decided here while each callback runs exactly where the frozen

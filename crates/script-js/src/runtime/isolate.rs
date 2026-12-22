@@ -37,8 +37,8 @@ pub(super) use thread::{wire_card, CardWireFailure};
 
 use super::bindings::{wire_runtime, WireInputs};
 use super::engine::InterruptHandle;
+use super::js_runtime::{HeldPromise, JsError, Runtime};
 use super::snapshot::{dispatch_native_events, materialize_settings_bag, materialize_snapshot};
-use super::v8_runtime::{HeldPromise, JsError, Runtime};
 use crate::library::shape::LoadShape;
 use script::surface::StopCompletion;
 use std::collections::{HashMap, VecDeque};

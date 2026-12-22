@@ -80,11 +80,9 @@ impl LoopState {
             let halted = || execution_halted(heap_latch, teardown);
             let _ = call_interruptible(&mut self.runtime, teardown, |runtime| {
                 if seat_page.is_some() {
-                    crate::materialize::machine_v8::resume_callbacks_seat(
-                        runtime, stepped, &halted,
-                    );
+                    crate::materialize::machine::resume_callbacks_seat(runtime, stepped, &halted);
                 } else {
-                    crate::materialize::machine_v8::resume_callbacks(runtime, &halted);
+                    crate::materialize::machine::resume_callbacks(runtime, &halted);
                 }
                 Ok::<(), JsError>(())
             });
@@ -109,12 +107,10 @@ impl LoopState {
         let halted = || execution_halted(heap_latch, teardown);
         let settled = call_interruptible(&mut self.runtime, teardown, |runtime| {
             match seat_page {
-                Some(release_floor) => crate::materialize::machine_v8::settle_waits_seat(
-                    runtime,
-                    release_floor,
-                    &halted,
-                )?,
-                None => crate::materialize::machine_v8::settle_waits(runtime, &halted)?,
+                Some(release_floor) => {
+                    crate::materialize::machine::settle_waits_seat(runtime, release_floor, &halted)?
+                }
+                None => crate::materialize::machine::settle_waits(runtime, &halted)?,
             }
             runtime.checkpoint()
         });
@@ -244,10 +240,10 @@ impl LoopState {
     /// The tick's interact lineages, read off a claimed execution; an unclaimed tick clears them.
     fn tick_lineages(&mut self, frame: &TickFrame) -> Vec<crate::machine::CapturedLineage> {
         if self.execution.is_none() {
-            crate::materialize::lineage_v8::clear_interact_lineages(&mut self.runtime);
+            crate::materialize::lineage::clear_interact_lineages(&mut self.runtime);
             return Vec::new();
         }
-        match crate::materialize::lineage_v8::take_interact_lineages(&mut self.runtime) {
+        match crate::materialize::lineage::take_interact_lineages(&mut self.runtime) {
             Ok(lineages) => lineages,
             Err(error) => {
                 let _ = self.out.send(ThreadMsg::TickError {
@@ -296,7 +292,7 @@ impl LoopState {
                 Vec::new()
             }
         };
-        if let Some(policy) = crate::materialize::run_policy_v8::take_pending() {
+        if let Some(policy) = crate::materialize::run_policy::take_pending() {
             rows.push((policy, crate::machine::CapturedLineage::default()));
         }
         stamp_mouse_gesture_lineage_pairs(
@@ -335,7 +331,7 @@ impl LoopState {
     ) -> Result<Option<ThreadMsg>, String> {
         let generation = frame.generation;
         let mut reqs = crate::machine::merge_ops(taken.rows);
-        if let Some(policy) = crate::materialize::run_policy_v8::take_pending() {
+        if let Some(policy) = crate::materialize::run_policy::take_pending() {
             reqs.push(policy);
         }
         stamp_mouse_gesture_identities(&mut reqs, frame.input_identity, &mut self.mouse_gestures);

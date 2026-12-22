@@ -2,7 +2,7 @@
 //!
 //! A refresh checks its cards back to back. Each check used to start an
 //! isolate thread, wire it, and retire it again. A [`Shard`] is one worker
-//! thread that owns one [`SharedV8Pool`]: a card is a context on that isolate,
+//! thread that owns one [`SharedJsPool`]: a card is a context on that isolate,
 //! opened for the check and dropped after it, so the compiled shim modules
 //! exist once instead of once per card.
 //!
@@ -36,7 +36,7 @@
 use super::{
     IsolateLoad, LoadIsolateError, ISOLATE_STACK, JOIN_TIMEOUT, MAX_HEAP, VALIDATION_TIMEOUT,
 };
-use crate::runtime::pool::{ContextId, Interrupt, SharedV8Pool};
+use crate::runtime::pool::{ContextId, Interrupt, SharedJsPool};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -223,7 +223,7 @@ fn serve(
     replies: &Sender<Reply>,
     ready: &Sender<Result<Interrupt, String>>,
 ) {
-    let pool = match SharedV8Pool::new(Some(MAX_HEAP)) {
+    let pool = match SharedJsPool::new(Some(MAX_HEAP)) {
         Ok(pool) => pool,
         Err(error) => {
             let _ = ready.send(Err(error.to_string()));
@@ -244,7 +244,7 @@ fn serve(
 }
 
 /// One card on its own context of the pool.
-fn check_card(pool: &SharedV8Pool, load: IsolateLoad, replies: &Sender<Reply>) -> Verdict {
+fn check_card(pool: &SharedJsPool, load: IsolateLoad, replies: &Sender<Reply>) -> Verdict {
     let mut slot = match pool.open() {
         Ok(slot) => slot,
         Err(error) => {
@@ -268,7 +268,7 @@ fn check_card(pool: &SharedV8Pool, load: IsolateLoad, replies: &Sender<Reply>) -
 
 /// Reclaim the finished card's heap when it is large. `false` when the pool
 /// still holds more than [`REPLACE_ABOVE`] afterwards.
-fn settle_heap(pool: &SharedV8Pool) -> bool {
+fn settle_heap(pool: &SharedJsPool) -> bool {
     let mut used = pool.heap().used_heap_size;
     if used > COLLECT_ABOVE {
         used = pool.collect().used_heap_size;

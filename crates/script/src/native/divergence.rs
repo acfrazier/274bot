@@ -49,7 +49,7 @@ macro_rules! row {
 /// All rows, each citing its normative source and relevant product evidence.
 /// T2 with T1 must extend/re-review the model before Hunt I-family activates.
 pub const DIVERGENCES: &[Divergence] = &[
-    row!("1", Existing, "Read hook members once at start; later mutation does not change callbacks", "§28.6 row 1; §25 R5-6; load/machine_v8.rs hook rooting"),
+    row!("1", Existing, "Read hook members once at start; later mutation does not change callbacks", "§28.6 row 1; §25 R5-6; load/machine.rs hook rooting"),
     row!("2", Pinned, "Awaited pending Promise is polled, never re-invoked", "§28.6 row 2; machine.rs:1293-1296,1364-1366"),
     row!("3", Pinned, "One notification per typed event in sequence order, reposts deduplicated", "§28.6 row 3; §25 R5-6.3.2; hunt.rs:798-821"),
     row!("4", FamilyCharacterization, "Keep each family's frozen log/vlog/setStatus invocation point", "§28.6 row 4; §25 R5-6.2"),

@@ -6,8 +6,8 @@
 //! game-action wire.
 
 use crate::js_engine::{CallArgs, JsResult, Scope, Val};
-use crate::materialize::callback_v8 as cb;
-use crate::runtime::v8_runtime::Runtime;
+use crate::materialize::callback as cb;
+use crate::runtime::js_runtime::Runtime;
 
 pub(super) mod js;
 mod layout;

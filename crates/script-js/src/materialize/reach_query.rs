@@ -6,9 +6,9 @@
 
 pub(crate) mod js_envelope;
 
-use super::callback_v8 as cb;
+use super::callback as cb;
 use crate::js_engine::{CallArgs, JsResult, Scope, Val};
-use crate::runtime::v8_runtime::Runtime;
+use crate::runtime::js_runtime::Runtime;
 use api::query::{ReachQueryView, SceneReachOptions};
 use api::snapshot::WorldTile;
 use std::cell::RefCell;

@@ -115,22 +115,22 @@ impl LoopState {
         owned: bool,
     ) -> (Vec<crate::machine::CapturedLineage>, usize) {
         if !owned {
-            crate::materialize::lineage_v8::clear_interact_lineages(&mut self.runtime);
+            crate::materialize::lineage::clear_interact_lineages(&mut self.runtime);
             crate::machine::drop_ops();
             return (Vec::new(), 0);
         }
-        let lineages =
-            match crate::materialize::lineage_v8::take_interact_lineages(&mut self.runtime) {
-                Ok(lineages) => lineages,
-                Err(error) => {
-                    let _ = self.out.send(ThreadMsg::TickError {
-                        tick: frame.n,
-                        generation: frame.generation,
-                        message: format!("interact lineage: {error}"),
-                    });
-                    Vec::new()
-                }
-            };
+        let lineages = match crate::materialize::lineage::take_interact_lineages(&mut self.runtime)
+        {
+            Ok(lineages) => lineages,
+            Err(error) => {
+                let _ = self.out.send(ThreadMsg::TickError {
+                    tick: frame.n,
+                    generation: frame.generation,
+                    message: format!("interact lineage: {error}"),
+                });
+                Vec::new()
+            }
+        };
         let dropped =
             take_seat_interact_overflow(&mut self.runtime, &self.out, frame.n, frame.generation);
         (lineages, dropped)
@@ -154,7 +154,7 @@ impl LoopState {
             {
                 lifecycle.push(script::interact::InteractReq::LoopSettled);
             }
-            if let Some(policy) = crate::materialize::run_policy_v8::take_pending() {
+            if let Some(policy) = crate::materialize::run_policy::take_pending() {
                 lifecycle.push(policy);
             }
             return (None, Some(lifecycle), dropped);
@@ -181,7 +181,7 @@ impl LoopState {
                 crate::machine::CapturedLineage::default(),
             ));
         }
-        if let Some(policy) = crate::materialize::run_policy_v8::take_pending() {
+        if let Some(policy) = crate::materialize::run_policy::take_pending() {
             rows.push((policy, crate::machine::CapturedLineage::default()));
         }
         stamp_mouse_gesture_lineage_pairs(

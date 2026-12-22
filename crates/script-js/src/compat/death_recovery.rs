@@ -2,7 +2,7 @@
 //! instance, and the `death_recovery` row over
 //! [`DeathRecovery`].
 //!
-//! `validate` is one typed helper (`materialize/bank_tasks_v8.rs`): it
+//! `validate` is one typed helper (`materialize/bank_tasks.rs`): it
 //! observes ([`observe`]), fires the caller's `onDeath` for each new death
 //! line, and, as frozen `validate` on every pass while the death is latched
 //! (and no run is live), clears the latch and fires `onRecovered` when the
@@ -216,7 +216,7 @@ mod recovery {
 }
 
 use crate::js_engine::{JsResult, Obj, RootFn, RootObj, Scope, Throw};
-use crate::runtime::v8_runtime::Runtime;
+use crate::runtime::js_runtime::Runtime;
 use recovery::{RecoveryArgs, RecoveryLatch};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};

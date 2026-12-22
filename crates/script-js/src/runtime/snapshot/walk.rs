@@ -376,8 +376,7 @@ pub(super) fn fill_bank_selection<'js>(
                 "bank": crate::scene::bank_select::selected(selection.bank_index),
             })
         };
-        let value =
-            crate::materialize::value_v8::to_v8(scope, &value).map_err(|e| e.to_string())?;
+        let value = crate::materialize::value::to_v8(scope, &value).map_err(|e| e.to_string())?;
         set(scope, &fill.obj, "bank_selection", value)?;
     } else if !fill.had {
         set(scope, &fill.obj, "bank_selection", fill.none.clone())?;

@@ -95,7 +95,7 @@ impl LoopState {
         crate::compat::quest_journal::on_reset();
         crate::scene::observed::on_reset();
         crate::materialize::entity_pages::reset(&mut self.runtime);
-        if let Err(e) = crate::materialize::chatbox_v8::reset_session(&mut self.runtime) {
+        if let Err(e) = crate::materialize::chatbox::reset_session(&mut self.runtime) {
             let _ = self.out.send(ThreadMsg::Log(format!("chatbox reset: {e}")));
         }
         crate::materialize::reach_query::on_reset();
@@ -123,7 +123,7 @@ impl LoopState {
         crate::scene::event_signal::clear();
         self.event_producer.reset();
         if self.events_consumed {
-            let _ = crate::materialize::lineage_v8::eval::<()>(
+            let _ = crate::materialize::lineage::eval::<()>(
                 &mut self.runtime,
                 "globalThis.__rs2b0t_pending_native_event_batch = null",
             );
@@ -143,12 +143,12 @@ impl LoopState {
 
     /// Connection-scoped rows queued during the reset drain go, machine ops with them.
     fn drop_connection_rows(&mut self) {
-        let _ = crate::materialize::lineage_v8::eval::<()>(
+        let _ = crate::materialize::lineage::eval::<()>(
             &mut self.runtime,
             "globalThis.__rs2b0t_host.interact = []",
         );
         crate::machine::drop_ops();
-        crate::materialize::run_policy_v8::requeue_current();
+        crate::materialize::run_policy::requeue_current();
     }
 
     fn reset_paint(&mut self) {

@@ -1,6 +1,6 @@
 //! Serde deserializer (Reader) for QuickJS values.
 //!
-//! Matches `materialize/value_v8.rs` semantics:
+//! Matches `materialize/value.rs` semantics:
 //! - Reading: `null`/`undefined` as unit/None, `undefined` object fields skipped,
 //!   `Uint8Array`/`ArrayBuffer` as bytes, BigInt/Symbol refused on untagged reads.
 

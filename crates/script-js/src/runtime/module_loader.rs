@@ -4,7 +4,7 @@
 //! (`/rs2b0t/bot/...`); nothing is read from disk. Admitted card modules and
 //! lazily-resolved embedded shim modules are served through [`crate::js_engine`].
 
-use super::v8_runtime::{self, JsError, Runtime};
+use super::js_runtime::{self, JsError, Runtime};
 use crate::js_engine::PromiseState;
 use std::borrow::Cow;
 use std::path::Path;
@@ -162,8 +162,8 @@ impl Runtime {
                             Some(Ok(r)) => r,
                             None => scope.undefined(),
                         };
-                        let _ = v8_runtime::take_uncaught(&uncaught, scope);
-                        return Err(JsError::Exception(v8_runtime::render_exception(
+                        let _ = js_runtime::take_uncaught(&uncaught, scope);
+                        return Err(JsError::Exception(js_runtime::render_exception(
                             scope, &reason, false,
                         )));
                     }
@@ -173,7 +173,7 @@ impl Runtime {
                         )));
                     }
                 }
-                if let Some(error) = v8_runtime::take_uncaught(&uncaught, scope) {
+                if let Some(error) = js_runtime::take_uncaught(&uncaught, scope) {
                     return Err(error);
                 }
             }

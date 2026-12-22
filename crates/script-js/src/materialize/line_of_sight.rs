@@ -5,12 +5,12 @@ use super::reach_query::js_envelope::{
     required_i32_field, EnvelopeResult,
 };
 use crate::js_engine::{CallArgs, JsResult, Scope, Val};
-use crate::runtime::v8_runtime::Runtime;
+use crate::runtime::js_runtime::Runtime;
 use api::line_of_sight::LineOfSightError;
 use api::snapshot::WorldTile;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    super::lineage_v8::eval::<()>(
+    super::lineage::eval::<()>(
         runtime,
         r#"
 globalThis.__rs2b0t_flags_view = function (u8) {
@@ -32,7 +32,7 @@ globalThis.__rs2b0t_flags_view = function (u8) {
 "#,
     )
     .map_err(|e| format!("flags view: {e}"))?;
-    super::callback_v8::install(runtime, "__rs2b0t_line_of_sight", los_callback)
+    super::callback::install(runtime, "__rs2b0t_line_of_sight", los_callback)
 }
 
 fn los_callback<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {

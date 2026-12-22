@@ -6,7 +6,7 @@ use super::super::{
 };
 use super::{number, payload, reply, selected, text, Args};
 use crate::js_engine::{JsResult, Scope, Val};
-use crate::materialize::callback_v8;
+use crate::materialize::callback;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -67,7 +67,7 @@ pub(super) fn has_entrana_restricted_gear<'js>(
     _: Args<'js>,
 ) -> JsResult<'js, Val<'js>> {
     let Some(data) = selected(scope) else {
-        return Err(callback_v8::not_impl(
+        return Err(callback::not_impl(
             scope,
             "hasEntranaRestrictedGear: selected game data",
         ));
@@ -104,7 +104,7 @@ pub(super) fn combat_style_modes<'js>(
     let offered_modes = payload(scope, args.get(scope, 1))?;
     let level_value = args.get(scope, 2);
     let levels = if style == "minimum" && !level_value.is_null_or_undefined() {
-        Some(crate::materialize::combat_style_v8::melee_levels(
+        Some(crate::materialize::combat_style::melee_levels(
             scope,
             level_value,
         )?)

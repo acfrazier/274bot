@@ -5,9 +5,9 @@
 //! calculation without the level penalty. Script-supplied coordinates are JS
 //! numbers, computed in `f64` the same way `Math.abs` would.
 
-use super::callback_v8::{self as cb, CallArgs, Callback, JsResult, Scope, Throw, Val};
+use super::callback::{self as cb, CallArgs, Callback, JsResult, Scope, Throw, Val};
 use crate::js_engine::Obj;
-use crate::runtime::v8_runtime::Runtime;
+use crate::runtime::js_runtime::Runtime;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_tile", tile_callback)?;

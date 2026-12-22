@@ -156,7 +156,7 @@ const KBD_LOCS: [i32; 4] = [1765, 1766, 1816, 1817];
 pub struct Ended;
 
 /// The script side a hunt reads: a machine step or a synchronous helper
-/// (`load/hunt_v8.rs`), by [`HOOKS`] index.
+/// (`load/hunt.rs`), by [`HOOKS`] index.
 pub trait Host {
     /// The hook was present (not `undefined`/`null`).
     fn has(&mut self, hook: usize) -> bool;

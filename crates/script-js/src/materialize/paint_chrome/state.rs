@@ -5,7 +5,7 @@
 use super::js::{js_property, js_string, js_string_arg};
 use super::{CHATBOX_H, DEFAULT_CHAR_W, LINE, PAD};
 use crate::js_engine::{CallArgs, FnVal, Obj, RootFn, RootObj, Scope, Val};
-use crate::runtime::v8_runtime::Runtime;
+use crate::runtime::js_runtime::Runtime;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -137,7 +137,7 @@ impl ChromeState {
 
 /// The context-slot shape cache built by `build_shapes`.
 pub(super) fn shape_cache(scope: &Scope<'_>) -> Result<Rc<PaintChromeShapes>, String> {
-    crate::runtime::v8_runtime::slot::<PaintChromeShapes>(scope)
+    crate::runtime::js_runtime::slot::<PaintChromeShapes>(scope)
         .ok_or_else(|| "paint chrome object shape cache is not installed".to_string())
 }
 

@@ -8,7 +8,7 @@ use super::list::pending_rows;
 use super::state::STATE;
 use super::{BUTTON_H, BUTTON_TRAIL};
 use crate::js_engine::{Arr, CallArgs, Scope, Val};
-use crate::materialize::callback_v8 as cb;
+use crate::materialize::callback as cb;
 
 /// The JS values one native paint stepper operation receives.
 struct StepperArgs<'js> {

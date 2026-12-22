@@ -1,12 +1,12 @@
-use script_js::{LoadIsolate, LoadShape, SharedV8Pool, SlotError, TestCard, V8ContextSlot};
+use script_js::{JsContextSlot, LoadIsolate, LoadShape, SharedJsPool, SlotError, TestCard};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-fn pool() -> SharedV8Pool {
-    SharedV8Pool::new(Some(64 * 1024 * 1024)).expect("open pool")
+fn pool() -> SharedJsPool {
+    SharedJsPool::new(Some(64 * 1024 * 1024)).expect("open pool")
 }
 
-fn wired(pool: &SharedV8Pool) -> V8ContextSlot {
+fn wired(pool: &SharedJsPool) -> JsContextSlot {
     let card = TestCard::prepare(
         "export default class Probe extends LoopingBot { loop() {} }",
         LoadShape::CompatClass,
@@ -18,7 +18,7 @@ fn wired(pool: &SharedV8Pool) -> V8ContextSlot {
     pool.load_test_card(&card).expect("wire card")
 }
 
-fn eval(slot: &mut V8ContextSlot, source: &str) -> Value {
+fn eval(slot: &mut JsContextSlot, source: &str) -> Value {
     slot.eval(source)
         .unwrap_or_else(|error| panic!("{source}: {error}"))
 }

@@ -2,7 +2,7 @@
 //! each async `BankMagicBot` method; the hooks the shim passes
 //! (`shim/bank_magic_bot.js`) only forward to the existing bank, walking,
 //! equipment and execution operations. The synchronous parts live in
-//! `materialize/bank_magic_v8.rs`.
+//! `materialize/bank_magic.rs`.
 
 use crate::bank::magic::{self, Args};
 use crate::compat::task_host;

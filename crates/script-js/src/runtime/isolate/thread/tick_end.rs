@@ -129,7 +129,7 @@ pub(super) fn finish_tick(
     } else {
         checkpoint_error(runtime, tick.teardown)
     };
-    let foreign_diagnostic = crate::materialize::lineage_v8::take_foreign_diagnostic(runtime);
+    let foreign_diagnostic = crate::materialize::lineage::take_foreign_diagnostic(runtime);
     if runtime.heap_exhausted() {
         return None;
     }
@@ -314,7 +314,7 @@ fn report_tick_error(tick: &FinishTick<'_>, message: String) {
 /// Read stop reason and whether AbstractBot.requestFinish requested the
 /// stop. ScriptRunner.stop shares the stop flag but does not emit script.finish.
 pub(super) fn requested_stop(runtime: &mut Runtime) -> Option<(String, bool)> {
-    let requested = crate::materialize::lineage_v8::enter_root(runtime, |runtime| {
+    let requested = crate::materialize::lineage::enter_root(runtime, |runtime| {
         runtime.with_scope(read_stop_request)
     })?;
     let _ = set_host_field(runtime, "requestFinishRequested", HostValue::Null);

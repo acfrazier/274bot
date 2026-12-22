@@ -134,7 +134,7 @@ class LiveMapTests(unittest.TestCase):
         adopted_ids = ["gather-one", "gather-two", "combat-one"]
         for path in (
             "crates/script-js/src/runtime/bindings.rs",
-            "crates/script-js/src/materialize/skills_v8.rs",
+            "crates/script-js/src/materialize/skills.rs",
             "crates/script-js/src/library/prepare.rs",
             "crates/script-js/schema/isolate.fbs",
             UPSTREAM_CASES_RELATIVE_PATH,

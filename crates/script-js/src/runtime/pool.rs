@@ -3,10 +3,10 @@
 pub use super::engine::HeapUsage;
 use super::engine::{Engine, InterruptHandle};
 use super::isolate::{wire_card, CardWireFailure, IsolateLoad, LoadIsolateError};
+use super::js_runtime::{JsError, Runtime};
 use super::module_loader::ModuleSource;
-use super::v8_runtime::{JsError, Runtime};
 use crate::machine::PooledMachines;
-use crate::materialize::lineage_v8;
+use crate::materialize::lineage;
 use parking_lot::Mutex;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -98,13 +98,13 @@ impl Interrupt {
 }
 
 /// One JS engine and the fence between the slots it hosts.
-pub struct SharedV8Pool {
+pub struct SharedJsPool {
     engine: Rc<Engine>,
     fence: Arc<Fence>,
     opened: Cell<u64>,
 }
 
-impl SharedV8Pool {
+impl SharedJsPool {
     /// Create the pool's engine on this thread. `heap_limit` caps the JS heap
     /// all slots share, in bytes; `None` leaves the heap uncapped.
     pub fn new(heap_limit: Option<usize>) -> Result<Self, LoadIsolateError> {
@@ -122,7 +122,7 @@ impl SharedV8Pool {
     }
 
     /// Open a slot: a fresh context with the host globals installed.
-    pub fn open(&self) -> Result<V8ContextSlot, SlotError> {
+    pub fn open(&self) -> Result<JsContextSlot, SlotError> {
         if self.engine.heap().exhausted() {
             return Err(SlotError::HeapExhausted);
         }
@@ -138,7 +138,7 @@ impl SharedV8Pool {
         })?;
         let machines = Rc::new(PooledMachines::new());
         runtime.set_slot(Rc::clone(&machines));
-        Ok(V8ContextSlot {
+        Ok(JsContextSlot {
             id,
             fence: Arc::clone(&self.fence),
             machines,
@@ -164,14 +164,14 @@ impl SharedV8Pool {
 
 /// One script of a pool: a context with its own globals, modules and
 /// microtask queue.
-pub struct V8ContextSlot {
+pub struct JsContextSlot {
     id: ContextId,
     fence: Arc<Fence>,
     machines: Rc<PooledMachines>,
     runtime: Runtime,
 }
 
-impl V8ContextSlot {
+impl JsContextSlot {
     /// This slot among those of its pool, for [`Interrupt::terminate`].
     pub fn id(&self) -> ContextId {
         self.id
@@ -186,7 +186,7 @@ impl V8ContextSlot {
         let result = call(&mut self.runtime);
         if result.is_err() && !self.runtime.heap_exhausted() && !self.fence.state.lock().armed {
             if let Err(fatal @ (JsError::Terminated | JsError::HeapExhausted)) =
-                lineage_v8::enter_root(&mut self.runtime, Runtime::checkpoint)
+                lineage::enter_root(&mut self.runtime, Runtime::checkpoint)
             {
                 return Err(fatal.into());
             }
@@ -197,7 +197,7 @@ impl V8ContextSlot {
     /// Evaluate `source` as a classic script in the slot's global scope and
     /// read its completion value. A promise is read through.
     pub fn eval(&mut self, source: &str) -> Result<serde_json::Value, SlotError> {
-        self.enter(|runtime| Ok(lineage_v8::eval(runtime, source)?))
+        self.enter(|runtime| Ok(lineage::eval(runtime, source)?))
     }
 
     /// Load ES modules into the slot: each of `side` in order, then `main`.
@@ -206,16 +206,16 @@ impl V8ContextSlot {
         side: &[ModuleSource],
         main: &ModuleSource,
     ) -> Result<(), SlotError> {
-        self.enter(|runtime| Ok(lineage_v8::load_modules(runtime, side, main)?))
+        self.enter(|runtime| Ok(lineage::load_modules(runtime, side, main)?))
     }
 
     /// Drain the slot's microtask queue and report what the last turn left uncaught.
     pub fn checkpoint(&mut self) -> Result<(), SlotError> {
-        self.enter(|runtime| Ok(lineage_v8::enter_root(runtime, Runtime::checkpoint)?))
+        self.enter(|runtime| Ok(lineage::enter_root(runtime, Runtime::checkpoint)?))
     }
 }
 
-impl V8ContextSlot {
+impl JsContextSlot {
     /// Load one run of a card into the slot.
     pub(super) fn wire_card(&mut self, load: IsolateLoad) -> Result<(), CardWireFailure> {
         self.enter(|runtime| wire_card(runtime, load))
@@ -223,10 +223,10 @@ impl V8ContextSlot {
 }
 
 #[cfg(feature = "test-hooks")]
-impl SharedV8Pool {
+impl SharedJsPool {
     /// Test seam: open a slot and load one run of a prepared card into it.
     #[doc(hidden)]
-    pub fn load_test_card(&self, card: &crate::TestCard) -> Result<V8ContextSlot, SlotError> {
+    pub fn load_test_card(&self, card: &crate::TestCard) -> Result<JsContextSlot, SlotError> {
         let mut slot = self.open()?;
         slot.wire_card(card.load()).map_err(|failure| {
             if failure.heap_exhausted {

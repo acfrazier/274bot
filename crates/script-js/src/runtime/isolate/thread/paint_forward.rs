@@ -10,7 +10,7 @@ pub(super) enum HostValue<'a> {
 /// Set `__rs2b0t_host[key]` through V8 directly: typed, no script eval.
 /// `false` when the host handle is missing or the write failed.
 pub(super) fn set_host_field(runtime: &mut Runtime, key: &str, value: HostValue<'_>) -> bool {
-    crate::materialize::lineage_v8::enter_root(runtime, |runtime| {
+    crate::materialize::lineage::enter_root(runtime, |runtime| {
         runtime.with_scope(|scope| {
             let Ok(host) = scope.global().get(scope, "__rs2b0t_host") else {
                 return false;

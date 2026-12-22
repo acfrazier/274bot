@@ -7,8 +7,8 @@ impl LoopState {
         match cmd {
             InputCmd::Snapshot(bytes) => self.on_snapshot(bytes),
             InputCmd::Channel(bytes) => self.on_channel(bytes),
-            InputCmd::Loadouts(rows) => crate::materialize::loadout_v8::post(rows),
-            InputCmd::RecoveryHints(hints) => crate::runtime::recovery_hints_v8::post(hints),
+            InputCmd::Loadouts(rows) => crate::materialize::loadout::post(rows),
+            InputCmd::RecoveryHints(hints) => crate::runtime::recovery_hints::post(hints),
             InputCmd::WorldMembers(world) => crate::scene::selected_data::set_world_members(world),
             InputCmd::Settings(bag) => self.on_settings(&bag),
             InputCmd::RuntimeContext(context) => self.on_runtime_context(context),
@@ -46,7 +46,7 @@ impl LoopState {
             return;
         }
         if snap.has_chat_lines() {
-            if let Err(e) = crate::materialize::chatbox_v8::ingest_posted(&mut self.runtime) {
+            if let Err(e) = crate::materialize::chatbox::ingest_posted(&mut self.runtime) {
                 let _ = self
                     .out
                     .send(ThreadMsg::Log(format!("chatbox snapshot: {e}")));
@@ -183,12 +183,12 @@ impl LoopState {
 
     /// Binds the run's context to the lifecycle and activity bridges of this isolate.
     fn on_runtime_context(&mut self, context: Arc<script::surface::ScriptRuntimeContext>) {
-        let bind = super::super::super::lifecycle_v8::bind_runtime_context(
+        let bind = super::super::super::lifecycle::bind_runtime_context(
             &mut self.runtime,
             std::sync::Arc::clone(&context),
         )
         .and_then(|()| {
-            super::super::super::activity_v8::bind_runtime_context(&mut self.runtime, context)
+            super::super::super::activity::bind_runtime_context(&mut self.runtime, context)
         });
         if let Err(error) = bind {
             let _ = self.out.send(ThreadMsg::Log(format!(

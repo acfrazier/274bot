@@ -14,7 +14,7 @@ mod wrap;
 
 use crate::js_engine::{CallArgs, JsResult, Scope, Val};
 use crate::materialize::js_values::js_string_arg;
-use crate::runtime::v8_runtime::Runtime;
+use crate::runtime::js_runtime::Runtime;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -52,7 +52,7 @@ pub(crate) fn reset() {
 }
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    super::callback_v8::install(runtime, "__rs2b0t_paint_jive", paint_jive_callback)
+    super::callback::install(runtime, "__rs2b0t_paint_jive", paint_jive_callback)
 }
 
 fn paint_jive_callback<'js>(

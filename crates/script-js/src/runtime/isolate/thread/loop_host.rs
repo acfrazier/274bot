@@ -13,7 +13,7 @@ impl LoopState {
             HostCmd::RecoveryAnchor { generation } => self.on_recovery_anchor(generation),
             HostCmd::Probe(expr, reply) => {
                 let value: Result<serde_json::Value, String> =
-                    crate::materialize::lineage_v8::eval(&mut self.runtime, &expr)
+                    crate::materialize::lineage::eval(&mut self.runtime, &expr)
                         .map_err(|e| e.to_string());
                 let _ = reply.send(value);
                 Flow::Continue

@@ -10,7 +10,7 @@ pub(super) fn selected_loadout<'js>(
     args: Args<'js>,
 ) -> JsResult<'js, Val<'js>> {
     let name = text(scope, &args, 0);
-    match crate::materialize::loadout_v8::selected_compat(&name) {
+    match crate::materialize::loadout::selected_compat(&name) {
         Ok(loadout) => reply(scope, &loadout),
         Err(message) => Err(throw_error(scope, &message)),
     }

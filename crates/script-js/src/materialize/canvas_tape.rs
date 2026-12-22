@@ -11,8 +11,8 @@
 //! that does not decode is an error the ctx throws, never a silently dropped
 //! frame.
 
-use crate::materialize::callback_v8::{self as cb, CallArgs, JsResult, Scope, Val};
-use crate::runtime::v8_runtime::Runtime;
+use crate::materialize::callback::{self as cb, CallArgs, JsResult, Scope, Val};
+use crate::runtime::js_runtime::Runtime;
 use std::cell::RefCell;
 
 const SET: i64 = 1;

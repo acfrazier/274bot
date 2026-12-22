@@ -7,9 +7,9 @@
 
 use crate::economy::shop::buyout::{run_buyout_plan, BuyoutPlanRequest, BuyoutPlanResult};
 use crate::js_engine::{Obj, Scope, Val};
-use crate::materialize::callback_v8::{self as cb, CallArgs, JsResult};
+use crate::materialize::callback::{self as cb, CallArgs, JsResult};
 use crate::materialize::js_values::{js_string, js_string_arg, js_string_array};
-use crate::runtime::v8_runtime::Runtime;
+use crate::runtime::js_runtime::Runtime;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_buyout_plan", buyout_plan_callback)

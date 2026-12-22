@@ -102,7 +102,7 @@ impl LoopState {
             return None;
         }
         if self.clean_stop.is_none()
-            && super::super::super::lifecycle_v8::clean_stop_requested(&mut self.runtime)
+            && super::super::super::lifecycle::clean_stop_requested(&mut self.runtime)
         {
             self.runner.quiet = true;
             self.clean_stop = Some(CleanStop::new(None));
@@ -266,16 +266,11 @@ impl LoopState {
         let halted = || execution_halted(heap_latch, teardown);
         let _ = call_interruptible(&mut self.runtime, teardown, |runtime| {
             if seat_page.is_some() {
-                *stepped = crate::materialize::machine_v8::seat_step(runtime, &halted);
+                *stepped = crate::materialize::machine::seat_step(runtime, &halted);
             } else if wait_only {
-                crate::materialize::machine_v8::snapshot_step(
-                    runtime,
-                    n,
-                    evidence_sequence,
-                    &halted,
-                );
+                crate::materialize::machine::snapshot_step(runtime, n, evidence_sequence, &halted);
             } else {
-                crate::materialize::machine_v8::step(runtime, &halted);
+                crate::materialize::machine::step(runtime, &halted);
             }
             Ok::<(), JsError>(())
         });

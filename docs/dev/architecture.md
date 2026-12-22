@@ -844,10 +844,10 @@ the curated JS entry points, not aliases for Core types.
 | `runtime/` | Load facade, shapes, cards and isolate (JS runtime) | lives in `script-js` as `src/runtime/` plus `src/library/` and `src/materialize/`; feature-gated library and isolate |
  | `runtime/platform.rs` | process-wide JavaScript engine initialization and compatibility bootstrap | lives in `script-js`; QuickJS-ng needs no global platform setup |
  | `runtime/bindings.rs` | isolate bootstrap registration (JS runtime) | lives in `script-js`; register order and wrappers |
- | `js_engine/qjs/`, `runtime/v8_runtime.rs`, `runtime/module_loader.rs`, `runtime/host_globals.rs`, `runtime/crypto_stub.rs` | the QuickJS-ng engine and isolate runtime (JS runtime) | live in `script-js`; one isolate and context per bot, in-memory ES module loading, and the web globals an isolate has (`console`, `queueMicrotask`, refused timers, `DOMException`, `crypto`) |
- | `runtime/bindings/host_functions.rs`, `materialize/value_v8.rs` | host functions and typed value conversion (JS runtime) | live in `script-js`; the native globals the compat shims call, and typed reads and builds of JavaScript values |
- | `materialize/callback_v8.rs` | caller-callback invocation (JS runtime) | lives in `script-js`; one mechanism for typed helpers |
- | `materialize/*_v8.rs` | typed local JavaScript marshalling (JS runtime) | live in `script-js`; one native call each, no machines |
+ | `js_engine/qjs/`, `runtime/js_runtime.rs`, `runtime/module_loader.rs`, `runtime/host_globals.rs`, `runtime/crypto_stub.rs` | the QuickJS-ng engine and isolate runtime (JS runtime) | live in `script-js`; one isolate and context per bot, in-memory ES module loading, and the web globals an isolate has (`console`, `queueMicrotask`, refused timers, `DOMException`, `crypto`) |
+ | `runtime/bindings/host_functions.rs`, `materialize/value.rs` | host functions and typed value conversion (JS runtime) | live in `script-js`; the native globals the compat shims call, and typed reads and builds of JavaScript values |
+ | `materialize/callback.rs` | caller-callback invocation (JS runtime) | lives in `script-js`; one mechanism for typed helpers |
+ | `materialize/<feature>.rs`, `materialize/<feature>/` | typed local JavaScript marshalling (JS runtime) | live in `script-js`; one native call each, no machines |
  | `materialize/area.rs`, `materialize/buyout_plan.rs`, `materialize/distance.rs`, `materialize/reach_query.rs`, `materialize/shape.rs`, `materialize/line_of_sight.rs`, `materialize/wait_clock.rs` | small typed JavaScript helpers (JS runtime) | live in `script-js`; Area rect/circle compat constructor, planning, geometry marshalling, paused-time wait clock |
  | `runtime/canvas_tape.rs` | canvas op tape (JS runtime) | lives in `script-js`; typed flush onto the recorder |
  | `runtime/snapshot.rs` | snapshot-to-JavaScript materializer (JS runtime) | lives in `script-js`; typed settings and event rows |

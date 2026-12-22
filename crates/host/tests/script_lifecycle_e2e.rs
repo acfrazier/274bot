@@ -19,7 +19,7 @@ mod js {
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
-    use script_js::{ContextId, Interrupt, SharedV8Pool, SlotError, V8ContextSlot};
+    use script_js::{ContextId, Interrupt, JsContextSlot, SharedJsPool, SlotError};
     use serde_json::{json, Value};
     use vault::{assignment_key, ProfileSettings};
 
@@ -34,11 +34,11 @@ mod js {
          null";
     const V2: &str = "globalThis.tick = () => `v2:${settings.quest}:${settings.lootId}`; null";
 
-    fn pool() -> SharedV8Pool {
-        SharedV8Pool::new(Some(HEAP)).expect("create the JS runtime")
+    fn pool() -> SharedJsPool {
+        SharedJsPool::new(Some(HEAP)).expect("create the JS runtime")
     }
 
-    fn eval(slot: &mut V8ContextSlot, source: &str) -> Value {
+    fn eval(slot: &mut JsContextSlot, source: &str) -> Value {
         slot.eval(source)
             .unwrap_or_else(|error| panic!("eval `{source}`: {error}"))
     }
@@ -75,7 +75,7 @@ mod js {
         serde_json::to_string(&profile.script_settings[&key]).expect("the settings serialize")
     }
 
-    fn bind_settings(slot: &mut V8ContextSlot, settings: &str) {
+    fn bind_settings(slot: &mut JsContextSlot, settings: &str) {
         eval(slot, &format!("globalThis.settings = {settings}; null"));
     }
 
@@ -108,7 +108,7 @@ mod js {
 
     #[test]
     fn a_heap_limit_refuses_only_the_runtime_that_hit_it() {
-        let capped = SharedV8Pool::new(Some(SMALL_HEAP)).expect("create the capped runtime");
+        let capped = SharedJsPool::new(Some(SMALL_HEAP)).expect("create the capped runtime");
         let free = pool();
         let mut hog = capped.open().expect("open the capped slot");
         let mut other = free.open().expect("open the free slot");

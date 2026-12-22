@@ -69,7 +69,7 @@ pub(super) fn run_clean_stop_phases(
     if !clean.drained {
         clean.drained = true;
         call_interruptible(runtime, teardown, |runtime| {
-            runtime.call_global::<()>(super::super::super::lifecycle_v8::CLEAN_STOP_DRAIN, ())
+            runtime.call_global::<()>(super::super::super::lifecycle::CLEAN_STOP_DRAIN, ())
         })?;
         if execution_halted(&heap_latch, teardown) {
             return Ok(());
@@ -86,7 +86,7 @@ pub(super) fn run_clean_stop_phases(
 
 /// Sample recoveryAnchor on the isolate thread. Invalid/missing/throw → none.
 pub(super) fn eval_recovery_anchor(runtime: &mut Runtime) -> Option<(i32, i32, i32)> {
-    let value: Result<Option<Vec<i32>>, JsError> = crate::materialize::lineage_v8::eval(
+    let value: Result<Option<Vec<i32>>, JsError> = crate::materialize::lineage::eval(
         runtime,
         r#"(() => {
                 try {

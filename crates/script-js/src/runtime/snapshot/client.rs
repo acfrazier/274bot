@@ -5,9 +5,7 @@ use super::fields::*;
 use super::rows::{row_array, tile_object};
 use crate::js_engine::{Obj, Scope, Val};
 use crate::materialize::js_values::js_string;
-use crate::materialize::selected_facts_v8::client_adapter_v8::{
-    new_object, ClientAdapterObjectShape,
-};
+use crate::materialize::selected_facts::client_adapter::{new_object, ClientAdapterObjectShape};
 use flatbuffers::Vector;
 
 pub(super) fn client_adapter_facts_object<'js>(

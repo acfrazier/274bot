@@ -4,7 +4,7 @@
 use super::fields::*;
 use crate::js_engine::{Obj, Scope, Val};
 use crate::materialize::js_values::js_string;
-use crate::runtime::v8_runtime::Runtime;
+use crate::runtime::js_runtime::Runtime;
 
 /// Install the per-card and profile-global settings as distinct bags, built
 /// as JS values from the typed map (never JSON text evaluated as source).

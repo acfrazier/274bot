@@ -72,11 +72,11 @@ name = "catalog_data_admission"
 [[test]]
 name = "crypto_stub"
 [[test]]
-name = "v8_builder_memory"
+name = "js_builder_memory"
 harness = false
 required-features = ["test-hooks"]
 [[test]]
-name = "v8_pool_ab"
+name = "js_pool_ab"
 harness = false
 required-features = ["test-hooks"]
 

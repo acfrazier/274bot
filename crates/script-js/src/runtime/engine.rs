@@ -2,7 +2,7 @@
 //!
 //! An [`Engine`] owns the underlying [`crate::js_engine::Engine`], its heap
 //! budget, its [`HeapLatch`], and its cross-thread [`InterruptHandle`]. A
-//! script is a [`Runtime`](super::v8_runtime::Runtime): one context on an
+//! script is a [`Runtime`](super::js_runtime::Runtime): one context on an
 //! engine, with its own globals, modules, microtask queue and native state.
 
 use crate::js_engine::{

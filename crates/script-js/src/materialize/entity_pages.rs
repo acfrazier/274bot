@@ -1,7 +1,7 @@
 //! Private per-context pairing between materialized entity rows and native facts.
 
 use crate::js_engine::{RootObj, Scope};
-use crate::runtime::v8_runtime::Runtime;
+use crate::runtime::js_runtime::Runtime;
 use crate::scene::scene_query::{EntityCategory, EntityGeneration};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -118,7 +118,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 
 /// Read the private mapping slot without exposing it to JavaScript.
 pub(crate) fn state(scope: &Scope<'_>) -> Option<Rc<RefCell<EntityPages>>> {
-    crate::runtime::v8_runtime::slot::<RefCell<EntityPages>>(scope)
+    crate::runtime::js_runtime::slot::<RefCell<EntityPages>>(scope)
 }
 
 /// Ensure standalone Runtime materialization has a mapping.

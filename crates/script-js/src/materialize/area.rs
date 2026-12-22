@@ -1,6 +1,6 @@
-use super::callback_v8::{self as cb, CallArgs, JsResult, Scope, Throw, Val};
+use super::callback::{self as cb, CallArgs, JsResult, Scope, Throw, Val};
 use crate::js_engine::Obj;
-use crate::runtime::v8_runtime::Runtime;
+use crate::runtime::js_runtime::Runtime;
 use rand::random;
 
 const RECTANGULAR: f64 = 0.0;

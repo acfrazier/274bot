@@ -1,7 +1,7 @@
 // BankMagicBot keeps its authored instance state (`bank`, `warningColor`) for
 // the Alcher and Superheater subclasses. Rust decides every step of the async
 // methods in the `bank_magic` machine (`compat/bank_magic.rs`) and the
-// synchronous ones in `materialize/bank_magic_v8.rs`; the hooks below only
+// synchronous ones in `materialize/bank_magic.rs`; the hooks below only
 // forward to the existing bank, walking, equipment and execution operations.
 import { notImpl, runMachine } from '../../shim/_kernel.js';
 import { Navigator } from '../../event/webwalk/Navigator.js';

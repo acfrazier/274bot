@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use crate::js_engine::{CallArgs, FnVal, JsResult, RootVal, Scope, Val};
-use crate::materialize::{callback_v8, lineage_v8};
-use crate::runtime::v8_runtime::Runtime;
+use crate::materialize::{callback, lineage};
+use crate::runtime::js_runtime::Runtime;
 
 const INVOKE_LISTENER: &str = "__rs2b0t_invoke_native_event_listener";
 pub(crate) const BOT_TICK_EVENT: &str = "__rs2b0t_internal_tick__";
@@ -17,7 +17,7 @@ struct Listener {
     event: &'static str,
     callback: RootVal,
     is_frame: bool,
-    activity_id: Option<lineage_v8::ActivityId>,
+    activity_id: Option<lineage::ActivityId>,
 }
 
 struct Registry {
@@ -65,11 +65,11 @@ pub(crate) fn install(
     })));
 
     let result = (|| {
-        callback_v8::install(runtime, "__rs2b0t_native_event_on", on)?;
-        callback_v8::install(runtime, "__rs2b0t_native_event_off", off)?;
-        callback_v8::install(runtime, "__rs2b0t_bot_event_on", bot_on)?;
-        callback_v8::install(runtime, "__rs2b0t_bot_event_dispose", bot_dispose)?;
-        callback_v8::install(
+        callback::install(runtime, "__rs2b0t_native_event_on", on)?;
+        callback::install(runtime, "__rs2b0t_native_event_off", off)?;
+        callback::install(runtime, "__rs2b0t_bot_event_on", bot_on)?;
+        callback::install(runtime, "__rs2b0t_bot_event_dispose", bot_dispose)?;
+        callback::install(
             runtime,
             "__rs2b0t_native_event_batch_dispatch",
             batch_dispatch,
@@ -89,7 +89,7 @@ fn add_callback<'js>(
     callback: Val<'js>,
 ) -> JsResult<'js, u32> {
     let is_frame = event == "frame";
-    let activity_id = lineage_v8::current_activity_id(scope);
+    let activity_id = lineage::current_activity_id(scope);
     let state = registry(scope)?;
     let mut registry = state.borrow_mut();
     if let Some(existing) = registry
@@ -199,8 +199,8 @@ fn bot_on<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val
             Ok(scope.undefined())
         })
         .map_err(|_| scope.type_error("events.on: unsubscribe function"))?;
-    let subscriptions = callback_v8::get(scope, &args.get(scope, 0), "subscriptions")?;
-    callback_v8::call_method(
+    let subscriptions = callback::get(scope, &args.get(scope, 0), "subscriptions")?;
+    callback::call_method(
         scope,
         &subscriptions,
         "push",
@@ -213,16 +213,16 @@ fn bot_on<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val
 /// A throwing unsubscribe stops the loop and leaves the list as it was.
 fn bot_dispose<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
     let owner = args.get(scope, 0);
-    let subscriptions = callback_v8::get(scope, &owner, "subscriptions")?;
-    if callback_v8::truthy(&subscriptions) {
-        let length = callback_v8::array_length(scope, &subscriptions)?;
+    let subscriptions = callback::get(scope, &owner, "subscriptions")?;
+    if callback::truthy(&subscriptions) {
+        let length = callback::array_length(scope, &subscriptions)?;
         for index in 0..length {
-            let unsubscribe = callback_v8::get_index(scope, &subscriptions, index)?;
-            callback_v8::call(scope, &unsubscribe, scope.undefined(), &[], "unsubscribe")?;
+            let unsubscribe = callback::get_index(scope, &subscriptions, index)?;
+            callback::call(scope, &unsubscribe, scope.undefined(), &[], "unsubscribe")?;
         }
     }
     let key = scope.string("subscriptions")?;
-    callback_v8::assign(scope, owner, key, scope.new_array()?.into_val())?;
+    callback::assign(scope, owner, key, scope.new_array()?.into_val())?;
     Ok(scope.undefined())
 }
 
@@ -308,7 +308,7 @@ fn next_listener_for<'js>(
     index: &mut usize,
     scope: &Scope<'js>,
     event: &str,
-) -> Option<(Val<'js>, Option<lineage_v8::ActivityId>)> {
+) -> Option<(Val<'js>, Option<lineage::ActivityId>)> {
     let registry = state.borrow();
     while *index < registry.listeners.len() {
         let current = *index;
@@ -326,12 +326,12 @@ fn next_listener_for<'js>(
 fn invoke_listener<'js>(
     scope: &mut Scope<'js>,
     helper: &FnVal<'js>,
-    activity_id: Option<lineage_v8::ActivityId>,
+    activity_id: Option<lineage::ActivityId>,
     arguments: &[Val<'js>],
 ) -> Result<(), String> {
     let invoke = |scope: &mut Scope<'js>| helper.call(scope, scope.undefined(), arguments);
     let invoked = match activity_id {
-        Some(id) => lineage_v8::enter_activity(scope, id, invoke).and_then(|result| result),
+        Some(id) => lineage::enter_activity(scope, id, invoke).and_then(|result| result),
         None => invoke(scope),
     };
     invoked

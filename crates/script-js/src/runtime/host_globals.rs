@@ -24,7 +24,7 @@ use console::*;
 use format::*;
 use microtask::*;
 
-use super::v8_runtime::{slot, Runtime, Uncaught};
+use super::js_runtime::{slot, Runtime, Uncaught};
 use crate::js_engine::{CallArgs, FnVal, JsResult, Obj, RootFn, RootObj, Scope, Throw, Val};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;

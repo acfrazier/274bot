@@ -11,9 +11,9 @@ pub(super) fn call_interruptible<T, E>(
     teardown: &Mutex<Teardown>,
     call: impl FnOnce(&mut Runtime) -> Result<T, E>,
 ) -> Result<T, E> {
-    let result = crate::materialize::lineage_v8::enter_root(runtime, call);
+    let result = crate::materialize::lineage::enter_root(runtime, call);
     note_interrupt_consumed(teardown, || {
-        crate::materialize::lineage_v8::eval::<()>(runtime, "void 0").is_ok()
+        crate::materialize::lineage::eval::<()>(runtime, "void 0").is_ok()
     });
     result
 }
@@ -118,7 +118,7 @@ impl Runner {
         };
         self.start_ok |= !is_loop && err.is_none();
         if !is_loop && err.is_none() {
-            crate::runtime::recovery_hints_v8::startup_complete();
+            crate::runtime::recovery_hints::startup_complete();
         }
     }
 

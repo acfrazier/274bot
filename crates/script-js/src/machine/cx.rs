@@ -1,7 +1,7 @@
 //! What a family sees while it begins or steps.
 
 use crate::hunt::InstantTaskClock;
-use crate::materialize::callback_v8::HeldCallback;
+use crate::materialize::callback::HeldCallback;
 use api::identity::RequestId;
 use script::interact::InteractReq;
 use script::native;
@@ -193,7 +193,7 @@ pub(crate) trait Js {
     fn poll(&mut self, pending: &Pending) -> Option<Reply>;
     /// Join claimed Stop or the watchdog armed a terminate: no more script may run.
     fn claimed(&mut self) -> bool;
-    /// Native `GameMessages` history mark now (`load/chatbox_v8.rs`), distinct from the host chat
+    /// Native `GameMessages` history mark now (`load/chatbox.rs`), distinct from the host chat
     /// `seq`; a host without that history has mark 0.
     fn game_messages_mark(&mut self) -> f64 {
         0.0

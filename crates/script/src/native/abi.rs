@@ -21,7 +21,7 @@
 //! `log`/`vlog`/`status` effect hooks run after notes and before the effect is applied; the step's
 //! ops are placed at their queue position, then a `Step::Call` runs and a tick-step checkpoint
 //! can settle its Promise. A kick has no checkpoint and polls on the next drive. Current sources:
-//! `machine.rs:1293-1296,1313-1318,1357-1370`; `load/machine_v8.rs:257-307`;
+//! `machine.rs:1293-1296,1313-1318,1357-1370`; `load/machine.rs:257-307`;
 //! `hunt.rs:583-584,610-612,798-821`. The table does not itself specify seat-side `last_seq`,
 //! lineage, Decide/carry, or child-before-parent scheduling.
 //!

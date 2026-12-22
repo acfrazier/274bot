@@ -4,7 +4,7 @@
 use super::fields::*;
 use crate::js_engine::{Obj, Scope, Val};
 use crate::materialize::js_values::js_string;
-use crate::runtime::v8_runtime::Runtime;
+use crate::runtime::js_runtime::Runtime;
 
 fn native_event_object<'js>(
     scope: &Scope<'js>,

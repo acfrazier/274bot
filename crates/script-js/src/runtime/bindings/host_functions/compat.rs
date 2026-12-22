@@ -54,7 +54,7 @@ pub(super) fn clue_requirements<'js>(
     let Some(wilderness) = facts(scope).map(|facts| facts.wilderness.clone()) else {
         return Ok(scope.undefined());
     };
-    crate::materialize::clue_requirements_v8::requirements(scope, args, &*wilderness)
+    crate::materialize::clue_requirements::requirements(scope, args, &*wilderness)
 }
 
 pub(super) fn inspect<'js>(scope: &mut Scope<'js>, args: Args<'js>) -> JsResult<'js, Val<'js>> {

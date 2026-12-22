@@ -10,8 +10,8 @@ pub enum ForbiddenRetain {
     ClientBorrow,
     /// A frame/render-workspace lease.
     FrameLease,
-    /// A V8 handle.
-    V8Handle,
+    /// A JavaScript engine handle.
+    JsHandle,
     /// A live store transaction.
     StoreTransaction,
     /// A borrowed step context or stack reference.

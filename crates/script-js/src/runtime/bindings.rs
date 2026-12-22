@@ -4,8 +4,8 @@
 //! the compat main wrappers. Called from the isolate thread (and the
 //! throwaway validate Runtime on Start) — not a separate state machine.
 
+use crate::runtime::js_runtime::Runtime;
 use crate::runtime::module_loader::ModuleSource;
-use crate::runtime::v8_runtime::Runtime;
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -63,7 +63,7 @@ fn facing_player(value: Option<f64>) -> bool {
 /// The frozen `tryParseCombatStyle` aliases: a known token resolves to its
 /// canonical style, anything else is itself (trimmed, lowercased).
 fn style_token(style: &str) -> String {
-    crate::materialize::combat_style_v8::melee_style(style)
+    crate::materialize::combat_style::melee_style(style)
         .map_or_else(|| style.trim().to_ascii_lowercase(), str::to_string)
 }
 
@@ -299,13 +299,13 @@ fn install_host_surface(
     crate::compat::bank_teleport::configure(std::sync::Arc::clone(&wilderness_rules));
     host_functions::install(runtime, game_data, wilderness_rules)
         .map_err(|e| format!("host functions: {e}"))?;
-    crate::materialize::step_off_candidates_v8::install(runtime)?;
+    crate::materialize::step_off_candidates::install(runtime)?;
     event_callbacks::install(runtime, frame_interest)
         .map_err(|error| format!("event callbacks: {error}"))?;
     tree_bot::install(runtime).map_err(|error| format!("tree bot: {error}"))?;
-    crate::materialize::lineage_v8::eval::<()>(runtime, crate::shim::PRELUDE)
+    crate::materialize::lineage::eval::<()>(runtime, crate::shim::PRELUDE)
         .map_err(|e| format!("shim: {e}"))?;
-    crate::materialize::lineage_v8::eval::<()>(runtime, INTERACT_CAPTURE_SCRIPT)
+    crate::materialize::lineage::eval::<()>(runtime, INTERACT_CAPTURE_SCRIPT)
         .map_err(|e| format!("interact capture: {e}"))?;
     Ok(())
 }
@@ -314,19 +314,17 @@ fn install_run_surfaces(
     runtime: &mut Runtime,
     loc_projection_interest: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<(), String> {
-    crate::materialize::run_policy_v8::install(runtime)
-        .map_err(|e| format!("run-policy v8: {e}"))?;
-    super::recovery_hints_v8::install(runtime).map_err(|e| format!("recovery hints v8: {e}"))?;
+    crate::materialize::run_policy::install(runtime).map_err(|e| format!("run-policy v8: {e}"))?;
+    super::recovery_hints::install(runtime).map_err(|e| format!("recovery hints v8: {e}"))?;
     crate::materialize::buyout_plan::install(runtime).map_err(|e| format!("buyout plan: {e}"))?;
-    crate::materialize::supply_v8::install(runtime).map_err(|e| format!("supply v8: {e}"))?;
-    crate::materialize::selected_facts_v8::install(runtime, loc_projection_interest)
+    crate::materialize::supply::install(runtime).map_err(|e| format!("supply v8: {e}"))?;
+    crate::materialize::selected_facts::install(runtime, loc_projection_interest)
         .map_err(|e| format!("selected facts v8: {e}"))?;
-    crate::materialize::rune_routes_v8::install(runtime)
+    crate::materialize::rune_routes::install(runtime)
         .map_err(|e| format!("rune routes v8: {e}"))?;
-    crate::materialize::quest_records_v8::install(runtime)
+    crate::materialize::quest_records::install(runtime)
         .map_err(|e| format!("quest records v8: {e}"))?;
-    crate::materialize::clue_logic_v8::install(runtime)
-        .map_err(|e| format!("clue logic v8: {e}"))?;
+    crate::materialize::clue_logic::install(runtime).map_err(|e| format!("clue logic v8: {e}"))?;
     Ok(())
 }
 
@@ -336,9 +334,9 @@ fn install_geometry_and_paint(runtime: &mut Runtime) -> Result<(), String> {
     crate::materialize::area::install(runtime).map_err(|e| format!("area: {e}"))?;
     crate::materialize::distance::install(runtime).map_err(|e| format!("distance: {e}"))?;
     crate::materialize::reach_query::install(runtime).map_err(|e| format!("reach query: {e}"))?;
-    crate::materialize::melee_weapons_v8::install(runtime)
+    crate::materialize::melee_weapons::install(runtime)
         .map_err(|e| format!("melee weapons v8: {e}"))?;
-    crate::materialize::partner_trade_v8::install(runtime)
+    crate::materialize::partner_trade::install(runtime)
         .map_err(|e| format!("partner trade v8: {e}"))?;
     crate::materialize::canvas_tape::install(runtime).map_err(|e| format!("canvas tape: {e}"))?;
     crate::materialize::paint_chrome::install(runtime).map_err(|e| format!("paint chrome: {e}"))?;
@@ -347,53 +345,50 @@ fn install_geometry_and_paint(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 fn install_hunt_and_catalog(runtime: &mut Runtime) -> Result<(), String> {
-    crate::materialize::hunt_shell_v8::install(runtime)
-        .map_err(|e| format!("hunt shell v8: {e}"))?;
-    crate::materialize::herblore_secondary_sources_v8::install(runtime)
+    crate::materialize::hunt_shell::install(runtime).map_err(|e| format!("hunt shell v8: {e}"))?;
+    crate::materialize::herblore_secondary_sources::install(runtime)
         .map_err(|e| format!("herblore secondary sources v8: {e}"))?;
-    crate::materialize::agility_course_bot_v8::install(runtime)
+    crate::materialize::agility_course_bot::install(runtime)
         .map_err(|e| format!("agility course bot v8: {e}"))?;
-    crate::materialize::flax_pocket_v8::install(runtime)
+    crate::materialize::flax_pocket::install(runtime)
         .map_err(|e| format!("flax pocket v8: {e}"))?;
-    crate::materialize::bank_teleport_v8::install(runtime)
+    crate::materialize::bank_teleport::install(runtime)
         .map_err(|e| format!("bank teleport v8: {e}"))?;
-    crate::materialize::callback_v8::install_ops(runtime)
-        .map_err(|e| format!("callback ops: {e}"))?;
-    crate::materialize::item_catalog_v8::install(runtime)
+    crate::materialize::callback::install_ops(runtime).map_err(|e| format!("callback ops: {e}"))?;
+    crate::materialize::item_catalog::install(runtime)
         .map_err(|e| format!("item catalog v8: {e}"))?;
-    crate::materialize::entities_v8::install(runtime).map_err(|e| format!("entities v8: {e}"))?;
-    crate::materialize::chatbox_v8::install(runtime).map_err(|e| format!("chatbox v8: {e}"))?;
+    crate::materialize::entities::install(runtime).map_err(|e| format!("entities v8: {e}"))?;
+    crate::materialize::chatbox::install(runtime).map_err(|e| format!("chatbox v8: {e}"))?;
     Ok(())
 }
 
 fn install_gathering_and_inventory(runtime: &mut Runtime) -> Result<(), String> {
-    crate::materialize::gathering_v8::install(runtime)
+    crate::materialize::gathering::install(runtime)
         .map_err(|e| format!("gathering locations v8: {e}"))?;
-    crate::materialize::fishing_facts_v8::install(runtime)
+    crate::materialize::fishing_facts::install(runtime)
         .map_err(|e| format!("fishing facts v8: {e}"))?;
-    crate::materialize::walk_destinations_v8::install(runtime)
+    crate::materialize::walk_destinations::install(runtime)
         .map_err(|e| format!("walk destinations v8: {e}"))?;
-    crate::materialize::skills_v8::install(runtime).map_err(|e| format!("skills v8: {e}"))?;
-    crate::materialize::inventory_v8::install(runtime).map_err(|e| format!("inventory v8: {e}"))?;
-    crate::materialize::shop_ops_v8::install(runtime).map_err(|e| format!("shop ops v8: {e}"))?;
-    crate::materialize::tools_v8::install(runtime).map_err(|e| format!("tools v8: {e}"))?;
-    crate::materialize::tool_acquire_v8::install(runtime)
+    crate::materialize::skills::install(runtime).map_err(|e| format!("skills v8: {e}"))?;
+    crate::materialize::inventory::install(runtime).map_err(|e| format!("inventory v8: {e}"))?;
+    crate::materialize::shop_ops::install(runtime).map_err(|e| format!("shop ops v8: {e}"))?;
+    crate::materialize::tools::install(runtime).map_err(|e| format!("tools v8: {e}"))?;
+    crate::materialize::tool_acquire::install(runtime)
         .map_err(|e| format!("tool acquire v8: {e}"))?;
-    crate::materialize::boost_potions_v8::install(runtime)
+    crate::materialize::boost_potions::install(runtime)
         .map_err(|e| format!("boost potions v8: {e}"))?;
     Ok(())
 }
 
 fn install_combat_targets(runtime: &mut Runtime) -> Result<(), String> {
-    crate::materialize::cake_stall_v8::install(runtime)
-        .map_err(|e| format!("cake stall v8: {e}"))?;
-    crate::materialize::targets_v8::install(runtime).map_err(|e| format!("targets v8: {e}"))?;
-    crate::materialize::fire_v8::install(runtime).map_err(|e| format!("fire v8: {e}"))?;
-    crate::materialize::walk_opening_v8::install(runtime)
+    crate::materialize::cake_stall::install(runtime).map_err(|e| format!("cake stall v8: {e}"))?;
+    crate::materialize::targets::install(runtime).map_err(|e| format!("targets v8: {e}"))?;
+    crate::materialize::fire::install(runtime).map_err(|e| format!("fire v8: {e}"))?;
+    crate::materialize::walk_opening::install(runtime)
         .map_err(|e| format!("walk opening v8: {e}"))?;
-    crate::materialize::combat_style_v8::install(runtime)
+    crate::materialize::combat_style::install(runtime)
         .map_err(|e| format!("combat style v8: {e}"))?;
-    crate::materialize::machine_v8::install(runtime).map_err(|e| format!("machine v8: {e}"))?;
+    crate::materialize::machine::install(runtime).map_err(|e| format!("machine v8: {e}"))?;
     Ok(())
 }
 
@@ -402,16 +397,14 @@ fn install_bank_and_dialog(
     named_banks: std::sync::Arc<api::named_banks::NamedBankFacts>,
 ) -> Result<(), String> {
     crate::scene::bank_select::install(std::sync::Arc::clone(&named_banks));
-    crate::materialize::bank_locations_v8::install(runtime)?;
+    crate::materialize::bank_locations::install(runtime)?;
     crate::compat::death_recovery::install(runtime)?;
-    crate::materialize::bank_tasks_v8::install(runtime)
-        .map_err(|e| format!("bank tasks v8: {e}"))?;
-    crate::materialize::bank_backpack_v8::install(runtime)
+    crate::materialize::bank_tasks::install(runtime).map_err(|e| format!("bank tasks v8: {e}"))?;
+    crate::materialize::bank_backpack::install(runtime)
         .map_err(|e| format!("bank backpack v8: {e}"))?;
-    crate::materialize::bank_magic_v8::install(runtime)
-        .map_err(|e| format!("bank magic v8: {e}"))?;
-    crate::materialize::hunt_v8::install(runtime).map_err(|e| format!("hunt v8: {e}"))?;
-    crate::materialize::dialog_v8::install(runtime).map_err(|e| format!("dialog v8: {e}"))?;
+    crate::materialize::bank_magic::install(runtime).map_err(|e| format!("bank magic v8: {e}"))?;
+    crate::materialize::hunt::install(runtime).map_err(|e| format!("hunt v8: {e}"))?;
+    crate::materialize::dialog::install(runtime).map_err(|e| format!("dialog v8: {e}"))?;
     Ok(())
 }
 
@@ -419,9 +412,9 @@ fn install_lifecycle(
     runtime: &mut Runtime,
     local_state: Option<std::sync::Arc<script::local_state::SlotState>>,
 ) -> Result<(), String> {
-    crate::runtime::lifecycle_v8::install(runtime, local_state)
+    crate::runtime::lifecycle::install(runtime, local_state)
         .map_err(|e| format!("runtime lifecycle v8: {e}"))?;
-    crate::runtime::activity_v8::install(runtime).map_err(|e| format!("activity v8: {e}"))?;
+    crate::runtime::activity::install(runtime).map_err(|e| format!("activity v8: {e}"))?;
     Ok(())
 }
 
@@ -438,11 +431,11 @@ fn load_bot_modules(
     let content_json =
         crate::shim::content_json(game_data).map_err(|e| format!("content: {e:?}"))?;
     let content = format!("globalThis.__rs2b0t_host.content = {content_json};");
-    crate::materialize::lineage_v8::eval::<()>(runtime, content.as_str())
+    crate::materialize::lineage::eval::<()>(runtime, content.as_str())
         .map_err(|e| format!("content: {e}"))?;
     let main = main_module(checked.shape());
     let (side, main) = gated_modules(siblings, source, main, card_name)?;
-    crate::materialize::lineage_v8::load_modules(runtime, &side, &main)
+    crate::materialize::lineage::load_modules(runtime, &side, &main)
         .map_err(|e| format!("load: {e}"))?;
     Ok(())
 }

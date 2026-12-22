@@ -29,8 +29,8 @@ use self::loadout::*;
 use self::walk::*;
 use super::CLOCK_START;
 use crate::js_engine::{from_js, to_js, CallArgs, JsResult, Scope, Throw, Val};
-use crate::materialize::callback_v8;
-use crate::runtime::v8_runtime::Runtime;
+use crate::materialize::callback;
+use crate::runtime::js_runtime::Runtime;
 use api::game_data::SelectedGameData;
 use serde::Serialize;
 use serde_json::Value;
@@ -67,7 +67,7 @@ pub(super) fn install(
         scope.set_slot(Rc::clone(&facts));
         macro_rules! install {
             ($($name:literal => $function:expr,)+) => {
-                $(callback_v8::install_in(scope, $name, $function)?;)+
+                $(callback::install_in(scope, $name, $function)?;)+
             };
         }
         install! {
@@ -99,8 +99,8 @@ pub(super) fn install(
             "__rs2b0t_resolve_combat_style_modes" => combat_style_modes,
             "__rs2b0t_duel" => duel,
             "__rs2b0t_autocast" => autocast,
-            "__rs2b0t_alchemy" => crate::materialize::alchemy_v8::alchemy,
-            "__rs2b0t_smelting" => crate::materialize::smelting_v8::smelting,
+            "__rs2b0t_alchemy" => crate::materialize::alchemy::alchemy,
+            "__rs2b0t_smelting" => crate::materialize::smelting::smelting,
             "__rs2b0t_prayer" => prayer,
             "__rs2b0t_special" => special,
             "__rs2b0t_quest_journal" => quest_journal,

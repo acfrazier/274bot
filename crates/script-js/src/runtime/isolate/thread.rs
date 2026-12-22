@@ -273,7 +273,7 @@ fn wire_isolate(
         execution: _,
         local_state,
     } = load;
-    let wired = crate::materialize::lineage_v8::enter_root(runtime, |runtime| {
+    let wired = crate::materialize::lineage::enter_root(runtime, |runtime| {
         wire_runtime(
             runtime,
             WireInputs {
@@ -295,18 +295,18 @@ fn wire_isolate(
 
 /// Installs the lineage carrier and its interact capture, which run before the wiring.
 fn install_carrier(runtime: &mut Runtime, interact_gate_enabled: bool) -> Result<(), String> {
-    crate::materialize::lineage_v8::install(runtime, interact_gate_enabled)?;
-    crate::materialize::lineage_v8::enter_root(
+    crate::materialize::lineage::install(runtime, interact_gate_enabled)?;
+    crate::materialize::lineage::enter_root(
         runtime,
-        crate::materialize::lineage_v8::install_interact_capture,
+        crate::materialize::lineage::install_interact_capture,
     )
 }
 
 /// Clears the bridge state a failed wire may have left behind.
 fn clear_wire_failure(runtime: &mut Runtime) {
     crate::runtime::bindings::event_callbacks::clear_all(runtime);
-    super::super::lifecycle_v8::clear_all(runtime);
-    super::super::activity_v8::clear_all(runtime);
+    super::super::lifecycle::clear_all(runtime);
+    super::super::activity::clear_all(runtime);
 }
 
 /// Publishes the walking publication and the run's execution to the machine layer.
@@ -318,12 +318,12 @@ fn publish_machine_state(host: &IsolateHost, execution: Option<api::identity::Ex
 /// Runs the startup evals of a wired runtime. Returns whether the native-event consumer ships with
 /// this runner.
 fn run_startup_evals(runtime: &mut Runtime) -> bool {
-    let events_consumed = crate::materialize::lineage_v8::eval::<bool>(
+    let events_consumed = crate::materialize::lineage::eval::<bool>(
         runtime,
         "typeof globalThis.__rs2b0t_flush_native_events === 'function'",
     )
     .unwrap_or(false);
-    let _ = crate::materialize::lineage_v8::eval::<serde_json::Value>(runtime, INSTALL_HOST_HOOKS);
+    let _ = crate::materialize::lineage::eval::<serde_json::Value>(runtime, INSTALL_HOST_HOOKS);
     events_consumed
 }
 
