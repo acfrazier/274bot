@@ -10,6 +10,8 @@ use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+const ALLOC_ALIGN: usize = std::mem::align_of::<u64>();
+
 pub(super) struct CappedAllocator {
     limit_bytes: usize,
     used_bytes: Arc<AtomicUsize>,
@@ -55,6 +57,16 @@ impl CappedAllocator {
     fn release(&self, bytes: usize) {
         self.used_bytes.fetch_sub(bytes, Ordering::Relaxed);
     }
+
+    fn rounded(&self, size: usize) -> Option<usize> {
+        let rounded = size
+            .checked_add(ALLOC_ALIGN - 1)
+            .map(|s| s & !(ALLOC_ALIGN - 1));
+        if rounded.is_none() {
+            self.heap.trip();
+        }
+        rounded
+    }
 }
 
 // SAFETY: Delegates actual allocation layout/header management to
@@ -62,21 +74,25 @@ impl CappedAllocator {
 // safely, and tracks usable bytes strictly matching `RustAllocator::usable_size`.
 unsafe impl Allocator for CappedAllocator {
     fn alloc(&mut self, size: usize) -> *mut u8 {
-        if !self.try_reserve(size) {
+        let Some(reserved) = self.rounded(size) else {
+            return ptr::null_mut();
+        };
+        if !self.try_reserve(reserved) {
             return ptr::null_mut();
         }
         let ptr = RustAllocator.alloc(size);
         if ptr.is_null() {
-            self.release(size);
+            self.release(reserved);
             self.heap.trip();
             return ptr::null_mut();
         }
         // SAFETY: `ptr` is non-null and was just returned by `RustAllocator::alloc`.
         let usable = unsafe { RustAllocator::usable_size(ptr) };
-        if usable > size {
-            self.used_bytes.fetch_add(usable - size, Ordering::Relaxed);
-        } else if size > usable {
-            self.release(size - usable);
+        if usable > reserved {
+            self.used_bytes
+                .fetch_add(usable - reserved, Ordering::Relaxed);
+        } else if reserved > usable {
+            self.release(reserved - usable);
         }
         ptr
     }
@@ -89,21 +105,25 @@ unsafe impl Allocator for CappedAllocator {
         if total == 0 {
             return ptr::null_mut();
         }
-        if !self.try_reserve(total) {
+        let Some(reserved) = self.rounded(total) else {
+            return ptr::null_mut();
+        };
+        if !self.try_reserve(reserved) {
             return ptr::null_mut();
         }
         let ptr = RustAllocator.calloc(count, size);
         if ptr.is_null() {
-            self.release(total);
+            self.release(reserved);
             self.heap.trip();
             return ptr::null_mut();
         }
         // SAFETY: `ptr` is non-null and was just returned by `RustAllocator::calloc`.
         let usable = unsafe { RustAllocator::usable_size(ptr) };
-        if usable > total {
-            self.used_bytes.fetch_add(usable - total, Ordering::Relaxed);
-        } else if total > usable {
-            self.release(total - usable);
+        if usable > reserved {
+            self.used_bytes
+                .fetch_add(usable - reserved, Ordering::Relaxed);
+        } else if reserved > usable {
+            self.release(reserved - usable);
         }
         ptr
     }
@@ -130,7 +150,10 @@ unsafe impl Allocator for CappedAllocator {
         }
         // SAFETY: Caller guarantees `ptr` came from this allocator instance.
         let old_usable = unsafe { RustAllocator::usable_size(ptr) };
-        let delta = new_size.saturating_sub(old_usable);
+        let Some(new_reserved) = self.rounded(new_size) else {
+            return ptr::null_mut();
+        };
+        let delta = new_reserved.saturating_sub(old_usable);
         if delta > 0 && !self.try_reserve(delta) {
             return ptr::null_mut();
         }
@@ -160,3 +183,6 @@ unsafe impl Allocator for CappedAllocator {
         unsafe { RustAllocator::usable_size(ptr) }
     }
 }
+
+#[cfg(test)]
+mod alloc_tests;

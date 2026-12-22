@@ -141,8 +141,8 @@ impl Runtime {
             }
             scope.set_main_module(main_url_str);
 
-            for (url, src) in &order {
-                let promise = match scope.eval_module(url, src.as_ref()) {
+            for (url, _) in &order {
+                let promise = match scope.eval_module(url) {
                     Ok(p) => p,
                     Err(t) => return Err(Runtime::throw_to_error(&heap, scope, t)),
                 };

@@ -87,9 +87,10 @@ pub(super) fn build_callback<'js, F>(
 where
     F: for<'a> Fn(&Scope<'a>, &CallArgs<'a>, &Val<'a>) -> JsResult<'a, Val<'a>> + 'static,
 {
-    let data = RootVal::new(scope, data.clone());
     Ok(scope
-        .new_fn(move |scope, args| callback(scope, &args, &data.open(scope)))?
+        .new_fn_with_data(data.clone(), move |scope, bound, args| {
+            callback(scope, &args, &bound)
+        })?
         .into_val())
 }
 

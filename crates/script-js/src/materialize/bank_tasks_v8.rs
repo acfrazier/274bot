@@ -281,7 +281,8 @@ fn death_due<'js>(
     opts: &Val<'js>,
 ) -> JsResult<'js, bool> {
     use crate::compat::death_recovery as death;
-    let observed = death::observe(scope, instance);
+    let latch = death::latch(scope, instance)?;
+    let observed = death::observe(&latch);
     if observed.died {
         call_option(scope, opts, "onDeath")?;
     }
@@ -304,11 +305,11 @@ fn death_due<'js>(
             false
         };
         if near {
-            death::recover(scope, instance);
+            death::recover(&latch);
             call_option(scope, opts, "onRecovered")?;
         }
     }
-    Ok(death::due(scope, instance))
+    Ok(death::due(&latch))
 }
 
 fn death_recovery_validate<'js>(
@@ -540,19 +541,19 @@ fn deposit_matcher<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult
             ("common", common),
         ],
     )?;
-    let data = RootVal::new(scope, data);
     Ok(scope
-        .new_fn(move |scope, args| deposit_matcher_predicate(scope, &args, &data))?
+        .new_fn_with_data(data, |scope, bound, args| {
+            deposit_matcher_predicate(scope, &args, &bound)
+        })?
         .into_val())
 }
 
 fn deposit_matcher_predicate<'js>(
     scope: &Scope<'js>,
     args: &CallArgs<'js>,
-    data: &RootVal,
+    data: &Val<'js>,
 ) -> JsResult<'js, Val<'js>> {
-    let data = data.open(scope);
-    let own = cb::get(scope, &data, "own")?;
+    let own = cb::get(scope, data, "own")?;
     let own = Callback::plain(scope, own, "own");
     let name = args.get(scope, 0);
     let own_result = own.call(scope, std::slice::from_ref(&name))?;
@@ -560,11 +561,11 @@ fn deposit_matcher_predicate<'js>(
         return Ok(own_result);
     }
 
-    let include_common = cb::get(scope, &data, "includeCommon")?;
+    let include_common = cb::get(scope, data, "includeCommon")?;
     if !cb::truthy(&include_common) {
         return Ok(scope.bool(false));
     }
-    let common = cb::get(scope, &data, "common")?;
+    let common = cb::get(scope, data, "common")?;
     Callback::plain(scope, common, "matchesCommonBankLoot").call(scope, &[name, args.get(scope, 1)])
 }
 
@@ -585,9 +586,10 @@ fn deposit_all_except<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsRes
     let mapped = cb::call_method(scope, &array, "map", &[mapper], "Array.from(...).map")?;
     let set_constructor = global.get(scope, "Set")?;
     let set = cb::construct(scope, &set_constructor, &[mapped], "Set")?;
-    let set = RootVal::new(scope, set);
     Ok(scope
-        .new_fn(move |scope, args| deposit_all_except_predicate(scope, &args, &set))?
+        .new_fn_with_data(set, |scope, bound, args| {
+            deposit_all_except_predicate(scope, &args, &bound)
+        })?
         .into_val())
 }
 
@@ -606,7 +608,7 @@ fn lower_string<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, 
 fn deposit_all_except_predicate<'js>(
     scope: &Scope<'js>,
     args: &CallArgs<'js>,
-    set: &RootVal,
+    set: &Val<'js>,
 ) -> JsResult<'js, Val<'js>> {
     let name = args.get(scope, 0);
     let length = cb::get(scope, &name, "length")?;
@@ -614,10 +616,9 @@ fn deposit_all_except_predicate<'js>(
     if !cb::gt(scope, length, zero)? {
         return Ok(scope.bool(false));
     }
-    let set = set.open(scope);
-    let has = cb::get(scope, &set, "has")?;
+    let has = cb::get(scope, set, "has")?;
     let lowered = cb::call_method(scope, &name, "toLowerCase", &[], "name.toLowerCase")?;
-    let matched = cb::call(scope, &has, set, &[lowered], "set.has")?;
+    let matched = cb::call(scope, &has, set.clone(), &[lowered], "set.has")?;
     Ok(scope.bool(!cb::truthy(&matched)))
 }
 

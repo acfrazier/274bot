@@ -3,7 +3,7 @@
 //! lookup, and `flaxBlocksExit` over the posted scene
 //! ([`crate::compat::flax_pocket`]).
 
-use super::callback_v8::{self as cb, CallArgs, JsResult, RootVal, Scope, Val};
+use super::callback_v8::{self as cb, CallArgs, JsResult, Scope, Val};
 use crate::compat::flax_pocket::{self, CARVE_DROP, POCKET_CAP};
 use crate::materialize::reach_query;
 use crate::runtime::v8_runtime::Runtime;
@@ -57,22 +57,18 @@ fn flax_at<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val<'
     let query = cb::call_method(scope, &locs, "query", &[], "Locs.query")?;
     let query = cb::call_method(scope, &query, "name", &[name], "query.name")?;
     let query = cb::call_method(scope, &query, "action", &[op], "query.action")?;
-    let want = RootVal::new(scope, tile);
-    let on_tile = scope
-        .new_fn(move |scope, args| loc_on_tile(scope, &args, &want))?
-        .into_val();
+    let on_tile = scope.new_fn_with_data(tile, loc_on_tile)?.into_val();
     let query = cb::call_method(scope, &query, "where", &[on_tile], "query.where")?;
     cb::call_method(scope, &query, "nearest", &[], "query.nearest")
 }
 
 /// `loc => { const tile = loc.tile(); return tile.x === x && tile.z === z && tile.level === level; }`
 fn loc_on_tile<'js>(
-    scope: &Scope<'js>,
-    args: &CallArgs<'js>,
-    want: &RootVal,
+    scope: &mut Scope<'js>,
+    want: Val<'js>,
+    args: CallArgs<'js>,
 ) -> JsResult<'js, Val<'js>> {
     let tile = cb::call_method(scope, &args.get(scope, 0), "tile", &[], "loc.tile")?;
-    let want = want.open(scope);
     for key in ["x", "z", "level"] {
         let have = cb::get(scope, &tile, key)?;
         let wanted = cb::get(scope, &want, key)?;

@@ -5,6 +5,7 @@
 //!   `Uint8Array`/`ArrayBuffer` as bytes, BigInt/Symbol refused on untagged reads.
 
 use super::serde_bridge::SerdeError;
+use super::serde_budget::TraversalBudget;
 use super::serde_read_access::{ArrAccess, EnumAccess, ObjAccess};
 use super::values::ValueKind;
 use super::{Scope, Val};
@@ -12,6 +13,7 @@ use serde::de::{self, Visitor};
 
 pub(super) struct Reader<'a, 'js> {
     pub(super) scope: &'a Scope<'js>,
+    pub(super) budget: &'a TraversalBudget<'js>,
     pub(super) value: Val<'js>,
 }
 
@@ -43,7 +45,7 @@ impl<'de, 'a, 'js> de::Deserializer<'de> for Reader<'a, 'js> {
                 visitor.visit_string(self.value.as_rust_string().unwrap_or_default())
             }
             ValueKind::Array => match self.value.as_arr() {
-                Some(arr) => visitor.visit_seq(ArrAccess::new(self.scope, arr)),
+                Some(arr) => visitor.visit_seq(ArrAccess::new(self.scope, self.budget, arr)?),
                 None => Err(SerdeError::expected("an array", &self.value)),
             },
             ValueKind::BigInt | ValueKind::Symbol => {
@@ -74,7 +76,11 @@ impl<'de, 'a, 'js> de::Deserializer<'de> for Reader<'a, 'js> {
     }
 
     fn deserialize_i64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
-        if let Some(n) = self.value.as_big_int_i64() {
+        if self.value.is_big_int() {
+            let n = self
+                .value
+                .as_big_int_i64()
+                .ok_or_else(|| SerdeError::msg("BigInt is outside the i64 range".to_owned()))?;
             return visitor.visit_i64(n);
         }
         visitor.visit_i64(self.num("an integer")? as i64)
@@ -93,10 +99,12 @@ impl<'de, 'a, 'js> de::Deserializer<'de> for Reader<'a, 'js> {
     }
 
     fn deserialize_u64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
-        if let Some(n) = self.value.as_big_int_i64() {
-            if n >= 0 {
-                return visitor.visit_u64(n as u64);
-            }
+        if self.value.is_big_int() {
+            let n = self
+                .value
+                .as_big_int_u64()
+                .ok_or_else(|| SerdeError::msg("BigInt is outside the u64 range".to_owned()))?;
+            return visitor.visit_u64(n);
         }
         visitor.visit_u64(self.num("an unsigned integer")? as u64)
     }
@@ -135,7 +143,7 @@ impl<'de, 'a, 'js> de::Deserializer<'de> for Reader<'a, 'js> {
             return visitor.visit_byte_buf(bytes);
         }
         if let Some(arr) = self.value.as_arr() {
-            return visitor.visit_seq(ArrAccess::new(self.scope, arr));
+            return visitor.visit_seq(ArrAccess::new(self.scope, self.budget, arr)?);
         }
         Err(SerdeError::expected("bytes", &self.value))
     }
@@ -173,7 +181,7 @@ impl<'de, 'a, 'js> de::Deserializer<'de> for Reader<'a, 'js> {
             .value
             .as_arr()
             .ok_or_else(|| SerdeError::expected("an array", &self.value))?;
-        visitor.visit_seq(ArrAccess::new(self.scope, arr))
+        visitor.visit_seq(ArrAccess::new(self.scope, self.budget, arr)?)
     }
 
     fn deserialize_tuple<V: Visitor<'de>>(
@@ -198,7 +206,7 @@ impl<'de, 'a, 'js> de::Deserializer<'de> for Reader<'a, 'js> {
             .value
             .as_obj()
             .ok_or_else(|| SerdeError::expected("an object", &self.value))?;
-        visitor.visit_map(ObjAccess::new(self.scope, obj)?)
+        visitor.visit_map(ObjAccess::new(self.scope, self.budget, obj)?)
     }
 
     fn deserialize_struct<V: Visitor<'de>>(
@@ -223,7 +231,7 @@ impl<'de, 'a, 'js> de::Deserializer<'de> for Reader<'a, 'js> {
             .value
             .as_obj()
             .ok_or_else(|| SerdeError::expected("an enum string or object", &self.value))?;
-        visitor.visit_enum(EnumAccess::new(self.scope, obj)?)
+        visitor.visit_enum(EnumAccess::new(self.scope, self.budget, obj)?)
     }
 
     fn deserialize_identifier<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
@@ -255,7 +263,7 @@ impl<'de, 'a, 'js> Reader<'a, 'js> {
             return visitor.visit_byte_buf(bytes);
         }
         match self.value.as_obj() {
-            Some(obj) => visitor.visit_map(ObjAccess::new(self.scope, obj)?),
+            Some(obj) => visitor.visit_map(ObjAccess::new(self.scope, self.budget, obj)?),
             None => Err(SerdeError::expected("a value", &self.value)),
         }
     }

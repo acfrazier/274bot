@@ -258,5 +258,5 @@ pub(super) fn tick_loop(
     }
     super::super::super::lifecycle_v8::clear_all(&mut st.runtime);
     super::super::super::activity_v8::clear_all(&mut st.runtime);
-    crate::runtime::bindings::event_callbacks::clear_all();
+    crate::runtime::bindings::event_callbacks::clear_all(&mut st.runtime);
 }

@@ -282,7 +282,6 @@ fn settle_heap(pool: &SharedV8Pool) -> bool {
 /// `MachinesStop`), without the parts that belong to a context: those go with
 /// the dropped slot.
 fn reset_thread_state() {
-    crate::runtime::bindings::event_callbacks::clear_all();
     crate::compat::quest_journal::on_stop();
     crate::compat::quest_journal::on_reset();
     crate::machine::on_stop();
@@ -297,7 +296,6 @@ fn reset_thread_state() {
     crate::clue::on_reset();
     crate::economy::duel::on_reset();
     crate::compat::cake_stall::on_reset();
-    crate::compat::death_recovery::on_reset();
     crate::scene::observed::on_reset();
     crate::scene::walk_wait::on_reset();
     crate::scene::inspect_wait::on_reset();

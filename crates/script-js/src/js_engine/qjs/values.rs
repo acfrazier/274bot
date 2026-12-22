@@ -139,24 +139,16 @@ impl<'js> Val<'js> {
             .map(|o| Val(o.into_value()))
     }
 
-    /// Exact ECMA-262 `ToBoolean` without invoking JS.
+    /// Exact ECMA-262 `ToBoolean` via QuickJS's `JS_ToBool` (never invokes JS).
     pub(crate) fn is_truthy(&self) -> bool {
-        if self.is_null_or_undefined() {
-            return false;
+        let ctx = self.0.ctx();
+        // SAFETY: `ctx` and `self.0.as_raw()` are live for `'js`; `ToBoolean`
+        // never runs guest code.
+        let truth = unsafe { rquickjs::qjs::JS_ToBool(ctx.as_raw().as_ptr(), self.0.as_raw()) };
+        if truth < 0 {
+            let _ = ctx.catch();
         }
-        if let Some(b) = self.0.as_bool() {
-            return b;
-        }
-        if let Some(n) = self.0.as_number() {
-            return n != 0.0 && !n.is_nan();
-        }
-        if let Some(s) = self.0.as_string() {
-            return s.to_string().map(|st| !st.is_empty()).unwrap_or(false);
-        }
-        if let Some(b) = self.0.as_big_int() {
-            return b.clone().to_i64().map(|v| v != 0).unwrap_or(true);
-        }
-        true
+        truth > 0
     }
 
     /// Exact JS `typeof` string.
@@ -217,46 +209,46 @@ impl<'js> Val<'js> {
         (i >= i64::from(i32::MIN) && i <= i64::from(u32::MAX)).then_some(i)
     }
 
+    /// Lossless conversion of a JS BigInt in `i64` range (`None` for non-BigInt
+    /// or out-of-range values; never wraps modulo 2^64).
     pub(crate) fn as_big_int_i64(&self) -> Option<i64> {
-        self.0.as_big_int().and_then(|b| b.clone().to_i64().ok())
+        self.big_int_decimal()?.parse::<i64>().ok()
     }
 
-    /// Lossless conversion of a JS BigInt in `0..=u64::MAX` via QuickJS's
-    /// un-spoofable `JS_ToString` intrinsic (returns `None` for non-BigInt,
-    /// negative, or `> u64::MAX` values).
+    /// Lossless conversion of a JS BigInt in `0..=u64::MAX` (returns `None` for
+    /// non-BigInt, negative, or `> u64::MAX` values).
     pub(crate) fn as_big_int_u64(&self) -> Option<u64> {
+        self.big_int_decimal()?.parse::<u64>().ok()
+    }
+
+    fn big_int_decimal(&self) -> Option<String> {
         if !self.0.is_big_int() {
             return None;
         }
-        let ctx_ptr = self.0.ctx().as_raw().as_ptr();
-        // SAFETY: `ctx_ptr` and `self.0.as_raw()` are live for `'js`. Every
-        // allocated JSValue/C-string is freed before returning.
+        let ctx = self.0.ctx();
+        let ctx_ptr = ctx.as_raw().as_ptr();
+        // SAFETY: `ctx_ptr` and `self.0.as_raw()` are live for `'js`; `js_str`
+        // is an owned JSValue freed before returning.
         unsafe {
             let js_str = rquickjs::qjs::JS_ToString(ctx_ptr, self.0.as_raw());
             if rquickjs::qjs::JS_IsException(js_str) {
-                let _ = self.0.ctx().catch();
+                let _ = ctx.catch();
                 return None;
             }
-            let mut len: rquickjs::qjs::size_t = 0;
-            let c_ptr = rquickjs::qjs::JS_ToCStringLen2(ctx_ptr, &mut len, js_str, false);
-            let parsed = if c_ptr.is_null() {
-                let _ = self.0.ctx().catch();
-                None
-            } else {
-                let bytes = std::slice::from_raw_parts(c_ptr.cast::<u8>(), len as usize);
-                let out = std::str::from_utf8(bytes)
-                    .ok()
-                    .and_then(|s| s.parse::<u64>().ok());
-                rquickjs::qjs::JS_FreeCString(ctx_ptr, c_ptr);
-                out
-            };
+            let out = lossy_string(ctx, js_str);
             rquickjs::qjs::JS_FreeValue(ctx_ptr, js_str);
-            parsed
+            out
         }
     }
 
+    /// Rust string of a JS string; lone UTF-16 surrogates become U+FFFD
+    /// (V8's `to_rust_string_lossy`).
     pub(crate) fn as_rust_string(&self) -> Option<String> {
-        self.0.as_string().and_then(|s| s.to_string().ok())
+        if !self.0.is_string() {
+            return None;
+        }
+        // SAFETY: `self.0.as_raw()` is a live string value borrowed for the call.
+        unsafe { lossy_string(self.0.ctx(), self.0.as_raw()) }
     }
 
     pub(crate) fn strict_equals(&self, other: &Val<'js>) -> bool {
@@ -306,6 +298,53 @@ impl<'js> Val<'js> {
     }
 }
 
+/// UTF-8 text of the string JSValue `raw` (U+FFFD for lone surrogates), or
+/// `None` when QuickJS cannot allocate it (the pending exception is cleared).
+///
+/// # Safety
+/// `raw` must be a live string JSValue belonging to `ctx`.
+pub(super) unsafe fn lossy_string(ctx: &Ctx<'_>, raw: rquickjs::qjs::JSValue) -> Option<String> {
+    let ctx_ptr = ctx.as_raw().as_ptr();
+    let mut len: rquickjs::qjs::size_t = 0;
+    // SAFETY: Caller guarantees `raw` is a live string of `ctx`; the C string
+    // is copied and freed below.
+    let c_ptr = unsafe { rquickjs::qjs::JS_ToCStringLen2(ctx_ptr, &mut len, raw, false) };
+    if c_ptr.is_null() {
+        let _ = ctx.catch();
+        return None;
+    }
+    // SAFETY: `c_ptr` is valid for `len` bytes until `JS_FreeCString`.
+    let bytes = unsafe { std::slice::from_raw_parts(c_ptr.cast::<u8>(), len as usize) };
+    let text = decode_lossy(bytes);
+    // SAFETY: `c_ptr` came from `JS_ToCStringLen2` above.
+    unsafe { rquickjs::qjs::JS_FreeCString(ctx_ptr, c_ptr) };
+    Some(text)
+}
+
+fn decode_lossy(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len());
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        match std::str::from_utf8(rest) {
+            Ok(valid) => {
+                out.push_str(valid);
+                break;
+            }
+            Err(err) => {
+                let (valid, tail) = rest.split_at(err.valid_up_to());
+                out.push_str(&String::from_utf8_lossy(valid));
+                let bad = match tail {
+                    [0xED, 0xA0..=0xBF, 0x80..=0xBF, ..] => 3,
+                    _ => err.error_len().unwrap_or(tail.len()),
+                };
+                out.push('\u{FFFD}');
+                rest = &tail[bad..];
+            }
+        }
+    }
+    out
+}
+
 pub(super) fn describe_raw_value<'js>(ctx: &Ctx<'js>, val: Value<'js>) -> String {
     if let Some(exc) = val.as_exception() {
         let msg = exc.message().unwrap_or_default();
@@ -318,8 +357,11 @@ pub(super) fn describe_raw_value<'js>(ctx: &Ctx<'js>, val: Value<'js>) -> String
             return msg;
         }
     }
-    if let Some(s) = val.as_string().and_then(|st| st.to_string().ok()) {
-        return s;
+    if val.is_string() {
+        // SAFETY: `val` is a live string value of `ctx`.
+        if let Some(s) = unsafe { lossy_string(ctx, val.as_raw()) } {
+            return s;
+        }
     }
     ctx.globals()
         .get::<_, Function<'js>>("String")

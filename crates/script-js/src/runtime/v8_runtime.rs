@@ -128,8 +128,8 @@ impl Uncaught {
 /// One script: a [`JsContext`] on an [`Engine`], with its own globals, modules,
 /// and microtask queue.
 pub(crate) struct Runtime {
-    context: JsContext,
     uncaught: Rc<Uncaught>,
+    context: JsContext,
     engine: Rc<Engine>,
 }
 
@@ -364,8 +364,14 @@ fn global_function<'js>(
 
 impl Drop for Runtime {
     fn drop(&mut self) {
+        {
+            let _entry = self
+                .context
+                .slot::<crate::machine::PooledMachines>()
+                .map(crate::machine::PooledMachines::enter);
+            crate::machine::on_stop();
+        }
         self.uncaught.clear();
-        self.context.clear_slots();
     }
 }
 

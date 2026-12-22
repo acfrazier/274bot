@@ -5,10 +5,12 @@
 mod alloc;
 mod handles;
 mod hooks;
+mod intrinsics;
 mod modules;
 mod roots;
 mod scope_ops;
 mod serde_bridge;
+mod serde_budget;
 mod serde_read;
 mod serde_read_access;
 mod serde_write;
@@ -25,10 +27,12 @@ use hooks::{install_cped_hook, install_rejection_tracker, matches_promise, CpedC
 use rquickjs::{Context, Ctx, Error as QjsError, Persistent, Promise, Runtime, Value};
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+
+const QJS_MAX_STACK: usize = 1024 * 1024;
 
 /// Snapshot of memory usage reported by the underlying JS engine.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -114,6 +118,9 @@ pub(in crate::js_engine::qjs) struct RuntimeMeta {
     pub(in crate::js_engine::qjs) slots: Rc<RefCell<ContextSlotTable>>,
     pub(in crate::js_engine::qjs) rejections: Rc<RefCell<HashMap<usize, Vec<RejectionEntry>>>>,
     pub(in crate::js_engine::qjs) cped: Rc<RefCell<HashMap<usize, CpedContext>>>,
+    /// Contexts that are open; callbacks and rejection records of any other
+    /// context (already disposed) are refused.
+    pub(in crate::js_engine::qjs) live: Rc<RefCell<HashSet<usize>>>,
 }
 
 impl RuntimeMeta {
@@ -124,6 +131,7 @@ impl RuntimeMeta {
             slots: Rc::new(RefCell::new(ContextSlotTable::default())),
             rejections: Rc::new(RefCell::new(HashMap::new())),
             cped: Rc::new(RefCell::new(HashMap::new())),
+            live: Rc::new(RefCell::new(HashSet::new())),
         }
     }
 }
@@ -131,17 +139,30 @@ impl RuntimeMeta {
 /// One QuickJS-ng `Runtime` with its memory cap, interrupt flag, and shared
 /// module loader. May host one [`JsContext`] (gameplay) or many (pool).
 pub(crate) struct Engine {
-    rt: Runtime,
     meta: RuntimeMeta,
+    loader: EsModuleLoader,
     used_bytes: Arc<AtomicUsize>,
     live_contexts: Arc<AtomicUsize>,
     limit_bytes: usize,
-    loader: EsModuleLoader,
+    rt: Runtime,
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.meta.slots.borrow_mut().by_ctx.clear();
+        self.meta.rejections.borrow_mut().clear();
+        self.meta.cped.borrow_mut().clear();
+        self.meta.live.borrow_mut().clear();
+        self.rt.set_host_promise_rejection_tracker(None);
+        self.rt.set_promise_hook(None);
+        self.rt.set_interrupt_handler(None);
+        self.rt.run_gc();
+    }
 }
 
 impl Engine {
     /// Create a new QuickJS-ng engine with an optional hard memory ceiling
-    /// (`0` means unlimited) and a safe default C stack limit.
+    /// (`0` means unlimited) and a QuickJS stack limit of [`QJS_MAX_STACK`].
     pub(crate) fn new(limit_bytes: usize) -> Result<Self, String> {
         let heap = HeapLatch::new();
         let interrupt = Interrupt::new();
@@ -150,7 +171,7 @@ impl Engine {
         let allocator =
             alloc::CappedAllocator::new(limit_bytes, Arc::clone(&used_bytes), heap.clone());
         let rt = Runtime::new_with_alloc(allocator).map_err(|e| format!("quickjs runtime: {e}"))?;
-        rt.set_max_stack_size(2 * 1024 * 1024);
+        rt.set_max_stack_size(QJS_MAX_STACK);
 
         let meta = RuntimeMeta::new(heap, interrupt.clone());
 
@@ -197,13 +218,22 @@ impl Engine {
 
     pub(crate) fn open_context(&self) -> Result<JsContext, String> {
         let ctx = Context::full(&self.rt).map_err(|e| format!("quickjs context: {e}"))?;
-        let ctx_key = ctx.with(|c| {
+        let ctx_key = ctx.with(|c| -> Result<usize, String> {
             let key = c.as_raw().as_ptr() as usize;
-            if let Some(cped) = CpedContext::init(&c) {
-                self.meta.cped.borrow_mut().insert(key, cped);
+            self.meta.live.borrow_mut().insert(key);
+            let installed = intrinsics::install(&c, &self.meta.cped, key)
+                .and_then(|bind_data| CpedContext::init(&c, bind_data));
+            match installed {
+                Ok(cped) => {
+                    self.meta.cped.borrow_mut().insert(key, cped);
+                    Ok(key)
+                }
+                Err(e) => {
+                    self.meta.live.borrow_mut().remove(&key);
+                    Err(e)
+                }
             }
-            key
-        });
+        })?;
         self.live_contexts.fetch_add(1, Ordering::Relaxed);
         Ok(JsContext {
             ctx,
@@ -252,6 +282,7 @@ impl JsContext {
 
 impl Drop for JsContext {
     fn drop(&mut self) {
+        self.meta.live.borrow_mut().remove(&self.ctx_key);
         self.clear_slots();
         self.live_contexts.fetch_sub(1, Ordering::Relaxed);
     }
@@ -289,29 +320,29 @@ impl<'js> Scope<'js> {
         self.meta.slots.borrow_mut().set(self.ctx_key, value)
     }
 
-    /// Read the active Continuation-Preserved Embedder Data for this context
-    /// (propagated automatically across `Promise`/`await`/`.then` via QuickJS-ng's
-    /// `PromiseHook`). Returns `undefined` when none is set.
+    /// Read the active Continuation-Preserved Embedder Data for this context.
+    /// Returns `undefined` when none is set.
+    ///
+    /// The data follows promise continuations that QuickJS-ng reports or that
+    /// route through `Promise.prototype.then`: `.then`/`.catch`/`.finally`
+    /// reactions (and the combinators built on them) run with the data that was
+    /// active when they were registered, and thenable assimilation jobs run
+    /// with the data active when the promise was created. QuickJS-ng resumes an
+    /// `await`ed async function from an internal job that neither calls `then`
+    /// nor fires a promise hook, so code after an `await` observes the data of
+    /// whichever entry is draining the job queue, not the awaiting caller's.
     pub(crate) fn continuation_data(&self) -> Val<'js> {
-        let saved = self
-            .meta
-            .cped
-            .borrow()
-            .get(&self.ctx_key)
-            .and_then(|c| c.current.clone());
-        saved
-            .and_then(|p| p.restore(&self.ctx).ok())
-            .map(Val::from_raw)
-            .unwrap_or_else(|| self.undefined())
+        Val::from_raw(hooks::current_value(
+            &self.meta.cped,
+            &self.ctx,
+            self.ctx_key,
+        ))
     }
 
     /// Set the active Continuation-Preserved Embedder Data for this context.
     /// Passing `undefined` clears it.
     pub(crate) fn set_continuation_data(&self, val: Val<'js>) {
-        let saved = (!val.is_undefined()).then(|| Persistent::save(&self.ctx, val.0));
-        if let Some(c) = self.meta.cped.borrow_mut().get_mut(&self.ctx_key) {
-            c.current = saved;
-        }
+        hooks::set_current(&self.meta.cped, &self.ctx, self.ctx_key, val.0);
     }
 
     pub(crate) fn is_interrupted(&self) -> bool {
@@ -334,7 +365,7 @@ impl<'js> Scope<'js> {
         }
     }
 
-    /// Evaluate a classic JS script with an explicit script filename for stack traces.
+    /// Run every pending job, then report a job failure.
     pub(crate) fn drain_microtasks(&mut self) -> JsResult<'js, ()> {
         match self.ctx.drain_jobs() {
             Ok(()) => Ok(()),
@@ -346,12 +377,7 @@ impl<'js> Scope<'js> {
                     Ok(v) => v,
                     Err(e) => return Err(self.error_to_throw(e)),
                 };
-                if val
-                    .as_exception()
-                    .and_then(|e| e.message())
-                    .is_some_and(|m| m.contains("out of memory"))
-                {
-                    self.meta.heap.trip();
+                if val.is_uncatchable_error() {
                     return Err(Throw::Terminated);
                 }
                 Err(Throw::Value(Val::from_raw(val)))
@@ -369,21 +395,16 @@ impl<'js> Scope<'js> {
         self.loader.set_main(self.ctx_key, url);
     }
 
-    /// Compile and evaluate an ES module, returning its evaluation Promise.
-    pub(crate) fn eval_module(
-        &mut self,
-        url: &str,
-        source: &str,
-    ) -> JsResult<'js, PromiseVal<'js>> {
-        let is_main = self.loader.is_main(self.ctx_key, url);
-        let declared = rquickjs::Module::declare(self.ctx.clone(), url, source)
-            .map_err(|e| self.error_to_throw(e))?;
-        if let Ok(meta) = declared.meta() {
-            let _ = meta.set("url", url);
-            let _ = meta.set("main", is_main);
-        }
-        let (_evaluated, promise) = declared.eval().map_err(|e| self.error_to_throw(e))?;
-        Ok(PromiseVal::from_raw(promise))
+    /// Load and evaluate the admitted ES module `url`, returning a Promise that
+    /// settles when evaluation does.
+    ///
+    /// The module is resolved through QuickJS's own registry, so a module that
+    /// an earlier import already declared and evaluated is reused, never
+    /// declared or evaluated a second time.
+    pub(crate) fn eval_module(&mut self, url: &str) -> JsResult<'js, PromiseVal<'js>> {
+        rquickjs::Module::import(&self.ctx, url)
+            .map(PromiseVal::from_raw)
+            .map_err(|e| self.error_to_throw(e))
     }
 
     /// Withdraw `promise` from the unhandled rejection tracker (the host is
@@ -418,14 +439,7 @@ impl<'js> Scope<'js> {
         }
         if matches!(err, QjsError::Exception) {
             let caught = self.ctx.catch();
-            let msg = caught.as_exception().and_then(|e| e.message());
-            if msg.as_deref().is_some_and(|m| m.contains("out of memory")) {
-                self.meta.heap.trip();
-                return Throw::Terminated;
-            }
-            if caught.is_uncatchable_error()
-                || msg.as_deref().is_some_and(|m| m.contains("interrupted"))
-            {
+            if caught.is_uncatchable_error() {
                 return Throw::Terminated;
             }
             return Throw::Value(Val::from_raw(caught));

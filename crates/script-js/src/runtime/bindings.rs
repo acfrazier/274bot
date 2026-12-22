@@ -403,6 +403,7 @@ fn install_bank_and_dialog(
 ) -> Result<(), String> {
     crate::scene::bank_select::install(std::sync::Arc::clone(&named_banks));
     crate::materialize::bank_locations_v8::install(runtime)?;
+    crate::compat::death_recovery::install(runtime)?;
     crate::materialize::bank_tasks_v8::install(runtime)
         .map_err(|e| format!("bank tasks v8: {e}"))?;
     crate::materialize::bank_backpack_v8::install(runtime)
@@ -548,24 +549,43 @@ Object.defineProperty(globalThis, '__rs2b0t_seat_host', {
 });
 "#;
 
-/// Compat wrapper: `create()` the bot instance, then the shared compat
+/// Compat wrapper: `create(settings)` the bot instance, then the shared compat
 /// runner (the method invokers the isolate thread drives). The
 /// instance is exposed as `__rs_bot` for probe read-back and the
 /// EventSignal/ignoredRandoms host read (same global the class shape
 /// uses).
 const COMPAT_MAIN: &str = r#"
 import bot from './bot.js';
-const inst = (bot && typeof bot.create === 'function') ? bot.create() : (bot || null);
+import { SettingsBag } from '../../runtime/Settings.js';
+const settingsBag = () => new SettingsBag(globalThis.__rs2b0t_host?.settingsBag ?? {});
+let inst = (bot && typeof bot.create === 'function') ? bot.create(settingsBag()) : (bot || null);
 globalThis.__rs_bot = inst;
+const prepareStart = () => {
+    if (bot && typeof bot.create === 'function' && bot.create.length > 0) {
+        inst = bot.create(settingsBag());
+        globalThis.__rs_bot = inst;
+    }
+};
 "#;
 
 /// Compat class wrapper: instantiate the default-export
-/// `LoopingBot`/`TaskBot`/`TreeBot` subclass, then the shared compat
-/// runner. The instance is exposed as `__rs_bot` for probe read-back.
+/// `LoopingBot`/`TaskBot`/`TreeBot` subclass (or its exported
+/// `create<ClassName>(settings)` factory when present, e.g. `createJiveDragons`),
+/// then the shared compat runner. The instance is exposed as `__rs_bot` for
+/// probe read-back.
 const COMPAT_CLASS_MAIN: &str = r#"
-import bot from './bot.js';
-const inst = new bot();
+import * as __mod from './bot.js';
+import { SettingsBag } from '../../runtime/Settings.js';
+const bot = __mod.default;
+const __factoryName = (bot && bot.name) ? 'create' + bot.name : null;
+const __factory = (__factoryName && typeof __mod[__factoryName] === 'function') ? __mod[__factoryName] : null;
+const settingsBag = () => new SettingsBag(globalThis.__rs2b0t_host?.settingsBag ?? {});
+let inst = __factory ? __factory(settingsBag()) : new bot();
 globalThis.__rs_bot = inst;
+const prepareStart = __factory ? () => {
+    inst = __factory(settingsBag());
+    globalThis.__rs_bot = inst;
+} : null;
 "#;
 
 /// The shared compat runner (defineBot and class shapes). JS only invokes
@@ -585,6 +605,7 @@ if (pending && pending.length) {
 };
 const __rs2b0t_invoke = async (method) => {
     try {
+        if (method === 'onStart') prepareStart?.();
         if (inst && typeof inst[method] === 'function') await inst[method]();
         return null;
     } catch (e) {

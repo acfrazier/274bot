@@ -3,8 +3,8 @@
 //! All readers use the bounded native history. The ring retains original JS
 //! message DTOs in recording order and fixed metadata, without copying text.
 
-use super::callback_v8::{self as cb, CallArgs, JsResult, RootVal, Scope, Throw, Val};
-use crate::js_engine::{RootFn, RootObj};
+use super::callback_v8::{self as cb, CallArgs, JsResult, Scope, Throw, Val};
+use crate::js_engine::{Obj, RootFn, RootObj};
 use crate::runtime::v8_runtime::Runtime;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -261,9 +261,11 @@ fn since<'js>(scope: &Scope<'js>, mark: Val<'js>) -> JsResult<'js, Val<'js>> {
     let state = installed_state(scope)?;
     let (rows, generation) = history_view(scope, &state)?;
     let filter = cb::get(scope, &rows, "filter")?;
-    let mark = RootVal::new(scope, mark);
     let predicate = scope
-        .new_fn(move |scope, args| history_since_callback(scope, &args, &mark))?
+        .new_fn_with_data(mark, |scope, mark, args| {
+            let seq = cb::get(scope, &args.get(scope, 0), "seq")?;
+            Ok(scope.bool(cb::gt(scope, seq, mark)?))
+        })?
         .into_val();
     refresh_view_if_current(scope, &state, &rows, generation)?;
     cb::call(scope, &filter, rows, &[predicate], "ring.filter")
@@ -300,10 +302,11 @@ fn match_predicate<'js>(
     mark: Val<'js>,
     pattern: Val<'js>,
 ) -> JsResult<'js, Val<'js>> {
-    let mark = RootVal::new(scope, mark);
-    let pattern = RootVal::new(scope, pattern);
+    let data = scope.new_null_proto_object()?;
+    data.set(scope, "mark", mark)?;
+    data.set(scope, "pattern", pattern)?;
     Ok(scope
-        .new_fn(move |scope, args| history_match_callback(scope, &args, &mark, &pattern))?
+        .new_fn_with_data(data.into_val(), history_match_callback)?
         .into_val())
 }
 
@@ -338,13 +341,23 @@ fn ring_row<'js>(scope: &Scope<'js>, history: &History, offset: usize) -> JsResu
         .ok_or_else(|| cb::type_error(scope, "GameMessages ring slot is empty"))
 }
 
-fn history_view<'js>(scope: &Scope<'js>, state: &ChatboxState) -> JsResult<'js, (Val<'js>, u64)> {
-    let history = state.history.borrow();
-    let rows = scope.new_array()?;
-    for offset in 0..history.len {
-        rows.set(scope, offset, ring_row(scope, &history, offset)?)?;
+fn write_rows<'js>(scope: &Scope<'js>, state: &ChatboxState, rows: &Obj<'js>) -> JsResult<'js, ()> {
+    let len = state.history.borrow().len;
+    for offset in 0..len {
+        let row = ring_row(scope, &state.history.borrow(), offset)?;
+        rows.create_data_property(scope, &offset.to_string(), row)?;
     }
-    Ok((rows.into_val(), history.generation))
+    Ok(())
+}
+
+fn history_view<'js>(scope: &Scope<'js>, state: &ChatboxState) -> JsResult<'js, (Val<'js>, u64)> {
+    let generation = state.history.borrow().generation;
+    let rows = scope.new_array()?.into_val();
+    let array = rows
+        .as_obj()
+        .ok_or_else(|| cb::type_error(scope, "could not create GameMessages history view"))?;
+    write_rows(scope, state, &array)?;
+    Ok((rows, generation))
 }
 
 fn refresh_view_if_current<'js>(
@@ -353,45 +366,34 @@ fn refresh_view_if_current<'js>(
     rows: &Val<'js>,
     generation: u64,
 ) -> JsResult<'js, ()> {
-    let history = state.history.borrow();
-    if history.generation != generation {
-        return Ok(());
-    }
+    let len = {
+        let history = state.history.borrow();
+        if history.generation != generation {
+            return Ok(());
+        }
+        history.len
+    };
     let array = rows
-        .as_arr()
+        .as_obj()
         .ok_or_else(|| cb::type_error(scope, "could not refresh GameMessages history view"))?;
-    if let Some(object) = rows.as_obj() {
-        object.set(scope, "length", scope.num(history.len as f64))?;
-    }
-    for offset in 0..history.len {
-        array.set(scope, offset, ring_row(scope, &history, offset)?)?;
-    }
-    Ok(())
-}
-
-fn history_since_callback<'js>(
-    scope: &Scope<'js>,
-    args: &CallArgs<'js>,
-    mark: &RootVal,
-) -> JsResult<'js, Val<'js>> {
-    let seq = cb::get(scope, &args.get(scope, 0), "seq")?;
-    let newer = cb::gt(scope, seq, mark.open(scope))?;
-    Ok(scope.bool(newer))
+    array.set(scope, "length", scope.num(len as f64))?;
+    write_rows(scope, state, &array)
 }
 
 fn history_match_callback<'js>(
-    scope: &Scope<'js>,
-    args: &CallArgs<'js>,
-    mark: &RootVal,
-    pattern: &RootVal,
+    scope: &mut Scope<'js>,
+    data: Val<'js>,
+    args: CallArgs<'js>,
 ) -> JsResult<'js, Val<'js>> {
     let row = args.get(scope, 0);
     let seq = cb::get(scope, &row, "seq")?;
-    if !cb::gt(scope, seq, mark.open(scope))? {
+    let mark = cb::get(scope, &data, "mark")?;
+    if !cb::gt(scope, seq, mark)? {
         return Ok(scope.bool(false));
     }
     let text = cb::get(scope, &row, "text")?;
-    Ok(scope.bool(matches(scope, pattern.open(scope), text)?))
+    let pattern = cb::get(scope, &data, "pattern")?;
+    Ok(scope.bool(matches(scope, pattern, text)?))
 }
 
 fn matches<'js>(scope: &Scope<'js>, pattern: Val<'js>, text: Val<'js>) -> JsResult<'js, bool> {

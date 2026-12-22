@@ -85,8 +85,22 @@ impl<'js> Obj<'js> {
         self.0.remove(key).map_err(|e| scope.error_to_throw(e))
     }
 
+    /// `[[GetPrototypeOf]]`; `None` for a `null` prototype or when a Proxy trap
+    /// throws (the pending exception is cleared).
     pub(crate) fn get_prototype(&self) -> Option<Obj<'js>> {
-        self.0.get_prototype().map(Obj)
+        let ctx = self.0.ctx();
+        // SAFETY: `ctx` and the object's JSValue are live for `'js`. On success
+        // `JS_GetPrototype` returns an owned reference that `Value::from_raw`
+        // takes over; the exception sentinel is never wrapped.
+        let proto = unsafe {
+            let raw = rquickjs::qjs::JS_GetPrototype(ctx.as_raw().as_ptr(), self.0.as_raw());
+            if rquickjs::qjs::JS_IsException(raw) {
+                let _ = ctx.catch();
+                return None;
+            }
+            Value::from_raw(ctx.clone(), raw)
+        };
+        proto.into_object().map(Obj)
     }
 
     pub(crate) fn own_enumerable_keys(&self, scope: &Scope<'js>) -> JsResult<'js, Vec<String>> {
@@ -112,6 +126,10 @@ impl<'js> Arr<'js> {
 
     pub(crate) fn len(&self) -> usize {
         self.0.len()
+    }
+
+    pub(super) fn as_obj(&self) -> Obj<'js> {
+        Obj(self.0.as_object().clone())
     }
 
     pub(crate) fn get(&self, scope: &Scope<'js>, index: usize) -> JsResult<'js, Val<'js>> {

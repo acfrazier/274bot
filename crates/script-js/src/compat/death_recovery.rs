@@ -215,52 +215,97 @@ mod recovery {
     }
 }
 
+use crate::js_engine::{JsResult, Obj, RootFn, RootObj, Scope, Throw};
+use crate::runtime::v8_runtime::Runtime;
 use recovery::{RecoveryArgs, RecoveryLatch};
 use serde_json::Value;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 pub(crate) use script::native::death::{near, normalized_radius};
 
-struct InstanceLatch {
-    instance: crate::js_engine::RootObj,
-    latch: RecoveryLatch,
+#[derive(Default)]
+pub(crate) struct InstanceLatch(RefCell<RecoveryLatch>);
+
+/// Weak keys let even frozen tasks own a latch without keeping the task alive.
+/// Each private map value is a native function holding only its Rust latch.
+struct LatchesSlot {
+    constructor: RootFn,
+    get: RootFn,
+    set: RootFn,
+    map: RefCell<Option<RootObj>>,
+    selected: Cell<Option<Rc<InstanceLatch>>>,
 }
 
-thread_local! {
-    static LATCHES: RefCell<Vec<InstanceLatch>> = const { RefCell::new(Vec::new()) };
+pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
+    let slot = runtime.with_scope(|scope| {
+        LatchesSlot::new(scope).map_err(|_| "death recovery: WeakMap unavailable".to_string())
+    })?;
+    runtime.set_slot(Rc::new(slot));
+    Ok(())
 }
 
-fn with_latch<'js, R>(
-    scope: &crate::js_engine::Scope<'js>,
-    instance: &crate::js_engine::Obj<'js>,
-    f: impl FnOnce(&mut RecoveryLatch) -> R,
-) -> R {
-    LATCHES.with(|latches| {
-        let mut latches = latches.borrow_mut();
-        let index = latch_index(&mut latches, scope, instance);
-        f(&mut latches[index].latch)
-    })
-}
+impl LatchesSlot {
+    fn new<'js>(scope: &Scope<'js>) -> JsResult<'js, Self> {
+        let ctor = scope.global().get(scope, "WeakMap")?;
+        let prototype = scope.to_object(&ctor)?.get(scope, "prototype")?;
+        let prototype = scope.to_object(&prototype)?;
+        let method = |name| -> JsResult<'js, RootFn> {
+            let function = prototype
+                .get(scope, name)?
+                .as_fn()
+                .ok_or(Throw::Terminated)?;
+            Ok(RootFn::new(scope, function))
+        };
+        Ok(Self {
+            constructor: RootFn::new(scope, ctor.as_fn().ok_or(Throw::Terminated)?),
+            get: method("get")?,
+            set: method("set")?,
+            map: RefCell::default(),
+            selected: Cell::default(),
+        })
+    }
 
-/// The entry for `instance`, registering a fresh latch the first time.
-fn latch_index<'js>(
-    latches: &mut Vec<InstanceLatch>,
-    scope: &crate::js_engine::Scope<'js>,
-    instance: &crate::js_engine::Obj<'js>,
-) -> usize {
-    let found = latches.iter().position(|entry| {
-        entry
-            .instance
+    fn map<'js>(&self, scope: &Scope<'js>) -> JsResult<'js, Obj<'js>> {
+        if let Some(map) = self.map.borrow().as_ref() {
+            return map.open(scope).ok_or(Throw::Terminated);
+        }
+        let map = self
+            .constructor
             .open(scope)
-            .is_some_and(|obj| obj.strict_equals(instance))
-    });
-    found.unwrap_or_else(|| {
-        latches.push(InstanceLatch {
-            instance: crate::js_engine::RootObj::new(scope, instance.clone()),
-            latch: RecoveryLatch::default(),
-        });
-        latches.len() - 1
-    })
+            .ok_or(Throw::Terminated)?
+            .construct(scope, &[])?
+            .as_obj()
+            .ok_or(Throw::Terminated)?;
+        self.map.replace(Some(RootObj::new(scope, map.clone())));
+        Ok(map)
+    }
+}
+
+pub(crate) fn latch<'js>(
+    scope: &Scope<'js>,
+    instance: &Obj<'js>,
+) -> JsResult<'js, Rc<InstanceLatch>> {
+    let slot = scope.slot::<LatchesSlot>().ok_or(Throw::Terminated)?;
+    let map = slot.map(scope)?.into_val();
+    let key = instance.as_val();
+    let get = slot.get.open(scope).ok_or(Throw::Terminated)?;
+    let existing = get.call(scope, map.clone(), std::slice::from_ref(&key))?;
+    if let Some(select) = existing.as_fn() {
+        select.call(scope, scope.undefined(), &[])?;
+        return slot.selected.take().ok_or(Throw::Terminated);
+    }
+
+    let latch = Rc::new(InstanceLatch::default());
+    let saved = Rc::clone(&latch);
+    let select = scope.new_fn(move |scope, _| {
+        let slot = scope.slot::<LatchesSlot>().ok_or(Throw::Terminated)?;
+        slot.selected.set(Some(Rc::clone(&saved)));
+        Ok(scope.undefined())
+    })?;
+    let set = slot.set.open(scope).ok_or(Throw::Terminated)?;
+    set.call(scope, map, &[key, select.into_val()])?;
+    Ok(latch)
 }
 
 /// What `validate` read: whether a new death arrived, and the posted tile to
@@ -271,25 +316,18 @@ pub(crate) struct Observed {
 }
 
 /// `DeathRecovery.validate`'s first half: observe the posted chat for one task.
-pub(crate) fn observe<'js>(
-    scope: &crate::js_engine::Scope<'js>,
-    instance: &crate::js_engine::Obj<'js>,
-) -> Observed {
-    let (died, here, latched) = observed::with(|scene| observe_scene(scope, instance, scene));
+pub(crate) fn observe(latch: &InstanceLatch) -> Observed {
+    let (died, here, latched) = observed::with(|scene| observe_scene(latch, scene));
     Observed {
         died,
         check_from: here.filter(|_| due_while_idle(latched)),
     }
 }
 
-fn observe_scene<'js>(
-    scope: &crate::js_engine::Scope<'js>,
-    instance: &crate::js_engine::Obj<'js>,
-    scene: &observed::Scene,
-) -> (bool, Option<Tile>, bool) {
+fn observe_scene(latch: &InstanceLatch, scene: &observed::Scene) -> (bool, Option<Tile>, bool) {
     let session = scene.since_login();
     let lines = session.chat_lines().map(Vec::as_slice).unwrap_or_default();
-    let (died, latched) = with_latch(scope, instance, |latch| observe_latch(latch, lines));
+    let (died, latched) = observe_latch(&mut latch.0.borrow_mut(), lines);
     let here = session.here().map(|t| Tile {
         x: t.x,
         z: t.z,
@@ -308,23 +346,19 @@ fn due_while_idle(latched: bool) -> bool {
 }
 
 /// Frozen `this.died = false` (the caller then fires `onRecovered`).
-pub(crate) fn recover<'js>(
-    scope: &crate::js_engine::Scope<'js>,
-    instance: &crate::js_engine::Obj<'js>,
-) {
-    with_latch(scope, instance, RecoveryLatch::recover);
+pub(crate) fn recover(latch: &InstanceLatch) {
+    latch.0.borrow_mut().recover();
 }
 
 /// `return this.died`, while no recovery run is live.
-pub(crate) fn due<'js>(
-    scope: &crate::js_engine::Scope<'js>,
-    instance: &crate::js_engine::Obj<'js>,
-) -> bool {
-    due_while_idle(with_latch(scope, instance, |latch| latch.latched()))
+pub(crate) fn due(latch: &InstanceLatch) -> bool {
+    due_while_idle(latch.0.borrow().latched())
 }
 
-pub fn on_reset() {
-    LATCHES.with(|latches| latches.borrow_mut().clear());
+pub(crate) fn on_reset(runtime: &mut Runtime) {
+    if let Some(slot) = runtime.slot::<LatchesSlot>() {
+        slot.map.take();
+    }
 }
 
 /// One awaited frozen `DeathRecovery.execute`.

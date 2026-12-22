@@ -98,7 +98,7 @@ const CLIENT_FRAME_ACK_POLL: Duration = Duration::from_millis(100);
 pub(crate) const SETUP_TIMEOUT: Duration = Duration::from_secs(10);
 const VALIDATION_TIMEOUT: Duration = Duration::from_secs(2);
 const JOIN_TIMEOUT: Duration = Duration::from_secs(2);
-const ISOLATE_STACK: usize = 2 * 1024 * 1024;
+const ISOLATE_STACK: usize = 4 * 1024 * 1024;
 const MAX_HEAP: usize = 64 * 1024 * 1024;
 
 const PROJECTION_READERS: [&str; 3] = ["locBox", "overlayPosWorld", "projectAreaGameWorld"];

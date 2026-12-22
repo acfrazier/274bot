@@ -6,6 +6,7 @@
 //! - Writing: structs/maps -> `Object.create(null)`, sequences -> `Array`,
 //!   `None`/unit -> `null`, 64-bit integers outside `[-2^53+1, 2^53-1]` -> `BigInt`.
 
+use super::serde_budget::TraversalBudget;
 use super::serde_read::Reader;
 use super::serde_write::Writer;
 use super::{RootVal, Scope, Throw, Val};
@@ -97,7 +98,12 @@ pub(crate) fn from_js<'js, T: DeserializeOwned>(
     scope: &Scope<'js>,
     value: Val<'js>,
 ) -> Result<T, SerdeError> {
-    T::deserialize(Reader { scope, value })
+    let budget = TraversalBudget::new();
+    T::deserialize(Reader {
+        scope,
+        budget: &budget,
+        value,
+    })
 }
 
 /// Serialize `value` directly into a JS value.

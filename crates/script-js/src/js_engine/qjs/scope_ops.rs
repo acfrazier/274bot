@@ -117,8 +117,14 @@ impl<'js> Scope<'js> {
                   This(this): This<Value<'js>>,
                   Rest(args): Rest<Value<'js>>|
                   -> rquickjs::Result<Value<'js>> {
+                if !meta.live.borrow().contains(&ctx_key) {
+                    return Err(Exception::throw_type(&ctx, "inactive context"));
+                }
                 let mut inner_scope =
                     Scope::new(ctx.clone(), ctx_key, meta.clone(), loader.clone());
+                if !crate::machine::callback_allowed(&inner_scope) {
+                    return Err(Exception::throw_type(&ctx, "inactive context"));
+                }
                 let call_args = CallArgs::new(
                     Val::from_raw(this),
                     args.into_iter().map(Val::from_raw).collect(),
@@ -134,6 +140,42 @@ impl<'js> Scope<'js> {
         )
         .map_err(|e| self.error_to_throw(e))?;
         Ok(FnVal::from_raw(func))
+    }
+
+    /// Create a function whose first callback argument is `data`.
+    ///
+    /// The binding closure is the context's pristine data binder, built before
+    /// guest code ran (`intrinsics.rs`), so guest changes to `Function.prototype.call`,
+    /// array iterators, or `Array.prototype` indices cannot alter dispatch.
+    pub(crate) fn new_fn_with_data<F>(
+        &self,
+        data: Val<'js>,
+        callback: F,
+    ) -> JsResult<'js, FnVal<'js>>
+    where
+        F: for<'a> Fn(&mut Scope<'a>, Val<'a>, CallArgs<'a>) -> JsResult<'a, Val<'a>> + 'static,
+    {
+        let binder = self
+            .meta
+            .cped
+            .borrow()
+            .get(&self.ctx_key)
+            .map(|c| c.bind_data.clone())
+            .and_then(|p| p.restore(&self.ctx).ok())
+            .ok_or_else(|| self.type_error("data binder unavailable"))?;
+        let binder = FnVal::from_raw(binder);
+        let raw = self.new_fn(move |scope, args| {
+            let bound = args.get(scope, 0);
+            let mut rest = Vec::with_capacity(args.len().saturating_sub(1));
+            for i in 1..args.len() {
+                rest.push(args.get(scope, i));
+            }
+            callback(scope, bound, CallArgs::new(args.this(), rest))
+        })?;
+        let wrapped = binder.call(self, self.undefined(), &[raw.into_val(), data])?;
+        wrapped
+            .as_fn()
+            .ok_or_else(|| self.type_error("data binder did not return function"))
     }
 
     /// JavaScript `ToObject(val)` (boxes primitive values like strings/numbers;
@@ -193,26 +235,16 @@ impl<'js> Scope<'js> {
             return Ok(s);
         }
         let ctx_ptr = self.ctx.as_raw().as_ptr();
-        // SAFETY: `ctx_ptr` and `val.0.as_raw()` are live for `'js`. Every
-        // allocated JSValue/C-string is freed before returning.
+        // SAFETY: `ctx_ptr` and `val.0.as_raw()` are live for `'js`; `js_str`
+        // is an owned JSValue freed before returning.
         unsafe {
             let js_str = rquickjs::qjs::JS_ToString(ctx_ptr, val.0.as_raw());
             if rquickjs::qjs::JS_IsException(js_str) {
                 return Err(self.error_to_throw(QjsError::Exception));
             }
-            let mut len: rquickjs::qjs::size_t = 0;
-            let c_ptr = rquickjs::qjs::JS_ToCStringLen2(ctx_ptr, &mut len, js_str, false);
-            let out = if c_ptr.is_null() {
-                rquickjs::qjs::JS_FreeValue(ctx_ptr, js_str);
-                return Err(self.error_to_throw(QjsError::Exception));
-            } else {
-                let bytes = std::slice::from_raw_parts(c_ptr.cast::<u8>(), len as usize);
-                let s = String::from_utf8_lossy(bytes).into_owned();
-                rquickjs::qjs::JS_FreeCString(ctx_ptr, c_ptr);
-                s
-            };
+            let out = super::values::lossy_string(&self.ctx, js_str);
             rquickjs::qjs::JS_FreeValue(ctx_ptr, js_str);
-            Ok(out)
+            out.ok_or_else(|| self.error_to_throw(QjsError::Allocation))
         }
     }
 
@@ -307,6 +339,10 @@ impl<'js> Scope<'js> {
         max_bytes: usize,
         fill: impl FnOnce(&mut [u8]) -> Result<(), String>,
     ) -> Result<TypedArrayFill, String> {
+        // SAFETY: `JS_IsImmutableArrayBuffer` reads the buffer's class flag only.
+        if unsafe { rquickjs::qjs::JS_IsImmutableArrayBuffer(buf) } != 0 {
+            return Err("typed array backing ArrayBuffer is immutable".to_owned());
+        }
         if byte_length > max_bytes {
             return Ok(TypedArrayFill::QuotaExceeded { byte_length });
         }

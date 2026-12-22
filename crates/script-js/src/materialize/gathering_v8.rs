@@ -3,7 +3,7 @@
 //! The shim only maps public names to this callback. Location rows remain
 //! caller-owned JS values, and each exported helper makes one native call.
 
-use super::callback_v8::{self as cb, CallArgs, JsResult, RootVal, Scope, Val};
+use super::callback_v8::{self as cb, CallArgs, JsResult, Scope, Val};
 use crate::gather_locations::{
     self, Axis, Resolution, Resolver, AUTO_LEGACY, DEFAULT_BOOTH_NAME, DEFAULT_BOOTH_OP,
     DEFAULT_CAMP_RADIUS, DEFAULT_CHASE_RADIUS, MAP_SQUARE, NONE_LEGACY, USE_CLOSEST,
@@ -230,11 +230,10 @@ fn filtered_same_square<'js>(
     start_tile: &Val<'js>,
 ) -> JsResult<'js, Val<'js>> {
     let filter = cb::get(scope, table, "filter")?;
-    let start_tile = RootVal::new(scope, start_tile.clone());
     let predicate = scope
-        .new_fn(move |scope, args| {
+        .new_fn_with_data(start_tile.clone(), |scope, start_tile, args| {
             let spot = cb::get(scope, &args.get(scope, 0), "spot")?;
-            let same = same_map_square(scope, &start_tile.open(scope), &spot)?;
+            let same = same_map_square(scope, &start_tile, &spot)?;
             Ok(scope.bool(same))
         })?
         .into_val();
@@ -325,13 +324,12 @@ fn find_named_row<'js>(
     normalized: &Val<'js>,
 ) -> JsResult<'js, Option<Val<'js>>> {
     let find = cb::get(scope, table, "find")?;
-    let normalized = RootVal::new(scope, normalized.clone());
     let predicate = scope
-        .new_fn(move |scope, args| {
+        .new_fn_with_data(normalized.clone(), |scope, normalized, args| {
             let name = cb::get(scope, &args.get(scope, 0), "name")?;
             let to_lower_case = cb::get(scope, &name, "toLowerCase")?;
             let lowered = cb::call(scope, &to_lower_case, name, &[], "toLowerCase")?;
-            Ok(scope.bool(lowered.strict_equals(&normalized.open(scope))))
+            Ok(scope.bool(lowered.strict_equals(&normalized)))
         })?
         .into_val();
     let found = cb::call(scope, &find, table.clone(), &[predicate], "find")?;

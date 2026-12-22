@@ -304,7 +304,7 @@ fn install_carrier(runtime: &mut Runtime, interact_gate_enabled: bool) -> Result
 
 /// Clears the bridge state a failed wire may have left behind.
 fn clear_wire_failure(runtime: &mut Runtime) {
-    crate::runtime::bindings::event_callbacks::clear_all();
+    crate::runtime::bindings::event_callbacks::clear_all(runtime);
     super::super::lifecycle_v8::clear_all(runtime);
     super::super::activity_v8::clear_all(runtime);
 }

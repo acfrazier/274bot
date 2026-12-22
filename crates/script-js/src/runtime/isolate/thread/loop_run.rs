@@ -105,7 +105,7 @@ impl LoopState {
         crate::compat::cake_stall::on_reset();
         crate::scene::walk_wait::on_reset();
         crate::scene::inspect_wait::on_reset();
-        crate::compat::death_recovery::on_reset();
+        crate::compat::death_recovery::on_reset(&mut self.runtime);
         crate::machine::on_reset();
         crate::hunt::fight::on_reset();
         crate::hunt::lair::on_reset();

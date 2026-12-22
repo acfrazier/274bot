@@ -5,6 +5,7 @@ use super::engine::{Engine, InterruptHandle};
 use super::isolate::{wire_card, CardWireFailure, IsolateLoad, LoadIsolateError};
 use super::module_loader::ModuleSource;
 use super::v8_runtime::{JsError, Runtime};
+use crate::machine::PooledMachines;
 use crate::materialize::lineage_v8;
 use parking_lot::Mutex;
 use std::cell::Cell;
@@ -36,18 +37,25 @@ impl From<JsError> for SlotError {
     }
 }
 
+impl From<JsError> for CardWireFailure {
+    fn from(error: JsError) -> Self {
+        Self {
+            heap_exhausted: error == JsError::HeapExhausted,
+            message: error.to_string(),
+        }
+    }
+}
+
 /// One slot of a pool, by the order the pool opened it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ContextId(u64);
 
-/// What the pool's termination requests are aimed at.
 #[derive(Default)]
 struct Fenced {
     calling: Option<ContextId>,
     armed: bool,
 }
 
-/// Aims termination at one slot under one mutex.
 struct Fence {
     interrupt: InterruptHandle,
     state: Mutex<Fenced>,
@@ -121,16 +129,19 @@ impl SharedV8Pool {
         let id = ContextId(self.opened.get() + 1);
         self.opened.set(id.0);
         let _call = self.fence.call(id);
-        let runtime = Runtime::open(Rc::clone(&self.engine)).map_err(|err| {
+        let mut runtime = Runtime::open(Rc::clone(&self.engine)).map_err(|err| {
             if self.engine.heap().exhausted() {
                 SlotError::HeapExhausted
             } else {
                 SlotError::Script(err)
             }
         })?;
+        let machines = Rc::new(PooledMachines::new());
+        runtime.set_slot(Rc::clone(&machines));
         Ok(V8ContextSlot {
             id,
             fence: Arc::clone(&self.fence),
+            machines,
             runtime,
         })
     }
@@ -156,6 +167,7 @@ impl SharedV8Pool {
 pub struct V8ContextSlot {
     id: ContextId,
     fence: Arc<Fence>,
+    machines: Rc<PooledMachines>,
     runtime: Runtime,
 }
 
@@ -165,11 +177,27 @@ impl V8ContextSlot {
         self.id
     }
 
+    fn enter<R, E: From<JsError>>(
+        &mut self,
+        call: impl FnOnce(&mut Runtime) -> Result<R, E>,
+    ) -> Result<R, E> {
+        let _call = self.fence.call(self.id);
+        let _machines = Rc::clone(&self.machines).enter();
+        let result = call(&mut self.runtime);
+        if result.is_err() && !self.runtime.heap_exhausted() && !self.fence.state.lock().armed {
+            if let Err(fatal @ (JsError::Terminated | JsError::HeapExhausted)) =
+                lineage_v8::enter_root(&mut self.runtime, Runtime::checkpoint)
+            {
+                return Err(fatal.into());
+            }
+        }
+        result
+    }
+
     /// Evaluate `source` as a classic script in the slot's global scope and
     /// read its completion value. A promise is read through.
     pub fn eval(&mut self, source: &str) -> Result<serde_json::Value, SlotError> {
-        let _call = self.fence.call(self.id);
-        Ok(lineage_v8::eval(&mut self.runtime, source)?)
+        self.enter(|runtime| Ok(lineage_v8::eval(runtime, source)?))
     }
 
     /// Load ES modules into the slot: each of `side` in order, then `main`.
@@ -178,25 +206,19 @@ impl V8ContextSlot {
         side: &[ModuleSource],
         main: &ModuleSource,
     ) -> Result<(), SlotError> {
-        let _call = self.fence.call(self.id);
-        Ok(lineage_v8::load_modules(&mut self.runtime, side, main)?)
+        self.enter(|runtime| Ok(lineage_v8::load_modules(runtime, side, main)?))
     }
 
     /// Drain the slot's microtask queue and report what the last turn left uncaught.
     pub fn checkpoint(&mut self) -> Result<(), SlotError> {
-        let _call = self.fence.call(self.id);
-        Ok(lineage_v8::enter_root(
-            &mut self.runtime,
-            Runtime::checkpoint,
-        )?)
+        self.enter(|runtime| Ok(lineage_v8::enter_root(runtime, Runtime::checkpoint)?))
     }
 }
 
 impl V8ContextSlot {
     /// Load one run of a card into the slot.
     pub(super) fn wire_card(&mut self, load: IsolateLoad) -> Result<(), CardWireFailure> {
-        let _call = self.fence.call(self.id);
-        wire_card(&mut self.runtime, load)
+        self.enter(|runtime| wire_card(runtime, load))
     }
 }
 

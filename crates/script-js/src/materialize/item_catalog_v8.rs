@@ -1,6 +1,6 @@
 //! Typed materialization of catalog item facts and skill-eligible selection.
 
-use super::callback_v8::{self as cb, CallArgs, JsResult, RootVal, Scope, Val};
+use super::callback_v8::{self as cb, CallArgs, JsResult, Scope, Val};
 use crate::runtime::v8_runtime::Runtime;
 use api::contains_ignore_ascii_case;
 
@@ -219,10 +219,9 @@ fn ingredient_index<'a>(
 }
 
 fn eligible_items<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
-    let skill_level = RootVal::new(scope, args.get(scope, 1));
-    let selected = RootVal::new(scope, args.get(scope, 2));
-    let filter = scope.new_fn(move |scope, fargs| {
-        let matched = matches_selection(scope, &fargs, &skill_level, &selected)?;
+    let data = scope.new_array_from(&[args.get(scope, 1), args.get(scope, 2)])?;
+    let filter = scope.new_fn_with_data(data.into_val(), |scope, bound, fargs| {
+        let matched = matches_selection(scope, &fargs, &bound)?;
         Ok(scope.bool(matched))
     })?;
     let compare = scope.new_fn(by_level)?;
@@ -240,16 +239,15 @@ fn eligible_items<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<
 fn matches_selection<'js>(
     scope: &Scope<'js>,
     args: &CallArgs<'js>,
-    skill_level_root: &RootVal,
-    selected_root: &RootVal,
+    bound: &Val<'js>,
 ) -> JsResult<'js, bool> {
     let item = args.get(scope, 0);
     let level = cb::get(scope, &item, "level")?;
-    let skill_level = skill_level_root.open(scope);
+    let skill_level = cb::get_index(scope, bound, 0)?;
     if !cb::le(scope, level, skill_level)? {
         return Ok(false);
     }
-    let selected = selected_root.open(scope);
+    let selected = cb::get_index(scope, bound, 1)?;
     let len = cb::array_length(scope, &selected)?;
     if len == 0 {
         return Ok(true);

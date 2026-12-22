@@ -51,13 +51,17 @@ pub(super) fn registry_callback<'js>(
 
 /// `list`: every registered metadata object, in registration order.
 fn list_entries<'js>(scope: &mut Scope<'js>, state: &RegistryState) -> JsResult<'js, Val<'js>> {
-    let entries = state.entries.borrow();
-    i32::try_from(entries.len())
-        .map_err(|_| cb::type_error(scope, "ScriptRegistry has too many entries"))?;
-    let values = scope.new_array()?;
-    for (index, entry) in entries.iter().enumerate() {
+    let len = state.entries.borrow().len();
+    i32::try_from(len).map_err(|_| cb::type_error(scope, "ScriptRegistry has too many entries"))?;
+    let values = scope
+        .new_array()?
+        .into_val()
+        .as_obj()
+        .ok_or_else(|| cb::type_error(scope, "ScriptRegistry list allocation failed"))?;
+    for index in 0..len {
+        let metadata = state.entries.borrow()[index].metadata.open(scope);
         values
-            .set(scope, index, entry.metadata.open(scope))
+            .create_data_property(scope, &index.to_string(), metadata)
             .map_err(|error| {
                 allocation_error(
                     scope,

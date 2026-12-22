@@ -2,7 +2,7 @@
 use super::cook::cook_roster;
 use super::tiles::origin;
 use crate::compat::cook_locations::{self};
-use crate::materialize::callback_v8::{self, CallArgs, JsResult, RootVal, Scope, Throw, Val};
+use crate::materialize::callback_v8::{self, CallArgs, JsResult, Scope, Throw, Val};
 use crate::materialize::value_v8;
 use crate::scene::bank_select;
 use serde_json::json;
@@ -29,9 +29,8 @@ pub(super) fn find_cook_location<'js>(
     } else {
         scope.new_array()?.into_val()
     };
-    let wanted = RootVal::new(scope, wanted);
     let predicate = scope
-        .new_fn(move |scope, args| cook_location_matches(scope, &args, &wanted))?
+        .new_fn_with_data(wanted, cook_location_matches)?
         .into_val();
     let found = callback_v8::call_method(scope, &locations, "find", &[predicate], "locs.find")?;
     Ok(if callback_v8::truthy(&found) {
@@ -54,9 +53,9 @@ fn call_string<'js>(
 }
 
 fn cook_location_matches<'js>(
-    scope: &Scope<'js>,
-    args: &CallArgs<'js>,
-    wanted: &RootVal,
+    scope: &mut Scope<'js>,
+    wanted: Val<'js>,
+    args: CallArgs<'js>,
 ) -> JsResult<'js, Val<'js>> {
     let location = args.get(scope, 0);
     if !callback_v8::truthy(&location) {
@@ -72,7 +71,7 @@ fn cook_location_matches<'js>(
         &[],
         "String(l.name).toLowerCase",
     )?;
-    Ok(scope.bool(name.strict_equals(&wanted.open(scope))))
+    Ok(scope.bool(name.strict_equals(&wanted)))
 }
 
 pub(super) fn nearest_cook_surface<'js>(

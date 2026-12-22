@@ -1,6 +1,7 @@
-//! One per-isolate registry for compat event listeners and native event delivery.
+//! One per-context registry for compat event listeners and native event delivery.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -37,8 +38,18 @@ impl Default for Registry {
     }
 }
 
-thread_local! {
-    static REGISTRY: RefCell<Registry> = RefCell::new(Registry::default());
+impl Drop for Registry {
+    fn drop(&mut self) {
+        if let Some(interest) = &self.frame_interest {
+            interest.store(0, Ordering::Relaxed);
+        }
+    }
+}
+
+fn registry<'js>(scope: &Scope<'js>) -> JsResult<'js, Rc<RefCell<Registry>>> {
+    scope
+        .slot::<RefCell<Registry>>()
+        .ok_or_else(|| scope.type_error("event registry unavailable"))
 }
 
 /// Install the native event bindings into one runtime.
@@ -46,12 +57,12 @@ pub(crate) fn install(
     runtime: &mut Runtime,
     frame_interest: Arc<AtomicUsize>,
 ) -> Result<(), String> {
-    clear_all();
-    REGISTRY.with(|registry| {
-        let mut registry = registry.borrow_mut();
-        registry.frame_interest = Some(frame_interest);
-        registry.next_id = 1;
-    });
+    runtime.set_slot(Rc::new(RefCell::new(Registry {
+        listeners: Vec::new(),
+        next_id: 1,
+        dispatch_depth: 0,
+        frame_interest: Some(frame_interest),
+    })));
 
     let result = (|| {
         callback_v8::install(runtime, "__rs2b0t_native_event_on", on)?;
@@ -66,74 +77,73 @@ pub(crate) fn install(
         Ok(())
     })();
     if result.is_err() {
-        clear_all();
+        clear_all(runtime);
     }
     result
 }
 
 /// Retain a callback unless the event/callback pair already exists.
-pub(crate) fn add_callback<'js>(
+fn add_callback<'js>(
     scope: &mut Scope<'js>,
     event: &'static str,
     callback: Val<'js>,
-) -> u32 {
+) -> JsResult<'js, u32> {
     let is_frame = event == "frame";
     let activity_id = lineage_v8::current_activity_id(scope);
-    REGISTRY.with(|registry| {
-        let mut registry = registry.borrow_mut();
-        if let Some(existing) = registry
-            .listeners
-            .iter()
-            .flatten()
-            .find(|listener| pair_matches(scope, listener, event, &callback))
-        {
-            return existing.id;
-        }
+    let state = registry(scope)?;
+    let mut registry = state.borrow_mut();
+    if let Some(existing) = registry
+        .listeners
+        .iter()
+        .flatten()
+        .find(|listener| pair_matches(scope, listener, event, &callback))
+    {
+        return Ok(existing.id);
+    }
 
-        let id = allocate_id(&mut registry);
-        let listener = Listener {
-            id,
-            event,
-            callback: RootVal::new(scope, callback),
-            activity_id,
-            is_frame,
-        };
-        registry.listeners.push(Some(listener));
-        if is_frame {
-            if let Some(interest) = &registry.frame_interest {
-                interest.fetch_add(1, Ordering::Relaxed);
-            }
+    let id = allocate_id(&mut registry);
+    registry.listeners.push(Some(Listener {
+        id,
+        event,
+        callback: RootVal::new(scope, callback),
+        activity_id,
+        is_frame,
+    }));
+    if is_frame {
+        if let Some(interest) = &registry.frame_interest {
+            interest.fetch_add(1, Ordering::Relaxed);
         }
-        id
-    })
+    }
+    Ok(id)
 }
 
-/// Remove one callback by its registration id.
-pub(crate) fn remove_callback(id: u32) {
-    REGISTRY.with(|registry| {
-        let mut registry = registry.borrow_mut();
-        let Some(index) = index_of_id(&registry, id) else {
-            return;
-        };
+fn remove_callback<'js>(scope: &Scope<'js>, id: u32) -> JsResult<'js, ()> {
+    let state = registry(scope)?;
+    let mut registry = state.borrow_mut();
+    if let Some(index) = index_of_id(&registry, id) {
         remove_at(&mut registry, index);
         compact_if_idle(&mut registry);
-    });
+    }
+    Ok(())
 }
 
 /// Remove the event/callback pair used by `events.off`.
-pub(crate) fn remove_callback_for<'js>(scope: &Scope<'js>, event: &str, callback: &Val<'js>) {
-    REGISTRY.with(|registry| {
-        let mut registry = registry.borrow_mut();
-        let Some(index) = registry.listeners.iter().position(|entry| {
-            entry
-                .as_ref()
-                .is_some_and(|listener| pair_matches(scope, listener, event, callback))
-        }) else {
-            return;
-        };
+fn remove_callback_for<'js>(
+    scope: &Scope<'js>,
+    event: &str,
+    callback: &Val<'js>,
+) -> JsResult<'js, ()> {
+    let state = registry(scope)?;
+    let mut registry = state.borrow_mut();
+    if let Some(index) = registry.listeners.iter().position(|entry| {
+        entry
+            .as_ref()
+            .is_some_and(|listener| pair_matches(scope, listener, event, callback))
+    }) {
         remove_at(&mut registry, index);
         compact_if_idle(&mut registry);
-    });
+    }
+    Ok(())
 }
 
 /// Deliver a no-argument event to all listeners in registration order.
@@ -141,27 +151,11 @@ pub(crate) fn emit_no_args(runtime: &mut Runtime, event: &str) -> Result<(), Str
     runtime.with_scope(|scope| emit_value(scope, event, None))
 }
 
-/// Drop every callback after one loaded script stops while retaining the
-/// per-isolate frame-interest handle for a later Load in the same isolate.
-pub(crate) fn clear_listeners() {
-    REGISTRY.with(|registry| {
-        let mut registry = registry.borrow_mut();
-        registry.listeners.clear();
-        if let Some(interest) = &registry.frame_interest {
-            interest.store(0, Ordering::Relaxed);
-        }
-    });
-}
-
-/// Drop every callback before its isolate is destroyed.
-pub(crate) fn clear_all() {
-    clear_listeners();
-    REGISTRY.with(|registry| {
-        let mut registry = registry.borrow_mut();
-        registry.next_id = 1;
-        registry.dispatch_depth = 0;
-        registry.frame_interest.take();
-    });
+/// Release the stopping script's listeners before its other host state.
+pub(crate) fn clear_all(runtime: &mut Runtime) {
+    if let Some(state) = runtime.slot::<RefCell<Registry>>() {
+        state.replace(Registry::default());
+    }
 }
 
 const EVENT_NAMES: [&str; 8] = [
@@ -185,7 +179,7 @@ fn on<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js
     let event = supported_event(&args.get(scope, 0))
         .ok_or_else(|| scope.type_error("events.on: unsupported event name"))?;
     let callback = args.get(scope, 1);
-    let id = add_callback(scope, event, callback);
+    let id = add_callback(scope, event, callback)?;
     Ok(scope.num(f64::from(id)))
 }
 
@@ -198,10 +192,10 @@ fn bot_on<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val
     }
     let event = supported_event(&args.get(scope, 1))
         .ok_or_else(|| scope.type_error("events.on: unsupported event name"))?;
-    let id = add_callback(scope, event, callback);
+    let id = add_callback(scope, event, callback)?;
     let unsubscribe = scope
         .new_fn(move |scope, _| {
-            remove_callback(id);
+            remove_callback(scope, id)?;
             Ok(scope.undefined())
         })
         .map_err(|_| scope.type_error("events.on: unsubscribe function"))?;
@@ -236,10 +230,10 @@ fn off<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'j
     let first = args.get(scope, 0);
     if args.len() > 1 {
         if let Some(event) = supported_event(&first) {
-            remove_callback_for(scope, event, &args.get(scope, 1));
+            remove_callback_for(scope, event, &args.get(scope, 1))?;
         }
     } else if let Some(id) = callback_id(&first) {
-        remove_callback(id);
+        remove_callback(scope, id)?;
     }
     Ok(scope.undefined())
 }
@@ -287,12 +281,14 @@ fn emit_value<'js>(
     let has_payload = scope.bool(payload.is_some());
     let payload = payload.unwrap_or_else(|| scope.undefined());
     let mut index = 0;
-    let _dispatch = DispatchGuard::enter();
+    let state = registry(scope).map_err(|_| "event registry unavailable")?;
+    let _dispatch = DispatchGuard::enter(&state);
     loop {
         if crate::runtime::engine::heap_exhausted(scope) {
             return Err("event listeners skipped: heap exhausted".to_string());
         }
-        let Some((callback, activity_id)) = next_listener_for(&mut index, scope, event) else {
+        let Some((callback, activity_id)) = next_listener_for(&state, &mut index, scope, event)
+        else {
             break;
         };
         invoke_listener(
@@ -308,24 +304,23 @@ fn emit_value<'js>(
 /// Advance past the next matching listener. Release the registry borrow
 /// before calling JS: the callback may change the remaining listeners.
 fn next_listener_for<'js>(
+    state: &RefCell<Registry>,
     index: &mut usize,
     scope: &Scope<'js>,
     event: &str,
 ) -> Option<(Val<'js>, Option<lineage_v8::ActivityId>)> {
-    REGISTRY.with(|registry| {
-        let registry = registry.borrow();
-        while *index < registry.listeners.len() {
-            let current = *index;
-            *index += 1;
-            let Some(listener) = registry.listeners[current].as_ref() else {
-                continue;
-            };
-            if listener.event == event {
-                return Some((listener.callback.open(scope), listener.activity_id));
-            }
+    let registry = state.borrow();
+    while *index < registry.listeners.len() {
+        let current = *index;
+        *index += 1;
+        let Some(listener) = registry.listeners[current].as_ref() else {
+            continue;
+        };
+        if listener.event == event {
+            return Some((listener.callback.open(scope), listener.activity_id));
         }
-        None
-    })
+    }
+    None
 }
 
 fn invoke_listener<'js>(
@@ -400,23 +395,19 @@ fn compact_if_idle(registry: &mut Registry) {
     }
 }
 
-struct DispatchGuard;
+struct DispatchGuard<'a>(&'a RefCell<Registry>);
 
-impl DispatchGuard {
-    fn enter() -> Self {
-        REGISTRY.with(|registry| registry.borrow_mut().dispatch_depth += 1);
-        Self
+impl<'a> DispatchGuard<'a> {
+    fn enter(state: &'a RefCell<Registry>) -> Self {
+        state.borrow_mut().dispatch_depth += 1;
+        Self(state)
     }
 }
 
-impl Drop for DispatchGuard {
+impl Drop for DispatchGuard<'_> {
     fn drop(&mut self) {
-        REGISTRY.with(|registry| {
-            let mut registry = registry.borrow_mut();
-            registry.dispatch_depth = registry.dispatch_depth.saturating_sub(1);
-            if registry.dispatch_depth == 0 {
-                registry.listeners.retain(Option::is_some);
-            }
-        });
+        let mut registry = self.0.borrow_mut();
+        registry.dispatch_depth -= 1;
+        compact_if_idle(&mut registry);
     }
 }
