@@ -228,8 +228,6 @@ pub(super) struct SlotTickInput<'a> {
     pub(super) wake: ObserveWake,
     pub(super) isolate_hold: bool,
     pub(super) walk_permissions: Option<script::native::WalkPermissions>,
-    #[cfg(any(feature = "js", feature = "luau"))]
-    pub(super) bank_selection: script::native::snapshot_source::BankSelectionInput,
     pub(super) nav: Option<&'a nav_planner::contract::NavLease>,
 }
 

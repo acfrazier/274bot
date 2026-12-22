@@ -26,6 +26,10 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+#[cfg(all(test, feature = "js"))]
+#[path = "bank_tests.rs"]
+mod bank_tests;
+
 /// Why observe dispatches script work in this frame, and so what the surface
 /// does for it. `Tick` has precedence over `Evidence` over `SeatAnswer`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -315,8 +319,6 @@ fn dispatch_cheats_after_actions(
 /// What the settle phase of one slot observe hands to its tick and post-tick phases.
 struct ObservedSlot {
     nav: Option<nav_planner::contract::NavLease>,
-    #[cfg(any(feature = "js", feature = "luau"))]
-    bank_selection: script::native::snapshot_source::BankSelectionInput,
     prayer_cleanup_hold: bool,
     recovery_hold: bool,
     host_results_dirty: bool,
@@ -335,7 +337,7 @@ fn observe_script_slot(
     let work_tick_consumed = run_observed_tick(frame, driver, snapshot, slot, pass, &phase);
     #[cfg(not(feature = "memory-profile"))]
     run_observed_tick(frame, driver, snapshot, slot, pass, &phase);
-    finish_observed_slot(frame, driver, snapshot, slot, pass, &phase);
+    finish_observed_slot(frame, driver, snapshot, slot, pass, phase);
     #[cfg(feature = "memory-profile")]
     {
         work_tick_consumed
@@ -385,8 +387,6 @@ fn settle_observed_slot(
     refresh_walk_permissions(frame, snapshot, slot, pass, wake);
     ObservedSlot {
         nav,
-        #[cfg(any(feature = "js", feature = "luau"))]
-        bank_selection,
         prayer_cleanup_hold,
         recovery_hold,
         host_results_dirty,
@@ -532,8 +532,6 @@ fn run_observed_tick(
         wake: phase.wake,
         isolate_hold: frame.hold || phase.recovery_hold || phase.prayer_cleanup_hold,
         walk_permissions: pass.walk_permissions,
-        #[cfg(any(feature = "js", feature = "luau"))]
-        bank_selection: phase.bank_selection,
         nav: phase.nav.as_ref(),
     };
     #[cfg(feature = "memory-profile")]
@@ -565,7 +563,7 @@ fn finish_observed_slot(
     snapshot: &SnapshotArgument<'_>,
     slot: &mut SlotScript,
     pass: &mut ObservePassState,
-    phase: &ObservedSlot,
+    phase: ObservedSlot,
 ) {
     pass.child_rows = step_guardian_fight_child(
         frame,
@@ -589,6 +587,26 @@ fn finish_observed_slot(
         phase.prayer_cleanup_hold,
         pass,
     );
+    #[cfg(feature = "js")]
+    if frame.up
+        && frame.tick != 0
+        && !frame.hold
+        && !frame.ours
+        && !phase.prayer_cleanup_hold
+        && !phase.recovery_hold
+        && !slot.watchdog().holds_script_actions()
+        && slot.bank_input_pending()
+        && slot.surface_input_delivery() == script::surface::InputDelivery::Posted
+    {
+        if phase.wake == ObserveWake::None {
+            refresh_walk_permissions(frame, snapshot, slot, pass, ObserveWake::SeatAnswer);
+        }
+        let incoming = ObservedSlot {
+            wake: ObserveWake::SeatAnswer,
+            ..phase
+        };
+        run_observed_tick(frame, driver, snapshot, slot, pass, &incoming);
+    }
     record_post_observe(frame, slot, journal_wall_now, pass);
 }
 

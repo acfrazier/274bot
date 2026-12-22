@@ -14,6 +14,9 @@ mod row_poll;
 mod row_start;
 #[path = "bank/selection.rs"]
 mod selection;
+#[cfg(test)]
+#[path = "bank/tests.rs"]
+mod tests;
 #[path = "bank/tick.rs"]
 mod tick;
 

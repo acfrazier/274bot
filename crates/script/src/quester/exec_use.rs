@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 const MAX_ACTION_RETRIES: u8 = 6;
 const MISSING_TARGET_TICKS: u64 = 45;
+const MISSING_REPEAT_NPC_TICKS: u64 = 150;
 
 pub struct UseExec {
     pub item: String,
@@ -240,7 +241,12 @@ impl UseExec {
             if self.skip_if_missing && now.saturating_sub(arrived) >= 4 {
                 return Ok(StepPoll::Done);
             }
-            if now.saturating_sub(arrived) >= MISSING_TARGET_TICKS {
+            let missing_limit = if self.target_kind == TargetKind::Npc && self.repeat == Some(0) {
+                MISSING_REPEAT_NPC_TICKS
+            } else {
+                MISSING_TARGET_TICKS
+            };
+            if now.saturating_sub(arrived) >= missing_limit {
                 let target = self.target.as_deref().unwrap_or("target");
                 let held = source_item_count(selected, &self.item, &snapshot);
                 let detail = if held <= 0 {

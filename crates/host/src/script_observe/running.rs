@@ -175,8 +175,7 @@ fn tick_held_isolate(
     {}
 }
 
-/// Post the posted isolate's snapshot page ahead of the tick, unless this
-/// wake is a seat answer (its page posts after its poll).
+/// Capture a posted page just before the corresponding isolate wake.
 #[cfg(feature = "js")]
 fn post_posted_tick_page(
     frame: &ObserveFrame<'_>,
@@ -184,10 +183,7 @@ fn post_posted_tick_page(
     slot: &mut SlotScript,
     tick_input: &SlotTickInput<'_>,
 ) {
-    if tick_input.wake != ObserveWake::SeatAnswer
-        && slot.surface_active()
-        && matches!(slot.surface_input_delivery(), InputDelivery::Posted)
-    {
+    if slot.surface_active() && matches!(slot.surface_input_delivery(), InputDelivery::Posted) {
         let wake_waits = tick_input.wake == ObserveWake::Evidence;
         post_surface_page(
             frame,
@@ -208,7 +204,9 @@ pub(super) fn tick_running_slot(
     wrote: &mut bool,
 ) -> WorkOracleTickConsumed {
     #[cfg(feature = "js")]
-    post_posted_tick_page(frame, snapshot, slot, tick_input);
+    if tick_input.isolate_hold || tick_input.wake == ObserveWake::Evidence {
+        post_posted_tick_page(frame, snapshot, slot, tick_input);
+    }
     if tick_input.isolate_hold {
         return tick_held_isolate(frame, driver, snapshot, slot, tick_input, wrote);
     }
@@ -314,6 +312,11 @@ fn dispatch_wake(
                 } else {
                     #[cfg(feature = "memory-profile")]
                     let native_dispatch = !slot.surface_active() && slot.native_run().is_some();
+                    #[cfg(feature = "js")]
+                    slot.on_game_tick_posted(ctx, |slot| {
+                        post_posted_tick_page(frame, snapshot, slot, tick_input);
+                    });
+                    #[cfg(not(feature = "js"))]
                     slot.on_game_tick(ctx);
                     #[cfg(feature = "memory-profile")]
                     {

@@ -27,6 +27,30 @@ use crate::slot_loop::{FrameIo, SlotLoop, SlotLoopWiring};
 use crate::slot_phases as phases;
 use crate::Host;
 
+#[cfg(windows)]
+struct FrameTimer;
+
+#[cfg(windows)]
+impl FrameTimer {
+    fn request() -> Option<Self> {
+        // SAFETY: The API takes a millisecond period and no pointers. Only a
+        // successful request needs a matching release.
+        if unsafe { windows_sys::Win32::Media::timeBeginPeriod(1) } == 0 {
+            Some(Self)
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for FrameTimer {
+    fn drop(&mut self) {
+        // SAFETY: Each guard owns one successful request for this same period.
+        unsafe { windows_sys::Win32::Media::timeEndPeriod(1) };
+    }
+}
+
 /// Title frames for a logged-out slot whose owner waits outside
 /// [`Host::run_client`]: the login FIFO, a retry backoff (the 60 s code-5
 /// cooldown included) or a transfer countdown. Each frame is the pump's own
@@ -461,6 +485,8 @@ impl Host {
         let mut busy = true;
         let mut socket_stalled = false;
         let mut slept = Duration::ZERO;
+        #[cfg(windows)]
+        let _frame_timer = FrameTimer::request();
         capacity::begin_services(client.api_gens().player_info);
         loop {
             if probe(client) {

@@ -275,6 +275,15 @@ impl BankRow {
         }
     }
 
+    fn poll_started(&mut self, job: Job, cx: &ActionContext<'_>) -> PollStep {
+        self.job = job;
+        if matches!(self.job, Job::Wait(_)) || cx.may_continue_this_tick() {
+            PollStep::Continue
+        } else {
+            PollStep::Pending
+        }
+    }
+
     pub(super) fn poll_start(
         &mut self,
         request: BankSeatArgs,
@@ -303,10 +312,7 @@ impl BankRow {
                 hooks: Arc::clone(&self.hooks),
             };
             return match actions.begin::<Sort>(args, cx) {
-                Ok(handle) => {
-                    self.job = Job::Sort(handle);
-                    PollStep::Pending
-                }
+                Ok(handle) => self.poll_started(Job::Sort(handle), cx),
                 Err(error) => PollStep::Ready(Err(error)),
             };
         }
@@ -342,10 +348,7 @@ impl BankRow {
             actions.begin::<Transfer>(args, cx).map(Job::Transfer)
         };
         match started {
-            Ok(job) => {
-                self.job = job;
-                PollStep::Pending
-            }
+            Ok(job) => self.poll_started(job, cx),
             Err(error) => PollStep::Ready(Err(error)),
         }
     }
@@ -361,10 +364,7 @@ impl BankRow {
             return PollStep::Pending;
         }
         match actions.begin::<Opening>(args.clone(), cx) {
-            Ok(handle) => {
-                self.job = Job::Opening { handle, args };
-                PollStep::Pending
-            }
+            Ok(handle) => self.poll_started(Job::Opening { handle, args }, cx),
             Err(ActionError::BudgetExhausted | ActionError::Held) => {
                 PollStep::Ready(Err(ActionError::BudgetExhausted))
             }

@@ -247,20 +247,11 @@ impl Transfer {
                 let Phase::Deposit(deposit) = &mut self.phase else {
                     return Err(unavailable(CALLBACK_ERROR));
                 };
-                let DepositPhase::Match {
-                    index,
-                    asked: Some(asked),
-                    predicate_hit: None,
-                } = deposit.phase
-                else {
-                    return Err(unavailable(CALLBACK_ERROR));
-                };
-                deposit.phase = DepositPhase::Match {
-                    index,
-                    asked: Some(asked),
-                    predicate_hit: Some(crate::bank::ops::truthy(&value)),
-                };
-                Ok(())
+                if deposit.answer_match(crate::bank::ops::truthy(&value)) {
+                    Ok(())
+                } else {
+                    Err(unavailable(CALLBACK_ERROR))
+                }
             }
         }
     }

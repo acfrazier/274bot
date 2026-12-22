@@ -15,8 +15,20 @@ const VIEW_NOT_READY: &str = "deposit view not ready — waiting for the side ba
 
 pub(super) enum DepositMatcher {
     All,
-    Keep { names: Vec<String>, ids: Vec<i32> },
-    Callback { enabled: bool },
+    Keep {
+        names: Vec<String>,
+        ids: Vec<i32>,
+    },
+    Callback {
+        enabled: bool,
+        verdicts: Vec<MatchVerdict>,
+    },
+}
+
+pub(super) struct MatchVerdict {
+    id: i32,
+    name: String,
+    hit: Option<bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -24,8 +36,7 @@ pub(super) enum DepositPhase {
     Scan,
     Match {
         index: usize,
-        asked: Option<(i32, i32)>,
-        predicate_hit: Option<bool>,
+        asked_slot: Option<i32>,
     },
     Await(DepositWait),
 }
@@ -143,8 +154,7 @@ impl DepositLoop {
     fn advance_to(&mut self, index: usize) -> DepositStep {
         self.phase = DepositPhase::Match {
             index,
-            asked: None,
-            predicate_hit: None,
+            asked_slot: None,
         };
         DepositStep::Continue
     }
@@ -160,11 +170,9 @@ impl DepositLoop {
         }
         match self.phase {
             DepositPhase::Scan => self.scan(snapshot, now),
-            DepositPhase::Match {
-                index,
-                asked,
-                predicate_hit,
-            } => self.match_row(snapshot, index, asked, predicate_hit),
+            DepositPhase::Match { index, asked_slot } => {
+                self.match_row(snapshot, index, asked_slot)
+            }
             DepositPhase::Await(wait) => self.await_step(cx, snapshot, wait),
         }
     }
@@ -204,8 +212,8 @@ impl DepositLoop {
     }
 
     fn scan(&mut self, snapshot: SnapshotView<'_>, now: Duration) -> DepositStep {
-        if let DepositMatcher::Callback { enabled } = self.matcher {
-            return self.scan_callback(snapshot, now, enabled);
+        if let DepositMatcher::Callback { .. } = self.matcher {
+            return self.scan_callback(snapshot, now);
         }
         let side = snapshot.bank_side().map(|observed| observed.value);
         let pack = snapshot.inventory().map(|observed| observed.value);
@@ -235,12 +243,7 @@ impl DepositLoop {
         }
     }
 
-    fn scan_callback(
-        &mut self,
-        snapshot: SnapshotView<'_>,
-        now: Duration,
-        enabled: bool,
-    ) -> DepositStep {
+    fn scan_callback(&mut self, snapshot: SnapshotView<'_>, now: Duration) -> DepositStep {
         let side = snapshot.bank_side().map(|observed| observed.value);
         let pack = snapshot.inventory().map(|observed| observed.value);
         let expired = self.view_expired(now);
@@ -253,23 +256,25 @@ impl DepositLoop {
         if !pack_usable(side, pack) {
             return self.wait_or_fail(now, expired);
         }
-        self.phase = DepositPhase::Match {
-            index: 0,
-            asked: None,
-            predicate_hit: None,
+        self.advance_to(0)
+    }
+
+    pub(super) fn answer_match(&mut self, hit: bool) -> bool {
+        let DepositMatcher::Callback { verdicts, .. } = &mut self.matcher else {
+            return false;
         };
-        if !enabled {
-            return self.match_row(snapshot, 0, None, None);
-        }
-        DepositStep::Continue
+        let Some(verdict) = verdicts.last_mut().filter(|entry| entry.hit.is_none()) else {
+            return false;
+        };
+        verdict.hit = Some(hit);
+        true
     }
 
     fn match_row(
         &mut self,
         snapshot: SnapshotView<'_>,
         index: usize,
-        asked: Option<(i32, i32)>,
-        predicate_hit: Option<bool>,
+        asked_slot: Option<i32>,
     ) -> DepositStep {
         let Some(side) = snapshot.bank_side().map(|observed| observed.value) else {
             return self.restart_scan();
@@ -278,87 +283,82 @@ impl DepositLoop {
             return self.restart_scan();
         }
         let Some(row) = side.get(index) else {
-            return if asked.is_some() {
+            return if asked_slot.is_some() {
                 self.restart_scan()
             } else {
                 DepositStep::Done
             };
         };
-        match asked {
-            None => self.match_unasked(snapshot, index, row),
-            Some(asked) => self.match_asked(snapshot, index, row, asked, predicate_hit),
+        if !row_current(snapshot, row) {
+            return if asked_slot.is_some() {
+                self.restart_scan()
+            } else {
+                self.advance_to(index + 1)
+            };
         }
+        self.match_current(snapshot, index, row, asked_slot)
     }
 
-    /// First look at a bank row: either ask the matcher about it, or apply the
-    /// common-loot rule and advance.
-    fn match_unasked(
+    fn match_current(
         &mut self,
         snapshot: SnapshotView<'_>,
         index: usize,
         row: &ItemView,
+        asked_slot: Option<i32>,
     ) -> DepositStep {
-        if !row_current(snapshot, row) {
-            return self.advance_to(index + 1);
-        }
         let id = row.def.id;
-        let slot = row.slot;
-        if matches!(&self.matcher, DepositMatcher::Callback { enabled: true }) {
-            let name = row.def.name.as_deref().unwrap_or_default();
-            let mut args = Vec::with_capacity(if self.flags.with_id { 2 } else { 1 });
-            args.push(json!(name));
-            if self.flags.with_id {
-                args.push(json!(id));
-            }
-            self.phase = DepositPhase::Match {
-                index,
-                asked: Some((id, slot)),
-                predicate_hit: None,
-            };
-            return DepositStep::Call {
-                hook: self.hook_name,
-                args,
-                continuation: CallbackContinuation::DepositMatch,
-            };
-        }
         let name = row.def.name.as_deref().unwrap_or_default();
-        if !self.flags.common_junk
-            || !api::content::matches_common_bank_loot(self.common_casket_id, name, id)
+        if let DepositMatcher::Callback {
+            enabled: true,
+            verdicts,
+        } = &mut self.matcher
         {
-            return self.advance_to(index + 1);
+            let same_item = |entry: &MatchVerdict| entry.id == id && entry.name == name;
+            if let Some(slot) = asked_slot {
+                if slot != row.slot || !verdicts.last().is_some_and(same_item) {
+                    self.round = self.round.saturating_add(1);
+                    return self.restart_scan();
+                }
+            }
+            match verdicts.iter().find(|entry| same_item(entry)) {
+                Some(entry) if entry.hit == Some(true) => {
+                    return self.match_click(snapshot, row, id, row.slot);
+                }
+                Some(entry) if entry.hit.is_none() => return DepositStep::Wait,
+                Some(_) => {}
+                None => {
+                    verdicts.push(MatchVerdict {
+                        id,
+                        name: name.to_owned(),
+                        hit: None,
+                    });
+                    return self.ask_match(index, row);
+                }
+            }
         }
-        self.match_click(snapshot, row, id, slot)
+        if self.flags.common_junk
+            && api::content::matches_common_bank_loot(self.common_casket_id, name, id)
+        {
+            return self.match_click(snapshot, row, id, row.slot);
+        }
+        self.advance_to(index + 1)
     }
 
-    /// The matcher was asked about this row; act on its answer.
-    fn match_asked(
-        &mut self,
-        snapshot: SnapshotView<'_>,
-        index: usize,
-        row: &ItemView,
-        asked: (i32, i32),
-        predicate_hit: Option<bool>,
-    ) -> DepositStep {
-        let id = row.def.id;
-        let slot = row.slot;
-        if !row_current(snapshot, row) {
-            return self.restart_scan();
+    fn ask_match(&mut self, index: usize, row: &ItemView) -> DepositStep {
+        let mut args = Vec::with_capacity(if self.flags.with_id { 2 } else { 1 });
+        args.push(json!(row.def.name.as_deref().unwrap_or_default()));
+        if self.flags.with_id {
+            args.push(json!(row.def.id));
         }
-        let Some(predicate_hit) = predicate_hit else {
-            return DepositStep::Wait;
+        self.phase = DepositPhase::Match {
+            index,
+            asked_slot: Some(row.slot),
         };
-        let name = row.def.name.as_deref().unwrap_or_default();
-        let hit = predicate_hit
-            || (self.flags.common_junk
-                && api::content::matches_common_bank_loot(self.common_casket_id, name, id));
-        if !hit {
-            return self.advance_to(index + 1);
+        DepositStep::Call {
+            hook: self.hook_name,
+            args,
+            continuation: CallbackContinuation::DepositMatch,
         }
-        if asked != (id, slot) {
-            self.round = self.round.saturating_add(1);
-            return self.restart_scan();
-        }
-        self.match_click(snapshot, row, id, slot)
     }
 
     fn match_click(

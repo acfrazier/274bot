@@ -26,6 +26,7 @@ pub(super) struct BankRow {
     pub(super) selected_bank: Option<SelectedBank>,
     pub(super) family: &'static str,
     pub(super) job: Job,
+    pub(super) unpolled: bool,
     pub(super) trip: Option<Trip>,
     /// Native transaction behind purgePackAtBank or withdrawCoins.
     pub(super) task: Option<Task>,

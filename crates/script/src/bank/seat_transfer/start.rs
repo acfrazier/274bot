@@ -246,7 +246,10 @@ impl Transfer {
                     return Err(unavailable("requires a function"));
                 }
                 (
-                    DepositMatcher::Callback { enabled: true },
+                    DepositMatcher::Callback {
+                        enabled: true,
+                        verdicts: Vec::new(),
+                    },
                     self.args.matcher_hook,
                     self.args.matcher_with_id,
                     self.args.common_junk,
@@ -256,6 +259,7 @@ impl Transfer {
             BankSeatOperation::BankNearest => (
                 DepositMatcher::Callback {
                     enabled: self.args.request.hooks_present & BANK_NEAREST_HOOK_DEPOSIT != 0,
+                    verdicts: Vec::new(),
                 },
                 self.args.matcher_hook,
                 self.args.matcher_with_id,
@@ -287,6 +291,9 @@ impl Transfer {
         } else {
             NoteIntent::Item
         };
+        if self.args.note_intent == intent {
+            return Ok(Some(TransferValue::NoteMode { generation, intent }));
+        }
         self.phase = Phase::Emit {
             request: ops::note_req(intent),
             after: SendAfter::NoteMode { generation, intent },

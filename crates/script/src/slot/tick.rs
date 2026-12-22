@@ -85,10 +85,18 @@ impl SlotScript {
                 .is_some_and(|seat| !seat.held() && seat.answer_page_owed())
     }
 
-    /// Poll only the owner runtime of each untaken seat answer, for that
-    /// request. Never dispatches a game tick, an evidence wake or a wait
-    /// settle. Returns whether observe may post the seat page and dispatch
-    /// `SeatPage`.
+    /// New bank requests and callback answers can arrive between game ticks.
+    pub fn bank_input_pending(&self) -> bool {
+        let Some(seat) = &self.seat else {
+            return false;
+        };
+        !seat.held()
+            && (seat.has_untaken_answers()
+                || self.bank.as_ref().is_some_and(|bank| bank.has_new_rows()))
+    }
+
+    /// Poll just the new requests and owners of untaken answers. Returns
+    /// whether observe owes a seat page, without dispatching a game tick.
     pub fn on_seat_answer(&mut self, ctx: &mut ScriptCtx<'_>) -> bool {
         self.observe_lifecycle();
         if !self.dispatch_open()
@@ -99,11 +107,7 @@ impl SlotScript {
         {
             return false;
         }
-        if self
-            .seat
-            .as_ref()
-            .is_some_and(|seat| seat.has_untaken_answers())
-        {
+        if self.bank_input_pending() {
             self.tick_bank_scoped(ctx, bank_seat::BankPoll::Answered);
             self.capture_native_seat_rows();
         }
@@ -114,7 +118,7 @@ impl SlotScript {
                 .is_some_and(|seat| seat.has_untaken_answers()),
             "a seat answer has an owner runtime that on_seat_answer polls"
         );
-        true
+        self.seat_answer_owed()
     }
 
     /// Dispatch the page that observe posted for a seat answer to the rows it
@@ -187,7 +191,16 @@ impl SlotScript {
     /// The slot's own interact queue is installed as the tick's enqueue sink.
     pub fn on_game_tick(&mut self, ctx: &mut ScriptCtx<'_>) {
         let held = ctx.compiled.hold;
-        let _ = self.on_game_tick_with_input(ctx, held, None);
+        let _ = self.on_game_tick_with_input(ctx, held, None, None);
+    }
+
+    /// Build the posted page after native seats settle, before waking the isolate.
+    pub fn on_game_tick_posted(
+        &mut self,
+        ctx: &mut ScriptCtx<'_>,
+        mut post: impl FnMut(&mut Self),
+    ) {
+        let _ = self.on_game_tick_with_input(ctx, ctx.compiled.hold, None, Some(&mut post));
     }
 
     /// Deliver one borrowed tick inside the host input builder, with the same
@@ -200,7 +213,7 @@ impl SlotScript {
         native: crate::native::snapshot_source::NativeFactsInput<'_>,
     ) -> LentOutcome {
         let held = held || ctx.compiled.hold;
-        self.on_game_tick_with_input(ctx, held, Some((input, &native)))
+        self.on_game_tick_with_input(ctx, held, Some((input, &native)), None)
     }
 
     fn on_game_tick_with_input(
@@ -211,6 +224,7 @@ impl SlotScript {
             &crate::native::snapshot_source::SnapshotInput<'_>,
             &crate::native::snapshot_source::NativeFactsInput<'_>,
         )>,
+        post: Option<&mut dyn FnMut(&mut Self)>,
     ) -> LentOutcome {
         self.observe_lifecycle();
         self.native_runtime.observe_run_policy_tick(ctx.tick);
@@ -220,7 +234,7 @@ impl SlotScript {
             return LentOutcome::Refused;
         }
         if self.surface.is_some() {
-            return self.tick_surface(ctx, held, lent);
+            return self.tick_surface(ctx, held, lent, post);
         }
         if self.compiled.is_none() {
             return LentOutcome::Refused;
@@ -230,7 +244,8 @@ impl SlotScript {
         LentOutcome::Refused
     }
 
-    /// Deliver one tick to the surface, then run the seat tail when it accepted.
+    /// A lent surface must accept its tick before the native seats can run.
+    /// A posted surface instead receives the outcomes from this tick.
     fn tick_surface(
         &mut self,
         ctx: &mut ScriptCtx<'_>,
@@ -239,14 +254,27 @@ impl SlotScript {
             &crate::native::snapshot_source::SnapshotInput<'_>,
             &crate::native::snapshot_source::NativeFactsInput<'_>,
         )>,
+        post: Option<&mut dyn FnMut(&mut Self)>,
     ) -> LentOutcome {
         if let Some(failure) = trapped_failure(ctx) {
             self.stop_blocked(failure, ctx.tick);
             return LentOutcome::Refused;
         }
-        let outcome = if let Some((input, native)) = lent {
-            self.dispatch_lent(SurfaceWake::Tick { held }, ctx, input, native)
-        } else if self.surface_input_delivery() == InputDelivery::Posted {
+        if let Some((input, native)) = lent {
+            let outcome = self.dispatch_lent(SurfaceWake::Tick { held }, ctx, input, native);
+            if !matches!(outcome, LentOutcome::Accepted) {
+                return outcome;
+            }
+        } else if self.surface_input_delivery() != InputDelivery::Posted {
+            return LentOutcome::Refused;
+        }
+        if !held {
+            self.tick_surface_native_seats(ctx);
+        }
+        if lent.is_none() {
+            if let Some(post) = post {
+                post(self);
+            }
             self.surface
                 .as_ref()
                 .expect("surface checked above")
@@ -254,19 +282,11 @@ impl SlotScript {
                     ctx.tick,
                     self.runtime_context.native_input().lock().identity(),
                 );
-            LentOutcome::Accepted
-        } else {
-            LentOutcome::Refused
-        };
-        if !matches!(outcome, LentOutcome::Accepted) {
-            return outcome;
         }
         if held {
             self.seat_held_tick();
-        } else {
-            self.tick_surface_native_seats(ctx);
         }
-        outcome
+        LentOutcome::Accepted
     }
 
     /// Both real ticks and evidence wakes use the same compiled frame path.

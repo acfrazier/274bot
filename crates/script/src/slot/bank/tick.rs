@@ -239,6 +239,7 @@ impl SlotScript {
         if scope == BankPoll::Answered && answer.is_none() {
             return false;
         }
+        bank.rows[index].unpolled = false;
         if let Some(answer) = answer {
             let value = crate::channel::decode(&answer.answer);
             let row = &mut bank.rows[index];

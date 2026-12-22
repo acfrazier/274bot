@@ -29,7 +29,7 @@ pub(in crate::slot) fn bank_run_settings(
 pub(in crate::slot) enum BankPoll {
     /// Every row: a game tick or an evidence wake.
     All,
-    /// Only the rows whose answer the seat holds: a seat answer wake.
+    /// Only new rows and the owners of incoming callback answers.
     Answered,
 }
 
@@ -108,6 +108,10 @@ impl BankSelectionState {
 }
 
 impl BankSeat {
+    pub(in crate::slot) fn has_new_rows(&self) -> bool {
+        self.rows.iter().any(|row| row.unpolled)
+    }
+
     pub(in crate::slot) fn result_values<'a>(
         &'a self,
         output: &mut [crate::native::seat_rows::SeatResultValue<'a>],
@@ -157,6 +161,7 @@ impl BankSeat {
             selected_bank: None,
             family,
             job: Job::Start(request),
+            unpolled: true,
             trip,
             task: None,
             hooks: Arc::new(Mutex::new(TransferHooks::default())),

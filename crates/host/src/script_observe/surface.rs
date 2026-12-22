@@ -88,10 +88,8 @@ pub(crate) fn post_script_snapshot(
 }
 
 #[cfg(any(feature = "js", feature = "luau"))]
-fn snapshot_nav_state(
-    nav: &NavCell,
-    bank_selection: script::native::snapshot_source::BankSelectionInput,
-) -> PostedNavState {
+fn snapshot_nav_state(nav: &NavCell, slot: &SlotScript) -> PostedNavState {
+    let bank_selection = slot.bank_selection_input();
     let b = nav.lock().expect("navs mutex poisoned");
     #[cfg(feature = "js")]
     let inspect_posted = b.aux.inspect.posted();
@@ -156,7 +154,7 @@ pub(super) fn post_surface_page(
     #[cfg(not(feature = "js"))]
     let npc_boxes: Option<&[script::native::snapshot_source::NpcBoxInput]> = None;
 
-    let posted_nav = snapshot_nav_state(frame.nav, tick_input.bank_selection);
+    let posted_nav = snapshot_nav_state(frame.nav, slot);
     let post = PagePost {
         walk_seq: posted_nav.walk.seq,
         #[cfg(feature = "js")]
