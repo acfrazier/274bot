@@ -572,7 +572,7 @@ impl Guardian {
             self.end_solver();
             return;
         }
-        if tick.wrapping_sub(event_tick) >= LOST_TOOL_SPAWN_GRACE_TICKS {
+        if tick.wrapping_sub(event_tick) > LOST_TOOL_SPAWN_GRACE_TICKS {
             self.tool_stalled = true;
             self.end_solver();
             return;

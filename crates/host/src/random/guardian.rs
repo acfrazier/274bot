@@ -37,11 +37,11 @@ use strange_box::{BoxPhase, BoxSolve};
 
 /// The content event can run before or after player movement. Keep the last
 /// pre-event tile and the tile from the first event observation as origins.
-/// Content adds the head at E+1 or E+2: `p_delay` receives 0 or 1 for the
-/// 1-7-tile projectile range. The client can read only five packets per frame,
-/// and OBJ_ADD follows PLAYER_INFO. Add one delivery tick to the two content
-/// ticks: 2 + 1 = 3.
-const LOST_TOOL_SPAWN_GRACE_TICKS: u32 = 3;
+/// Content adds the head after `p_delay(calc($delay/60))` (up to E+2 for the
+/// 1-7-tile projectile range), and `OBJ_ADD` can trail `PLAYER_INFO` across
+/// packet-budget and RTT boundaries. Six ticks (3.6s) covers worst-case flight
+/// plus delivery without holding indefinitely when no head spawns.
+const LOST_TOOL_SPAWN_GRACE_TICKS: u32 = 6;
 
 /// Who handles the current event. A claim is held by exactly one owner: the
 /// host Guardian, or the running script. The native Guardian solver and its
