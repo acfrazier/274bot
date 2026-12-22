@@ -369,7 +369,7 @@ fn settle_observed_slot(
         retire_terminal_slot(frame, slot);
     }
     slot.on_is_up(frame.up);
-    slot.sync_compiled_clue(compiled_clue_frozen(frame, snapshot));
+    slot.sync_compiled_clue(script_actions_frozen(frame, snapshot));
     let host_results_dirty = deliver_slot_nav_outcomes(frame, slot, bank_selection);
     pass.slot_work_epoch = Some(slot.work_epoch());
     #[cfg(feature = "js")]
@@ -477,7 +477,7 @@ fn drain_starting_host_interacts(
     }
 }
 
-fn compiled_clue_frozen(frame: &ObserveFrame<'_>, snapshot: &SnapshotArgument<'_>) -> bool {
+fn script_actions_frozen(frame: &ObserveFrame<'_>, snapshot: &SnapshotArgument<'_>) -> bool {
     frame.hold
         || frame.ours
         || !frame.up
