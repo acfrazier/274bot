@@ -4,7 +4,7 @@ use crate::script_runtime::route_inspect::{InspectHopView, InspectStored};
 use api::obj_names::ObjNames;
 use api::snapshot::WorldTile;
 use client_adapter::config::Cache;
-use nav_planner::transport::TransportKind;
+use nav_planner::contract::TransportKind;
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]

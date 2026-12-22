@@ -19,7 +19,7 @@ use crate::script_runtime::{
 use crate::walk_plan::{
     route_or_bank_fetch, PendingBankFetch, RouteLeg, RouteOutcome, RouteSearchResultKind,
 };
-use nav_planner::zones::ZoneKey;
+use nav_planner::contract::ZoneKey;
 use script::combat::risk::RouteAssessment;
 use script::native::{OuterWalk, WalkRefusal};
 

@@ -4,11 +4,11 @@ use api::identity::PublishSequence;
 use api::identity::WorkIdentity;
 use api::work::InputRevision;
 use nav_planner::bank_fetch::BankStep;
+use nav_planner::contract::AvoidRect;
 use nav_planner::contract::NavLease;
 use nav_planner::contract::RoutePlanLease;
 use nav_planner::producer::OwnerResultLedger;
 use nav_planner::producer::OwnerResultReservation;
-use nav_planner::router::AvoidRect;
 use nav_planner::router::CompactRoute;
 use std::collections::VecDeque;
 

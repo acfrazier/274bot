@@ -75,8 +75,8 @@ pub(super) fn arm_access_fallback(
     dest: WorldTile,
     opts: FindOptions,
     state: &WorldState,
-    avoid: &[nav_planner::router::AvoidRect],
-) -> Result<Route, Option<Vec<nav_planner::zones::ZoneKey>>> {
+    avoid: &[nav_planner::contract::AvoidRect],
+) -> Result<Route, Option<Vec<nav_planner::contract::ZoneKey>>> {
     let mut targets: Vec<WorldTile> = world
         .banks()
         .iter()

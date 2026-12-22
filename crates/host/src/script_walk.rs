@@ -3,7 +3,7 @@ use super::{NavCell, SlotStatus};
 use api::bank_memory::BankMemory;
 use api::condition::BotCondition;
 use api::snapshot::{GameSnapshot, WorldTile};
-use nav_planner::arrival::ArrivalKind;
+use nav_planner::contract::ArrivalKind;
 use nav_planner::router::FindOptions;
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;

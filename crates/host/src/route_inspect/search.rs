@@ -4,7 +4,8 @@ use crate::script_runtime::route_inspect::capture::{add_bytes, InspectCapture};
 use crate::script_runtime::route_inspect::error::InspectJobError;
 use api::snapshot::WorldTile;
 use nav_planner::bank_fetch::BankFetchCursor;
-use nav_planner::router::{AvoidRect, FindOptions};
+use nav_planner::contract::AvoidRect;
+use nav_planner::router::FindOptions;
 use nav_planner::zones::ZoneFilterOwned;
 
 #[derive(Clone, Copy)]

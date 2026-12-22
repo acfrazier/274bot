@@ -17,7 +17,7 @@ fn blocking_zones_for_walk(
     mut options: FindOptions,
     slot: &WalkSlotRequest<'_>,
     arms: &WalkArms,
-) -> Option<Vec<nav_planner::zones::ZoneKey>> {
+) -> Option<Vec<nav_planner::contract::ZoneKey>> {
     options.essence = arms
         .lock()
         .expect("arms mutex poisoned")

@@ -1,6 +1,6 @@
 use super::*;
 use api::bank_memory::Origin;
-use nav_planner::router::AvoidRect;
+use nav_planner::contract::AvoidRect;
 
 pub(crate) struct ScriptRouteRequest {
     pub(crate) generation: u64,

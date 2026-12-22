@@ -8,10 +8,11 @@ use std::sync::Arc;
 use crate::admission::Admission;
 use api::named_banks::{BankPreferences, NamedBankFacts};
 use api::snapshot::WorldTile;
+use nav_planner::contract::AvoidRect;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 use nav_planner::router::{find_first_with, find_many_with_avoid_bounded, find_with};
 use nav_planner::router::{
-    AvoidRect, FindOptions, SearchRequest, SearchRequestShape, BANK_TARGET_BUDGET, NODE_BUDGET,
+    FindOptions, SearchRequest, SearchRequestShape, BANK_TARGET_BUDGET, NODE_BUDGET,
 };
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 use nav_planner::world::NavWorld;

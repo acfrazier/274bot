@@ -58,7 +58,7 @@ impl InspectMessage {
 }
 
 pub(super) struct BlockingDetailCursor {
-    pub(in crate::script_runtime::route_inspect) keys: Box<[nav_planner::zones::ZoneKey]>,
+    pub(in crate::script_runtime::route_inspect) keys: Box<[nav_planner::contract::ZoneKey]>,
     pub(in crate::script_runtime::route_inspect) measure_at: usize,
     pub(in crate::script_runtime::route_inspect) write_at: usize,
     pub(in crate::script_runtime::route_inspect) required_bytes: usize,
@@ -67,7 +67,7 @@ pub(super) struct BlockingDetailCursor {
 
 impl BlockingDetailCursor {
     pub(in crate::script_runtime::route_inspect) fn new(
-        keys: Box<[nav_planner::zones::ZoneKey]>,
+        keys: Box<[nav_planner::contract::ZoneKey]>,
     ) -> Self {
         Self {
             keys,
@@ -120,7 +120,7 @@ impl BlockingDetailCursor {
     pub(in crate::script_runtime::route_inspect) fn retained_heap_bytes(&self) -> Option<usize> {
         self.keys
             .len()
-            .checked_mul(std::mem::size_of::<nav_planner::zones::ZoneKey>())?
+            .checked_mul(std::mem::size_of::<nav_planner::contract::ZoneKey>())?
             .checked_add(self.output.as_ref().map_or(0, String::capacity))
     }
 

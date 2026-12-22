@@ -60,7 +60,7 @@ impl FollowTrace {
                 });
             }
             nav_executor::TravelEvent::TransportAttempt {
-                kind: nav_planner::transport::TransportKind::Door,
+                kind: nav_planner::contract::TransportKind::Door,
                 actual_id,
                 target,
                 option,
@@ -185,8 +185,8 @@ fn route_off_walk_ground(route: &crate::walk_plan::RoutePath) -> bool {
 ))]
 fn legacy_legs_off_walk_ground(legacy: &nav_planner::router::Route) -> bool {
     use crate::scenario_luau::{in_walk_ground, walk_door};
+    use nav_planner::contract::TransportKind;
     use nav_planner::router::Leg;
-    use nav_planner::transport::TransportKind;
     legacy.legs.iter().any(|leg| match leg {
         Leg::Walk { tiles } => !tiles.iter().copied().all(in_walk_ground),
         Leg::Transport { edge } => {
@@ -204,7 +204,7 @@ fn legacy_legs_off_walk_ground(legacy: &nav_planner::router::Route) -> bool {
 ))]
 fn planned_legs_off_walk_ground(route: &crate::walk_plan::RoutePath) -> bool {
     use crate::scenario_luau::{in_walk_ground, walk_door};
-    use nav_planner::transport::TransportKind;
+    use nav_planner::contract::TransportKind;
     let Some(view) = route.view() else {
         return true;
     };

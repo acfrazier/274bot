@@ -1,6 +1,7 @@
 //! Permission composition and durable danger levels at host admissions.
+use nav_planner::contract::ZoneKey;
 use nav_planner::router::FindOptions;
-use nav_planner::zones::{ZoneExempt, ZoneKey};
+use nav_planner::zones::ZoneExempt;
 use script::native::{BitGrants, PrereqAllow, RiskPolicy, WalkBit, WalkOptions, WalkPermissions};
 
 mod geometry;

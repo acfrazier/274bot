@@ -6,6 +6,7 @@ use crate::map_cache::ReadyCatalogue;
 use api::snapshot::WorldTile;
 use client_adapter::dash3d::CollisionFlag;
 use nav_planner::contract::PackId;
+use nav_planner::contract::TransportKind;
 use nav_planner::map::formats::{ClientPois, Coverage, ServicePois, MAX_POIS};
 use nav_planner::map::identity::{CatalogueIdentity, Digest};
 use nav_planner::map::poi::{
@@ -13,7 +14,7 @@ use nav_planner::map::poi::{
 };
 use nav_planner::map::{MapError, Text};
 use nav_planner::tile::Tile;
-use nav_planner::transport::{EdgeFacts, EdgeFactsRef, TransportKind};
+use nav_planner::transport::{EdgeFacts, EdgeFactsRef};
 use nav_planner::world::NavWorld;
 
 mod display;

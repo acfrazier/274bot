@@ -7,13 +7,13 @@ use api::identity::Scope;
 use api::identity::Settlement;
 use api::snapshot::WorldTile;
 use nav_executor::Traveller;
-use nav_planner::arrival::ArrivalKind;
 use nav_planner::bank_fetch::BankRows;
+use nav_planner::contract::{ArrivalKind, ZoneKey};
 use nav_planner::router::FindOptions;
 use nav_planner::router::Route;
 use nav_planner::world::NavWorld;
 use nav_planner::zones::ZoneExempt;
-use nav_planner::zones::ZoneKey;
+
 use nav_planner::WorldState;
 use std::sync::Arc;
 use std::sync::Mutex;

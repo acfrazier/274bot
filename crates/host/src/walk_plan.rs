@@ -8,10 +8,10 @@ use api::snapshot::WorldTile;
 use nav_planner::bank_fetch::{
     fetchable_state, plan_bank_fetch, planning_rows, BankFetch, BankFetchRequest, BankStep,
 };
-use nav_planner::contract::{LegView, NavLease, RoutePlanLease, RouteView};
+use nav_planner::contract::{AvoidRect, LegView, NavLease, RoutePlanLease, RouteView};
 use nav_planner::router::{
-    find_missing_item_reqs_with_avoid, find_with_avoid, missing_item_reqs, AvoidRect, FindOptions,
-    Route, SearchEnv,
+    find_missing_item_reqs_with_avoid, find_with_avoid, missing_item_reqs, FindOptions, Route,
+    SearchEnv,
 };
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;

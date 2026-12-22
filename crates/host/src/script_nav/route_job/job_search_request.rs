@@ -1,5 +1,5 @@
 use super::*;
-use nav_planner::router::AvoidRect;
+use nav_planner::contract::AvoidRect;
 use nav_planner::router::BlockerDiagnosis;
 use nav_planner::router::SearchCursor;
 use nav_planner::router::SearchPreflight;

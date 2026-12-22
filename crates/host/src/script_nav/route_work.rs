@@ -10,7 +10,7 @@ use api::work::RetainedState;
 use api::work::StepContext;
 use api::work::StepOutcome;
 use api::work::WorkTicket;
-use nav_planner::router::AvoidRect;
+use nav_planner::contract::AvoidRect;
 use nav_planner::router::BlockerDiagnosis;
 use nav_planner::router::SearchPreflight;
 use nav_planner::router::FIRST_TARGET_BUDGET;

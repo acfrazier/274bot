@@ -284,7 +284,7 @@ fn inspect_route_zones(
     name: &str,
 ) -> (
     nav_planner::zones::ZoneExempt,
-    Vec<nav_planner::router::AvoidRect>,
+    Vec<nav_planner::contract::AvoidRect>,
     bool,
 ) {
     match (world, route_state) {

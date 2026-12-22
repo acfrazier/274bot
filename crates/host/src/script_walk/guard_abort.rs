@@ -3,7 +3,7 @@ use super::*;
 use api::interact::{ActionSpec, Driver, Interactions, OpTarget};
 use api::quest_progress::EvidenceStamp;
 use api::snapshot::{GameSnapshot, ReadContext, SnapshotView, WorldTile};
-use nav_planner::arrival::ArrivalKind;
+use nav_planner::contract::ArrivalKind;
 use script::combat::{GuardFailure, GuardOp, GuardProtect};
 use std::sync::Arc;
 
