@@ -453,6 +453,10 @@ fn mint_account(fresh: Option<&str>) -> String {
     names.pop().expect("requested one minted account")
 }
 
+fn is_valid_git_head(head: &str) -> bool {
+    matches!(head.len(), 40 | 64) && head.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 fn mirror_head(dir: &Path) -> Result<String, String> {
     let output = Command::new("git")
         .current_dir(dir)
@@ -461,13 +465,18 @@ fn mirror_head(dir: &Path) -> Result<String, String> {
         .map_err(|error| format!("mirror provenance for {}: {error}", dir.display()))?;
     let utf8 = std::str::from_utf8(&output.stdout).map_err(|error| error.to_string())?;
     let head = utf8.trim();
-    if !output.status.success()
-        || !matches!(head.len(), 40 | 64)
-        || !head.bytes().all(|byte| byte.is_ascii_hexdigit())
-    {
-        return Err(format!("cannot resolve Git head for {}", dir.display()));
+    if output.status.success() && is_valid_git_head(head) {
+        return Ok(head.into());
     }
-    Ok(head.into())
+    if !dir.join(".git").exists() {
+        if let Ok(raw) = std::fs::read_to_string(dir.join(".git-head")) {
+            let recorded = raw.trim();
+            if is_valid_git_head(recorded) {
+                return Ok(recorded.into());
+            }
+        }
+    }
+    Err(format!("cannot resolve Git head for {}", dir.display()))
 }
 
 fn expected(source: &str, actual: &str, expected: Option<&str>) -> Result<(), String> {
@@ -497,3 +506,7 @@ fn require_local_profile(profile: &ProfileSelection) -> Result<(), String> {
 fn seed_pack_digest(seed_pack: Option<&seed_pack::SeedPack>) -> Option<String> {
     seed_pack.map(|pack| pack.sha256().to_owned())
 }
+
+#[cfg(test)]
+#[path = "plan_tests.rs"]
+mod tests;

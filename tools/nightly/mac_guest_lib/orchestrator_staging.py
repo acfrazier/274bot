@@ -16,6 +16,14 @@ from typing import Any, Dict, List, Optional, Tuple
 import nightly_mac_guest
 
 
+def _write_staged_engine_heads(staged_root: Path, commits: Dict[str, object]) -> None:
+    for part in ("engine", "content"):
+        head = commits.get(part)
+        target = staged_root / part
+        if isinstance(head, str) and target.is_dir():
+            (target / ".git-head").write_text(f"{head}\n", encoding="utf-8")
+
+
 class StagingMixin:
     def stage_input_tree(self, input_root: Path) -> None:
         input_root.mkdir(parents=True, exist_ok=False)
@@ -29,16 +37,22 @@ class StagingMixin:
         nightly_mac_guest.copy_tree(self.settings.catalog, input_root / "catalog", kind="catalog")
         nightly_mac_guest.copy_tree(self.settings.engine_a, input_root / "engine-a", kind="engine")
         engines = {"main": self.settings.engine_a}
+        staged_engines = {"main": input_root / "engine-a"}
         if self.settings.engine_q is not None:
             nightly_mac_guest.copy_tree(self.settings.engine_q, input_root / "engine-q", kind="engine")
             engines["quest"] = self.settings.engine_q
+            staged_engines["quest"] = input_root / "engine-q"
         self.engine_commits = {job: commits for job, root in engines.items()
                                if (commits := nightly_mac_guest.engine_commits(root)) is not None}
+        for job, commits in self.engine_commits.items():
+            _write_staged_engine_heads(staged_engines[job], commits)
         patched = self.settings.lockstep_engine
         if patched is not None:
             if not (patched / "src/app.ts").is_file():
                 patched = patched / "engine"
             nightly_mac_guest.copy_tree(patched, input_root / "lockstep-engine", kind="engine")
+            if (head := nightly_mac_guest.engine_commit(patched)) is not None:
+                (input_root / "lockstep-engine" / ".git-head").write_text(f"{head}\n", encoding="utf-8")
 
     def _stage_optional_inputs(self, input_root: Path) -> None:
         if self.settings.purged_data.is_dir():

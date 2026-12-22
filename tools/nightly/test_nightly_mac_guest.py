@@ -172,6 +172,28 @@ class EngineStagingTests(unittest.TestCase):
             for relative in entries[1:]:
                 self.assertFalse((destination / relative).exists(), relative)
 
+    def test_engine_staging_skips_stale_git_head_and_writes_resolved_commits(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            for part in ("engine", "content"):
+                (source / part).mkdir(parents=True)
+                (source / part / ".git-head").write_text("0" * 40 + "\n", encoding="utf-8")
+                (source / part / "marker").write_text(part, encoding="utf-8")
+            destination = root / "staged"
+
+            nightly.copy_tree(source, destination, kind="engine")
+
+            self.assertFalse((destination / "engine/.git-head").exists())
+            self.assertFalse((destination / "content/.git-head").exists())
+
+            from mac_guest_lib.orchestrator_staging import _write_staged_engine_heads
+
+            commits = {"engine": "a" * 40, "content": "b" * 40}
+            _write_staged_engine_heads(destination, commits)
+            self.assertEqual((destination / "engine/.git-head").read_text(encoding="utf-8"), "a" * 40 + "\n")
+            self.assertEqual((destination / "content/.git-head").read_text(encoding="utf-8"), "b" * 40 + "\n")
+
 
 class GuestBootstrapTests(unittest.TestCase):
     def test_bootstrap_copies_staged_submodule_mirrors_into_guest(self):

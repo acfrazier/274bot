@@ -44,7 +44,7 @@ def should_skip(kind: str, relative: Path, name: str) -> bool:
 
 
 def _engine_skip(name: str, parts) -> bool:
-    if name in {".git", ".DS_Store", "runtime", "node_modules"}:
+    if name in {".git", ".git-head", ".DS_Store", "runtime", "node_modules"}:
         return True
     # The engine reads packed server maps from this runtime artifact directory.
     if name == ".cache" and parts not in (("engine", "data", "pack", ".cache"), ("data", "pack", ".cache")):
