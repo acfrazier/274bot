@@ -41,9 +41,7 @@ impl<'de, 'a, 'js> de::Deserializer<'de> for Reader<'a, 'js> {
             ValueKind::Number => {
                 self.deserialize_number(self.value.as_f64().unwrap_or(f64::NAN), visitor)
             }
-            ValueKind::String => {
-                visitor.visit_string(self.value.as_rust_string().unwrap_or_default())
-            }
+            ValueKind::String => visitor.visit_string(self.string()?),
             ValueKind::Array => match self.value.as_arr() {
                 Some(arr) => visitor.visit_seq(ArrAccess::new(self.scope, self.budget, arr)?),
                 None => Err(SerdeError::expected("an array", &self.value)),
