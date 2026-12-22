@@ -1,8 +1,40 @@
 use super::*;
-use crate::neural_combat::tests::make_npc;
+use api::snapshot::NpcView;
 
 const SHEEP: i32 = 43;
 const SHEARED_SHEEP: i32 = 42;
+
+fn sheep_npc(index: usize, type_id: usize, tile: WorldTile) -> NpcView {
+    NpcView {
+        index,
+        r#type: Some(type_id),
+        name: Some("Sheep".to_owned()),
+        actions: vec![Some("Shear".to_owned())],
+        tile,
+        distance: 1,
+        animation: -1,
+        animation_frame: 0,
+        pose_animation: -1,
+        orientation: 0,
+        target_orientation: 0,
+        overhead_text: None,
+        spot_animation: -1,
+        spot_animation_stamp: 0,
+        health: 3,
+        total_health: 3,
+        face_entity: -1,
+        target: None,
+        moving: false,
+        running: false,
+        in_combat: false,
+        level: 0,
+        size: 1,
+        network: tile,
+        x: 0,
+        z: 0,
+        yaw: 0,
+    }
+}
 
 fn npc_args<'a>() -> UseOnArgs<'a> {
     UseOnArgs {
@@ -27,7 +59,7 @@ fn snapshot_with(type_id: i32) -> GameSnapshot {
         z: 3200,
         level: 0,
     };
-    snapshot.seed_npcs(vec![make_npc(7, type_id as usize, tile, 3, 3)]);
+    snapshot.seed_npcs(vec![sheep_npc(7, type_id as usize, tile)]);
     snapshot
 }
 
