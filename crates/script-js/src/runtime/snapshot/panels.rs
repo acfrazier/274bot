@@ -4,12 +4,13 @@
 use super::collision::{collision_object, reach_object, unavailable_collision, unavailable_reach};
 use super::fields::*;
 use super::rows::row_array;
+use crate::js_engine::Scope;
 use crate::materialize::js_values::js_string;
 
 /// The camera's scene state and its orientation.
-pub(super) fn fill_camera<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_camera<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -55,9 +56,9 @@ pub(super) fn fill_camera<'s>(
 }
 
 /// The run-teleport flag and the self slot.
-pub(super) fn fill_teleports_slot<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_teleports_slot<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -66,7 +67,7 @@ pub(super) fn fill_teleports_slot<'s>(
         "teleports_enabled",
         snap.has_teleports_enabled(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.teleports_enabled()).into()),
+        |s| Ok(s.bool(snap.teleports_enabled())),
     )?;
     put(
         scope,
@@ -79,9 +80,9 @@ pub(super) fn fill_teleports_slot<'s>(
 }
 
 /// The trade window's offer and confirm flags, its partner and its item rows.
-pub(super) fn fill_trade<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_trade<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -90,7 +91,7 @@ pub(super) fn fill_trade<'s>(
         "trade_offer_open",
         snap.has_trade_offer_open(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.trade_offer_open()).into()),
+        |s| Ok(s.bool(snap.trade_offer_open())),
     )?;
     put(
         scope,
@@ -98,7 +99,7 @@ pub(super) fn fill_trade<'s>(
         "trade_confirm_open",
         snap.has_trade_confirm_open(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.trade_confirm_open()).into()),
+        |s| Ok(s.bool(snap.trade_confirm_open())),
     )?;
     put(
         scope,
@@ -108,7 +109,7 @@ pub(super) fn fill_trade<'s>(
         Absent::Null,
         |s| match snap.trade_partner() {
             Some(name) => js_string(s, name),
-            None => Ok(v8::null(s).into()),
+            None => Ok(s.null()),
         },
     )?;
     put(
@@ -130,9 +131,9 @@ pub(super) fn fill_trade<'s>(
 }
 
 /// The trade window's side rows and accept and decline ids.
-pub(super) fn fill_trade_tail<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_trade_tail<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -162,9 +163,9 @@ pub(super) fn fill_trade_tail<'s>(
 }
 
 /// The shop window: its open flag, its stock and the player's own offers.
-pub(super) fn fill_shop<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_shop<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -173,7 +174,7 @@ pub(super) fn fill_shop<'s>(
         "shop_open",
         snap.has_shop_open(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.shop_open()).into()),
+        |s| Ok(s.bool(snap.shop_open())),
     )?;
     put(
         scope,
@@ -193,16 +194,16 @@ pub(super) fn fill_shop<'s>(
             if snap.shop_player_available() {
                 row_array(s, snap.shop_player())
             } else {
-                Ok(fill.empty_rows)
+                Ok(fill.empty_rows.clone())
             }
         },
     )
 }
 
 /// The make panel: its availability and its make items, which are empty when unavailable.
-pub(super) fn fill_main_make<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_main_make<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -211,7 +212,7 @@ pub(super) fn fill_main_make<'s>(
         "main_make_available",
         snap.has_main_make_available(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.main_make_available()).into()),
+        |s| Ok(s.bool(snap.main_make_available())),
     )?;
     put(
         scope,
@@ -223,31 +224,37 @@ pub(super) fn fill_main_make<'s>(
             if snap.main_make_available() {
                 row_array(s, snap.main_make())
             } else {
-                Ok(fill.empty_rows)
+                Ok(fill.empty_rows.clone())
             }
         },
     )
 }
 
 /// The reach and collision planes, then the attack flag.
-pub(super) fn fill_reach_collision<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_reach_collision<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     if snap.has_reach() {
-        let reach = reach_object(scope, snap.reach())?;
-        set(scope, fill.obj, "reach", reach)?;
+        set(
+            scope,
+            &fill.obj,
+            "reach",
+            reach_object(scope, snap.reach())?,
+        )?;
     } else if !fill.had {
-        let reach = unavailable_reach(scope)?;
-        set(scope, fill.obj, "reach", reach)?;
+        set(scope, &fill.obj, "reach", unavailable_reach(scope)?)?;
     }
     if snap.has_collision() {
-        let collision = collision_object(scope, snap.collision())?;
-        set(scope, fill.obj, "collision", collision)?;
+        set(
+            scope,
+            &fill.obj,
+            "collision",
+            collision_object(scope, snap.collision())?,
+        )?;
     } else if !fill.had {
-        let collision = unavailable_collision(scope)?;
-        set(scope, fill.obj, "collision", collision)?;
+        set(scope, &fill.obj, "collision", unavailable_collision(scope)?)?;
     }
     put(
         scope,
@@ -255,6 +262,6 @@ pub(super) fn fill_reach_collision<'s>(
         "attacked_by_player",
         snap.has_attacked_by_player(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.attacked_by_player()).into()),
+        |s| Ok(s.bool(snap.attacked_by_player())),
     )
 }

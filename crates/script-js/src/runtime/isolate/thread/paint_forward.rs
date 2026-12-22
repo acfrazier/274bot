@@ -11,34 +11,24 @@ pub(super) enum HostValue<'a> {
 /// `false` when the host handle is missing or the write failed.
 pub(super) fn set_host_field(runtime: &mut Runtime, key: &str, value: HostValue<'_>) -> bool {
     crate::materialize::lineage_v8::enter_root(runtime, |runtime| {
-        crate::runtime::v8_runtime::scope!(scope, runtime);
-        write_host_field(scope, key, value)
+        runtime.with_scope(|scope| {
+            let Ok(host) = scope.global().get(scope, "__rs2b0t_host") else {
+                return false;
+            };
+            let Ok(host) = scope.to_object(&host) else {
+                return false;
+            };
+            let value = match value {
+                HostValue::Number(n) => scope.num(n),
+                HostValue::Str(s) => match scope.string(s) {
+                    Ok(s) => s,
+                    Err(_) => return false,
+                },
+                HostValue::Null => scope.null(),
+            };
+            host.set(scope, key, value).is_ok()
+        })
     })
-}
-
-/// Writes `value` onto the host handle's `key`; `false` when the handle is missing or the write
-/// failed.
-fn write_host_field(scope: &mut v8::PinScope<'_, '_>, key: &str, value: HostValue<'_>) -> bool {
-    let global = scope.get_current_context().global(scope);
-    let (Ok(host_key), Ok(field)) = (key_string(scope, "__rs2b0t_host"), key_string(scope, key))
-    else {
-        return false;
-    };
-    let Some(host) = global
-        .get(scope, host_key.into())
-        .and_then(|host| host.to_object(scope))
-    else {
-        return false;
-    };
-    let value: v8::Local<v8::Value> = match value {
-        HostValue::Number(n) => v8::Number::new(scope, n).into(),
-        HostValue::Str(s) => match v8::String::new(scope, s) {
-            Some(s) => s.into(),
-            None => return false,
-        },
-        HostValue::Null => v8::null(scope).into(),
-    };
-    host.set(scope, field.into(), value).is_some()
 }
 
 /// Record the eligible tick number on the host handle

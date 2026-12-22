@@ -1,7 +1,7 @@
 //! Cook-location catalog for the bank roster, and its option list.
 use super::cook_lookup::{find_cook_location, nearest_cook_surface, resolve_cook};
 use crate::compat::cook_locations::{self, CookLocation};
-use crate::materialize::callback_v8::{self, JsResult};
+use crate::materialize::callback_v8::{self, CallArgs, JsResult, Scope, Val};
 use crate::materialize::value_v8;
 use crate::runtime::v8_runtime::Runtime;
 use crate::scene::bank_select;
@@ -40,18 +40,7 @@ pub(super) fn cook_roster() -> Result<Option<CookRoster>, api::selected::FactErr
 /// Frozen `COOK_LOCATIONS` (`api/cooking/CookLocations.ts:12`): one row per
 /// roster bank, `bank` its index in `BANK_LOCATIONS`. Without selected game
 /// data the table stays empty, and `resolveCookLocation` reports missing data.
-fn cook_catalog<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    _args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = cook_catalog_value(scope);
-    callback_v8::finish(scope, rv, result);
-}
-
-fn cook_catalog_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn cook_catalog<'js>(scope: &mut Scope<'js>, _args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
     let Some((_, locations)) = cook_roster()
         .map_err(|error| callback_v8::type_error(scope, &format!("cook locations: {error:?}")))?
     else {
@@ -99,52 +88,21 @@ fn cook_surface_json(location: &CookLocation) -> Option<serde_json::Value> {
 }
 
 /// Native projection of `['Auto', ...locations.map(l => l.name), custom]`.
-fn cook_location_options<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = options_value(scope, args);
-    callback_v8::finish(scope, rv, result);
-}
-
-fn options_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let locations = v8::Local::<v8::Array>::try_from(args.get(0))
-        .map_err(|_| callback_v8::type_error(scope, "cook locations are not an array"))?;
-    let options = v8::Array::new(scope, 0);
-    let auto = callback_v8::string(scope, "Auto");
-    set_array_data(scope, options, 0, auto)?;
-    for index in 0..locations.length() {
-        let location = callback_v8::get_index(scope, locations.into(), index)?;
-        let name = callback_v8::get(scope, location, "name")?;
-        set_array_data(scope, options, index + 1, name)?;
+fn cook_location_options<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let locations = args
+        .get(scope, 0)
+        .as_arr()
+        .ok_or_else(|| callback_v8::type_error(scope, "cook locations are not an array"))?;
+    let options = scope.new_array()?;
+    options.set(scope, 0, callback_v8::string(scope, "Auto"))?;
+    for index in 0..locations.len() {
+        let location = locations.get(scope, index)?;
+        let name = callback_v8::get(scope, &location, "name")?;
+        options.set(scope, index + 1, name)?;
     }
-    let custom = args.get(1);
-    set_array_data(scope, options, locations.length() + 1, custom)?;
-    Ok(options.into())
-}
-
-fn set_array_data<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    array: v8::Local<'s, v8::Array>,
-    index: u32,
-    value: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, ()> {
-    let key = v8::Integer::new_from_unsigned(scope, index)
-        .to_string(scope)
-        .ok_or_else(|| callback_v8::type_error(scope, "cook location option index"))?;
-    let created = callback_v8::catching(scope, |scope| {
-        array.create_data_property(scope, key.cast(), value)
-    })?;
-    if created {
-        Ok(())
-    } else {
-        Err(callback_v8::type_error(
-            scope,
-            "could not create cook location option",
-        ))
-    }
+    options.set(scope, locations.len() + 1, args.get(scope, 1))?;
+    Ok(options.into_val())
 }

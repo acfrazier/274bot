@@ -3,33 +3,33 @@
 
 use super::super::json_tile;
 use super::{facts, int32, payload, reply, string, text, throw_error, Args};
+use crate::js_engine::{JsResult, Scope, Val};
 
-pub(super) fn walk_api<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: Args<'s>,
-    mut rv: v8::ReturnValue,
-) {
+pub(super) fn walk_api<'js>(scope: &mut Scope<'js>, args: Args<'js>) -> JsResult<'js, Val<'js>> {
     let op = text(scope, &args, 0);
     match op.as_str() {
         "resolve-destination" => {
-            let index = string(scope, args.get(1))
+            let index = string(scope, args.get(scope, 1))
                 .as_deref()
                 .and_then(destination_index);
-            reply(scope, rv, &index);
+            reply(scope, &index)
         }
-        "wilderness-level-at" => wilderness_level_at(scope, &args, rv),
-        "in-ess-mine" => rv.set_bool(
-            int32(args.get(1))
-                .zip(int32(args.get(2)))
+        "wilderness-level-at" => wilderness_level_at(scope, &args),
+        "in-ess-mine" => Ok(scope.bool(
+            int32(&args.get(scope, 1))
+                .zip(int32(&args.get(scope, 2)))
                 .is_some_and(|(x, z)| script::native::walk::in_ess_mine(x, z)),
-        ),
-        "remaining" => reply(scope, rv, &crate::scene::walk_wait::remaining()),
+        )),
+        "remaining" => reply(scope, &crate::scene::walk_wait::remaining()),
         "request-repath" => {
             crate::scene::walk_wait::request_repath();
-            rv.set_null();
+            Ok(scope.null())
         }
-        "last-outcome" => reply(scope, rv, &crate::travel::walk::last_outcome()),
-        _ => throw_error(scope, &format!("unsupported walking API operation: {op}")),
+        "last-outcome" => reply(scope, &crate::travel::walk::last_outcome()),
+        _ => Err(throw_error(
+            scope,
+            &format!("unsupported walking API operation: {op}"),
+        )),
     }
 }
 
@@ -42,16 +42,10 @@ fn destination_index(name: &str) -> Option<usize> {
 }
 
 /// The wilderness level of the tile in argument 1, `0` when it is not a tile.
-fn wilderness_level_at<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &Args<'s>,
-    mut rv: v8::ReturnValue,
-) {
-    let Some(tile) = payload(scope, args.get(1)) else {
-        return;
-    };
+fn wilderness_level_at<'js>(scope: &Scope<'js>, args: &Args<'js>) -> JsResult<'js, Val<'js>> {
+    let tile = payload(scope, args.get(scope, 1))?;
     let level = json_tile(Some(&tile))
         .zip(facts(scope))
         .map_or(0, |(tile, facts)| facts.wilderness.level(tile));
-    rv.set_int32(level);
+    Ok(scope.int(level))
 }

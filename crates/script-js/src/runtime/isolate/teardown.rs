@@ -28,9 +28,9 @@ pub(super) trait Terminate {
     fn terminate(&self);
 }
 
-impl Terminate for v8::IsolateHandle {
+impl Terminate for InterruptHandle {
     fn terminate(&self) {
-        let _ = self.terminate_execution();
+        self.terminate_execution();
     }
 }
 
@@ -41,7 +41,7 @@ pub(super) trait CancelTerminate {
 
 impl CancelTerminate for Runtime {
     fn cancel_terminate(&mut self) {
-        self.isolate().cancel_terminate_execution();
+        self.interrupt_handle().cancel_terminate_execution();
     }
 }
 

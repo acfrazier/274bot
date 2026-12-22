@@ -1,8 +1,6 @@
-use super::{js_i32, js_to_string, object_i32, set_key, v8_str, PENDING};
-use crate::runtime::v8_runtime::Runtime;
-use std::cell::RefCell;
+use super::{cb, fail, js_i32, js_to_string, object_i32, set_key};
+use crate::js_engine::{Arr, JsResult, Obj, Scope, Val};
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 mod combat;
@@ -146,154 +144,115 @@ const OBJECT_SHAPE_FIELDS: &[&[&str]] = &[
     ],
 ];
 
-struct ClientAdapterObjectShapes {
-    templates: Vec<v8::Global<v8::ObjectTemplate>>,
-}
-
-pub(super) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    let shapes = {
-        crate::runtime::v8_runtime::scope!(scope, runtime);
-        let templates = OBJECT_SHAPE_FIELDS
-            .iter()
-            .map(|fields| object_template(scope, fields))
-            .collect::<Result<Vec<_>, _>>()?;
-        Rc::new(RefCell::new(ClientAdapterObjectShapes { templates }))
-    };
-    if runtime.set_slot(shapes) {
-        Ok(())
-    } else {
-        Err("ClientAdapter object shape cache already installed".to_string())
-    }
-}
-
-fn object_template(
-    scope: &mut v8::PinScope,
-    fields: &[&str],
-) -> Result<v8::Global<v8::ObjectTemplate>, String> {
-    let template = v8::ObjectTemplate::new(scope);
-    let placeholder: v8::Local<v8::Data> = v8::undefined(scope).into();
-    for field in fields {
-        let key =
-            v8::String::new_from_utf8(scope, field.as_bytes(), v8::NewStringType::Internalized)
-                .ok_or_else(|| format!("ClientAdapter object shape key `{field}`"))?;
-        template.set(key.into(), placeholder);
-    }
-    Ok(v8::Global::new(scope, template))
-}
-
 /// One ClientAdapter action decision. The posted snapshot decides whether the
 /// action may be queued and what it carries; the shim only queues the typed
 /// request this returns, or reports `false` for `null`.
-pub(super) fn action<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    method: v8::Local<'s, v8::Value>,
-    args: [v8::Local<'s, v8::Value>; 5],
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(super) fn action<'js>(
+    scope: &Scope<'js>,
+    method: &Val<'js>,
+    args: [Val<'js>; 5],
+) -> JsResult<'js, Val<'js>> {
     let [arg0, arg1, arg2, arg3, arg4] = args;
     let method = js_to_string(scope, method)?;
     let snapshot = snapshot(scope)?;
-    let facts = property(scope, snapshot, "client_adapter")?;
+    let facts = property(scope, &snapshot, "client_adapter")?;
     match method.as_str() {
-        "sayPublic" => say_public(scope, facts, arg0),
-        "continueDialog" => continue_dialog(scope, facts),
+        "sayPublic" => say_public(scope, &facts, &arg0),
+        "continueDialog" => continue_dialog(scope, &facts),
         "closeModal" => {
-            let main = modal_id(scope, snapshot, "main_modal_id")?;
-            let chat = modal_id(scope, snapshot, "chat_modal_id")?;
-            Ok(v8::Boolean::new(scope, main != -1.0 || chat != -1.0).into())
+            let main = modal_id(scope, &snapshot, "main_modal_id")?;
+            let chat = modal_id(scope, &snapshot, "chat_modal_id")?;
+            Ok(scope.bool(main != -1.0 || chat != -1.0))
         }
         "flushOut" => {
-            let attached = bool_property(scope, facts, "attached")?;
-            Ok(v8::Boolean::new(scope, attached).into())
+            let attached = bool_property(scope, &facts, "attached")?;
+            Ok(scope.bool(attached))
         }
-        "woodcutBatchRaw" => woodcut_batch_raw(scope, facts, [arg0, arg1, arg2, arg3, arg4]),
-        "walkTo" => walk_to_tile(scope, snapshot, arg0, arg1),
+        "woodcutBatchRaw" => woodcut_batch_raw(scope, &facts, &[arg0, arg1, arg2, arg3, arg4]),
+        "walkTo" => walk_to_tile(scope, &snapshot, &arg0, &arg1),
         "answerCountDialog" => {
-            let valid = matches!(js_i32(scope, arg0)?, Some(value) if value >= 0);
-            let open = bool_property(scope, snapshot, "count_dialog_open")?;
-            Ok(v8::Boolean::new(scope, valid && open).into())
+            let valid = matches!(js_i32(&arg0), Some(value) if value >= 0);
+            let open = bool_property(scope, &snapshot, "count_dialog_open")?;
+            Ok(scope.bool(valid && open))
         }
-        "selectCombatMode" => select_combat_mode(scope, snapshot, facts, arg0),
-        other => Err(format!("unsupported ClientAdapter action: {other}")),
+        "selectCombatMode" => select_combat_mode(scope, &snapshot, &facts, &arg0),
+        other => Err(fail(
+            scope,
+            &format!("unsupported ClientAdapter action: {other}"),
+        )),
     }
 }
 
 /// The trimmed `sayPublic` text, or `null` when it is empty or the client is detached.
-fn say_public<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    facts: v8::Local<'s, v8::Value>,
-    text: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let text = text
-        .to_string(scope)
-        .ok_or_else(|| PENDING.to_string())?
-        .to_rust_string_lossy(scope);
+fn say_public<'js>(
+    scope: &Scope<'js>,
+    facts: &Val<'js>,
+    text: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let text = js_to_string(scope, text)?;
     let text = text.trim_matches(is_js_space);
     if text.is_empty() || !bool_property(scope, facts, "attached")? {
-        return Ok(json_null(scope));
+        return Ok(scope.null());
     }
-    v8_str(scope, text)
+    scope.string(text)
 }
 
 /// The posted continue component id, or `null` when there is none.
-fn continue_dialog<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    facts: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+fn continue_dialog<'js>(scope: &Scope<'js>, facts: &Val<'js>) -> JsResult<'js, Val<'js>> {
     let component = property(scope, facts, "chat_continue_component_id")?;
-    match js_i32(scope, component)? {
-        Some(id) if id != -1 => Ok(v8::Integer::new(scope, id).into()),
-        _ => Ok(json_null(scope)),
+    match js_i32(&component) {
+        Some(id) if id != -1 => Ok(scope.int(id)),
+        _ => Ok(scope.null()),
     }
 }
 
 /// A `ClientAdapter` reader's value. Skill readers answer first; the rest read the snapshot
 /// and its client-adapter facts, grouped by the reader's domain.
-#[derive(Clone, Copy)]
-struct ReadFrame<'s> {
-    snapshot: v8::Local<'s, v8::Value>,
-    facts: v8::Local<'s, v8::Value>,
-    args: [v8::Local<'s, v8::Value>; 5],
+struct ReadFrame<'js> {
+    snapshot: Val<'js>,
+    facts: Val<'js>,
+    args: [Val<'js>; 5],
 }
 
-pub(super) fn read<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    method: v8::Local<'s, v8::Value>,
-    args: [v8::Local<'s, v8::Value>; 5],
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(super) fn read<'js>(
+    scope: &Scope<'js>,
+    method: &Val<'js>,
+    args: [Val<'js>; 5],
+) -> JsResult<'js, Val<'js>> {
     let method = js_to_string(scope, method)?;
-    if let Some(value) = read_skill(scope, method.as_str(), args[0])? {
+    if let Some(value) = read_skill(scope, method.as_str(), &args[0])? {
         return Ok(value);
     }
     let snapshot = snapshot(scope)?;
-    let facts = property(scope, snapshot, "client_adapter")?;
+    let facts = property(scope, &snapshot, "client_adapter")?;
     let frame = ReadFrame {
         snapshot,
         facts,
         args,
     };
-    if let Some(value) = read_frame(scope, frame, method.as_str())? {
+    if let Some(value) = read_frame(scope, &frame, method.as_str())? {
         return Ok(value);
     }
-    Err(format!("not impl: reader.{method}"))
+    Err(fail(scope, &format!("not impl: reader.{method}")))
 }
 
 /// The first reader group that reads `method`, in the reader's domain order.
-fn read_frame<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    frame: ReadFrame<'s>,
+fn read_frame<'js>(
+    scope: &Scope<'js>,
+    frame: &ReadFrame<'js>,
     method: &str,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
+) -> JsResult<'js, Option<Val<'js>>> {
     if let Some(value) = read_frame_first(scope, frame, method)? {
         return Ok(Some(value));
     }
     read_frame_second(scope, frame, method)
 }
 
-fn read_frame_first<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    frame: ReadFrame<'s>,
+fn read_frame_first<'js>(
+    scope: &Scope<'js>,
+    frame: &ReadFrame<'js>,
     method: &str,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
+) -> JsResult<'js, Option<Val<'js>>> {
     if let Some(value) = read_world(scope, frame, method)? {
         return Ok(Some(value));
     }
@@ -309,11 +268,11 @@ fn read_frame_first<'s>(
     read_camera_bank(scope, frame, method)
 }
 
-fn read_frame_second<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    frame: ReadFrame<'s>,
+fn read_frame_second<'js>(
+    scope: &Scope<'js>,
+    frame: &ReadFrame<'js>,
     method: &str,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
+) -> JsResult<'js, Option<Val<'js>>> {
     if let Some(value) = read_walk_projection(scope, frame, method)? {
         return Ok(Some(value));
     }
@@ -329,13 +288,13 @@ fn read_frame_second<'s>(
     read_misc(scope, frame, method)
 }
 
-fn read_skill<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn read_skill<'js>(
+    scope: &Scope<'js>,
     method: &str,
-    arg0: v8::Local<'s, v8::Value>,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
+    arg0: &Val<'js>,
+) -> JsResult<'js, Option<Val<'js>>> {
     Ok(Some(match method {
-        "skillCount" => v8::Integer::new(scope, api::snapshot::stat_count() as i32).into(),
+        "skillCount" => scope.int(api::snapshot::stat_count() as i32),
         "skillUsed" => skill_used(scope, arg0)?,
         "skillNames" => skill_names(scope)?,
         "skillUsedMask" => skill_used_mask(scope)?,
@@ -344,24 +303,24 @@ fn read_skill<'s>(
 }
 
 /// The bank's item rows while the bank is open (its component id is posted), else an empty list.
-fn bank_contents<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    snapshot: v8::Local<'s, v8::Value>,
-    facts: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+fn bank_contents<'js>(
+    scope: &Scope<'js>,
+    snapshot: &Val<'js>,
+    facts: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let component = object_i32(scope, facts, "bank_com_id")?.unwrap_or(-1);
     if component >= 0 {
         item_rows_property(scope, snapshot, "bank")
     } else {
-        Ok(empty_array(scope).into())
+        Ok(empty_array(scope)?.into_val())
     }
 }
 
-fn read_world<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    frame: ReadFrame<'s>,
+fn read_world<'js>(
+    scope: &Scope<'js>,
+    frame: &ReadFrame<'js>,
     method: &str,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
+) -> JsResult<'js, Option<Val<'js>>> {
     let ReadFrame {
         snapshot, facts, ..
     } = frame;
@@ -379,11 +338,11 @@ fn read_world<'s>(
     }))
 }
 
-fn read_actors<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    frame: ReadFrame<'s>,
+fn read_actors<'js>(
+    scope: &Scope<'js>,
+    frame: &ReadFrame<'js>,
     method: &str,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
+) -> JsResult<'js, Option<Val<'js>>> {
     let ReadFrame {
         snapshot, facts, ..
     } = frame;
@@ -401,11 +360,11 @@ fn read_actors<'s>(
     }))
 }
 
-fn read_chat<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    frame: ReadFrame<'s>,
+fn read_chat<'js>(
+    scope: &Scope<'js>,
+    frame: &ReadFrame<'js>,
     method: &str,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
+) -> JsResult<'js, Option<Val<'js>>> {
     let ReadFrame {
         snapshot, facts, ..
     } = frame;
@@ -428,11 +387,11 @@ fn read_chat<'s>(
     }))
 }
 
-fn read_combat<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    frame: ReadFrame<'s>,
+fn read_combat<'js>(
+    scope: &Scope<'js>,
+    frame: &ReadFrame<'js>,
     method: &str,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
+) -> JsResult<'js, Option<Val<'js>>> {
     let ReadFrame {
         snapshot,
         args: [arg0, ..],
@@ -452,11 +411,11 @@ fn read_combat<'s>(
     }))
 }
 
-fn read_camera_bank<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    frame: ReadFrame<'s>,
+fn read_camera_bank<'js>(
+    scope: &Scope<'js>,
+    frame: &ReadFrame<'js>,
     method: &str,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
+) -> JsResult<'js, Option<Val<'js>>> {
     let ReadFrame {
         snapshot, facts, ..
     } = frame;
@@ -474,15 +433,15 @@ fn read_camera_bank<'s>(
     }))
 }
 
-fn read_walk_projection<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    frame: ReadFrame<'s>,
+fn read_walk_projection<'js>(
+    scope: &Scope<'js>,
+    frame: &ReadFrame<'js>,
     method: &str,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
+) -> JsResult<'js, Option<Val<'js>>> {
     let ReadFrame {
         snapshot,
         facts,
-        args: [arg0, arg1, arg2, arg3, arg4],
+        args: [arg0, arg1, arg2, ..],
     } = frame;
     Ok(Some(match method {
         "toWorld" => to_world(scope, snapshot, facts, arg0, arg1)?,
@@ -493,11 +452,11 @@ fn read_walk_projection<'s>(
         "mapBuildBase" => map_build_base(scope, facts)?,
         "overlayPosWorld" => {
             request_projection(scope)?;
-            overlay_pos_world(scope, facts, [arg0, arg1, arg2, arg3, arg4], false)?
+            overlay_pos_world(scope, facts, &frame.args, false)?
         }
         "projectAreaGameWorld" => {
             request_projection(scope)?;
-            overlay_pos_world(scope, facts, [arg0, arg1, arg2, arg3, arg4], true)?
+            overlay_pos_world(scope, facts, &frame.args, true)?
         }
         "locBox" => {
             request_projection(scope)?;
@@ -508,11 +467,11 @@ fn read_walk_projection<'s>(
     }))
 }
 
-fn read_text_trade<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    frame: ReadFrame<'s>,
+fn read_text_trade<'js>(
+    scope: &Scope<'js>,
+    frame: &ReadFrame<'js>,
     method: &str,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
+) -> JsResult<'js, Option<Val<'js>>> {
     let ReadFrame {
         snapshot,
         facts,
@@ -532,11 +491,11 @@ fn read_text_trade<'s>(
     }))
 }
 
-fn read_trade_buttons<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    frame: ReadFrame<'s>,
+fn read_trade_buttons<'js>(
+    scope: &Scope<'js>,
+    frame: &ReadFrame<'js>,
     method: &str,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
+) -> JsResult<'js, Option<Val<'js>>> {
     let ReadFrame {
         snapshot,
         facts,
@@ -561,15 +520,15 @@ fn read_trade_buttons<'s>(
     }))
 }
 
-fn read_widgets<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    frame: ReadFrame<'s>,
+fn read_widgets<'js>(
+    scope: &Scope<'js>,
+    frame: &ReadFrame<'js>,
     method: &str,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
+) -> JsResult<'js, Option<Val<'js>>> {
     let ReadFrame {
         snapshot,
         facts,
-        args: [arg0, arg1, arg2, _, _],
+        args: [arg0, arg1, arg2, ..],
     } = frame;
     Ok(Some(match method {
         "modalButtons" => modal_buttons(scope, facts, arg0)?,
@@ -587,11 +546,11 @@ fn read_widgets<'s>(
     }))
 }
 
-fn read_misc<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    frame: ReadFrame<'s>,
+fn read_misc<'js>(
+    scope: &Scope<'js>,
+    frame: &ReadFrame<'js>,
     method: &str,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
+) -> JsResult<'js, Option<Val<'js>>> {
     let ReadFrame {
         snapshot,
         facts,

@@ -1,294 +1,194 @@
 //! Own-data reads and the bounded deep copy an interact row is queued with.
-//! Neither a descriptor read nor a property write calls user code, and a
-//! Proxy, accessor, or oversized graph refuses the entire row.
+//! Proxies, accessors and oversized graphs refuse the whole row.
 
-use crate::materialize::callback_v8::{self, Throw};
+use crate::js_engine::{FnVal, JsResult, Obj, RootObj, Scope, Throw, Val};
 
 const MAX_INTERACT_SNAPSHOT_DEPTH: usize = 8;
-const MAX_INTERACT_SNAPSHOT_ITEMS: u32 = 1024;
+const MAX_INTERACT_SNAPSHOT_ITEMS: usize = 1024;
 
-/// The `value` and `enumerable` descriptor keys a snapshot reads properties by.
-#[derive(Clone, Copy)]
-pub(super) struct SnapshotKeys<'s> {
-    value: v8::Local<'s, v8::String>,
-    enumerable: v8::Local<'s, v8::String>,
+/// Capture the original intrinsics before scripts run. Keep keys as JS values
+/// (including numeric indices and strings that aren't valid UTF-8). A null
+/// prototype on the descriptor prevents inherited `get`/`set` hooks.
+const SNAPSHOT_OPS: &str = r#"(() => {
+    const { getOwnPropertyNames, getOwnPropertyDescriptor, hasOwn, defineProperty } = Object;
+    return {
+        names: getOwnPropertyNames,
+        data(object, key) {
+            const d = getOwnPropertyDescriptor(object, key);
+            return d && hasOwn(d, 'value') ? d : undefined;
+        },
+        define(object, key, value) {
+            defineProperty(object, key, {
+                __proto__: null, value, enumerable: true, writable: true, configurable: true
+            });
+        },
+        op: 'op', requestId: 'request_id', abortWalk: 'abort-walk'
+    };
+})()"#;
+
+pub(super) struct Intrinsics(RootObj);
+
+impl Intrinsics {
+    pub(super) fn new(scope: &mut Scope<'_>) -> Option<Self> {
+        let ops = scope.eval(SNAPSHOT_OPS).ok()?.as_obj()?;
+        Some(Self(RootObj::new(scope, ops)))
+    }
+
+    pub(super) fn open<'js>(&self, scope: &Scope<'js>) -> JsResult<'js, Snapshot<'js>> {
+        let ops = self.0.open(scope).ok_or(Throw::Terminated)?;
+        let function = |name| ops.get(scope, name)?.as_fn().ok_or(Throw::Terminated);
+        Ok(Snapshot {
+            names: function("names")?,
+            data: function("data")?,
+            define: function("define")?,
+            op: ops.get(scope, "op")?,
+            request_id: ops.get(scope, "requestId")?,
+            abort_walk: ops.get(scope, "abortWalk")?,
+        })
+    }
 }
 
-pub(super) fn interaction_data_field<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    key: &v8::Global<v8::String>,
-    descriptor_value_key: &v8::Global<v8::String>,
-) -> Result<v8::Local<'s, v8::Value>, Throw<'s>> {
-    let undefined = v8::undefined(scope);
-    if (!value.is_object() && !value.is_function()) || value.is_proxy() {
-        return Ok(undefined.into());
+/// One push borrows these operations for all of its items and nested values.
+pub(super) struct Snapshot<'js> {
+    names: FnVal<'js>,
+    data: FnVal<'js>,
+    define: FnVal<'js>,
+    op: Val<'js>,
+    request_id: Val<'js>,
+    abort_walk: Val<'js>,
+}
+
+impl<'js> Snapshot<'js> {
+    fn descriptor(
+        &self,
+        scope: &Scope<'js>,
+        source: &Val<'js>,
+        key: Val<'js>,
+    ) -> JsResult<'js, Option<Obj<'js>>> {
+        let descriptor = self
+            .data
+            .call(scope, scope.undefined(), &[source.clone(), key])?;
+        Ok(descriptor.as_obj())
     }
-    let Some(object) = value.to_object(scope) else {
-        return Ok(undefined.into());
-    };
-    let key = v8::Local::new(scope, key);
-    let descriptor_value_key = v8::Local::new(scope, descriptor_value_key);
-    let descriptor_value = callback_v8::catching(scope, |scope| {
-        let descriptor = object.get_own_property_descriptor(scope, key.into())?;
-        if descriptor.is_undefined() {
-            return Some(undefined.into());
+
+    fn field(
+        &self,
+        scope: &Scope<'js>,
+        source: &Val<'js>,
+        key: Val<'js>,
+    ) -> JsResult<'js, Val<'js>> {
+        match self.descriptor(scope, source, key)? {
+            Some(descriptor) => descriptor.get(scope, "value"),
+            None => Ok(scope.undefined()),
         }
-        let descriptor = descriptor.to_object(scope)?;
-        if !descriptor.has_own_property(scope, descriptor_value_key.into())? {
-            return Some(undefined.into());
+    }
+
+    /// Only a walk release has an id here; a missing id on such a release
+    /// still participates in strict equality as `undefined`.
+    pub(super) fn release_id(
+        &self,
+        scope: &Scope<'js>,
+        row: &Val<'js>,
+    ) -> JsResult<'js, Option<Val<'js>>> {
+        let op = self.field(scope, row, self.op.clone())?;
+        if !op.strict_equals(&self.abort_walk) {
+            return Ok(None);
         }
-        descriptor.get(scope, descriptor_value_key.into())
-    });
-    match descriptor_value {
-        Ok(value) => Ok(value),
-        Err(Throw::Value(_)) => Ok(undefined.into()),
-        Err(Throw::Terminated) => Err(Throw::Terminated),
+        self.field(scope, row, self.request_id.clone()).map(Some)
     }
-}
 
-/// Read an array slot from its own data descriptor, never via `Get`.
-pub(super) fn array_data_index<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    array: v8::Local<'s, v8::Array>,
-    index: u32,
-    descriptor_value_key: &v8::Global<v8::String>,
-) -> Result<Option<v8::Local<'s, v8::Value>>, Throw<'s>> {
-    let Some(key) = v8::String::new(scope, &index.to_string()) else {
-        return Ok(None);
-    };
-    let value_key = v8::Local::new(scope, descriptor_value_key);
-    let result = callback_v8::catching(scope, |scope| {
-        let descriptor = array.get_own_property_descriptor(scope, key.into())?;
-        if descriptor.is_undefined() {
-            return None;
-        }
-        let descriptor = descriptor.to_object(scope)?;
-        if !descriptor.has_own_property(scope, value_key.into())? {
-            return None;
-        }
-        descriptor.get(scope, value_key.into())
-    });
-    match result {
-        Ok(value) => Ok(Some(value)),
-        Err(Throw::Value(_)) => Ok(None),
-        Err(Throw::Terminated) => Err(Throw::Terminated),
-    }
-}
-
-/// Copy an own-data-only value graph. A Proxy, accessor, or oversized graph
-/// refuses the entire row; neither a descriptor read nor a property write
-/// calls user code.
-pub(super) fn snapshot_interact_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    keys: SnapshotKeys<'s>,
-    depth: usize,
-    objects: &mut usize,
-) -> Result<Option<v8::Local<'s, v8::Value>>, Throw<'s>> {
-    let (object, array) = match snapshot_entry(scope, value, depth, objects) {
-        SnapshotEntry::Leaf(leaf) => return Ok(Some(leaf)),
-        SnapshotEntry::Refuse => return Ok(None),
-        SnapshotEntry::Object(object, array) => (object, array),
-    };
-    let Some(names) = own_names(scope, object)? else {
-        return Ok(None);
-    };
-    let Some(copy) = copy_shell(scope, array)? else {
-        return Ok(None);
-    };
-    let job = CopyJob {
-        source: object,
-        names,
-        copy,
-    };
-    if !copy_properties(scope, &job, keys, depth, objects)? {
-        return Ok(None);
-    }
-    Ok(Some(job.copy.into()))
-}
-
-pub(super) fn snapshot_interact_row<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    descriptor_value_key: &v8::Global<v8::String>,
-    descriptor_enumerable_key: &v8::Global<v8::String>,
-) -> Result<Option<v8::Local<'s, v8::Object>>, Throw<'s>> {
-    if !value.is_object() || value.is_proxy() {
-        return Ok(None);
-    }
-    let keys = SnapshotKeys {
-        value: v8::Local::new(scope, descriptor_value_key),
-        enumerable: v8::Local::new(scope, descriptor_enumerable_key),
-    };
-    let mut objects = 0;
-    let Some(copy) = snapshot_interact_value(scope, value, keys, 0, &mut objects)? else {
-        return Ok(None);
-    };
-    Ok(v8::Local::<v8::Object>::try_from(copy).ok())
-}
-
-/// What one value becomes before any of its properties are copied.
-enum SnapshotEntry<'s> {
-    Leaf(v8::Local<'s, v8::Value>),
-    Refuse,
-    Object(v8::Local<'s, v8::Object>, Option<v8::Local<'s, v8::Array>>),
-}
-
-/// Classify one value: primitives pass through, and a symbol, function, Proxy,
-/// or a value past the depth or item limit refuses the row.
-fn snapshot_entry<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    depth: usize,
-    objects: &mut usize,
-) -> SnapshotEntry<'s> {
-    if value.is_symbol() || value.is_function() || value.is_proxy() {
-        return SnapshotEntry::Refuse;
-    }
-    if !value.is_object() {
-        return SnapshotEntry::Leaf(value);
-    }
-    if depth >= MAX_INTERACT_SNAPSHOT_DEPTH || *objects >= MAX_INTERACT_SNAPSHOT_ITEMS as usize {
-        return SnapshotEntry::Refuse;
-    }
-    *objects += 1;
-    let Some(object) = value.to_object(scope) else {
-        return SnapshotEntry::Refuse;
-    };
-    let array = v8::Local::<v8::Array>::try_from(value).ok();
-    if array.is_some_and(|array| array.length() > MAX_INTERACT_SNAPSHOT_ITEMS) {
-        return SnapshotEntry::Refuse;
-    }
-    SnapshotEntry::Object(object, array)
-}
-
-/// The source object, its own property names, and the copy being filled.
-struct CopyJob<'s> {
-    source: v8::Local<'s, v8::Object>,
-    names: v8::Local<'s, v8::Array>,
-    copy: v8::Local<'s, v8::Object>,
-}
-
-/// The source's own property names, or None when they cannot be read or
-/// there are too many to copy.
-fn own_names<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    object: v8::Local<'s, v8::Object>,
-) -> Result<Option<v8::Local<'s, v8::Array>>, Throw<'s>> {
-    match callback_v8::catching(scope, |scope| {
-        object.get_own_property_names(
+    pub(super) fn define_index(
+        &self,
+        scope: &Scope<'js>,
+        rows: &Val<'js>,
+        index: u32,
+        row: Val<'js>,
+    ) -> JsResult<'js, ()> {
+        self.define.call(
             scope,
-            v8::GetPropertyNamesArgs {
-                mode: v8::KeyCollectionMode::OwnOnly,
-                property_filter: v8::PropertyFilter::ALL_PROPERTIES
-                    | v8::PropertyFilter::SKIP_SYMBOLS,
-                index_filter: v8::IndexFilter::IncludeIndices,
-                key_conversion: v8::KeyConversionMode::ConvertToString,
-            },
-        )
-    }) {
-        Ok(names) if names.length() <= MAX_INTERACT_SNAPSHOT_ITEMS => Ok(Some(names)),
-        Ok(_) | Err(Throw::Value(_)) => Ok(None),
-        Err(Throw::Terminated) => Err(Throw::Terminated),
+            scope.undefined(),
+            &[rows.clone(), scope.num(f64::from(index)), row],
+        )?;
+        Ok(())
     }
-}
 
-/// The empty copy: an array of the source's length, or an object with a null
-/// prototype. None when the prototype cannot be set.
-fn copy_shell<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    array: Option<v8::Local<'s, v8::Array>>,
-) -> Result<Option<v8::Local<'s, v8::Object>>, Throw<'s>> {
-    match array {
-        Some(array) => {
-            let copy: v8::Local<'s, v8::Object> =
-                v8::Array::new(scope, array.length() as i32).into();
-            Ok(Some(copy))
+    /// Read an array slot by its own data descriptor, never via `Get`.
+    pub(super) fn item(
+        &self,
+        scope: &Scope<'js>,
+        items: &Val<'js>,
+        index: u32,
+    ) -> JsResult<'js, Option<Val<'js>>> {
+        let result = self
+            .field(scope, items, scope.num(f64::from(index)))
+            .and_then(|value| {
+                if !value.is_object() {
+                    return Ok(None);
+                }
+                let mut objects = 0;
+                self.copy(scope, value, 0, &mut objects)
+            });
+        match result {
+            Err(Throw::Value(_)) => Ok(None),
+            other => other,
         }
-        None => {
-            let copy = v8::Object::new(scope);
-            let null = v8::null(scope);
-            match callback_v8::catching(scope, |scope| copy.set_prototype(scope, null.into())) {
-                Ok(true) => Ok(Some(copy)),
-                Ok(false) | Err(Throw::Value(_)) => Ok(None),
-                Err(Throw::Terminated) => Err(Throw::Terminated),
+    }
+
+    fn copy(
+        &self,
+        scope: &Scope<'js>,
+        value: Val<'js>,
+        depth: usize,
+        objects: &mut usize,
+    ) -> JsResult<'js, Option<Val<'js>>> {
+        if value.is_proxy() || value.is_symbol() || value.is_function() {
+            return Ok(None);
+        }
+        if !value.is_object() {
+            return Ok(Some(value));
+        }
+        if depth >= MAX_INTERACT_SNAPSHOT_DEPTH || *objects >= MAX_INTERACT_SNAPSHOT_ITEMS {
+            return Ok(None);
+        }
+        *objects += 1;
+        let copy = if value.is_array() {
+            let length = scope.to_object(&value)?.get(scope, "length")?;
+            if length
+                .as_f64()
+                .is_none_or(|n| n > MAX_INTERACT_SNAPSHOT_ITEMS as f64)
+            {
+                return Ok(None);
             }
-        }
-    }
-}
-
-/// Copies each enumerable own data property, snapshotting its value in turn.
-/// Returns false when the row must be refused.
-fn copy_properties<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    job: &CopyJob<'s>,
-    keys: SnapshotKeys<'s>,
-    depth: usize,
-    objects: &mut usize,
-) -> Result<bool, Throw<'s>> {
-    for index in 0..job.names.length() {
-        let Some((name, value, enumerable)) = read_own_data(scope, job, index, keys)? else {
-            return Ok(false);
+            let array = scope.new_array()?.into_val();
+            scope.to_object(&array)?.set(scope, "length", length)?;
+            array
+        } else {
+            scope.new_null_proto_object()?.into_val()
         };
-        if !enumerable {
-            continue;
+        let names = self
+            .names
+            .call(scope, scope.undefined(), std::slice::from_ref(&value))?
+            .as_arr()
+            .ok_or(Throw::Terminated)?;
+        let count = names.len();
+        if count > MAX_INTERACT_SNAPSHOT_ITEMS {
+            return Ok(None);
         }
-        let Some(value) = snapshot_interact_value(scope, value, keys, depth + 1, objects)? else {
-            return Ok(false);
-        };
-        if !define_copy_property(scope, job.copy, name, value)? {
-            return Ok(false);
+        for index in 0..count {
+            let name = names.get(scope, index)?;
+            let Some(descriptor) = self.descriptor(scope, &value, name.clone())? else {
+                return Ok(None);
+            };
+            if !descriptor.get(scope, "enumerable")?.is_true() {
+                continue;
+            }
+            let child = descriptor.get(scope, "value")?;
+            let Some(child) = self.copy(scope, child, depth + 1, objects)? else {
+                return Ok(None);
+            };
+            self.define
+                .call(scope, scope.undefined(), &[copy.clone(), name, child])?;
         }
-    }
-    Ok(true)
-}
-
-/// One own data property: its name, its value, and its enumerability.
-type OwnDataProperty<'s> = (v8::Local<'s, v8::Name>, v8::Local<'s, v8::Value>, bool);
-
-/// The name, data value and enumerability of the property at `index`, or None
-/// when its descriptor is not an own data descriptor.
-fn read_own_data<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    job: &CopyJob<'s>,
-    index: u32,
-    keys: SnapshotKeys<'s>,
-) -> Result<Option<OwnDataProperty<'s>>, Throw<'s>> {
-    let descriptor = callback_v8::catching(scope, |scope| {
-        let name = job.names.get_index(scope, index)?;
-        let name = v8::Local::<v8::Name>::try_from(name).ok()?;
-        let descriptor = job.source.get_own_property_descriptor(scope, name)?;
-        if descriptor.is_undefined() {
-            return None;
-        }
-        let descriptor = descriptor.to_object(scope)?;
-        if !descriptor.has_own_property(scope, keys.value.into())?
-            || !descriptor.has_own_property(scope, keys.enumerable.into())?
-        {
-            return None;
-        }
-        let property_value = descriptor.get(scope, keys.value.into())?;
-        let enumerable = descriptor.get(scope, keys.enumerable.into())?;
-        Some((name, property_value, enumerable.boolean_value(scope)))
-    });
-    match descriptor {
-        Ok(descriptor) => Ok(Some(descriptor)),
-        Err(Throw::Value(_)) => Ok(None),
-        Err(Throw::Terminated) => Err(Throw::Terminated),
-    }
-}
-
-/// Defines a data property on the copy. False when the define is refused.
-fn define_copy_property<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    copy: v8::Local<'s, v8::Object>,
-    name: v8::Local<'s, v8::Name>,
-    value: v8::Local<'s, v8::Value>,
-) -> Result<bool, Throw<'s>> {
-    match callback_v8::catching(scope, |scope| copy.create_data_property(scope, name, value)) {
-        Ok(true) => Ok(true),
-        Ok(false) | Err(Throw::Value(_)) => Ok(false),
-        Err(Throw::Terminated) => Err(Throw::Terminated),
+        Ok(Some(copy))
     }
 }

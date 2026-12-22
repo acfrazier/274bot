@@ -173,7 +173,7 @@ pub(super) fn arm_execution_watchdog(
     teardown: &std::sync::Arc<Mutex<Teardown>>,
     out: &Sender<ThreadMsg>,
 ) {
-    let handle = runtime.isolate().thread_safe_handle();
+    let handle = runtime.interrupt_handle();
     let armed =
         arm_active_execution_deadline(teardown, &handle, ExecutionInterrupt::Watchdog, |id, at| {
             super::register_execution_deadline(

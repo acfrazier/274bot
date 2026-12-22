@@ -1,169 +1,58 @@
-//! Caller-callback invocation for typed V8 helpers.
-//!
-//! Operator decision Q1 (2026-09-23, `FENCE.md`): Rust invokes the catalog
-//! script's own JS callbacks directly. A frozen rs2b0t helper such as
-//! `bestPickaxe(level, available)` or `potionToSip({plans, held, levels})`
-//! becomes one native call: the shim passes the caller's arguments unchanged,
-//! and the Rust helper walks the loop, calling the caller's functions in the
-//! frozen order with the frozen arguments and receiver. This module is the one
-//! mechanism every such helper uses; it is local V8 marshalling inside the
-//! isolate, never a host transport (the FlatBuffer stays the only
-//! isolate/host wire, and nothing here sends a game action).
-//!
-//! # Contract
-//!
-//! - Every JS-observable step — a property read (getters run), a call, a
-//!   `ToNumber`/`ToString` conversion, an iterator step — goes through
-//!   [`catching`], so a throw becomes [`Throw::Value`] carrying the thrown value
-//!   itself. [`finish`] rethrows that value at the helper boundary, so the
-//!   script's `catch` sees exactly what its callback threw (same object, same
-//!   stack).
-//! - A watchdog termination is [`Throw::Terminated`]: it is rethrown inside
-//!   the `TryCatch` that saw it and nothing else runs.
-//! - Errors the frozen body itself would raise (reading a property of
-//!   `undefined`, calling a non-function, iterating a non-iterable) are
-//!   `TypeError`s with the engine's message shape ([`type_error`]).
-//! - [`ForOf`] is the frozen `for...of`: the caller's iterator is acquired
-//!   once, `next` is read once, a returning hit closes it with a normal
-//!   completion and a throwing body closes it with a throw completion.
-//! - Truthiness is JS `ToBoolean` ([`truthy`]). The binary operators
-//!   (`>=`, `<=`, `>`, `<`, `+`, `-`, `*`, `/`: [`ge`] … [`div`]) are
-//!   evaluated by V8 itself through a table of one-line arrow functions
-//!   compiled once per context ([`install_ops`]), so `ToPrimitive`
-//!   (`@@toPrimitive`, `valueOf`/`toString` order), string comparison by
-//!   UTF-16 code units, BigInt and the engine's error messages are exactly
-//!   JS. [`number`] is `ToNumber` (a BigInt throws, as `Math.floor` does).
-//! - Loops driven by script data give every iteration its own `HandleScope`
-//!   ([`iteration`], escaping only what the loop keeps). Handles are not
-//!   flat: each iteration's escape slot lives in the parent scope, so a loop
-//!   grows by a few bytes per iteration until the call returns (about 8 B
-//!   for `chooseTarget`, about 65 B for `runInDir`, whose visited tiles stay
-//!   reachable). The loops call into V8 at least every [`POLL_EVERY`]
-//!   iterations ([`Poll`], built into [`ForOf::step`]), so a watchdog
-//!   termination requested while a loop runs only builtins, or no JS at all,
-//!   still surfaces as [`Throw::Terminated`]; the tick budget therefore caps
-//!   that growth. F03 step machines follow the same rule.
-//!
-//! # Callbacks held across ticks (F03 step machines)
-//!
-//! [`Callback`] is borrowed for one native call: its `Local` handles die with
-//! the call's `HandleScope`. A Rust step machine that must keep a caller hook
-//! across ticks promotes it with [`Callback::hold`], stores the
-//! [`HeldCallback`] (two `v8::Global`s) in its row, and re-opens it with
-//! [`HeldCallback::open`] inside a fresh scope for each call. An async hook's
-//! returned promise is kept as a `v8::Global<v8::Promise>` and its
-//! `Promise::state()` polled once per tick (`Pending` → wait, `Fulfilled` →
-//! `result()`, `Rejected` → the rejection value, handed back unchanged to
-//! the script that awaits the machine). The host is `crate::machine`; the V8
-//! side is `load/machine_v8.rs`.
+//! Caller-callback invocation for typed JS helpers (engine-agnostic over
+//! [`crate::js_engine`]).
 
+mod ops;
+pub(crate) use ops::{add, assign, div, ge, gt, install_ops, le, lt, mul, sub};
+use ops::{op, Op};
+
+pub(crate) use crate::js_engine::{CallArgs, JsResult, RootVal, Scope, Throw, Val};
 use crate::runtime::v8_runtime::Runtime;
 use std::cell::Cell;
 
-/// Why a JS-observable step did not produce a value.
-pub(crate) enum Throw<'s> {
-    /// The value a callback, getter or conversion threw (or a frozen
-    /// `TypeError` this helper raises); rethrown unchanged by [`finish`].
-    Value(v8::Local<'s, v8::Value>),
-    /// Execution was terminated; already rethrown, nothing else may run.
-    Terminated,
-}
-
-pub(crate) type JsResult<'s, T> = Result<T, Throw<'s>>;
-
 /// Install `callback` as a global function named `name`.
-pub(crate) fn install(
-    runtime: &mut Runtime,
-    name: &str,
-    callback: impl v8::MapFnTo<v8::FunctionCallback>,
-) -> Result<(), String> {
-    crate::runtime::v8_runtime::scope!(scope, runtime);
-    install_in(scope, name, callback)
+pub(crate) fn install<F>(runtime: &mut Runtime, name: &str, callback: F) -> Result<(), String>
+where
+    F: for<'a> Fn(&mut Scope<'a>, CallArgs<'a>) -> JsResult<'a, Val<'a>> + 'static,
+{
+    runtime.with_scope(|scope| install_in(scope, name, callback))
 }
 
 /// [`install`] from a scope the caller already holds.
-pub(crate) fn install_in(
-    scope: &mut v8::PinScope,
-    name: &str,
-    callback: impl v8::MapFnTo<v8::FunctionCallback>,
-) -> Result<(), String> {
-    let global = scope.get_current_context().global(scope);
-    let key = v8::String::new(scope, name).ok_or_else(|| format!("{name}: name"))?;
-    let func = v8::Function::new(scope, callback).ok_or_else(|| format!("{name}: fn"))?;
-    global
-        .set(scope, key.into(), func.into())
-        .ok_or_else(|| format!("{name}: set"))?;
+pub(crate) fn install_in<F>(scope: &mut Scope<'_>, name: &str, callback: F) -> Result<(), String>
+where
+    F: for<'a> Fn(&mut Scope<'a>, CallArgs<'a>) -> JsResult<'a, Val<'a>> + 'static,
+{
+    let func = scope.new_fn(callback).map_err(|_| format!("{name}: fn"))?;
+    scope
+        .global()
+        .set(scope, name, func.into_val())
+        .map_err(|_| format!("{name}: set"))?;
     Ok(())
 }
 
-/// The helper boundary: return the value, or rethrow what was thrown.
-pub(crate) fn finish<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    mut rv: v8::ReturnValue,
-    result: JsResult<'s, v8::Local<'s, v8::Value>>,
-) {
-    match result {
-        Ok(value) => rv.set(value),
-        Err(Throw::Value(exception)) => {
-            scope.throw_exception(exception);
-        }
-        Err(Throw::Terminated) => {}
-    }
-}
-
-/// Run one JS-observable V8 operation, turning a throw into [`Throw`].
-pub(crate) fn catching<'s, T>(
-    scope: &mut v8::PinScope<'s, '_>,
-    f: impl FnOnce(&mut v8::PinScope<'s, '_>) -> Option<T>,
-) -> JsResult<'s, T> {
-    v8::tc_scope!(let tc, scope);
-    if let Some(value) = f(tc) {
-        return Ok(value);
-    }
-    if tc.has_terminated() || !tc.can_continue() {
-        tc.rethrow();
-        return Err(Throw::Terminated);
-    }
-    match tc.exception() {
-        Some(exception) => Err(Throw::Value(exception)),
-        None => {
-            let message = v8::String::new(tc, "callback helper: empty V8 result")
-                .unwrap_or_else(|| v8::String::empty(tc));
-            Err(Throw::Value(v8::Exception::error(tc, message)))
-        }
-    }
-}
-
 /// A `TypeError` the frozen body itself would raise.
-pub(crate) fn type_error<'s>(scope: &mut v8::PinScope<'s, '_>, message: &str) -> Throw<'s> {
-    let message = v8::String::new(scope, message).unwrap_or_else(|| v8::String::empty(scope));
-    Throw::Value(v8::Exception::type_error(scope, message))
+pub(crate) fn type_error<'js>(scope: &Scope<'js>, message: &str) -> Throw<'js> {
+    scope.type_error(message)
 }
 
 /// Add the shared not-implemented kind to a Rust-raised compatibility error.
-pub(crate) fn not_implemented_error<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    message: &str,
-) -> v8::Local<'s, v8::Value> {
-    let message = v8::String::new(scope, message).unwrap_or_else(|| v8::String::empty(scope));
-    let error = v8::Exception::error(scope, message);
-    let Some(object) = error.to_object(scope) else {
-        return error;
-    };
-    let key = v8::String::new(scope, "kind").unwrap_or_else(|| v8::String::empty(scope));
-    let value =
-        v8::String::new(scope, "not-implemented").unwrap_or_else(|| v8::String::empty(scope));
-    let _ = object.set(scope, key.into(), value.into());
+pub(crate) fn not_implemented_error<'js>(scope: &Scope<'js>, message: &str) -> Val<'js> {
+    let error = scope.new_error(message);
+    if let Some(obj) = error.as_obj() {
+        if let Ok(kind_val) = scope.string("not-implemented") {
+            let _ = obj.set(scope, "kind", kind_val);
+        }
+    }
     error
 }
 
 /// The shim's explicit `notImpl(feature)` error (`not impl: <feature>`).
-pub(crate) fn not_impl<'s>(scope: &mut v8::PinScope<'s, '_>, feature: &str) -> Throw<'s> {
+pub(crate) fn not_impl<'js>(scope: &Scope<'js>, feature: &str) -> Throw<'js> {
     let text = format!("not impl: {feature}");
     Throw::Value(not_implemented_error(scope, &text))
 }
 
-fn nullish_name(value: v8::Local<v8::Value>) -> &'static str {
+fn nullish_name(value: &Val<'_>) -> &'static str {
     if value.is_null() {
         "null"
     } else {
@@ -173,11 +62,11 @@ fn nullish_name(value: v8::Local<v8::Value>) -> &'static str {
 
 /// `target[key]`: getters run; `undefined`/`null` targets throw the engine's
 /// `Cannot read properties of …` `TypeError`.
-pub(crate) fn get<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    target: v8::Local<'s, v8::Value>,
+pub(crate) fn get<'js>(
+    scope: &Scope<'js>,
+    target: &Val<'js>,
     key: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> JsResult<'js, Val<'js>> {
     if target.is_null_or_undefined() {
         let message = format!(
             "Cannot read properties of {} (reading '{key}')",
@@ -185,16 +74,16 @@ pub(crate) fn get<'s>(
         );
         return Err(type_error(scope, &message));
     }
-    let name = string(scope, key);
-    catching(scope, |s| target.to_object(s)?.get(s, name))
+    let obj = scope.to_object(target)?;
+    obj.get(scope, key)
 }
 
 /// `target[index]`.
-pub(crate) fn get_index<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    target: v8::Local<'s, v8::Value>,
+pub(crate) fn get_index<'js>(
+    scope: &Scope<'js>,
+    target: &Val<'js>,
     index: u32,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> JsResult<'js, Val<'js>> {
     if target.is_null_or_undefined() {
         let message = format!(
             "Cannot read properties of {} (reading '{index}')",
@@ -202,269 +91,203 @@ pub(crate) fn get_index<'s>(
         );
         return Err(type_error(scope, &message));
     }
-    catching(scope, |s| target.to_object(s)?.get_index(s, index))
+    let obj = scope.to_object(target)?;
+    obj.get_index(scope, index)
 }
 
 /// `func.call(recv, ...args)`. A non-callable `func` is the frozen call site's
 /// `<label> is not a function` `TypeError`, raised only when the call is reached.
-pub(crate) fn call<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    func: v8::Local<'s, v8::Value>,
-    recv: v8::Local<'s, v8::Value>,
-    args: &[v8::Local<'s, v8::Value>],
+pub(crate) fn call<'js>(
+    scope: &Scope<'js>,
+    func: &Val<'js>,
+    recv: Val<'js>,
+    args: &[Val<'js>],
     label: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let Ok(func) = v8::Local::<v8::Function>::try_from(func) else {
+) -> JsResult<'js, Val<'js>> {
+    let Some(func) = func.as_fn() else {
         return Err(type_error(scope, &format!("{label} is not a function")));
     };
-    catching(scope, |s| func.call(s, recv, args))
+    func.call(scope, recv, args)
 }
 
 /// `target.key(...args)`: one property read, then a call with `this = target`.
-pub(crate) fn call_method<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    target: v8::Local<'s, v8::Value>,
+pub(crate) fn call_method<'js>(
+    scope: &Scope<'js>,
+    target: &Val<'js>,
     key: &str,
-    args: &[v8::Local<'s, v8::Value>],
+    args: &[Val<'js>],
     label: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> JsResult<'js, Val<'js>> {
     let func = get(scope, target, key)?;
-    call(scope, func, target, args, label)
+    call(scope, &func, target.clone(), args, label)
 }
 
 /// `new ctor(...args)`.
-pub(crate) fn construct<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    ctor: v8::Local<'s, v8::Value>,
-    args: &[v8::Local<'s, v8::Value>],
+pub(crate) fn construct<'js>(
+    scope: &Scope<'js>,
+    ctor: &Val<'js>,
+    args: &[Val<'js>],
     label: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let Ok(ctor) = v8::Local::<v8::Function>::try_from(ctor) else {
+) -> JsResult<'js, Val<'js>> {
+    let Some(ctor) = ctor.as_fn() else {
         return Err(type_error(scope, &format!("{label} is not a constructor")));
     };
-    catching(scope, |s| ctor.new_instance(s, args).map(Into::into))
+    ctor.construct(scope, args)
 }
 
 /// A caller-supplied function and the receiver the frozen call site uses.
-///
-/// Typed only by where it came from: calling a non-function throws the frozen
-/// `TypeError` at the call, not when the helper starts (a frozen helper that
-/// never reaches the call never notices).
-#[derive(Clone, Copy)]
-pub(crate) struct Callback<'s> {
-    func: v8::Local<'s, v8::Value>,
-    recv: v8::Local<'s, v8::Value>,
+#[derive(Clone)]
+pub(crate) struct Callback<'js> {
+    func: Val<'js>,
+    recv: Val<'js>,
     label: &'static str,
 }
 
-impl<'s> Callback<'s> {
+impl<'js> Callback<'js> {
     /// `label(...)` called as a plain function (`this` is `undefined`).
-    pub(crate) fn plain(
-        scope: &mut v8::PinScope<'s, '_>,
-        func: v8::Local<'s, v8::Value>,
-        label: &'static str,
-    ) -> Self {
+    pub(crate) fn plain(scope: &Scope<'js>, func: Val<'js>, label: &'static str) -> Self {
         Self {
             func,
-            recv: v8::undefined(scope).into(),
+            recv: scope.undefined(),
             label,
         }
     }
 
     /// `recv.label(...)`, with the method already read from `recv`.
-    pub(crate) fn method(
-        func: v8::Local<'s, v8::Value>,
-        recv: v8::Local<'s, v8::Value>,
-        label: &'static str,
-    ) -> Self {
+    pub(crate) fn method(func: Val<'js>, recv: Val<'js>, label: &'static str) -> Self {
         Self { func, recv, label }
     }
 
-    pub(crate) fn call(
-        &self,
-        scope: &mut v8::PinScope<'s, '_>,
-        args: &[v8::Local<'s, v8::Value>],
-    ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-        call(scope, self.func, self.recv, args, self.label)
+    pub(crate) fn call(&self, scope: &Scope<'js>, args: &[Val<'js>]) -> JsResult<'js, Val<'js>> {
+        call(scope, &self.func, self.recv.clone(), args, self.label)
     }
 
     /// The call's JS truthiness (`if (cb(x))`, `!!cb(x)`, `a && cb(x)`).
-    pub(crate) fn truthy(
-        &self,
-        scope: &mut v8::PinScope<'s, '_>,
-        args: &[v8::Local<'s, v8::Value>],
-    ) -> JsResult<'s, bool> {
+    pub(crate) fn truthy(&self, scope: &Scope<'js>, args: &[Val<'js>]) -> JsResult<'js, bool> {
         let value = self.call(scope, args)?;
-        Ok(truthy(scope, value))
+        Ok(truthy(&value))
     }
 
     /// Keep this callback (function and receiver) past the native call.
-    pub(crate) fn hold(&self, scope: &mut v8::PinScope<'s, '_>) -> HeldCallback {
+    pub(crate) fn hold(&self, scope: &Scope<'js>) -> HeldCallback {
         HeldCallback {
-            func: v8::Global::new(scope, self.func),
-            recv: v8::Global::new(scope, self.recv),
+            func: RootVal::new(scope, self.func.clone()),
+            recv: RootVal::new(scope, self.recv.clone()),
             label: self.label,
         }
     }
 }
 
-/// A [`Callback`] held across ticks. Must be dropped before its isolate.
+/// A [`Callback`] held across ticks.
+#[derive(Clone)]
 pub(crate) struct HeldCallback {
-    func: v8::Global<v8::Value>,
-    recv: v8::Global<v8::Value>,
+    func: RootVal,
+    recv: RootVal,
     label: &'static str,
 }
 
 impl HeldCallback {
     /// The callback again, in the current scope.
-    pub(crate) fn open<'s>(&self, scope: &mut v8::PinScope<'s, '_>) -> Callback<'s> {
+    pub(crate) fn open<'js>(&self, scope: &Scope<'js>) -> Callback<'js> {
         Callback {
-            func: v8::Local::new(scope, &self.func),
-            recv: v8::Local::new(scope, &self.recv),
+            func: self.func.open(scope),
+            recv: self.recv.open(scope),
             label: self.label,
         }
     }
 }
 
 /// JS `ToBoolean` (never throws).
-pub(crate) fn truthy(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> bool {
-    value.boolean_value(scope)
+pub(crate) fn truthy(value: &Val<'_>) -> bool {
+    value.is_truthy()
 }
 
 /// JS `ToNumber` (runs `valueOf`/`toString`).
-pub(crate) fn number<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, f64> {
-    if value.is_number() {
-        return Ok(value.number_value(scope).unwrap_or(f64::NAN));
-    }
-    catching(scope, |s| value.number_value(s))
+pub(crate) fn number<'js>(scope: &Scope<'js>, value: &Val<'js>) -> JsResult<'js, f64> {
+    scope.to_js_number(value)
 }
 
 /// JS `ToString`.
-pub(crate) fn to_string<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, String> {
-    let s = catching(scope, |s| value.to_string(s))?;
-    Ok(s.to_rust_string_lossy(scope))
+pub(crate) fn to_string<'js>(scope: &Scope<'js>, value: &Val<'js>) -> JsResult<'js, String> {
+    scope.to_js_string(value)
 }
-mod ops;
-pub(crate) use ops::{add, assign, div, ge, gt, install_ops, le, lt, mul, sub};
-use ops::{op, Op};
 
-/// A loop that may run without entering JS calls into V8 at least this often.
+/// A loop that may run without entering JS polls for termination at least this often.
 pub(crate) const POLL_EVERY: u32 = 256;
 
 /// Termination polling for a loop driven by script data.
-///
-/// A watchdog `TerminateExecution` is a V8 interrupt: it is serviced only when
-/// JS runs. A native loop over holes, or one whose callbacks are builtins,
-/// could otherwise run to completion after the tick budget. Every
-/// [`POLL_EVERY`]th [`Poll::check`] enters a no-op JS function; a pending
-/// termination then surfaces as [`Throw::Terminated`].
 #[derive(Default)]
 pub(crate) struct Poll(Cell<u32>);
 
 impl Poll {
-    pub(crate) fn check<'s>(&self, scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, ()> {
+    pub(crate) fn check<'js>(&self, scope: &Scope<'js>) -> JsResult<'js, ()> {
         let count = self.0.get().wrapping_add(1);
         self.0.set(count);
         if count.is_multiple_of(POLL_EVERY) {
+            if scope.is_interrupted() || scope.is_heap_exhausted() {
+                return Err(Throw::Terminated);
+            }
             op(scope, Op::Poll, &[])?;
         }
         Ok(())
     }
 }
 
-/// What one loop iteration hands back to its loop.
-pub(crate) enum Flow<'s> {
-    /// Run the next iteration, carrying a value the loop keeps (if any).
-    Continue(Option<v8::Local<'s, v8::Value>>),
-    /// Leave the loop with a value (if any).
-    Break(Option<v8::Local<'s, v8::Value>>),
+/// A JS string value (an over-long string degrades to `""`).
+pub(crate) fn string<'js>(scope: &Scope<'js>, s: &str) -> Val<'js> {
+    scope
+        .string(s)
+        .unwrap_or_else(|_| scope.string("").unwrap_or_else(|_| scope.undefined()))
 }
 
-/// Close one loop iteration's own `HandleScope`: escape the one value the
-/// iteration hands back, or the thrown value; everything else it created is
-/// released with the scope.
-///
-/// ```text
-/// loop {
-///     v8::escapable_handle_scope!(let scope, scope);
-///     let flow = one_iteration(scope, ...);
-///     match cb::iteration(scope, flow)? { ... }
-/// }
-/// ```
-pub(crate) fn iteration<'i, 'e>(
-    scope: &mut v8::PinnedRef<'i, v8::EscapableHandleScope<'_, 'e>>,
-    result: JsResult<'i, Flow<'i>>,
-) -> JsResult<'e, Flow<'e>> {
-    match result {
-        Ok(Flow::Continue(value)) => Ok(Flow::Continue(value.map(|v| scope.escape(v)))),
-        Ok(Flow::Break(value)) => Ok(Flow::Break(value.map(|v| scope.escape(v)))),
-        Err(Throw::Value(thrown)) => Err(Throw::Value(scope.escape(thrown))),
-        Err(Throw::Terminated) => Err(Throw::Terminated),
-    }
+pub(crate) fn num<'js>(scope: &Scope<'js>, n: f64) -> Val<'js> {
+    scope.num(n)
 }
 
-/// A V8 string value (an over-long string degrades to `""`).
-pub(crate) fn string<'s>(scope: &mut v8::PinScope<'s, '_>, s: &str) -> v8::Local<'s, v8::Value> {
-    v8::String::new(scope, s)
-        .unwrap_or_else(|| v8::String::empty(scope))
-        .into()
-}
-
-pub(crate) fn num<'s>(scope: &mut v8::PinScope<'s, '_>, n: f64) -> v8::Local<'s, v8::Value> {
-    v8::Number::new(scope, n).into()
+pub(crate) fn boolean<'js>(scope: &Scope<'js>, b: bool) -> Val<'js> {
+    scope.bool(b)
 }
 
 /// A plain object literal `{ key: value, ... }` in field order.
-pub(crate) fn object<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fields: &[(&str, v8::Local<'s, v8::Value>)],
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let obj = v8::Object::new(scope);
+pub(crate) fn object<'js>(
+    scope: &Scope<'js>,
+    fields: &[(&str, Val<'js>)],
+) -> JsResult<'js, Val<'js>> {
+    let obj = scope.new_object()?;
     for (key, value) in fields {
-        let key = v8::String::new_from_utf8(scope, key.as_bytes(), v8::NewStringType::Internalized)
-            .unwrap_or_else(|| v8::String::empty(scope));
-        catching(scope, |s| obj.create_data_property(s, key.into(), *value))?;
+        obj.create_data_property(scope, key, value.clone())?;
     }
-    Ok(obj.into())
+    Ok(obj.into_val())
 }
 
 /// The frozen `for (const x of iterable)` over the caller's own iterable.
-pub(crate) struct ForOf<'s> {
-    iterator: v8::Local<'s, v8::Value>,
-    next: v8::Local<'s, v8::Value>,
+pub(crate) struct ForOf<'js> {
+    iterator: Val<'js>,
+    next: Val<'js>,
     poll: Poll,
 }
 
-impl<'s> ForOf<'s> {
+impl<'js> ForOf<'js> {
     /// `GetIterator(iterable)`; `label` names the iterable in the frozen
     /// `<label> is not iterable` `TypeError`.
-    pub(crate) fn open(
-        scope: &mut v8::PinScope<'s, '_>,
-        iterable: v8::Local<'s, v8::Value>,
-        label: &str,
-    ) -> JsResult<'s, Self> {
+    pub(crate) fn open(scope: &Scope<'js>, iterable: Val<'js>, label: &str) -> JsResult<'js, Self> {
         if iterable.is_null_or_undefined() {
             return Err(type_error(scope, &format!("{label} is not iterable")));
         }
-        let symbol: v8::Local<v8::Value> = v8::Symbol::get_iterator(scope).into();
-        let method = catching(scope, |s| iterable.to_object(s)?.get(s, symbol))?;
+        let symbol = scope.symbol_iterator()?;
+        let obj = scope.to_object(&iterable)?;
+        let method = obj.get_val(scope, &symbol)?;
         if !method.is_function() {
             return Err(type_error(scope, &format!("{label} is not iterable")));
         }
-        let iterator = call(scope, method, iterable, &[], label)?;
+        let iterator = call(scope, &method, iterable, &[], label)?;
         if !iterator.is_object() {
             return Err(type_error(
                 scope,
                 "Result of the Symbol.iterator method is not an object",
             ));
         }
-        let next = get(scope, iterator, "next")?;
+        let next = get(scope, &iterator, "next")?;
         Ok(Self {
             iterator,
             next,
@@ -473,38 +296,26 @@ impl<'s> ForOf<'s> {
     }
 
     /// One `IteratorStep`: the next value, or `None` once the iterator is done.
-    /// A throwing `next` does not close the iterator (frozen semantics). Call
-    /// it inside the loop's per-iteration scope ([`iteration`]); it polls for
-    /// termination ([`Poll`]) because a builtin `next` never services one.
-    pub(crate) fn step(
-        &self,
-        scope: &mut v8::PinScope<'s, '_>,
-    ) -> JsResult<'s, Option<v8::Local<'s, v8::Value>>> {
+    pub(crate) fn step(&self, scope: &Scope<'js>) -> JsResult<'js, Option<Val<'js>>> {
         self.poll.check(scope)?;
-        let result = self.call_method(scope, self.next)?;
+        let result = self.call_method(scope, &self.next)?;
         if !result.is_object() {
-            let shown = to_string(scope, result).unwrap_or_default();
+            let shown = to_string(scope, &result).unwrap_or_default();
             return Err(type_error(
                 scope,
                 &format!("Iterator result {shown} is not an object"),
             ));
         }
-        let done = get(scope, result, "done")?;
-        if truthy(scope, done) {
+        let done = get(scope, &result, "done")?;
+        if truthy(&done) {
             return Ok(None);
         }
-        Ok(Some(get(scope, result, "value")?))
+        Ok(Some(get(scope, &result, "value")?))
     }
 
-    /// Call an iterator protocol method; a non-callable one is the engine's
-    /// `<type> <value> is not a function` `TypeError`.
-    fn call_method(
-        &self,
-        scope: &mut v8::PinScope<'s, '_>,
-        method: v8::Local<'s, v8::Value>,
-    ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    fn call_method(&self, scope: &Scope<'js>, method: &Val<'js>) -> JsResult<'js, Val<'js>> {
         if !method.is_function() {
-            let kind = method.type_of(scope).to_rust_string_lossy(scope);
+            let kind = method.type_of();
             let shown = if method.is_object() {
                 String::from("#<Object>")
             } else {
@@ -515,18 +326,18 @@ impl<'s> ForOf<'s> {
                 &format!("{kind} {shown} is not a function"),
             ));
         }
-        call(scope, method, self.iterator, &[], "iterator method")
+        call(scope, method, self.iterator.clone(), &[], "iterator method")
     }
 
     /// Leaving the loop with a `return`/`break`: `IteratorClose` (normal).
-    pub(crate) fn close(&self, scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, ()> {
-        let ret = get(scope, self.iterator, "return")?;
+    pub(crate) fn close(&self, scope: &Scope<'js>) -> JsResult<'js, ()> {
+        let ret = get(scope, &self.iterator, "return")?;
         if ret.is_null_or_undefined() {
             return Ok(());
         }
-        let result = self.call_method(scope, ret)?;
+        let result = self.call_method(scope, &ret)?;
         if !result.is_object() {
-            let shown = to_string(scope, result).unwrap_or_default();
+            let shown = to_string(scope, &result).unwrap_or_default();
             return Err(type_error(
                 scope,
                 &format!("Iterator result {shown} is not an object"),
@@ -536,21 +347,20 @@ impl<'s> ForOf<'s> {
     }
 
     /// A loop body's outcome: a throw closes the iterator (`IteratorClose`
-    /// with a throw completion: `return` runs, its own outcome is dropped) and
-    /// the body's throw is what propagates.
+    /// with a throw completion) and propagates the body's throw.
     pub(crate) fn body<T>(
         &self,
-        scope: &mut v8::PinScope<'s, '_>,
-        outcome: JsResult<'s, T>,
-    ) -> JsResult<'s, T> {
+        scope: &Scope<'js>,
+        outcome: JsResult<'js, T>,
+    ) -> JsResult<'js, T> {
         let thrown = match outcome {
             Ok(value) => return Ok(value),
             Err(Throw::Terminated) => return Err(Throw::Terminated),
             Err(thrown) => thrown,
         };
-        let closed = match get(scope, self.iterator, "return") {
+        let closed = match get(scope, &self.iterator, "return") {
             Ok(ret) if ret.is_null_or_undefined() => Ok(()),
-            Ok(ret) => self.call_method(scope, ret).map(|_| ()),
+            Ok(ret) => self.call_method(scope, &ret).map(|_| ()),
             Err(error) => Err(error),
         };
         match closed {
@@ -559,12 +369,10 @@ impl<'s> ForOf<'s> {
         }
     }
 }
-pub(crate) fn array_length<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    array: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, u32> {
+
+pub(crate) fn array_length<'js>(scope: &Scope<'js>, array: &Val<'js>) -> JsResult<'js, u32> {
     let length = get(scope, array, "length")?;
-    let length = number(scope, length)?;
+    let length = number(scope, &length)?;
     Ok(if length.is_nan() || length <= 0.0 {
         0
     } else {
@@ -572,10 +380,11 @@ pub(crate) fn array_length<'s>(
     })
 }
 
-pub(crate) fn has_index<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    array: v8::Local<'s, v8::Value>,
+pub(crate) fn has_index<'js>(
+    scope: &Scope<'js>,
+    array: &Val<'js>,
     index: u32,
-) -> JsResult<'s, bool> {
-    catching(scope, |s| array.to_object(s)?.has_index(s, index))
+) -> JsResult<'js, bool> {
+    let obj = scope.to_object(array)?;
+    obj.has_index(scope, index)
 }

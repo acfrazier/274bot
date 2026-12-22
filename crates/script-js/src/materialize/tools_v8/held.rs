@@ -3,87 +3,48 @@
 
 use super::*;
 
-pub(super) fn tool_keep_names<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    reqs: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let names = v8::Array::new(scope, 0);
+pub(super) fn tool_keep_names<'js>(
+    scope: &mut Scope<'js>,
+    reqs: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let names = scope.new_array()?;
     let reqs = ForOf::open(scope, reqs, "reqs")?;
-    loop {
-        v8::escapable_handle_scope!(let scope, scope);
-        let flow = keep_names_iteration(scope, &reqs, names);
-        if let Flow::Break(_) = cb::iteration(scope, flow)? {
-            break;
-        }
+    while let Some(req) = reqs.step(scope)? {
+        let body = keep_names_row(scope, &req, &names);
+        reqs.body(scope, body)?;
     }
-    Ok(names.into())
+    Ok(names.into_val())
 }
 
-pub(super) fn keep_names_iteration<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    reqs: &ForOf<'s>,
-    names: v8::Local<'s, v8::Array>,
-) -> JsResult<'s, Flow<'s>> {
-    let Some(req) = reqs.step(scope)? else {
-        return Ok(Flow::Break(None));
-    };
-    let body = keep_names_row(scope, req, names);
-    reqs.body(scope, body)?;
-    Ok(Flow::Continue(None))
-}
-
-pub(super) fn keep_names_row<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    req: v8::Local<'s, v8::Value>,
-    names: v8::Local<'s, v8::Array>,
-) -> JsResult<'s, ()> {
+fn keep_names_row<'js>(
+    scope: &mut Scope<'js>,
+    req: &Val<'js>,
+    names: &Arr<'js>,
+) -> JsResult<'js, ()> {
     let kind = get(scope, req, "kind")?;
-    if !is_tiered(scope, kind) {
+    if !is_tiered(&kind) {
         let name = get(scope, req, "name")?;
         return push_unique(scope, names, name);
     }
     let iterable = get(scope, req, "tiers")?;
     let tiers = ForOf::open(scope, iterable, "tiers")?;
-    loop {
-        v8::escapable_handle_scope!(let scope, scope);
-        let flow = keep_names_tier_iteration(scope, &tiers, names);
-        if let Flow::Break(_) = cb::iteration(scope, flow)? {
-            break;
-        }
+    while let Some(tier) = tiers.step(scope)? {
+        let body = (|| {
+            let name = get(scope, &tier, "name")?;
+            push_unique(scope, names, name)
+        })();
+        tiers.body(scope, body)?;
     }
     Ok(())
 }
 
-pub(super) fn keep_names_tier_iteration<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    tiers: &ForOf<'s>,
-    names: v8::Local<'s, v8::Array>,
-) -> JsResult<'s, Flow<'s>> {
-    let Some(tier) = tiers.step(scope)? else {
-        return Ok(Flow::Break(None));
-    };
-    let body = (|| {
-        let name = get(scope, tier, "name")?;
-        push_unique(scope, names, name)
-    })();
-    tiers.body(scope, body)?;
-    Ok(Flow::Continue(None))
-}
-
-pub(super) fn push_unique<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    names: v8::Local<'s, v8::Array>,
-    name: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, ()> {
-    for index in 0..names.length() {
-        let present = cb::catching(scope, |s| names.has_index(s, index))?;
-        if present && cb::get_index(scope, names.into(), index)?.strict_equals(name) {
+fn push_unique<'js>(scope: &mut Scope<'js>, names: &Arr<'js>, name: Val<'js>) -> JsResult<'js, ()> {
+    for index in 0..names.len() {
+        if names.get(scope, index)?.strict_equals(&name) {
             return Ok(());
         }
     }
-    let index = names.length();
-    cb::catching(scope, |s| names.set_index(s, index, name))?;
-    Ok(())
+    push(scope, names, name)
 }
 
 #[derive(Clone, Copy)]
@@ -92,147 +53,124 @@ enum HeldMode {
     Surplus,
 }
 
-pub(super) fn best_held_names<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    reqs: v8::Local<'s, v8::Value>,
-    skill_level: v8::Local<'s, v8::Value>,
-    count: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn best_held_names<'js>(
+    scope: &mut Scope<'js>,
+    reqs: Val<'js>,
+    skill_level: Val<'js>,
+    count: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     held_names(scope, reqs, skill_level, count, HeldMode::Best)
 }
 
-pub(super) fn surplus_held_names<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    reqs: v8::Local<'s, v8::Value>,
-    skill_level: v8::Local<'s, v8::Value>,
-    count: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn surplus_held_names<'js>(
+    scope: &mut Scope<'js>,
+    reqs: Val<'js>,
+    skill_level: Val<'js>,
+    count: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     held_names(scope, reqs, skill_level, count, HeldMode::Surplus)
 }
 
-fn held_names<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    reqs: v8::Local<'s, v8::Value>,
-    skill_level: v8::Local<'s, v8::Value>,
-    count: v8::Local<'s, v8::Value>,
+fn held_names<'js>(
+    scope: &mut Scope<'js>,
+    reqs: Val<'js>,
+    skill_level: Val<'js>,
+    count: Val<'js>,
     mode: HeldMode,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> JsResult<'js, Val<'js>> {
     let skill_level = Callback::plain(scope, skill_level, "skillLevel");
     let count = Callback::plain(scope, count, "count");
-    let names = v8::Array::new(scope, 0);
+    let names = scope.new_array()?;
     let reqs = ForOf::open(scope, reqs, "reqs")?;
-    loop {
-        v8::escapable_handle_scope!(let scope, scope);
-        let flow = held_iteration(scope, &reqs, names, skill_level, count, mode);
-        if let Flow::Break(_) = cb::iteration(scope, flow)? {
-            break;
-        }
+    while let Some(req) = reqs.step(scope)? {
+        let body = match mode {
+            HeldMode::Best => best_held_row(scope, &req, &names, &skill_level, &count),
+            HeldMode::Surplus => surplus_held_row(scope, &req, &names, &skill_level, &count),
+        };
+        reqs.body(scope, body)?;
     }
-    Ok(names.into())
+    Ok(names.into_val())
 }
 
-fn held_iteration<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    reqs: &ForOf<'s>,
-    names: v8::Local<'s, v8::Array>,
-    skill_level: Callback<'s>,
-    count: Callback<'s>,
-    mode: HeldMode,
-) -> JsResult<'s, Flow<'s>> {
-    let Some(req) = reqs.step(scope)? else {
-        return Ok(Flow::Break(None));
-    };
-    let body = match mode {
-        HeldMode::Best => best_held_row(scope, req, names, skill_level, count),
-        HeldMode::Surplus => surplus_held_row(scope, req, names, skill_level, count),
-    };
-    reqs.body(scope, body)?;
-    Ok(Flow::Continue(None))
-}
-
-fn best_held_row<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    req: v8::Local<'s, v8::Value>,
-    names: v8::Local<'s, v8::Array>,
-    skill_level: Callback<'s>,
-    count: Callback<'s>,
-) -> JsResult<'s, ()> {
+fn best_held_row<'js>(
+    scope: &mut Scope<'js>,
+    req: &Val<'js>,
+    names: &Arr<'js>,
+    skill_level: &Callback<'js>,
+    count: &Callback<'js>,
+) -> JsResult<'js, ()> {
     let kind = get(scope, req, "kind")?;
-    if is_tiered(scope, kind) {
+    if is_tiered(&kind) {
         let skill = get(scope, req, "skill")?;
         let level = skill_level.call(scope, &[skill])?;
         let tiers = get(scope, req, "tiers")?;
-        if let Some(best) =
-            best_from_tiers_with(scope, level, tiers, TierAvailability::Positive(count))?
-        {
-            let index = names.length();
-            cb::catching(scope, |s| names.set_index(s, index, best))?;
+        if let Some(best) = best_from_tiers_with(
+            scope,
+            level,
+            tiers,
+            TierAvailability::Positive(count.clone()),
+        )? {
+            push(scope, names, best)?;
         }
     } else {
         let name = get(scope, req, "name")?;
-        let have = count.call(scope, &[name])?;
+        let have = count.call(scope, std::slice::from_ref(&name))?;
         let zero = cb::num(scope, 0.0);
         if cb::gt(scope, have, zero)? {
-            let index = names.length();
-            cb::catching(scope, |s| names.set_index(s, index, name))?;
+            push(scope, names, name)?;
         }
     }
     Ok(())
 }
 
-fn surplus_held_row<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    req: v8::Local<'s, v8::Value>,
-    names: v8::Local<'s, v8::Array>,
-    skill_level: Callback<'s>,
-    count: Callback<'s>,
-) -> JsResult<'s, ()> {
+fn surplus_held_row<'js>(
+    scope: &mut Scope<'js>,
+    req: &Val<'js>,
+    names: &Arr<'js>,
+    skill_level: &Callback<'js>,
+    count: &Callback<'js>,
+) -> JsResult<'js, ()> {
     let kind = get(scope, req, "kind")?;
-    if !is_tiered(scope, kind) {
+    if !is_tiered(&kind) {
         return Ok(());
     }
     let skill = get(scope, req, "skill")?;
     let level = skill_level.call(scope, &[skill])?;
     let tiers = get(scope, req, "tiers")?;
-    let Some(best) = best_from_tiers_with(scope, level, tiers, TierAvailability::Positive(count))?
+    let Some(best) = best_from_tiers_with(
+        scope,
+        level,
+        tiers.clone(),
+        TierAvailability::Positive(count.clone()),
+    )?
     else {
         return Ok(());
     };
-    let best_key = best.to_rust_string_lossy(scope).to_lowercase();
+    let best_key = cb::to_string(scope, &best)?.to_lowercase();
     let tiers = ForOf::open(scope, tiers, "tiers")?;
-    loop {
-        v8::escapable_handle_scope!(let scope, scope);
-        let flow = surplus_tier_iteration(scope, &tiers, names, count, &best_key);
-        if let Flow::Break(_) = cb::iteration(scope, flow)? {
-            break;
-        }
+    while let Some(tier) = tiers.step(scope)? {
+        let body = surplus_tier_row(scope, &tier, names, count, &best_key);
+        tiers.body(scope, body)?;
     }
     Ok(())
 }
 
-pub(super) fn surplus_tier_iteration<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    tiers: &ForOf<'s>,
-    names: v8::Local<'s, v8::Array>,
-    count: Callback<'s>,
+fn surplus_tier_row<'js>(
+    scope: &mut Scope<'js>,
+    tier: &Val<'js>,
+    names: &Arr<'js>,
+    count: &Callback<'js>,
     best_key: &str,
-) -> JsResult<'s, Flow<'s>> {
-    let Some(tier) = tiers.step(scope)? else {
-        return Ok(Flow::Break(None));
-    };
-    let body = (|| {
-        let name = get(scope, tier, "name")?;
-        let name_key = name.to_rust_string_lossy(scope).to_lowercase();
-        if name_key == best_key {
-            return Ok(());
-        }
-        let have = count.call(scope, &[name])?;
-        let zero = cb::num(scope, 0.0);
-        if cb::gt(scope, have, zero)? {
-            push_unique(scope, names, name)?;
-        }
-        Ok(())
-    })();
-    tiers.body(scope, body)?;
-    Ok(Flow::Continue(None))
+) -> JsResult<'js, ()> {
+    let name = get(scope, tier, "name")?;
+    let name_key = cb::to_string(scope, &name)?.to_lowercase();
+    if name_key == best_key {
+        return Ok(());
+    }
+    let have = count.call(scope, std::slice::from_ref(&name))?;
+    let zero = cb::num(scope, 0.0);
+    if cb::gt(scope, have, zero)? {
+        push_unique(scope, names, name)?;
+    }
+    Ok(())
 }

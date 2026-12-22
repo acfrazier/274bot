@@ -2,102 +2,62 @@
 
 use super::*;
 
-pub(super) fn array_len(value: v8::Local<v8::Value>) -> usize {
-    v8::Local::<v8::Array>::try_from(value).map_or(0, |array| array.length() as usize)
+pub(super) fn array_len(value: &Val<'_>) -> usize {
+    value.as_arr().map_or(0, |array| array.len())
 }
 
-pub(super) fn number(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> f64 {
-    value.number_value(scope).unwrap_or(f64::NAN)
+pub(super) fn number<'js>(scope: &Scope<'js>, value: &Val<'js>) -> JsResult<'js, f64> {
+    cb::number(scope, value)
 }
 
-pub(super) fn js_string(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-) -> Result<String, String> {
-    let text = value.to_string(scope).ok_or_else(|| PENDING.to_string())?;
-    Ok(text.to_rust_string_lossy(scope))
+pub(super) fn js_string<'js>(scope: &Scope<'js>, value: &Val<'js>) -> JsResult<'js, String> {
+    cb::to_string(scope, value)
 }
 
-pub(super) fn optional_string(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-) -> Result<Option<String>, String> {
+pub(super) fn optional_string<'js>(
+    scope: &Scope<'js>,
+    value: &Val<'js>,
+) -> JsResult<'js, Option<String>> {
     if value.is_null_or_undefined() {
         return Ok(None);
     }
     js_string(scope, value).map(Some)
 }
 
-pub(super) fn string_array(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-) -> Result<Vec<String>, String> {
-    let Ok(array) = v8::Local::<v8::Array>::try_from(value) else {
+pub(super) fn string_array<'js>(
+    scope: &Scope<'js>,
+    value: &Val<'js>,
+) -> JsResult<'js, Vec<String>> {
+    let Some(array) = value.as_arr() else {
         return Ok(Vec::new());
     };
-    let mut out = Vec::with_capacity(array.length() as usize);
-    for i in 0..array.length() {
-        let item = array
-            .get_index(scope, i)
-            .ok_or_else(|| PENDING.to_string())?;
-        out.push(js_string(scope, item)?);
+    let mut out = Vec::with_capacity(array.len());
+    for i in 0..array.len() {
+        let item = array.get(scope, i)?;
+        out.push(js_string(scope, &item)?);
     }
     Ok(out)
 }
 
-pub(super) fn string_array_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn string_array_value<'js>(
+    scope: &Scope<'js>,
     values: &[String],
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let array = v8::Array::new(scope, values.len() as i32);
+) -> JsResult<'js, Val<'js>> {
+    let array = scope.new_array()?;
     for (i, value) in values.iter().enumerate() {
-        let value = v8_str(scope, value)?;
-        array
-            .set_index(scope, i as u32, value)
-            .ok_or_else(|| "array".to_string())?;
+        array.set(scope, i, scope.string(value)?)?;
     }
-    Ok(array.into())
+    Ok(array.into_val())
 }
 
-pub(super) fn field<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<v8::Value>,
+/// `value[name]`, `undefined` when `value` is nullish.
+pub(super) fn field<'js>(
+    scope: &Scope<'js>,
+    value: &Val<'js>,
     name: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let Some(obj) = value.to_object(scope) else {
-        return Ok(v8::undefined(scope).into());
-    };
-    let key = v8::String::new(scope, name).ok_or_else(|| "string".to_string())?;
-    obj.get(scope, key.into())
-        .ok_or_else(|| PENDING.to_string())
-}
-
-pub(super) fn v8_str<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    s: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    v8::String::new(scope, s)
-        .map(Into::into)
-        .ok_or_else(|| "string".to_string())
-}
-
-pub(super) fn set_key(
-    scope: &mut v8::PinScope,
-    obj: v8::Local<v8::Object>,
-    key: &str,
-    value: v8::Local<v8::Value>,
-) {
-    if let Some(k) = v8::String::new(scope, key) {
-        let _ = obj.set(scope, k.into(), value);
+) -> JsResult<'js, Val<'js>> {
+    if value.is_null_or_undefined() {
+        return Ok(scope.undefined());
     }
-}
-
-pub(super) fn throw_error(scope: &mut v8::PinScope, message: &str) {
-    if message.starts_with("not impl: PartnerTrade.") {
-        let error = crate::materialize::callback_v8::not_implemented_error(scope, message);
-        scope.throw_exception(error);
-    } else if let Some(s) = v8::String::new(scope, message) {
-        let exc = v8::Exception::error(scope, s);
-        scope.throw_exception(exc);
-    }
+    scope.to_object(value)?.get(scope, name)
 }

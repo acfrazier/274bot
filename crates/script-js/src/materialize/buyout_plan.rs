@@ -2,53 +2,39 @@
 //!
 //! JS marshals primitive args into `__rs2b0t_buyout_plan`. This callback
 //! builds a typed local request, runs the Rust planner, and materializes
-//! the typed result into a V8 object. Not a FlatBuffer RPC: no isolate/host
+//! the typed result into a JS object. Not a FlatBuffer RPC: no isolate/host
 //! buffer, no extra JSON op, no `__rs2b0t_shop` planner payload.
 
 use crate::economy::shop::buyout::{run_buyout_plan, BuyoutPlanRequest, BuyoutPlanResult};
+use crate::js_engine::{Obj, Scope, Val};
+use crate::materialize::callback_v8::{self as cb, CallArgs, JsResult};
 use crate::materialize::js_values::{js_string, js_string_arg, js_string_array};
 use crate::runtime::v8_runtime::Runtime;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    crate::runtime::v8_runtime::scope!(scope, runtime);
-    let global = scope.get_current_context().global(scope);
-    let name = v8::String::new(scope, "__rs2b0t_buyout_plan")
-        .ok_or_else(|| "buyout plan name".to_string())?;
-    let func = v8::Function::new(scope, buyout_plan_callback)
-        .ok_or_else(|| "buyout plan function".to_string())?;
-    global
-        .set(scope, name.into(), func.into())
-        .ok_or_else(|| "buyout plan set".to_string())?;
-    Ok(())
+    cb::install(runtime, "__rs2b0t_buyout_plan", buyout_plan_callback)
 }
 
-fn buyout_plan_callback(
-    scope: &mut v8::PinScope,
-    args: v8::FunctionCallbackArguments,
-    mut rv: v8::ReturnValue,
-) {
-    match run(scope, &args) {
-        Ok(value) => rv.set(value),
-        Err(reason) => match fail_obj(scope, &reason) {
-            Ok(value) => rv.set(value),
-            Err(_) => rv.set(v8::null(scope).into()),
-        },
+fn buyout_plan_callback<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    match run(scope, &args).or_else(|reason| fail_obj(scope, &reason)) {
+        Ok(value) => Ok(value),
+        Err(_) => Ok(scope.null()),
     }
 }
 
-fn run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let inv = js_string_arg(scope, args.get(0));
-    let keeper = js_string_arg(scope, args.get(1));
-    let coins = js_i64(scope, args.get(2));
-    let stock_objs = js_string_array(scope, args.get(3))?;
-    let stock_counts = js_i32_array(scope, args.get(4))?;
+fn run<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> Result<Val<'js>, String> {
+    let inv = js_string_arg(scope, &args.get(scope, 0));
+    let keeper = js_string_arg(scope, &args.get(scope, 1));
+    let coins = js_i64(scope, &args.get(scope, 2));
+    let stock_objs = js_string_array(scope, &args.get(scope, 3))?;
+    let stock_counts = js_i32_array(scope, &args.get(scope, 4))?;
     if stock_objs.len() != stock_counts.len() {
         return Err("stock objs/counts length mismatch".into());
     }
-    let chosen = js_string_array(scope, args.get(5))?;
+    let chosen = js_string_array(scope, &args.get(scope, 5))?;
     let req = BuyoutPlanRequest {
         inv,
         keeper,
@@ -61,88 +47,78 @@ fn run<'s>(
     materialize_result(scope, &result)
 }
 
-fn materialize_result<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn materialize_result<'js>(
+    scope: &Scope<'js>,
     result: &BuyoutPlanResult,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let obj = v8::Object::new(scope);
-    let ok = v8::Boolean::new(scope, result.ok);
-    set(scope, obj, "ok", ok.into())?;
+) -> Result<Val<'js>, String> {
+    let obj = new_object(scope)?;
+    set(scope, &obj, "ok", scope.bool(result.ok))?;
     let reason = js_string(scope, &result.reason)?;
-    set(scope, obj, "reason", reason)?;
-    let items = v8::Array::new(scope, result.items.len() as i32);
+    set(scope, &obj, "reason", reason)?;
+    let items = scope
+        .new_array()
+        .map_err(|_| "js array alloc failed".to_string())?;
     for (i, row) in result.items.iter().enumerate() {
-        let item = v8::Object::new(scope);
+        let item = new_object(scope)?;
         let obj_name = js_string(scope, &row.obj)?;
-        set(scope, item, "obj", obj_name)?;
+        set(scope, &item, "obj", obj_name)?;
         let name = js_string(scope, &row.name)?;
-        set(scope, item, "name", name)?;
-        let units = num(scope, f64::from(row.units));
-        set(scope, item, "units", units)?;
-        let est = num(scope, row.est_cost as f64);
-        set(scope, item, "estCost", est)?;
+        set(scope, &item, "name", name)?;
+        set(scope, &item, "units", scope.num(f64::from(row.units)))?;
+        set(scope, &item, "estCost", scope.num(row.est_cost as f64))?;
         items
-            .set_index(scope, i as u32, item.into())
-            .ok_or_else(|| "v8 array set failed".to_string())?;
+            .set(scope, i, item.into_val())
+            .map_err(|_| "js array set failed".to_string())?;
     }
-    set(scope, obj, "items", items.into())?;
-    Ok(obj.into())
+    set(scope, &obj, "items", items.into_val())?;
+    Ok(obj.into_val())
 }
 
-fn fail_obj<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    reason: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let obj = v8::Object::new(scope);
-    let ok = v8::Boolean::new(scope, false);
-    set(scope, obj, "ok", ok.into())?;
+fn fail_obj<'js>(scope: &Scope<'js>, reason: &str) -> Result<Val<'js>, String> {
+    let obj = new_object(scope)?;
+    set(scope, &obj, "ok", scope.bool(false))?;
     let reason = js_string(scope, reason)?;
-    set(scope, obj, "reason", reason)?;
-    let items = v8::Array::new(scope, 0);
-    set(scope, obj, "items", items.into())?;
-    Ok(obj.into())
+    set(scope, &obj, "reason", reason)?;
+    let items = scope
+        .new_array()
+        .map_err(|_| "js array alloc failed".to_string())?;
+    set(scope, &obj, "items", items.into_val())?;
+    Ok(obj.into_val())
 }
 
-fn js_i64(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> i64 {
-    value
-        .number_value(scope)
+fn js_i64<'js>(scope: &Scope<'js>, value: &Val<'js>) -> i64 {
+    cb::number(scope, value)
+        .ok()
         .filter(|n| n.is_finite())
         .map(|n| n.trunc() as i64)
         .unwrap_or(0)
 }
 
-fn js_i32_array(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<Vec<i32>, String> {
+fn js_i32_array<'js>(scope: &Scope<'js>, value: &Val<'js>) -> Result<Vec<i32>, String> {
     if value.is_null_or_undefined() {
         return Ok(Vec::new());
     }
     let arr = value
-        .to_object(scope)
-        .and_then(|o| v8::Local::<v8::Array>::try_from(o).ok())
+        .as_arr()
         .ok_or_else(|| "expected number array".to_string())?;
-    let len = arr.length();
-    let mut out = Vec::with_capacity(len as usize);
-    for i in 0..len {
+    let mut out = Vec::with_capacity(arr.len());
+    for i in 0..arr.len() {
         let item = arr
-            .get_index(scope, i)
-            .ok_or_else(|| "array get failed".to_string())?;
-        let n = js_i64(scope, item).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+            .get(scope, i)
+            .map_err(|_| "array get failed".to_string())?;
+        let n = js_i64(scope, &item).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
         out.push(n);
     }
     Ok(out)
 }
 
-fn num<'s>(scope: &mut v8::PinScope<'s, '_>, n: f64) -> v8::Local<'s, v8::Value> {
-    v8::Number::new(scope, n).into()
+fn new_object<'js>(scope: &Scope<'js>) -> Result<Obj<'js>, String> {
+    scope
+        .new_object()
+        .map_err(|_| "js object alloc failed".to_string())
 }
 
-fn set<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    obj: v8::Local<'s, v8::Object>,
-    key: &str,
-    value: v8::Local<'s, v8::Value>,
-) -> Result<(), String> {
-    let key = js_string(scope, key)?;
+fn set<'js>(scope: &Scope<'js>, obj: &Obj<'js>, key: &str, value: Val<'js>) -> Result<(), String> {
     obj.set(scope, key, value)
-        .ok_or_else(|| "v8 object set failed".to_string())?;
-    Ok(())
+        .map_err(|_| "js object set failed".to_string())
 }

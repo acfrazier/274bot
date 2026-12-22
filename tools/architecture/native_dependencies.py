@@ -14,9 +14,10 @@ surface, through frontend-core, and host gets them from JS alone. Panel's
 unchanged Wayland window decorations may also use tiny-skia/ab_glyph, only
 through winit -> sctk-adwaita. No other workspace crate may feed that origin.
 
-The JS surface embeds V8 directly. No product build may have the embedder
-crates it replaced, and script-js itself may not depend on an async runtime:
-an isolate runs on its own thread and waits on game ticks.
+The JS surface embeds QuickJS-ng (`rquickjs`) through an engine-agnostic
+`js_engine` seam. No product build may have V8 or the retired embedder crates,
+and script-js itself may not depend on an async runtime: an isolate runs on its
+own thread and waits on game ticks.
 """
 from __future__ import annotations
 
@@ -28,11 +29,11 @@ import sys
 PRODUCTS = ("panel", "tui", "host")
 # The crates that only one surface brings in.
 SURFACE_CRATES = {
-    "js": ("script-js", "v8", "deno_ast", "flatbuffers"),
+    "js": ("script-js", "rquickjs", "deno_ast", "flatbuffers"),
     "luau": ("script-luau", "mlua", "mlua-sys", "luau0-src"),
 }
-# The retired JS embedder. No product build has these, with or without JS.
-RETIRED = ("rustyscript", "deno_core", "serde_v8")
+# The retired JS engines/embedders. No product build has these, with or without JS.
+RETIRED = ("rustyscript", "deno_core", "serde_v8", "v8", "deno_core_icudata")
 # The async runtime that only the retired embedder used. script-js has none.
 SCRIPT_JS_FORBIDDEN = ("tokio",)
 RASTER = ("tiny-skia", "ab_glyph")

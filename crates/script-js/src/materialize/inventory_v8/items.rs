@@ -3,43 +3,43 @@
 
 use super::*;
 
-pub(super) fn integer_field<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    row: v8::Local<'s, v8::Value>,
+pub(super) fn integer_field<'js>(
+    scope: &Scope<'js>,
+    row: &Val<'js>,
     field: &str,
-) -> cb::JsResult<'s, bool> {
-    let global = scope.get_current_context().global(scope);
-    let number = cb::get(scope, global.into(), "Number")?;
-    let function = cb::get(scope, number, "isInteger")?;
+) -> cb::JsResult<'js, bool> {
+    let number = scope.global().get(scope, "Number")?;
+    let function = cb::get(scope, &number, "isInteger")?;
     let value = cb::get(scope, row, field)?;
-    let result = cb::call(scope, function, number, &[value], "Number.isInteger")?;
-    Ok(cb::truthy(scope, result))
+    let result = cb::call(scope, &function, number, &[value], "Number.isInteger")?;
+    Ok(cb::truthy(&result))
 }
 
-pub(super) fn assign_item_field<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    target: v8::Local<'s, v8::Value>,
+pub(super) fn assign_item_field<'js>(
+    scope: &Scope<'js>,
+    target: &Val<'js>,
     field: &str,
-    value: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, ()> {
+    value: Val<'js>,
+) -> cb::JsResult<'js, ()> {
     let key = cb::string(scope, field);
-    cb::assign(scope, target, key, value)
+    cb::assign(scope, target.clone(), key, value)
 }
 
-pub(super) fn inventory_item_init<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    target: v8::Local<'s, v8::Value>,
-    row: v8::Local<'s, v8::Value>,
-    identity_key: v8::Local<'s, v8::Value>,
-    row_key: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let has_identity = integer_field(scope, row, "id")? && integer_field(scope, row, "slot")? && {
-        let slot = cb::get(scope, row, "slot")?;
-        let zero = cb::num(scope, 0.0);
-        cb::ge(scope, slot, zero)?
-    };
+pub(super) fn inventory_item_init<'js>(
+    scope: &Scope<'js>,
+    target: Val<'js>,
+    row: Val<'js>,
+    identity_key: Val<'js>,
+    row_key: Val<'js>,
+) -> cb::JsResult<'js, Val<'js>> {
+    let has_identity =
+        integer_field(scope, &row, "id")? && integer_field(scope, &row, "slot")? && {
+            let slot = cb::get(scope, &row, "slot")?;
+            let zero = cb::num(scope, 0.0);
+            cb::ge(scope, slot, zero)?
+        };
     for &(field, initialization) in &crate::shim::INV_ITEM_FIELDS {
-        let value = cb::get(scope, row, field)?;
+        let value = cb::get(scope, &row, field)?;
         let value = match initialization {
             crate::shim::InvItemFieldInit::NullishZero if value.is_null_or_undefined() => {
                 cb::num(scope, 0.0)
@@ -47,75 +47,66 @@ pub(super) fn inventory_item_init<'s>(
             crate::shim::InvItemFieldInit::NullishMinusOne if value.is_null_or_undefined() => {
                 cb::num(scope, -1.0)
             }
-            crate::shim::InvItemFieldInit::StrictTrue => {
-                v8::Boolean::new(scope, value.is_true()).into()
-            }
+            crate::shim::InvItemFieldInit::StrictTrue => scope.bool(value.is_true()),
             _ => value,
         };
-        assign_item_field(scope, target, field, value)?;
+        assign_item_field(scope, &target, field, value)?;
     }
     let identity = if has_identity {
-        let id = cb::get(scope, row, "id")?;
-        let slot = cb::get(scope, row, "slot")?;
+        let id = cb::get(scope, &row, "id")?;
+        let slot = cb::get(scope, &row, "slot")?;
         cb::object(scope, &[("id", id), ("slot", slot)])?
     } else {
-        v8::null(scope).into()
+        scope.null()
     };
-    assign_item_field(scope, target, "snap", row)?;
-    cb::assign(scope, target, identity_key, identity)?;
+    assign_item_field(scope, &target, "snap", row.clone())?;
+    cb::assign(scope, target.clone(), identity_key, identity)?;
     cb::assign(scope, target, row_key, row)?;
-    Ok(v8::undefined(scope).into())
+    Ok(scope.undefined())
 }
 
-pub(super) fn inventory_item_actions<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    row: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let global = scope.get_current_context().global(scope);
-    let array = cb::get(scope, global.into(), "Array")?;
-    let function = cb::get(scope, array, "isArray")?;
-    let ops = cb::get(scope, row, "ops")?;
-    let is_array = cb::call(scope, function, array, &[ops], "Array.isArray")?;
-    if cb::truthy(scope, is_array) {
-        let ops = cb::get(scope, row, "ops")?;
-        cb::call_method(scope, ops, "slice", &[], "slice")
+pub(super) fn inventory_item_actions<'js>(
+    scope: &Scope<'js>,
+    row: Val<'js>,
+) -> cb::JsResult<'js, Val<'js>> {
+    let array = scope.global().get(scope, "Array")?;
+    let function = cb::get(scope, &array, "isArray")?;
+    let ops = cb::get(scope, &row, "ops")?;
+    let is_array = cb::call(scope, &function, array, &[ops], "Array.isArray")?;
+    if cb::truthy(&is_array) {
+        let ops = cb::get(scope, &row, "ops")?;
+        cb::call_method(scope, &ops, "slice", &[], "slice")
     } else {
-        Ok(v8::Array::new(scope, 0).into())
+        Ok(scope.new_array()?.into_val())
     }
 }
 
-pub(super) fn inventory_items<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    constructor: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn inventory_items<'js>(
+    scope: &Scope<'js>,
+    constructor: Val<'js>,
+) -> cb::JsResult<'js, Val<'js>> {
     let rows = inventory_rows(scope)?;
-    let predicate = callback_without_data(scope, inventory_named_row, 1, "Inventory.items filter")?;
-    let filtered = array_filter(scope, rows, predicate, "filter")?;
-    let mapper = callback_function(scope, construct_inventory_item, constructor, 1, "InvItem")?;
-    array_map(scope, filtered, mapper, "map")
+    let predicate = callback_without_data(scope, inventory_named_row)?;
+    let filtered = array_filter(scope, &rows, predicate, "filter")?;
+    let mapper = callback_function(scope, construct_inventory_item, constructor)?;
+    array_map(scope, &filtered, mapper, "map")
 }
 
-pub(super) fn inventory_named_row<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = (|| {
-        let row = args.get(0);
-        if !cb::truthy(scope, row) {
-            return Ok(row);
-        }
-        cb::get(scope, row, "name")
-    })();
-    cb::finish(scope, rv, result);
+pub(super) fn inventory_named_row<'js>(
+    scope: &Scope<'js>,
+    args: &CallArgs<'js>,
+) -> cb::JsResult<'js, Val<'js>> {
+    let row = args.get(scope, 0);
+    if !cb::truthy(&row) {
+        return Ok(row);
+    }
+    cb::get(scope, &row, "name")
 }
 
-pub(super) fn construct_inventory_item<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let constructor = args.data();
-    let result = cb::construct(scope, constructor, &[args.get(0)], "InvItem");
-    cb::finish(scope, rv, result);
+pub(super) fn construct_inventory_item<'js>(
+    scope: &Scope<'js>,
+    args: &CallArgs<'js>,
+    constructor: &Val<'js>,
+) -> cb::JsResult<'js, Val<'js>> {
+    cb::construct(scope, constructor, &[args.get(scope, 0)], "InvItem")
 }

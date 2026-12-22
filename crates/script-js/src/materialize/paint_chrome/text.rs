@@ -8,29 +8,33 @@ use super::js::{
 };
 use super::list::pending_rows;
 use super::state::STATE;
+use crate::js_engine::{CallArgs, Scope, Val};
 use std::borrow::Cow;
 
-pub(super) fn run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn run<'js>(
+    scope: &Scope<'js>,
     op: &str,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+    args: &CallArgs<'js>,
+) -> Result<Val<'js>, String> {
     match op {
-        "clipText" => clip_text_value(scope, args.get(1), args.get(2), false),
-        "paintClip" => clip_text_value(scope, args.get(1), args.get(2), true),
+        "clipText" => clip_text_value(scope, &args.get(scope, 1), &args.get(scope, 2), false),
+        "paintClip" => clip_text_value(scope, &args.get(scope, 1), &args.get(scope, 2), true),
         "gatherPaintAccent" => gather_accent_op(scope, args),
-        "wrap" => wrap(scope, args.get(1), args.get(2), args.get(4), args.get(5)),
+        "wrap" => wrap(
+            scope,
+            &args.get(scope, 1),
+            &args.get(scope, 2),
+            &args.get(scope, 4),
+            &args.get(scope, 5),
+        ),
         other => Err(format!("unknown paint chrome text op {other}")),
     }
 }
 
-fn gather_accent_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let kind = args.get(1);
+fn gather_accent_op<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> Result<Val<'js>, String> {
+    let kind = args.get(scope, 1);
     let accent = if kind.is_string() {
-        match js_string_arg(scope, kind).as_str() {
+        match js_string_arg(scope, &kind).as_str() {
             "fish" => "#7ec8e3",
             "mine" => "#e0c36a",
             _ => "#9be05b",
@@ -182,12 +186,12 @@ fn push_wrapped_segment(lines: &mut Vec<Vec<u16>>, text: &[u16], pad: &[u16]) {
     lines.push(output);
 }
 
-fn clip_text_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    text: v8::Local<'s, v8::Value>,
-    cols: v8::Local<'s, v8::Value>,
+fn clip_text_value<'js>(
+    scope: &Scope<'js>,
+    text: &Val<'js>,
+    cols: &Val<'js>,
     trim: bool,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+) -> Result<Val<'js>, String> {
     let units = js_string_units(scope, text)?;
     let units = if trim { trim_units(&units) } else { &units };
     let cols = js_number(scope, cols);
@@ -196,47 +200,41 @@ fn clip_text_value<'s>(
 }
 
 /// Appends one item's text to `units`, clipped to `cols` with an ellipsis.
-pub(super) fn append_paint_line<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    item: v8::Local<'s, v8::Value>,
+pub(super) fn append_paint_line<'js>(
+    scope: &Scope<'js>,
+    item: &Val<'js>,
     cols: f64,
     units: &mut Vec<u16>,
 ) -> Result<(), String> {
     let text = if item.is_string() {
-        item
+        item.clone()
     } else {
         js_property(scope, item, "text")?
     };
-    let text = text
-        .to_string(scope)
-        .ok_or_else(|| "paint text conversion failed".to_string())?;
+    let text = js_string_units(scope, &text)?;
     if cols <= 0.0 {
         return Ok(());
     }
-    let length = text.length();
+    let length = text.len();
     let (copied, ellipsis) = if length as f64 <= cols {
         (length, false)
     } else {
         ((cols.floor() as usize).saturating_sub(1), true)
     };
-    if copied > 0 {
-        let start = units.len();
-        units.resize(start + copied, 0);
-        text.write_v2(scope, 0, &mut units[start..], v8::WriteFlags::empty());
-    }
+    units.extend_from_slice(&text[..copied]);
     if ellipsis {
         units.push('…' as u16);
     }
     Ok(())
 }
 
-fn wrap<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    record: v8::Local<'s, v8::Value>,
-    text: v8::Local<'s, v8::Value>,
-    indent: v8::Local<'s, v8::Value>,
-    pending: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+fn wrap<'js>(
+    scope: &Scope<'js>,
+    record: &Val<'js>,
+    text: &Val<'js>,
+    indent: &Val<'js>,
+    pending: &Val<'js>,
+) -> Result<Val<'js>, String> {
     pending_rows(scope, pending);
     let units = js_string_units(scope, text)?;
     let indent = js_opt_i32(scope, indent, 0).max(0) as usize;
@@ -245,13 +243,13 @@ fn wrap<'s>(
         (state.collapsed, state.cols().max(0) as usize)
     });
     if collapsed {
-        return Ok(v8::undefined(scope).into());
+        return Ok(scope.undefined());
     }
     let wrapped = wrap_units(&units, cols, indent);
     let lines = record_lines(scope, record)?;
     for line in &wrapped {
-        push_units(scope, lines, line)?;
+        push_units(scope, &lines, line)?;
     }
     STATE.with(|s| s.borrow_mut().consume_lines(wrapped.len() as i64));
-    Ok(v8::undefined(scope).into())
+    Ok(scope.undefined())
 }

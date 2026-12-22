@@ -65,7 +65,7 @@ impl LoadIsolate {
 
     /// Adopts the startup interrupt handle, which setup owns independently of Ready/Failed so a
     /// startup eval can be interrupted; when teardown is already unwinding it terminates now.
-    fn adopt_setup_interrupt(&self, handle: v8::IsolateHandle) {
+    fn adopt_setup_interrupt(&self, handle: InterruptHandle) {
         let _ = self.terminate.set(handle);
         let st = lock_after_isolate_failure(&self.teardown);
         if st.state.is_unwinding() {

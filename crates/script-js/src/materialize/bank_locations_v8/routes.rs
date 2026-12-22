@@ -1,6 +1,6 @@
 //! Bank open-route selection and the frozen bank distance.
 use super::tiles::origin;
-use crate::materialize::callback_v8::{self, JsResult};
+use crate::materialize::callback_v8::{self, CallArgs, JsResult, Scope, Val};
 use crate::materialize::value_v8;
 use crate::runtime::v8_runtime::Runtime;
 use crate::scene::bank_select::FromTile;
@@ -44,22 +44,10 @@ pub(super) fn install(runtime: &mut Runtime) -> Result<(), String> {
 
 /// Frozen `bankDistance` and pure `resolveBankOpenRoute` share Euclidean x/z
 /// distance, independent of plane.
-fn bank_distance<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = bank_distance_result(scope, args);
-    callback_v8::finish(scope, rv, result);
-}
-
-fn bank_distance_result<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let from = origin(scope, args.get(0))?;
-    let bank = origin(scope, args.get(1))?;
-    Ok(v8::Number::new(scope, bank_distance_value(&from, &bank)).into())
+fn bank_distance<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let from = origin(scope, args.get(scope, 0))?;
+    let bank = origin(scope, args.get(scope, 1))?;
+    Ok(scope.num(bank_distance_value(&from, &bank)))
 }
 
 fn bank_distance_value(from: &WorldTile, bank: &WorldTile) -> f64 {
@@ -76,21 +64,16 @@ fn from_tile(tile: &FromTile) -> WorldTile {
     }
 }
 
-fn resolve_bank_open_route<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = open_route_value(scope, args.get(0));
-    callback_v8::finish(scope, rv, result);
-}
-
-fn open_route_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    input: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    if input.is_string() && input.to_rust_string_lossy(scope) == "nearbyRadius" {
-        return Ok(v8::Number::new(scope, NEARBY_BANK_RADIUS).into());
+fn resolve_bank_open_route<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let input = args.get(scope, 0);
+    if input
+        .as_rust_string()
+        .is_some_and(|text| text == "nearbyRadius")
+    {
+        return Ok(scope.num(NEARBY_BANK_RADIUS));
     }
     let input = value_v8::from_v8::<OpenRouteInput>(scope, input)
         .map_err(|e| callback_v8::type_error(scope, &format!("bank route input: {e}")))?;

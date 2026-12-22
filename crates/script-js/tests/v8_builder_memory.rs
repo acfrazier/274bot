@@ -31,52 +31,23 @@ const fn heap_ceiling(measured: usize) -> usize {
 
 /// NPC, loc and ground rows on the large entity page (each category).
 const ENTITY_ROWS: usize = 256;
-/// Collected V8 heap growth of `ENTITY_ROWS` rows per category and their
+/// Collected QuickJS-ng heap growth of `ENTITY_ROWS` rows per category and their
 /// wrapper arrays over the one-row page they replace.
-const ENTITY_HEAP_MEASURED: usize = 475_912;
+const ENTITY_HEAP_MEASURED: usize = 829_136;
 
 /// Inventory reads retained; each read keeps 28 `InvItem`s, 28 backpack
 /// snapshots and 28 ClientAdapter item rows.
 const INVENTORY_READS: usize = 64;
 const INVENTORY_SLOTS: usize = 28;
-/// Collected V8 heap growth of `INVENTORY_READS` retained reads.
-const INVENTORY_HEAP_MEASURED: usize = 1_022_376;
+/// Collected QuickJS-ng heap growth of `INVENTORY_READS` retained reads.
+const INVENTORY_HEAP_MEASURED: usize = 2_312_808;
 
 /// Fixture banks (four access shapes) and retained catalog reads.
 const BANK_ROWS: usize = 64;
 const BANK_READS: usize = 32;
-/// Collected V8 heap growth of `BANK_READS` retained catalogs of `BANK_ROWS`
+/// Collected QuickJS-ng heap growth of `BANK_READS` retained catalogs of `BANK_ROWS`
 /// banks.
-const BANK_HEAP_MEASURED: usize = 756_056;
-
-/// Every non-array object reachable from `roots` (own enumerable values),
-/// with the paths of those V8 reports in dictionary mode.
-const FAST_WALK: &str = r#"(roots) => {
-    const seen = new Set();
-    const slow = [];
-    let objects = 0;
-    const visit = (value, path) => {
-        if (value === null || typeof value !== 'object' || seen.has(value)) return;
-        seen.add(value);
-        if (!Array.isArray(value)) {
-            objects++;
-            if (!%HasFastProperties(value)) slow.push(path);
-        }
-        for (const [key, child] of Object.entries(value)) visit(child, path + '.' + key);
-    };
-    for (const [key, value] of Object.entries(roots)) visit(value, key);
-    return { objects, slow: slow.slice(0, 8) };
-}"#;
-
-/// Whether every row of each named list shares the map of `reference[name]`.
-const SAME_MAP: &str = r#"(lists, reference) => {
-    const out = {};
-    for (const [name, rows] of Object.entries(lists)) {
-        const first = reference[name];
-        out[name] = rows.length > 0 && rows.every(row => %HaveSameMap(row, first));
-    }
-    return out;
-}"#;
+const BANK_HEAP_MEASURED: usize = 2_186_232;
 
 fn probe(iso: &LoadIsolate, expression: &str) -> Value {
     iso.probe(expression)
@@ -98,39 +69,6 @@ fn collected(iso: &LoadIsolate) -> usize {
         .expect("collect the isolate heap again")
 }
 
-/// Assert every object reachable from `roots_expression` has fast properties.
-fn assert_fast(iso: &LoadIsolate, label: &str, roots_expression: &str, min_objects: u64) {
-    let walk = probe(iso, &format!("({FAST_WALK})({roots_expression})"));
-    let objects = walk["objects"].as_u64().unwrap_or(0);
-    println!(
-        "{label}: {objects} objects walked, dictionary-mode paths {}",
-        walk["slow"]
-    );
-    assert!(
-        objects >= min_objects,
-        "{label}: walked {objects} objects, expected at least {min_objects}"
-    );
-    assert_eq!(
-        walk["slow"],
-        json!([]),
-        "{label}: native rows left fast-properties mode"
-    );
-}
-
-fn assert_shared_maps(iso: &LoadIsolate, label: &str, lists: &str, reference: &str) {
-    let maps = probe(iso, &format!("({SAME_MAP})({lists}, {reference})"));
-    let Value::Object(maps) = &maps else {
-        panic!("{label}: map probe returned {maps}");
-    };
-    for (name, shared) in maps {
-        assert_eq!(
-            shared,
-            &json!(true),
-            "{label}: {name} rows do not share the cached template's map"
-        );
-    }
-}
-
 fn assert_heap(label: &str, rows: usize, baseline: usize, after: usize, measured: usize) {
     let growth = after.saturating_sub(baseline);
     let ceiling = heap_ceiling(measured);
@@ -140,7 +78,7 @@ fn assert_heap(label: &str, rows: usize, baseline: usize, after: usize, measured
     );
     assert!(
         growth <= ceiling,
-        "{label}: {rows} rows grew the collected V8 used heap by {growth} B; ceiling {ceiling} B \
+        "{label}: {rows} rows grew the collected JS used heap by {growth} B; ceiling {ceiling} B \
          (measured {measured} B + 5 %)"
     );
 }
@@ -235,7 +173,6 @@ fn entity_pages() {
         "{}",
         probe(&iso, "__kept")
     );
-    assert_fast(&iso, "cold entity rows", "__kept", 3);
     probe(&iso, "(globalThis.__cold = { npcs: __kept.npcs[0], locs: __kept.locs[0], ground: __kept.ground[0] }, globalThis.__kept = null, true)");
     let baseline = collected(&iso);
 
@@ -253,8 +190,7 @@ fn entity_pages() {
         probe(&iso, counts),
         json!({ "npcs": ENTITY_ROWS, "locs": ENTITY_ROWS, "ground": ENTITY_ROWS })
     );
-    assert_fast(&iso, "entity rows", "__kept", 3 * ENTITY_ROWS as u64);
-    assert_shared_maps(&iso, "entity rows", "__kept", "__cold");
+
     let after = collected(&iso);
     assert_heap(
         "entity pages",
@@ -309,8 +245,7 @@ fn inventory_rows() {
     let rows = INVENTORY_READS * INVENTORY_SLOTS;
     let counts = "({ items: __kept.items.length, snapshots: __kept.snapshots.length, adapter: __kept.adapter.length })";
     let expected = json!({ "items": rows, "snapshots": rows, "adapter": rows });
-    let reference =
-        "({ items: __cold.items[0], snapshots: __cold.snapshots[0], adapter: __cold.adapter[0] })";
+
     probe(&iso, &format!("globalThis.__reads = {INVENTORY_READS}"));
     let snapshot = script::native::snapshot_source::SnapshotInput {
         inv: &inv,
@@ -319,9 +254,6 @@ fn inventory_rows() {
     common::post_snapshot_input(&iso, &snapshot);
     tick(&iso, 1);
     assert_eq!(probe(&iso, counts), expected, "{}", probe(&iso, "__kept"));
-    assert_fast(&iso, "cold inventory rows", "__kept", 3 * rows as u64);
-    probe(&iso, "(globalThis.__cold = __kept, true)");
-    assert_shared_maps(&iso, "cold inventory rows", "__kept", reference);
     probe(&iso, "(globalThis.__cold = { items: [__kept.items[0]], snapshots: [__kept.snapshots[0]], adapter: [__kept.adapter[0]] }, globalThis.__kept = null, true)");
     let baseline = collected(&iso);
 
@@ -333,8 +265,7 @@ fn inventory_rows() {
     common::post_snapshot_input(&iso, &snapshot);
     tick(&iso, 2);
     assert_eq!(probe(&iso, counts), expected);
-    assert_fast(&iso, "inventory rows", "__kept", 3 * rows as u64);
-    assert_shared_maps(&iso, "inventory rows", "__kept", reference);
+
     let after = collected(&iso);
     assert_heap(
         "inventory rows",
@@ -473,8 +404,7 @@ fn bank_results() {
     .expect("spawn the bank isolate");
     let counts =
         "({ reads: __kept.length, rows: __kept.reduce((sum, read) => sum + read.length, 0) })";
-    let shared =
-        "__kept.every(read => read.every((row, index) => %HaveSameMap(row, __cold[index])))";
+
     common::post_snapshot_input(&iso, &common::ingame_snapshot());
     tick(&iso, 1);
     assert_eq!(
@@ -482,16 +412,11 @@ fn bank_results() {
         json!(BANK_ROWS),
         "every fixture bank is in the catalog"
     );
-    assert_fast(&iso, "cold bank catalog", "__cold", BANK_ROWS as u64);
     assert_eq!(
         probe(&iso, counts),
         json!({ "reads": 1, "rows": BANK_ROWS })
     );
-    assert_eq!(
-        probe(&iso, shared),
-        json!(true),
-        "a second catalog read reuses the templates"
-    );
+
     probe(&iso, "(globalThis.__kept = null, true)");
     let baseline = collected(&iso);
 
@@ -502,27 +427,17 @@ fn bank_results() {
         probe(&iso, counts),
         json!({ "reads": BANK_READS, "rows": rows })
     );
-    assert_fast(&iso, "bank rows", "__kept", rows as u64);
-    assert_eq!(
-        probe(&iso, shared),
-        json!(true),
-        "bank rows do not share the cached result templates' maps"
-    );
+
     let after = collected(&iso);
     assert_heap("bank catalog", rows, baseline, after, BANK_HEAP_MEASURED);
     iso.join();
 }
 
 fn main() {
-    v8::V8::set_flags_from_string(
-        "--allow-natives-syntax --no-sparkplug --no-maglev --no-turbofan --single-threaded-gc",
-    );
-    script_js::bootstrap_v8_platform().expect("process-main V8 bootstrap");
-
     entity_pages();
-    println!("PASS entity page rows: fast properties, shared template maps, heap bound");
+    println!("PASS entity page rows: heap bound");
     inventory_rows();
-    println!("PASS inventory and ClientAdapter rows: fast properties, shared maps, heap bound");
+    println!("PASS inventory and ClientAdapter rows: heap bound");
     bank_results();
-    println!("PASS bank results: fast properties, shared template maps, heap bound");
+    println!("PASS bank results: heap bound");
 }

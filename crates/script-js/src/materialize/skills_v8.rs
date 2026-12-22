@@ -4,6 +4,7 @@
 //! isolate-to-host transport and retains no per-isolate or per-call Rust state.
 
 use super::callback_v8 as cb;
+use crate::js_engine::{CallArgs, JsResult, Scope, Val};
 use crate::runtime::v8_runtime::Runtime;
 
 const HELPER: &str = "__rs2b0t_skills";
@@ -18,118 +19,118 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, HELPER, skills_callback)
 }
 
-fn skills_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = run(scope, &args);
-    cb::finish(scope, rv, result);
+fn skills_callback<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    run(scope, args)
 }
 
-fn run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let operation = args.get(0);
-    if !operation.is_int32() {
+fn run<'s>(scope: &mut Scope<'s>, args: CallArgs<'s>) -> JsResult<'s, Val<'s>> {
+    let Some(operation) = args.get(scope, 0).as_i32() else {
         return Err(cb::not_impl(scope, "Skills"));
-    }
-    let operation = operation.int32_value(scope).unwrap_or(-1);
+    };
     match operation {
-        INDEX => index(scope, args.get(1)),
-        XP => stat(scope, args.get(1), "Skills.xp", "xp"),
-        LEVEL => stat(scope, args.get(1), "Skills.level", "base"),
-        EFFECTIVE => stat(scope, args.get(1), "Skills.effective", "effective"),
-        HP_FRACTION => hp_fraction(scope, args.get(1)),
+        INDEX => index(scope, args.get(scope, 1)),
+        XP => stat(scope, args.get(scope, 1), "Skills.xp", "xp"),
+        LEVEL => stat(scope, args.get(scope, 1), "Skills.level", "base"),
+        EFFECTIVE => stat(scope, args.get(scope, 1), "Skills.effective", "effective"),
+        HP_FRACTION => hp_fraction(scope, args.get(scope, 1)),
         _ => Err(cb::not_impl(scope, "Skills")),
     }
 }
 
-fn index<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    name: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+fn index<'s>(scope: &mut Scope<'s>, name: Val<'s>) -> JsResult<'s, Val<'s>> {
     let wanted = lower_string(scope, name)?;
     let stats = stats(scope)?;
-    let unused_name = v8::undefined(scope).into();
+    let unused_name = scope.undefined();
     find_index(scope, stats, unused_name, wanted, false)
 }
 
 fn stat<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    name: v8::Local<'s, v8::Value>,
+    scope: &mut Scope<'s>,
+    name: Val<'s>,
     operation: &'static str,
     field: &'static str,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> JsResult<'s, Val<'s>> {
     let rows = stats(scope)?;
-    let unused_wanted = v8::undefined(scope).into();
+    let unused_wanted = scope.undefined();
     let position = find_index(scope, rows, name, unused_wanted, true)?;
     let missing = cb::num(scope, -1.0);
-    if position.strict_equals(missing) {
+    if position.strict_equals(&missing) {
         return Err(cb::not_impl(scope, operation));
     }
 
     let fresh_stats = stats(scope)?;
-    let row = cb::catching(scope, |s| fresh_stats.to_object(s)?.get(s, position))?;
-    if !cb::truthy(scope, row) {
+    let row = fresh_stats
+        .as_arr()
+        .and_then(|arr| {
+            position
+                .as_i32()
+                .and_then(|idx| arr.get(scope, idx.max(0) as usize).ok())
+        })
+        .unwrap_or_else(|| scope.undefined());
+    if !cb::truthy(&row) {
         return Err(cb::not_impl(scope, operation));
     }
 
-    if !cb::get(scope, row, field)?.is_number() {
+    if !cb::get(scope, &row, field)?.is_number() {
         return Err(cb::not_impl(scope, operation));
     }
-    cb::get(scope, row, field)
+    cb::get(scope, &row, field)
 }
 
-fn hp_fraction<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    skills: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+fn hp_fraction<'s>(scope: &mut Scope<'s>, skills: Val<'s>) -> JsResult<'s, Val<'s>> {
     let hitpoints = cb::string(scope, "hitpoints");
-    let base = cb::call_method(scope, skills, "level", &[hitpoints], "Skills.level")?;
+    let base = cb::call_method(
+        scope,
+        &skills,
+        "level",
+        std::slice::from_ref(&hitpoints),
+        "Skills.level",
+    )?;
     let zero = cb::num(scope, 0.0);
-    if cb::le(scope, base, zero)? {
+    if cb::le(scope, base.clone(), zero)? {
         return Err(cb::not_impl(scope, "Skills.hpFraction"));
     }
 
-    let effective = cb::call_method(scope, skills, "effective", &[hitpoints], "Skills.effective")?;
+    let effective = cb::call_method(
+        scope,
+        &skills,
+        "effective",
+        &[hitpoints],
+        "Skills.effective",
+    )?;
     cb::div(scope, effective, base)
 }
 
-fn stats<'s>(scope: &mut v8::PinScope<'s, '_>) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let global = scope.get_current_context().global(scope);
-    let host = cb::get(scope, global.into(), "__rs2b0t_host")?;
-    let host = if cb::truthy(scope, host) {
+fn stats<'s>(scope: &mut Scope<'s>) -> JsResult<'s, Val<'s>> {
+    let global = scope.global().into_val();
+    let host = cb::get(scope, &global, "__rs2b0t_host")?;
+    let host = if cb::truthy(&host) {
         host
     } else {
-        v8::Object::new(scope).into()
+        scope.new_object()?.into_val()
     };
-    let snapshot = cb::get(scope, host, "snapshot")?;
-    let snapshot = if cb::truthy(scope, snapshot) {
+    let snapshot = cb::get(scope, &host, "snapshot")?;
+    let snapshot = if cb::truthy(&snapshot) {
         snapshot
     } else {
-        v8::Object::new(scope).into()
+        scope.new_object()?.into_val()
     };
-    let stats = cb::get(scope, snapshot, "stats")?;
-    if cb::truthy(scope, stats) {
+    let stats = cb::get(scope, &snapshot, "stats")?;
+    if cb::truthy(&stats) {
         Ok(stats)
     } else {
-        Ok(v8::Array::new(scope, 0).into())
+        Ok(scope.new_array()?.into_val())
     }
 }
 
-fn lower_string<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let global = scope.get_current_context().global(scope);
-    let string = cb::get(scope, global.into(), "String")?;
-    let undefined = v8::undefined(scope).into();
-    let converted = cb::call(scope, string, undefined, &[value], "String")?;
+fn lower_string<'s>(scope: &mut Scope<'s>, value: Val<'s>) -> JsResult<'s, Val<'s>> {
+    let global = scope.global();
+    let string = cb::get(scope, &global.into_val(), "String")?;
+    let undefined = scope.undefined();
+    let converted = cb::call(scope, &string, undefined, &[value], "String")?;
     cb::call_method(
         scope,
-        converted,
+        &converted,
         "toLowerCase",
         &[],
         "String(name).toLowerCase",
@@ -137,66 +138,34 @@ fn lower_string<'s>(
 }
 
 fn find_index<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    stats: v8::Local<'s, v8::Value>,
-    name: v8::Local<'s, v8::Value>,
-    wanted: v8::Local<'s, v8::Value>,
+    scope: &mut Scope<'s>,
+    stats: Val<'s>,
+    name: Val<'s>,
+    wanted: Val<'s>,
     stringify_per_row: bool,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let stringify_per_row = v8::Boolean::new(scope, stringify_per_row).into();
-    let data = cb::object(
-        scope,
-        &[
-            ("name", name),
-            ("wanted", wanted),
-            ("stringifyPerRow", stringify_per_row),
-        ],
-    )?;
-    let Some(predicate) = v8::Function::builder(skill_row_matches)
-        .data(data)
-        .build(scope)
-    else {
-        return Err(cb::type_error(scope, "could not create Skills predicate"));
+) -> JsResult<'s, Val<'s>> {
+    let Some(rows) = stats.as_arr() else {
+        return Ok(cb::num(scope, -1.0));
     };
-    cb::call_method(
-        scope,
-        stats,
-        "findIndex",
-        &[predicate.into()],
-        "stats.findIndex",
-    )
-}
-
-fn skill_row_matches<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = (|| -> cb::JsResult<'s, bool> {
-        let row = args.get(0);
-        if !cb::truthy(scope, row) {
-            return Ok(false);
+    for index in 0..rows.len() {
+        let row = rows.get(scope, index)?;
+        if !cb::truthy(&row) {
+            continue;
         }
-
-        if !cb::get(scope, row, "name")?.is_string() {
-            return Ok(false);
+        let row_name = cb::get(scope, &row, "name")?;
+        if !row_name.is_string() {
+            continue;
         }
-        let row_name = cb::get(scope, row, "name")?;
-        let lowered = cb::call_method(scope, row_name, "toLowerCase", &[], "row.name.toLowerCase")?;
-
-        let data = args.data();
-        let stringify_per_row = cb::get(scope, data, "stringifyPerRow")?;
-        let wanted = if cb::truthy(scope, stringify_per_row) {
-            let name = cb::get(scope, data, "name")?;
-            lower_string(scope, name)?
+        let lowered =
+            cb::call_method(scope, &row_name, "toLowerCase", &[], "row.name.toLowerCase")?;
+        let target = if stringify_per_row {
+            lower_string(scope, name.clone())?
         } else {
-            cb::get(scope, data, "wanted")?
+            wanted.clone()
         };
-        Ok(lowered.strict_equals(wanted))
-    })();
-    let result = match result {
-        Ok(matches) => Ok(v8::Boolean::new(scope, matches).into()),
-        Err(error) => Err(error),
-    };
-    cb::finish(scope, rv, result);
+        if lowered.strict_equals(&target) {
+            return Ok(cb::num(scope, index as f64));
+        }
+    }
+    Ok(cb::num(scope, -1.0))
 }

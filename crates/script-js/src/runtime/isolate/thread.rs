@@ -149,7 +149,7 @@ pub(super) struct IsolateHost {
     pub(super) frame_ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(super) loc_projection_interest: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(super) frame_ack_tx: std::sync::mpsc::SyncSender<()>,
-    pub(super) terminate_cell: std::sync::Arc<std::sync::OnceLock<v8::IsolateHandle>>,
+    pub(super) terminate_cell: std::sync::Arc<std::sync::OnceLock<InterruptHandle>>,
     pub(super) proof: std::sync::Arc<TeardownProofInner>,
     #[cfg(feature = "memory-profile")]
     pub(super) counters: std::sync::Arc<crate::runtime::memory_profile::Counters>,
@@ -236,7 +236,7 @@ enum WireFailure {
 /// Publishes the isolate's thread-safe handle, so a startup eval can be interrupted from setup, and
 /// terminates it at once when setup failed or the isolate is already stopping.
 fn announce_interrupt(runtime: &mut Runtime, host: &IsolateHost) {
-    let terminate = runtime.isolate().thread_safe_handle();
+    let terminate = runtime.interrupt_handle();
     let setup_handle = terminate.clone();
     let _ = host.terminate_cell.set(setup_handle.clone());
     let setup_failed = host.setup.send(SetupMessage::Interrupt(terminate)).is_err();

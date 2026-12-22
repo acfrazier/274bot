@@ -1,13 +1,13 @@
-//! Typed V8 marshalling for `api.lineOfSight` and v1 `Reachability.lineOfSight`.
+//! Typed engine marshalling for `api.lineOfSight` and v1 `Reachability.lineOfSight`.
 
 use super::reach_query::js_envelope::{
-    bool_val, field, helper_err, helper_ok_bool, js_to_string, required_i32, required_i32_field,
+    bool_val, field, helper_err, helper_ok_bool, into_js, js_to_string, required_i32,
+    required_i32_field, EnvelopeResult,
 };
+use crate::js_engine::{CallArgs, JsResult, Scope, Val};
 use crate::runtime::v8_runtime::Runtime;
 use api::line_of_sight::LineOfSightError;
 use api::snapshot::WorldTile;
-
-const PENDING: &str = "__pending__";
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     super::lineage_v8::eval::<()>(
@@ -32,55 +32,35 @@ globalThis.__rs2b0t_flags_view = function (u8) {
 "#,
     )
     .map_err(|e| format!("flags view: {e}"))?;
-    crate::runtime::v8_runtime::scope!(scope, runtime);
-    let global = scope.get_current_context().global(scope);
-    let name =
-        v8::String::new(scope, "__rs2b0t_line_of_sight").ok_or_else(|| "los name".to_string())?;
-    let func = v8::Function::new(scope, los_callback).ok_or_else(|| "los fn".to_string())?;
-    global
-        .set(scope, name.into(), func.into())
-        .ok_or_else(|| "los set".to_string())?;
-    Ok(())
+    super::callback_v8::install(runtime, "__rs2b0t_line_of_sight", los_callback)
 }
 
-fn los_callback(
-    scope: &mut v8::PinScope,
-    args: v8::FunctionCallbackArguments,
-    mut rv: v8::ReturnValue,
-) {
-    match run_los(scope, &args) {
-        Ok(value) => rv.set(value),
-        Err(err) if err == PENDING => {}
-        Err(err) => match helper_err(scope, &err) {
-            Ok(value) => rv.set(value),
-            Err(_) => rv.set(v8::null(scope).into()),
-        },
-    }
+fn los_callback<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    into_js(scope, run_los(scope, args))
 }
 
-fn run_los<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let kind = js_to_string(scope, args.get(0))?;
+fn run_los<'js>(scope: &Scope<'js>, args: CallArgs<'js>) -> EnvelopeResult<'js, Val<'js>> {
+    let kind = js_to_string(scope, &args.get(scope, 0))?;
     match kind.as_str() {
-        "v2" => v2(scope, args.get(1)),
-        "v1" => v1(scope, args.get(1), args.get(2), args.get(3)),
-        _ => Err("invalid-args".into()),
+        "v2" => v2(scope, &args.get(scope, 1)),
+        "v1" => v1(
+            scope,
+            &args.get(scope, 1),
+            &args.get(scope, 2),
+            &args.get(scope, 3),
+        ),
+        _ => Err(super::reach_query::js_envelope::EnvelopeError::invalid_args()),
     }
 }
 
-fn v2<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    input: v8::Local<v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    if !input.is_object() || input.is_null() || input.is_undefined() {
+fn v2<'js>(scope: &Scope<'js>, input: &Val<'js>) -> EnvelopeResult<'js, Val<'js>> {
+    if !input.is_object() || input.is_null_or_undefined() {
         return helper_err(scope, LineOfSightError::InvalidArgs.as_str());
     }
     let from_v = field(scope, input, "from")?;
-    let from = required_tile(scope, from_v)?;
+    let from = required_tile(scope, &from_v)?;
     let to_v = field(scope, input, "to")?;
-    let to = required_tile(scope, to_v)?;
+    let to = required_tile(scope, &to_v)?;
     let size = optional_size(scope, input)?;
     match crate::scene::line_of_sight::query_v2(from, to, size) {
         Ok(v) => helper_ok_bool(scope, v),
@@ -88,12 +68,12 @@ fn v2<'s>(
     }
 }
 
-fn v1<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    from: v8::Local<v8::Value>,
-    to: v8::Local<v8::Value>,
-    size: v8::Local<v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+fn v1<'js>(
+    scope: &Scope<'js>,
+    from: &Val<'js>,
+    to: &Val<'js>,
+    size: &Val<'js>,
+) -> EnvelopeResult<'js, Val<'js>> {
     let Some(from) = tile_or_none(scope, from)? else {
         return bool_val(scope, false);
     };
@@ -105,9 +85,9 @@ fn v1<'s>(
     } else if !size.is_number() {
         return bool_val(scope, false);
     } else {
-        let n = size
-            .number_value(scope)
-            .ok_or_else(|| PENDING.to_string())?;
+        let Some(n) = size.as_number() else {
+            return bool_val(scope, false);
+        };
         if !n.is_finite() || n.fract() != 0.0 {
             return bool_val(scope, false);
         }
@@ -116,18 +96,16 @@ fn v1<'s>(
     bool_val(scope, crate::scene::line_of_sight::query_v1(from, to, size))
 }
 
-fn required_tile(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-) -> Result<WorldTile, String> {
-    tile_or_none(scope, value)?.ok_or_else(|| LineOfSightError::InvalidArgs.as_str().to_string())
+fn required_tile<'js>(scope: &Scope<'js>, value: &Val<'js>) -> EnvelopeResult<'js, WorldTile> {
+    tile_or_none(scope, value)?
+        .ok_or_else(super::reach_query::js_envelope::EnvelopeError::invalid_args)
 }
 
-fn tile_or_none(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-) -> Result<Option<WorldTile>, String> {
-    if value.is_null() || value.is_undefined() || !value.is_object() {
+fn tile_or_none<'js>(
+    scope: &Scope<'js>,
+    value: &Val<'js>,
+) -> EnvelopeResult<'js, Option<WorldTile>> {
+    if value.is_null_or_undefined() || !value.is_object() {
         return Ok(None);
     }
     let x = required_i32_field(scope, value, "x")?;
@@ -136,13 +114,10 @@ fn tile_or_none(
     Ok(Some(WorldTile { x, z, level }))
 }
 
-fn optional_size(
-    scope: &mut v8::PinScope,
-    input: v8::Local<v8::Value>,
-) -> Result<Option<i32>, String> {
+fn optional_size<'js>(scope: &Scope<'js>, input: &Val<'js>) -> EnvelopeResult<'js, Option<i32>> {
     let v = field(scope, input, "size")?;
     if v.is_undefined() {
         return Ok(None);
     }
-    required_i32(scope, v).map(Some)
+    required_i32(scope, &v).map(Some)
 }

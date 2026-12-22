@@ -1,126 +1,68 @@
 use super::*;
-pub(super) fn activity_run_fulfilled<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    mut rv: v8::ReturnValue,
-) {
-    let (resolver, result) = complete_run(scope, args.data(), Some(args.get(0)), None);
-    completion_callback_result(scope, resolver, result, &mut rv);
+
+pub(super) fn activity_run_fulfilled<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    complete_run(scope, args.get(scope, 0), Ok(args.get(scope, 1)))
 }
 
-pub(super) fn activity_run_rejected<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    mut rv: v8::ReturnValue,
-) {
-    let (resolver, result) = complete_run(scope, args.data(), None, Some(args.get(0)));
-    completion_callback_result(scope, resolver, result, &mut rv);
+pub(super) fn activity_run_rejected<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    complete_run(scope, args.get(scope, 0), Err(args.get(scope, 1)))
 }
 
-pub(super) fn completion_callback_result<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    resolver: Option<v8::Local<'s, v8::PromiseResolver>>,
-    result: JsResult<'s, ()>,
-    rv: &mut v8::ReturnValue,
-) {
-    match result {
-        Ok(()) | Err(Throw::Terminated) => {}
-        Err(Throw::Value(error)) => {
-            if let Some(resolver) = resolver {
-                let _ = settle_resolver(scope, resolver, error, true);
-            }
-        }
-    }
-    rv.set(v8::undefined(scope).into());
-}
-
-pub(super) fn complete_run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    data: v8::Local<'s, v8::Value>,
-    fulfilled: Option<v8::Local<'s, v8::Value>>,
-    rejected: Option<v8::Local<'s, v8::Value>>,
-) -> (Option<v8::Local<'s, v8::PromiseResolver>>, JsResult<'s, ()>) {
-    let state = match state_for_scope(scope) {
-        Some(state) => state,
-        None => {
-            return (
-                None,
-                Err(cb::type_error(
-                    scope,
-                    "ScriptActivity state is not installed",
-                )),
-            );
-        }
+/// A stale reaction has no outer promise to settle. Once taken, the resolver
+/// belongs to this reaction even if a hook starts another run synchronously.
+fn complete_run<'js>(
+    scope: &mut Scope<'js>,
+    data: Val<'js>,
+    outcome: Result<Val<'js>, Val<'js>>,
+) -> JsResult<'js, Val<'js>> {
+    let Some(state) = state_for_scope(scope) else {
+        return Ok(scope.undefined());
     };
-    let child_id = match cb::get(scope, data, "childId") {
-        Ok(value) => match generation_arg(value) {
-            Some(child_id) => child_id,
-            None => {
-                return (
-                    None,
-                    Err(cb::type_error(
-                        scope,
-                        "ScriptActivity child id is unavailable",
-                    )),
-                );
-            }
-        },
-        Err(error) => return (None, Err(error)),
+    let Some(child_id) = generation_arg(&cb::get(scope, &data, "childId")?) else {
+        return Ok(scope.undefined());
     };
-    let resolver = match take_pending_resolver(scope, &state, child_id) {
-        Some(resolver) => resolver,
-        None => {
-            return (
-                None,
-                Err(cb::type_error(
-                    scope,
-                    "ScriptActivity resolver is unavailable",
-                )),
-            );
-        }
+    let Some(resolver) = take_pending_resolver(scope, &state, child_id) else {
+        return Ok(scope.undefined());
     };
-    let result = finish_run(
-        scope,
-        &state,
-        data,
-        (fulfilled, rejected),
-        child_id,
-        resolver,
-    );
-    (Some(resolver), result)
+    let error = match finish_run(scope, &state, &data, outcome, child_id) {
+        Ok(pending) => pending,
+        Err(Throw::Value(error)) => Some(error),
+        Err(Throw::Terminated) => return Err(Throw::Terminated),
+    };
+    resolver.settle(scope, error)?;
+    Ok(scope.undefined())
 }
 
-/// Settles a run once its child has produced its outcome: the loop's next times, a failure's
-/// classification, the owner's `stop`, then the outer promise.
-fn finish_run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+/// Update loop timing, classify failures and stop the owner before resolving.
+fn finish_run<'js>(
+    scope: &mut Scope<'js>,
     state: &ActivityState,
-    data: v8::Local<'s, v8::Value>,
-    (fulfilled, rejected): (
-        Option<v8::Local<'s, v8::Value>>,
-        Option<v8::Local<'s, v8::Value>>,
-    ),
+    data: &Val<'js>,
+    outcome: Result<Val<'js>, Val<'js>>,
     child_id: u64,
-    resolver: v8::Local<'s, v8::PromiseResolver>,
-) -> JsResult<'s, ()> {
-    let owner_value = cb::get(scope, data, "owner")?;
-    let owner = owner_arg(scope, owner_value)?;
-    let generation = generation_arg(cb::get(scope, data, "generation")?);
+) -> JsResult<'js, Option<Val<'js>>> {
+    let owner = owner_arg(scope, cb::get(scope, data, "owner")?)?;
+    let generation = generation_arg(&cb::get(scope, data, "generation")?);
     let Some((generation, context)) = live_context(state, generation, child_id) else {
-        let error = error_value(scope, "Script run has ended")?;
-        return reject_run(scope, resolver, error);
+        return Ok(Some(error_value(scope, "Script run has ended")?));
     };
-    let pending = match rejected {
-        Some(error) => Some(error),
-        None => loop_result_error(scope, data, fulfilled, child_id)?,
+    let pending = match outcome {
+        Err(error) => Some(error),
+        Ok(value) => loop_result_error(scope, data, value, child_id)?,
     };
     let pending = classified_error(scope, data, pending, child_id)?;
     context.settle_activity_start(child_id);
-    let pending = stop_after_outcome(scope, &context, owner, pending)?;
+    let pending = stop_after_outcome(scope, &context, &owner, pending)?;
     if pending.is_none() {
-        adopt_started_run(scope, state, data, owner, generation)?;
+        adopt_started_run(scope, state, data, &owner, generation)?;
     }
-    settle_outer(scope, resolver, pending)
+    Ok(pending)
 }
 
 /// The generation and context of a run whose generation is still live and which still owns its
@@ -138,17 +80,14 @@ fn live_context(
 }
 
 /// The error a `loop` run's own result settles to, when the run is a loop and that result fails.
-fn loop_result_error<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    data: v8::Local<'s, v8::Value>,
-    fulfilled: Option<v8::Local<'s, v8::Value>>,
+fn loop_result_error<'js>(
+    scope: &mut Scope<'js>,
+    data: &Val<'js>,
+    loop_result: Val<'js>,
     child_id: u64,
-) -> JsResult<'s, Option<v8::Local<'s, v8::Value>>> {
-    let Some(loop_result) = fulfilled else {
-        return Ok(None);
-    };
+) -> JsResult<'js, Option<Val<'js>>> {
     let mode = cb::get(scope, data, "mode")?;
-    if !mode.strict_equals(cb::string(scope, "loop")) {
+    if !mode.strict_equals(&cb::string(scope, "loop")) {
         return Ok(None);
     }
     match settle_loop_result(scope, data, loop_result, child_id) {
@@ -159,16 +98,16 @@ fn loop_result_error<'s>(
 }
 
 /// The pending error once it is classified: a stop the run expected clears it.
-fn classified_error<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    data: v8::Local<'s, v8::Value>,
-    pending: Option<v8::Local<'s, v8::Value>>,
+fn classified_error<'js>(
+    scope: &mut Scope<'js>,
+    data: &Val<'js>,
+    pending: Option<Val<'js>>,
     child_id: u64,
-) -> JsResult<'s, Option<v8::Local<'s, v8::Value>>> {
+) -> JsResult<'js, Option<Val<'js>>> {
     let Some(error) = pending else {
         return Ok(None);
     };
-    match classify_run_error(scope, data, error, child_id) {
+    match classify_run_error(scope, data, &error, child_id) {
         Ok(true) => Ok(Some(error)),
         Ok(false) => Ok(None),
         Err(Throw::Value(error)) => Ok(Some(error)),
@@ -178,16 +117,16 @@ fn classified_error<'s>(
 
 /// Once the run has an outcome, its owner's `stop` runs; a failure there becomes the pending
 /// error.
-fn stop_after_outcome<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn stop_after_outcome<'js>(
+    scope: &mut Scope<'js>,
     context: &ScriptRuntimeContext,
-    owner: v8::Local<'s, v8::Object>,
-    pending: Option<v8::Local<'s, v8::Value>>,
-) -> JsResult<'s, Option<v8::Local<'s, v8::Value>>> {
+    owner: &Obj<'js>,
+    pending: Option<Val<'js>>,
+) -> JsResult<'js, Option<Val<'js>>> {
     if context.snapshot().activity.outcome.is_none() {
         return Ok(pending);
     }
-    match cb::call_method(scope, owner.into(), "stop", &[], "this.stop") {
+    match cb::call_method(scope, &owner.as_val(), "stop", &[], "this.stop") {
         Ok(_) => Ok(pending),
         Err(Throw::Value(error)) => Ok(Some(error)),
         Err(Throw::Terminated) => Err(Throw::Terminated),
@@ -195,53 +134,31 @@ fn stop_after_outcome<'s>(
 }
 
 /// A `start` run whose child is still its owner's active one takes over the random events.
-fn adopt_started_run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn adopt_started_run<'js>(
+    scope: &mut Scope<'js>,
     state: &ActivityState,
-    data: v8::Local<'s, v8::Value>,
-    owner: v8::Local<'s, v8::Object>,
+    data: &Val<'js>,
+    owner: &Obj<'js>,
     generation: u64,
-) -> JsResult<'s, ()> {
+) -> JsResult<'js, ()> {
     let mode = cb::get(scope, data, "mode")?;
-    if mode.strict_equals(cb::string(scope, "start"))
-        && active_for_owner(scope, state, generation, owner).is_some()
+    if mode.strict_equals(&cb::string(scope, "start"))
+        && active_child_id(scope, state, generation, owner).is_some()
     {
         state.randoms_override.set(true);
     }
     Ok(())
 }
 
-pub(super) fn reject_run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    resolver: v8::Local<'s, v8::PromiseResolver>,
-    error: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, ()> {
-    settle_outer(scope, resolver, Some(error))
-}
-
-pub(super) fn settle_outer<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    resolver: v8::Local<'s, v8::PromiseResolver>,
-    error: Option<v8::Local<'s, v8::Value>>,
-) -> JsResult<'s, ()> {
-    match error {
-        Some(error) => settle_resolver(scope, resolver, error, true),
-        None => {
-            let undefined = v8::undefined(scope).into();
-            settle_resolver(scope, resolver, undefined, false)
-        }
-    }
-}
-
-pub(super) fn classify_run_error<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    data: v8::Local<'s, v8::Value>,
-    error: v8::Local<'s, v8::Value>,
+pub(super) fn classify_run_error<'js>(
+    scope: &mut Scope<'js>,
+    data: &Val<'js>,
+    error: &Val<'js>,
     child_id: u64,
-) -> JsResult<'s, bool> {
+) -> JsResult<'js, bool> {
     let state = state_for_scope(scope)
         .ok_or_else(|| cb::type_error(scope, "ScriptActivity state is not installed"))?;
-    let generation = generation_arg(cb::get(scope, data, "generation")?);
+    let generation = generation_arg(&cb::get(scope, data, "generation")?);
     let context = generation.and_then(|generation| context_for_generation(&state, generation));
     let owner_value = cb::get(scope, data, "owner")?;
     let owner = owner_arg(scope, owner_value)?;
@@ -251,18 +168,18 @@ pub(super) fn classify_run_error<'s>(
     if is_interrupted(context.as_ref()) {
         return Ok(false);
     }
-    record_failure(scope, data, error, owner, context, child_id)?;
+    record_failure(scope, data, error, &owner, context, child_id)?;
     Ok(false)
 }
 
 /// Whether a script abort ends the run without a failure: an abort outside an interrupt does, and
 /// so does one whose scheduler reports it aborted.
-fn aborted_stop<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    data: v8::Local<'s, v8::Value>,
-    error: v8::Local<'s, v8::Value>,
+fn aborted_stop<'js>(
+    scope: &mut Scope<'js>,
+    data: &Val<'js>,
+    error: &Val<'js>,
     context: Option<&Arc<ScriptRuntimeContext>>,
-) -> JsResult<'s, bool> {
+) -> JsResult<'js, bool> {
     let script_aborted = cb::get(scope, data, "ScriptAborted")?;
     if !instance_of(scope, error, script_aborted)? {
         return Ok(false);
@@ -271,12 +188,12 @@ fn aborted_stop<'s>(
         return Ok(true);
     }
     let scheduler = cb::get(scope, data, "Scheduler")?;
-    let active = cb::get(scope, scheduler, "active")?;
+    let active = cb::get(scope, &scheduler, "active")?;
     if active.is_null_or_undefined() {
         return Ok(false);
     }
-    let aborted = cb::get(scope, active, "aborted")?;
-    Ok(cb::truthy(scope, aborted))
+    let aborted = cb::get(scope, &active, "aborted")?;
+    Ok(cb::truthy(&aborted))
 }
 
 fn is_interrupted(context: Option<&Arc<ScriptRuntimeContext>>) -> bool {
@@ -284,14 +201,14 @@ fn is_interrupted(context: Option<&Arc<ScriptRuntimeContext>>) -> bool {
 }
 
 /// Records a failed run's outcome on its context and reports it through the run's `log`.
-fn record_failure<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    data: v8::Local<'s, v8::Value>,
-    error: v8::Local<'s, v8::Value>,
-    owner: v8::Local<'s, v8::Object>,
+fn record_failure<'js>(
+    scope: &mut Scope<'js>,
+    data: &Val<'js>,
+    error: &Val<'js>,
+    owner: &Obj<'js>,
     context: Option<Arc<ScriptRuntimeContext>>,
     child_id: u64,
-) -> JsResult<'s, ()> {
+) -> JsResult<'js, ()> {
     let activity_finished = cb::get(scope, data, "ActivityFinished")?;
     let finished = instance_of(scope, error, activity_finished)?;
     let kind = if finished { "finished" } else { "failed" };
@@ -300,67 +217,70 @@ fn record_failure<'s>(
     let context = context.ok_or_else(|| cb::type_error(scope, "Script run has ended"))?;
     context.set_activity_outcome(child_id, kind.to_string(), reason_text, finished);
     let log = cb::get(scope, data, "log")?;
-    cb::call(scope, log, owner.into(), &[message], "this.log")?;
+    cb::call(scope, &log, owner.as_val(), &[message], "this.log")?;
     Ok(())
 }
 
 /// A failed run's reason as text: an `Error`'s message, else `String(error)`.
-fn failure_reason<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    error: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, String> {
-    let global = scope.get_current_context().global(scope);
-    let error_ctor = cb::get(scope, global.into(), "Error")?;
+fn failure_reason<'js>(scope: &mut Scope<'js>, error: &Val<'js>) -> JsResult<'js, String> {
+    let global = scope.global();
+    let error_ctor = global.get(scope, "Error")?;
     let reason = if instance_of(scope, error, error_ctor)? {
         cb::get(scope, error, "message")?
     } else {
-        let string_ctor = cb::get(scope, global.into(), "String")?;
-        let undefined = v8::undefined(scope).into();
-        cb::call(scope, string_ctor, undefined, &[error], "String")?
+        let string_ctor = global.get(scope, "String")?;
+        let undefined = scope.undefined();
+        cb::call(
+            scope,
+            &string_ctor,
+            undefined,
+            std::slice::from_ref(error),
+            "String",
+        )?
     };
-    cb::to_string(scope, reason)
+    cb::to_string(scope, &reason)
 }
 
-pub(super) fn settle_loop_result<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    data: v8::Local<'s, v8::Value>,
-    loop_result: v8::Local<'s, v8::Value>,
+pub(super) fn settle_loop_result<'js>(
+    scope: &mut Scope<'js>,
+    data: &Val<'js>,
+    loop_result: Val<'js>,
     child_id: u64,
-) -> JsResult<'s, ()> {
+) -> JsResult<'js, ()> {
     let child = cb::get(scope, data, "child")?;
     let bot_host = cb::get(scope, data, "BotHost")?;
     let delay = if loop_result.is_number() {
         loop_result
     } else {
-        cb::get(scope, child, "loopDelay")?
+        cb::get(scope, &child, "loopDelay")?
     };
-    let override_value = cb::get(scope, child, "loopCadence")?;
+    let override_value = cb::get(scope, &child, "loopCadence")?;
     let cadence = resolve_cadence(scope, delay, override_value)?;
-    let kind = cb::get(scope, cadence, "kind")?;
-    let next_at = next_time_at(scope, cadence, kind)?;
-    let next_tick = next_tick_at(scope, bot_host, cadence, kind)?;
+    let kind = cb::get(scope, &cadence, "kind")?;
+    let next_at = next_time_at(scope, &cadence, &kind)?;
+    let next_tick = next_tick_at(scope, bot_host, &cadence, &kind)?;
     let state = state_for_scope(scope)
         .ok_or_else(|| cb::type_error(scope, "ScriptActivity state is not installed"))?;
-    let generation = generation_arg(cb::get(scope, data, "generation")?);
+    let generation = generation_arg(&cb::get(scope, data, "generation")?);
     if let Some(context) =
         generation.and_then(|generation| context_for_generation(&state, generation))
     {
         context.settle_activity_loop(
             child_id,
-            cb::number(scope, next_at)?,
-            cb::number(scope, next_tick)?,
+            cb::number(scope, &next_at)?,
+            cb::number(scope, &next_tick)?,
         );
     }
     Ok(())
 }
 
 /// The absolute time a `time` cadence next runs at, or zero for any other cadence.
-fn next_time_at<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    cadence: v8::Local<'s, v8::Value>,
-    kind: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    if !kind.strict_equals(cb::string(scope, "time")) {
+fn next_time_at<'js>(
+    scope: &mut Scope<'js>,
+    cadence: &Val<'js>,
+    kind: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
+    if !kind.strict_equals(&cb::string(scope, "time")) {
         return Ok(cb::num(scope, 0.0));
     }
     let now = performance_now(scope)?;
@@ -371,16 +291,16 @@ fn next_time_at<'s>(
 }
 
 /// The host tick a `server-tick` cadence next runs at, or zero for any other cadence.
-fn next_tick_at<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    bot_host: v8::Local<'s, v8::Value>,
-    cadence: v8::Local<'s, v8::Value>,
-    kind: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    if !kind.strict_equals(cb::string(scope, "server-tick")) {
+fn next_tick_at<'js>(
+    scope: &mut Scope<'js>,
+    bot_host: Val<'js>,
+    cadence: &Val<'js>,
+    kind: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
+    if !kind.strict_equals(&cb::string(scope, "server-tick")) {
         return Ok(cb::num(scope, 0.0));
     }
-    let tick = cb::get(scope, bot_host, "tickCount")?;
+    let tick = cb::get(scope, &bot_host, "tickCount")?;
     let ticks = cb::get(scope, cadence, "ticks")?;
     let ticks = if ticks.is_null_or_undefined() {
         cb::num(scope, 1.0)
@@ -392,21 +312,21 @@ fn next_tick_at<'s>(
     cb::add(scope, tick, max)
 }
 
-pub(super) fn resolve_cadence<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    delay: v8::Local<'s, v8::Value>,
-    override_value: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    if cb::truthy(scope, override_value) {
+pub(super) fn resolve_cadence<'js>(
+    scope: &mut Scope<'js>,
+    delay: Val<'js>,
+    override_value: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
+    if cb::truthy(&override_value) {
         return Ok(override_value);
     }
     let zero = cb::num(scope, 0.0);
-    if cb::le(scope, delay, zero)? {
+    if cb::le(scope, delay.clone(), zero)? {
         let kind = cb::string(scope, "frame");
         return cb::object(scope, &[("kind", kind)]);
     }
     let six_hundred = cb::num(scope, 600.0);
-    if delay.strict_equals(six_hundred) {
+    if delay.strict_equals(&six_hundred) {
         let kind = cb::string(scope, "server-tick");
         let ticks = cb::num(scope, 1.0);
         return cb::object(scope, &[("kind", kind), ("ticks", ticks)]);
@@ -415,20 +335,18 @@ pub(super) fn resolve_cadence<'s>(
     cb::object(scope, &[("kind", kind), ("ms", delay)])
 }
 
-pub(super) fn math_max<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    left: v8::Local<'s, v8::Value>,
-    right: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let global = scope.get_current_context().global(scope);
-    let math = cb::get(scope, global.into(), "Math")?;
-    cb::call_method(scope, math, "max", &[left, right], "Math.max")
+pub(super) fn math_max<'js>(
+    scope: &mut Scope<'js>,
+    left: Val<'js>,
+    right: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let global = scope.global();
+    let math = global.get(scope, "Math")?;
+    cb::call_method(scope, &math, "max", &[left, right], "Math.max")
 }
 
-pub(super) fn performance_now<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let global = scope.get_current_context().global(scope);
-    let performance = cb::get(scope, global.into(), "performance")?;
-    cb::call_method(scope, performance, "now", &[], "performance.now")
+pub(super) fn performance_now<'js>(scope: &mut Scope<'js>) -> JsResult<'js, Val<'js>> {
+    let global = scope.global();
+    let performance = global.get(scope, "performance")?;
+    cb::call_method(scope, &performance, "now", &[], "performance.now")
 }

@@ -54,8 +54,7 @@ python3 tools/release/release.py build \
   --upstream-e2e "$UPSTREAM_E2E_VERDICT" \
   --snapshot-root "$SNAPSHOT_ROOT" --snapshot-version "$SNAPSHOT_VERSION" \
   --snapshot-377-root "$SNAPSHOT_377_ROOT" --snapshot-377-version "$SNAPSHOT_377_VERSION" \
-  --sign-identity "$RELEASE_SIGN_IDENTITY" \
-  --rusty-v8-archive "$RUSTY_V8_ARCHIVE"
+  --sign-identity "$RELEASE_SIGN_IDENTITY"
 ```
 
 Each engine root contains its revision's `data/pack/client`; each content root
@@ -231,8 +230,7 @@ unqualified `stable` to qualify a release.
 - Linux x64 uses the SSH target `274bot-builder` by default. Override it with
   `--linux-host` or `RELEASE_LINUX_HOST`.
 - Windows x64 runs over the promoted `windows-ssh.py` transport.
-  `--windows-host` or `RELEASE_WINDOWS_HOST` is required. The Rusty V8 archive
-  is supplied as `--rusty-v8-archive` or `RUSTY_V8_ARCHIVE`; no builder path is
+  `--windows-host` or `RELEASE_WINDOWS_HOST` is required; no builder path is
   stored in the repository.
 - Identity and known-hosts files are optional
   `--linux-identity`/`--linux-known-hosts` and

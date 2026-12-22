@@ -36,9 +36,8 @@ use thread::{isolate_main, IsolateHost};
 pub(super) use thread::{wire_card, CardWireFailure};
 
 use super::bindings::{wire_runtime, WireInputs};
-use super::snapshot::{
-    dispatch_native_events, key_string, materialize_settings_bag, materialize_snapshot,
-};
+use super::engine::InterruptHandle;
+use super::snapshot::{dispatch_native_events, materialize_settings_bag, materialize_snapshot};
 use super::v8_runtime::{HeldPromise, JsError, Runtime};
 use crate::library::shape::LoadShape;
 use script::surface::StopCompletion;
@@ -315,7 +314,7 @@ pub struct LoadIsolate {
     paint: Mutex<Option<std::sync::Arc<script::paint::ScriptPaint>>>,
     ignored_randoms: Mutex<Vec<String>>,
     handle: Option<JoinHandle<()>>,
-    terminate: Arc<OnceLock<v8::IsolateHandle>>,
+    terminate: Arc<OnceLock<InterruptHandle>>,
     setup: Mutex<SetupState>,
     in_flight: Mutex<Option<(u64, u64, Instant)>>,
     teardown: std::sync::Arc<Mutex<Teardown>>,
@@ -352,7 +351,7 @@ impl Drop for ThreadBlock {
 }
 
 enum SetupMessage {
-    Interrupt(v8::IsolateHandle),
+    Interrupt(InterruptHandle),
     Ready(Result<(), String>),
 }
 

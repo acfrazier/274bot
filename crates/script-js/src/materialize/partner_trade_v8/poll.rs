@@ -16,106 +16,66 @@ pub(super) fn observed_trade_screen_and_tick() -> (ScreenKind, u64) {
     })
 }
 
-fn set_baselines(
-    scope: &mut v8::PinScope,
-    state: v8::Local<v8::Object>,
+fn set_baselines<'js>(
+    scope: &Scope<'js>,
+    state: &Obj<'js>,
     inactive_since_ms: f64,
     inactive_since_tick: f64,
-) {
-    let inactive_since_ms: v8::Local<v8::Value> = v8::Number::new(scope, inactive_since_ms).into();
-    set_key(scope, state, "inactiveSinceMs", inactive_since_ms);
-    let inactive_since_tick: v8::Local<v8::Value> =
-        v8::Number::new(scope, inactive_since_tick).into();
-    set_key(scope, state, "inactiveSinceTick", inactive_since_tick);
+) -> JsResult<'js, ()> {
+    state.set(scope, "inactiveSinceMs", scope.num(inactive_since_ms))?;
+    state.set(scope, "inactiveSinceTick", scope.num(inactive_since_tick))
 }
 
-fn poll_state<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    min_ms: v8::Local<'s, v8::Value>,
-    now_fn: v8::Local<'s, v8::Value>,
-) -> v8::Local<'s, v8::Object> {
-    let state = v8::Object::new(scope);
-    set_key(scope, state, "minMs", min_ms);
-    set_key(scope, state, "nowFn", now_fn);
-    set_baselines(scope, state, -1.0, -1.0);
-    state
+fn poll_state<'js>(
+    scope: &Scope<'js>,
+    min_ms: Val<'js>,
+    now_fn: Val<'js>,
+) -> JsResult<'js, Obj<'js>> {
+    let state = scope.new_object()?;
+    state.set(scope, "minMs", min_ms)?;
+    state.set(scope, "nowFn", now_fn)?;
+    set_baselines(scope, &state, -1.0, -1.0)?;
+    Ok(state)
 }
 
-fn callback_function<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    callback_data: v8::Local<'s, v8::Value>,
-    key: &str,
-    message: &str,
-) -> Result<v8::Local<'s, v8::Function>, String> {
-    field(scope, callback_data, key)
-        .ok()
-        .and_then(|value| v8::Local::<v8::Function>::try_from(value).ok())
-        .ok_or_else(|| message.to_string())
+pub(super) fn stable_closed_poll<'js>(
+    scope: &Scope<'js>,
+    min_ms: Val<'js>,
+    now_fn: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let state = poll_state(scope, min_ms, now_fn)?;
+    let predicate = scope.new_fn(stable_closed_poll_callback)?.into_val();
+    let bound = cb::call_method(scope, &predicate, "bind", &[state.into_val()], "bind")?;
+    if bound.is_function() {
+        Ok(bound)
+    } else {
+        Err(scope.error_val("could not bind stableClosedPoll state"))
+    }
 }
 
-pub(super) fn stable_closed_poll<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    callback_data: v8::Local<'s, v8::Value>,
-    min_ms: v8::Local<'s, v8::Value>,
-    now_fn: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let state = poll_state(scope, min_ms, now_fn);
-    let predicate = callback_function(
-        scope,
-        callback_data,
-        "predicate",
-        "stableClosedPoll predicate template is unavailable",
-    )?;
-    let bind = callback_function(
-        scope,
-        callback_data,
-        "bind",
-        "stableClosedPoll bind function is unavailable",
-    )?;
-    bind.call(scope, predicate.into(), &[state.into()])
-        .and_then(|value| v8::Local::<v8::Function>::try_from(value).ok())
-        .map(Into::into)
-        .ok_or_else(|| "could not bind stableClosedPoll state".to_string())
+fn explicit_now<'js>(scope: &Scope<'js>, now_fn: &Val<'js>) -> JsResult<'js, f64> {
+    let now = cb::call(scope, now_fn, scope.undefined(), &[], "nowFn")?;
+    number(scope, &now)
 }
 
-fn explicit_now<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    now_fn: v8::Local<'s, v8::Value>,
-) -> Result<f64, String> {
-    let Ok(now_fn) = v8::Local::<v8::Function>::try_from(now_fn) else {
-        let message =
-            v8::String::new(scope, "nowFn is not a function").ok_or_else(|| PENDING.to_string())?;
-        let exception = v8::Exception::type_error(scope, message);
-        scope.throw_exception(exception);
-        return Err(PENDING.to_string());
-    };
-    let receiver = v8::undefined(scope).into();
-    let Some(now) = now_fn.call(scope, receiver, &[]) else {
-        return Err(PENDING.to_string());
-    };
-    Ok(number(scope, now))
-}
-
-fn poll_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let state_value: v8::Local<v8::Value> = args.this().into();
-    let state = state_value
-        .to_object(scope)
-        .ok_or_else(|| PENDING.to_string())?;
-    let min_ms = field(scope, state_value, "minMs")?;
-    let now_fn = field(scope, state_value, "nowFn")?;
-    let inactive_since_ms_value = field(scope, state_value, "inactiveSinceMs")?;
-    let inactive_since_ms = number(scope, inactive_since_ms_value);
-    let inactive_since_tick_value = field(scope, state_value, "inactiveSinceTick")?;
-    let inactive_since_tick = number(scope, inactive_since_tick_value);
+fn stable_closed_poll_callback<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let state_value = args.this();
+    let state = scope.to_object(&state_value)?;
+    let min_ms = field(scope, &state_value, "minMs")?;
+    let now_fn = field(scope, &state_value, "nowFn")?;
+    let inactive_since_ms = field(scope, &state_value, "inactiveSinceMs")?;
+    let inactive_since_ms = number(scope, &inactive_since_ms)?;
+    let inactive_since_tick = field(scope, &state_value, "inactiveSinceTick")?;
+    let inactive_since_tick = number(scope, &inactive_since_tick)?;
     let (screen, tick) = observed_trade_screen_and_tick();
     let explicit_clock = !now_fn.is_null_or_undefined();
     let now = if screen.active() {
         0.0
     } else if explicit_clock {
-        explicit_now(scope, now_fn)?
+        explicit_now(scope, &now_fn)?
     } else {
         tick as f64
     };
@@ -124,23 +84,11 @@ fn poll_callback<'s>(
         poll.reset();
         false
     } else if explicit_clock {
-        poll.poll_at(screen, now, number(scope, min_ms))
+        poll.poll_at(screen, now, number(scope, &min_ms)?)
     } else {
-        poll.poll_tick(screen, now, number(scope, min_ms))
+        poll.poll_tick(screen, now, number(scope, &min_ms)?)
     };
     let (inactive_since_ms, inactive_since_tick) = poll.baselines();
-    set_baselines(scope, state, inactive_since_ms, inactive_since_tick);
-    Ok(v8::Boolean::new(scope, closed).into())
-}
-
-pub(super) fn stable_closed_poll_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    mut rv: v8::ReturnValue,
-) {
-    match poll_callback(scope, &args) {
-        Ok(value) => rv.set(value),
-        Err(error) if error == PENDING => {}
-        Err(error) => throw_error(scope, &error),
-    }
+    set_baselines(scope, &state, inactive_since_ms, inactive_since_tick)?;
+    Ok(scope.bool(closed))
 }

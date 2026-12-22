@@ -11,6 +11,7 @@
 //! that does not decode is an error the ctx throws, never a silently dropped
 //! frame.
 
+use crate::materialize::callback_v8::{self as cb, CallArgs, JsResult, Scope, Val};
 use crate::runtime::v8_runtime::Runtime;
 use std::cell::RefCell;
 
@@ -47,74 +48,67 @@ fn arity(op: i64) -> Option<usize> {
     })
 }
 
-/// The reused read and decode buffers for the typed tape (no per-flush allocation).
-struct TapeBuffers {
-    bytes: Vec<u8>,
-    ops: Vec<f64>,
-}
-
 thread_local! {
-    static TAPE: RefCell<TapeBuffers> = const {
-        RefCell::new(TapeBuffers {
-            bytes: Vec::new(),
-            ops: Vec::new(),
-        })
-    };
+    /// The reused decode buffer for the typed tape (no per-flush allocation).
+    static TAPE: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    crate::runtime::v8_runtime::scope!(scope, runtime);
-    let global = scope.get_current_context().global(scope);
-    let name = v8::String::new(scope, "__rs2b0t_canvas_submit")
-        .ok_or_else(|| "canvas tape name".to_string())?;
-    let func =
-        v8::Function::new(scope, submit_callback).ok_or_else(|| "canvas tape fn".to_string())?;
-    global
-        .set(scope, name.into(), func.into())
-        .ok_or_else(|| "canvas tape set".to_string())?;
-    Ok(())
+    cb::install(runtime, "__rs2b0t_canvas_submit", submit_callback)
 }
 
-fn submit_callback(
-    scope: &mut v8::PinScope,
-    args: v8::FunctionCallbackArguments,
-    mut rv: v8::ReturnValue,
-) {
-    if let Err(msg) = run(scope, &args) {
-        if let Some(text) = v8::String::new(scope, &msg) {
-            rv.set(text.into());
-        }
+/// `undefined` on success; a failed tape answers its message, which the ctx throws.
+fn submit_callback<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    match run(scope, &args) {
+        Ok(()) => Ok(scope.undefined()),
+        Err(msg) => Ok(cb::string(scope, &msg)),
     }
 }
 
-fn run(scope: &mut v8::PinScope, args: &v8::FunctionCallbackArguments) -> Result<(), String> {
-    let strs = string_table(scope, args.get(1))?;
-    let view = v8::Local::<v8::ArrayBufferView>::try_from(args.get(0))
-        .map_err(|_| "canvas tape: expected a Float64Array".to_string())?;
+fn run<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> Result<(), String> {
+    let strs = string_table(scope, &args.get(scope, 1))?;
+    let bytes = view_bytes(scope, &args.get(scope, 0))?;
     TAPE.with(|tape| -> Result<(), String> {
-        let mut tape = tape.borrow_mut();
-        let TapeBuffers { bytes, ops } = &mut *tape;
-        read_bytes(bytes, view)?;
-        decode_ops(bytes, ops);
-        replay(ops, &strs)
+        let mut ops = tape.borrow_mut();
+        decode_ops(&bytes, &mut ops)?;
+        replay(&ops, &strs)
     })
 }
 
-/// Copy the view's bytes into `bytes`. A short read or a length that is not a
-/// whole number of 8-byte ops is an error.
-fn read_bytes(bytes: &mut Vec<u8>, view: v8::Local<v8::ArrayBufferView>) -> Result<(), String> {
-    let len = view.byte_length();
-    bytes.clear();
-    bytes.resize(len, 0);
-    let written = view.copy_contents(bytes.as_mut_slice());
-    if written != len || !len.is_multiple_of(8) {
-        return Err(format!("canvas tape: read {written} of {len} bytes"));
+/// A copy of the bytes the typed-array view covers.
+fn view_bytes<'js>(scope: &Scope<'js>, view: &Val<'js>) -> Result<Vec<u8>, String> {
+    let not_view = || "canvas tape: expected a Float64Array".to_string();
+    let global = scope.global();
+    let array_buffer = global.get(scope, "ArrayBuffer").map_err(|_| not_view())?;
+    let is_view = cb::call_method(
+        scope,
+        &array_buffer,
+        "isView",
+        std::slice::from_ref(view),
+        "ArrayBuffer.isView",
+    )
+    .map_err(|_| not_view())?;
+    if !cb::truthy(&is_view) {
+        return Err(not_view());
     }
-    Ok(())
+    let field = |key: &str| cb::get(scope, view, key).map_err(|_| not_view());
+    let window = [field("buffer")?, field("byteOffset")?, field("byteLength")?];
+    let bytes = global.get(scope, "Uint8Array").map_err(|_| not_view())?;
+    cb::construct(scope, &bytes, &window, "Uint8Array")
+        .map_err(|_| not_view())?
+        .as_bytes()
+        .ok_or_else(not_view)
 }
 
-/// Decode the bytes as native-endian `f64` words, in order.
-fn decode_ops(bytes: &[u8], ops: &mut Vec<f64>) {
+/// Decode the bytes as native-endian `f64` words, in order. A length that is
+/// not a whole number of 8-byte ops is an error.
+fn decode_ops(bytes: &[u8], ops: &mut Vec<f64>) -> Result<(), String> {
+    if !bytes.len().is_multiple_of(8) {
+        return Err(format!(
+            "canvas tape: read {len} bytes, not a whole number of ops",
+            len = bytes.len()
+        ));
+    }
     ops.clear();
     ops.extend(
         bytes
@@ -123,22 +117,20 @@ fn decode_ops(bytes: &[u8], ops: &mut Vec<f64>) {
             .iter()
             .map(|c| f64::from_ne_bytes(*c)),
     );
+    Ok(())
 }
 
 /// The ctx's deduplicated string table: prop names, text and colors.
-fn string_table(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-) -> Result<Vec<String>, String> {
-    let arr = v8::Local::<v8::Array>::try_from(value)
-        .map_err(|_| "canvas tape: expected a string table".to_string())?;
-    let len = arr.length();
-    let mut out = Vec::with_capacity(len as usize);
-    for i in 0..len {
+fn string_table<'js>(scope: &Scope<'js>, value: &Val<'js>) -> Result<Vec<String>, String> {
+    let arr = value
+        .as_arr()
+        .ok_or_else(|| "canvas tape: expected a string table".to_string())?;
+    let mut out = Vec::with_capacity(arr.len());
+    for i in 0..arr.len() {
         let item = arr
-            .get_index(scope, i)
-            .ok_or_else(|| "canvas tape: string table read failed".to_string())?;
-        out.push(item.to_rust_string_lossy(scope));
+            .get(scope, i)
+            .map_err(|_| "canvas tape: string table read failed".to_string())?;
+        out.push(scope.to_js_string(&item).unwrap_or_default());
     }
     Ok(out)
 }

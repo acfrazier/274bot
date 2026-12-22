@@ -160,8 +160,10 @@ fn a_failing_card_fails_alone_and_never_changes_the_next_cards_verdict() {
     }
     assert_eq!(
         verdict(&rows, "throws"),
-        &Err("prepare throws: load: Error: card boom\n    at file:///rs2b0t/bot/scripts/bot/bot.js:2:7"
-            .to_string())
+        &Err(
+            "prepare throws: load: Error: card boom\n    at <anonymous> (file:///rs2b0t/bot/scripts/bot/bot.js:2:11)"
+                .to_string()
+        )
     );
     assert_eq!(
         verdict(&rows, "spins"),

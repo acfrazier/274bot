@@ -3,7 +3,8 @@
 //! Shop option clicks are USER_EVENT packets (`IfButton.ts:5`, `InvButton.ts:5`).
 //! The engine allows five per player tick (`ClientGameProtCategory.ts:6`), and
 //! `NetworkPlayer.ts:69,141-143` counts successfully handled USER_EVENT packets.
-use super::callback_v8::{self as cb, JsResult};
+use super::callback_v8 as cb;
+use crate::js_engine::{CallArgs, JsResult, Scope, Val};
 use crate::runtime::v8_runtime::Runtime;
 
 const USER_EVENT_OPS_PER_TICK: u32 = 5;
@@ -15,104 +16,74 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_shop_price", shop_price)
 }
 
-fn shop_op_batch<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = run(scope, &args);
-    cb::finish(scope, rv, result);
+fn shop_op_batch<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    run(scope, args)
 }
 
-fn run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let ops = args.get(0);
-    if ops.is_string() && ops.to_rust_string_lossy(scope) == "sellStackStep" {
+fn run<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let first = args.get(scope, 0);
+    if first.is_string() && cb::to_string(scope, &first)? == "sellStackStep" {
         return Ok(cb::num(scope, f64::from(SELL_STACK_STEP)));
     }
-    let ops = v8::Local::<v8::Array>::try_from(ops)
-        .map_err(|_| cb::type_error(scope, "ops.some is not a function"))?;
-    let verb = cb::to_string(scope, args.get(1))?;
-    let mut remaining = args.get(2);
-    let batch = v8::Array::new(scope, 0);
+    let ops = first
+        .as_arr()
+        .ok_or_else(|| cb::type_error(scope, "ops.some is not a function"))?;
+    let verb = cb::to_string(scope, &args.get(scope, 1))?;
+    let mut remaining = args.get(scope, 2);
+    let batch = scope.new_array()?;
     let zero = cb::num(scope, 0.0);
     let mut count = 0;
 
-    while count < USER_EVENT_OPS_PER_TICK && cb::gt(scope, remaining, zero)? {
-        let Some(size) = largest_fitting_size(scope, ops, &verb, remaining)? else {
+    while count < USER_EVENT_OPS_PER_TICK && cb::gt(scope, remaining.clone(), zero.clone())? {
+        let Some(size) = largest_fitting_size(scope, &ops, &verb, &remaining)? else {
             break;
         };
-        let index = shop_op_index(scope, ops, &verb, size)?;
-        let value = match index {
-            Some(index) => v8::Number::new(scope, f64::from(index)).into(),
-            None => v8::Number::new(scope, -1.0).into(),
-        };
-        cb::catching(scope, |s| batch.set_index(s, count, value))?;
+        let index = shop_op_index(scope, &ops, &verb, size)?;
+        let value = index.map_or(-1.0, f64::from);
+        batch.set(scope, count as usize, cb::num(scope, value))?;
         count += 1;
-        let size_value = cb::num(scope, f64::from(size));
-        remaining = cb::sub(scope, remaining, size_value)?;
+        remaining = cb::sub(scope, remaining, cb::num(scope, f64::from(size)))?;
     }
-    Ok(batch.into())
+    Ok(batch.into_val())
 }
 
 /// The largest of `SHOP_STEPS` that is no more than `remaining` and has a
 /// matching shop op, if any.
-fn largest_fitting_size<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    ops: v8::Local<'s, v8::Array>,
+fn largest_fitting_size<'js>(
+    scope: &mut Scope<'js>,
+    ops: &crate::js_engine::Arr<'js>,
     verb: &str,
-    remaining: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, Option<i32>> {
+    remaining: &Val<'js>,
+) -> JsResult<'js, Option<i32>> {
     for size in SHOP_STEPS {
         let size_value = cb::num(scope, f64::from(size));
-        if cb::le(scope, size_value, remaining)? && has_shop_op(scope, ops, verb, size)? {
+        if cb::le(scope, size_value, remaining.clone())? && has_shop_op(scope, ops, verb, size)? {
             return Ok(Some(size));
         }
     }
     Ok(None)
 }
 
-fn shop_price<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = run_price(scope, &args);
-    cb::finish(scope, rv, result);
-}
-
-fn run_price<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let export = cb::to_string(scope, args.get(0))?;
+fn shop_price<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let export = cb::to_string(scope, &args.get(scope, 0))?;
     let price = match export.as_str() {
-        "unitPrice" => unit_price_of(scope, args)?,
-        "shopBuyPrice" => shop_buy_price_of(scope, args)?,
-        "buyoutCost" => buyout_cost_of(scope, args)?,
+        "unitPrice" => unit_price_of(scope, &args)?,
+        "shopBuyPrice" => shop_buy_price_of(scope, &args)?,
+        "buyoutCost" => buyout_cost_of(scope, &args)?,
         _ => return Err(cb::type_error(scope, "unknown native shop price operation")),
     };
     Ok(cb::num(scope, price))
 }
 
 /// `unitPrice(item, shop, stock)` as the shop facts compute it.
-fn unit_price_of<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, f64> {
-    let item = args.get(1);
-    let shop = args.get(2);
-    let stock = cb::number(scope, args.get(3))?;
-    let baseline_value = cb::get(scope, item, "baseline")?;
-    let baseline = cb::number(scope, baseline_value)?;
-    let delta_value = cb::get(scope, shop, "delta")?;
-    let delta = cb::number(scope, delta_value)?;
-    let sell_value = cb::get(scope, shop, "sell")?;
-    let sell = cb::number(scope, sell_value)?;
-    let cost_value = cb::get(scope, item, "cost")?;
-    let cost = cb::number(scope, cost_value)?;
+fn unit_price_of<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, f64> {
+    let item = args.get(scope, 1);
+    let shop = args.get(scope, 2);
+    let stock = cb::number(scope, &args.get(scope, 3))?;
+    let baseline = cb::number(scope, &cb::get(scope, &item, "baseline")?)?;
+    let delta = cb::number(scope, &cb::get(scope, &shop, "delta")?)?;
+    let sell = cb::number(scope, &cb::get(scope, &shop, "sell")?)?;
+    let cost = cb::number(scope, &cb::get(scope, &item, "cost")?)?;
     Ok(
         match (
             price_i32(cost),
@@ -130,14 +101,11 @@ fn unit_price_of<'s>(
 }
 
 /// `shopBuyPrice(cost, bought, sell, delta)` as the shop facts compute it.
-fn shop_buy_price_of<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, f64> {
-    let cost = cb::number(scope, args.get(1))?;
-    let bought = cb::number(scope, args.get(2))?;
-    let sell = cb::number(scope, args.get(3))?;
-    let delta = cb::number(scope, args.get(4))?;
+fn shop_buy_price_of<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, f64> {
+    let cost = cb::number(scope, &args.get(scope, 1))?;
+    let bought = cb::number(scope, &args.get(scope, 2))?;
+    let sell = cb::number(scope, &args.get(scope, 3))?;
+    let delta = cb::number(scope, &args.get(scope, 4))?;
     Ok(
         match (
             price_i32(cost),
@@ -154,14 +122,11 @@ fn shop_buy_price_of<'s>(
 }
 
 /// `buyoutCost(cost, stock, sell, delta)` as the shop facts compute it.
-fn buyout_cost_of<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, f64> {
-    let cost = cb::number(scope, args.get(1))?;
-    let stock = cb::number(scope, args.get(2))?;
-    let sell = cb::number(scope, args.get(3))?;
-    let delta = cb::number(scope, args.get(4))?;
+fn buyout_cost_of<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, f64> {
+    let cost = cb::number(scope, &args.get(scope, 1))?;
+    let stock = cb::number(scope, &args.get(scope, 2))?;
+    let sell = cb::number(scope, &args.get(scope, 3))?;
+    let delta = cb::number(scope, &args.get(scope, 4))?;
     Ok(
         match (
             price_i32(cost),
@@ -195,53 +160,47 @@ fn price_stock(value: f64) -> Option<i32> {
     Some(value.ceil().min(f64::from(i32::MAX)) as i32)
 }
 
-fn has_shop_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    ops: v8::Local<'s, v8::Array>,
+fn has_shop_op<'js>(
+    scope: &mut Scope<'js>,
+    ops: &crate::js_engine::Arr<'js>,
     verb: &str,
     size: i32,
-) -> JsResult<'s, bool> {
-    let length = ops.length();
+) -> JsResult<'js, bool> {
     let expected = format!("{verb} {size}");
-    for index in 0..length {
-        if !cb::catching(scope, |s| ops.has_index(s, index))? {
+    for index in 0..ops.len() {
+        if !ops.has_index(scope, index as u32)? {
             continue;
         }
-        let op = cb::get_index(scope, ops.into(), index)?;
-        if shop_op_matches(scope, op, &expected)? {
+        let op = ops.get(scope, index)?;
+        if shop_op_matches(scope, &op, &expected)? {
             return Ok(true);
         }
     }
     Ok(false)
 }
 
-fn shop_op_index<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    ops: v8::Local<'s, v8::Array>,
+fn shop_op_index<'js>(
+    scope: &mut Scope<'js>,
+    ops: &crate::js_engine::Arr<'js>,
     verb: &str,
     size: i32,
-) -> JsResult<'s, Option<u32>> {
-    let length = ops.length();
+) -> JsResult<'js, Option<u32>> {
     let expected = format!("{verb} {size}");
-    for index in 0..length {
-        let op = cb::get_index(scope, ops.into(), index)?;
-        if shop_op_matches(scope, op, &expected)? {
-            return Ok(Some(index));
+    for index in 0..ops.len() {
+        let op = ops.get(scope, index)?;
+        if shop_op_matches(scope, &op, &expected)? {
+            return Ok(Some(index as u32));
         }
     }
     Ok(None)
 }
 
-fn shop_op_matches<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    op: v8::Local<'s, v8::Value>,
-    expected: &str,
-) -> JsResult<'s, bool> {
+fn shop_op_matches<'js>(scope: &Scope<'js>, op: &Val<'js>, expected: &str) -> JsResult<'js, bool> {
     if op.is_null_or_undefined() {
         return Ok(false);
     }
     if !op.is_string() {
         return Err(cb::type_error(scope, "op.toLowerCase is not a function"));
     }
-    Ok(op.to_rust_string_lossy(scope).to_lowercase() == expected)
+    Ok(cb::to_string(scope, op)?.to_lowercase() == expected)
 }

@@ -73,7 +73,6 @@ def _build_parser(commands):
     build.add_argument("--keychain", type=Path,
                        default=os.environ.get("RELEASE_KEYCHAIN"),
                        help="macOS keychain path for identity lookup and signing")
-    build.add_argument("--rusty-v8-archive", default=os.environ.get("RUSTY_V8_ARCHIVE"))
     build.add_argument("--reset-prepared", action="store_true",
                        help="discard and recreate the shared source/input payload")
     build.add_argument("--force-platform", action="store_true",

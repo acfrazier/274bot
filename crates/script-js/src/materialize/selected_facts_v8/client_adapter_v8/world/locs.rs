@@ -3,38 +3,37 @@
 
 use super::*;
 
-pub(crate) fn loc_box<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    _snapshot: v8::Local<'s, v8::Value>,
-    facts: v8::Local<'s, v8::Value>,
-    options: v8::Local<'s, v8::Value>,
-    area_game: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(crate) fn loc_box<'js>(
+    scope: &Scope<'js>,
+    _snapshot: &Val<'js>,
+    facts: &Val<'js>,
+    options: &Val<'js>,
+    area_game: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let Some(context) = projection_context(scope, facts)? else {
-        return Ok(v8::null(scope).into());
+        return Ok(scope.null());
     };
     let Some((lx, lz)) = loc_local_tile(scope, facts, options)? else {
-        return Ok(v8::null(scope).into());
+        return Ok(scope.null());
     };
     if !(0..104).contains(&lx) || !(0..104).contains(&lz) {
-        return Ok(v8::null(scope).into());
+        return Ok(scope.null());
     }
     let selector = LocSelector::read(scope, options, context.level)?;
     let Some(best) = best_loc_box(scope, &context, &selector, lx, lz)? else {
-        return Ok(v8::null(scope).into());
+        return Ok(scope.null());
     };
-    let area_game = area_game.boolean_value(scope);
-    loc_box_points(scope, &context, best, area_game)
+    loc_box_points(scope, &context, best, cb::truthy(area_game))
 }
 
 /// The options' tile relative to the build base, or `None` when the options are not an object
 /// or a coordinate is missing.
-pub(super) fn loc_local_tile<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    facts: v8::Local<'s, v8::Value>,
-    options: v8::Local<'s, v8::Value>,
-) -> Result<Option<(i32, i32)>, String> {
-    if !options.is_object() || options.is_null() {
+pub(super) fn loc_local_tile<'js>(
+    scope: &Scope<'js>,
+    facts: &Val<'js>,
+    options: &Val<'js>,
+) -> JsResult<'js, Option<(i32, i32)>> {
+    if !options.is_object() {
         return Ok(None);
     }
     let Some(x) = object_i32(scope, options, "x")? else {
@@ -44,10 +43,10 @@ pub(super) fn loc_local_tile<'s>(
         return Ok(None);
     };
     let base = property(scope, facts, "map_build_base")?;
-    let Some(base_x) = object_i32(scope, base, "x")? else {
+    let Some(base_x) = object_i32(scope, &base, "x")? else {
         return Ok(None);
     };
-    let Some(base_z) = object_i32(scope, base, "z")? else {
+    let Some(base_z) = object_i32(scope, &base, "z")? else {
         return Ok(None);
     };
     Ok(Some((x.saturating_sub(base_x), z.saturating_sub(base_z))))
@@ -63,27 +62,24 @@ pub(super) struct LocSelector {
 }
 
 impl LocSelector {
-    fn read<'s>(
-        scope: &mut v8::PinScope<'s, '_>,
-        options: v8::Local<'s, v8::Value>,
+    fn read<'js>(
+        scope: &Scope<'js>,
+        options: &Val<'js>,
         context_level: i32,
-    ) -> Result<Self, String> {
+    ) -> JsResult<'js, Self> {
         let name = property(scope, options, "name")?;
-        let wanted_name = if name.is_string() {
-            let name = name.to_rust_string_lossy(scope);
+        let wanted_name = name.as_rust_string().and_then(|name| {
             let name = name.trim().to_lowercase();
             (!name.is_empty()).then_some(name)
-        } else {
-            None
-        };
+        });
         let id_value = property(scope, options, "id")?;
         let has_id = !id_value.is_undefined();
-        let wanted_id = js_i32(scope, id_value)?;
+        let wanted_id = js_i32(&id_value);
         let level_value = property(scope, options, "level")?;
-        let level = if level_value.is_null() || level_value.is_undefined() {
+        let level = if level_value.is_null_or_undefined() {
             context_level
         } else {
-            js_i32(scope, level_value)?.unwrap_or(context_level)
+            js_i32(&level_value).unwrap_or(context_level)
         };
         let search = if has_id || wanted_name.is_some() {
             2
@@ -101,20 +97,20 @@ impl LocSelector {
 }
 
 /// The loc with the best rank, then the nearest distance, among the loc rows that match.
-pub(super) fn best_loc_box<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    context: &ProjectionContext<'s>,
+pub(super) fn best_loc_box<'js>(
+    scope: &Scope<'js>,
+    context: &ProjectionContext<'js>,
     selector: &LocSelector,
     lx: i32,
     lz: i32,
-) -> Result<Option<LocBoxCandidate>, String> {
-    let locs = array(context.locs).unwrap_or_else(|| empty_array(scope));
+) -> JsResult<'js, Option<LocBoxCandidate>> {
+    let Some(locs) = array(&context.locs) else {
+        return Ok(None);
+    };
     let mut best: Option<LocBoxCandidate> = None;
-    for index in 0..locs.length() {
-        let loc = locs
-            .get_index(scope, index)
-            .ok_or_else(|| PENDING.to_string())?;
-        let Some(candidate) = loc_candidate(scope, loc, selector, lx, lz)? else {
+    for index in 0..locs.len() {
+        let loc = locs.get(scope, index)?;
+        let Some(candidate) = loc_candidate(scope, &loc, selector, lx, lz)? else {
             continue;
         };
         if best.as_ref().is_none_or(|best: &LocBoxCandidate| {
@@ -129,13 +125,13 @@ pub(super) fn best_loc_box<'s>(
 
 /// One loc row as a candidate, or `None` when the row is on another level, fails the selector,
 /// or is out of reach of the tile.
-pub(super) fn loc_candidate<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    loc: v8::Local<'s, v8::Value>,
+pub(super) fn loc_candidate<'js>(
+    scope: &Scope<'js>,
+    loc: &Val<'js>,
     selector: &LocSelector,
     lx: i32,
     lz: i32,
-) -> Result<Option<LocBoxCandidate>, String> {
+) -> JsResult<'js, Option<LocBoxCandidate>> {
     if object_i32(scope, loc, "level")? != Some(selector.level) {
         return Ok(None);
     }
@@ -159,12 +155,12 @@ pub(super) fn loc_candidate<'s>(
 }
 
 /// The box extent of a loc row, with the scene position and the defaults the frozen loc boxes use.
-fn candidate_box<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    loc: v8::Local<'s, v8::Value>,
+fn candidate_box<'js>(
+    scope: &Scope<'js>,
+    loc: &Val<'js>,
     rank: i32,
     dist: i32,
-) -> Result<LocBoxCandidate, String> {
+) -> JsResult<'js, LocBoxCandidate> {
     let scene_x = object_i32(scope, loc, "scene_x")?.unwrap_or(0);
     let scene_z = object_i32(scope, loc, "scene_z")?.unwrap_or(0);
     let half_width = object_i32(scope, loc, "half_width")?.unwrap_or(64);
@@ -182,12 +178,12 @@ fn candidate_box<'s>(
 }
 
 /// Whether a loc row matches the selector: its id when one is given, else its name when one is given.
-pub(super) fn selector_matches<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    loc: v8::Local<'s, v8::Value>,
+pub(super) fn selector_matches<'js>(
+    scope: &Scope<'js>,
+    loc: &Val<'js>,
     selector: &LocSelector,
     id: i32,
-) -> Result<bool, String> {
+) -> JsResult<'js, bool> {
     if selector.has_id {
         return Ok(selector.wanted_id == Some(id));
     }
@@ -195,7 +191,9 @@ pub(super) fn selector_matches<'s>(
         return Ok(true);
     };
     let name = property(scope, loc, "name")?;
-    Ok(name.is_string() && name.to_rust_string_lossy(scope).to_lowercase().as_str() == wanted)
+    Ok(name
+        .as_rust_string()
+        .is_some_and(|name| name.to_lowercase() == wanted))
 }
 
 #[derive(Clone, Copy)]
@@ -209,12 +207,12 @@ pub(super) struct LocBoxCandidate {
     top_height: i32,
 }
 
-pub(super) fn loc_box_points<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    context: &ProjectionContext<'s>,
+pub(super) fn loc_box_points<'js>(
+    scope: &Scope<'js>,
+    context: &ProjectionContext<'js>,
     loc: LocBoxCandidate,
     area_game: bool,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+) -> JsResult<'js, Val<'js>> {
     let half_width = loc.half_width.max(32);
     let half_length = loc.half_length.max(32);
     let corners = [
@@ -226,7 +224,7 @@ pub(super) fn loc_box_points<'s>(
     let top_height = loc.top_height;
     let try_heights = [top_height.max(16), top_height.clamp(16, 96), 48];
     for top in try_heights {
-        let output = v8::Array::new(scope, 8);
+        let output = scope.new_array()?;
         let mut output_index = 0;
         let mut complete = true;
         for height in [4, top] {
@@ -238,10 +236,7 @@ pub(super) fn loc_box_points<'s>(
                     complete = false;
                     break;
                 };
-                let point = point_object(scope, x, y)?;
-                output
-                    .set_index(scope, output_index, point)
-                    .ok_or_else(|| PENDING.to_string())?;
+                output.set(scope, output_index, point_object(scope, x, y)?)?;
                 output_index += 1;
             }
             if !complete {
@@ -249,8 +244,8 @@ pub(super) fn loc_box_points<'s>(
             }
         }
         if complete {
-            return Ok(output.into());
+            return Ok(output.into_val());
         }
     }
-    Ok(v8::null(scope).into())
+    Ok(scope.null())
 }

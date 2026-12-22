@@ -306,9 +306,7 @@ def build_worker(args):
     safe_extract_tar(root / "source.tar.gz", source)
     safe_extract_tar(root / "inputs.tar.gz", inputs)
     target = root / "cache/target"
-    environment = native_build_environment(
-        expect, inputs, target, args.platform, args.rusty_v8_archive
-    )
+    environment = native_build_environment(expect, inputs, target, args.platform)
     _worker.worker_bootstrap(args, root, source, environment)
     log_path = _worker.worker_native_build(args, root, source, environment)
     bundle_377 = _worker.worker_bundle_377(expect, inputs)
@@ -364,8 +362,7 @@ def dispatch_build(args, platform, root):
         linux_run(args, f"cd {shlex.quote(root)} && {shlex.join(command)}")
         return
     command = ["python", "-u", "release.py", "build", "--commit", args.commit,
-               "--platform", platform, "--worker-root", ".",
-               "--rusty-v8-archive", args.rusty_v8_archive]
+               "--platform", platform, "--worker-root", "."]
     script = (
         f"{powershell_root_assignment(root)}; "
         "Set-Location $root; "
@@ -389,8 +386,6 @@ def build_controller(args):
     if "windows" in platforms:
         if not args.windows_host:
             raise ReleaseError("Windows build requires --windows-host or RELEASE_WINDOWS_HOST")
-        if not args.rusty_v8_archive:
-            raise ReleaseError("Windows build requires --rusty-v8-archive or RUSTY_V8_ARCHIVE")
     if "macos" in platforms and not args.sign_identity:
         raise ReleaseError("macOS build requires --sign-identity or RELEASE_SIGN_IDENTITY")
     if args.reset_prepared:

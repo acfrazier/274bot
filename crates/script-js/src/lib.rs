@@ -25,6 +25,7 @@ pub mod ent;
 pub mod fishing_gear;
 pub mod gather_locations;
 pub mod gather_tools;
+pub(crate) mod js_engine;
 pub mod library;
 pub mod loadout_plan;
 /// Per-isolate step-machine host: families Rust begins, steps and aborts.

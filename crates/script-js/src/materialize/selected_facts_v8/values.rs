@@ -3,146 +3,138 @@
 
 use super::*;
 
-pub(super) fn finite_number(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Option<f64> {
-    value
-        .is_number()
-        .then(|| value.number_value(scope))
-        .flatten()
-        .filter(|number| number.is_finite())
+/// A Rust-raised failure as the JS error it throws; a `not impl:` message
+/// carries the shared not-implemented kind.
+pub(super) fn fail<'js>(scope: &Scope<'js>, message: &str) -> Throw<'js> {
+    if message.starts_with("not impl: ") {
+        Throw::Value(cb::not_implemented_error(scope, message))
+    } else {
+        scope.error_val(message)
+    }
 }
 
-pub(super) fn world_number<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    hostname: v8::Local<'s, v8::Value>,
-    value_count: v8::Local<'s, v8::Value>,
-    value: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(super) fn finite_number(value: &Val<'_>) -> Option<f64> {
+    value.as_f64().filter(|number| number.is_finite())
+}
+
+pub(super) fn world_number<'js>(
+    scope: &Scope<'js>,
+    hostname: &Val<'js>,
+    value_count: &Val<'js>,
+    value: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let hostname = js_to_string(scope, hostname)?;
-    let value_count =
-        js_i32(scope, value_count)?.ok_or_else(|| "world must be 1, 2 or 3".to_string())?;
-    let value_count =
-        usize::try_from(value_count).map_err(|_| "world must be 1, 2 or 3".to_string())?;
+    let world_error = || fail(scope, "world must be 1, 2 or 3");
+    let value_count = js_i32(value_count).ok_or_else(world_error)?;
+    let value_count = usize::try_from(value_count).map_err(|_| world_error())?;
     let value = if value_count == 1 {
         Some(js_to_string(scope, value)?)
     } else {
         None
     };
     let selected = script::registry::resolve_world_number(&hostname, value_count, value.as_deref())
-        .map_err(str::to_owned)?;
-    Ok(v8::Integer::new(scope, selected).into())
+        .map_err(|message| fail(scope, message))?;
+    Ok(scope.int(selected))
 }
 
-pub(super) fn int_array<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    values: &[i32],
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let array = v8::Array::new(scope, i32::try_from(values.len()).unwrap_or(i32::MAX));
+pub(super) fn int_array<'js>(scope: &Scope<'js>, values: &[i32]) -> JsResult<'js, Val<'js>> {
+    let array = scope.new_array()?;
     for (index, value) in values.iter().enumerate() {
-        let value = v8::Integer::new(scope, *value);
-        array
-            .set_index(scope, index as u32, value.into())
-            .ok_or_else(|| "selected facts integer array".to_string())?;
+        array.set(scope, index, scope.int(*value))?;
     }
-    Ok(array.into())
+    Ok(array.into_val())
 }
 
-pub(super) fn string_array<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    values: &[String],
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let array = v8::Array::new(scope, i32::try_from(values.len()).unwrap_or(i32::MAX));
+pub(super) fn string_array<'js>(scope: &Scope<'js>, values: &[String]) -> JsResult<'js, Val<'js>> {
+    let array = scope.new_array()?;
     for (index, value) in values.iter().enumerate() {
-        let value = v8_str(scope, value)?;
-        array
-            .set_index(scope, index as u32, value)
-            .ok_or_else(|| "selected facts string array".to_string())?;
+        array.set(scope, index, scope.string(value)?)?;
     }
-    Ok(array.into())
+    Ok(array.into_val())
 }
 
-pub(super) fn static_string_array<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    values: impl ExactSizeIterator<Item = &'static str>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let array = v8::Array::new(scope, i32::try_from(values.len()).unwrap_or(i32::MAX));
+pub(super) fn static_string_array<'js>(
+    scope: &Scope<'js>,
+    values: impl Iterator<Item = &'static str>,
+) -> JsResult<'js, Val<'js>> {
+    let array = scope.new_array()?;
     for (index, value) in values.enumerate() {
-        let value = v8_str(scope, value)?;
-        array
-            .set_index(scope, index as u32, value)
-            .ok_or_else(|| "selected facts static string array".to_string())?;
+        array.set(scope, index, scope.string(value)?)?;
     }
-    Ok(array.into())
+    Ok(array.into_val())
 }
 
-pub(super) fn int_pairs<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    pairs: impl ExactSizeIterator<Item = (i32, i32)>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let array = v8::Array::new(scope, i32::try_from(pairs.len()).unwrap_or(i32::MAX));
+pub(super) fn int_pairs<'js>(
+    scope: &Scope<'js>,
+    pairs: impl Iterator<Item = (i32, i32)>,
+) -> JsResult<'js, Val<'js>> {
+    let array = scope.new_array()?;
     for (index, (left, right)) in pairs.enumerate() {
-        let pair = v8::Array::new(scope, 2);
-        let left = v8::Integer::new(scope, left);
-        pair.set_index(scope, 0, left.into())
-            .ok_or_else(|| "selected facts pair".to_string())?;
-        let right = v8::Integer::new(scope, right);
-        pair.set_index(scope, 1, right.into())
-            .ok_or_else(|| "selected facts pair".to_string())?;
-        array
-            .set_index(scope, index as u32, pair.into())
-            .ok_or_else(|| "selected facts pair array".to_string())?;
+        let pair = scope.new_array_from(&[scope.int(left), scope.int(right)])?;
+        array.set(scope, index, pair.into_val())?;
     }
-    Ok(array.into())
+    Ok(array.into_val())
 }
 
-pub(super) fn set_i32(scope: &mut v8::PinScope, row: v8::Local<v8::Object>, key: &str, value: i32) {
-    let value = v8::Integer::new(scope, value);
-    set_key(scope, row, key, value.into());
+/// A JS `Set` of the integers, built through the realm's `Set` constructor.
+pub(super) fn int_set<'js>(
+    scope: &Scope<'js>,
+    ids: impl Iterator<Item = i32>,
+) -> JsResult<'js, Val<'js>> {
+    let ids: Vec<Val<'js>> = ids.map(|id| scope.int(id)).collect();
+    let items = scope.new_array_from(&ids)?.into_val();
+    let ctor = scope.global().get(scope, "Set")?;
+    cb::construct(scope, &ctor, &[items], "Set")
 }
 
-pub(super) fn set_bool(
-    scope: &mut v8::PinScope,
-    row: v8::Local<v8::Object>,
+pub(super) fn set_key<'js>(
+    scope: &Scope<'js>,
+    row: &Obj<'js>,
+    key: &str,
+    value: Val<'js>,
+) -> JsResult<'js, ()> {
+    row.set(scope, key, value)
+}
+
+pub(super) fn set_i32<'js>(
+    scope: &Scope<'js>,
+    row: &Obj<'js>,
+    key: &str,
+    value: i32,
+) -> JsResult<'js, ()> {
+    set_key(scope, row, key, scope.int(value))
+}
+
+pub(super) fn set_bool<'js>(
+    scope: &Scope<'js>,
+    row: &Obj<'js>,
     key: &str,
     value: bool,
-) {
-    let value = v8::Boolean::new(scope, value);
-    set_key(scope, row, key, value.into());
+) -> JsResult<'js, ()> {
+    set_key(scope, row, key, scope.bool(value))
 }
 
-pub(super) fn js_to_string(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-) -> Result<String, String> {
-    match value.to_string(scope) {
-        Some(text) => Ok(text.to_rust_string_lossy(scope)),
-        None => Err(PENDING.into()),
-    }
+pub(super) fn js_to_string<'js>(scope: &Scope<'js>, value: &Val<'js>) -> JsResult<'js, String> {
+    cb::to_string(scope, value)
 }
 
-pub(super) fn js_i32(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-) -> Result<Option<i32>, String> {
-    if value.is_null() || value.is_undefined() || !value.is_number() {
-        return Ok(None);
-    }
-    let n = value
-        .number_value(scope)
-        .ok_or_else(|| PENDING.to_string())?;
+/// `value` as an `i32` when it is a finite whole number in range.
+pub(super) fn js_i32(value: &Val<'_>) -> Option<i32> {
+    let n = value.as_f64()?;
     if !n.is_finite() || n.fract() != 0.0 {
-        return Ok(None);
+        return None;
     }
     if n < (f64::from(i32::MIN)) || n > (f64::from(i32::MAX)) {
-        return Ok(None);
+        return None;
     }
-    Ok(Some(n as i32))
+    Some(n as i32)
 }
 
-pub(super) fn js_tile(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-) -> Result<Option<WorldTile>, String> {
-    if value.is_null() || value.is_undefined() || !value.is_object() {
+pub(super) fn js_tile<'js>(
+    scope: &Scope<'js>,
+    value: &Val<'js>,
+) -> JsResult<'js, Option<WorldTile>> {
+    if !value.is_object() {
         return Ok(None);
     }
     let Some(x) = object_i32(scope, value, "x")? else {
@@ -155,36 +147,11 @@ pub(super) fn js_tile(
     Ok(Some(WorldTile { x, z, level }))
 }
 
-pub(super) fn object_i32(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
+pub(super) fn object_i32<'js>(
+    scope: &Scope<'js>,
+    value: &Val<'js>,
     key: &str,
-) -> Result<Option<i32>, String> {
-    let obj = value.to_object(scope).ok_or_else(|| PENDING.to_string())?;
-    let key = v8::String::new(scope, key).ok_or_else(|| "selected facts string".to_string())?;
-    let field = obj
-        .get(scope, key.into())
-        .ok_or_else(|| PENDING.to_string())?;
-    js_i32(scope, field)
-}
-
-pub(super) fn v8_str<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    v8::String::new(scope, value)
-        .map(|value| value.into())
-        .ok_or_else(|| "selected facts string".to_string())
-}
-
-pub(super) fn throw_error(scope: &mut v8::PinScope, message: &str) {
-    let error = if message.starts_with("not impl: ") {
-        crate::materialize::callback_v8::not_implemented_error(scope, message)
-    } else {
-        let Some(message) = v8::String::new(scope, message) else {
-            return;
-        };
-        v8::Exception::error(scope, message)
-    };
-    scope.throw_exception(error);
+) -> JsResult<'js, Option<i32>> {
+    let field = scope.to_object(value)?.get(scope, key)?;
+    Ok(js_i32(&field))
 }

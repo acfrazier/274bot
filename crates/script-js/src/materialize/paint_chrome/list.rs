@@ -4,17 +4,18 @@
 
 use super::js::{
     as_array, js_cell_rows, js_number, js_opt_i32, js_property, js_string_arg,
-    js_string_array_value, js_truthy, push_line, push_units, record_lines,
+    js_string_array_value, push_line, push_units, record_lines,
 };
 use super::state::{chrome_get, chrome_set, ChromeState, STATE};
 use super::text::{append_paint_line, clipped_units};
 use super::{DEFAULT_STAT_COLUMNS, LINE, PAD};
+use crate::js_engine::{Arr, CallArgs, Scope, Val};
 
-pub(super) fn run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn run<'js>(
+    scope: &Scope<'js>,
     op: &str,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+    args: &CallArgs<'js>,
+) -> Result<Val<'js>, String> {
     match op {
         "list" => list_op(scope, args),
         "fill" => fill_op(scope, args),
@@ -45,7 +46,7 @@ fn parse_number(text: Option<&str>, fallback: f64) -> f64 {
 }
 
 fn list_scroll(
-    scope: &mut v8::PinScope,
+    scope: &Scope<'_>,
     key: &str,
     len: usize,
     rows: f64,
@@ -77,23 +78,23 @@ fn list_scroll(
     Ok(offset)
 }
 
-fn fill_rows<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn fill_rows<'js>(
+    scope: &Scope<'js>,
     state: &ChromeState,
     total: f64,
-    options: v8::Local<'s, v8::Value>,
+    options: &Val<'js>,
 ) -> Result<f64, String> {
     let reserve = js_property(scope, options, "reserve")?;
     let reserve = if reserve.is_null_or_undefined() {
         0.0
     } else {
-        js_number(scope, reserve)
+        js_number(scope, &reserve)
     };
     let footer = js_property(scope, options, "footer")?;
     let bottom = state.panel.y + state.panel.h - reserve;
     let cursor_y = state.panel.y + f64::from(state.consumed);
     let available = ((bottom - cursor_y) / f64::from(LINE)).floor();
-    Ok((if total > available || js_truthy(scope, footer) {
+    Ok((if total > available || footer.is_truthy() {
         available - 1.0
     } else {
         available
@@ -123,12 +124,12 @@ struct Counter {
     total: f64,
 }
 
-fn append_counter(
-    scope: &mut v8::PinScope,
-    rec_lines: v8::Local<v8::Array>,
+fn append_counter<'js>(
+    scope: &Scope<'js>,
+    rec_lines: &Arr<'js>,
     state: &mut ChromeState,
     counter: Counter,
-    footer: v8::Local<v8::Value>,
+    footer: &Val<'js>,
 ) -> Result<(), String> {
     let counter_text = if counter.from > 0.0 {
         format!(
@@ -140,7 +141,7 @@ fn append_counter(
     } else {
         String::new()
     };
-    let footer = if js_truthy(scope, footer) {
+    let footer = if footer.is_truthy() {
         js_string_arg(scope, footer)
     } else {
         String::new()
@@ -157,11 +158,11 @@ fn append_counter(
 }
 
 /// Appends the counter line to the record, spending its dock row.
-fn finish_counter(
-    scope: &mut v8::PinScope,
-    rec_lines: v8::Local<v8::Array>,
+fn finish_counter<'js>(
+    scope: &Scope<'js>,
+    rec_lines: &Arr<'js>,
     counter: Counter,
-    footer: v8::Local<v8::Value>,
+    footer: &Val<'js>,
 ) -> Result<(), String> {
     STATE.with(|s| {
         let mut state = s.borrow_mut();
@@ -169,7 +170,7 @@ fn finish_counter(
     })
 }
 
-pub(super) fn pending_rows(scope: &mut v8::PinScope, pending: v8::Local<v8::Value>) {
+pub(super) fn pending_rows<'js>(scope: &Scope<'js>, pending: &Val<'js>) {
     let count = js_opt_i32(scope, pending, 0);
     STATE.with(|s| {
         let mut state = s.borrow_mut();
@@ -184,48 +185,42 @@ fn is_collapsed() -> bool {
 }
 
 /// The focus index a list reads from its options, or -1 when none is given.
-fn read_focus<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    options: v8::Local<'s, v8::Value>,
-) -> Result<f64, String> {
+fn read_focus<'js>(scope: &Scope<'js>, options: &Val<'js>) -> Result<f64, String> {
     let focus = js_property(scope, options, "focus")?;
     Ok(if focus.is_null_or_undefined() {
         -1.0
     } else {
-        js_number(scope, focus)
+        js_number(scope, &focus)
     })
 }
 
 /// A list widget's view: the record it writes into, its id and lines, the
 /// rows it shows, and its focus and footer.
-struct ListView<'s> {
-    record: v8::Local<'s, v8::Value>,
+struct ListView<'js> {
+    record: Val<'js>,
     id: String,
-    lines: v8::Local<'s, v8::Array>,
+    lines: Arr<'js>,
     rows: f64,
     focus: f64,
-    footer: v8::Local<'s, v8::Value>,
+    footer: Val<'js>,
 }
 
 /// `list(record, id, values, rows, options, pending)`.
-fn list_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    pending_rows(scope, args.get(6));
+fn list_op<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> Result<Val<'js>, String> {
+    pending_rows(scope, &args.get(scope, 6));
     if is_collapsed() {
-        return Ok(v8::Number::new(scope, 0.0).into());
+        return Ok(scope.num(0.0));
     }
-    let id = js_string_arg(scope, args.get(2));
-    let rows = js_number(scope, args.get(4));
-    let lines = as_array(scope, args.get(3), "lines")?;
-    let options = args.get(5);
-    let focus = read_focus(scope, options)?;
-    let footer = js_property(scope, options, "footer")?;
+    let id = js_string_arg(scope, &args.get(scope, 2));
+    let rows = js_number(scope, &args.get(scope, 4));
+    let lines = as_array(&args.get(scope, 3), "lines")?;
+    let options = args.get(scope, 5);
+    let focus = read_focus(scope, &options)?;
+    let footer = js_property(scope, &options, "footer")?;
     list_impl(
         scope,
         ListView {
-            record: args.get(1),
+            record: args.get(scope, 1),
             id,
             lines,
             rows,
@@ -237,28 +232,25 @@ fn list_op<'s>(
 
 /// `fill(record, id, values, options, pending)`: the row count comes from the
 /// space left in the dock.
-fn fill_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    pending_rows(scope, args.get(5));
-    let id = js_string_arg(scope, args.get(2));
+fn fill_op<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> Result<Val<'js>, String> {
+    pending_rows(scope, &args.get(scope, 5));
+    let id = js_string_arg(scope, &args.get(scope, 2));
     if is_collapsed() {
-        return Ok(v8::Number::new(scope, 0.0).into());
+        return Ok(scope.num(0.0));
     }
-    let options = args.get(4);
-    let lines = as_array(scope, args.get(3), "lines")?;
-    let len = lines.length() as usize;
+    let options = args.get(scope, 4);
+    let lines = as_array(&args.get(scope, 3), "lines")?;
+    let len = lines.len();
     let rows = STATE.with(|s| {
         let state = s.borrow();
-        fill_rows(scope, &state, len as f64, options)
+        fill_rows(scope, &state, len as f64, &options)
     })?;
-    let focus = read_focus(scope, options)?;
-    let footer = js_property(scope, options, "footer")?;
+    let focus = read_focus(scope, &options)?;
+    let footer = js_property(scope, &options, "footer")?;
     list_impl(
         scope,
         ListView {
-            record: args.get(1),
+            record: args.get(scope, 1),
             id,
             lines,
             rows,
@@ -271,7 +263,7 @@ fn fill_op<'s>(
 /// The scroll offset and column count for a list, or None when the dock is
 /// collapsed.
 fn list_window(
-    scope: &mut v8::PinScope,
+    scope: &Scope<'_>,
     id: &str,
     len: usize,
     rows: f64,
@@ -288,10 +280,7 @@ fn list_window(
     })
 }
 
-fn list_impl<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    view: ListView<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+fn list_impl<'js>(scope: &Scope<'js>, view: ListView<'js>) -> Result<Val<'js>, String> {
     let ListView {
         record,
         id,
@@ -300,27 +289,27 @@ fn list_impl<'s>(
         focus,
         footer,
     } = view;
-    let len = lines.length() as usize;
+    let len = lines.len();
     let Some((offset, cols)) = list_window(scope, &id, len, rows, focus)? else {
-        return Ok(v8::Number::new(scope, 0.0).into());
+        return Ok(scope.num(0.0));
     };
-    let record_lines = record_lines(scope, record)?;
-    list_body(scope, lines, record_lines, offset, rows, cols)?;
+    let record_lines = record_lines(scope, &record)?;
+    list_body(scope, &lines, &record_lines, offset, rows, cols)?;
     let counter = list_counter(len, offset, rows);
-    finish_counter(scope, record_lines, counter, footer)?;
-    Ok(v8::Number::new(scope, offset).into())
+    finish_counter(scope, &record_lines, counter, &footer)?;
+    Ok(scope.num(offset))
 }
 
 /// Appends the visible rows of a list, or the empty marker when it has none.
-fn list_body(
-    scope: &mut v8::PinScope,
-    lines: v8::Local<v8::Array>,
-    record_lines: v8::Local<v8::Array>,
+fn list_body<'js>(
+    scope: &Scope<'js>,
+    lines: &Arr<'js>,
+    record_lines: &Arr<'js>,
     offset: f64,
     rows: f64,
     cols: i32,
 ) -> Result<(), String> {
-    let len = lines.length() as usize;
+    let len = lines.len();
     if len == 0 {
         push_line(scope, record_lines, "nothing yet")?;
         STATE.with(|s| s.borrow_mut().consume(LINE));
@@ -353,10 +342,10 @@ fn list_counter(len: usize, offset: f64, rows: f64) -> Counter {
 }
 
 /// Appends the visible `start..end` lines of a list, each clipped to `room`.
-fn list_rows(
-    scope: &mut v8::PinScope,
-    lines: v8::Local<v8::Array>,
-    record_lines: v8::Local<v8::Array>,
+fn list_rows<'js>(
+    scope: &Scope<'js>,
+    lines: &Arr<'js>,
+    record_lines: &Arr<'js>,
     start: usize,
     end: usize,
     room: i32,
@@ -365,12 +354,12 @@ fn list_rows(
     for index in start..end {
         visible.push(
             lines
-                .get_index(scope, index as u32)
-                .ok_or_else(|| "paint line read failed".to_string())?,
+                .get(scope, index)
+                .map_err(|_| "paint line read failed".to_string())?,
         );
     }
     let mut units = Vec::new();
-    for line in visible {
+    for line in &visible {
         units.clear();
         append_paint_line(scope, line, f64::from(room), &mut units)?;
         push_units(scope, record_lines, &units)?;
@@ -379,7 +368,7 @@ fn list_rows(
 }
 
 /// The column count a grid asks for: a whole number of at least one.
-fn grid_columns(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> f64 {
+fn grid_columns<'js>(scope: &Scope<'js>, value: &Val<'js>) -> f64 {
     let requested_columns = js_number(scope, value).trunc();
     if requested_columns.is_finite() {
         requested_columns.max(1.0)
@@ -389,42 +378,38 @@ fn grid_columns(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> f64 {
 }
 
 /// The focused grid row, or -1 when no cell is focused.
-fn grid_focus<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    options: v8::Local<'s, v8::Value>,
-    columns: f64,
-) -> Result<f64, String> {
+fn grid_focus<'js>(scope: &Scope<'js>, options: &Val<'js>, columns: f64) -> Result<f64, String> {
     let focus_value = js_property(scope, options, "focus")?;
     Ok(
-        if focus_value.is_undefined() || js_number(scope, focus_value) < 0.0 {
+        if focus_value.is_undefined() || js_number(scope, &focus_value) < 0.0 {
             -1.0
         } else {
-            (js_number(scope, focus_value) / columns).floor()
+            (js_number(scope, &focus_value) / columns).floor()
         },
     )
 }
 
 /// A grid's values and the scroll window it shows.
-struct GridFrame<'s> {
-    lines: v8::Local<'s, v8::Array>,
+struct GridFrame<'js> {
+    lines: Arr<'js>,
     len: usize,
     columns: f64,
     total: f64,
     rows: f64,
     offset: f64,
-    footer: v8::Local<'s, v8::Value>,
+    footer: Val<'js>,
 }
 
 /// Reads a grid's values, column count, visible rows and scroll offset.
-fn grid_frame<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn grid_frame<'js>(
+    scope: &Scope<'js>,
     id: &str,
-    values: v8::Local<'s, v8::Value>,
-    columns: v8::Local<'s, v8::Value>,
-    options: v8::Local<'s, v8::Value>,
-) -> Result<GridFrame<'s>, String> {
-    let lines = as_array(scope, values, "lines")?;
-    let len = lines.length() as usize;
+    values: &Val<'js>,
+    columns: &Val<'js>,
+    options: &Val<'js>,
+) -> Result<GridFrame<'js>, String> {
+    let lines = as_array(values, "lines")?;
+    let len = lines.len();
     let columns = grid_columns(scope, columns);
     let total = (len as f64 / columns).ceil();
     let rows = STATE.with(|s| fill_rows(scope, &s.borrow(), total, options))?;
@@ -445,26 +430,29 @@ fn grid_frame<'s>(
 
 /// `grid(record, id, values, columns, options, pending)`: lays the values out
 /// in columns, scrolled by rows.
-fn grid_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    pending_rows(scope, args.get(6));
-    let id = js_string_arg(scope, args.get(2));
+fn grid_op<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> Result<Val<'js>, String> {
+    pending_rows(scope, &args.get(scope, 6));
+    let id = js_string_arg(scope, &args.get(scope, 2));
     if is_collapsed() {
-        return Ok(v8::Number::new(scope, 0.0).into());
+        return Ok(scope.num(0.0));
     }
-    let frame = grid_frame(scope, &id, args.get(3), args.get(4), args.get(5))?;
-    let record_lines = record_lines(scope, args.get(1))?;
+    let frame = grid_frame(
+        scope,
+        &id,
+        &args.get(scope, 3),
+        &args.get(scope, 4),
+        &args.get(scope, 5),
+    )?;
+    let record_lines = record_lines(scope, &args.get(scope, 1))?;
     if frame.len == 0 {
-        push_line(scope, record_lines, "nothing yet")?;
+        push_line(scope, &record_lines, "nothing yet")?;
         STATE.with(|s| s.borrow_mut().consume(LINE));
     } else {
-        grid_rows(scope, record_lines, &frame)?;
+        grid_rows(scope, &record_lines, &frame)?;
     }
     let counter = grid_counter(&frame);
-    finish_counter(scope, record_lines, counter, frame.footer)?;
-    Ok(v8::Number::new(scope, frame.offset).into())
+    finish_counter(scope, &record_lines, counter, &frame.footer)?;
+    Ok(scope.num(frame.offset))
 }
 
 /// The `from to of total` window a grid footer reports.
@@ -488,10 +476,10 @@ fn grid_counter(frame: &GridFrame) -> Counter {
 }
 
 /// Lays out the visible grid rows, one dock line per row.
-fn grid_rows(
-    scope: &mut v8::PinScope,
-    record_lines: v8::Local<v8::Array>,
-    frame: &GridFrame,
+fn grid_rows<'js>(
+    scope: &Scope<'js>,
+    record_lines: &Arr<'js>,
+    frame: &GridFrame<'js>,
 ) -> Result<(), String> {
     let (char_w, cell_width) = STATE.with(|s| {
         let state = s.borrow();
@@ -513,8 +501,8 @@ fn grid_rows(
             row_items.push(
                 frame
                     .lines
-                    .get_index(scope, index as u32)
-                    .ok_or_else(|| "paint line read failed".to_string())?,
+                    .get(scope, index)
+                    .map_err(|_| "paint line read failed".to_string())?,
             );
         }
         let cells = GridCells {
@@ -539,9 +527,9 @@ struct GridCells {
 
 /// Builds one grid row's text: each cell clipped to its slot, separated by
 /// ` | `. Missing cells are padded with blanks.
-fn grid_row_text<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    row_items: &[v8::Local<'s, v8::Value>],
+fn grid_row_text<'js>(
+    scope: &Scope<'js>,
+    row_items: &[Val<'js>],
     cells: &GridCells,
     text: &mut Vec<u16>,
 ) -> Result<(), String> {
@@ -561,7 +549,7 @@ fn grid_row_text<'s>(
                 }
         };
         if let Some(line) = row_items.get(column) {
-            append_paint_line(scope, *line, slot_width.max(0.0), text)?;
+            append_paint_line(scope, line, slot_width.max(0.0), text)?;
         } else {
             let clipped = clipped_units(&[], slot_width.max(0.0));
             text.extend_from_slice(clipped.as_ref());
@@ -571,12 +559,9 @@ fn grid_row_text<'s>(
 }
 
 /// `statGrid(rows, columns)`: a table of cell text, clipped to the column count.
-fn stat_grid_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let columns = js_opt_i32(scope, args.get(2), DEFAULT_STAT_COLUMNS).max(0) as usize;
-    let rows = js_cell_rows(scope, args.get(1))?;
+fn stat_grid_op<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> Result<Val<'js>, String> {
+    let columns = js_opt_i32(scope, &args.get(scope, 2), DEFAULT_STAT_COLUMNS).max(0) as usize;
+    let rows = js_cell_rows(scope, &args.get(scope, 1))?;
     let mut lines = Vec::with_capacity(rows.len());
     STATE.with(|s| {
         let mut st = s.borrow_mut();

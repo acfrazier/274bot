@@ -8,30 +8,30 @@ use super::rows::{
     chat_line_array, chat_option_array, combat_style_array, make_product_array, npc_box_array,
     quest_status_array, row_array, side_tab_iface_array, varp_array, widget_text_array,
 };
+use crate::js_engine::Scope;
 use crate::materialize::js_values::js_string;
 
-/// The self target (kind and index) and the widget text rows.
-pub(super) fn fill_self_target_widgets<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_self_target_widgets<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     if snap.has_self_target_kind() || snap.has_self_target_index() {
         set_num(
             scope,
-            fill.obj,
+            &fill.obj,
             "self_target_kind",
             snap.self_target_kind() as f64,
         )?;
         set_num(
             scope,
-            fill.obj,
+            &fill.obj,
             "self_target_index",
             snap.self_target_index() as f64,
         )?;
     } else if !fill.had {
-        set_num(scope, fill.obj, "self_target_kind", 0.0)?;
-        set_num(scope, fill.obj, "self_target_index", -1.0)?;
+        set_num(scope, &fill.obj, "self_target_kind", 0.0)?;
+        set_num(scope, &fill.obj, "self_target_index", -1.0)?;
     }
     put(
         scope,
@@ -43,54 +43,67 @@ pub(super) fn fill_self_target_widgets<'s>(
     )
 }
 
-/// The quest statuses: a carried list when available, the closed (null) value when not.
-pub(super) fn fill_quest_statuses<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_quest_statuses<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     if snap.has_quest_statuses_available() {
         if snap.quest_statuses_available() {
-            let quests = quest_status_array(scope, snap.quest_statuses())?;
-            set(scope, fill.obj, "quest_statuses", quests)?;
+            set(
+                scope,
+                &fill.obj,
+                "quest_statuses",
+                quest_status_array(scope, snap.quest_statuses())?,
+            )?;
         } else {
-            set(scope, fill.obj, "quest_statuses", fill.none)?;
+            set(scope, &fill.obj, "quest_statuses", fill.none.clone())?;
         }
     } else if snap.has_quest_statuses() {
-        let quests = quest_status_array(scope, snap.quest_statuses())?;
-        set(scope, fill.obj, "quest_statuses", quests)?;
+        set(
+            scope,
+            &fill.obj,
+            "quest_statuses",
+            quest_status_array(scope, snap.quest_statuses())?,
+        )?;
     } else if !fill.had {
-        set(scope, fill.obj, "quest_statuses", fill.none)?;
+        set(scope, &fill.obj, "quest_statuses", fill.none.clone())?;
     }
     Ok(())
 }
 
-/// The NPC boxes: a carried list when available, the closed (null) value when not.
-pub(super) fn fill_npc_boxes<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_npc_boxes<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     if snap.has_npc_boxes_available() {
         if snap.npc_boxes_available() {
-            let boxes = npc_box_array(scope, snap.npc_boxes())?;
-            set(scope, fill.obj, "npc_boxes", boxes)?;
+            set(
+                scope,
+                &fill.obj,
+                "npc_boxes",
+                npc_box_array(scope, snap.npc_boxes())?,
+            )?;
         } else {
-            set(scope, fill.obj, "npc_boxes", fill.none)?;
+            set(scope, &fill.obj, "npc_boxes", fill.none.clone())?;
         }
     } else if snap.has_npc_boxes() {
-        let boxes = npc_box_array(scope, snap.npc_boxes())?;
-        set(scope, fill.obj, "npc_boxes", boxes)?;
+        set(
+            scope,
+            &fill.obj,
+            "npc_boxes",
+            npc_box_array(scope, snap.npc_boxes())?,
+        )?;
     } else if !fill.had {
-        set(scope, fill.obj, "npc_boxes", fill.none)?;
+        set(scope, &fill.obj, "npc_boxes", fill.none.clone())?;
     }
     Ok(())
 }
 
-/// The self chat line and the hint tile.
-pub(super) fn fill_chat_hint<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_chat_hint<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -100,7 +113,7 @@ pub(super) fn fill_chat_hint<'s>(
         snap.has_self_chat(),
         Absent::Null,
         |s| match snap.self_chat() {
-            Some("") | None => Ok(v8::null(s).into()),
+            Some("") | None => Ok(s.null()),
             Some(text) => js_string(s, text),
         },
     )?;
@@ -112,20 +125,21 @@ pub(super) fn fill_chat_hint<'s>(
         Absent::Null,
         |s| match snap.hint_tile() {
             Some((x, z)) => {
-                let tile = v8::Object::new(s);
-                set_num(s, tile, "x", x as f64)?;
-                set_num(s, tile, "z", z as f64)?;
-                Ok(tile.into())
+                let tile = s
+                    .new_object()
+                    .map_err(|_| "js object allocation failed".to_string())?;
+                set_num(s, &tile, "x", x as f64)?;
+                set_num(s, &tile, "z", z as f64)?;
+                Ok(tile.into_val())
             }
-            None => Ok(v8::null(s).into()),
+            None => Ok(s.null()),
         },
     )
 }
 
-/// The retaliate controls and the hold flag.
-pub(super) fn fill_retaliate_hold<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_retaliate_hold<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -136,23 +150,24 @@ pub(super) fn fill_retaliate_hold<'s>(
         Absent::Null,
         |s| match snap.retaliate_controls() {
             Some((on, off)) => {
-                let controls = v8::Object::new(s);
-                set_num(s, controls, "onComId", on as f64)?;
-                set_num(s, controls, "offComId", off as f64)?;
-                Ok(controls.into())
+                let controls = s
+                    .new_object()
+                    .map_err(|_| "js object allocation failed".to_string())?;
+                set_num(s, &controls, "onComId", on as f64)?;
+                set_num(s, &controls, "offComId", off as f64)?;
+                Ok(controls.into_val())
             }
-            None => Ok(v8::null(s).into()),
+            None => Ok(s.null()),
         },
     )?;
     put(scope, fill, "hold", snap.has_hold(), Absent::Falsy, |s| {
-        Ok(v8::Boolean::new(s, snap.hold()).into())
+        Ok(s.bool(snap.hold()))
     })
 }
 
-/// The equipment rows and the chat panel's flags, text and options.
-pub(super) fn fill_equipment_chat<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_equipment_chat<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -169,7 +184,7 @@ pub(super) fn fill_equipment_chat<'s>(
         "chat_open",
         snap.has_chat_open(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.chat_open()).into()),
+        |s| Ok(s.bool(snap.chat_open())),
     )?;
     put(
         scope,
@@ -177,7 +192,7 @@ pub(super) fn fill_equipment_chat<'s>(
         "chat_continue",
         snap.has_chat_continue(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.chat_continue()).into()),
+        |s| Ok(s.bool(snap.chat_continue())),
     )?;
     put(
         scope,
@@ -186,7 +201,7 @@ pub(super) fn fill_equipment_chat<'s>(
         snap.has_chat_text(),
         Absent::Null,
         |s| match snap.chat_text() {
-            Some("") | None => Ok(v8::null(s).into()),
+            Some("") | None => Ok(s.null()),
             Some(text) => js_string(s, text),
         },
     )?;
@@ -200,10 +215,9 @@ pub(super) fn fill_equipment_chat<'s>(
     )
 }
 
-/// The side tab, the varps and the combat styles.
-pub(super) fn fill_chat_tail<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_chat_tail<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -232,10 +246,9 @@ pub(super) fn fill_chat_tail<'s>(
     )
 }
 
-/// The run and retaliate flags and the player's name.
-pub(super) fn fill_player_flags_a<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_player_flags_a<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -252,7 +265,7 @@ pub(super) fn fill_player_flags_a<'s>(
         "run_enabled",
         snap.has_run_enabled(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.run_enabled()).into()),
+        |s| Ok(s.bool(snap.run_enabled())),
     )?;
     put(
         scope,
@@ -260,7 +273,7 @@ pub(super) fn fill_player_flags_a<'s>(
         "retaliate_enabled",
         snap.has_retaliate_enabled(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.retaliate_enabled()).into()),
+        |s| Ok(s.bool(snap.retaliate_enabled())),
     )?;
     put(
         scope,
@@ -269,17 +282,15 @@ pub(super) fn fill_player_flags_a<'s>(
         snap.has_my_name(),
         Absent::Null,
         |s| match snap.my_name() {
-            Some("") | None => Ok(v8::null(s).into()),
+            Some("") | None => Ok(s.null()),
             Some(name) => js_string(s, name),
         },
-    )?;
-    Ok(())
+    )
 }
 
-/// The combat flag, the animating flag, the local player's animation and the main modal id.
-pub(super) fn fill_player_flags_b<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_player_flags_b<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -288,7 +299,7 @@ pub(super) fn fill_player_flags_b<'s>(
         "in_combat",
         snap.has_in_combat(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.in_combat()).into()),
+        |s| Ok(s.bool(snap.in_combat())),
     )?;
     put(
         scope,
@@ -296,7 +307,7 @@ pub(super) fn fill_player_flags_b<'s>(
         "animating",
         snap.has_animating(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.animating()).into()),
+        |s| Ok(s.bool(snap.animating())),
     )?;
     put(
         scope,
@@ -316,79 +327,81 @@ pub(super) fn fill_player_flags_b<'s>(
     )
 }
 
-/// The main modal's paired text walk. A present table is the walk (empty
-/// `texts` stays `[]`: a closed modal, or an open one with no text). An
-/// omitted slot is NOT a clear and NOT the closed object — it keeps the
-/// page's last pair, and on a first post it writes no property at all.
-pub(super) fn fill_main_modal<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+/// Omitted modal text keeps the page's last pair, and on a first post writes no property.
+pub(super) fn fill_main_modal<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     if snap.has_main_modal_texts() {
         if let Some(pair) = snap.main_modal_texts() {
-            let modal = v8::Object::new(scope);
-            set_num(scope, modal, "root", pair.root() as f64)?;
+            let modal = scope
+                .new_object()
+                .map_err(|_| "js object allocation failed".to_string())?;
+            set_num(scope, &modal, "root", pair.root() as f64)?;
             let lines = pair.texts();
-            let texts = v8::Array::new(scope, lines.as_ref().map_or(0, |lines| lines.len()) as i32);
+            let texts = scope
+                .new_array()
+                .map_err(|_| "js array allocation failed".to_string())?;
             for (i, line) in lines.into_iter().flat_map(|lines| lines.iter()).enumerate() {
-                let line = js_string(scope, line)?;
-                push_index(scope, texts, i, line)?;
+                push_index(scope, &texts, i, js_string(scope, line)?)?;
             }
-            set(scope, modal, "texts", texts.into())?;
-            set(scope, fill.obj, "main_modal_texts", modal.into())?;
+            set(scope, &modal, "texts", texts.into_val())?;
+            set(scope, &fill.obj, "main_modal_texts", modal.into_val())?;
         }
     }
     Ok(())
 }
 
-/// The client adapter's facts, when the post carries them.
-pub(super) fn fill_client_adapter<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_client_adapter<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     if let Some(facts) = snap.client_adapter() {
-        let facts = client_adapter_facts_object(scope, facts)?;
-        set(scope, fill.obj, "client_adapter", facts)?;
+        set(
+            scope,
+            &fill.obj,
+            "client_adapter",
+            client_adapter_facts_object(scope, facts)?,
+        )?;
     }
     Ok(())
 }
 
-/// The open puzzle board. A present table is the observation — including
-/// the closed `{-1, 0, []}` object, which is NOT an omitted slot. An
-/// omitted slot keeps the page's last board (delta keep); on a keyframe
-/// (`had` is false) an absent table fail-closes to the closed board plus
-/// generation 0, the same class as the empty rows above, so a keyframe
-/// can never leave the page without a board. The generation is written
-/// only here, beside the table, and always with it.
-pub(super) fn fill_puzzle_board<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_puzzle_board<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     if snap.has_puzzle_board() {
-        let board = puzzle_board_object(scope, snap.puzzle_board())?;
-        set(scope, fill.obj, "puzzle_board", board)?;
+        set(
+            scope,
+            &fill.obj,
+            "puzzle_board",
+            puzzle_board_object(scope, snap.puzzle_board())?,
+        )?;
         set_num(
             scope,
-            fill.obj,
+            &fill.obj,
             "puzzle_board_generation",
             snap.puzzle_board_generation() as f64,
         )?;
     } else if !fill.had {
-        let board = closed_puzzle_board(scope)?;
-        set(scope, fill.obj, "puzzle_board", board)?;
-        set_num(scope, fill.obj, "puzzle_board_generation", 0.0)?;
+        set(
+            scope,
+            &fill.obj,
+            "puzzle_board",
+            closed_puzzle_board(scope)?,
+        )?;
+        set_num(scope, &fill.obj, "puzzle_board_generation", 0.0)?;
     }
     Ok(())
 }
 
-/// The player's tail fields, after the entities: the equipment and chat panel, the player flags,
-/// the modals, the client adapter facts, the puzzle board and the tail lists.
-pub(super) fn fill_player_tail<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_player_tail<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     fill_equipment_chat(scope, fill, snap)?;
@@ -402,11 +415,9 @@ pub(super) fn fill_player_tail<'s>(
     fill_tail_b(scope, fill, snap)
 }
 
-/// The chat modal id and the tail lists: make products, side tab interfaces, spell buttons
-/// and chat lines.
-pub(super) fn fill_tail_a<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_tail_a<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -451,21 +462,20 @@ pub(super) fn fill_tail_a<'s>(
     )
 }
 
-/// The side modal id and the taking-damage flag, which a keyframe defaults to -1 and false.
-pub(super) fn fill_tail_b<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_tail_b<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     if let Some(side_modal_id) = snap.side_modal_id() {
-        set_num(scope, fill.obj, "side_modal_id", side_modal_id as f64)?;
+        set_num(scope, &fill.obj, "side_modal_id", side_modal_id as f64)?;
     } else if !fill.had {
-        set_num(scope, fill.obj, "side_modal_id", -1.0)?;
+        set_num(scope, &fill.obj, "side_modal_id", -1.0)?;
     }
     if let Some(taking_damage) = snap.taking_damage() {
-        set_bool(scope, fill.obj, "taking_damage", taking_damage)?;
+        set_bool(scope, &fill.obj, "taking_damage", taking_damage)?;
     } else if !fill.had {
-        set_bool(scope, fill.obj, "taking_damage", false)?;
+        set_bool(scope, &fill.obj, "taking_damage", false)?;
     }
     Ok(())
 }

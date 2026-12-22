@@ -4,103 +4,79 @@
 
 use super::*;
 
-pub(super) fn global_call<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn global_call<'js>(
+    scope: &Scope<'js>,
     name: &str,
-    args: &[v8::Local<'s, v8::Value>],
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let global = scope.get_current_context().global(scope);
-    let function = cb::get(scope, global.into(), name)?;
-    let receiver = v8::undefined(scope).into();
-    cb::call(scope, function, receiver, args, name)
+    args: &[Val<'js>],
+) -> cb::JsResult<'js, Val<'js>> {
+    let function = scope.global().get(scope, name)?;
+    cb::call(scope, &function, scope.undefined(), args, name)
 }
 
-pub(super) fn global_string<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn global_string<'js>(
+    scope: &Scope<'js>,
+    value: Val<'js>,
+) -> cb::JsResult<'js, Val<'js>> {
     global_call(scope, "String", &[value])
 }
 
-pub(super) fn lower_string<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn lower_string<'js>(
+    scope: &Scope<'js>,
+    value: Val<'js>,
+) -> cb::JsResult<'js, Val<'js>> {
     let string = global_string(scope, value)?;
-    cb::call_method(scope, string, "toLowerCase", &[], "toLowerCase")
+    cb::call_method(scope, &string, "toLowerCase", &[], "toLowerCase")
 }
 
-pub(super) fn callback_function<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    callback: impl v8::MapFnTo<v8::FunctionCallback>,
-    data: v8::Local<'s, v8::Value>,
-    length: i32,
+/// A JS function that runs `callback(args, data)`; `data` stays alive with it.
+pub(super) fn callback_function<'js, F>(
+    scope: &Scope<'js>,
+    callback: F,
+    data: Val<'js>,
+) -> cb::JsResult<'js, Val<'js>>
+where
+    F: for<'a> Fn(&Scope<'a>, &CallArgs<'a>, &Val<'a>) -> cb::JsResult<'a, Val<'a>> + 'static,
+{
+    let data = cb::RootVal::new(scope, data);
+    Ok(scope
+        .new_fn(move |scope, args| callback(scope, &args, &data.open(scope)))?
+        .into_val())
+}
+
+/// A JS function that runs `callback(args)`.
+pub(super) fn callback_without_data<'js, F>(
+    scope: &Scope<'js>,
+    callback: F,
+) -> cb::JsResult<'js, Val<'js>>
+where
+    F: for<'a> Fn(&Scope<'a>, &CallArgs<'a>) -> cb::JsResult<'a, Val<'a>> + 'static,
+{
+    Ok(scope
+        .new_fn(move |scope, args| callback(scope, &args))?
+        .into_val())
+}
+
+pub(super) fn array_filter<'js>(
+    scope: &Scope<'js>,
+    items: &Val<'js>,
+    callback: Val<'js>,
     label: &str,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let Some(function) = v8::Function::builder(callback)
-        .data(data)
-        .length(length)
-        .build(scope)
-    else {
-        return Err(cb::type_error(scope, label));
-    };
-    Ok(function.into())
-}
-
-pub(super) fn callback_without_data<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    callback: impl v8::MapFnTo<v8::FunctionCallback>,
-    length: i32,
-    label: &str,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let data = v8::undefined(scope).into();
-    callback_function(scope, callback, data, length, label)
-}
-
-pub(super) fn create_index<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    array: v8::Local<'s, v8::Array>,
-    index: u32,
-    value: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, ()> {
-    let integer = v8::Integer::new(scope, index as i32);
-    let key = integer
-        .to_string(scope)
-        .unwrap_or_else(|| v8::String::empty(scope));
-    if cb::catching(scope, |s| array.create_data_property(s, key.into(), value))? {
-        Ok(())
-    } else {
-        Err(cb::type_error(
-            scope,
-            "inventory array materialization failed",
-        ))
-    }
-}
-
-pub(super) fn array_filter<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    items: v8::Local<'s, v8::Value>,
-    callback: v8::Local<'s, v8::Value>,
-    label: &str,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> cb::JsResult<'js, Val<'js>> {
     let filter = cb::get(scope, items, "filter")?;
-    cb::call(scope, filter, items, &[callback], label)
+    cb::call(scope, &filter, items.clone(), &[callback], label)
 }
 
-pub(super) fn array_map<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    items: v8::Local<'s, v8::Value>,
-    callback: v8::Local<'s, v8::Value>,
+pub(super) fn array_map<'js>(
+    scope: &Scope<'js>,
+    items: &Val<'js>,
+    callback: Val<'js>,
     label: &str,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> cb::JsResult<'js, Val<'js>> {
     let map = cb::get(scope, items, "map")?;
-    cb::call(scope, map, items, &[callback], label)
+    cb::call(scope, &map, items.clone(), &[callback], label)
 }
 
-pub(super) fn nullish_or<'s>(
-    value: v8::Local<'s, v8::Value>,
-    fallback: v8::Local<'s, v8::Value>,
-) -> v8::Local<'s, v8::Value> {
+pub(super) fn nullish_or<'js>(value: Val<'js>, fallback: Val<'js>) -> Val<'js> {
     if value.is_null_or_undefined() {
         fallback
     } else {
@@ -108,51 +84,50 @@ pub(super) fn nullish_or<'s>(
     }
 }
 
-pub(super) fn symbol_property<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    target: v8::Local<'s, v8::Value>,
-    key: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn symbol_property<'js>(
+    scope: &Scope<'js>,
+    target: &Val<'js>,
+    key: &Val<'js>,
+) -> cb::JsResult<'js, Val<'js>> {
     if target.is_null_or_undefined() {
         return Err(cb::type_error(
             scope,
             "Cannot read properties of nullish value",
         ));
     }
-    let object = cb::catching(scope, |s| target.to_object(s))?;
-    cb::catching(scope, |s| object.get(s, key))
+    scope.to_object(target)?.get_val(scope, key)
 }
 
-pub(super) fn optional_identity_field<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    identity: v8::Local<'s, v8::Value>,
+pub(super) fn optional_identity_field<'js>(
+    scope: &Scope<'js>,
+    identity: &Val<'js>,
     field: &str,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> cb::JsResult<'js, Val<'js>> {
     if identity.is_null_or_undefined() {
-        return Ok(v8::null(scope).into());
+        return Ok(scope.null());
     }
     let value = cb::get(scope, identity, field)?;
-    Ok(nullish_or(value, v8::null(scope).into()))
+    Ok(nullish_or(value, scope.null()))
 }
 
-pub(super) fn optional_property<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    target: v8::Local<'s, v8::Value>,
+pub(super) fn optional_property<'js>(
+    scope: &Scope<'js>,
+    target: &Val<'js>,
     key: &str,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> cb::JsResult<'js, Val<'js>> {
     if target.is_null_or_undefined() {
-        return Ok(v8::undefined(scope).into());
+        return Ok(scope.undefined());
     }
     cb::get(scope, target, key)
 }
 
-pub(super) fn or_empty_array<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> v8::Local<'s, v8::Value> {
-    if cb::truthy(scope, value) {
-        value
+pub(super) fn or_empty_array<'js>(
+    scope: &Scope<'js>,
+    value: Val<'js>,
+) -> cb::JsResult<'js, Val<'js>> {
+    if cb::truthy(&value) {
+        Ok(value)
     } else {
-        v8::Array::new(scope, 0).into()
+        Ok(scope.new_array()?.into_val())
     }
 }

@@ -13,7 +13,7 @@ pub(super) struct FrameDispatch {
 
 pub(super) struct FrameWatchdog {
     pub(super) teardown: Arc<Mutex<Teardown>>,
-    pub(super) terminate: Arc<OnceLock<v8::IsolateHandle>>,
+    pub(super) terminate: Arc<OnceLock<InterruptHandle>>,
     pub(super) logs: Arc<Mutex<Vec<String>>>,
     pub(super) ready: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -74,7 +74,7 @@ impl FrameWatchdog {
 
 pub(super) fn register_execution_deadline(
     teardown: &Arc<Mutex<Teardown>>,
-    handle: v8::IsolateHandle,
+    handle: InterruptHandle,
     id: u64,
     owner: teardown::ExecutionInterrupt,
     at: Instant,
@@ -99,7 +99,7 @@ pub(super) fn register_execution_deadline(
 
 pub(super) fn arm_active_execution_deadline_shared(
     teardown: &Arc<Mutex<Teardown>>,
-    terminate: Option<&v8::IsolateHandle>,
+    terminate: Option<&InterruptHandle>,
     logs: &Mutex<Vec<String>>,
     owner: teardown::ExecutionInterrupt,
 ) {
@@ -118,7 +118,7 @@ pub(super) fn arm_active_execution_deadline_shared(
 
 pub(super) fn interrupt_slow_execution_shared(
     teardown: &Arc<Mutex<Teardown>>,
-    terminate: Option<&v8::IsolateHandle>,
+    terminate: Option<&InterruptHandle>,
     logs: &Mutex<Vec<String>>,
     ready: bool,
 ) {

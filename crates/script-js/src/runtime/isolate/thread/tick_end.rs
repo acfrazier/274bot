@@ -315,36 +315,26 @@ fn report_tick_error(tick: &FinishTick<'_>, message: String) {
 /// stop. ScriptRunner.stop shares the stop flag but does not emit script.finish.
 pub(super) fn requested_stop(runtime: &mut Runtime) -> Option<(String, bool)> {
     let requested = crate::materialize::lineage_v8::enter_root(runtime, |runtime| {
-        crate::runtime::v8_runtime::scope!(scope, runtime);
-        read_stop_request(scope)
+        runtime.with_scope(read_stop_request)
     })?;
     let _ = set_host_field(runtime, "requestFinishRequested", HostValue::Null);
     Some(requested)
 }
 
 /// The host's stop request as the script left it, or `None` when none is set.
-fn read_stop_request(scope: &mut v8::PinScope<'_, '_>) -> Option<(String, bool)> {
-    let global = scope.get_current_context().global(scope);
-    let host_key = key_string(scope, "__rs2b0t_host").ok()?;
-    let host = global.get(scope, host_key.into())?.to_object(scope)?;
-    let flag = key_string(scope, "stopRequested").ok()?;
-    if !host.get(scope, flag.into())?.boolean_value(scope) {
+fn read_stop_request(scope: &mut crate::js_engine::Scope<'_>) -> Option<(String, bool)> {
+    let host = scope.global().get(scope, "__rs2b0t_host").ok()?;
+    let host = scope.to_object(&host).ok()?;
+    if !host.get(scope, "stopRequested").ok()?.is_truthy() {
         return None;
     }
-    let reason = key_string(scope, "stopReason")
+    let reason = host
+        .get(scope, "stopReason")
         .ok()
-        .and_then(|key| host.get(scope, key.into()))
-        .filter(|reason| reason.is_string())
-        .map(|reason| reason.to_rust_string_lossy(scope))
+        .and_then(|reason| reason.as_rust_string())
         .unwrap_or_default();
-    let request_finish = request_finish_flag(scope, host);
+    let request_finish = host
+        .get(scope, "requestFinishRequested")
+        .is_ok_and(|requested| requested.is_truthy());
     Some((bounded_stop_reason(reason), request_finish))
-}
-
-/// Whether the host recorded an AbstractBot.requestFinish request.
-fn request_finish_flag(scope: &mut v8::PinScope<'_, '_>, host: v8::Local<v8::Object>) -> bool {
-    key_string(scope, "requestFinishRequested")
-        .ok()
-        .and_then(|key| host.get(scope, key.into()))
-        .is_some_and(|requested| requested.boolean_value(scope))
 }

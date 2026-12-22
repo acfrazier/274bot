@@ -1,6 +1,6 @@
 use super::*;
 pub(super) struct RegistryEntry {
-    pub(super) metadata: v8::Global<v8::Object>,
+    pub(super) metadata: RootVal,
     pub(super) origin: Option<String>,
 }
 
@@ -11,45 +11,36 @@ pub(super) struct RegistryState {
     pub(super) by_origin: RefCell<HashMap<String, usize>>,
     pub(super) runtime_context: RefCell<Option<Arc<ScriptRuntimeContext>>>,
     /// The run view handed to scripts, cached for the generation it was built for.
-    pub(super) context_view: RefCell<Option<(u64, v8::Global<v8::Object>)>>,
+    pub(super) context_view: RefCell<Option<(u64, RootVal)>>,
     /// The script asked its run to stop (`ScriptRunner.stop`, `requestFinish`).
     pub(super) clean_stop: RefCell<Option<CleanStopRequest>>,
 }
 
-pub(super) fn state_for_scope(scope: &v8::PinScope) -> Option<Rc<RegistryState>> {
+pub(super) fn state_for_scope(scope: &Scope<'_>) -> Option<Rc<RegistryState>> {
     crate::runtime::v8_runtime::slot::<RegistryState>(scope)
 }
 
-pub(super) fn registry_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = dispatch(scope, args);
-    cb::finish(scope, rv, result);
-}
-
-pub(super) fn dispatch<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let op = args.get(0);
-    if !op.is_string() {
-        return Err(cb::type_error(
-            scope,
-            "ScriptRegistry operation must be a string",
-        ));
-    }
-    let op = op.to_rust_string_lossy(scope);
+pub(super) fn registry_callback<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let op = args
+        .get(scope, 0)
+        .as_rust_string()
+        .ok_or_else(|| cb::type_error(scope, "ScriptRegistry operation must be a string"))?;
     let state = state_for_scope(scope)
         .ok_or_else(|| cb::type_error(scope, "ScriptRegistry native state is not installed"))?;
     match op.as_str() {
         "register" => {
-            let metadata = args.get(1);
-            let metadata = v8::Local::<v8::Object>::try_from(metadata)
-                .map_err(|_| cb::type_error(scope, "ScriptRegistry metadata must be an object"))?;
+            let metadata = args.get(scope, 1);
+            if !metadata.is_object() {
+                return Err(cb::type_error(
+                    scope,
+                    "ScriptRegistry metadata must be an object",
+                ));
+            }
             register_metadata(scope, &state, metadata, None)?;
-            Ok(v8::undefined(scope).into())
+            Ok(scope.undefined())
         }
         "registerScript" => register_script(scope, &state, args),
         "list" => list_entries(scope, &state),
@@ -59,45 +50,37 @@ pub(super) fn dispatch<'s>(
 }
 
 /// `list`: every registered metadata object, in registration order.
-fn list_entries<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    state: &RegistryState,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn list_entries<'js>(scope: &mut Scope<'js>, state: &RegistryState) -> JsResult<'js, Val<'js>> {
     let entries = state.entries.borrow();
-    let length = i32::try_from(entries.len())
+    i32::try_from(entries.len())
         .map_err(|_| cb::type_error(scope, "ScriptRegistry has too many entries"))?;
-    let values = v8::Array::new(scope, length);
+    let values = scope.new_array()?;
     for (index, entry) in entries.iter().enumerate() {
-        let value = v8::Local::new(scope, &entry.metadata);
-        if !values
-            .set_index(scope, index as u32, value.into())
-            .unwrap_or(false)
-        {
-            return Err(cb::type_error(
-                scope,
-                "ScriptRegistry list could not retain metadata",
-            ));
-        }
+        values
+            .set(scope, index, entry.metadata.open(scope))
+            .map_err(|error| {
+                allocation_error(
+                    scope,
+                    error,
+                    "ScriptRegistry list could not retain metadata",
+                )
+            })?;
     }
-    Ok(values.into())
+    Ok(values.into_val())
 }
 
 /// `get`: the metadata registered under `name`, or `undefined` when none is.
-fn get_entry<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn get_entry<'js>(
+    scope: &mut Scope<'js>,
     state: &RegistryState,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let name = args.get(1);
-    if !name.is_string() {
-        return Err(cb::type_error(
-            scope,
-            "ScriptRegistry name must be a string",
-        ));
-    }
-    let name = name.to_rust_string_lossy(scope);
+    args: &CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let name = args
+        .get(scope, 1)
+        .as_rust_string()
+        .ok_or_else(|| cb::type_error(scope, "ScriptRegistry name must be a string"))?;
     let Some(index) = entry_index(&state.by_name.borrow(), &name) else {
-        return Ok(v8::undefined(scope).into());
+        return Ok(scope.undefined());
     };
     let entries = state.entries.borrow();
     let Some(entry) = entries.get(index) else {
@@ -106,7 +89,7 @@ fn get_entry<'s>(
             "ScriptRegistry index is inconsistent",
         ));
     };
-    Ok(v8::Local::new(scope, &entry.metadata).into())
+    Ok(entry.metadata.open(scope))
 }
 
 /// The entry index of `name`; `NatureCrafter` falls back to the legacy `JiveRC` entry.
@@ -118,22 +101,17 @@ fn entry_index(by_name: &HashMap<String, usize>, name: &str) -> Option<usize> {
     }
 }
 
-pub(super) fn register_metadata<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn register_metadata<'js>(
+    scope: &mut Scope<'js>,
     state: &RegistryState,
-    metadata: v8::Local<'s, v8::Object>,
+    metadata: Val<'js>,
     origin: Option<String>,
-) -> JsResult<'s, ()> {
-    let name = cb::get(scope, metadata.into(), "name")?;
-    if !name.is_string() {
-        return Err(cb::type_error(
-            scope,
-            "ScriptRegistry metadata name must be a string",
-        ));
-    }
-    let name = name.to_rust_string_lossy(scope);
+) -> JsResult<'js, ()> {
+    let name = cb::get(scope, &metadata, "name")?
+        .as_rust_string()
+        .ok_or_else(|| cb::type_error(scope, "ScriptRegistry metadata name must be a string"))?;
     let entry = RegistryEntry {
-        metadata: v8::Global::new(scope, metadata),
+        metadata: RootVal::new(scope, metadata),
         origin: origin.clone(),
     };
     let existing_index = state.by_name.borrow().get(&name).copied();
@@ -169,37 +147,33 @@ pub(super) fn register_metadata<'s>(
     Ok(())
 }
 
-pub(super) fn register_script<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn register_script<'js>(
+    scope: &mut Scope<'js>,
     state: &RegistryState,
-    args: v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let manifest = args.get(1);
-    let tagged = if is_bot_manifest(scope, manifest)? {
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let manifest = args.get(scope, 1);
+    let tagged = if is_bot_manifest(scope, &manifest)? {
         manifest
     } else {
-        let define_bot = args.get(3);
-        let undefined = v8::undefined(scope).into();
-        cb::call(scope, define_bot, undefined, &[manifest], "defineBot")?
+        let define_bot = args.get(scope, 3);
+        let undefined = scope.undefined();
+        cb::call(scope, &define_bot, undefined, &[manifest], "defineBot")?
     };
-    let name = cb::get(scope, tagged, "name")?;
-    let description = cb::get(scope, tagged, "description")?;
+    let name = cb::get(scope, &tagged, "name")?;
+    let description = cb::get(scope, &tagged, "description")?;
     let description = if description.is_null_or_undefined() {
         cb::string(scope, "")
     } else {
         description
     };
-    let version = cb::get(scope, tagged, "version")?;
-    let category = cb::get(scope, tagged, "category")?;
-    let tags = cb::get(scope, tagged, "tags")?;
-    let origin = args.get(2);
-    let origin_key = if origin.is_string() {
-        Some(origin.to_rust_string_lossy(scope))
-    } else {
-        None
-    };
-    let settings_schema = cb::get(scope, tagged, "settingsSchema")?;
-    let create = cb::get(scope, tagged, "create")?;
+    let version = cb::get(scope, &tagged, "version")?;
+    let category = cb::get(scope, &tagged, "category")?;
+    let tags = cb::get(scope, &tagged, "tags")?;
+    let origin = args.get(scope, 2);
+    let origin_key = origin.as_rust_string();
+    let settings_schema = cb::get(scope, &tagged, "settingsSchema")?;
+    let create = cb::get(scope, &tagged, "create")?;
     let metadata = cb::object(
         scope,
         &[
@@ -213,19 +187,17 @@ pub(super) fn register_script<'s>(
             ("create", create),
         ],
     )?;
-    let metadata = v8::Local::<v8::Object>::try_from(metadata)
-        .map_err(|_| cb::type_error(scope, "ScriptMeta could not be created"))?;
-    register_metadata(scope, state, metadata, origin_key)?;
-    Ok(metadata.into())
+    register_metadata(scope, state, metadata.clone(), origin_key)?;
+    Ok(metadata)
 }
 
-pub(super) fn is_bot_manifest<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, bool> {
+pub(super) fn is_bot_manifest<'js>(
+    scope: &mut Scope<'js>,
+    value: &Val<'js>,
+) -> JsResult<'js, bool> {
     if !value.is_object() || value.is_null() || value.is_function() {
         return Ok(false);
     }
     let marker = cb::get(scope, value, "__rs2b0tManifest")?;
-    Ok(marker.is_number() && marker.number_value(scope) == Some(1.0))
+    Ok(marker.as_f64() == Some(1.0))
 }

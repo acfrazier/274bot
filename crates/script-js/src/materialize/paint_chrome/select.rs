@@ -4,12 +4,13 @@
 use super::js::{js_string, js_string_arg, js_string_array};
 use super::state::STATE;
 use super::{PAD, RAIL_W, TAB_H, TAB_INSET, TAB_TRAIL};
+use crate::js_engine::{CallArgs, Scope, Val};
 
-pub(super) fn run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn run<'js>(
+    scope: &Scope<'js>,
     op: &str,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+    args: &CallArgs<'js>,
+) -> Result<Val<'js>, String> {
     match op {
         "strip" => strip_op(scope, args),
         "rail" => rail_op(scope, args),
@@ -18,22 +19,16 @@ pub(super) fn run<'s>(
     }
 }
 
-fn strip_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let id = js_string_arg(scope, args.get(1));
-    let names = js_string_array(scope, args.get(2))?;
+fn strip_op<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> Result<Val<'js>, String> {
+    let id = js_string_arg(scope, &args.get(scope, 1));
+    let names = js_string_array(scope, &args.get(scope, 2))?;
     let selected = super::strip_select(scope, &id, &names)?;
     js_string(scope, &selected)
 }
 
-fn rail_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let id = js_string_arg(scope, args.get(1));
-    let names = js_string_array(scope, args.get(2))?;
+fn rail_op<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> Result<Val<'js>, String> {
+    let id = js_string_arg(scope, &args.get(scope, 1));
+    let names = js_string_array(scope, &args.get(scope, 2))?;
     let selected = super::rail_select(scope, &id, &names)?;
     if !names.is_empty() {
         STATE.with(|s| {
@@ -46,12 +41,9 @@ fn rail_op<'s>(
     js_string(scope, &selected)
 }
 
-fn tabs_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let id = js_string_arg(scope, args.get(1));
-    let names = js_string_array(scope, args.get(2))?;
+fn tabs_op<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> Result<Val<'js>, String> {
+    let id = js_string_arg(scope, &args.get(scope, 1));
+    let names = js_string_array(scope, &args.get(scope, 2))?;
     let selected = STATE.with(|s| {
         let mut st = s.borrow_mut();
         st.consume(TAB_INSET + TAB_H + TAB_TRAIL);

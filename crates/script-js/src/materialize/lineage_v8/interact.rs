@@ -1,13 +1,15 @@
 //! The bounded interact queue: lineage captured beside each row the JS queue admits.
 
-use super::snapshot::{array_data_index, interaction_data_field, snapshot_interact_row};
+use super::snapshot::Snapshot;
 use super::{
     interact_capacity, resolve_lineage, state_for_runtime, state_for_scope, CarrierState, Lineage,
     MAX_CAPTURED_INTERACT_ROWS,
 };
+use crate::js_engine::{CallArgs, JsResult, RootVal, Scope, Val};
 use crate::machine::CapturedLineage;
-use crate::materialize::callback_v8::{self, Throw};
+use crate::materialize::callback_v8 as cb;
 use crate::runtime::v8_runtime::Runtime;
+use api::script_contract::{MAX_INTERACT_REQS, MAX_WALK_RELEASES};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -30,118 +32,56 @@ impl Drop for InteractPushGuard<'_> {
 }
 
 /// The installed carrier, for a callback that runs inside a guarded JS entry.
-fn guarded_state<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<Rc<CarrierState>, Throw<'s>> {
+fn guarded_state<'js>(scope: &Scope<'js>) -> JsResult<'js, Rc<CarrierState>> {
     let Some(state) = state_for_scope(scope) else {
-        return Err(callback_v8::type_error(
-            scope,
-            "lineage carrier is not installed",
-        ));
+        return Err(scope.type_error("lineage carrier is not installed"));
     };
     if state.active_entries.get() == 0 {
-        return Err(callback_v8::type_error(
-            scope,
-            "interact push outside guarded JS entry",
-        ));
+        return Err(scope.type_error("interact push outside guarded JS entry"));
     }
     Ok(state)
 }
 
 /// The lineage every row of one admission carries: the resolved caller's.
-fn admitted_lineage<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<CapturedLineage, Throw<'s>> {
+fn admitted_lineage<'js>(scope: &Scope<'js>) -> JsResult<'js, CapturedLineage> {
     let lineage = match resolve_lineage(scope) {
         Lineage::Root => CapturedLineage::default(),
         Lineage::Token(handle) => crate::machine::capture_push(Some(handle)),
         Lineage::Foreign => {
-            return Err(callback_v8::type_error(
-                scope,
-                "unresolved foreign interact lineage",
-            ));
+            return Err(scope.type_error("unresolved foreign interact lineage"));
         }
     };
     if lineage.lineage.is_some() && lineage.lineage == lineage.mirror_owner {
-        return Err(callback_v8::type_error(
-            scope,
-            "interact lineage collides with mirror owner",
-        ));
+        return Err(scope.type_error("interact lineage collides with mirror owner"));
     }
     Ok(lineage)
 }
 
-fn capture_interact_lineage<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    count: usize,
-    dropped: usize,
-) -> Result<(), Throw<'s>> {
-    let state = guarded_state(scope)?;
-    let capacity = interact_capacity(state.interact_gate_enabled);
-    let mut captured = state.captured_lineages.borrow_mut();
-    if captured
-        .len()
-        .checked_add(count)
-        .is_none_or(|new_len| new_len > capacity)
-    {
-        return Err(callback_v8::type_error(
-            scope,
-            "interact lineage capacity exceeded",
-        ));
+/// A real array has an own, non-configurable data property for its length.
+/// Reject a proxy before even testing whether the value is an array.
+fn queue_len<'js>(scope: &Scope<'js>, value: &Val<'js>, message: &str) -> JsResult<'js, u32> {
+    if value.is_proxy() || !value.is_array() {
+        return Err(scope.type_error(message));
     }
-    if count != 0 {
-        let lineage = admitted_lineage(scope)?;
-        captured.extend(std::iter::repeat_n(lineage, count));
-    }
-    drop(captured);
-    state.interact_overflow_dropped.set(
-        state
-            .interact_overflow_dropped
-            .get()
-            .saturating_add(dropped),
-    );
-    Ok(())
+    let length = scope.to_object(value)?.get(scope, "length")?;
+    length
+        .as_f64()
+        .map(|n| n as u32)
+        .ok_or_else(|| scope.type_error(message))
 }
 
-/// Where one append began, so a failed append can restore both queues.
-#[derive(Clone, Copy)]
-struct AppendStart {
-    original_len: u32,
-    captured_count: usize,
-    overflow_before: usize,
-}
-
-fn rollback_interact_append(
-    scope: &mut v8::PinScope,
-    state: &CarrierState,
-    rows: v8::Local<v8::Array>,
-    start: AppendStart,
-) {
-    let length_key = v8::Local::new(scope, &state.interact_keys.length);
-    let length = v8::Number::new(scope, f64::from(start.original_len));
-    let _ = rows.set(scope, length_key.into(), length.into());
-    state
-        .captured_lineages
-        .borrow_mut()
-        .truncate(start.captured_count);
-    state.interact_overflow_dropped.set(start.overflow_before);
-}
-
-/// How one queue item is admitted: skipped as a duplicate, kept, or dropped.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Admission {
-    Skip,
-    Keep,
-    Drop,
-}
-
-/// The rows one push admits, with the state it stages until the append lands.
-struct StagedInteract {
-    rows: [Option<v8::Global<v8::Object>>; MAX_CAPTURED_INTERACT_ROWS],
+/// The rows one push admits. Only release ids that survive the append need
+/// persistent roots; all other values live for just the callback's scope.
+struct StagedInteract<'js> {
+    rows: [Option<Val<'js>>; MAX_CAPTURED_INTERACT_ROWS],
     accepted: usize,
     dropped: usize,
     gameplay_after: usize,
-    release_ids: [Option<v8::Global<v8::Value>>; api::script_contract::MAX_WALK_RELEASES],
+    release_ids: [Option<Val<'js>>; MAX_WALK_RELEASES],
     release_count: usize,
 }
 
-impl StagedInteract {
+impl<'js> StagedInteract<'js> {
     fn new(gameplay_count: usize) -> Self {
         Self {
             rows: std::array::from_fn(|_| None),
@@ -152,282 +92,146 @@ impl StagedInteract {
             release_count: 0,
         }
     }
-}
 
-fn interact_queue_array<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    message: &str,
-) -> Result<v8::Local<'s, v8::Array>, Throw<'s>> {
-    match v8::Local::<v8::Array>::try_from(value) {
-        Ok(array) if !array.is_proxy() => Ok(array),
-        _ => Err(callback_v8::type_error(scope, message)),
-    }
-}
-
-/// Snapshot one queue item, or `None` when it is not an own data row.
-fn snapshot_item<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    state: &CarrierState,
-    items: v8::Local<'s, v8::Array>,
-    index: u32,
-) -> Result<Option<v8::Local<'s, v8::Object>>, Throw<'s>> {
-    let keys = &state.interact_keys;
-    let Some(item) = array_data_index(scope, items, index, &keys.descriptor_value)? else {
-        return Ok(None);
-    };
-    snapshot_interact_row(
-        scope,
-        item,
-        &keys.descriptor_value,
-        &keys.descriptor_enumerable,
-    )
-}
-
-fn is_abort_walk<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    state: &CarrierState,
-    item: v8::Local<'s, v8::Object>,
-) -> Result<bool, Throw<'s>> {
-    if !state.interact_gate_enabled {
-        return Ok(false);
-    }
-    let keys = &state.interact_keys;
-    let op = interaction_data_field(scope, item.into(), &keys.op, &keys.descriptor_value)?;
-    let abort_walk = v8::Local::new(scope, &keys.abort_walk);
-    Ok(op.strict_equals(abort_walk.into()))
-}
-
-/// Admit one walk release: skip a repeat id, keep it within the release cap.
-fn admit_release<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    state: &CarrierState,
-    existing_release_ids: &[v8::Global<v8::Value>],
-    staged: &mut StagedInteract,
-    item: v8::Local<'s, v8::Object>,
-) -> Result<Admission, Throw<'s>> {
-    let keys = &state.interact_keys;
-    let id = interaction_data_field(scope, item.into(), &keys.request_id, &keys.descriptor_value)?;
-    let duplicate = existing_release_ids
-        .iter()
-        .any(|existing| v8::Local::new(scope, existing).strict_equals(id))
-        || staged.release_ids[..staged.release_count]
+    /// A repeated walk release does not count as overflow. Check duplicates
+    /// across both earlier pushes and the accepted prefix of this push.
+    fn admit_release(&mut self, scope: &Scope<'js>, existing: &[RootVal], id: Val<'js>) -> bool {
+        if existing
             .iter()
-            .flatten()
-            .any(|existing| v8::Local::new(scope, existing).strict_equals(id));
-    if duplicate {
-        return Ok(Admission::Skip);
-    }
-    if existing_release_ids.len() + staged.release_count < api::script_contract::MAX_WALK_RELEASES {
-        staged.release_ids[staged.release_count] = Some(v8::Global::new(scope, id));
-        staged.release_count += 1;
-        Ok(Admission::Keep)
-    } else {
-        Ok(Admission::Drop)
-    }
-}
-
-/// Admit one gameplay request within the gameplay cap when gated.
-fn admit_gameplay(state: &CarrierState, staged: &mut StagedInteract) -> Admission {
-    if !state.interact_gate_enabled
-        || staged.gameplay_after < api::script_contract::MAX_INTERACT_REQS
-    {
-        if state.interact_gate_enabled {
-            staged.gameplay_after += 1;
+            .any(|root| root.open(scope).strict_equals(&id))
+            || self.release_ids[..self.release_count]
+                .iter()
+                .flatten()
+                .any(|other| other.strict_equals(&id))
+        {
+            return false;
         }
-        Admission::Keep
-    } else {
-        Admission::Drop
+        if existing.len() + self.release_count >= MAX_WALK_RELEASES {
+            self.dropped += 1;
+            return false;
+        }
+        self.release_ids[self.release_count] = Some(id);
+        self.release_count += 1;
+        true
     }
-}
 
-fn stage_interact_item<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    state: &CarrierState,
-    existing_release_ids: &[v8::Global<v8::Value>],
-    staged: &mut StagedInteract,
-    items: v8::Local<'s, v8::Array>,
-    index: u32,
-) -> Result<(), Throw<'s>> {
-    let Some(item) = snapshot_item(scope, state, items, index)? else {
-        staged.dropped += 1;
-        return Ok(());
-    };
-    let admission = if is_abort_walk(scope, state, item)? {
-        admit_release(scope, state, existing_release_ids, staged, item)?
-    } else {
-        admit_gameplay(state, staged)
-    };
-    match admission {
-        Admission::Skip => {}
-        Admission::Keep if staged.accepted < staged.rows.len() => {
-            staged.rows[staged.accepted] = Some(v8::Global::new(scope, item));
+    fn stage(
+        scope: &Scope<'js>,
+        state: &CarrierState,
+        snapshot: &Snapshot<'js>,
+        items: &Val<'js>,
+        item_count: u32,
+    ) -> JsResult<'js, Self> {
+        let mut staged = Self::new(state.interact_gameplay_count.get());
+        let existing = state.interact_walk_release_ids.borrow();
+        let poll = cb::Poll::default();
+        for index in 0..item_count {
+            poll.check(scope)?;
+            let Some(item) = snapshot.item(scope, items, index)? else {
+                staged.dropped += 1;
+                continue;
+            };
+            if state.interact_gate_enabled {
+                if let Some(id) = snapshot.release_id(scope, &item)? {
+                    if !staged.admit_release(scope, &existing, id) {
+                        continue;
+                    }
+                } else if staged.gameplay_after < MAX_INTERACT_REQS {
+                    staged.gameplay_after += 1;
+                } else {
+                    staged.dropped += 1;
+                    continue;
+                }
+            }
+            // Ungated pushes are bounded up front; gated pushes are bounded
+            // by the independent gameplay and release caps above.
+            staged.rows[staged.accepted] = Some(item);
             staged.accepted += 1;
         }
-        Admission::Keep | Admission::Drop => staged.dropped += 1,
+        Ok(staged)
     }
-    Ok(())
-}
 
-fn stage_interact_items<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    state: &CarrierState,
-    items: v8::Local<'s, v8::Array>,
-    item_count: u32,
-) -> Result<StagedInteract, Throw<'s>> {
-    let mut staged = StagedInteract::new(state.interact_gameplay_count.get());
-    let existing_release_ids = state.interact_walk_release_ids.borrow();
-    for index in 0..item_count {
-        stage_interact_item(
-            scope,
-            state,
-            &existing_release_ids,
-            &mut staged,
-            items,
-            index,
-        )?;
-    }
-    Ok(staged)
-}
-
-/// Define each accepted row as an own array index, bypassing numeric setters.
-fn create_rows_at<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    rows: v8::Local<'s, v8::Array>,
-    start: u32,
-    accepted: &[Option<v8::Global<v8::Object>>],
-) -> Option<bool> {
-    for (offset, row) in accepted.iter().enumerate() {
-        let index = start + offset as u32;
-        let key = v8::Integer::new_from_unsigned(scope, index).to_string(scope)?;
-        let row = v8::Local::new(scope, row.as_ref()?);
-        if !rows.create_data_property(scope, key.into(), row.into())? {
-            return Some(false);
+    /// Define own indices to bypass numeric setters. Rust metadata is not
+    /// published until every definition succeeds, so rollback only needs to
+    /// truncate the JS queue to its original length.
+    fn append(
+        &mut self,
+        scope: &Scope<'js>,
+        snapshot: &Snapshot<'js>,
+        rows: &Val<'js>,
+        start: u32,
+    ) -> JsResult<'js, ()> {
+        for (offset, row) in self.rows[..self.accepted].iter_mut().enumerate() {
+            let row = row.take().expect("staged interact row");
+            if let Err(error) = snapshot.define_index(scope, rows, start + offset as u32, row) {
+                if offset != 0 {
+                    let _ =
+                        scope
+                            .to_object(rows)?
+                            .set(scope, "length", scope.num(f64::from(start)));
+                }
+                return Err(error);
+            }
         }
+        Ok(())
     }
-    Some(true)
-}
 
-fn append_staged_rows<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    state: &CarrierState,
-    rows: v8::Local<'s, v8::Array>,
-    staged: &StagedInteract,
-    start: AppendStart,
-) -> Result<(), Throw<'s>> {
-    let appended = callback_v8::catching(scope, |scope| {
-        create_rows_at(
-            scope,
-            rows,
-            start.original_len,
-            &staged.rows[..staged.accepted],
-        )
-    });
-    match appended {
-        Ok(true) => Ok(()),
-        Ok(false) => {
-            rollback_interact_append(scope, state, rows, start);
-            Err(callback_v8::type_error(
-                scope,
-                "interact queue append failed",
-            ))
-        }
-        Err(error) => {
-            rollback_interact_append(scope, state, rows, start);
-            Err(error)
+    fn commit(&mut self, scope: &Scope<'js>, state: &CarrierState, lineage: CapturedLineage) {
+        state
+            .captured_lineages
+            .borrow_mut()
+            .extend(std::iter::repeat_n(lineage, self.accepted));
+        state.interact_overflow_dropped.set(
+            state
+                .interact_overflow_dropped
+                .get()
+                .saturating_add(self.dropped),
+        );
+        state.interact_gameplay_count.set(self.gameplay_after);
+        let mut release_ids = state.interact_walk_release_ids.borrow_mut();
+        for id in self.release_ids[..self.release_count].iter_mut() {
+            let id = id.take().expect("staged walk release id");
+            release_ids.push(RootVal::new(scope, id));
         }
     }
 }
 
-/// Publish the staged gameplay count and walk release ids once the append lands.
-fn commit_staged(state: &CarrierState, mut staged: StagedInteract) {
-    state.interact_gameplay_count.set(staged.gameplay_after);
-    let mut release_ids = state.interact_walk_release_ids.borrow_mut();
-    for id in staged.release_ids[..staged.release_count].iter_mut() {
-        release_ids.push(id.take().expect("staged walk release id"));
-    }
-}
-
-/// Refuse an ungated append that would overflow the interact request cap.
-fn check_ungated_capacity<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    state: &CarrierState,
-    captured_count: usize,
-    item_count: u32,
-) -> Result<(), Throw<'s>> {
-    if !state.interact_gate_enabled
-        && captured_count
-            .checked_add(item_count as usize)
-            .is_none_or(|count| count > api::script_contract::MAX_INTERACT_REQS)
-    {
-        return Err(callback_v8::type_error(
-            scope,
-            "interact lineage capacity exceeded",
-        ));
-    }
-    Ok(())
-}
-
-/// The queue length after `accepted` rows are appended, refused on overflow.
-fn accepted_queue_len<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    original_len: u32,
-    accepted: usize,
-) -> Result<u32, Throw<'s>> {
-    u32::try_from(accepted)
-        .ok()
-        .and_then(|accepted| original_len.checked_add(accepted))
-        .ok_or_else(|| callback_v8::type_error(scope, "interact queue capacity exceeded"))
-}
-
-fn push_interact_rows<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, Throw<'s>> {
+fn push_interact_rows<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
     let state = guarded_state(scope)?;
     let Some(_guard) = InteractPushGuard::enter(&state.interact_push_active) else {
-        return Err(callback_v8::type_error(
-            scope,
-            "interact queue append is not reentrant",
-        ));
+        return Err(scope.type_error("interact queue append is not reentrant"));
     };
-    let rows = interact_queue_array(scope, args.get(0), "invalid interact queue")?;
-    let items = interact_queue_array(scope, args.get(1), "invalid interact append items")?;
-    let item_count = items.length();
+    let rows = args.get(scope, 0);
+    let items = args.get(scope, 1);
+    let original_len = queue_len(scope, &rows, "invalid interact queue")?;
+    let item_count = queue_len(scope, &items, "invalid interact append items")?;
     let captured_count = state.captured_lineages.borrow().len();
-    check_ungated_capacity(scope, &state, captured_count, item_count)?;
+    let remaining = interact_capacity(state.interact_gate_enabled) - captured_count;
+    if !state.interact_gate_enabled && item_count as usize > remaining {
+        return Err(scope.type_error("interact lineage capacity exceeded"));
+    }
 
-    let staged = stage_interact_items(scope, &state, items, item_count)?;
-    let original_len = rows.length();
-    let new_len = accepted_queue_len(scope, original_len, staged.accepted)?;
-    let overflow_before = state.interact_overflow_dropped.get();
-    capture_interact_lineage(scope, staged.accepted, staged.dropped)?;
-    let start = AppendStart {
-        original_len,
-        captured_count,
-        overflow_before,
+    let snapshot = state.snapshot.open(scope)?;
+    let mut staged = StagedInteract::stage(scope, &state, &snapshot, &items, item_count)?;
+    if staged.accepted > remaining {
+        return Err(scope.type_error("interact lineage capacity exceeded"));
+    }
+    let new_len = original_len
+        .checked_add(staged.accepted as u32)
+        .ok_or_else(|| scope.type_error("interact queue capacity exceeded"))?;
+    let lineage = if staged.accepted == 0 {
+        CapturedLineage::default()
+    } else {
+        admitted_lineage(scope)?
     };
-    append_staged_rows(scope, &state, rows, &staged, start)?;
-    commit_staged(&state, staged);
-    Ok(v8::Number::new(scope, f64::from(new_len)).into())
-}
-
-fn push_interact_rows_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = push_interact_rows(scope, args);
-    callback_v8::finish(scope, rv, result);
+    staged.append(scope, &snapshot, &rows, original_len)?;
+    staged.commit(scope, &state, lineage);
+    Ok(scope.num(f64::from(new_len)))
 }
 
 /// Install the private native append used by the host's bounded interact queue.
 pub(crate) fn install_interact_capture(runtime: &mut Runtime) -> Result<(), String> {
-    callback_v8::install(
-        runtime,
-        "__rs2b0t_push_interact_rows",
-        push_interact_rows_callback,
-    )
+    cb::install(runtime, "__rs2b0t_push_interact_rows", push_interact_rows)
 }
 
 fn reset_interact_admission(state: &CarrierState) {

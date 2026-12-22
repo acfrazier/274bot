@@ -1,36 +1,28 @@
-//! `ToolAcquire` (frozen `bot/api/acquisition/ToolAcquire.ts`) as one native call per export:
-//! `__rs2b0t_tool_acquire(op, ...args)`.
+//! `ToolAcquire` as one native call per export: `__rs2b0t_tool_acquire(op, ...args)`.
 //!
-//! The tables, vendors and planners are `script::acquire::tool`; this module is the V8 side. It builds the constant
-//! exports once per isolate (the vendor and anvil objects are shared by identity with the plans that name them),
-//! reads the caller's `AcquireWorld` and arrays where the frozen code reads them, and builds plan objects in the
-//! frozen field order. The fishing members of the module are `fishing_gear.js` (their own native binding),
-//! re-exported here; `walkToToolVendor` is the `tool-vendor-walk` machine.
-
-use super::callback_v8::{self as cb, Callback, Flow, ForOf, JsResult, Poll, Throw};
+//! The tables, vendors and planners are `script::acquire::tool`; this module is the JS side. It builds
+//! constant exports once per runtime and reads the caller's `AcquireWorld` where frozen code does.
+use super::callback_v8::{self as cb, Callback, ForOf, Poll};
 use super::tools_v8::{best_from_tiers_with, TierAvailability};
 use crate::gather_locations::js_max;
+use crate::js_engine::{CallArgs, JsResult, RootVal, Scope, Val};
 use crate::runtime::v8_runtime::Runtime;
 use api::snapshot::WorldTile;
 use script::acquire::tool::{self as acquire, Gear, Plan, Shopkeeper, World};
 use std::{cell::RefCell, rc::Rc};
 
-type Value<'s> = v8::Local<'s, v8::Value>;
-
+type Value<'js> = Val<'js>;
 const SLOT_BOB: usize = 0;
 const SLOT_NURMOF: usize = 1;
 const SLOT_ANVIL_STAND: usize = 2;
 const SLOT_ANVIL_BANK: usize = 3;
 const SLOTS: usize = 4;
 
-/// Per-isolate state: the `Tile` class the module registered and the objects plans share by identity. It holds
-/// no per-bot rows; stopping the isolate drops every `Global` on its owning thread.
 #[derive(Default)]
 struct State {
-    tile: Option<v8::Global<v8::Value>>,
-    values: [Option<v8::Global<v8::Value>>; SLOTS],
+    tile: Option<RootVal>,
+    values: [Option<RootVal>; SLOTS],
 }
-
 type Shared = Rc<RefCell<State>>;
 mod keep;
 mod plans;
@@ -48,105 +40,109 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_tool_acquire", tool_acquire)
 }
 
-fn tool_acquire<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = run(scope, &args);
-    cb::finish(scope, rv, result);
+fn tool_acquire<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    run(scope, args)
 }
 
-fn run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, Value<'s>> {
-    let op = args.get(0).to_rust_string_lossy(scope);
+fn run<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Value<'js>> {
+    let op = cb::to_string(scope, &args.get(scope, 0))?;
     match op.as_str() {
-        "tables" => tables(scope, args.get(1)),
-        "parseToolAcquireMode" => parse_mode(scope, args.get(1)),
-        "bestOwnedTier" => best_owned_tier(scope, args.get(1), args.get(2), args.get(3)),
+        "tables" => tables(scope, args.get(scope, 1)),
+        "parseToolAcquireMode" => parse_mode(scope, args.get(scope, 1)),
+        "bestOwnedTier" => best_owned_tier(
+            scope,
+            args.get(scope, 1),
+            args.get(scope, 2),
+            args.get(scope, 3),
+        ),
         "pickaxeShopOffers" => shop_offers(scope, Shopkeeper::Nurmof),
         "axeShopOffers" => shop_offers(scope, Shopkeeper::Bob),
         "bestAffordableShopTier" => best_affordable_shop_tier(
             scope,
             Offering {
-                level: args.get(1),
-                tiers: args.get(2),
-                offers: args.get(3),
-                coins: args.get(4),
-                owned: args.get(5),
+                level: args.get(scope, 1),
+                tiers: args.get(scope, 2),
+                offers: args.get(scope, 3),
+                coins: args.get(scope, 4),
+                owned: args.get(scope, 5),
             },
         ),
-        _ => planner(scope, args, op.as_str()),
+        _ => planner(scope, &args, op.as_str()),
     }
 }
 
-fn planner<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
+fn planner<'js>(
+    scope: &mut Scope<'js>,
+    args: &CallArgs<'js>,
     op: &str,
-) -> JsResult<'s, Value<'s>> {
+) -> JsResult<'js, Value<'js>> {
     match op {
         "bestSmithableAxe" => best_smithable_axe(
             scope,
-            args.get(1),
-            args.get(2),
-            args.get(3),
-            args.get(4),
-            args.get(5),
+            args.get(scope, 1),
+            args.get(scope, 2),
+            args.get(scope, 3),
+            args.get(scope, 4),
+            args.get(scope, 5),
         ),
-        "planBrokenToolRepair" => plan_broken_tool_repair(scope, args.get(1)),
-        "planPickaxeAcquire" => plan_with(scope, args.get(1), args.get(2), Gear::Pickaxe),
-        "planAxeAcquire" => plan_with(scope, args.get(1), args.get(2), Gear::Axe),
-        "planGatherToolAcquire" => {
-            plan_gather_tool_acquire(scope, args.get(1), args.get(2), args.get(3))
+        "planBrokenToolRepair" => plan_broken_tool_repair(scope, args.get(scope, 1)),
+        "planPickaxeAcquire" => {
+            plan_with(scope, args.get(scope, 1), args.get(scope, 2), Gear::Pickaxe)
         }
-        "coinsToWithdraw" => coins_to_withdraw(scope, args.get(1), args.get(2)),
-        "canFundPlan" => can_fund_plan(scope, args.get(1), args.get(2), args.get(3)),
-        "acquireKeepNames" => acquire_keep_names(scope, args.get(1), args.get(2)),
+        "planAxeAcquire" => plan_with(scope, args.get(scope, 1), args.get(scope, 2), Gear::Axe),
+        "planGatherToolAcquire" => plan_gather_tool_acquire(
+            scope,
+            args.get(scope, 1),
+            args.get(scope, 2),
+            args.get(scope, 3),
+        ),
+        "coinsToWithdraw" => coins_to_withdraw(scope, args.get(scope, 1), args.get(scope, 2)),
+        "canFundPlan" => can_fund_plan(
+            scope,
+            args.get(scope, 1),
+            args.get(scope, 2),
+            args.get(scope, 3),
+        ),
+        "acquireKeepNames" => acquire_keep_names(scope, args.get(scope, 1), args.get(scope, 2)),
         _ => Err(cb::not_impl(scope, "ToolAcquire")),
     }
 }
 
-fn shared<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Shared> {
-    match crate::runtime::v8_runtime::slot::<RefCell<State>>(scope) {
-        Some(shared) => Ok(shared),
-        None => Err(cb::not_impl(scope, "ToolAcquire state")),
+fn shared<'js>(scope: &Scope<'js>) -> JsResult<'js, Shared> {
+    crate::runtime::v8_runtime::slot::<RefCell<State>>(scope)
+        .ok_or_else(|| cb::not_impl(scope, "ToolAcquire state"))
+}
+
+fn null<'js>(scope: &Scope<'js>) -> Value<'js> {
+    scope.null()
+}
+fn boolean<'js>(scope: &Scope<'js>, value: bool) -> Value<'js> {
+    cb::boolean(scope, value)
+}
+fn int<'js>(scope: &Scope<'js>, value: i32) -> Value<'js> {
+    cb::num(scope, f64::from(value))
+}
+fn array<'js>(scope: &Scope<'js>, items: &[Value<'js>]) -> JsResult<'js, Value<'js>> {
+    let array = scope.new_array()?;
+    for (index, item) in items.iter().enumerate() {
+        array.set(scope, index, item.clone())?;
     }
+    Ok(array.into_val())
 }
-
-fn null<'s>(scope: &mut v8::PinScope<'s, '_>) -> Value<'s> {
-    v8::null(scope).into()
+fn strings<'js>(scope: &Scope<'js>, items: &[&str]) -> JsResult<'js, Value<'js>> {
+    let values: Vec<_> = items.iter().map(|item| cb::string(scope, item)).collect();
+    array(scope, &values)
 }
-
-fn boolean<'s>(scope: &mut v8::PinScope<'s, '_>, value: bool) -> Value<'s> {
-    v8::Boolean::new(scope, value).into()
-}
-
-fn int<'s>(scope: &mut v8::PinScope<'s, '_>, value: i32) -> Value<'s> {
-    v8::Integer::new(scope, value).into()
-}
-
-fn array<'s>(scope: &mut v8::PinScope<'s, '_>, items: &[Value<'s>]) -> Value<'s> {
-    v8::Array::new_with_elements(scope, items).into()
-}
-
-fn strings<'s>(scope: &mut v8::PinScope<'s, '_>, items: &[&str]) -> Value<'s> {
-    let items: Vec<Value<'s>> = items.iter().map(|item| cb::string(scope, item)).collect();
-    array(scope, &items)
-}
-
-fn is_string<'s>(scope: &mut v8::PinScope<'s, '_>, value: Value<'s>, expected: &str) -> bool {
-    value.is_string() && value.to_rust_string_lossy(scope) == expected
+fn is_string<'js>(scope: &Scope<'js>, value: &Value<'js>, expected: &str) -> bool {
+    value.is_string() && cb::to_string(scope, value).is_ok_and(|value| value == expected)
 }
 
 /// `value.toLowerCase()` as text; a value without the method earns the engine's `TypeError`.
-fn lowercase<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: Value<'s>,
+fn lowercase<'js>(
+    scope: &mut Scope<'js>,
+    value: &Value<'js>,
     label: &str,
-) -> JsResult<'s, String> {
+) -> JsResult<'js, String> {
     let lowered = cb::call_method(scope, value, "toLowerCase", &[], label)?;
-    cb::to_string(scope, lowered)
+    cb::to_string(scope, &lowered)
 }

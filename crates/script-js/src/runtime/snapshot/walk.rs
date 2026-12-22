@@ -3,17 +3,16 @@
 
 use super::fields::*;
 use super::rows::{carry_array, inspect_hop_array};
+use crate::js_engine::Scope;
 use crate::materialize::js_values::js_string;
 
-/// The walk outcome: a carried walk writes every field; a keyframe without one writes the
-/// closed outcome. A delta without one keeps the last outcome.
-pub(super) fn fill_walk_outcome<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_walk_outcome<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     if snap.has_walk_outcome_seq() {
-        walk_outcome_fields(scope, fill.obj, snap)
+        walk_outcome_fields(scope, &fill.obj, snap)
     } else if !fill.had {
         walk_outcome_defaults(scope, fill)
     } else {
@@ -21,9 +20,9 @@ pub(super) fn fill_walk_outcome<'s>(
     }
 }
 
-fn walk_outcome_fields<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    obj: v8::Local<'s, v8::Object>,
+fn walk_outcome_fields<'js>(
+    scope: &Scope<'js>,
+    obj: &crate::js_engine::Obj<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     set_num(
@@ -76,35 +75,40 @@ fn walk_outcome_fields<'s>(
         "walk_outcome_request_id",
         snap.walk_outcome_request_id() as f64,
     )?;
-    let carry = carry_array(scope, snap.walk_missing_carry())?;
-    set(scope, obj, "walk_missing_carry", carry)
+    set(
+        scope,
+        obj,
+        "walk_missing_carry",
+        carry_array(scope, snap.walk_missing_carry())?,
+    )
 }
 
-fn walk_outcome_defaults<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
-) -> Result<(), String> {
-    let obj = fill.obj;
-    let zero = num(scope, 0.0);
-    set(scope, obj, "walk_outcome_seq", zero)?;
-    set(scope, obj, "walk_outcome_generation", zero)?;
-    set(scope, obj, "walk_outcome_failed", fill.falsy)?;
-    set(scope, obj, "walk_outcome_x", zero)?;
-    set(scope, obj, "walk_outcome_z", zero)?;
-    set(scope, obj, "walk_outcome_level", zero)?;
-    set(scope, obj, "walk_outcome_radius", zero)?;
-    set(scope, obj, "walk_outcome_allow_teleports", fill.falsy)?;
-    set(scope, obj, "walk_outcome_request_id", zero)?;
-    set(scope, obj, "walk_missing_carry", fill.empty_rows)?;
-    let none = js_string(scope, "none")?;
-    set(scope, obj, "walk_outcome_cancel_reason", none)
+fn walk_outcome_defaults<'js>(scope: &Scope<'js>, fill: &Fill<'js>) -> Result<(), String> {
+    for key in [
+        "walk_outcome_seq",
+        "walk_outcome_generation",
+        "walk_outcome_x",
+        "walk_outcome_z",
+        "walk_outcome_level",
+        "walk_outcome_radius",
+        "walk_outcome_request_id",
+    ] {
+        set_num(scope, &fill.obj, key, 0.0)?;
+    }
+    set_bool(scope, &fill.obj, "walk_outcome_failed", false)?;
+    set_bool(scope, &fill.obj, "walk_outcome_allow_teleports", false)?;
+    set(
+        scope,
+        &fill.obj,
+        "walk_missing_carry",
+        fill.empty_rows.clone(),
+    )?;
+    set_str(scope, &fill.obj, "walk_outcome_cancel_reason", "none")
 }
 
-/// The route-inspect record: the current request first, then the previous one, then the
-/// running, pending, accepted and refused ids. All of it is one carried record.
-pub(super) fn fill_route_inspect<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_route_inspect<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     route_current(scope, fill, snap)?;
@@ -114,9 +118,9 @@ pub(super) fn fill_route_inspect<'s>(
     route_refused(scope, fill, snap)
 }
 
-fn route_current<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+fn route_current<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     let present = snap.has_route_inspect_seq();
@@ -150,7 +154,7 @@ fn route_current<'s>(
         "route_inspect_ok",
         present,
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.route_inspect_ok()).into()),
+        |s| Ok(s.bool(snap.route_inspect_ok())),
     )?;
     put(
         scope,
@@ -162,9 +166,9 @@ fn route_current<'s>(
     )
 }
 
-fn route_previous_head<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+fn route_previous_head<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     let present = snap.has_route_inspect_seq();
@@ -174,7 +178,7 @@ fn route_previous_head<'s>(
         "route_inspect_bank_planned",
         present,
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.route_inspect_bank_planned()).into()),
+        |s| Ok(s.bool(snap.route_inspect_bank_planned())),
     )?;
     put(
         scope,
@@ -210,9 +214,9 @@ fn route_previous_head<'s>(
     )
 }
 
-fn route_previous_tail<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+fn route_previous_tail<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     let present = snap.has_route_inspect_seq();
@@ -230,7 +234,7 @@ fn route_previous_tail<'s>(
         "route_inspect_prev_ok",
         present,
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.route_inspect_prev_ok()).into()),
+        |s| Ok(s.bool(snap.route_inspect_prev_ok())),
     )?;
     put(
         scope,
@@ -246,7 +250,7 @@ fn route_previous_tail<'s>(
         "route_inspect_prev_bank_planned",
         present,
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.route_inspect_prev_bank_planned()).into()),
+        |s| Ok(s.bool(snap.route_inspect_prev_bank_planned())),
     )?;
     put(
         scope,
@@ -258,9 +262,9 @@ fn route_previous_tail<'s>(
     )
 }
 
-fn route_ids<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+fn route_ids<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     let present = snap.has_route_inspect_seq();
@@ -306,9 +310,9 @@ fn route_ids<'s>(
     )
 }
 
-fn route_refused<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+fn route_refused<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     let present = snap.has_route_inspect_seq();
@@ -354,10 +358,9 @@ fn route_refused<'s>(
     )
 }
 
-/// The bank selection record: the bank the player's selection resolved to, or null.
-pub(super) fn fill_bank_selection<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_bank_selection<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     if let Some(selection) = snap.bank_selection() {
@@ -368,27 +371,23 @@ pub(super) fn fill_bank_selection<'s>(
                 "request_id": selection.request_id,
                 "generation": selection.generation,
                 "kind": match selection.kind {
-                    1 => "near",
-                    2 => "reachable",
-                    3 => "fallback",
-                    _ => "none",
+                    1 => "near", 2 => "reachable", 3 => "fallback", _ => "none",
                 },
                 "bank": crate::scene::bank_select::selected(selection.bank_index),
             })
         };
         let value =
             crate::materialize::value_v8::to_v8(scope, &value).map_err(|e| e.to_string())?;
-        set(scope, fill.obj, "bank_selection", value)?;
+        set(scope, &fill.obj, "bank_selection", value)?;
     } else if !fill.had {
-        set(scope, fill.obj, "bank_selection", fill.none)?;
+        set(scope, &fill.obj, "bank_selection", fill.none.clone())?;
     }
     Ok(())
 }
 
-/// The bank operation results: the count dialog, the withdraw-x and bank-op results.
-pub(super) fn fill_bank_results<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+pub(super) fn fill_bank_results<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -397,7 +396,7 @@ pub(super) fn fill_bank_results<'s>(
         "count_dialog_open",
         snap.has_count_dialog_open(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.count_dialog_open()).into()),
+        |s| Ok(s.bool(snap.count_dialog_open())),
     )?;
     put(
         scope,
@@ -413,15 +412,14 @@ pub(super) fn fill_bank_results<'s>(
         "withdraw_x_result",
         snap.has_withdraw_x_result(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.withdraw_x_result()).into()),
+        |s| Ok(s.bool(snap.withdraw_x_result())),
     )?;
     bank_op_results(scope, fill, snap)
 }
 
-/// The bank operation's sequence and result, then the bank note flags.
-fn bank_op_results<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+fn bank_op_results<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -438,7 +436,7 @@ fn bank_op_results<'s>(
         "bank_op_result",
         snap.has_bank_op_result(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.bank_op_result()).into()),
+        |s| Ok(s.bool(snap.bank_op_result())),
     )?;
     put(
         scope,

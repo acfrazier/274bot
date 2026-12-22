@@ -1,93 +1,66 @@
 //! Materialize the runecrafting compatibility catalog from the Rust route roster.
-use super::callback_v8;
+use super::callback_v8 as cb;
 use crate::content::{RuneRoute, RUNE_ROUTES};
+use crate::js_engine::{Arr, CallArgs, JsResult, Obj, Scope, Val};
 use crate::runtime::v8_runtime::Runtime;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    callback_v8::install(runtime, "__rs2b0t_rune_craft_locations", catalog)
+    cb::install(runtime, "__rs2b0t_rune_craft_locations", catalog)
 }
 
-fn catalog<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = materialize(scope, args.get(0));
-    callback_v8::finish(scope, rv, result);
+fn catalog<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    materialize(scope, &args.get(scope, 0))
 }
 
-fn materialize<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    tile_constructor: v8::Local<'s, v8::Value>,
-) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let runes = v8::Object::new(scope);
-    let options = v8::Array::new(scope, RUNE_ROUTES.len() as i32);
-    let mut default_rune = None;
-
+fn materialize<'js>(scope: &Scope<'js>, tile_constructor: &Val<'js>) -> JsResult<'js, Val<'js>> {
+    let Some(default_route) = RUNE_ROUTES.first() else {
+        return Err(cb::type_error(
+            scope,
+            "the runecrafting route roster must contain its default",
+        ));
+    };
+    let runes = scope.new_object()?;
+    let options = scope.new_array()?;
     for (index, route) in RUNE_ROUTES.iter().enumerate() {
-        let rune = add_route(scope, tile_constructor, &runes, &options, index, route)?;
-        if index == 0 {
-            default_rune = Some(rune);
-        }
+        add_route(scope, tile_constructor, &runes, &options, index, route)?;
     }
-
-    let default_rune =
-        default_rune.expect("the runecrafting route roster must contain its default");
-    callback_v8::object(
+    cb::object(
         scope,
         &[
-            ("RUNES", runes.into()),
-            ("RUNE_OPTIONS", options.into()),
-            ("DEFAULT_RUNE", default_rune),
+            ("RUNES", runes.into_val()),
+            ("RUNE_OPTIONS", options.into_val()),
+            ("DEFAULT_RUNE", cb::string(scope, default_route.rune)),
         ],
     )
 }
 
 /// Build one route's value, store it under its rune, and record the rune as
-/// option `index`. Returns the rune string.
-fn add_route<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    tile_constructor: v8::Local<'s, v8::Value>,
-    runes: &v8::Local<'s, v8::Object>,
-    options: &v8::Local<'s, v8::Array>,
+/// option `index`.
+fn add_route<'js>(
+    scope: &Scope<'js>,
+    tile_constructor: &Val<'js>,
+    runes: &Obj<'js>,
+    options: &Arr<'js>,
     index: usize,
     route: &RuneRoute,
-) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let tile_args: [v8::Local<'s, v8::Value>; 3] = [
-        v8::Integer::new(scope, route.ruins.x).into(),
-        v8::Integer::new(scope, route.ruins.z).into(),
-        v8::Integer::new(scope, route.ruins.level).into(),
+) -> JsResult<'js, ()> {
+    let tile_args = [
+        scope.int(route.ruins.x),
+        scope.int(route.ruins.z),
+        scope.int(route.ruins.level),
     ];
-    let ruins = callback_v8::construct(scope, tile_constructor, &tile_args, "Tile")?;
-    let rune = callback_v8::string(scope, route.rune);
-    let talisman = callback_v8::string(scope, route.talisman);
-    let level = v8::Integer::new(scope, route.level).into();
-    let bank = callback_v8::string(scope, route.bank);
-    let route_value = callback_v8::object(
+    let ruins = cb::construct(scope, tile_constructor, &tile_args, "Tile")?;
+    let rune = cb::string(scope, route.rune);
+    let route_value = cb::object(
         scope,
         &[
-            ("rune", rune),
-            ("talisman", talisman),
-            ("level", level),
-            ("bank", bank),
+            ("rune", rune.clone()),
+            ("talisman", cb::string(scope, route.talisman)),
+            ("level", scope.int(route.level)),
+            ("bank", cb::string(scope, route.bank)),
             ("ruins", ruins),
         ],
     )?;
-
-    if !callback_v8::catching(scope, |s| {
-        runes.create_data_property(s, rune.cast(), route_value)
-    })? {
-        return Err(callback_v8::type_error(
-            scope,
-            "could not materialize runecrafting route",
-        ));
-    }
-
-    if !callback_v8::catching(scope, |s| options.set_index(s, index as u32, rune))? {
-        return Err(callback_v8::type_error(
-            scope,
-            "could not materialize runecrafting options",
-        ));
-    }
-    Ok(rune)
+    runes.create_data_property(scope, route.rune, route_value)?;
+    options.set(scope, index, rune)
 }

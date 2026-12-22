@@ -8,7 +8,7 @@
 //! with the upstream `CLUE_DB`/`TALK_ANCHORS` verdict on every upstream row
 //! against the 289 content (no wilderness dig differs).
 
-use super::callback_v8 as cb;
+use super::callback_v8::{self as cb, CallArgs, JsResult, Scope, Val};
 use crate::clue::trail_coord_tile;
 use crate::materialize::js_values::materialize;
 use crate::scene::selected_data::{self, GAME_DATA_UNAVAILABLE};
@@ -16,9 +16,6 @@ use api::game_data::SelectedGameData;
 use api::WorldTile;
 use serde::Serialize;
 use std::collections::BTreeMap;
-
-type Value<'s> = v8::Local<'s, v8::Value>;
-type Args<'s> = v8::FunctionCallbackArguments<'s>;
 
 /// Quest-sealed clues, display names as the journal reads them
 /// (clueGates.ts:15-19; 289 quest roster `Regicide`).
@@ -92,43 +89,33 @@ fn talk_spawn_tile(data: &SelectedGameData, id: i32) -> Option<WorldTile> {
 }
 
 /// The id as a JS number that is a whole `i32`; anything else names no clue.
-fn clue_id(value: Value<'_>) -> Option<i32> {
-    let number = v8::Local::<v8::Number>::try_from(value).ok()?.value();
+fn clue_id(value: &Val<'_>) -> Option<i32> {
+    let number = value.as_f64()?;
     (number.fract() == 0.0 && number >= f64::from(i32::MIN) && number <= f64::from(i32::MAX))
         .then_some(number as i32)
 }
 
 /// `clueRequirements(id)` and `missingClueRequirements(id, state)`.
-pub(crate) fn requirements<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: Args<'s>,
-    rv: v8::ReturnValue,
+pub(crate) fn requirements<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
     wilderness: &dyn script::surface::WildernessLevels,
-) {
-    let result = requirements_result(scope, &args, wilderness);
-    cb::finish(scope, rv, result);
-}
-
-fn requirements_result<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &Args<'s>,
-    wilderness: &dyn script::surface::WildernessLevels,
-) -> cb::JsResult<'s, Value<'s>> {
-    let operation = cb::to_string(scope, args.get(0))?;
-    let id = clue_id(args.get(1));
+) -> JsResult<'js, Val<'js>> {
+    let operation = cb::to_string(scope, &args.get(scope, 0))?;
+    let id = clue_id(&args.get(scope, 1));
     match operation.as_str() {
         "requirements" => requirements_value(scope, id, wilderness),
-        "missing" => missing_value(scope, id, args.get(2)),
+        "missing" => missing_value(scope, id, &args.get(scope, 2)),
         _ => Err(cb::not_impl(scope, "clue requirements operation")),
     }
 }
 
 /// `clueRequirements(id)`: the needs and whether the destination is wilderness.
-fn requirements_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn requirements_value<'js>(
+    scope: &Scope<'js>,
     id: Option<i32>,
     wilderness: &dyn script::surface::WildernessLevels,
-) -> cb::JsResult<'s, Value<'s>> {
+) -> JsResult<'js, Val<'js>> {
     let in_wilderness = match id {
         Some(id) => {
             let data = selected_data::selected_data()
@@ -150,24 +137,24 @@ fn requirements_value<'s>(
 
 /// `missingClueRequirements(id, state)`: the quests not done and the skill
 /// levels below their need, read from `state`.
-fn missing_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn missing_value<'js>(
+    scope: &Scope<'js>,
     id: Option<i32>,
-    state: Value<'s>,
-) -> cb::JsResult<'s, Value<'s>> {
+    state: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let required = needs(id);
     let mut quests = Vec::new();
     for quest in required.quests {
         let done = cb::get(scope, state, "quests")?;
-        let done = cb::get(scope, done, quest)?;
-        if !cb::truthy(scope, done) {
+        let done = cb::get(scope, &done, quest)?;
+        if !cb::truthy(&done) {
             quests.push(quest);
         }
     }
     let mut skills = BTreeMap::new();
     for (skill, level) in required.skills {
         let levels = cb::get(scope, state, "levels")?;
-        let mut have = cb::get(scope, levels, skill)?;
+        let mut have = cb::get(scope, &levels, skill)?;
         if have.is_null_or_undefined() {
             have = cb::num(scope, 1.0);
         }

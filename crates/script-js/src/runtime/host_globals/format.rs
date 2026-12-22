@@ -2,26 +2,21 @@ use super::*;
 
 /// Format the arguments from `first` on as one console message: `%`
 /// substitutions of a leading format string, then the rest space-separated.
-pub(super) fn format_args<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-    first: i32,
-) -> String {
+pub(super) fn format_args<'s>(scope: &Scope<'s>, args: &CallArgs<'s>, first: usize) -> String {
     let mut out = String::new();
     let mut next = first;
-    let head = args.get(first);
-    if head.is_string() && args.length() > first + 1 {
-        next += 1;
-        let format = head.to_rust_string_lossy(scope);
-        next = expand_format(scope, args, &format, next, &mut out);
+    if args.len() > first + 1 {
+        if let Some(format) = args.get(scope, first).as_rust_string() {
+            next = expand_format(scope, args, &format, first + 1, &mut out);
+        }
     }
-    for index in next..args.length() {
+    for index in next..args.len() {
         if !out.is_empty() || index > first {
             out.push(' ');
         }
-        let arg = args.get(index);
-        if arg.is_string() {
-            out.push_str(&arg.to_rust_string_lossy(scope));
+        let arg = args.get(scope, index);
+        if let Some(text) = arg.as_rust_string() {
+            out.push_str(&text);
         } else {
             inspect::value(scope, arg, &mut out);
         }
@@ -32,12 +27,12 @@ pub(super) fn format_args<'s>(
 /// Expand the `%` directives of `format`, consuming arguments from `next` on; returns the
 /// index of the first argument no directive consumed.
 fn expand_format<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
+    scope: &Scope<'s>,
+    args: &CallArgs<'s>,
     format: &str,
-    mut next: i32,
+    mut next: usize,
     out: &mut String,
-) -> i32 {
+) -> usize {
     let mut chars = format.chars().peekable();
     while let Some(c) = chars.next() {
         if c != '%' {
@@ -53,12 +48,12 @@ fn expand_format<'s>(
             out.push('%');
             continue;
         }
-        if !matches!(spec, 's' | 'd' | 'i' | 'f' | 'o' | 'O' | 'c') || next >= args.length() {
+        if !matches!(spec, 's' | 'd' | 'i' | 'f' | 'o' | 'O' | 'c') || next >= args.len() {
             out.push('%');
             continue;
         }
         chars.next();
-        let arg = args.get(next);
+        let arg = args.get(scope, next);
         next += 1;
         format_directive(scope, spec, arg, out);
     }
@@ -66,12 +61,7 @@ fn expand_format<'s>(
 }
 
 /// One argument rendered for the directive `spec`.
-fn format_directive<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    spec: char,
-    arg: v8::Local<'s, v8::Value>,
-    out: &mut String,
-) {
+fn format_directive<'s>(scope: &Scope<'s>, spec: char, arg: Val<'s>, out: &mut String) {
     match spec {
         's' if arg.is_object() => inspect::value(scope, arg, out),
         's' => out.push_str(&inspect::primitive(scope, arg)),
@@ -83,21 +73,16 @@ fn format_directive<'s>(
 }
 
 /// `%d`, `%i` and `%f` of `arg`: `%d` and `%i` truncate toward zero.
-fn format_number<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    spec: char,
-    arg: v8::Local<'s, v8::Value>,
-) -> String {
+fn format_number<'s>(scope: &Scope<'s>, spec: char, arg: Val<'s>) -> String {
     let number = if arg.is_number() {
-        arg.number_value(scope).unwrap_or(f64::NAN)
+        arg.as_f64().unwrap_or(f64::NAN)
     } else if spec == 'f' && arg.is_string() {
-        leading_float(&arg.to_rust_string_lossy(scope))
+        leading_float(&arg.as_rust_string().unwrap_or_default())
     } else {
         f64::NAN
     };
     let number = if spec == 'f' { number } else { number.trunc() };
-    let number = v8::Number::new(scope, number);
-    inspect::primitive(scope, number.into())
+    inspect::primitive(scope, scope.num(number))
 }
 
 /// `parseFloat` of `text`: the longest leading decimal literal, else `NaN`.

@@ -13710,7 +13710,7 @@
       "selector": "TreeBot",
       "preserveMembers": true,
       "reason": "Native TreeBot.loop traverses BranchTask decisions and awaits the selected LeafTask. Subclasses implement abstract root.",
-      "runtime": "crates/script-js/src/runtime/bindings/tree_bot.rs:38",
+      "runtime": "crates/script-js/src/runtime/bindings/tree_bot.rs:42",
       "declaration": "export abstract class TreeBot extends LoopingBot { lastSceneWaitLogAt: number; abstract root(): TreeNode; }",
       "family_id": "bot",
       "nav_consuming": false

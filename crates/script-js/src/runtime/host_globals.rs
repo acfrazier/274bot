@@ -25,6 +25,7 @@ use format::*;
 use microtask::*;
 
 use super::v8_runtime::{slot, Runtime, Uncaught};
+use crate::js_engine::{CallArgs, FnVal, JsResult, Obj, RootFn, RootObj, Scope, Throw, Val};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::Write;
@@ -60,75 +61,107 @@ const DOM_EXCEPTION: &str = r#"(() => {
   Object.defineProperty(globalThis, 'DOMException', {
     value: DOMException, writable: true, enumerable: false, configurable: true,
   });
+  // Lightweight en-US grouping for Number.prototype.toLocaleString (QuickJS has no ICU).
+  Object.defineProperty(Number.prototype, 'toLocaleString', {
+    value: function toLocaleString(_locales, options) {
+      const n = Number(this);
+      if (!Number.isFinite(n)) return String(n);
+      const useGrouping = !options || options.useGrouping !== false;
+      const maxFrac = options && options.maximumFractionDigits !== undefined
+        ? Number(options.maximumFractionDigits) : 3;
+      const minFrac = options && options.minimumFractionDigits !== undefined
+        ? Number(options.minimumFractionDigits) : 0;
+      const neg = n < 0 || Object.is(n, -0);
+      const abs = Math.abs(n);
+      let raw = Number.isInteger(abs) && minFrac === 0
+        ? String(abs)
+        : abs.toFixed(Math.max(minFrac, Math.min(20, maxFrac)));
+      if (minFrac === 0 && raw.includes('.')) {
+        raw = raw.replace(/\.?0+$/, '');
+      }
+      const [intPart, fracPart] = raw.split('.');
+      const grouped = useGrouping ? intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : intPart;
+      const sign = neg && (grouped !== '0' || (fracPart && /[1-9]/.test(fracPart))) ? '-' : '';
+      return fracPart !== undefined ? `${sign}${grouped}.${fracPart}` : `${sign}${grouped}`;
+    },
+    writable: true, enumerable: false, configurable: true,
+  });
   return DOMException;
 })()"#;
 
 /// Per-script state of the host globals (a context slot).
 struct HostGlobals {
-    dom_exception: v8::Global<v8::Function>,
+    dom_exception: RootFn,
+    enqueue: RootFn,
+    inspect: RootObj,
     console: Console,
 }
 
 pub(super) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    let dom_exception = {
-        super::v8_runtime::scope!(scope, runtime);
-        let source = v8::String::new(scope, DOM_EXCEPTION).ok_or("DOMException: source")?;
-        let class = v8::Script::compile(scope, source, None)
-            .and_then(|script| script.run(scope))
-            .and_then(|class| v8::Local::<v8::Function>::try_from(class).ok())
+    let globals = runtime.with_scope(|scope| {
+        let class = scope
+            .eval(DOM_EXCEPTION)
+            .map_err(|_| "DOMException: source")?
+            .as_fn()
             .ok_or("DOMException: class")?;
-        let global = scope.get_current_context().global(scope);
-        install_timers_and_microtasks(scope, global)?;
-        install_console(scope, global)?;
+        let name_function = scope
+            .eval("(fn, name) => Object.defineProperty(fn, 'name', {value: name, configurable: true})")
+            .map_err(|_| "host global: name")?
+            .as_fn()
+            .ok_or("host global: function")?;
+        set_functions(
+            scope,
+            &scope.global(),
+            &name_function,
+            &[
+                ("setTimeout", refuse_timer),
+                ("setInterval", refuse_timer),
+                ("setImmediate", refuse_timer),
+                ("clearTimeout", refuse_timer),
+                ("clearInterval", refuse_timer),
+                ("queueMicrotask", queue_microtask),
+            ],
+            "host global",
+        )?;
+        install_console(scope, &name_function)?;
         super::crypto_stub::install(scope)?;
-        v8::Global::new(scope, class)
-    };
-    runtime.set_slot(Rc::new(HostGlobals {
-        dom_exception,
-        console: Console::default(),
-    }));
+        Ok::<_, String>(HostGlobals {
+            dom_exception: RootFn::new(scope, class),
+            enqueue: microtask::install(scope)?,
+            inspect: inspect::install(scope)?,
+            console: Console::default(),
+        })
+    })?;
+    runtime.set_slot(Rc::new(globals));
     Ok(())
 }
 
-/// The timer globals, each refused, and `queueMicrotask`.
-fn install_timers_and_microtasks<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    global: v8::Local<v8::Object>,
-) -> Result<(), String> {
-    let functions = [
-        ("setTimeout", v8::Function::new(scope, refuse_timer)),
-        ("setInterval", v8::Function::new(scope, refuse_timer)),
-        ("setImmediate", v8::Function::new(scope, refuse_timer)),
-        ("clearTimeout", v8::Function::new(scope, refuse_timer)),
-        ("clearInterval", v8::Function::new(scope, refuse_timer)),
-        ("queueMicrotask", v8::Function::new(scope, queue_microtask)),
-    ];
-    set_functions(scope, global, functions, "host global")
-}
+type Native = for<'js> fn(&mut Scope<'js>, CallArgs<'js>) -> JsResult<'js, Val<'js>>;
 
-/// Install each named function as a property of `target`, in order. `what` names the
-/// target in the error messages.
-fn set_functions<'s, const N: usize>(
-    scope: &mut v8::PinScope<'s, '_>,
-    target: v8::Local<v8::Object>,
-    functions: [(&str, Option<v8::Local<'s, v8::Function>>); N],
+/// Install each named function as a property of `target`, in order.
+fn set_functions<'js>(
+    scope: &Scope<'js>,
+    target: &Obj<'js>,
+    name_function: &FnVal<'js>,
+    functions: &[(&str, Native)],
     what: &str,
 ) -> Result<(), String> {
-    for (name, function) in functions {
-        let key = v8::String::new(scope, name).ok_or_else(|| format!("{what}: name"))?;
-        let function = function.ok_or_else(|| format!("{what}: function"))?;
-        function.set_name(key);
+    for &(name, callback) in functions {
+        let function = scope
+            .new_fn(callback)
+            .map_err(|_| format!("{what}: function"))?;
+        let key = scope.string(name).map_err(|_| format!("{what}: name"))?;
+        let named = name_function
+            .call(scope, scope.undefined(), &[function.into_val(), key])
+            .map_err(|_| format!("{what}: name"))?;
         target
-            .set(scope, key.into(), function.into())
-            .ok_or_else(|| format!("{what}: set"))?;
+            .set(scope, name, named)
+            .map_err(|_| format!("{what}: set"))?;
     }
     Ok(())
 }
 
 /// The `DOMException` constructor this isolate was created with.
-pub(super) fn dom_exception<'s>(
-    scope: &v8::PinScope<'s, '_>,
-) -> Option<v8::Local<'s, v8::Function>> {
-    let globals = slot::<HostGlobals>(scope)?;
-    Some(v8::Local::new(scope, &globals.dom_exception))
+pub(super) fn dom_exception<'js>(scope: &Scope<'js>) -> Option<FnVal<'js>> {
+    slot::<HostGlobals>(scope)?.dom_exception.open(scope)
 }

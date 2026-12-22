@@ -1,4 +1,4 @@
-//! Frozen `RecoveryHints` (`runtime/RecoveryHints.ts:3–18`) as a typed V8
+//! Frozen `RecoveryHints` (`runtime/RecoveryHints.ts:3–18`) as a typed JS
 //! helper over slot-owned state.
 //!
 //! Frozen keeps one module object for the page's life, so a StallGuard
@@ -13,7 +13,8 @@
 //! JS keeps the frozen names (`takeAnchor`, `anchor`, `pendingRecovery`,
 //! `clear`) and makes one native call per member.
 
-use crate::materialize::callback_v8::{self, JsResult};
+use crate::js_engine::{CallArgs, JsResult, Scope, Val};
+use crate::materialize::callback_v8;
 use crate::runtime::v8_runtime::Runtime;
 use script::native::recovery_hints::{HintTile, RecoveryHintsCell};
 use std::cell::RefCell;
@@ -39,33 +40,24 @@ pub(super) fn install(runtime: &mut Runtime) -> Result<(), String> {
     callback_v8::install(runtime, "__rs2b0t_recovery_hints", recovery_hints_callback)
 }
 
-fn recovery_hints_callback<'s, 'cb>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue<'cb>,
-) {
-    let result = run(scope, &args);
-    callback_v8::finish(scope, rv, result);
-}
-
-fn run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let op = callback_v8::to_string(scope, args.get(0))?;
+fn recovery_hints_callback<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let op = callback_v8::to_string(scope, &args.get(scope, 0))?;
     let cell = CELL.with(|slot| Arc::clone(&slot.borrow()));
-    let undefined = v8::undefined(scope).into();
+    let undefined = scope.undefined();
     match op.as_str() {
         "take" => tile_value(scope, cell.take_anchor()),
         "anchor" => tile_value(scope, cell.anchor()),
         "set-anchor" => {
-            let anchor = read_tile(scope, args.get(1))?;
+            let anchor = read_tile(scope, &args.get(scope, 1))?;
             cell.set_anchor(anchor);
             Ok(undefined)
         }
-        "pending" => Ok(v8::Boolean::new(scope, cell.pending()).into()),
+        "pending" => Ok(scope.bool(cell.pending())),
         "set-pending" => {
-            let pending = callback_v8::truthy(scope, args.get(1));
+            let pending = callback_v8::truthy(&args.get(scope, 1));
             cell.set_pending(pending);
             Ok(undefined)
         }
@@ -80,12 +72,9 @@ fn run<'s>(
     }
 }
 
-fn tile_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    tile: Option<HintTile>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn tile_value<'js>(scope: &Scope<'js>, tile: Option<HintTile>) -> JsResult<'js, Val<'js>> {
     let Some(tile) = tile else {
-        return Ok(v8::null(scope).into());
+        return Ok(scope.null());
     };
     let x = callback_v8::num(scope, f64::from(tile.x));
     let z = callback_v8::num(scope, f64::from(tile.z));
@@ -94,19 +83,16 @@ fn tile_value<'s>(
 }
 
 /// A tile-shaped value (`x`, `z`, `level`), else no anchor.
-fn read_tile<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, Option<HintTile>> {
+fn read_tile<'js>(scope: &Scope<'js>, value: &Val<'js>) -> JsResult<'js, Option<HintTile>> {
     if value.is_null_or_undefined() {
         return Ok(None);
     }
-    let mut coord = |key: &str| -> JsResult<'s, Option<i32>> {
+    let coord = |key: &str| -> JsResult<'js, Option<i32>> {
         let raw = callback_v8::get(scope, value, key)?;
         if raw.is_undefined() {
             return Ok(Some(0));
         }
-        let n = callback_v8::number(scope, raw)?;
+        let n = callback_v8::number(scope, &raw)?;
         Ok(
             (n.fract() == 0.0 && n >= f64::from(i32::MIN) && n <= f64::from(i32::MAX))
                 .then_some(n as i32),

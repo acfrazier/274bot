@@ -104,7 +104,7 @@ pub(crate) enum Reply {
 #[derive(Clone)]
 pub(crate) struct Thrown {
     pub(super) message: String,
-    pub(super) value: Option<v8::Global<v8::Value>>,
+    pub(super) value: Option<crate::js_engine::RootVal>,
     pub(super) not_implemented: bool,
 }
 
@@ -128,7 +128,7 @@ impl Thrown {
     }
 
     /// What script code threw or rejected with, and its message.
-    pub(crate) fn js(message: String, value: v8::Global<v8::Value>) -> Self {
+    pub(crate) fn js(message: String, value: crate::js_engine::RootVal) -> Self {
         Self {
             message,
             value: Some(value),
@@ -145,7 +145,7 @@ impl Thrown {
     }
 
     /// The thrown value itself, when script code threw it.
-    pub(crate) fn value(&self) -> Option<&v8::Global<v8::Value>> {
+    pub(crate) fn value(&self) -> Option<&crate::js_engine::RootVal> {
         self.value.as_ref()
     }
 }

@@ -5,9 +5,8 @@
 //! script's own callbacks in order. Native candidate lists and gates come from
 //! [`crate::gather_tools`]; JS tier arrays are projections of native facts.
 
-use super::callback_v8::{
-    self as cb, get, not_impl, number, Callback, Flow, ForOf, JsResult, Poll,
-};
+use super::callback_v8::{self as cb, get, not_impl, number, Callback, ForOf, JsResult, Poll};
+use crate::js_engine::{Arr, CallArgs, Scope, Val};
 use crate::runtime::v8_runtime::Runtime;
 use script::gather_tools::{self, ToolKind};
 mod equip;
@@ -28,105 +27,104 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_tools", tools)
 }
 
-fn tools<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = run(scope, &args);
-    cb::finish(scope, rv, result);
-}
-
-fn run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let op = args.get(0).to_rust_string_lossy(scope);
+fn tools<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let op = args.get(scope, 0);
+    let op = cb::to_string(scope, &op)?;
     match op.as_str() {
         "toolTiers" | "toolKeepNames" | "hasAllTools" | "bestAxe" | "bestPickaxe"
         | "bestFromTiers" | "toolAttackLevel" | "toolsNeedingEquip" => {
-            tiers_op(scope, args, op.as_str())
+            tiers_op(scope, &args, op.as_str())
         }
         "exactTool" | "canWieldTool" | "hasToolReq" | "toolRestockPlan" => {
-            equip_op(scope, args, op.as_str())
+            equip_op(scope, &args, op.as_str())
         }
-        _ => kit_op(scope, args, op.as_str()),
+        _ => kit_op(scope, &args, op.as_str()),
     }
 }
 
 /// The tier reads and the equip list, by operation name.
-fn tiers_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
+fn tiers_op<'js>(
+    scope: &mut Scope<'js>,
+    args: &CallArgs<'js>,
     op: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> JsResult<'js, Val<'js>> {
+    let a1 = args.get(scope, 1);
+    let a2 = args.get(scope, 2);
+    let a3 = args.get(scope, 3);
     match op {
-        "toolTiers" => tool_tiers(scope, args.get(1)),
-        "toolKeepNames" => tool_keep_names(scope, args.get(1)),
-        "hasAllTools" => has_all(scope, args.get(1), args.get(2), args.get(3)),
-        "bestAxe" => best(scope, ToolKind::Axe, args.get(1), args.get(2)),
-        "bestPickaxe" => best(scope, ToolKind::Pickaxe, args.get(1), args.get(2)),
-        "bestFromTiers" => best_from_tiers(scope, args.get(1), args.get(2), args.get(3)),
-        "toolAttackLevel" => tool_attack_level(scope, args.get(1)),
+        "toolTiers" => tool_tiers(scope, &a1),
+        "toolKeepNames" => tool_keep_names(scope, a1),
+        "hasAllTools" => has_all(scope, a1, a2, a3),
+        "bestAxe" => best(scope, ToolKind::Axe, a1, a2),
+        "bestPickaxe" => best(scope, ToolKind::Pickaxe, a1, a2),
+        "bestFromTiers" => best_from_tiers(scope, a1, a2, a3),
+        "toolAttackLevel" => tool_attack_level(scope, &a1),
         "toolsNeedingEquip" => {
-            tools_needing_equip(scope, args.get(1), args.get(2), args.get(3), args.get(4))
+            let a4 = args.get(scope, 4);
+            tools_needing_equip(scope, a1, a2, a3, a4)
         }
         _ => Err(not_impl(scope, "Tools")),
     }
 }
 
 /// The wield and requirement checks, and the restock plan, by operation name.
-fn equip_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
+fn equip_op<'js>(
+    scope: &mut Scope<'js>,
+    args: &CallArgs<'js>,
     op: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> JsResult<'js, Val<'js>> {
+    let a1 = args.get(scope, 1);
+    let a2 = args.get(scope, 2);
     match op {
-        "exactTool" => exact_tool(scope, args.get(1), args.get(2)),
-        "canWieldTool" => can_wield(scope, args.get(1), args.get(2)),
+        "exactTool" => exact_tool(scope, a1, &a2),
+        "canWieldTool" => can_wield(scope, &a1, a2),
         "hasToolReq" => has_tool_req_op(scope, args),
         "toolRestockPlan" => {
-            restock_plan(scope, args.get(1), args.get(2), args.get(3), args.get(4))
+            let a3 = args.get(scope, 3);
+            let a4 = args.get(scope, 4);
+            restock_plan(scope, a1, a2, a3, a4)
         }
         _ => Err(not_impl(scope, "Tools")),
     }
 }
 
 /// `hasToolReq`: one requirement row against the skill level and the counts.
-fn has_tool_req_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let skill_level = Callback::plain(scope, args.get(2), "skillLevel");
-    let count = Callback::plain(scope, args.get(3), "count");
-    let ok = has_tool_req(scope, args.get(1), skill_level, count)?;
-    Ok(v8::Boolean::new(scope, ok).into())
+fn has_tool_req_op<'js>(scope: &mut Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let req = args.get(scope, 1);
+    let skill_level = args.get(scope, 2);
+    let count = args.get(scope, 3);
+    let skill_level = Callback::plain(scope, skill_level, "skillLevel");
+    let count = Callback::plain(scope, count, "count");
+    let ok = has_tool_req(scope, &req, &skill_level, &count)?;
+    Ok(scope.bool(ok))
 }
 
 /// The kit labels, bank and held-name lists, by operation name.
-fn kit_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-    op: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn kit_op<'js>(scope: &mut Scope<'js>, args: &CallArgs<'js>, op: &str) -> JsResult<'js, Val<'js>> {
+    let a1 = args.get(scope, 1);
+    let a2 = args.get(scope, 2);
+    let a3 = args.get(scope, 3);
     match op {
-        "missingToolLabels" => missing_labels(scope, args.get(1), args.get(2), args.get(3)),
-        "toolKitLabel" => tool_kit_label(scope, args.get(1), args.get(2), args.get(3)),
+        "missingToolLabels" => missing_labels(scope, a1, a2, a3),
+        "toolKitLabel" => tool_kit_label(scope, a1, a2, a3),
         "bankHasBetterGatherTool" => {
-            bank_has_better_tool(scope, args.get(1), args.get(2), args.get(3), args.get(4))
+            let a4 = args.get(scope, 4);
+            bank_has_better_tool(scope, a1, a2, a3, a4)
         }
-        "bestHeldToolNames" => best_held_names(scope, args.get(1), args.get(2), args.get(3)),
-        "surplusHeldToolNames" => surplus_held_names(scope, args.get(1), args.get(2), args.get(3)),
+        "bestHeldToolNames" => best_held_names(scope, a1, a2, a3),
+        "surplusHeldToolNames" => surplus_held_names(scope, a1, a2, a3),
         _ => Err(not_impl(scope, "Tools")),
     }
 }
 
-fn nullable<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    name: Option<&'static str>,
-) -> v8::Local<'s, v8::Value> {
+fn nullable<'js>(scope: &mut Scope<'js>, name: Option<&'static str>) -> Val<'js> {
     match name {
         Some(name) => cb::string(scope, name),
-        None => v8::null(scope).into(),
+        None => scope.null(),
     }
+}
+
+/// `array[array.length] = value` on a native-built array.
+fn push<'js>(scope: &mut Scope<'js>, array: &Arr<'js>, value: Val<'js>) -> JsResult<'js, ()> {
+    array.set(scope, array.len(), value)
 }

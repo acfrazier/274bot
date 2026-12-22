@@ -1,155 +1,158 @@
 use super::*;
-pub(super) fn setting_options<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    definition: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, Option<v8::Local<'s, v8::Array>>> {
+pub(super) fn setting_options<'js>(
+    scope: &mut Scope<'js>,
+    definition: &Val<'js>,
+) -> JsResult<'js, Option<Arr<'js>>> {
     let options = cb::get(scope, definition, "options")?;
-    if !cb::truthy(scope, options) {
+    if !cb::truthy(&options) {
         return Ok(None);
     }
-    let options = v8::Local::<v8::Array>::try_from(options)
-        .map_err(|_| cb::type_error(scope, "SettingsStore options must be an array"))?;
-    Ok((options.length() > 0).then_some(options))
+    let options = options
+        .as_arr()
+        .ok_or_else(|| cb::type_error(scope, "SettingsStore options must be an array"))?;
+    Ok((options.len() > 0).then_some(options))
 }
 
-pub(super) fn trimmed_setting_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn trimmed_setting_value<'js>(
+    scope: &mut Scope<'js>,
     raw: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let raw = v8::String::new(scope, raw)
-        .ok_or_else(|| cb::type_error(scope, "SettingsStore raw value"))?;
-    cb::call_method(scope, raw.into(), "trim", &[], "SettingsStore value trim")
+) -> JsResult<'js, Val<'js>> {
+    let raw = scope
+        .string(raw)
+        .map_err(|error| allocation_error(scope, error, "SettingsStore raw value"))?;
+    cb::call_method(scope, &raw, "trim", &[], "SettingsStore value trim")
 }
 
-pub(super) fn find_setting_option<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    options: v8::Local<'s, v8::Array>,
-    wanted: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, Option<v8::Local<'s, v8::Value>>> {
-    for index in 0..options.length() {
-        let option = cb::get_index(scope, options.into(), index)?;
+pub(super) fn find_setting_option<'js>(
+    scope: &mut Scope<'js>,
+    options: &Arr<'js>,
+    wanted: Val<'js>,
+) -> JsResult<'js, Option<Val<'js>>> {
+    for index in 0..options.len() {
+        let option = options.get(scope, index)?;
         let lowered = cb::call_method(
             scope,
-            option,
+            &option,
             "toLowerCase",
             &[],
             "SettingsStore option lowercase",
         )?;
-        if lowered.strict_equals(wanted) {
+        if lowered.strict_equals(&wanted) {
             return Ok(Some(option));
         }
     }
     Ok(None)
 }
 
-pub(super) fn parse_setting_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    definition: v8::Local<'s, v8::Value>,
+pub(super) fn parse_setting_value<'js>(
+    scope: &mut Scope<'js>,
+    definition: Val<'js>,
     raw: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let kind = cb::get(scope, definition, "type")?;
-    if !kind.is_string() {
-        return cb::get(scope, definition, "default");
-    }
-    let kind = kind.to_rust_string_lossy(scope);
+) -> JsResult<'js, Val<'js>> {
+    let kind = cb::get(scope, &definition, "type")?;
+    let Some(kind) = kind.as_rust_string() else {
+        return cb::get(scope, &definition, "default");
+    };
     match kind.as_str() {
         "boolean" => parse_boolean(scope, raw),
         "number" => parse_number(scope, definition, raw),
         "string" => parse_option(scope, definition, raw),
         "string[]" => parse_string_list(scope, definition, raw),
         "tile" => parse_tile_setting(scope, definition, raw),
-        _ => cb::get(scope, definition, "default"),
+        _ => cb::get(scope, &definition, "default"),
     }
 }
 
 /// A `boolean` setting: `true`, `1` or `yes` after trimming and lowercasing; anything else is
 /// false.
-fn parse_boolean<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    raw: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn parse_boolean<'js>(scope: &mut Scope<'js>, raw: &str) -> JsResult<'js, Val<'js>> {
     let trimmed = trimmed_setting_value(scope, raw)?;
     let lowered = cb::call_method(
         scope,
-        trimmed,
+        &trimmed,
         "toLowerCase",
         &[],
         "SettingsStore boolean lowercase",
     )?;
-    let normalized = lowered.to_rust_string_lossy(scope);
+    let normalized = cb::to_string(scope, &lowered)?;
     let value = matches!(normalized.as_str(), "true" | "1" | "yes");
-    Ok(v8::Boolean::new(scope, value).into())
+    Ok(scope.bool(value))
 }
 
 /// A `number` setting: the raw text as a number, clamped by the definition's `min` and `max`;
 /// the default when it is not finite.
-fn parse_number<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    definition: v8::Local<'s, v8::Value>,
+fn parse_number<'js>(
+    scope: &mut Scope<'js>,
+    definition: Val<'js>,
     raw: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let raw = v8::String::new(scope, raw)
-        .ok_or_else(|| cb::type_error(scope, "SettingsStore raw value"))?;
-    let number = cb::number(scope, raw.into())?;
+) -> JsResult<'js, Val<'js>> {
+    let raw = scope
+        .string(raw)
+        .map_err(|error| allocation_error(scope, error, "SettingsStore raw value"))?;
+    let number = cb::number(scope, &raw)?;
     if !number.is_finite() {
-        return cb::get(scope, definition, "default");
+        return cb::get(scope, &definition, "default");
     }
-    let min = cb::get(scope, definition, "min")?;
+    let min = cb::get(scope, &definition, "min")?;
     let mut value = if min.is_undefined() {
         number
     } else {
-        setting_math_max(cb::number(scope, min)?, number)
+        setting_math_max(cb::number(scope, &min)?, number)
     };
-    let max = cb::get(scope, definition, "max")?;
+    let max = cb::get(scope, &definition, "max")?;
     if !max.is_undefined() {
-        value = setting_math_min(cb::number(scope, max)?, value);
+        value = setting_math_min(cb::number(scope, &max)?, value);
     }
-    Ok(v8::Number::new(scope, value).into())
+    Ok(scope.num(value))
 }
 
 /// A `string` setting: the trimmed text, or the matching option when the definition lists
 /// options.
-fn parse_option<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    definition: v8::Local<'s, v8::Value>,
+fn parse_option<'js>(
+    scope: &mut Scope<'js>,
+    definition: Val<'js>,
     raw: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> JsResult<'js, Val<'js>> {
     let trimmed = trimmed_setting_value(scope, raw)?;
-    let Some(options) = setting_options(scope, definition)? else {
+    let Some(options) = setting_options(scope, &definition)? else {
         return Ok(trimmed);
     };
     let wanted = cb::call_method(
         scope,
-        trimmed,
+        &trimmed,
         "toLowerCase",
         &[],
         "SettingsStore string lowercase",
     )?;
-    match find_setting_option(scope, options, wanted)? {
+    match find_setting_option(scope, &options, wanted)? {
         Some(option) => Ok(option),
-        None => cb::get(scope, definition, "default"),
+        None => cb::get(scope, &definition, "default"),
     }
 }
 
-pub(super) fn parse_string_list<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    definition: v8::Local<'s, v8::Value>,
+pub(super) fn parse_string_list<'js>(
+    scope: &mut Scope<'js>,
+    definition: Val<'js>,
     raw: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let options = setting_options(scope, definition)?;
-    let output = v8::Array::new(scope, 0);
+) -> JsResult<'js, Val<'js>> {
+    let options = setting_options(scope, &definition)?;
+    let output = scope.new_array()?.into_val();
     let mut written = 0_u32;
     for part in raw.split(',') {
         let value = trimmed_setting_value(scope, part)?;
-        let value = v8::Local::<v8::String>::try_from(value)
-            .map_err(|_| cb::type_error(scope, "SettingsStore list value is not a string"))?;
-        if value.length() == 0 {
+        if !value.is_string() {
+            return Err(cb::type_error(
+                scope,
+                "SettingsStore list value is not a string",
+            ));
+        }
+        if !value.is_truthy() {
             continue;
         }
-        let value: v8::Local<v8::Value> = if let Some(options) = options {
+        let value = if let Some(options) = &options {
             let wanted = cb::call_method(
                 scope,
-                value.into(),
+                &value,
                 "toLowerCase",
                 &[],
                 "SettingsStore list lowercase",
@@ -159,7 +162,7 @@ pub(super) fn parse_string_list<'s>(
             };
             option
         } else {
-            value.into()
+            value
         };
         if written == u32::MAX {
             return Err(cb::type_error(
@@ -167,47 +170,47 @@ pub(super) fn parse_string_list<'s>(
                 "SettingsStore list exceeds the V8 array limit",
             ));
         }
-        if !cb::catching(scope, |scope| output.set_index(scope, written, value))? {
-            return Err(cb::type_error(
-                scope,
-                "could not materialize SettingsStore list",
-            ));
-        }
+        set_property(
+            scope,
+            &output,
+            scope.num(f64::from(written)),
+            value,
+            "could not materialize SettingsStore list",
+        )?;
         written += 1;
     }
-    Ok(output.into())
+    Ok(output)
 }
 
-pub(super) fn parse_tile_setting<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    definition: v8::Local<'s, v8::Value>,
+pub(super) fn parse_tile_setting<'js>(
+    scope: &mut Scope<'js>,
+    definition: Val<'js>,
     raw: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> JsResult<'js, Val<'js>> {
     if raw.split(',').count() < 2 {
-        return cb::get(scope, definition, "default");
+        return cb::get(scope, &definition, "default");
     }
     let mut coordinates = [0.0; 3];
     for (index, part) in raw.split(',').enumerate() {
         let trimmed = trimmed_setting_value(scope, part)?;
-        let number = cb::number(scope, trimmed)?;
+        let number = cb::number(scope, &trimmed)?;
         if !number.is_finite() {
-            return cb::get(scope, definition, "default");
+            return cb::get(scope, &definition, "default");
         }
         if let Some(coordinate) = coordinates.get_mut(index) {
             *coordinate = number;
         }
     }
-    let tile = v8::Object::new(scope);
-    let x_key = cb::string(scope, "x");
-    let x = v8::Number::new(scope, coordinates[0]);
-    cb::assign(scope, tile.into(), x_key, x.into())?;
-    let z_key = cb::string(scope, "z");
-    let z = v8::Number::new(scope, coordinates[1]);
-    cb::assign(scope, tile.into(), z_key, z.into())?;
-    let level_key = cb::string(scope, "level");
-    let level = v8::Number::new(scope, coordinates[2]);
-    cb::assign(scope, tile.into(), level_key, level.into())?;
-    Ok(tile.into())
+    let tile = scope.new_object()?;
+    for (key, value) in ["x", "z", "level"].into_iter().zip(coordinates) {
+        cb::assign(
+            scope,
+            tile.as_val(),
+            cb::string(scope, key),
+            scope.num(value),
+        )?;
+    }
+    Ok(tile.into_val())
 }
 
 pub(super) fn setting_math_max(left: f64, right: f64) -> f64 {

@@ -15,7 +15,9 @@
 //! runeWithdrawList: (costs ?? []).map(c => ({ rune: c.rune, count: c.count * casts }))
 //! ```
 
-use super::callback_v8::{self as cb, not_impl, number, Callback, JsResult};
+use super::callback_v8::{
+    self as cb, not_impl, number, CallArgs, Callback, JsResult, Scope, Throw, Val,
+};
 use crate::runtime::bindings::minimum_melee_style;
 use crate::runtime::v8_runtime::Runtime;
 use api::game_data::RemainingRuneCost;
@@ -54,47 +56,40 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 
 /// Main's `dragonStyle.ts:3–7`: a dragon longsword uses controlled
 /// against a dragon; the current target takes precedence over the list.
-fn dragon_melee_style<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = (|| {
-        let requested = args.get(0);
-        let weapon = args.get(1);
-        if weapon.is_null_or_undefined()
-            || !cb::to_string(scope, weapon)?
-                .trim()
-                .eq_ignore_ascii_case("dragon longsword")
-        {
+fn dragon_melee_style<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let requested = args.get(scope, 0);
+    let weapon = args.get(scope, 1);
+    if weapon.is_null_or_undefined()
+        || !cb::to_string(scope, &weapon)?
+            .trim()
+            .eq_ignore_ascii_case("dragon longsword")
+    {
+        return Ok(requested);
+    }
+    let active = args.get(scope, 3);
+    let dragons = if cb::truthy(&active) {
+        dragon_name(&cb::to_string(scope, &active)?)
+    } else {
+        let targets = args.get(scope, 2);
+        let len = cb::array_length(scope, &targets)?;
+        if len == 0 {
             return Ok(requested);
         }
-        let active = args.get(3);
-        let dragons = if cb::truthy(scope, active) {
-            dragon_name(&cb::to_string(scope, active)?)
-        } else {
-            let targets = args.get(2);
-            let len = cb::array_length(scope, targets)?;
-            if len == 0 {
+        let poll = cb::Poll::default();
+        for i in 0..len {
+            poll.check(scope)?;
+            let target = cb::get_index(scope, &targets, i)?;
+            if !dragon_name(&cb::to_string(scope, &target)?) {
                 return Ok(requested);
             }
-            let poll = cb::Poll::default();
-            for i in 0..len {
-                poll.check(scope)?;
-                let target = cb::get_index(scope, targets, i)?;
-                if !dragon_name(&cb::to_string(scope, target)?) {
-                    return Ok(requested);
-                }
-            }
-            true
-        };
-        Ok(if dragons {
-            cb::string(scope, "controlled")
-        } else {
-            requested
-        })
-    })();
-    cb::finish(scope, rv, result);
+        }
+        true
+    };
+    Ok(if dragons {
+        cb::string(scope, "controlled")
+    } else {
+        requested
+    })
 }
 
 fn dragon_name(name: &str) -> bool {
@@ -111,19 +106,12 @@ fn dragon_name(name: &str) -> bool {
 
 /// A JS number argument as the frozen clock compares it (`!==` / `===`): a
 /// non-number never equals a number, which NaN reproduces.
-fn js_number(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> f64 {
-    if value.is_number() {
-        value.number_value(scope).unwrap_or(f64::NAN)
-    } else {
-        f64::NAN
-    }
+fn js_number(value: &Val<'_>) -> f64 {
+    value.as_f64().unwrap_or(f64::NAN)
 }
 
 /// An `AttackClock` instance slot; an unknown or malformed one is `not impl`.
-fn clock_slot<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, usize> {
+fn clock_slot<'js>(scope: &Scope<'js>, value: &Val<'js>) -> JsResult<'js, usize> {
     let slot = number(scope, value)?;
     if slot.is_finite() && slot >= 0.0 && slot.fract() == 0.0 {
         Ok(slot as usize)
@@ -132,92 +120,47 @@ fn clock_slot<'s>(
     }
 }
 
-fn unknown_clock<'s>(scope: &mut v8::PinScope<'s, '_>) -> cb::Throw<'s> {
+fn unknown_clock<'js>(scope: &Scope<'js>) -> Throw<'js> {
     not_impl(scope, "AttackClock")
 }
 
 /// Frozen `swingStartedThisTick()` (`fightUpkeep.ts:16-19`): the module clock.
-fn swing_started<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    _args: v8::FunctionCallbackArguments<'s>,
-    mut rv: v8::ReturnValue,
-) {
-    let started = crate::scene::attack_clock::swing_started_this_tick();
-    rv.set(v8::Boolean::new(scope, started).into());
+fn swing_started<'js>(scope: &mut Scope<'js>, _args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    Ok(scope.bool(crate::scene::attack_clock::swing_started_this_tick()))
 }
 
 /// `new AttackClock()` (`eatTiming.ts:27-29`): the new instance's slot.
-fn clock_new<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    _args: v8::FunctionCallbackArguments<'s>,
-    mut rv: v8::ReturnValue,
-) {
-    rv.set(cb::num(
+fn clock_new<'js>(scope: &mut Scope<'js>, _args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    Ok(cb::num(
         scope,
         crate::scene::attack_clock::clock_new() as f64,
-    ));
+    ))
 }
 
 /// `clock.observe(anim, tick)` (`eatTiming.ts:31-39`) with the caller's anim.
-fn clock_observe<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = clock_observe_value(scope, &args);
-    cb::finish(scope, rv, result);
-}
-
-fn clock_observe_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let slot = clock_slot(scope, args.get(0))?;
-    let anim = js_number(scope, args.get(1));
-    let tick = js_number(scope, args.get(2));
+fn clock_observe<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let slot = clock_slot(scope, &args.get(scope, 0))?;
+    let anim = js_number(&args.get(scope, 1));
+    let tick = js_number(&args.get(scope, 2));
     crate::scene::attack_clock::clock_observe(slot, anim, tick)
-        .map(|()| v8::undefined(scope).into())
+        .map(|()| scope.undefined())
         .ok_or_else(|| unknown_clock(scope))
 }
 
 /// `clock.attackedThisTick(tick)` (`eatTiming.ts:42-44`).
-fn clock_attacked<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = clock_attacked_value(scope, &args);
-    cb::finish(scope, rv, result);
-}
-
-fn clock_attacked_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let slot = clock_slot(scope, args.get(0))?;
-    let tick = js_number(scope, args.get(1));
+fn clock_attacked<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let slot = clock_slot(scope, &args.get(scope, 0))?;
+    let tick = js_number(&args.get(scope, 1));
     crate::scene::attack_clock::clock_attacked(slot, tick)
-        .map(|attacked| v8::Boolean::new(scope, attacked).into())
+        .map(|attacked| scope.bool(attacked))
         .ok_or_else(|| unknown_clock(scope))
 }
 
 /// `clock.reset()` (`eatTiming.ts:46-49`).
-fn clock_reset<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = clock_reset_value(scope, &args);
-    cb::finish(scope, rv, result);
-}
-
-fn clock_reset_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let slot = clock_slot(scope, args.get(0))?;
+fn clock_reset<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let slot = clock_slot(scope, &args.get(scope, 0))?;
     crate::scene::attack_clock::clock_reset(slot)
-        .map(|()| v8::undefined(scope).into())
+        .map(|()| scope.undefined())
         .ok_or_else(|| unknown_clock(scope))
 }
 
@@ -245,93 +188,68 @@ fn range_mode(name: &str) -> Option<f64> {
 }
 
 /// Frozen `parseCombatStyle` (`CombatStyle.ts:39-41`): unknown is `strength`.
-fn parse_combat_style<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = cb::to_string(scope, args.get(0))
-        .map(|name| cb::string(scope, melee_style(&name).unwrap_or("strength")));
-    cb::finish(scope, rv, result);
+fn parse_combat_style<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let name = cb::to_string(scope, &args.get(scope, 0))?;
+    Ok(cb::string(scope, melee_style(&name).unwrap_or("strength")))
 }
 
 /// Frozen `tryParseCombatStyle` (`CombatStyle.ts:47-49`): unknown is `null`.
-fn try_parse_combat_style<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = cb::to_string(scope, args.get(0)).map(|name| match melee_style(&name) {
+fn try_parse_combat_style<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let name = cb::to_string(scope, &args.get(scope, 0))?;
+    Ok(match melee_style(&name) {
         Some(style) => cb::string(scope, style),
-        None => v8::null(scope).into(),
-    });
-    cb::finish(scope, rv, result);
+        None => scope.null(),
+    })
 }
 
 /// Frozen `parseRangeStyle` (`CombatStyle.ts:181-183`): unknown is mode 1.
-fn parse_range_style<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = cb::to_string(scope, args.get(0))
-        .map(|name| cb::num(scope, range_mode(&name).unwrap_or(1.0)));
-    cb::finish(scope, rv, result);
+fn parse_range_style<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let name = cb::to_string(scope, &args.get(scope, 0))?;
+    Ok(cb::num(scope, range_mode(&name).unwrap_or(1.0)))
 }
 
-pub(crate) fn melee_levels<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    levels: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, [f64; 3]> {
-    let attack = cb::get(scope, levels, "attack")?;
-    let strength = cb::get(scope, levels, "strength")?;
-    let defence = cb::get(scope, levels, "defence")?;
+pub(crate) fn melee_levels<'js>(
+    scope: &mut Scope<'js>,
+    levels: Val<'js>,
+) -> JsResult<'js, [f64; 3]> {
+    let attack = cb::get(scope, &levels, "attack")?;
+    let strength = cb::get(scope, &levels, "strength")?;
+    let defence = cb::get(scope, &levels, "defence")?;
     Ok([
-        number(scope, attack)?,
-        number(scope, strength)?,
-        number(scope, defence)?,
+        number(scope, &attack)?,
+        number(scope, &strength)?,
+        number(scope, &defence)?,
     ])
 }
 
-fn minimum_melee_style_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = (|| {
-        let attack = number(scope, args.get(0))?;
-        let strength = number(scope, args.get(1))?;
-        let defence = number(scope, args.get(2))?;
-        Ok(cb::string(
-            scope,
-            minimum_melee_style(attack, strength, defence),
-        ))
-    })();
-    cb::finish(scope, rv, result);
+fn minimum_melee_style_callback<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let attack = number(scope, &args.get(scope, 0))?;
+    let strength = number(scope, &args.get(scope, 1))?;
+    let defence = number(scope, &args.get(scope, 2))?;
+    Ok(cb::string(
+        scope,
+        minimum_melee_style(attack, strength, defence),
+    ))
 }
 
 /// Frozen `describeCombatStyle(resolution)` (`api/combat/CombatStyle.ts:148-169`):
 /// the trained skills of the style the weapon actually offers (`effective`,
 /// `:150-163`), with `; <requested> unavailable` when the requested style
 /// fell back (`:165-167`).
-fn describe_combat_style<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = describe_combat_style_value(scope, &args);
-    cb::finish(scope, rv, result);
-}
-
-fn describe_combat_style_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let resolution = args.get(0);
-    let effective = cb::get(scope, resolution, "effective")?;
+fn describe_combat_style<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let resolution = args.get(scope, 0);
+    let effective = cb::get(scope, &resolution, "effective")?;
     let description = effective
-        .is_string()
-        .then(|| effective.to_rust_string_lossy(scope))
+        .as_rust_string()
         .and_then(|effective| match effective.as_str() {
             "attack" => Some("attack (training Attack)"),
             "strength" => Some("strength (training Strength)"),
@@ -340,17 +258,20 @@ fn describe_combat_style_value<'s>(
             "minimum" => Some("minimum"),
             _ => None,
         });
-    let requested = cb::get(scope, resolution, "requested")?;
-    if requested.is_string() && requested.to_rust_string_lossy(scope) == "minimum" {
+    let requested = cb::get(scope, &resolution, "requested")?;
+    if requested
+        .as_rust_string()
+        .is_some_and(|text| text == "minimum")
+    {
         return Ok(cb::string(
             scope,
             &format!("minimum → {}", description.unwrap_or("undefined")),
         ));
     }
-    if requested.strict_equals(effective) {
+    if requested.strict_equals(&effective) {
         return Ok(match description {
             Some(description) => cb::string(scope, description),
-            None => v8::undefined(scope).into(),
+            None => scope.undefined(),
         });
     }
     let Some(description) = description else {
@@ -359,7 +280,7 @@ fn describe_combat_style_value<'s>(
             "Cannot read properties of undefined (reading 'slice')",
         ));
     };
-    let requested = cb::to_string(scope, requested)?;
+    let requested = cb::to_string(scope, &requested)?;
     let open = &description[..description.len() - 1];
     Ok(cb::string(
         scope,
@@ -367,50 +288,38 @@ fn describe_combat_style_value<'s>(
     ))
 }
 
-fn combat_style<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = run(scope, &args);
-    cb::finish(scope, rv, result);
-}
-
-fn run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let op = args.get(0).to_rust_string_lossy(scope);
-    let costs = remaining_costs(scope, args.get(1), args.get(2))?;
+fn combat_style<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let op = scope.to_js_string(&args.get(scope, 0)).unwrap_or_default();
+    let costs = remaining_costs(scope, &args.get(scope, 1), &args.get(scope, 2))?;
     match op.as_str() {
-        "castsAvailable" => casts_available(scope, costs, args.get(3)),
-        "runeWithdrawList" => rune_withdraw_list(scope, costs, args.get(3)),
+        "castsAvailable" => casts_available(scope, costs, args.get(scope, 3)),
+        "runeWithdrawList" => rune_withdraw_list(scope, costs, &args.get(scope, 3)),
         _ => Err(not_impl(scope, "CombatStyleLogic")),
     }
 }
 
-fn remaining_costs<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    spell: v8::Local<'s, v8::Value>,
-    wielded: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, Option<Vec<RemainingRuneCost>>> {
+fn remaining_costs<'js>(
+    scope: &Scope<'js>,
+    spell: &Val<'js>,
+    wielded: &Val<'js>,
+) -> JsResult<'js, Option<Vec<RemainingRuneCost>>> {
     let spell = cb::to_string(scope, spell)?;
     let mut names = Vec::new();
-    if let Ok(list) = v8::Local::<v8::Array>::try_from(wielded) {
-        for index in 0..list.length() {
-            let item = cb::get_index(scope, wielded, index)?;
-            names.push(cb::to_string(scope, item)?);
+    if let Some(list) = wielded.as_arr() {
+        for index in 0..list.len() {
+            let item = list.get(scope, index)?;
+            names.push(cb::to_string(scope, &item)?);
         }
     }
     Ok(crate::scene::selected_data::selected_data()
         .and_then(|data| data.runes_per_cast(&spell, &names)))
 }
 
-fn casts_available<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn casts_available<'js>(
+    scope: &Scope<'js>,
     costs: Option<Vec<RemainingRuneCost>>,
-    held: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    held: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let Some(costs) = costs else {
         return Ok(cb::num(scope, 0.0));
     };
@@ -421,7 +330,7 @@ fn casts_available<'s>(
         let have = held.call(scope, &[rune])?;
         let per_cast = cb::num(scope, f64::from(cost.count));
         let casts = cb::div(scope, have, per_cast)?;
-        let casts = number(scope, casts)?.floor();
+        let casts = number(scope, &casts)?.floor();
         least = if casts.is_nan() || least.is_nan() {
             f64::NAN
         } else {
@@ -431,95 +340,82 @@ fn casts_available<'s>(
     Ok(cb::num(scope, least))
 }
 
-fn rune_withdraw_list<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn rune_withdraw_list<'js>(
+    scope: &Scope<'js>,
     costs: Option<Vec<RemainingRuneCost>>,
-    casts: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    casts: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let mut rows = Vec::new();
     for cost in costs.unwrap_or_default() {
         let per_cast = cb::num(scope, f64::from(cost.count));
-        let count = cb::mul(scope, per_cast, casts)?;
+        let count = cb::mul(scope, per_cast, casts.clone())?;
         let rune = cb::string(scope, &cost.rune);
         rows.push(cb::object(scope, &[("rune", rune), ("count", count)])?);
     }
-    Ok(v8::Array::new_with_elements(scope, &rows).into())
+    Ok(scope.new_array_from(&rows)?.into_val())
 }
 
-fn combat_style_controller<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = run_combat_style_controller(scope, &args);
-    cb::finish(scope, rv, result);
-}
-
-fn run_combat_style_controller<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let op = args.get(0).to_rust_string_lossy(scope);
-    let backend = args.get(1);
-    let resolution = controller_resolution(scope, backend, args.get(2))?;
+fn combat_style_controller<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let op = scope.to_js_string(&args.get(scope, 0)).unwrap_or_default();
+    let backend = args.get(scope, 1);
+    let resolution = controller_resolution(scope, &backend, &args.get(scope, 2))?;
     match op.as_str() {
         "resolution" => Ok(resolution),
         "mode" => {
             if resolution.is_null_or_undefined() {
-                Ok(v8::null(scope).into())
+                Ok(scope.null())
             } else {
-                cb::get(scope, resolution, "mode")
+                cb::get(scope, &resolution, "mode")
             }
         }
         "has" => {
             if resolution.is_null_or_undefined() {
-                return Ok(v8::Boolean::new(scope, false).into());
+                return Ok(scope.bool(false));
             }
-            let mode = cb::get(scope, resolution, "mode")?;
-            let current = cb::call_method(scope, backend, "currentMode", &[], "currentMode")?;
-            Ok(v8::Boolean::new(scope, current.strict_equals(mode)).into())
+            let mode = cb::get(scope, &resolution, "mode")?;
+            let current = cb::call_method(scope, &backend, "currentMode", &[], "currentMode")?;
+            Ok(scope.bool(current.strict_equals(&mode)))
         }
         "set" => {
             if resolution.is_null_or_undefined() {
-                return Ok(v8::Boolean::new(scope, false).into());
+                return Ok(scope.bool(false));
             }
-            let mode = cb::get(scope, resolution, "mode")?;
-            cb::call_method(scope, backend, "selectMode", &[mode], "selectMode")
+            let mode = cb::get(scope, &resolution, "mode")?;
+            cb::call_method(scope, &backend, "selectMode", &[mode], "selectMode")
         }
         _ => Err(not_impl(scope, "CombatStyleController")),
     }
 }
 
-fn controller_resolution<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    backend: v8::Local<'s, v8::Value>,
-    style: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn controller_resolution<'js>(
+    scope: &Scope<'js>,
+    backend: &Val<'js>,
+    style: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let offered = cb::call_method(scope, backend, "offeredModes", &[], "offeredModes")?;
     if offered.is_null() {
-        return Ok(v8::null(scope).into());
+        return Ok(scope.null());
     }
-    let offered = controller_modes(scope, offered)?;
-    let style = if style.is_string() {
-        style.to_rust_string_lossy(scope)
-    } else {
-        String::new()
-    };
+    let offered = controller_modes(scope, &offered)?;
+    let style = style.as_rust_string().unwrap_or_default();
     let resolution = crate::runtime::bindings::resolve_combat_style_modes(&style, &offered, None);
     let Some(requested) = resolution
         .get("requested")
         .and_then(serde_json::Value::as_str)
     else {
-        return Ok(v8::null(scope).into());
+        return Ok(scope.null());
     };
     let Some(effective) = resolution
         .get("effective")
         .and_then(serde_json::Value::as_str)
     else {
-        return Ok(v8::null(scope).into());
+        return Ok(scope.null());
     };
     let Some(mode) = resolution.get("mode").and_then(serde_json::Value::as_f64) else {
-        return Ok(v8::null(scope).into());
+        return Ok(scope.null());
     };
     let requested = cb::string(scope, requested);
     let effective = cb::string(scope, effective);
@@ -534,30 +430,24 @@ fn controller_resolution<'s>(
     )
 }
 
-fn controller_modes<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    offered: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, serde_json::Value> {
-    let Ok(rows) = v8::Local::<v8::Array>::try_from(offered) else {
+fn controller_modes<'js>(
+    scope: &Scope<'js>,
+    offered: &Val<'js>,
+) -> JsResult<'js, serde_json::Value> {
+    let Some(rows) = offered.as_arr() else {
         return Ok(serde_json::Value::Null);
     };
-    let mut modes = Vec::with_capacity(rows.length() as usize);
-    for index in 0..rows.length() {
-        let row = cb::get_index(scope, offered, index)?;
-        let label = cb::get(scope, row, "label")?;
-        let label = if label.is_string() {
-            serde_json::Value::String(label.to_rust_string_lossy(scope))
-        } else {
-            serde_json::Value::Null
-        };
-        let mode = cb::get(scope, row, "mode")?;
-        let mode = if mode.is_number() {
-            mode.number_value(scope)
-                .map(serde_json::Value::from)
-                .unwrap_or(serde_json::Value::Null)
-        } else {
-            serde_json::Value::Null
-        };
+    let mut modes = Vec::with_capacity(rows.len());
+    for index in 0..rows.len() {
+        let row = rows.get(scope, index)?;
+        let label = cb::get(scope, &row, "label")?;
+        let label = label
+            .as_rust_string()
+            .map_or(serde_json::Value::Null, serde_json::Value::String);
+        let mode = cb::get(scope, &row, "mode")?;
+        let mode = mode
+            .as_f64()
+            .map_or(serde_json::Value::Null, serde_json::Value::from);
         modes.push(serde_json::json!({ "mode": mode, "label": label }));
     }
     Ok(serde_json::Value::Array(modes))

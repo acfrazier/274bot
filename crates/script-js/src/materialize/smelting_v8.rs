@@ -1,9 +1,10 @@
 //! Native recipe facts and calculations shared by smelting and Superheat Item.
 
-use super::{callback_v8 as cb, value_v8};
+use super::callback_v8 as cb;
+use crate::js_engine::{CallArgs, JsResult, Scope, Val};
 use serde::Serialize;
 
-type Value<'s> = v8::Local<'s, v8::Value>;
+type Value<'s> = Val<'s>;
 
 #[derive(Serialize)]
 struct Recipe {
@@ -79,115 +80,108 @@ const MAGIC_REQUIRED: i32 = 43;
 const SUPERHEAT_FIRES: i32 = 4;
 const SUPERHEAT_SLOTS: i32 = 28 - 1;
 
-pub(crate) fn smelting<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = smelting_result(scope, &args);
-    cb::finish(scope, rv, result);
+pub(crate) fn smelting<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    smelting_result(scope, args)
 }
 
-fn smelting_result<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> cb::JsResult<'s, Value<'s>> {
-    let operation = args.get(0);
-    if !operation.is_int32() {
+fn smelting_result<'s>(scope: &mut Scope<'s>, args: CallArgs<'s>) -> JsResult<'s, Value<'s>> {
+    let operation = args.get(scope, 0);
+    let Some(operation) = operation.as_i32() else {
         return Err(cb::not_impl(scope, "smelting operation"));
-    }
-    let operation = operation.int32_value(scope).unwrap_or(-1);
+    };
     match operation {
         0 => recipes(scope),
-        1..=6 => ingredient_operation(scope, args, operation),
+        1..=6 => ingredient_operation(scope, &args, operation),
         7 => superheat_constants(scope),
         _ => Err(cb::not_impl(scope, "smelting operation")),
     }
 }
 
 /// `RECIPES` as JS rows.
-fn recipes<'s>(scope: &mut v8::PinScope<'s, '_>) -> cb::JsResult<'s, Value<'s>> {
-    value_v8::to_v8(scope, RECIPES).map_err(|err| cb::type_error(scope, &err.to_string()))
+fn recipes<'s>(scope: &mut Scope<'s>) -> JsResult<'s, Value<'s>> {
+    crate::js_engine::to_js(scope, RECIPES).map_err(|err| cb::type_error(scope, &err.to_string()))
 }
 
 /// Operations 1 through 6, each over the `ingredients` of the recipe argument.
 fn ingredient_operation<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
+    scope: &mut Scope<'s>,
+    args: &CallArgs<'s>,
     operation: i32,
-) -> cb::JsResult<'s, Value<'s>> {
-    let field = cb::get(scope, args.get(1), "ingredients")?;
-    let ingredients = v8::Local::<v8::Array>::try_from(field)
-        .map_err(|_| cb::type_error(scope, "expected recipe.ingredients"))?;
+) -> JsResult<'s, Value<'s>> {
+    let field = cb::get(scope, &args.get(scope, 1), "ingredients")?;
+    let ingredients = field
+        .as_arr()
+        .ok_or_else(|| cb::type_error(scope, "expected recipe.ingredients"))?;
     match operation {
-        1 => total(scope, ingredients).map(|n| cb::num(scope, n)),
-        2 => quantities(scope, ingredients, args.get(2)),
+        1 => total(scope, &ingredients).map(|n| cb::num(scope, n)),
+        2 => quantities(scope, &ingredients, args.get(scope, 2)),
         3 => {
-            let main = cb::get_index(scope, field, 0)?;
-            cb::get(scope, main, "ore")
+            let main = cb::get_index(scope, &field, 0)?;
+            cb::get(scope, &main, "ore")
         }
-        4 => smeltable(scope, ingredients, args.get(2)).map(|n| cb::num(scope, n)),
-        5 => trip(scope, ingredients, args.get(2)).map(|n| cb::num(scope, n)),
+        4 => smeltable(scope, &ingredients, args.get(scope, 2)).map(|n| cb::num(scope, n)),
+        5 => trip(scope, &ingredients, args.get(scope, 2)).map(|n| cb::num(scope, n)),
         _ => {
-            let funded = cb::number(scope, args.get(2))?;
-            let trip = trip(scope, ingredients, args.get(3))?;
-            let held = smeltable(scope, ingredients, args.get(4))?;
+            let funded = cb::number(scope, &args.get(scope, 2))?;
+            let trip = trip(scope, &ingredients, args.get(scope, 3))?;
+            let held = smeltable(scope, &ingredients, args.get(scope, 4))?;
             Ok(cb::num(scope, minimum(minimum(funded, trip), held)))
         }
     }
 }
 
 /// Operation 7: the superheat constants.
-fn superheat_constants<'s>(scope: &mut v8::PinScope<'s, '_>) -> cb::JsResult<'s, Value<'s>> {
+fn superheat_constants<'s>(scope: &mut Scope<'s>) -> JsResult<'s, Value<'s>> {
     let fields = [
-        (
-            "MAGIC_REQUIRED",
-            v8::Integer::new(scope, MAGIC_REQUIRED).into(),
-        ),
+        ("MAGIC_REQUIRED", cb::num(scope, f64::from(MAGIC_REQUIRED))),
         (
             "SUPERHEAT_FIRES",
-            v8::Integer::new(scope, SUPERHEAT_FIRES).into(),
+            cb::num(scope, f64::from(SUPERHEAT_FIRES)),
         ),
         (
             "SUPERHEAT_SLOTS",
-            v8::Integer::new(scope, SUPERHEAT_SLOTS).into(),
+            cb::num(scope, f64::from(SUPERHEAT_SLOTS)),
         ),
     ];
     cb::object(scope, &fields)
 }
 
-fn per_bar<'s>(scope: &mut v8::PinScope<'s, '_>, row: Value<'s>) -> cb::JsResult<'s, f64> {
+fn per_bar<'s>(scope: &mut Scope<'s>, row: &Value<'s>) -> JsResult<'s, f64> {
     let count = cb::get(scope, row, "perBar")?;
-    cb::number(scope, count)
+    cb::number(scope, &count)
 }
 
-fn total<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    rows: v8::Local<'s, v8::Array>,
-) -> cb::JsResult<'s, f64> {
+fn total<'s>(scope: &mut Scope<'s>, rows: &crate::js_engine::Arr<'s>) -> JsResult<'s, f64> {
     let mut total = 0.0;
-    for index in 0..rows.length() {
-        let row = cb::get_index(scope, rows.into(), index)?;
-        total += per_bar(scope, row)?;
+    for index in 0..rows.len() {
+        let row = rows.get(scope, index)?;
+        total += per_bar(scope, &row)?;
     }
     Ok(total)
 }
 
 fn quantities<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    rows: v8::Local<'s, v8::Array>,
+    scope: &mut Scope<'s>,
+    rows: &crate::js_engine::Arr<'s>,
     bars: Value<'s>,
-) -> cb::JsResult<'s, Value<'s>> {
-    let bars = cb::number(scope, bars)?;
-    let mut output = Vec::with_capacity(rows.length() as usize);
-    for index in 0..rows.length() {
-        let row = cb::get_index(scope, rows.into(), index)?;
-        let ore = cb::get(scope, row, "ore")?;
-        let need = bars * per_bar(scope, row)?;
+) -> JsResult<'s, Value<'s>> {
+    let bars = cb::number(scope, &bars)?;
+    let mut output = Vec::with_capacity(rows.len());
+    for index in 0..rows.len() {
+        let row = rows.get(scope, index)?;
+        let ore = cb::get(scope, &row, "ore")?;
+        let need = bars * per_bar(scope, &row)?;
         let fields = [("ore", ore), ("count", cb::num(scope, need))];
         output.push(cb::object(scope, &fields)?);
     }
-    Ok(v8::Array::new_with_elements(scope, &output).into())
+    let array = scope.new_array()?;
+    for (index, value) in output.into_iter().enumerate() {
+        array.set(scope, index, value)?;
+    }
+    Ok(array.into_val())
 }
 
 fn minimum(a: f64, b: f64) -> f64 {
@@ -199,27 +193,27 @@ fn minimum(a: f64, b: f64) -> f64 {
 }
 
 fn smeltable<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    rows: v8::Local<'s, v8::Array>,
+    scope: &mut Scope<'s>,
+    rows: &crate::js_engine::Arr<'s>,
     count: Value<'s>,
-) -> cb::JsResult<'s, f64> {
-    let this = v8::undefined(scope).into();
+) -> JsResult<'s, f64> {
+    let this = scope.undefined();
     let mut limit = f64::INFINITY;
-    for index in 0..rows.length() {
-        let row = cb::get_index(scope, rows.into(), index)?;
-        let ore = cb::get(scope, row, "ore")?;
-        let held = cb::call(scope, count, this, &[ore], "oreCount")?;
-        let held = cb::number(scope, held)?;
-        limit = minimum(limit, (held / per_bar(scope, row)?).floor());
+    for index in 0..rows.len() {
+        let row = rows.get(scope, index)?;
+        let ore = cb::get(scope, &row, "ore")?;
+        let held = cb::call(scope, &count, this.clone(), &[ore], "oreCount")?;
+        let held = cb::number(scope, &held)?;
+        limit = minimum(limit, (held / per_bar(scope, &row)?).floor());
     }
     Ok(limit)
 }
 
 fn trip<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    rows: v8::Local<'s, v8::Array>,
+    scope: &mut Scope<'s>,
+    rows: &crate::js_engine::Arr<'s>,
     use_fire_runes: Value<'s>,
-) -> cb::JsResult<'s, f64> {
-    let available = f64::from(SUPERHEAT_SLOTS) - cb::number(scope, use_fire_runes)?;
+) -> JsResult<'s, f64> {
+    let available = f64::from(SUPERHEAT_SLOTS) - cb::number(scope, &use_fire_runes)?;
     Ok((available / total(scope, rows)?).floor())
 }

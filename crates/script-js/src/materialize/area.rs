@@ -1,4 +1,5 @@
-use super::callback_v8 as cb;
+use super::callback_v8::{self as cb, CallArgs, JsResult, Scope, Throw, Val};
+use crate::js_engine::Obj;
 use crate::runtime::v8_runtime::Runtime;
 use rand::random;
 
@@ -142,39 +143,21 @@ fn js_max(a: f64, b: f64) -> f64 {
 }
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    crate::runtime::v8_runtime::scope!(scope, runtime);
-    let global = scope.get_current_context().global(scope);
-    let name = v8::String::new(scope, "__rs2b0t_area").ok_or_else(|| "area name".to_string())?;
-    let func =
-        v8::Function::new(scope, area_callback).ok_or_else(|| "area function".to_string())?;
-    global
-        .set(scope, name.into(), func.into())
-        .ok_or_else(|| "area set".to_string())?;
-    Ok(())
+    cb::install(runtime, "__rs2b0t_area", area_callback)
 }
 
-fn area_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = run_area(scope, &args);
-    cb::finish(scope, rv, result);
+fn area_callback<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    run_area(scope, &args)
 }
 
-fn area_error<'s>(scope: &mut v8::PinScope<'s, '_>, error: String) -> cb::Throw<'s> {
-    let message = v8::String::new(scope, &error).unwrap_or_else(|| v8::String::empty(scope));
-    cb::Throw::Value(v8::Exception::error(scope, message))
+fn area_error<'js>(scope: &Scope<'js>, error: String) -> Throw<'js> {
+    Throw::Value(scope.new_error(&error))
 }
 
-fn run_area<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let operation = args
-        .get(0)
-        .int32_value(scope)
-        .ok_or_else(|| area_error(scope, "invalid area operation".to_string()))?;
+fn run_area<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let operation = cb::number(scope, &args.get(scope, 0))
+        .map(|number| number as i32)
+        .map_err(|_| area_error(scope, "invalid area operation".to_string()))?;
     match operation {
         0 => rectangular_area(scope, args),
         1 => circular_area(scope, args),
@@ -185,58 +168,50 @@ fn run_area<'s>(
 }
 
 /// Operation 0: the rectangle spanned by two tiles.
-fn rectangular_area<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let a = required_tile(scope, args.get(1), "a").map_err(|error| area_error(scope, error))?;
-    let b = required_tile(scope, args.get(2), "b").map_err(|error| area_error(scope, error))?;
+fn rectangular_area<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let a =
+        required_tile(scope, &args.get(scope, 1), "a").map_err(|error| area_error(scope, error))?;
+    let b =
+        required_tile(scope, &args.get(scope, 2), "b").map_err(|error| area_error(scope, error))?;
     area_value(scope, Area::rectangular(a, b)).map_err(|error| area_error(scope, error))
 }
 
 /// Operation 1: the circle around a center tile.
-fn circular_area<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let center =
-        required_tile(scope, args.get(1), "center").map_err(|error| area_error(scope, error))?;
+fn circular_area<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let center = required_tile(scope, &args.get(scope, 1), "center")
+        .map_err(|error| area_error(scope, error))?;
     let radius =
-        required_number(scope, args.get(2), "radius").map_err(|error| area_error(scope, error))?;
+        required_number(&args.get(scope, 2), "radius").map_err(|error| area_error(scope, error))?;
     area_value(scope, Area::circular(center, radius)).map_err(|error| area_error(scope, error))
 }
 
 /// Operation 2: whether an area contains a tile.
-fn area_contains<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let area = required_area(scope, args.get(1)).map_err(|error| area_error(scope, error))?;
-    let Some(tile) =
-        contains_tile(scope, args.get(2), "tile").map_err(|error| area_error(scope, error))?
+fn area_contains<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let area =
+        required_area(scope, &args.get(scope, 1)).map_err(|error| area_error(scope, error))?;
+    let Some(tile) = contains_tile(scope, &args.get(scope, 2), "tile")
+        .map_err(|error| area_error(scope, error))?
     else {
-        return Ok(v8::Boolean::new(scope, false).into());
+        return Ok(scope.bool(false));
     };
-    let live_center = live_center_of(scope, area, args.get(3))?;
-    Ok(v8::Boolean::new(scope, area.contains(tile, live_center)).into())
+    let live_center = live_center_of(scope, area, &args.get(scope, 3))?;
+    Ok(scope.bool(area.contains(tile, live_center)))
 }
 
 /// Operation 3: a random tile inside an area.
-fn area_random_tile<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let area = required_area(scope, args.get(1)).map_err(|error| area_error(scope, error))?;
-    let live_center = live_center_of(scope, area, args.get(2))?;
-    tile_value(scope, args.get(3), area.random_tile(live_center))
+fn area_random_tile<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let area =
+        required_area(scope, &args.get(scope, 1)).map_err(|error| area_error(scope, error))?;
+    let live_center = live_center_of(scope, area, &args.get(scope, 2))?;
+    tile_value(scope, &args.get(scope, 3), area.random_tile(live_center))
 }
 
 /// The live center a circular area reads from `value`; a rectangle reads none.
-fn live_center_of<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn live_center_of<'js>(
+    scope: &Scope<'js>,
     area: Area,
-    value: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, Option<Tile>> {
+    value: &Val<'js>,
+) -> JsResult<'js, Option<Tile>> {
     if !matches!(area, Area::Circular { .. }) {
         return Ok(None);
     }
@@ -245,11 +220,8 @@ fn live_center_of<'s>(
         .map_err(|error| area_error(scope, error))
 }
 
-fn area_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    area: Area,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let value = v8::Object::new(scope);
+fn area_value<'js>(scope: &Scope<'js>, area: Area) -> Result<Val<'js>, String> {
+    let value = scope.new_object().map_err(|_| "area object".to_string())?;
     match area {
         Area::Rectangular {
             min_x,
@@ -258,26 +230,26 @@ fn area_value<'s>(
             max_z,
             level,
         } => {
-            set_number_field(scope, value, "kind", RECTANGULAR)?;
-            set_number_field(scope, value, "minX", min_x)?;
-            set_number_field(scope, value, "maxX", max_x)?;
-            set_number_field(scope, value, "minZ", min_z)?;
-            set_number_field(scope, value, "maxZ", max_z)?;
-            set_number_field(scope, value, "level", level)?;
+            set_number_field(scope, &value, "kind", RECTANGULAR)?;
+            set_number_field(scope, &value, "minX", min_x)?;
+            set_number_field(scope, &value, "maxX", max_x)?;
+            set_number_field(scope, &value, "minZ", min_z)?;
+            set_number_field(scope, &value, "maxZ", max_z)?;
+            set_number_field(scope, &value, "level", level)?;
         }
         Area::Circular { center, radius } => {
-            set_number_field(scope, value, "kind", CIRCULAR)?;
-            set_number_field(scope, value, "centerX", center.x)?;
-            set_number_field(scope, value, "centerZ", center.z)?;
-            set_number_field(scope, value, "level", center.level)?;
-            set_number_field(scope, value, "radius", radius)?;
+            set_number_field(scope, &value, "kind", CIRCULAR)?;
+            set_number_field(scope, &value, "centerX", center.x)?;
+            set_number_field(scope, &value, "centerZ", center.z)?;
+            set_number_field(scope, &value, "level", center.level)?;
+            set_number_field(scope, &value, "radius", radius)?;
         }
     }
-    Ok(value.into())
+    Ok(value.into_val())
 }
 
-fn required_area(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<Area, String> {
-    if value.is_null() || value.is_undefined() || !value.is_object() {
+fn required_area<'js>(scope: &Scope<'js>, value: &Val<'js>) -> Result<Area, String> {
+    if !value.is_object() {
         return Err("invalid area: expected an Area value".to_string());
     }
     let kind = required_number_field(scope, value, "area", "kind")?;
@@ -303,12 +275,8 @@ fn required_area(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Resul
     }
 }
 
-fn required_tile(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-    side: &str,
-) -> Result<Tile, String> {
-    if value.is_null() || value.is_undefined() || !value.is_object() {
+fn required_tile<'js>(scope: &Scope<'js>, value: &Val<'js>, side: &str) -> Result<Tile, String> {
+    if !value.is_object() {
         return Err(format!("invalid area: {side} must be a Tile-like object"));
     }
     Ok(Tile {
@@ -317,21 +285,19 @@ fn required_tile(
         level: required_number_field(scope, value, side, "level")?,
     })
 }
-fn contains_tile(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
+
+fn contains_tile<'js>(
+    scope: &Scope<'js>,
+    value: &Val<'js>,
     side: &str,
 ) -> Result<Option<Tile>, String> {
-    if value.is_null() || value.is_undefined() || !value.is_object() {
+    if !value.is_object() {
         return Err(format!("invalid area: {side} must be a Tile-like object"));
     }
     let Some(level_value) = optional_field(scope, value, "level")? else {
         return Ok(None);
     };
-    if !level_value.is_number() {
-        return Ok(None);
-    }
-    let Some(level) = level_value.number_value(scope) else {
+    let Some(level) = level_value.as_f64() else {
         return Ok(None);
     };
     Ok(Some(Tile {
@@ -341,68 +307,50 @@ fn contains_tile(
     }))
 }
 
-fn optional_field<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<v8::Value>,
+fn optional_field<'js>(
+    scope: &Scope<'js>,
+    value: &Val<'js>,
     name: &str,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
-    let obj = value
-        .to_object(scope)
-        .ok_or_else(|| "invalid area: not an object".to_string())?;
-    let key = v8::String::new(scope, name).ok_or_else(|| "area field name".to_string())?;
-    Ok(obj.get(scope, key.into()))
+) -> Result<Option<Val<'js>>, String> {
+    let obj = scope
+        .to_object(value)
+        .map_err(|_| "invalid area: not an object".to_string())?;
+    Ok(obj.get(scope, name).ok())
 }
 
-fn required_number_field(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
+fn required_number_field<'js>(
+    scope: &Scope<'js>,
+    value: &Val<'js>,
     side: &str,
     field: &str,
 ) -> Result<f64, String> {
-    let value = optional_field(scope, value, field)?
-        .ok_or_else(|| format!("invalid area: {side}.{field} must be a number"))?;
-    if !value.is_number() {
-        return Err(format!("invalid area: {side}.{field} must be a number"));
-    }
-    value
-        .number_value(scope)
+    optional_field(scope, value, field)?
+        .and_then(|field_value| field_value.as_f64())
         .ok_or_else(|| format!("invalid area: {side}.{field} must be a number"))
 }
-fn required_number(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-    field: &str,
-) -> Result<f64, String> {
-    if !value.is_number() {
-        return Err(format!("invalid area: {field} must be a number"));
-    }
+
+fn required_number(value: &Val<'_>, field: &str) -> Result<f64, String> {
     value
-        .number_value(scope)
+        .as_f64()
         .ok_or_else(|| format!("invalid area: {field} must be a number"))
 }
 
-fn set_number_field(
-    scope: &mut v8::PinScope,
-    object: v8::Local<v8::Object>,
+fn set_number_field<'js>(
+    scope: &Scope<'js>,
+    object: &Obj<'js>,
     field: &str,
     value: f64,
 ) -> Result<(), String> {
-    let key = v8::String::new(scope, field).ok_or_else(|| "area field name".to_string())?;
-    let number = v8::Number::new(scope, value);
-    let set = object
-        .set(scope, key.into(), number.into())
-        .ok_or_else(|| format!("area field {field} set"))?;
-    if !set {
-        return Err(format!("area field {field} set"));
-    }
-    Ok(())
+    object
+        .set(scope, field, scope.num(value))
+        .map_err(|_| format!("area field {field} set"))
 }
 
-fn tile_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    constructor: v8::Local<'s, v8::Value>,
+fn tile_value<'js>(
+    scope: &Scope<'js>,
+    constructor: &Val<'js>,
     tile: Tile,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> JsResult<'js, Val<'js>> {
     let x = cb::num(scope, tile.x);
     let z = cb::num(scope, tile.z);
     let level = cb::num(scope, tile.level);

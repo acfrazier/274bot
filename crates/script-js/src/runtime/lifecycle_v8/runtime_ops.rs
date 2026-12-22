@@ -1,28 +1,15 @@
 use super::*;
 use script::surface::ScriptRuntimeSnapshot;
 
-pub(super) fn runtime_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = dispatch_runtime(scope, args);
-    cb::finish(scope, rv, result);
-}
-
-pub(super) fn dispatch_runtime<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let operation = args.get(0);
-    if !operation.is_string() {
-        return Err(cb::type_error(
-            scope,
-            "ScriptRunner runtime operation must be a string",
-        ));
-    }
-    let operation = operation.to_rust_string_lossy(scope);
-    runtime_op(scope, &operation, args.get(1), args.get(2))
+pub(super) fn runtime_callback<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let operation = args
+        .get(scope, 0)
+        .as_rust_string()
+        .ok_or_else(|| cb::type_error(scope, "ScriptRunner runtime operation must be a string"))?;
+    runtime_op(scope, &operation, args.get(scope, 1), args.get(scope, 2))
 }
 
 /// The facts one runtime operation reads: the registry state, the run's context and snapshot, and
@@ -53,20 +40,17 @@ impl RunFacts {
 
 /// One ScriptRunner runtime operation. `arg1` is the run generation the
 /// caller holds (a BigInt) when it holds one; `arg2` is a setter's value.
-pub(super) fn runtime_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn runtime_op<'js>(
+    scope: &mut Scope<'js>,
     operation: &str,
-    arg1: v8::Local<'s, v8::Value>,
-    arg2: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let facts = run_facts(scope, arg1)?;
+    arg1: Val<'js>,
+    arg2: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let facts = run_facts(scope, &arg1)?;
     run_status_op(scope, &facts, operation, arg1, arg2)
 }
 
-fn run_facts<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    arg1: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, RunFacts> {
+fn run_facts<'js>(scope: &mut Scope<'js>, arg1: &Val<'js>) -> JsResult<'js, RunFacts> {
     let state = state_for_scope(scope)
         .ok_or_else(|| cb::type_error(scope, "ScriptRunner runtime state is not installed"))?;
     let context = state.runtime_context.borrow().as_ref().map(Arc::clone);
@@ -101,15 +85,15 @@ fn run_facts<'s>(
 
 /// The queries about the run's state and context; any other operation goes on to
 /// `run_info_op`.
-fn run_status_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn run_status_op<'js>(
+    scope: &mut Scope<'js>,
     facts: &RunFacts,
     operation: &str,
-    arg1: v8::Local<'s, v8::Value>,
-    arg2: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    arg1: Val<'js>,
+    arg2: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     match operation {
-        "hasContext" => Ok(v8::Boolean::new(scope, facts.context.is_some()).into()),
+        "hasContext" => Ok(scope.bool(facts.context.is_some())),
         "contextView" => context_view(scope, &facts.state, facts.generation()),
         "activeContext" => active_context(scope, facts),
         "activeEvent" => active_event(scope, facts),
@@ -123,35 +107,29 @@ fn run_status_op<'s>(
         }
         "active" => {
             let active = facts.generation_matches && facts.is_live();
-            Ok(v8::Boolean::new(scope, active).into())
+            Ok(scope.bool(active))
         }
         "aborted" => {
             let aborted = !facts.generation_matches || facts.run_state.aborted();
-            Ok(v8::Boolean::new(scope, aborted).into())
+            Ok(scope.bool(aborted))
         }
         _ => run_info_op(scope, facts, operation, arg1, arg2),
     }
 }
 
 /// The run's context view while the run is live, else `null`.
-fn active_context<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    facts: &RunFacts,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn active_context<'js>(scope: &mut Scope<'js>, facts: &RunFacts) -> JsResult<'js, Val<'js>> {
     if facts.is_live() {
         context_view(scope, &facts.state, facts.generation())
     } else {
-        Ok(v8::null(scope).into())
+        Ok(scope.null())
     }
 }
 
 /// The posted active event, when the caller's generation names the run; else `null`.
-fn active_event<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    facts: &RunFacts,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn active_event<'js>(scope: &mut Scope<'js>, facts: &RunFacts) -> JsResult<'js, Val<'js>> {
     if facts.requested_generation.is_none() || !facts.generation_matches {
-        Ok(v8::null(scope).into())
+        Ok(scope.null())
     } else {
         posted_active_event(scope)
     }
@@ -159,17 +137,17 @@ fn active_event<'s>(
 
 /// The reads of the run's stop reason, source, hold and metadata, and of the current activity;
 /// any other operation goes on to `run_control_op`.
-fn run_info_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn run_info_op<'js>(
+    scope: &mut Scope<'js>,
     facts: &RunFacts,
     operation: &str,
-    arg1: v8::Local<'s, v8::Value>,
-    arg2: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    arg1: Val<'js>,
+    arg2: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     match operation {
         "isBotManifest" => {
-            let is_manifest = is_bot_manifest(scope, arg1)?;
-            Ok(v8::Boolean::new(scope, is_manifest).into())
+            let is_manifest = is_bot_manifest(scope, &arg1)?;
+            Ok(scope.bool(is_manifest))
         }
         "stopReason" => Ok(text_or_null(scope, stop_reason_text(facts))),
         "watchdogHold" => {
@@ -190,8 +168,8 @@ fn run_info_op<'s>(
         }
         "meta" => runtime_metadata(scope, &facts.state, facts.context.as_ref()),
         "activityId" => Ok(match lineage_v8::current_activity_id(scope) {
-            Some(id) => v8::BigInt::new_from_u64(scope, id.0).into(),
-            None => v8::null(scope).into(),
+            Some(id) => scope.big_int_u64(id.0)?,
+            None => scope.null(),
         }),
         _ => run_control_op(scope, facts, operation, arg1, arg2),
     }
@@ -199,17 +177,17 @@ fn run_info_op<'s>(
 
 /// The operations that change the run: a stop request, the watchdog hold, pause, resume, and the
 /// waits of the current activity.
-fn run_control_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn run_control_op<'js>(
+    scope: &mut Scope<'js>,
     facts: &RunFacts,
     operation: &str,
-    arg1: v8::Local<'s, v8::Value>,
-    arg2: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    arg1: Val<'js>,
+    arg2: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     match operation {
         "requestStop" => {
             request_clean_stop(scope, &facts.state, arg1, arg2)?;
-            Ok(v8::undefined(scope).into())
+            Ok(scope.undefined())
         }
         "setWatchdogHold" => set_watchdog_hold(scope, facts, arg2),
         "pause" => {
@@ -217,14 +195,14 @@ fn run_control_op<'s>(
                 .context
                 .as_ref()
                 .is_some_and(|context| context.request_pause());
-            Ok(v8::Boolean::new(scope, paused).into())
+            Ok(scope.bool(paused))
         }
         "resume" => {
             let resumed = facts
                 .context
                 .as_ref()
                 .is_some_and(|context| context.request_resume());
-            Ok(v8::Boolean::new(scope, resumed).into())
+            Ok(scope.bool(resumed))
         }
         "abortWaiters" => abort_active_waiters(scope, facts),
         _ => Err(cb::type_error(
@@ -255,47 +233,41 @@ fn clean_stop_reason(facts: &RunFacts) -> Option<String> {
 }
 
 /// The text as a string value, or `null` when there is none.
-fn text_or_null<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    text: Option<String>,
-) -> v8::Local<'s, v8::Value> {
+fn text_or_null<'js>(scope: &mut Scope<'js>, text: Option<String>) -> Val<'js> {
     match text {
         Some(text) => cb::string(scope, &text),
-        None => v8::null(scope).into(),
+        None => scope.null(),
     }
 }
 
 /// `setWatchdogHold`: sets the run's watchdog hold to the string `value`, or clears it for `null`.
 /// `false` when the caller's generation does not name the run.
-fn set_watchdog_hold<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn set_watchdog_hold<'js>(
+    scope: &mut Scope<'js>,
     facts: &RunFacts,
-    value: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    value: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let Some(context) = facts
         .context
         .as_ref()
         .filter(|_| facts.requested_generation.is_some() && facts.generation_matches)
     else {
-        return Ok(v8::Boolean::new(scope, false).into());
+        return Ok(scope.bool(false));
     };
     let hold = if value.is_null_or_undefined() {
         None
     } else {
-        Some(cb::to_string(scope, value)?)
+        Some(cb::to_string(scope, &value)?)
     };
     context.set_watchdog_hold(hold);
-    Ok(v8::Boolean::new(scope, true).into())
+    Ok(scope.bool(true))
 }
 
 /// `abortWaiters`: rejects the waits of the current activity, or every wait of an aborted run
 /// when no activity is current.
-fn abort_active_waiters<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    facts: &RunFacts,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn abort_active_waiters<'js>(scope: &mut Scope<'js>, facts: &RunFacts) -> JsResult<'js, Val<'js>> {
     if !facts.generation_matches {
-        return Ok(v8::undefined(scope).into());
+        return Ok(scope.undefined());
     }
     let target = match lineage_v8::current_activity_id(scope) {
         Some(id) => WaiterScope::Activity(id),
@@ -305,20 +277,20 @@ fn abort_active_waiters<'s>(
     abort_waiters(scope, target, None)
 }
 
-pub(super) fn runtime_metadata<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn runtime_metadata<'js>(
+    scope: &mut Scope<'js>,
     state: &RegistryState,
     context: Option<&Arc<ScriptRuntimeContext>>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> JsResult<'js, Val<'js>> {
     let Some(identity) = context.and_then(|context| context.snapshot().source_identity) else {
-        return Ok(v8::null(scope).into());
+        return Ok(scope.null());
     };
     let index = identity
         .strip_prefix("catalog:")
         .and_then(|name| state.by_name.borrow().get(name).copied())
         .or_else(|| state.by_origin.borrow().get(&identity).copied());
     let Some(index) = index else {
-        return Ok(v8::null(scope).into());
+        return Ok(scope.null());
     };
     let entries = state.entries.borrow();
     let Some(entry) = entries.get(index) else {
@@ -327,5 +299,5 @@ pub(super) fn runtime_metadata<'s>(
             "ScriptRegistry index is inconsistent",
         ));
     };
-    Ok(v8::Local::new(scope, &entry.metadata).into())
+    Ok(entry.metadata.open(scope))
 }

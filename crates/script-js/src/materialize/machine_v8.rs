@@ -1,52 +1,66 @@
-//! V8 marshalling for the step-machine host (`crate::machine`).
+//! JavaScript marshalling for the step-machine host (`crate::machine`).
 //!
-//! - `__rs2b0t_machine_start(family, args, hooks)` holds the family's
-//!   declared callbacks off `hooks`, begins the machine and returns its
-//!   start envelope.
-//! - `__rs2b0t_machine_take(handle)` is the parked wait's poll
-//!   (`undefined` while the machine runs).
-//! - [`step`] is the isolate thread's per-tick step, with script callbacks
-//!   invoked through the one callback path (`callback_v8`), each followed
-//!   by a microtask checkpoint; a kick polls the callback promise without
-//!   draining unrelated queued microtasks. A promise still pending is
-//!   held and its state polled.
-//! - [`resume_callbacks`] runs after the tick's pump; [`settle_waits`]
-//!   then resolves awaits for rows that ended in the same tick
-//!   (`__rs2b0t_settle_machines`).
+//! `__rs2b0t_machine_start(family, args, hooks)` holds the family's declared
+//! callbacks, begins the machine and returns its start envelope. The parked
+//! wait polls `__rs2b0t_machine_take(handle)` (`undefined` while running).
+//! A tick drains microtasks after each callback; a kick only polls its own
+//! promise, leaving unrelated microtasks for the caller's checkpoint.
 //!
-//! Nothing here sends to the host: machine ops join the tick's
-//! InteractReq batch in Rust.
+//! Nothing here sends to the host: machine ops join the tick's InteractReq
+//! batch in Rust.
 
-use super::callback_v8::{self, Callback, HeldCallback, Throw};
+use super::{callback_v8 as cb, chatbox_v8 as chatbox, lineage_v8 as lineage};
+use crate::js_engine::{
+    from_js, to_js, CallArgs, JsResult, PromiseState, RootFn, RootPromise, RootVal, Scope, Throw,
+    Val,
+};
 use crate::machine::{self, Called, Hook, Outcome, Pending, Reply, Started, Take, Thrown};
-use crate::materialize::value_v8;
-use crate::runtime::v8_runtime::{JsError, Runtime};
+use crate::runtime::v8_runtime::{error_message, exception_message, JsError, Runtime};
+use cb::{Callback, HeldCallback};
 use serde_json::Value;
-use std::cell::RefCell;
 use std::rc::Rc;
 
 mod value_objects;
-use value_objects::{value_to_v8, ValueShapes};
+use value_objects::machine_value;
+
+/// The host polls callback promises itself. Mark future rejections handled
+/// before a checkpoint can report them as uncaught, without consulting a
+/// script's replacement `promise.catch` or `promise.then`.
+struct PromiseObserver(RootFn);
+
+impl PromiseObserver {
+    fn new(scope: &mut Scope<'_>) -> Option<Self> {
+        let observe = scope
+            .eval(
+                "((then, ignore) => promise => then(promise, undefined, ignore))\
+                 (Function.call.bind(Promise.prototype.then), () => {})",
+            )
+            .ok()?
+            .as_fn()?;
+        Some(Self(RootFn::new(scope, observe)))
+    }
+}
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    runtime.set_slot(Rc::new(RefCell::new(ValueShapes::default())));
-    callback_v8::install(runtime, "__rs2b0t_machine_start", start_callback)?;
+    let observer = runtime
+        .with_scope(PromiseObserver::new)
+        .ok_or("machine promise observer")?;
+    if !runtime.set_slot(Rc::new(observer)) {
+        return Err("machine promise observer already installed".into());
+    }
+    cb::install(runtime, "__rs2b0t_machine_start", start_callback)?;
     #[cfg(feature = "test-hooks")]
-    callback_v8::install(runtime, "__rs2b0t_test_machine_host", test_host_callback)?;
-    callback_v8::install(runtime, "__rs2b0t_machine_take", take_callback)
+    cb::install(runtime, "__rs2b0t_test_machine_host", test_host_callback)?;
+    cb::install(runtime, "__rs2b0t_machine_take", take_callback)
 }
 
 /// Test seam: the machine host as JSON text, for the seat page tests.
 #[cfg(feature = "test-hooks")]
-fn test_host_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    _args: v8::FunctionCallbackArguments<'s>,
-    mut rv: v8::ReturnValue,
-) {
-    let text = machine::test_host_report().to_string();
-    if let Some(value) = v8::String::new(scope, &text) {
-        rv.set(value.into());
-    }
+fn test_host_callback<'js>(
+    scope: &mut Scope<'js>,
+    _args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    scope.string(&machine::test_host_report().to_string())
 }
 
 /// Step every live machine once, before the tick's other JS. `claimed`
@@ -54,6 +68,7 @@ fn test_host_callback<'s>(
 pub(crate) fn step(runtime: &mut Runtime, claimed: &dyn Fn() -> bool) {
     machine::step(&mut RuntimeJs { runtime, claimed });
 }
+
 /// Re-evaluate opted-in machines against a changed snapshot without advancing
 /// the tick or resetting their callback budget.
 pub(crate) fn snapshot_step(
@@ -94,16 +109,13 @@ pub(crate) fn settle_waits(
     claimed: &dyn Fn() -> bool,
 ) -> Result<(), JsError> {
     if machine::any_settled() && !claimed() {
-        super::lineage_v8::call_global::<()>(runtime, "__rs2b0t_settle_machines", ())?;
+        lineage::call_global::<()>(runtime, "__rs2b0t_settle_machines", ())?;
     }
     Ok(())
 }
 
-/// Settle only the awaits of outcomes whose seat terminal is above
-/// `release_floor`: the terminals the seat published after the last accepted
-/// seat answer dispatch. The handle list lives on the stack; the JS array of
-/// it exists only when a terminal qualifies (once per ended request, not per
-/// wake), and the shim re-parks every other machine wait without taking it.
+/// Settle only awaits whose seat terminal was published after the last
+/// accepted seat answer dispatch. The shim re-parks all other waits.
 pub(crate) fn settle_waits_seat(
     runtime: &mut Runtime,
     release_floor: u64,
@@ -112,33 +124,25 @@ pub(crate) fn settle_waits_seat(
     let released = machine::settled_above(release_floor);
     let handles = released.as_slice();
     if !handles.is_empty() && !claimed() {
-        super::lineage_v8::call_global::<()>(runtime, "__rs2b0t_settle_machines", (handles,))?;
+        lineage::call_global::<()>(runtime, "__rs2b0t_settle_machines", (handles,))?;
     }
     Ok(())
 }
 
-fn start_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    super::lineage_v8::assert_guarded(scope);
-    let parent = match super::lineage_v8::resolve_lineage(scope) {
-        super::lineage_v8::Lineage::Root => None,
-        super::lineage_v8::Lineage::Token(handle) => Some(handle),
-        super::lineage_v8::Lineage::Foreign => {
-            let reason = callback_v8::string(scope, "lineage carrier is not installed");
-            let envelope = envelope(scope, "refused", "reason", reason);
-            return callback_v8::finish(scope, rv, envelope);
+fn start_callback<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    lineage::assert_guarded(scope);
+    let parent = match lineage::resolve_lineage(scope) {
+        lineage::Lineage::Root => None,
+        lineage::Lineage::Token(handle) => Some(handle),
+        lineage::Lineage::Foreign => {
+            let reason = scope.string("lineage carrier is not installed")?;
+            return envelope(scope, "refused", "reason", reason);
         }
     };
-    let family = args.get(0).to_rust_string_lossy(scope);
-    let hooks = match hold_hooks(scope, &family, args.get(2)) {
-        Ok(hooks) => hooks,
-        Err(throw) => return callback_v8::finish(scope, rv, Err(throw)),
-    };
+    let family = cb::to_string(scope, &args.get(scope, 0))?;
+    let hooks = hold_hooks(scope, &family, args.get(scope, 2))?;
     let at = js_queue_len(scope);
-    let started = match value_v8::from_v8::<Value>(scope, args.get(1)) {
+    let started = match from_js::<Value>(scope, args.get(scope, 1)) {
         Ok(value) => machine::start_with_parent(&family, value, hooks, at, parent),
         Err(e) => Started::Refused(format!("{family} arguments: {e}")),
     };
@@ -147,146 +151,85 @@ fn start_callback<'s>(
             machine::kick(*handle, &mut ScopeJs { scope });
         }
     }
-    let envelope = started_envelope(scope, started);
-    callback_v8::finish(scope, rv, envelope);
-}
-
-/// The envelope a start reports: running with its handle, settled with its
-/// outcome, or refused with its reason.
-fn started_envelope<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    started: Started,
-) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
     match started {
-        Started::Running(handle) => {
-            let handle = callback_v8::num(scope, handle as f64);
-            envelope(scope, "running", "handle", handle)
-        }
+        Started::Running(handle) => envelope(scope, "running", "handle", scope.num(handle as f64)),
         Started::Settled(outcome) => outcome_envelope(scope, outcome),
-        Started::Refused(reason) => {
-            let reason = callback_v8::string(scope, &reason);
-            envelope(scope, "refused", "reason", reason)
-        }
+        Started::Refused(reason) => envelope(scope, "refused", "reason", scope.string(&reason)?),
     }
 }
 
-/// `hooks[name]` for each declared callback, read once now and called as
-/// `hooks.name(...)`. A family without callbacks never reads `hooks`.
-fn hold_hooks<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    family: &str,
-    hooks: v8::Local<'s, v8::Value>,
-) -> Result<Vec<Hook>, Throw<'s>> {
+/// Read each declared hook once and preserve `hooks` as its receiver. A
+/// family without callbacks never reads `hooks`.
+fn hold_hooks<'js>(scope: &Scope<'js>, family: &str, hooks: Val<'js>) -> JsResult<'js, Vec<Hook>> {
     let names = machine::callbacks_of(family).unwrap_or_default();
     let mut held = Vec::with_capacity(names.len());
     for &name in names {
-        let func = callback_v8::get(scope, hooks, name)?;
+        let func = cb::get(scope, &hooks, name)?;
         held.push(Hook {
             present: !func.is_null_or_undefined(),
-            callback: Callback::method(func, hooks, name).hold(scope),
+            callback: Callback::method(func, hooks.clone(), name).hold(scope),
         });
     }
     Ok(held)
 }
 
-fn take_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    super::lineage_v8::assert_guarded(scope);
-    let handle = args.get(0).number_value(scope).unwrap_or(0.0) as machine::Handle;
-    if let Take::Settled(outcome) = machine::take(handle) {
-        let envelope = outcome_envelope(scope, outcome);
-        callback_v8::finish(scope, rv, envelope);
+fn take_callback<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    lineage::assert_guarded(scope);
+    let handle = cb::number(scope, &args.get(scope, 0))? as machine::Handle;
+    match machine::take(handle) {
+        Take::Settled(outcome) => outcome_envelope(scope, outcome),
+        Take::Pending => Ok(scope.undefined()),
     }
 }
 
-fn outcome_envelope<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    outcome: Outcome,
-) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
+fn outcome_envelope<'js>(scope: &Scope<'js>, outcome: Outcome) -> JsResult<'js, Val<'js>> {
     match outcome {
-        Outcome::Done(value) => {
-            let value = value_to_v8(scope, &value, 0)
-                .map_err(|e| callback_v8::type_error(scope, &format!("machine value: {e}")))?;
-            envelope(scope, "done", "value", value)
-        }
-        Outcome::Refused(reason) => {
-            let reason = callback_v8::string(scope, &reason);
-            envelope(scope, "refused", "reason", reason)
-        }
+        Outcome::Done(value) => envelope(scope, "done", "value", machine_value(scope, &value, 0)?),
+        Outcome::Refused(reason) => envelope(scope, "refused", "reason", scope.string(&reason)?),
         Outcome::Failed(thrown) => {
             let error = match thrown.value() {
-                Some(value) => v8::Local::new(scope, value),
+                Some(value) => value.open(scope),
                 None if thrown.is_not_implemented() => {
-                    callback_v8::not_implemented_error(scope, thrown.message())
+                    cb::not_implemented_error(scope, thrown.message())
                 }
-                None => {
-                    let message = v8::String::new(scope, thrown.message())
-                        .unwrap_or_else(|| v8::String::empty(scope));
-                    v8::Exception::error(scope, message)
-                }
+                None => scope.new_error(thrown.message()),
             };
             envelope(scope, "failed", "error", error)
         }
-        Outcome::Aborted(why) => {
-            let reason = callback_v8::string(scope, why.as_str());
-            envelope(scope, "aborted", "reason", reason)
-        }
+        Outcome::Aborted(why) => envelope(scope, "aborted", "reason", scope.string(why.as_str())?),
     }
 }
 
 /// `{ kind, [field]: value }`.
-fn envelope<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn envelope<'js>(
+    scope: &Scope<'js>,
     kind: &str,
     field: &str,
-    value: v8::Local<'s, v8::Value>,
-) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let kind = callback_v8::string(scope, kind);
-    callback_v8::object(scope, &[("kind", kind), (field, value)])
+    value: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
+    cb::object(scope, &[("kind", scope.string(kind)?), (field, value)])
 }
 
 /// Length of `__rs2b0t_host.interact`: where machine ops sit in the tick
 /// batch relative to the rows JS queued.
-fn js_queue_len(scope: &mut v8::PinScope) -> usize {
-    let context = scope.get_current_context();
-    let global = context.global(scope);
-    let Some(host_key) = v8::String::new(scope, "__rs2b0t_host") else {
-        return 0;
-    };
-    let Some(host) = global
-        .get(scope, host_key.into())
-        .and_then(|host| host.to_object(scope))
-    else {
-        return 0;
-    };
-    let Some(interact_key) = v8::String::new(scope, "interact") else {
-        return 0;
-    };
-    let Some(rows) = host
-        .get(scope, interact_key.into())
-        .and_then(|rows| v8::Local::<v8::Object>::try_from(rows).ok())
-    else {
-        return 0;
-    };
-    let Some(length_key) = v8::String::new(scope, "length") else {
-        return 0;
-    };
-    rows.get(scope, length_key.into())
-        .filter(|length| length.is_number())
-        .and_then(|length| length.number_value(scope))
+fn js_queue_len(scope: &Scope<'_>) -> usize {
+    scope
+        .global()
+        .get(scope, "__rs2b0t_host")
+        .and_then(|host| cb::get(scope, &host, "interact"))
+        .and_then(|rows| cb::get(scope, &rows, "length"))
+        .ok()
+        .and_then(|length| length.as_f64())
         .filter(|length| (0.0..=u32::MAX as f64).contains(length) && length.fract() == 0.0)
         .map_or(0, |length| length as usize)
 }
 
 /// Drive a just-started row from the start callback's own scope.
-struct ScopeJs<'a, 's, 'i> {
-    scope: &'a mut v8::PinScope<'s, 'i>,
+struct ScopeJs<'a, 'js> {
+    scope: &'a mut Scope<'js>,
 }
 
-impl machine::Js for ScopeJs<'_, '_, '_> {
+impl machine::Js for ScopeJs<'_, '_> {
     fn queue_len(&mut self) -> usize {
         js_queue_len(self.scope)
     }
@@ -308,15 +251,14 @@ impl machine::Js for ScopeJs<'_, '_, '_> {
         poll_promise(self.scope, pending)
     }
 
-    /// A start runs inside the caller's own script call: join's claim is
-    /// checked when that call returns. A callback terminated inside the
-    /// kick ends the kick itself ([`machine::Called::Terminated`]).
+    /// The kick is still nested in the script call. Join's claim is checked
+    /// when that call returns; termination inside a hook ends the kick itself.
     fn claimed(&mut self) -> bool {
         false
     }
 
     fn game_messages_mark(&mut self) -> f64 {
-        super::chatbox_v8::native_mark(self.scope)
+        chatbox::native_mark(self.scope)
     }
 }
 
@@ -328,8 +270,7 @@ struct RuntimeJs<'r> {
 
 impl machine::Js for RuntimeJs<'_> {
     fn queue_len(&mut self) -> usize {
-        crate::runtime::v8_runtime::scope!(scope, self.runtime);
-        js_queue_len(scope)
+        self.runtime.with_scope(|scope| js_queue_len(scope))
     }
 
     fn call(&mut self, _hook: Option<&HeldCallback>, _args: &[Value]) -> Called {
@@ -342,10 +283,9 @@ impl machine::Js for RuntimeJs<'_> {
         hook: Option<&HeldCallback>,
         args: &[Value],
     ) -> Called {
-        let called = {
-            crate::runtime::v8_runtime::scope!(scope, self.runtime);
-            call_hook(scope, handle, hook, args, true)
-        };
+        let called = self
+            .runtime
+            .with_scope(|scope| call_hook(scope, handle, hook, args, true));
         match called {
             Called::Settled(_) | Called::Pending(_) if self.claimed() => Called::Terminated,
             called => called,
@@ -353,8 +293,8 @@ impl machine::Js for RuntimeJs<'_> {
     }
 
     fn poll(&mut self, pending: &Pending) -> Option<Reply> {
-        crate::runtime::v8_runtime::scope!(scope, self.runtime);
-        poll_promise(scope, pending)
+        self.runtime
+            .with_scope(|scope| poll_promise(scope, pending))
     }
 
     fn claimed(&mut self) -> bool {
@@ -362,25 +302,24 @@ impl machine::Js for RuntimeJs<'_> {
     }
 
     fn game_messages_mark(&mut self) -> f64 {
-        crate::runtime::v8_runtime::scope!(scope, self.runtime);
-        super::chatbox_v8::native_mark(scope)
+        self.runtime.with_scope(|scope| chatbox::native_mark(scope))
     }
 }
 
 fn call_hook(
-    scope: &mut v8::PinScope,
+    scope: &mut Scope<'_>,
     handle: machine::Handle,
     hook: Option<&HeldCallback>,
     args: &[Value],
     drain_microtasks: bool,
 ) -> Called {
-    if crate::runtime::engine::heap_exhausted(scope) {
+    if scope.is_heap_exhausted() || scope.is_interrupted() {
         return Called::Terminated;
     }
     let Some(hook) = hook else {
         return Called::Settled(Reply::Threw(Thrown::new("undeclared machine callback")));
     };
-    match super::lineage_v8::enter_hook(scope, handle, |scope| {
+    match lineage::enter_hook(scope, handle, |scope| {
         call_hook_inner(scope, hook, args, drain_microtasks)
     }) {
         Ok(called) => called,
@@ -390,123 +329,87 @@ fn call_hook(
 }
 
 fn call_hook_inner(
-    scope: &mut v8::PinScope,
+    scope: &mut Scope<'_>,
     hook: &HeldCallback,
     args: &[Value],
     drain_microtasks: bool,
 ) -> Called {
     let callback = hook.open(scope);
-    let argv = match hook_arguments(scope, args) {
-        Ok(argv) => argv,
-        Err(failure) => return Called::Settled(Reply::Threw(failure)),
-    };
-    let value = match callback.call(scope, &argv) {
-        Ok(value) => value,
-        Err(Throw::Value(exception)) => {
-            return settle_exception(scope, exception, drain_microtasks)
-        }
-        Err(Throw::Terminated) => return Called::Terminated,
-    };
-    let Ok(promise) = v8::Local::<v8::Promise>::try_from(value) else {
-        return settle_value(scope, value, drain_microtasks);
-    };
-    if let Some(noop) = v8::Function::new(
-        scope,
-        |_: &mut v8::PinScope, _: v8::FunctionCallbackArguments, _: v8::ReturnValue| {},
-    ) {
-        promise.catch(scope, noop);
-    }
-    if checkpoint_terminated(scope, drain_microtasks) {
-        return Called::Terminated;
-    }
-    Called::Pending(v8::Global::new(scope, promise))
-}
-
-/// The hook's arguments converted to V8 values, or the failure for the first
-/// one that does not convert.
-fn hook_arguments<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &[Value],
-) -> Result<Vec<v8::Local<'s, v8::Value>>, Thrown> {
     let mut argv = Vec::with_capacity(args.len());
     for arg in args {
-        match value_v8::to_v8(scope, arg) {
+        match to_js(scope, arg) {
             Ok(value) => argv.push(value),
-            Err(e) => return Err(Thrown::new(format!("callback argument: {e}"))),
+            Err(e) => {
+                return Called::Settled(Reply::Threw(Thrown::new(format!(
+                    "callback argument: {e}"
+                ))))
+            }
         }
     }
-    Ok(argv)
-}
-
-/// A hook call that threw: the termination checkpoint, then the thrown reply.
-fn settle_exception(
-    scope: &mut v8::PinScope,
-    exception: v8::Local<v8::Value>,
-    drain_microtasks: bool,
-) -> Called {
-    if checkpoint_terminated(scope, drain_microtasks) {
-        return Called::Terminated;
+    let result = callback.call(scope, &argv);
+    let promise = match &result {
+        Ok(value) => value.as_promise(),
+        Err(Throw::Value(_)) => None,
+        Err(Throw::Terminated) => return Called::Terminated,
+    };
+    if let Some(promise) = &promise {
+        match promise.state() {
+            PromiseState::Pending => {
+                let Some(observer) = scope
+                    .slot::<PromiseObserver>()
+                    .and_then(|f| f.0.open(scope))
+                else {
+                    return Called::Terminated;
+                };
+                match observer.call(scope, scope.undefined(), &[promise.clone().into_val()]) {
+                    Ok(_) => (),
+                    Err(Throw::Terminated) => return Called::Terminated,
+                    Err(Throw::Value(error)) => {
+                        return Called::Settled(Reply::Threw(thrown(scope, error)))
+                    }
+                }
+            }
+            PromiseState::Rejected => scope.withdraw_rejection(promise),
+            PromiseState::Fulfilled => (),
+        }
     }
-    Called::Settled(Reply::Threw(thrown(scope, exception)))
-}
-
-/// A hook call that returned a plain value: the termination checkpoint, then
-/// the settled reply.
-fn settle_value(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-    drain_microtasks: bool,
-) -> Called {
-    if checkpoint_terminated(scope, drain_microtasks) {
-        return Called::Terminated;
-    }
-    Called::Settled(settled_value(scope, value))
-}
-
-/// Optionally run the callback's microtasks, then report termination.
-///
-/// A tick step is the outermost JS, so it drains: an already-settled
-/// `await` answers in this call (N1(a)), and a continuation's terminate
-/// is visible. A kick is nested in the caller's turn; draining would run
-/// unrelated queued microtasks before the caller continues (M-187). The
-/// host still polls this callback's promise, so an already-fulfilled
-/// return settles without touching the rest of the queue. Inside a kick a
-/// continuation runs later, in the caller's microtasks, so its
-/// termination is not seen here. At the outermost level V8 consumes it;
-/// [`RuntimeJs`] reports that case from the host's halt flag.
-fn checkpoint_terminated(scope: &mut v8::PinScope, drain_microtasks: bool) -> bool {
+    // A tick drains even on a synchronous throw. A nested kick must not run
+    // unrelated queued jobs before the script that started it continues.
     if drain_microtasks {
         crate::runtime::v8_runtime::microtask_checkpoint(scope);
     }
-    scope.is_execution_terminating()
-}
-
-fn poll_promise(scope: &mut v8::PinScope, pending: &Pending) -> Option<Reply> {
-    let promise = v8::Local::new(scope, pending);
-    match promise.state() {
-        v8::PromiseState::Pending => None,
-        v8::PromiseState::Fulfilled => {
-            let value = promise.result(scope);
-            Some(settled_value(scope, value))
-        }
-        v8::PromiseState::Rejected => {
-            let reason = promise.result(scope);
-            Some(Reply::Threw(thrown(scope, reason)))
-        }
+    if scope.is_interrupted() || scope.is_heap_exhausted() {
+        return Called::Terminated;
+    }
+    if let Some(promise) = promise {
+        return Called::Pending(RootPromise::new(scope, promise));
+    }
+    match result {
+        Ok(value) => Called::Settled(settled_value(scope, value)),
+        Err(Throw::Value(exception)) => Called::Settled(Reply::Threw(thrown(scope, exception))),
+        Err(Throw::Terminated) => Called::Terminated,
     }
 }
 
-fn settled_value(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Reply {
-    match value_v8::from_v8::<Value>(scope, value) {
+fn poll_promise(scope: &Scope<'_>, pending: &Pending) -> Option<Reply> {
+    let Some(promise) = pending.open(scope) else {
+        return Some(Reply::Threw(Thrown::new("held machine promise lost")));
+    };
+    match promise.result(scope)? {
+        Ok(value) => Some(settled_value(scope, value)),
+        Err(reason) => Some(Reply::Threw(thrown(scope, reason))),
+    }
+}
+
+fn settled_value<'js>(scope: &Scope<'js>, value: Val<'js>) -> Reply {
+    match from_js::<Value>(scope, value) {
         Ok(value) => Reply::Value(value),
         Err(e) => Reply::Threw(Thrown::new(format!("callback result: {e}"))),
     }
 }
 
-/// The thrown value itself, with its message (`new Error('x')` → `x`,
-/// else V8's text).
-fn thrown(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Thrown {
-    let message = crate::runtime::v8_runtime::error_message(scope, value)
-        .unwrap_or_else(|| crate::runtime::v8_runtime::exception_message(scope, value));
-    Thrown::js(message, v8::Global::new(scope, value))
+/// Keep the thrown value itself, not just the host-facing message.
+fn thrown<'js>(scope: &Scope<'js>, value: Val<'js>) -> Thrown {
+    let message = error_message(scope, &value).unwrap_or_else(|| exception_message(scope, &value));
+    Thrown::js(message, RootVal::new(scope, value))
 }

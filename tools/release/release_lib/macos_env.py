@@ -96,7 +96,7 @@ def macos_allowlisted_env(source=None):
     return environment
 
 
-def native_build_environment(expect, root, target, platform, rusty_v8_archive=None):
+def native_build_environment(expect, root, target, platform):
     if platform == "macos":
         # Allowlist from empty (see macos_allowlisted_env); the worker's
         # own pinned keys below are the only other entries.
@@ -158,8 +158,4 @@ def native_build_environment(expect, root, target, platform, rusty_v8_archive=No
         environment["PATH"] = (
             str(Path.home() / ".cargo/bin") + os.pathsep + environment.get("PATH", "")
         )
-    if platform == "windows":
-        if not rusty_v8_archive:
-            raise ReleaseError("Windows build requires --rusty-v8-archive")
-        environment["RUSTY_V8_ARCHIVE"] = rusty_v8_archive
     return environment

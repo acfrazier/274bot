@@ -410,7 +410,7 @@ class ParameterTests(unittest.TestCase):
         self.assertIn("$PSDefaultParameterValues", decoded)
         self.assertNotIn("$ErrorActionPreference='Stop'", decoded)
 
-    def test_windows_only_environment_does_not_leak_to_macos(self):
+    def test_retired_rusty_v8_archive_env_is_stripped_from_all_platforms(self):
         expect = {
             "host_commit": "a" * 40,
             "client_commit": "b" * 40,
@@ -424,10 +424,10 @@ class ParameterTests(unittest.TestCase):
                 expect, Path("/inputs"), Path("/target"), "macos"
             )
             windows = release.native_build_environment(
-                expect, Path("/inputs"), Path("/target"), "windows", "windows.lib.gz"
+                expect, Path("/inputs"), Path("/target"), "windows"
             )
         self.assertNotIn("RUSTY_V8_ARCHIVE", mac)
-        self.assertEqual(windows["RUSTY_V8_ARCHIVE"], "windows.lib.gz")
+        self.assertNotIn("RUSTY_V8_ARCHIVE", windows)
 
     def test_tag_release_rustc_and_powershell_values_are_validated(self):
         release.validate_tag("0.1.9", "0.1.9")
@@ -615,17 +615,11 @@ class MacosBuildEnvironmentTests(unittest.TestCase):
                     "HOME": "/Users/builder",
                     "CARGO_HOME": "/Users/builder/.cargo",
                 }, clear=True):
-                    archive = (
-                        "/evidence/request/rusty-v8.tar.gz"
-                        if platform == "windows"
-                        else None
-                    )
                     environment = release.native_build_environment(
                         self.EXPECT,
                         Path("/inputs"),
                         target,
                         platform,
-                        rusty_v8_archive=archive,
                     )
                 self.assertEqual(
                     environment["CARGO_HOME"], str(target.parent / "cargo")
@@ -729,7 +723,6 @@ class BuildWorkerTests(unittest.TestCase):
                 worker_root=root,
                 commit="a" * 40,
                 platform=platform,
-                rusty_v8_archive="/unused" if platform == "windows" else None,
             )
             environment = {"PATH": str(shim_dir)}
             if os.name == "nt":
@@ -792,7 +785,6 @@ class BuildWorkerTests(unittest.TestCase):
                     worker_root=root,
                     commit="a" * 40,
                     platform="macos",
-                    rusty_v8_archive=None,
                     sign_identity="AABBCCDDEEFF",
                     app_profile="rs2b2t",
                     keychain=keychain,
@@ -2317,7 +2309,6 @@ class VerifiedCatalogTests(unittest.TestCase):
                 with self.subTest(platform=platform):
                     environment = release.native_build_environment(
                         expect, inputs, root / platform / "target", platform,
-                        rusty_v8_archive="v8.tar.gz" if platform == "windows" else None,
                     )
                     self.assertEqual(environment["BOT_VERIFIED_CATALOG"], expected.decode())
 
@@ -2923,7 +2914,6 @@ class Revision377BundlingTests(unittest.TestCase):
                     worker_root=str(worker),
                     commit=expect["host_commit"],
                     platform=platform,
-                    rusty_v8_archive="v8.a" if platform == "windows" else None,
                     sign_identity="Test Identity" if platform == "macos" else None,
                     app_profile="289" if platform == "macos" else None,
                     keychain=None,

@@ -201,7 +201,7 @@ pub(crate) trait Js {
 }
 
 /// A promise a script callback returned, held until it settles.
-pub(crate) type Pending = v8::Global<v8::Promise>;
+pub(crate) type Pending = crate::js_engine::RootPromise;
 
 pub(crate) enum Called {
     Settled(Reply),

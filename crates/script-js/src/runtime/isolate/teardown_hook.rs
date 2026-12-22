@@ -115,7 +115,7 @@ pub(super) fn arm_hook_deadline(
         return false;
     };
     runtime.cancel_terminate();
-    let handle = runtime.isolate().thread_safe_handle();
+    let handle = runtime.interrupt_handle();
     if super::supervisor::get()
         .and_then(|service| service.arm_hook(teardown.clone(), handle, deadline))
         .is_err()

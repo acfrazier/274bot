@@ -222,7 +222,7 @@ use std::cell::RefCell;
 pub(crate) use script::native::death::{near, normalized_radius};
 
 struct InstanceLatch {
-    instance: v8::Global<v8::Object>,
+    instance: crate::js_engine::RootObj,
     latch: RecoveryLatch,
 }
 
@@ -230,9 +230,9 @@ thread_local! {
     static LATCHES: RefCell<Vec<InstanceLatch>> = const { RefCell::new(Vec::new()) };
 }
 
-fn with_latch<'s, R>(
-    scope: &mut v8::PinScope<'s, '_>,
-    instance: v8::Local<'s, v8::Object>,
+fn with_latch<'js, R>(
+    scope: &crate::js_engine::Scope<'js>,
+    instance: &crate::js_engine::Obj<'js>,
     f: impl FnOnce(&mut RecoveryLatch) -> R,
 ) -> R {
     LATCHES.with(|latches| {
@@ -243,17 +243,20 @@ fn with_latch<'s, R>(
 }
 
 /// The entry for `instance`, registering a fresh latch the first time.
-fn latch_index<'s>(
+fn latch_index<'js>(
     latches: &mut Vec<InstanceLatch>,
-    scope: &mut v8::PinScope<'s, '_>,
-    instance: v8::Local<'s, v8::Object>,
+    scope: &crate::js_engine::Scope<'js>,
+    instance: &crate::js_engine::Obj<'js>,
 ) -> usize {
-    let found = latches
-        .iter()
-        .position(|entry| v8::Local::new(scope, &entry.instance).strict_equals(instance.into()));
+    let found = latches.iter().position(|entry| {
+        entry
+            .instance
+            .open(scope)
+            .is_some_and(|obj| obj.strict_equals(instance))
+    });
     found.unwrap_or_else(|| {
         latches.push(InstanceLatch {
-            instance: v8::Global::new(scope, instance),
+            instance: crate::js_engine::RootObj::new(scope, instance.clone()),
             latch: RecoveryLatch::default(),
         });
         latches.len() - 1
@@ -268,9 +271,9 @@ pub(crate) struct Observed {
 }
 
 /// `DeathRecovery.validate`'s first half: observe the posted chat for one task.
-pub(crate) fn observe<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    instance: v8::Local<'s, v8::Object>,
+pub(crate) fn observe<'js>(
+    scope: &crate::js_engine::Scope<'js>,
+    instance: &crate::js_engine::Obj<'js>,
 ) -> Observed {
     let (died, here, latched) = observed::with(|scene| observe_scene(scope, instance, scene));
     Observed {
@@ -279,9 +282,9 @@ pub(crate) fn observe<'s>(
     }
 }
 
-fn observe_scene<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    instance: v8::Local<'s, v8::Object>,
+fn observe_scene<'js>(
+    scope: &crate::js_engine::Scope<'js>,
+    instance: &crate::js_engine::Obj<'js>,
     scene: &observed::Scene,
 ) -> (bool, Option<Tile>, bool) {
     let session = scene.since_login();
@@ -305,14 +308,17 @@ fn due_while_idle(latched: bool) -> bool {
 }
 
 /// Frozen `this.died = false` (the caller then fires `onRecovered`).
-pub(crate) fn recover<'s>(scope: &mut v8::PinScope<'s, '_>, instance: v8::Local<'s, v8::Object>) {
+pub(crate) fn recover<'js>(
+    scope: &crate::js_engine::Scope<'js>,
+    instance: &crate::js_engine::Obj<'js>,
+) {
     with_latch(scope, instance, RecoveryLatch::recover);
 }
 
 /// `return this.died`, while no recovery run is live.
-pub(crate) fn due<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    instance: v8::Local<'s, v8::Object>,
+pub(crate) fn due<'js>(
+    scope: &crate::js_engine::Scope<'js>,
+    instance: &crate::js_engine::Obj<'js>,
 ) -> bool {
     due_while_idle(with_latch(scope, instance, |latch| latch.latched()))
 }

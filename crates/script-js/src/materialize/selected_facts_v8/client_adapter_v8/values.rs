@@ -3,23 +3,20 @@
 
 use super::*;
 
-pub(crate) fn new_object<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+/// A fresh object with every key of the shape defined, as `undefined`, in
+/// the shape's order.
+pub(crate) fn new_object<'js>(
+    scope: &Scope<'js>,
     shape: ClientAdapterObjectShape,
-) -> Result<v8::Local<'s, v8::Object>, String> {
-    let cache = crate::runtime::v8_runtime::slot::<RefCell<ClientAdapterObjectShapes>>(scope)
-        .ok_or_else(|| "ClientAdapter object shape cache is not installed".to_string())?;
-    let template = {
-        let cache = cache.borrow();
-        let template = cache
-            .templates
-            .get(shape as usize)
-            .ok_or_else(|| "ClientAdapter object shape index is invalid".to_string())?;
-        v8::Local::new(scope, template)
-    };
-    template
-        .new_instance(scope)
-        .ok_or_else(|| "ClientAdapter object allocation failed".to_string())
+) -> JsResult<'js, Obj<'js>> {
+    let fields = OBJECT_SHAPE_FIELDS
+        .get(shape as usize)
+        .ok_or_else(|| fail(scope, "ClientAdapter object shape index is invalid"))?;
+    let object = scope.new_object()?;
+    for field in *fields {
+        object.create_data_property(scope, field, scope.undefined())?;
+    }
+    Ok(object)
 }
 
 /// JavaScript `String.prototype.trim` whitespace: WhiteSpace and LineTerminator.
@@ -40,298 +37,249 @@ pub(super) fn is_js_space(c: char) -> bool {
     )
 }
 
-pub(super) fn json_null<'s>(scope: &mut v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Value> {
-    v8::null(scope).into()
-}
-
-pub(super) fn world_tile<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    snapshot: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let context = scope.get_current_context();
-    let global: v8::Local<v8::Value> = context.global(scope).into();
-    let host = property(scope, global, "__rs2b0t_host")?;
-    let tile = property(scope, host, "tile")?;
-    if !tile.is_null() && !tile.is_undefined() {
+pub(super) fn world_tile<'js>(scope: &Scope<'js>, snapshot: &Val<'js>) -> JsResult<'js, Val<'js>> {
+    let host = property(scope, &scope.global().into_val(), "__rs2b0t_host")?;
+    let tile = property(scope, &host, "tile")?;
+    if !tile.is_null_or_undefined() {
         return Ok(tile);
     }
     let tile = property(scope, snapshot, "here")?;
-    if tile.is_null() || tile.is_undefined() {
-        Ok(v8::null(scope).into())
+    if tile.is_null_or_undefined() {
+        Ok(scope.null())
     } else {
         Ok(tile)
     }
 }
 
-pub(super) fn property<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
+pub(super) fn property<'js>(
+    scope: &Scope<'js>,
+    value: &Val<'js>,
     key: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    if value.is_null() || value.is_undefined() {
-        return Ok(v8::undefined(scope).into());
+) -> JsResult<'js, Val<'js>> {
+    if value.is_null_or_undefined() {
+        return Ok(scope.undefined());
     }
-    let object = value.to_object(scope).ok_or_else(|| PENDING.to_string())?;
-    let key = v8_str(scope, key)?;
-    object.get(scope, key).ok_or_else(|| PENDING.to_string())
+    scope.to_object(value)?.get(scope, key)
 }
 
-pub(super) fn array(value: v8::Local<v8::Value>) -> Option<v8::Local<v8::Array>> {
-    v8::Local::<v8::Array>::try_from(value).ok()
+pub(super) fn array<'js>(value: &Val<'js>) -> Option<Arr<'js>> {
+    value.as_arr()
 }
 
-pub(super) fn array_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    index: u32,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let Some(array) = array(value) else {
-        return Ok(v8::undefined(scope).into());
-    };
-    array
-        .get_index(scope, index)
-        .ok_or_else(|| PENDING.to_string())
+pub(super) fn array_value<'js>(
+    scope: &Scope<'js>,
+    value: &Val<'js>,
+    index: usize,
+) -> JsResult<'js, Val<'js>> {
+    match array(value) {
+        Some(array) => array.get(scope, index),
+        None => Ok(scope.undefined()),
+    }
 }
 
-pub(super) fn empty_array<'s>(scope: &mut v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Array> {
-    v8::Array::new(scope, 0)
+pub(super) fn empty_array<'js>(scope: &Scope<'js>) -> JsResult<'js, Arr<'js>> {
+    scope.new_array()
 }
 
-pub(super) fn set_i32(
-    scope: &mut v8::PinScope<'_, '_>,
-    object: v8::Local<v8::Object>,
+pub(super) fn set_i32<'js>(
+    scope: &Scope<'js>,
+    object: &Obj<'js>,
     key: &str,
     value: i32,
-) {
-    let value = v8::Integer::new(scope, value);
-    set_key(scope, object, key, value.into());
+) -> JsResult<'js, ()> {
+    set_key(scope, object, key, scope.int(value))
 }
 
-pub(super) fn set_bool(
-    scope: &mut v8::PinScope<'_, '_>,
-    object: v8::Local<v8::Object>,
+pub(super) fn set_bool<'js>(
+    scope: &Scope<'js>,
+    object: &Obj<'js>,
     key: &str,
     value: bool,
-) {
-    let value = v8::Boolean::new(scope, value);
-    set_key(scope, object, key, value.into());
+) -> JsResult<'js, ()> {
+    set_key(scope, object, key, scope.bool(value))
 }
 
-pub(super) fn set_number(
-    scope: &mut v8::PinScope<'_, '_>,
-    object: v8::Local<v8::Object>,
+pub(super) fn set_number<'js>(
+    scope: &Scope<'js>,
+    object: &Obj<'js>,
     key: &str,
     value: f64,
-) {
-    let value = v8::Number::new(scope, value);
-    set_key(scope, object, key, value.into());
+) -> JsResult<'js, ()> {
+    set_key(scope, object, key, scope.num(value))
 }
 
-pub(super) fn number_property<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    object: v8::Local<'s, v8::Value>,
+pub(super) fn number_property<'js>(
+    scope: &Scope<'js>,
+    object: &Val<'js>,
     key: &str,
     fallback: i32,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+) -> JsResult<'js, Val<'js>> {
     let value = property(scope, object, key)?;
-    let value = js_i32(scope, value)?.unwrap_or(fallback);
-    Ok(v8::Integer::new(scope, value).into())
+    Ok(scope.int(js_i32(&value).unwrap_or(fallback)))
 }
 
-pub(super) fn bool_property<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    object: v8::Local<'s, v8::Value>,
+pub(super) fn bool_property<'js>(
+    scope: &Scope<'js>,
+    object: &Val<'js>,
     key: &str,
-) -> Result<bool, String> {
+) -> JsResult<'js, bool> {
     Ok(property(scope, object, key)?.is_true())
 }
 
-pub(super) fn bool_property_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    object: v8::Local<'s, v8::Value>,
+pub(super) fn bool_property_value<'js>(
+    scope: &Scope<'js>,
+    object: &Val<'js>,
     key: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let value = bool_property(scope, object, key)?;
-    Ok(v8::Boolean::new(scope, value).into())
+) -> JsResult<'js, Val<'js>> {
+    Ok(scope.bool(bool_property(scope, object, key)?))
 }
 
-pub(super) fn string_property<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    object: v8::Local<'s, v8::Value>,
+pub(super) fn string_property<'js>(
+    scope: &Scope<'js>,
+    object: &Val<'js>,
     key: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+) -> JsResult<'js, Val<'js>> {
     let value = property(scope, object, key)?;
     if value.is_string() {
         Ok(value)
     } else {
-        Ok(v8::String::empty(scope).into())
+        scope.string("")
     }
 }
 
-pub(super) fn nullable_string_property<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    object: v8::Local<'s, v8::Value>,
+pub(super) fn nullable_string_property<'js>(
+    scope: &Scope<'js>,
+    object: &Val<'js>,
     key: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+) -> JsResult<'js, Val<'js>> {
     let value = property(scope, object, key)?;
     if value.is_string() {
         Ok(value)
     } else {
-        Ok(v8::null(scope).into())
+        Ok(scope.null())
     }
 }
 
-pub(super) fn copy_string_array<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    source: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(super) fn copy_string_array<'js>(
+    scope: &Scope<'js>,
+    source: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let Some(source) = array(source) else {
-        return Ok(empty_array(scope).into());
+        return Ok(empty_array(scope)?.into_val());
     };
-    let output = v8::Array::new(scope, source.length() as i32);
-    for index in 0..source.length() {
-        let item = source
-            .get_index(scope, index)
-            .ok_or_else(|| PENDING.to_string())?;
+    let output = scope.new_array()?;
+    for index in 0..source.len() {
+        let item = source.get(scope, index)?;
         let copied = if item.is_string() {
             item
         } else {
-            v8::String::empty(scope).into()
+            scope.string("")?
         };
-        output
-            .set_index(scope, index, copied)
-            .ok_or_else(|| PENDING.to_string())?;
+        output.set(scope, index, copied)?;
     }
-    Ok(output.into())
+    Ok(output.into_val())
 }
 
-pub(super) fn copy_any_array<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    source: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(super) fn copy_any_array<'js>(
+    scope: &Scope<'js>,
+    source: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let Some(source) = array(source) else {
-        return Ok(empty_array(scope).into());
+        return Ok(empty_array(scope)?.into_val());
     };
-    let output = v8::Array::new(scope, source.length() as i32);
-    for index in 0..source.length() {
-        let value = source
-            .get_index(scope, index)
-            .ok_or_else(|| PENDING.to_string())?;
-        output
-            .set_index(scope, index, value)
-            .ok_or_else(|| PENDING.to_string())?;
+    let output = scope.new_array()?;
+    for index in 0..source.len() {
+        output.set(scope, index, source.get(scope, index)?)?;
     }
-    Ok(output.into())
+    Ok(output.into_val())
 }
 
-pub(super) fn item_rows_property<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    object: v8::Local<'s, v8::Value>,
+pub(super) fn item_rows_property<'js>(
+    scope: &Scope<'js>,
+    object: &Val<'js>,
     key: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+) -> JsResult<'js, Val<'js>> {
     let source = property(scope, object, key)?;
-    item_rows(scope, source)
+    item_rows(scope, &source)
 }
 
-pub(super) fn string_array_property<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    object: v8::Local<'s, v8::Value>,
+pub(super) fn string_array_property<'js>(
+    scope: &Scope<'js>,
+    object: &Val<'js>,
     key: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+) -> JsResult<'js, Val<'js>> {
     let source = property(scope, object, key)?;
-    copy_string_array(scope, source)
+    copy_string_array(scope, &source)
 }
 
-pub(super) fn tile_object<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn tile_object<'js>(
+    scope: &Scope<'js>,
     x: i32,
     z: i32,
     level: i32,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+) -> JsResult<'js, Val<'js>> {
     let object = new_object(scope, ClientAdapterObjectShape::Tile)?;
-    set_i32(scope, object, "x", x);
-    set_i32(scope, object, "z", z);
-    set_i32(scope, object, "level", level);
-    Ok(object.into())
+    set_i32(scope, &object, "x", x)?;
+    set_i32(scope, &object, "z", z)?;
+    set_i32(scope, &object, "level", level)?;
+    Ok(object.into_val())
 }
 
-pub(super) fn concat_arrays<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    left: v8::Local<'s, v8::Value>,
-    right: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let left = array(left).unwrap_or_else(|| empty_array(scope));
-    let right = array(right).unwrap_or_else(|| empty_array(scope));
-    let output = v8::Array::new(scope, (left.length() + right.length()) as i32);
-    for index in 0..left.length() {
-        let value = left
-            .get_index(scope, index)
-            .ok_or_else(|| PENDING.to_string())?;
-        output
-            .set_index(scope, index, value)
-            .ok_or_else(|| PENDING.to_string())?;
+pub(super) fn concat_arrays<'js>(
+    scope: &Scope<'js>,
+    left: &Val<'js>,
+    right: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let output = scope.new_array()?;
+    let mut at = 0;
+    for source in [left, right] {
+        let Some(source) = array(source) else {
+            continue;
+        };
+        for index in 0..source.len() {
+            output.set(scope, at, source.get(scope, index)?)?;
+            at += 1;
+        }
     }
-    for index in 0..right.length() {
-        let value = right
-            .get_index(scope, index)
-            .ok_or_else(|| PENDING.to_string())?;
-        output
-            .set_index(scope, left.length() + index, value)
-            .ok_or_else(|| PENDING.to_string())?;
-    }
-    Ok(output.into())
+    Ok(output.into_val())
 }
 
-pub(super) fn trim_string(scope: &mut v8::PinScope<'_, '_>, value: v8::Local<v8::Value>) -> String {
-    if value.is_string() {
-        value.to_rust_string_lossy(scope).trim().to_string()
-    } else {
-        String::new()
-    }
+pub(super) fn trim_string(value: &Val<'_>) -> String {
+    value
+        .as_rust_string()
+        .map(|text| text.trim().to_string())
+        .unwrap_or_default()
 }
 
-pub(super) fn js_number(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-) -> Result<f64, String> {
-    value.number_value(scope).ok_or_else(|| PENDING.to_string())
+pub(super) fn js_number<'js>(scope: &Scope<'js>, value: &Val<'js>) -> JsResult<'js, f64> {
+    cb::number(scope, value)
 }
 
-pub(super) fn integer_at<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    source: v8::Local<'s, v8::Value>,
+pub(super) fn integer_at<'js>(
+    scope: &Scope<'js>,
+    source: &Val<'js>,
     index: u32,
-) -> Result<Option<i32>, String> {
+) -> JsResult<'js, Option<i32>> {
     let value = indexed_value(scope, source, index)?;
-    js_i32(scope, value)
+    Ok(js_i32(&value))
 }
 
-pub(super) fn indexed_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    source: v8::Local<'s, v8::Value>,
+/// `source[index]` of an array or a typed array (the posted grids); anything
+/// else reads `undefined`.
+pub(super) fn indexed_value<'js>(
+    scope: &Scope<'js>,
+    source: &Val<'js>,
     index: u32,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    if let Some(source) = array(source) {
-        return source
-            .get_index(scope, index)
-            .ok_or_else(|| PENDING.to_string());
+) -> JsResult<'js, Val<'js>> {
+    if source.is_object() {
+        return scope.to_object(source)?.get_index(scope, index);
     }
-    if source.is_array_buffer_view() {
-        let source = source.to_object(scope).ok_or_else(|| PENDING.to_string())?;
-        return source
-            .get_index(scope, index)
-            .ok_or_else(|| PENDING.to_string());
-    }
-    Ok(v8::undefined(scope).into())
+    Ok(scope.undefined())
 }
 
-pub(super) fn point_object<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    x: i32,
-    y: i32,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(super) fn point_object<'js>(scope: &Scope<'js>, x: i32, y: i32) -> JsResult<'js, Val<'js>> {
     let object = new_object(scope, ClientAdapterObjectShape::Point)?;
-    set_i32(scope, object, "x", x);
-    set_i32(scope, object, "y", y);
-    Ok(object.into())
+    set_i32(scope, &object, "x", x)?;
+    set_i32(scope, &object, "y", y)?;
+    Ok(object.into_val())
 }

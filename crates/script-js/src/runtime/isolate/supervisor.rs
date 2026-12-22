@@ -2,7 +2,7 @@
 //! Only finished OS threads are joined. A timeout never releases a live thread.
 
 use super::teardown::{run_deadline, DeadlineKind, ExecutionInterrupt, Teardown};
-use super::{LoadIsolate, LoadIsolateError, JOIN_TIMEOUT};
+use super::{InterruptHandle, LoadIsolate, LoadIsolateError, JOIN_TIMEOUT};
 use script::surface::StopCompletion;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -15,7 +15,7 @@ const ISOLATE_CAP: usize = 128;
 
 struct Deadline {
     teardown: Arc<Mutex<Teardown>>,
-    handle: v8::IsolateHandle,
+    handle: InterruptHandle,
     at: Instant,
     kind: DeadlineKind,
 }
@@ -403,7 +403,7 @@ impl Supervisor {
     pub(super) fn arm_execution(
         &self,
         teardown: Arc<Mutex<Teardown>>,
-        handle: v8::IsolateHandle,
+        handle: InterruptHandle,
         id: u64,
         owner: ExecutionInterrupt,
         at: Instant,
@@ -433,7 +433,7 @@ impl Supervisor {
     pub(super) fn arm_hook(
         &self,
         teardown: Arc<Mutex<Teardown>>,
-        handle: v8::IsolateHandle,
+        handle: InterruptHandle,
         at: Instant,
     ) -> Result<(), LoadIsolateError> {
         if !self.alive.load(Ordering::Acquire) {

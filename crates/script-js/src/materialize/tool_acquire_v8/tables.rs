@@ -1,30 +1,19 @@
-//! The constant export tables: vendors, anvil stands and the keyed table
-//! objects, built once per isolate and returned by identity afterwards.
-
+//! Constant exports: vendors, anvil stands and keyed tables, cached per runtime.
 use super::*;
 
-pub(super) fn remember_tile<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    shared: &Shared,
-    class: Value<'s>,
-) -> JsResult<'s, ()> {
-    if v8::Local::<v8::Function>::try_from(class).is_ok() {
-        shared.borrow_mut().tile = Some(v8::Global::new(scope, class));
+pub(super) fn remember_tile<'js>(scope: &Scope<'js>, shared: &Shared, class: Value<'js>) {
+    if class.as_fn().is_some() {
+        shared.borrow_mut().tile = Some(RootVal::new(scope, class));
     }
-    Ok(())
 }
 
 /// `new Tile(x, z, level)` of the class the module registered.
-pub(super) fn tile_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn tile_value<'js>(
+    scope: &mut Scope<'js>,
     shared: &Shared,
     at: WorldTile,
-) -> JsResult<'s, Value<'s>> {
-    let class = shared
-        .borrow()
-        .tile
-        .as_ref()
-        .map(|class| v8::Local::new(scope, class));
+) -> JsResult<'js, Value<'js>> {
+    let class = shared.borrow().tile.as_ref().map(|class| class.open(scope));
     let Some(class) = class else {
         return Err(cb::type_error(
             scope,
@@ -32,33 +21,29 @@ pub(super) fn tile_value<'s>(
         ));
     };
     let args = [int(scope, at.x), int(scope, at.z), int(scope, at.level)];
-    cb::construct(scope, class, &args, "Tile")
+    cb::construct(scope, &class, &args, "Tile")
 }
 
-/// One materialized value per slot and isolate, returned by identity afterwards.
-pub(super) fn cached<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+/// One materialized value per slot and runtime, returned by identity afterwards.
+pub(super) fn cached<'js>(
+    scope: &mut Scope<'js>,
     shared: &Shared,
     slot: usize,
-    build: impl FnOnce(&mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>>,
-) -> JsResult<'s, Value<'s>> {
-    let held = shared.borrow().values[slot]
-        .as_ref()
-        .map(|value| v8::Local::new(scope, value));
-    if let Some(value) = held {
-        return Ok(value);
+    build: impl FnOnce(&mut Scope<'js>) -> JsResult<'js, Value<'js>>,
+) -> JsResult<'js, Value<'js>> {
+    if let Some(value) = shared.borrow().values[slot].as_ref() {
+        return Ok(value.open(scope));
     }
     let value = build(scope)?;
-    shared.borrow_mut().values[slot] = Some(v8::Global::new(scope, value));
+    shared.borrow_mut().values[slot] = Some(RootVal::new(scope, value.clone()));
     Ok(value)
 }
 
-/// `BOB_VENDOR` / `NURMOF_VENDOR`: the object literal's own keys in order, tiles as `Tile` instances.
-pub(super) fn vendor_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn vendor_value<'js>(
+    scope: &mut Scope<'js>,
     shared: &Shared,
     keeper: Shopkeeper,
-) -> JsResult<'s, Value<'s>> {
+) -> JsResult<'js, Value<'js>> {
     let slot = match keeper {
         Shopkeeper::Bob => SLOT_BOB,
         Shopkeeper::Nurmof => SLOT_NURMOF,
@@ -79,37 +64,34 @@ pub(super) fn vendor_value<'s>(
     })
 }
 
-/// `VARROCK_ANVIL_STAND` (slot `SLOT_ANVIL_STAND`) / `VARROCK_ANVIL_BANK`.
-pub(super) fn anvil_tile<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn anvil_tile<'js>(
+    scope: &mut Scope<'js>,
     shared: &Shared,
     slot: usize,
     at: WorldTile,
-) -> JsResult<'s, Value<'s>> {
+) -> JsResult<'js, Value<'js>> {
     cached(scope, shared, slot, |scope| tile_value(scope, shared, at))
 }
 
-/// `{ [name]: value, ... }` in table order.
-pub(super) fn table_object<'s, T>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn table_object<'js, T>(
+    scope: &Scope<'js>,
     rows: &[(&str, T)],
-    value: impl Fn(&mut v8::PinScope<'s, '_>, &T) -> Value<'s>,
-) -> JsResult<'s, Value<'s>> {
-    let fields: Vec<(&str, Value<'s>)> = rows
+    value: impl Fn(&Scope<'js>, &T) -> Value<'js>,
+) -> JsResult<'js, Value<'js>> {
+    let fields: Vec<(&str, Value<'js>)> = rows
         .iter()
         .map(|(name, row)| (*name, value(scope, row)))
         .collect();
     cb::object(scope, &fields)
 }
 
-/// Every constant export, built once: the data the shim publishes as `COINS`, `BOB_VENDOR`, `PICKAXE_SHOP_COSTS`, ...
-pub(super) fn tables<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    tile_class: Value<'s>,
-) -> JsResult<'s, Value<'s>> {
+pub(super) fn tables<'js>(
+    scope: &mut Scope<'js>,
+    tile_class: Value<'js>,
+) -> JsResult<'js, Value<'js>> {
     let shared = shared(scope)?;
-    remember_tile(scope, &shared, tile_class)?;
-    let options = strings(scope, &acquire::TOOL_ACQUIRE_OPTIONS);
+    remember_tile(scope, &shared, tile_class);
+    let options = strings(scope, &acquire::TOOL_ACQUIRE_OPTIONS)?;
     let mut fields = vec![
         ("COINS", cb::string(scope, acquire::COINS)),
         ("BROKEN_AXE", cb::string(scope, acquire::BROKEN_AXE)),
@@ -126,72 +108,63 @@ pub(super) fn tables<'s>(
     cb::object(scope, &fields)
 }
 
-/// The `TOOL_ACQUIRE_SETTING` option descriptor.
-fn tool_setting<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>> {
-    let setting_options = strings(scope, &acquire::TOOL_ACQUIRE_OPTIONS);
-    let kind = cb::string(scope, "string");
-    let default = cb::string(scope, acquire::TOOL_ACQUIRE_OPTIONS[0]);
-    let label = cb::string(scope, acquire::TOOL_ACQUIRE_LABEL);
-    let group = cb::string(scope, acquire::TOOL_ACQUIRE_GROUP);
-    let help = cb::string(scope, acquire::TOOL_ACQUIRE_HELP);
+fn tool_setting<'js>(scope: &Scope<'js>) -> JsResult<'js, Value<'js>> {
     cb::object(
         scope,
         &[
-            ("type", kind),
-            ("default", default),
-            ("options", setting_options),
-            ("label", label),
-            ("group", group),
-            ("help", help),
+            ("type", cb::string(scope, "string")),
+            (
+                "default",
+                cb::string(scope, acquire::TOOL_ACQUIRE_OPTIONS[0]),
+            ),
+            ("options", strings(scope, &acquire::TOOL_ACQUIRE_OPTIONS)?),
+            ("label", cb::string(scope, acquire::TOOL_ACQUIRE_LABEL)),
+            ("group", cb::string(scope, acquire::TOOL_ACQUIRE_GROUP)),
+            ("help", cb::string(scope, acquire::TOOL_ACQUIRE_HELP)),
         ],
     )
 }
 
-/// The `FORGETFUL_BANK_SETTING` option descriptor.
-fn forgetful_setting<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>> {
-    let kind = cb::string(scope, "boolean");
-    let default = boolean(scope, false);
-    let label = cb::string(scope, acquire::FORGETFUL_BANK_LABEL);
-    let group = cb::string(scope, acquire::TOOL_ACQUIRE_GROUP);
-    let help = cb::string(scope, &acquire::forgetful_bank_help());
+fn forgetful_setting<'js>(scope: &Scope<'js>) -> JsResult<'js, Value<'js>> {
     cb::object(
         scope,
         &[
-            ("type", kind),
-            ("default", default),
-            ("label", label),
-            ("group", group),
-            ("help", help),
+            ("type", cb::string(scope, "boolean")),
+            ("default", boolean(scope, false)),
+            ("label", cb::string(scope, acquire::FORGETFUL_BANK_LABEL)),
+            ("group", cb::string(scope, acquire::TOOL_ACQUIRE_GROUP)),
+            ("help", cb::string(scope, &acquire::forgetful_bank_help())),
         ],
     )
 }
 
-/// The vendor objects and the two Varrock anvil tiles, in table key order.
-fn vendor_fields<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn vendor_fields<'js>(
+    scope: &mut Scope<'js>,
     shared: &Shared,
-) -> JsResult<'s, Vec<(&'static str, Value<'s>)>> {
-    let bob = vendor_value(scope, shared, Shopkeeper::Bob)?;
-    let nurmof = vendor_value(scope, shared, Shopkeeper::Nurmof)?;
-    let anvil_stand = anvil_tile(
-        scope,
-        shared,
-        SLOT_ANVIL_STAND,
-        acquire::VARROCK_ANVIL_STAND,
-    )?;
-    let anvil_bank = anvil_tile(scope, shared, SLOT_ANVIL_BANK, acquire::VARROCK_ANVIL_BANK)?;
+) -> JsResult<'js, Vec<(&'static str, Value<'js>)>> {
     Ok(vec![
-        ("BOB_VENDOR", bob),
-        ("NURMOF_VENDOR", nurmof),
-        ("VARROCK_ANVIL_STAND", anvil_stand),
-        ("VARROCK_ANVIL_BANK", anvil_bank),
+        ("BOB_VENDOR", vendor_value(scope, shared, Shopkeeper::Bob)?),
+        (
+            "NURMOF_VENDOR",
+            vendor_value(scope, shared, Shopkeeper::Nurmof)?,
+        ),
+        (
+            "VARROCK_ANVIL_STAND",
+            anvil_tile(
+                scope,
+                shared,
+                SLOT_ANVIL_STAND,
+                acquire::VARROCK_ANVIL_STAND,
+            )?,
+        ),
+        (
+            "VARROCK_ANVIL_BANK",
+            anvil_tile(scope, shared, SLOT_ANVIL_BANK, acquire::VARROCK_ANVIL_BANK)?,
+        ),
     ])
 }
 
-/// The shop cost tables, the smith levels and the bar table, in table key order.
-fn cost_fields<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-) -> JsResult<'s, Vec<(&'static str, Value<'s>)>> {
+fn cost_fields<'js>(scope: &Scope<'js>) -> JsResult<'js, Vec<(&'static str, Value<'js>)>> {
     let pickaxe_costs = table_object(scope, &acquire::PICKAXE_SHOP_COSTS, |scope, cost| {
         int(scope, *cost)
     })?;

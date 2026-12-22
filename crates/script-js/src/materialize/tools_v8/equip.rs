@@ -5,33 +5,31 @@ use super::*;
 
 /// Frozen `canWieldTool(name, attack)`: compare against the case-insensitive
 /// native `toolAttackLevel` table, including its level-1 unknown default.
-pub(super) fn can_wield<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    name: v8::Local<'s, v8::Value>,
-    attack: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let name = cb::to_string(scope, name)?;
-    let need = cb::num(scope, f64::from(gather_tools::tool_attack_level(&name)));
-    let can_wield = cb::ge(scope, attack, need)?;
-    Ok(v8::Boolean::new(scope, can_wield).into())
+pub(super) fn can_wield<'js>(
+    scope: &mut Scope<'js>,
+    name: &Val<'js>,
+    attack: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let can_wield = can_wield_value(scope, name, attack)?;
+    Ok(scope.bool(can_wield))
 }
 
 /// Frozen `toolAttackLevel(name)` from the native gather-tool table.
-pub(super) fn tool_attack_level<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    name: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn tool_attack_level<'js>(
+    scope: &mut Scope<'js>,
+    name: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let name = cb::to_string(scope, name)?;
     let level = gather_tools::tool_attack_level(&name);
     Ok(cb::num(scope, f64::from(level)))
 }
 
 /// Frozen `exactTool(name, opts)`; the shim performs only string coercion.
-pub(super) fn exact_tool<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    name: v8::Local<'s, v8::Value>,
-    opts: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn exact_tool<'js>(
+    scope: &mut Scope<'js>,
+    name: Val<'js>,
+    opts: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let min = get(scope, opts, "min")?;
     let min_value = if min.is_null_or_undefined() {
         cb::num(scope, 1.0)
@@ -64,29 +62,28 @@ pub(super) fn exact_tool<'s>(
 }
 
 /// The loop state `toolsNeedingEquip` threads through each requirement row.
-#[derive(Clone, Copy)]
-pub(super) struct EquipCtx<'s> {
-    out: v8::Local<'s, v8::Array>,
-    attack: v8::Local<'s, v8::Value>,
-    skill_level: Callback<'s>,
-    count: Callback<'s>,
-    worn: Callback<'s>,
+struct EquipCtx<'js> {
+    out: Arr<'js>,
+    attack: Val<'js>,
+    skill_level: Callback<'js>,
+    count: Callback<'js>,
+    worn: Callback<'js>,
 }
 
 /// Frozen `toolsNeedingEquip`; Rust keeps the callback order and exits early.
-pub(super) fn tools_needing_equip<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    reqs: v8::Local<'s, v8::Value>,
-    skill_level: v8::Local<'s, v8::Value>,
-    count: v8::Local<'s, v8::Value>,
-    worn: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn tools_needing_equip<'js>(
+    scope: &mut Scope<'js>,
+    reqs: Val<'js>,
+    skill_level: Val<'js>,
+    count: Val<'js>,
+    worn: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let skill_level = Callback::plain(scope, skill_level, "skillLevel");
     let count = Callback::plain(scope, count, "count");
     let worn = Callback::plain(scope, worn, "worn");
     let attack_skill = cb::string(scope, "attack");
     let attack = skill_level.call(scope, &[attack_skill])?;
-    let out = v8::Array::new(scope, 0);
+    let out = scope.new_array()?;
     let reqs = ForOf::open(scope, reqs, "reqs")?;
     let ctx = EquipCtx {
         out,
@@ -95,79 +92,59 @@ pub(super) fn tools_needing_equip<'s>(
         count,
         worn,
     };
-    loop {
-        v8::escapable_handle_scope!(let scope, scope);
-        let flow = tools_needing_equip_iteration(scope, &reqs, ctx);
-        if let Flow::Break(_) = cb::iteration(scope, flow)? {
-            break;
-        }
+    while let Some(req) = reqs.step(scope)? {
+        let body = tools_needing_equip_row(scope, &req, &ctx);
+        reqs.body(scope, body)?;
     }
-    Ok(out.into())
+    Ok(ctx.out.into_val())
 }
 
-pub(super) fn tools_needing_equip_iteration<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    reqs: &ForOf<'s>,
-    ctx: EquipCtx<'s>,
-) -> JsResult<'s, Flow<'s>> {
-    let Some(req) = reqs.step(scope)? else {
-        return Ok(Flow::Break(None));
-    };
-    let body = tools_needing_equip_row(scope, req, ctx);
-    reqs.body(scope, body)?;
-    Ok(Flow::Continue(None))
-}
-
-pub(super) fn tools_needing_equip_row<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    req: v8::Local<'s, v8::Value>,
-    ctx: EquipCtx<'s>,
-) -> JsResult<'s, ()> {
-    let EquipCtx {
-        out,
-        attack,
-        skill_level,
-        count,
-        worn,
-    } = ctx;
+fn tools_needing_equip_row<'js>(
+    scope: &mut Scope<'js>,
+    req: &Val<'js>,
+    ctx: &EquipCtx<'js>,
+) -> JsResult<'js, ()> {
     if !get(scope, req, "equip")?.is_true() {
         return Ok(());
     }
     let kind = get(scope, req, "kind")?;
-    if is_tiered(scope, kind) {
+    if is_tiered(&kind) {
         let skill = get(scope, req, "skill")?;
-        let level = skill_level.call(scope, &[skill])?;
+        let level = ctx.skill_level.call(scope, &[skill])?;
         let tiers = get(scope, req, "tiers")?;
-        let Some(best) =
-            best_from_tiers_with(scope, level, tiers, TierAvailability::Positive(count))?
+        let Some(best) = best_from_tiers_with(
+            scope,
+            level,
+            tiers,
+            TierAvailability::Positive(ctx.count.clone()),
+        )?
         else {
             return Ok(());
         };
-        if worn.truthy(scope, &[best])? || !can_wield_value(scope, best, attack)? {
+        if ctx.worn.truthy(scope, std::slice::from_ref(&best))?
+            || !can_wield_value(scope, &best, ctx.attack.clone())?
+        {
             return Ok(());
         }
-        let index = out.length();
-        cb::catching(scope, |s| out.set_index(s, index, best))?;
-        return Ok(());
+        return push(scope, &ctx.out, best);
     }
     let name = get(scope, req, "name")?;
-    let have = count.call(scope, &[name])?;
+    let have = ctx.count.call(scope, std::slice::from_ref(&name))?;
     let zero = cb::num(scope, 0.0);
-    if !cb::gt(scope, have, zero)? || worn.truthy(scope, &[name])? {
+    if !cb::gt(scope, have, zero)? || ctx.worn.truthy(scope, std::slice::from_ref(&name))? {
         return Ok(());
     }
-    if can_wield_value(scope, name, attack)? {
-        let index = out.length();
-        cb::catching(scope, |s| out.set_index(s, index, name))?;
+    if can_wield_value(scope, &name, ctx.attack.clone())? {
+        push(scope, &ctx.out, name)?;
     }
     Ok(())
 }
 
-pub(super) fn can_wield_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    name: v8::Local<'s, v8::Value>,
-    attack: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, bool> {
+fn can_wield_value<'js>(
+    scope: &mut Scope<'js>,
+    name: &Val<'js>,
+    attack: Val<'js>,
+) -> JsResult<'js, bool> {
     let name = cb::to_string(scope, name)?;
     let need = cb::num(scope, f64::from(gather_tools::tool_attack_level(&name)));
     cb::ge(scope, attack, need)

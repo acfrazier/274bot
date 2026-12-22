@@ -2,46 +2,37 @@
 //! (`__rs2b0t_melee_weapon('best' | 'known', …)`), deciding in
 //! `script::combat::tables::melee` over the selected `melee_weapons` family.
 
+use crate::js_engine::{CallArgs, Scope, Val};
 use crate::runtime::v8_runtime::Runtime;
 use script::combat::tables::melee::{self, WeaponPick};
 
 const PENDING: &str = "__pending__";
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    crate::runtime::v8_runtime::scope!(scope, runtime);
-    let global = scope.get_current_context().global(scope);
-    let name = v8::String::new(scope, "__rs2b0t_melee_weapon")
-        .ok_or_else(|| "melee weapon name".to_string())?;
-    let func = v8::Function::new(scope, melee_weapon_callback)
-        .ok_or_else(|| "melee weapon fn".to_string())?;
-    global
-        .set(scope, name.into(), func.into())
-        .ok_or_else(|| "melee weapon set".to_string())?;
-    Ok(())
+    super::callback_v8::install(runtime, "__rs2b0t_melee_weapon", melee_weapon_callback)
 }
 
-fn melee_weapon_callback(
-    scope: &mut v8::PinScope,
-    args: v8::FunctionCallbackArguments,
-    mut rv: v8::ReturnValue,
-) {
-    match run(scope, &args) {
-        Ok(Some(name)) => match v8::String::new(scope, &name) {
-            Some(s) => rv.set(s.into()),
-            None => rv.set(v8::null(scope).into()),
-        },
-        Ok(None) => rv.set(v8::null(scope).into()),
-        Err(err) if err == PENDING => {}
-        Err(err) => throw_error(scope, &err),
+fn melee_weapon_callback<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> crate::js_engine::JsResult<'js, Val<'js>> {
+    match run(scope, args) {
+        Ok(Some(name)) => scope
+            .string(&name)
+            .map_err(|_| crate::js_engine::Throw::Value(scope.null())),
+        Ok(None) => Ok(scope.null()),
+        Err(err) if err == PENDING => Ok(scope.undefined()),
+        Err(err) if err.starts_with("not impl: meleeWeapons.") => {
+            Err(super::callback_v8::not_impl(scope, &err))
+        }
+        Err(err) => Err(scope.error(&err)),
     }
 }
 
 /// `best`: (available, attack, preferStab, unusable[]); `known`: (names).
-fn run(
-    scope: &mut v8::PinScope,
-    args: &v8::FunctionCallbackArguments,
-) -> Result<Option<String>, String> {
-    let op = args.get(0).to_rust_string_lossy(scope);
+fn run<'js>(scope: &Scope<'js>, args: CallArgs<'js>) -> Result<Option<String>, String> {
+    let op = super::callback_v8::to_string(scope, &args.get(scope, 0))
+        .map_err(|_| PENDING.to_owned())?;
     let export = match op.as_str() {
         "best" => "bestMeleeWeapon",
         "known" => "knownMeleeWeapon",
@@ -51,13 +42,13 @@ fn run(
     let data = crate::scene::selected_data::selected_data().ok_or_else(absent)?;
     let family = &data.equipment_names().ok_or_else(absent)?.melee_weapons;
     if op == "known" {
-        let names = string_array(scope, args.get(1))?;
+        let names = string_array(scope, args.get(scope, 1))?;
         return Ok(melee::known_melee_weapon(family, &names));
     }
-    let available = string_array(scope, args.get(1))?;
-    let attack = args.get(2).number_value(scope).unwrap_or(f64::NAN);
-    let prefer_stab = args.get(3).boolean_value(scope);
-    let unusable = string_array(scope, args.get(4))?;
+    let available = string_array(scope, args.get(scope, 1))?;
+    let attack = super::callback_v8::number(scope, &args.get(scope, 2)).unwrap_or(f64::NAN);
+    let prefer_stab = super::callback_v8::truthy(&args.get(scope, 3));
+    let unusable = string_array(scope, args.get(scope, 4))?;
     Ok(melee::best_melee_weapon(
         &data,
         family,
@@ -71,30 +62,15 @@ fn run(
 }
 
 /// Array elements coerced with `String(x)`; anything else is empty.
-fn string_array(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-) -> Result<Vec<String>, String> {
-    let Ok(array) = v8::Local::<v8::Array>::try_from(value) else {
+fn string_array<'js>(scope: &Scope<'js>, value: Val<'js>) -> Result<Vec<String>, String> {
+    let Some(array) = value.as_arr() else {
         return Ok(Vec::new());
     };
-    let mut out = Vec::with_capacity(array.length() as usize);
-    for i in 0..array.length() {
-        let item = array
-            .get_index(scope, i)
-            .ok_or_else(|| PENDING.to_string())?;
-        let text = item.to_string(scope).ok_or_else(|| PENDING.to_string())?;
-        out.push(text.to_rust_string_lossy(scope));
+    let len = array.len();
+    let mut out = Vec::with_capacity(len);
+    for i in 0..len {
+        let item = array.get(scope, i).map_err(|_| PENDING.to_owned())?;
+        out.push(super::callback_v8::to_string(scope, &item).map_err(|_| PENDING.to_owned())?);
     }
     Ok(out)
-}
-
-fn throw_error(scope: &mut v8::PinScope, message: &str) {
-    if message.starts_with("not impl: meleeWeapons.") {
-        let error = super::callback_v8::not_implemented_error(scope, message);
-        scope.throw_exception(error);
-    } else if let Some(s) = v8::String::new(scope, message) {
-        let exc = v8::Exception::error(scope, s);
-        scope.throw_exception(exc);
-    }
 }

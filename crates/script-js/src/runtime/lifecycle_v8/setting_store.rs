@@ -8,7 +8,7 @@ type RuntimeSettingsEdit = api::local_state::RuntimeSettingsEdit;
 type SubmitReceipt = api::local_state::SubmitReceipt;
 
 pub(super) struct SettingsListener {
-    pub(super) callback: Option<v8::Global<v8::Function>>,
+    pub(super) callback: Option<RootFn>,
     pub(super) order: u64,
 }
 
@@ -18,7 +18,7 @@ pub(super) struct SettingsState {
     pub(super) next_order: Cell<u64>,
 }
 
-pub(super) fn settings_state_for_scope(scope: &v8::PinScope) -> Option<Rc<SettingsState>> {
+pub(super) fn settings_state_for_scope(scope: &Scope<'_>) -> Option<Rc<SettingsState>> {
     crate::runtime::v8_runtime::slot::<SettingsState>(scope)
 }
 
@@ -39,40 +39,27 @@ pub(super) fn settings_raw(
     }
 }
 
-pub(super) fn settings_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = dispatch_settings(scope, args);
-    cb::finish(scope, rv, result);
-}
-
-pub(super) fn dispatch_settings<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let operation = args.get(0);
-    if !operation.is_string() {
-        return Err(cb::type_error(
-            scope,
-            "SettingsStore operation must be a string",
-        ));
-    }
-    let operation = operation.to_rust_string_lossy(scope);
+pub(super) fn settings_callback<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let operation = args
+        .get(scope, 0)
+        .as_rust_string()
+        .ok_or_else(|| cb::type_error(scope, "SettingsStore operation must be a string"))?;
     let state = settings_state_for_scope(scope)
         .ok_or_else(|| cb::type_error(scope, "SettingsStore native state is not installed"))?;
     match operation.as_str() {
         "resolve" => {
-            let name = settings_string_arg(scope, args.get(1), "SettingsStore name")?;
-            resolve_settings(scope, &state, &name, args.get(2))
+            let name = settings_string_arg(scope, args.get(scope, 1), "SettingsStore name")?;
+            resolve_settings(scope, &state, &name, args.get(scope, 2))
         }
         "saved" => saved_setting(scope, &state, &args),
         "clear" => clear_setting(scope, &state, &args),
         "isUrlOverride" => {
-            settings_string_arg(scope, args.get(1), "SettingsStore name")?;
-            settings_string_arg(scope, args.get(2), "SettingsStore key")?;
-            Ok(v8::Boolean::new(scope, false).into())
+            settings_string_arg(scope, args.get(scope, 1), "SettingsStore name")?;
+            settings_string_arg(scope, args.get(scope, 2), "SettingsStore key")?;
+            Ok(scope.bool(false))
         }
         "save" => save_setting(scope, &state, &args),
         "subscribe" => subscribe_listener(scope, &state, &args),
@@ -83,24 +70,22 @@ pub(super) fn dispatch_settings<'s>(
 
 /// `saved`: the stored raw value of a setting, `null` without a local-state service and
 /// `undefined` when nothing is stored.
-fn saved_setting<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn saved_setting<'js>(
+    scope: &mut Scope<'js>,
     state: &SettingsState,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let name = settings_string_arg(scope, args.get(1), "SettingsStore name")?;
-    let key = settings_string_arg(scope, args.get(2), "SettingsStore key")?;
+    args: &CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let name = settings_string_arg(scope, args.get(scope, 1), "SettingsStore name")?;
+    let key = settings_string_arg(scope, args.get(scope, 2), "SettingsStore key")?;
     let Some(slot) = state.local_state.as_ref() else {
-        return Ok(v8::null(scope).into());
+        return Ok(scope.null());
     };
     let identity = slot.identity(LocalStateDomain::ScriptRuntimeSettings);
     match settings_raw(slot, &identity, &name, &key) {
-        Ok(Some(raw)) => {
-            let value = v8::String::new(scope, &raw)
-                .ok_or_else(|| cb::type_error(scope, "SettingsStore saved value"))?;
-            Ok(value.into())
-        }
-        Ok(None) => Ok(v8::undefined(scope).into()),
+        Ok(Some(raw)) => scope
+            .string(&raw)
+            .map_err(|error| allocation_error(scope, error, "SettingsStore saved value")),
+        Ok(None) => Ok(scope.undefined()),
         Err(error) => Err(settings_error(
             scope,
             &format!("SettingsStore read refused: {error:?}"),
@@ -109,13 +94,13 @@ fn saved_setting<'s>(
 }
 
 /// `clear`: removes a setting from its namespace and from the legacy fallback namespace.
-fn clear_setting<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn clear_setting<'js>(
+    scope: &mut Scope<'js>,
     state: &SettingsState,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let name = settings_string_arg(scope, args.get(1), "SettingsStore name")?;
-    let key = settings_string_arg(scope, args.get(2), "SettingsStore key")?;
+    args: &CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let name = settings_string_arg(scope, args.get(scope, 1), "SettingsStore name")?;
+    let key = settings_string_arg(scope, args.get(scope, 2), "SettingsStore key")?;
     let slot = state
         .local_state
         .as_ref()
@@ -135,18 +120,18 @@ fn clear_setting<'s>(
             ));
         }
     }
-    Ok(v8::undefined(scope).into())
+    Ok(scope.undefined())
 }
 
 /// `save`: stores a setting, then tells the listeners about it.
-fn save_setting<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn save_setting<'js>(
+    scope: &mut Scope<'js>,
     state: &SettingsState,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let name = settings_string_arg(scope, args.get(1), "SettingsStore name")?;
-    let key = settings_string_arg(scope, args.get(2), "SettingsStore key")?;
-    let raw = settings_string_arg(scope, args.get(3), "SettingsStore raw value")?;
+    args: &CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let name = settings_string_arg(scope, args.get(scope, 1), "SettingsStore name")?;
+    let key = settings_string_arg(scope, args.get(scope, 2), "SettingsStore key")?;
+    let raw = settings_string_arg(scope, args.get(scope, 3), "SettingsStore raw value")?;
     let slot = state
         .local_state
         .as_ref()
@@ -169,12 +154,13 @@ fn save_setting<'s>(
 }
 
 /// `subscribe`: adds `callback` as a change listener unless it already is one.
-fn subscribe_listener<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn subscribe_listener<'js>(
+    scope: &mut Scope<'js>,
     state: &SettingsState,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let Ok(callback) = v8::Local::<v8::Function>::try_from(args.get(1)) else {
+    args: &CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let callback_value = args.get(scope, 1);
+    let Some(callback) = callback_value.as_fn() else {
         return Err(cb::type_error(
             scope,
             "SettingsStore.onChange listener must be a function",
@@ -183,32 +169,29 @@ fn subscribe_listener<'s>(
     let mut listeners = state.listeners.borrow_mut();
     let duplicate = listeners
         .iter()
-        .any(|listener| holds(scope, listener, callback));
+        .any(|listener| holds(scope, listener, &callback_value));
     if !duplicate {
         add_listener(scope, state, &mut listeners, callback)?;
     }
-    Ok(v8::undefined(scope).into())
+    Ok(scope.undefined())
 }
 
 /// Whether `listener` holds `callback`.
-fn holds(
-    scope: &mut v8::PinScope<'_, '_>,
-    listener: &SettingsListener,
-    callback: v8::Local<v8::Function>,
-) -> bool {
+fn holds<'js>(scope: &Scope<'js>, listener: &SettingsListener, callback: &Val<'js>) -> bool {
     listener
         .callback
         .as_ref()
-        .is_some_and(|current| v8::Local::new(scope, current).strict_equals(callback.into()))
+        .and_then(|current| current.open(scope))
+        .is_some_and(|current| current.into_val().strict_equals(callback))
 }
 
 /// Adds `callback` to `listeners`, in the first vacated slot when there is one.
-fn add_listener<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn add_listener<'js>(
+    scope: &mut Scope<'js>,
     state: &SettingsState,
     listeners: &mut Vec<SettingsListener>,
-    callback: v8::Local<'s, v8::Function>,
-) -> JsResult<'s, ()> {
+    callback: FnVal<'js>,
+) -> JsResult<'js, ()> {
     let live = listeners
         .iter()
         .filter(|listener| listener.callback.is_some())
@@ -228,7 +211,7 @@ fn add_listener<'s>(
     };
     state.next_order.set(next_order);
     let listener = SettingsListener {
-        callback: Some(v8::Global::new(scope, callback)),
+        callback: Some(RootFn::new(scope, callback)),
         order,
     };
     if let Some(slot) = listeners
@@ -243,12 +226,13 @@ fn add_listener<'s>(
 }
 
 /// `unsubscribe`: clears the listener that holds `callback`.
-fn unsubscribe_listener<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn unsubscribe_listener<'js>(
+    scope: &mut Scope<'js>,
     state: &SettingsState,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let Ok(callback) = v8::Local::<v8::Function>::try_from(args.get(1)) else {
+    args: &CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let callback = args.get(scope, 1);
+    if !callback.is_function() {
         return Err(cb::type_error(
             scope,
             "SettingsStore unsubscribe listener must be a function",
@@ -257,80 +241,67 @@ fn unsubscribe_listener<'s>(
     let mut listeners = state.listeners.borrow_mut();
     if let Some(listener) = listeners
         .iter_mut()
-        .find(|listener| holds(scope, listener, callback))
+        .find(|listener| holds(scope, listener, &callback))
     {
         listener.callback.take();
     }
-    Ok(v8::undefined(scope).into())
+    Ok(scope.undefined())
 }
 
-pub(super) fn resolve_settings<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn resolve_settings<'js>(
+    scope: &mut Scope<'js>,
     state: &SettingsState,
     name: &str,
-    schema: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    schema: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let schema = if schema.is_null_or_undefined() {
-        v8::Object::new(scope).into()
+        scope.new_object()?.into_val()
     } else {
         schema
     };
-    let keys = schema_keys(scope, schema)?;
+    let keys = schema_keys(scope, &schema)?;
     let identity = state
         .local_state
         .as_ref()
         .map(|slot| slot.identity(LocalStateDomain::ScriptRuntimeSettings));
-    let result = v8::Object::new(scope);
-    for index in 0..keys.length() {
-        let key = cb::get_index(scope, keys.into(), index)?;
-        let value = resolve_setting(scope, state, name, schema, identity.as_ref(), key)?;
-        cb::assign(scope, result.into(), key, value)?;
+    let result = scope.new_object()?;
+    for index in 0..keys.len() {
+        let key = keys.get(scope, index)?;
+        let key_text = key
+            .as_rust_string()
+            .ok_or_else(|| cb::type_error(scope, "SettingsStore schema key is not a string"))?;
+        let definition = cb::get(scope, &schema, &key_text)?;
+        let value = match stored_raw(scope, state, identity.as_ref(), name, &key_text)? {
+            Some(raw) => parse_setting_value(scope, definition, &raw)?,
+            None => cb::get(scope, &definition, "default")?,
+        };
+        cb::assign(scope, result.as_val(), key, value)?;
     }
-    Ok(result.into())
+    Ok(result.into_val())
 }
 
 /// `Object.keys(schema)`, which must be an array.
-fn schema_keys<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    schema: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Array>> {
-    let global = scope.get_current_context().global(scope);
-    let object_ctor = cb::get(scope, global.into(), "Object")?;
-    let keys = cb::call_method(scope, object_ctor, "keys", &[schema], "Object.keys")?;
-    v8::Local::<v8::Array>::try_from(keys)
-        .map_err(|_| cb::type_error(scope, "SettingsStore schema keys are not an array"))
-}
-
-/// The value one schema `key` resolves to: its stored setting parsed by its definition, else the
-/// definition's default.
-fn resolve_setting<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    state: &SettingsState,
-    name: &str,
-    schema: v8::Local<'s, v8::Value>,
-    identity: Option<&DomainIdentity>,
-    key: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let key = v8::Local::<v8::String>::try_from(key)
-        .map_err(|_| cb::type_error(scope, "SettingsStore schema key is not a string"))?;
-    let key_text = key.to_rust_string_lossy(scope);
-    let definition = cb::get(scope, schema, &key_text)?;
-    let raw = stored_raw(scope, state, identity, name, &key_text)?;
-    if let Some(raw) = raw {
-        parse_setting_value(scope, definition, &raw)
-    } else {
-        cb::get(scope, definition, "default")
-    }
+fn schema_keys<'js>(scope: &Scope<'js>, schema: &Val<'js>) -> JsResult<'js, Arr<'js>> {
+    let object_ctor = scope.global().get(scope, "Object")?;
+    let keys = cb::call_method(
+        scope,
+        &object_ctor,
+        "keys",
+        std::slice::from_ref(schema),
+        "Object.keys",
+    )?;
+    keys.as_arr()
+        .ok_or_else(|| cb::type_error(scope, "SettingsStore schema keys are not an array"))
 }
 
 /// The stored raw value of `name`'s `key`, or `None` without a local-state service.
-fn stored_raw<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn stored_raw<'js>(
+    scope: &mut Scope<'js>,
     state: &SettingsState,
     identity: Option<&DomainIdentity>,
     name: &str,
     key: &str,
-) -> JsResult<'s, Option<String>> {
+) -> JsResult<'js, Option<String>> {
     match (state.local_state.as_ref(), identity) {
         (Some(slot), Some(identity)) => settings_raw(slot, identity, name, key).map_err(|error| {
             settings_error(scope, &format!("SettingsStore read refused: {error:?}"))
@@ -339,69 +310,63 @@ fn stored_raw<'s>(
     }
 }
 
-pub(super) fn settings_string_arg<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
+pub(super) fn settings_string_arg<'js>(
+    scope: &mut Scope<'js>,
+    value: Val<'js>,
     label: &str,
-) -> JsResult<'s, String> {
-    if !value.is_string() {
-        return Err(cb::type_error(scope, &format!("{label} must be a string")));
-    }
-    Ok(value.to_rust_string_lossy(scope))
+) -> JsResult<'js, String> {
+    value
+        .as_rust_string()
+        .ok_or_else(|| cb::type_error(scope, &format!("{label} must be a string")))
 }
 
-pub(super) fn settings_error<'s>(scope: &mut v8::PinScope<'s, '_>, message: &str) -> cb::Throw<'s> {
-    let message = v8::String::new(scope, message).unwrap_or_else(|| v8::String::empty(scope));
-    cb::Throw::Value(v8::Exception::error(scope, message))
+pub(super) fn settings_error<'js>(scope: &Scope<'js>, message: &str) -> cb::Throw<'js> {
+    scope.error_val(message)
 }
 
 pub(super) const MAX_SETTINGS_LISTENERS: usize = 256;
 
-pub(super) fn notify_settings_listeners<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn notify_settings_listeners<'js>(
+    scope: &mut Scope<'js>,
     state: &SettingsState,
     name: &str,
     key: &str,
     raw: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let name =
-        v8::String::new(scope, name).ok_or_else(|| cb::type_error(scope, "SettingsStore name"))?;
-    let key =
-        v8::String::new(scope, key).ok_or_else(|| cb::type_error(scope, "SettingsStore key"))?;
-    let raw = v8::String::new(scope, raw)
-        .ok_or_else(|| cb::type_error(scope, "SettingsStore raw value"))?;
-    let callback_args = [name.into(), key.into(), raw.into()];
-    let receiver = v8::undefined(scope).into();
+) -> JsResult<'js, Val<'js>> {
+    let name = scope
+        .string(name)
+        .map_err(|error| allocation_error(scope, error, "SettingsStore name"))?;
+    let key = scope
+        .string(key)
+        .map_err(|error| allocation_error(scope, error, "SettingsStore key"))?;
+    let raw = scope
+        .string(raw)
+        .map_err(|error| allocation_error(scope, error, "SettingsStore raw value"))?;
+    let callback_args = [name, key, raw];
     let mut cursor = None;
     while let Some((order, callback)) = next_listener(scope, state, cursor) {
         cursor = Some(order);
-        match cb::call(
-            scope,
-            callback.into(),
-            receiver,
-            &callback_args,
-            "SettingsStore change listener",
-        ) {
+        match callback.call(scope, scope.undefined(), &callback_args) {
             Ok(_) | Err(cb::Throw::Value(_)) => {}
             Err(cb::Throw::Terminated) => return Err(cb::Throw::Terminated),
         }
     }
-    Ok(v8::undefined(scope).into())
+    Ok(scope.undefined())
 }
 
 /// The live listener that comes first in order after `cursor`, with its callback.
-fn next_listener<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn next_listener<'js>(
+    scope: &mut Scope<'js>,
     state: &SettingsState,
     cursor: Option<u64>,
-) -> Option<(u64, v8::Local<'s, v8::Function>)> {
+) -> Option<(u64, FnVal<'js>)> {
     let listeners = state.listeners.borrow();
     let listener = listeners
         .iter()
         .filter(|listener| listener.callback.is_some() && after_cursor(cursor, listener.order))
         .min_by_key(|listener| listener.order)?;
     let callback = listener.callback.as_ref()?;
-    Some((listener.order, v8::Local::new(scope, callback)))
+    Some((listener.order, callback.open(scope)?))
 }
 
 /// Whether `order` comes after `cursor`; with no cursor every order does.

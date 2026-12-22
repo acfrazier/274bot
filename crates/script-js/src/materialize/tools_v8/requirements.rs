@@ -4,20 +4,20 @@ use super::*;
 
 /// Frozen `hasAllTools(reqs, skillLevel, count)`:
 /// `reqs.every(r => hasToolReq(r, skillLevel, count))`.
-pub(super) fn has_all<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    reqs: v8::Local<'s, v8::Value>,
-    skill_level: v8::Local<'s, v8::Value>,
-    count: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn has_all<'js>(
+    scope: &mut Scope<'js>,
+    reqs: Val<'js>,
+    skill_level: Val<'js>,
+    count: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let skill_level = Callback::plain(scope, skill_level, "skillLevel");
     let count = Callback::plain(scope, count, "count");
-    let every = get(scope, reqs, "every")?;
+    let every = get(scope, &reqs, "every")?;
     if !every.is_function() {
         return Err(cb::type_error(scope, "reqs.every is not a function"));
     }
-    let length = get(scope, reqs, "length")?;
-    let length = number(scope, length)?;
+    let length = get(scope, &reqs, "length")?;
+    let length = number(scope, &length)?;
     let length = if length.is_nan() || length <= 0.0 {
         0
     } else {
@@ -26,54 +26,52 @@ pub(super) fn has_all<'s>(
     let poll = Poll::default();
     let mut every = true;
     for index in 0..length {
-        v8::escapable_handle_scope!(let scope, scope);
-        let flow = every_iteration(scope, &poll, reqs, index, skill_level, count);
-        if let Flow::Break(_) = cb::iteration(scope, flow)? {
+        if !every_iteration(scope, &poll, &reqs, index, &skill_level, &count)? {
             every = false;
             break;
         }
     }
-    Ok(v8::Boolean::new(scope, every).into())
+    Ok(scope.bool(every))
 }
 
 /// One `every` index: a hole is skipped (no JS runs, hence the [`Poll`]); a
-/// failing requirement breaks.
-pub(super) fn every_iteration<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+/// failing requirement ends the scan with `false`.
+fn every_iteration<'js>(
+    scope: &mut Scope<'js>,
     poll: &Poll,
-    reqs: v8::Local<'s, v8::Value>,
+    reqs: &Val<'js>,
     index: u32,
-    skill_level: Callback<'s>,
-    count: Callback<'s>,
-) -> JsResult<'s, Flow<'s>> {
+    skill_level: &Callback<'js>,
+    count: &Callback<'js>,
+) -> JsResult<'js, bool> {
     poll.check(scope)?;
-    let present = cb::catching(scope, |s| reqs.to_object(s)?.has_index(s, index))?;
-    if !present {
-        return Ok(Flow::Continue(None));
+    if !cb::has_index(scope, reqs, index)? {
+        return Ok(true);
     }
     let req = cb::get_index(scope, reqs, index)?;
-    if has_tool_req(scope, req, skill_level, count)? {
-        Ok(Flow::Continue(None))
-    } else {
-        Ok(Flow::Break(None))
-    }
+    has_tool_req(scope, &req, skill_level, count)
 }
 
 /// Frozen `hasToolReq(req, skillLevel, count)` for exact and native tiered rows.
-pub(super) fn has_tool_req<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    req: v8::Local<'s, v8::Value>,
-    skill_level: Callback<'s>,
-    count: Callback<'s>,
-) -> JsResult<'s, bool> {
+pub(super) fn has_tool_req<'js>(
+    scope: &mut Scope<'js>,
+    req: &Val<'js>,
+    skill_level: &Callback<'js>,
+    count: &Callback<'js>,
+) -> JsResult<'js, bool> {
     let kind = get(scope, req, "kind")?;
-    if is_tiered(scope, kind) {
+    if is_tiered(&kind) {
         let skill = get(scope, req, "skill")?;
-        let level = skill_level.call(scope, &[skill])?;
-        let Some(kind) = tiered_tool_kind(scope, skill) else {
+        let level = skill_level.call(scope, std::slice::from_ref(&skill))?;
+        let Some(kind) = tiered_tool_kind(&skill) else {
             return Ok(false);
         };
-        let best = native_best_tool(scope, kind, level, TierAvailability::Positive(count))?;
+        let best = native_best_tool(
+            scope,
+            kind,
+            &level,
+            &TierAvailability::Positive(count.clone()),
+        )?;
         return Ok(best.is_some());
     }
     let name = get(scope, req, "name")?;
@@ -87,17 +85,11 @@ pub(super) fn has_tool_req<'s>(
     cb::ge(scope, have, min)
 }
 
-pub(super) fn is_tiered(scope: &mut v8::PinScope, kind: v8::Local<v8::Value>) -> bool {
-    kind.is_string() && kind.to_rust_string_lossy(scope) == "tiered"
+pub(super) fn is_tiered(kind: &Val<'_>) -> bool {
+    kind.as_rust_string().as_deref() == Some("tiered")
 }
 
-pub(super) fn tiered_tool_kind(
-    scope: &mut v8::PinScope,
-    skill: v8::Local<v8::Value>,
-) -> Option<ToolKind> {
-    if !skill.is_string() {
-        return None;
-    }
-    let skill = skill.to_rust_string_lossy(scope);
+pub(super) fn tiered_tool_kind(skill: &Val<'_>) -> Option<ToolKind> {
+    let skill = skill.as_rust_string()?;
     ToolKind::for_skill(&skill)
 }

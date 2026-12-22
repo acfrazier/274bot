@@ -1,54 +1,64 @@
 use super::*;
-pub(super) fn refuse_timer<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    _args: v8::FunctionCallbackArguments<'s>,
-    _rv: v8::ReturnValue,
-) {
-    if let Some(message) = v8::String::new(scope, TIMER_REFUSAL) {
-        let error = v8::Exception::error(scope, message);
-        scope.throw_exception(error);
-    }
+
+pub(super) fn refuse_timer<'js>(
+    scope: &mut Scope<'js>,
+    _args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    Err(scope.error_val(TIMER_REFUSAL))
 }
 
-/// `queueMicrotask(callback)`: an error the callback throws is reported by
-/// the next checkpoint, as an uncaught error.
-pub(super) fn queue_microtask<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    _rv: v8::ReturnValue,
-) {
-    let callback = args.get(0);
+/// Awaiting a primitive queues exactly one job without consulting a script's
+/// replacement `Promise` or `then`. The job owns the callback until it runs.
+pub(super) fn install(scope: &mut Scope<'_>) -> Result<RootFn, String> {
+    let factory = scope
+        .eval("run => async callback => { await 0; run(callback); }")
+        .map_err(|_| "queueMicrotask: source")?
+        .as_fn()
+        .ok_or("queueMicrotask: factory")?;
+    let run = scope
+        .new_fn(run_queued_microtask)
+        .map_err(|_| "queueMicrotask: runner")?;
+    let enqueue = factory
+        .call(scope, scope.undefined(), &[run.into_val()])
+        .map_err(|_| "queueMicrotask: install")?
+        .as_fn()
+        .ok_or("queueMicrotask: enqueue")?;
+    Ok(RootFn::new(scope, enqueue))
+}
+
+pub(super) fn queue_microtask<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let callback = args.get(scope, 0);
     if !callback.is_function() {
-        if let Some(message) = v8::String::new(scope, "expected a function") {
-            let error = v8::Exception::type_error(scope, message);
-            scope.throw_exception(error);
-        }
-        return;
+        return Err(scope.type_error("expected a function"));
     }
-    let task = v8::Function::builder(run_queued_microtask)
-        .data(callback)
-        .build(scope);
-    if let Some(task) = task {
-        scope.enqueue_microtask(task);
-    }
+    let enqueue = slot::<HostGlobals>(scope)
+        .and_then(|globals| globals.enqueue.open(scope))
+        .ok_or_else(|| scope.error_val("queueMicrotask: enqueue"))?;
+    enqueue.call(scope, scope.undefined(), &[callback])?;
+    Ok(scope.undefined())
 }
 
-pub(super) fn run_queued_microtask<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    _rv: v8::ReturnValue,
-) {
-    let Ok(callback) = v8::Local::<v8::Function>::try_from(args.data()) else {
-        return;
-    };
-    v8::tc_scope!(let tc, scope);
-    let receiver = v8::undefined(tc).into();
-    if callback.call(tc, receiver, &[]).is_some() || tc.has_terminated() {
-        return;
+/// Discard the return value, including promises. A synchronous throw belongs
+/// to the next checkpoint, not to the promise used for scheduling.
+fn run_queued_microtask<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let callback = args
+        .get(scope, 0)
+        .as_fn()
+        .ok_or_else(|| scope.type_error("expected a function"))?;
+    match callback.call(scope, scope.undefined(), &[]) {
+        Ok(_) => {}
+        Err(Throw::Terminated) => return Err(Throw::Terminated),
+        Err(Throw::Value(error)) => {
+            if let Some(uncaught) = slot::<Uncaught>(scope) {
+                uncaught.report(scope, error);
+            }
+        }
     }
-    let (Some(error), Some(uncaught)) = (tc.exception(), slot::<Uncaught>(tc)) else {
-        return;
-    };
-    uncaught.report(tc, error);
-    tc.reset();
+    Ok(scope.undefined())
 }

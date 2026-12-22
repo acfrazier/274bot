@@ -1,14 +1,12 @@
 //! Alchemy settings and inventory selection over the selected cache object table.
 
-use super::callback_v8 as cb;
+use super::callback_v8::{self as cb, CallArgs, JsResult, Scope, Val};
+use crate::js_engine::Arr;
 use crate::materialize::js_values::materialize;
 use crate::scene::selected_data::{self, GAME_DATA_UNAVAILABLE};
 use api::game_data::{GameItem, SelectedGameData};
 use serde::Serialize;
 use std::cmp::Ordering;
-
-type Value<'s> = v8::Local<'s, v8::Value>;
-type Args<'s> = v8::FunctionCallbackArguments<'s>;
 
 // Level and rune requirements: skill_magic/configs/magic_spells.dbrow:165–179.
 // UI estimates use the engine's rate (skill_magic/scripts/spells/alchemy.rs2:24–28,60–64).
@@ -218,11 +216,10 @@ struct Constants<'a> {
     alch_items: Vec<AlchItem<'a>>,
 }
 
-fn array<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: Value<'s>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Array>> {
-    v8::Local::try_from(value).map_err(|_| cb::type_error(scope, "expected alchemy items array"))
+fn array<'js>(scope: &Scope<'js>, value: &Val<'js>) -> JsResult<'js, Arr<'js>> {
+    value
+        .as_arr()
+        .ok_or_else(|| cb::type_error(scope, "expected alchemy items array"))
 }
 
 fn is_wanted(keys: &[String], value: &str) -> bool {
@@ -255,7 +252,7 @@ fn selected_items<'a>(
     rows
 }
 
-fn constants<'s>(scope: &mut v8::PinScope<'s, '_>) -> cb::JsResult<'s, Value<'s>> {
+fn constants<'js>(scope: &Scope<'js>) -> JsResult<'js, Val<'js>> {
     let data = selected_data::selected_data();
     let mut rows: Vec<_> = data.as_deref().into_iter().flat_map(stock).collect();
     rows.sort_by(richest_first);
@@ -280,10 +277,7 @@ fn constants<'s>(scope: &mut v8::PinScope<'s, '_>) -> cb::JsResult<'s, Value<'s>
     )
 }
 
-fn spell_by_name<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    name: Value<'s>,
-) -> cb::JsResult<'s, Value<'s>> {
+fn spell_by_name<'js>(scope: &Scope<'js>, name: &Val<'js>) -> JsResult<'js, Val<'js>> {
     let wanted = cb::to_string(scope, name)?.trim().to_ascii_lowercase();
     let spell = if matches!(wanted.as_str(), "low" | "low level alchemy" | "lowalch") {
         &LOW
@@ -293,13 +287,13 @@ fn spell_by_name<'s>(
     materialize(scope, spell)
 }
 
-fn custom_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &Args<'s>,
+fn custom_op<'js>(
+    scope: &Scope<'js>,
+    args: &CallArgs<'js>,
     data: &SelectedGameData,
-) -> cb::JsResult<'s, Value<'s>> {
-    let text = cb::to_string(scope, args.get(1))?;
-    let rate = cb::number(scope, args.get(2))?;
+) -> JsResult<'js, Val<'js>> {
+    let text = cb::to_string(scope, &args.get(scope, 1))?;
+    let rate = cb::number(scope, &args.get(scope, 2))?;
     let item = custom_item(data, &text).map(|mut item| {
         item.revalue(rate);
         item
@@ -307,45 +301,42 @@ fn custom_op<'s>(
     materialize(scope, &item)
 }
 
-fn key_lookup<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &Args<'s>,
+fn key_lookup<'js>(
+    scope: &Scope<'js>,
+    args: &CallArgs<'js>,
     data: &SelectedGameData,
-) -> cb::JsResult<'s, Value<'s>> {
-    let key = cb::to_string(scope, args.get(1))?;
+) -> JsResult<'js, Val<'js>> {
+    let key = cb::to_string(scope, &args.get(scope, 1))?;
     let item = stock(data).find(|row| row.key.eq_ignore_ascii_case(key.trim()));
     materialize(scope, &item)
 }
 
-fn read_keys<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    list: Value<'s>,
-) -> cb::JsResult<'s, Vec<String>> {
+fn read_keys<'js>(scope: &Scope<'js>, list: &Val<'js>) -> JsResult<'js, Vec<String>> {
     let keys = array(scope, list)?;
-    let mut wanted = Vec::with_capacity(keys.length() as usize);
-    for index in 0..keys.length() {
-        let key = cb::get_index(scope, keys.into(), index)?;
-        wanted.push(cb::to_string(scope, key)?);
+    let mut wanted = Vec::with_capacity(keys.len());
+    for index in 0..keys.len() {
+        let key = keys.get(scope, index)?;
+        wanted.push(cb::to_string(scope, &key)?);
     }
     Ok(wanted)
 }
 
-fn selected_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &Args<'s>,
+fn selected_op<'js>(
+    scope: &Scope<'js>,
+    args: &CallArgs<'js>,
     data: &SelectedGameData,
-) -> cb::JsResult<'s, Value<'s>> {
-    let wanted = read_keys(scope, args.get(1))?;
-    let text = cb::to_string(scope, args.get(2))?;
-    let rate = cb::number(scope, args.get(3))?;
+) -> JsResult<'js, Val<'js>> {
+    let wanted = read_keys(scope, &args.get(scope, 1))?;
+    let text = cb::to_string(scope, &args.get(scope, 2))?;
+    let rate = cb::number(scope, &args.get(scope, 3))?;
     materialize(scope, &selected_items(data, &wanted, &text, rate))
 }
 
-fn stock_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &Args<'s>,
+fn stock_op<'js>(
+    scope: &Scope<'js>,
+    args: &CallArgs<'js>,
     operation: i32,
-) -> cb::JsResult<'s, Value<'s>> {
+) -> JsResult<'js, Val<'js>> {
     let data =
         selected_data::selected_data().ok_or_else(|| cb::not_impl(scope, GAME_DATA_UNAVAILABLE))?;
     match operation {
@@ -355,46 +346,34 @@ fn stock_op<'s>(
     }
 }
 
-fn first_missing<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &Args<'s>,
-) -> cb::JsResult<'s, Value<'s>> {
-    let items = array(scope, args.get(1))?;
-    let empty = args.get(2);
-    for index in 0..items.length() {
-        let item = cb::get_index(scope, items.into(), index)?;
-        let key = cb::get(scope, item, "key")?;
-        let has = cb::call_method(scope, empty, "has", &[key], "empty.has")?;
-        if !cb::truthy(scope, has) {
+fn first_missing<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let items = array(scope, &args.get(scope, 1))?;
+    let empty = args.get(scope, 2);
+    for index in 0..items.len() {
+        let item = items.get(scope, index)?;
+        let key = cb::get(scope, &item, "key")?;
+        let has = cb::call_method(scope, &empty, "has", &[key], "empty.has")?;
+        if !cb::truthy(&has) {
             return Ok(item);
         }
     }
-    Ok(v8::null(scope).into())
+    Ok(scope.null())
 }
 
-fn alchemy_result<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &Args<'s>,
-) -> cb::JsResult<'s, Value<'s>> {
-    let operation = args.get(0);
-    if !operation.is_int32() {
+pub(crate) fn alchemy<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let Some(operation) = args.get(scope, 0).as_i32() else {
         return Err(cb::not_impl(scope, "alchemy operation"));
-    }
-    match operation.int32_value(scope) {
-        Some(0) => constants(scope),
-        Some(1) => spell_by_name(scope, args.get(1)),
-        Some(2) => {
-            let cost = cb::number(scope, args.get(1))?;
-            let rate = cb::number(scope, args.get(2))?;
+    };
+    match operation {
+        0 => constants(scope),
+        1 => spell_by_name(scope, &args.get(scope, 1)),
+        2 => {
+            let cost = cb::number(scope, &args.get(scope, 1))?;
+            let rate = cb::number(scope, &args.get(scope, 2))?;
             Ok(cb::num(scope, value(cost, rate)))
         }
-        Some(operation @ 3..=5) => stock_op(scope, args, operation),
-        Some(6) => first_missing(scope, args),
+        3..=5 => stock_op(scope, &args, operation),
+        6 => first_missing(scope, &args),
         _ => Err(cb::not_impl(scope, "alchemy operation")),
     }
-}
-
-pub(crate) fn alchemy<'s>(scope: &mut v8::PinScope<'s, '_>, args: Args<'s>, rv: v8::ReturnValue) {
-    let result = alchemy_result(scope, &args);
-    cb::finish(scope, rv, result);
 }

@@ -2,73 +2,73 @@
 
 use super::*;
 
-pub(super) fn equipment_items<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn equipment_items<'js>(scope: &Scope<'js>) -> cb::JsResult<'js, Val<'js>> {
     let rows = equipment_rows(scope)?;
-    let predicate = callback_without_data(scope, inventory_named_row, 1, "Equipment.items filter")?;
-    let filtered = array_filter(scope, rows, predicate, "filter")?;
-    let mapper = callback_without_data(scope, equipment_item, 1, "Equipment.items map")?;
-    array_map(scope, filtered, mapper, "map")
+    let predicate = callback_without_data(scope, inventory_named_row)?;
+    let filtered = array_filter(scope, &rows, predicate, "filter")?;
+    let mapper = callback_without_data(scope, equipment_item)?;
+    array_map(scope, &filtered, mapper, "map")
 }
 
-pub(super) fn equipment_item<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = (|| {
-        let row = args.get(0);
-        let name = cb::get(scope, row, "name")?;
-        let count = cb::get(scope, row, "count")?;
-        let count = if count.is_number() {
-            cb::get(scope, row, "count")?
-        } else {
-            cb::num(scope, 1.0)
-        };
-        let id = cb::get(scope, row, "id")?;
-        let id = if id.is_number() {
-            cb::get(scope, row, "id")?
-        } else {
-            cb::num(scope, 0.0)
-        };
-        cb::object(scope, &[("name", name), ("count", count), ("id", id)])
-    })();
-    cb::finish(scope, rv, result);
+pub(super) fn equipment_item<'js>(
+    scope: &Scope<'js>,
+    args: &CallArgs<'js>,
+) -> cb::JsResult<'js, Val<'js>> {
+    let row = args.get(scope, 0);
+    let name = cb::get(scope, &row, "name")?;
+    let count = cb::get(scope, &row, "count")?;
+    let count = if count.is_number() {
+        cb::get(scope, &row, "count")?
+    } else {
+        cb::num(scope, 1.0)
+    };
+    let id = cb::get(scope, &row, "id")?;
+    let id = if id.is_number() {
+        cb::get(scope, &row, "id")?
+    } else {
+        cb::num(scope, 0.0)
+    };
+    cb::object(scope, &[("name", name), ("count", count), ("id", id)])
 }
 
-pub(super) fn equipment_contains<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    name: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn equipment_contains<'js>(
+    scope: &Scope<'js>,
+    name: Val<'js>,
+) -> cb::JsResult<'js, Val<'js>> {
     let wanted = lower_string(scope, name)?;
     let rows = equipment_rows(scope)?;
-    let predicate = callback_function(
-        scope,
-        inventory_name_matches,
-        wanted,
-        1,
-        "Equipment.contains some",
-    )?;
-    let some = cb::get(scope, rows, "some")?;
-    cb::call(scope, some, rows, &[predicate], "some")
+    let predicate = callback_function(scope, inventory_name_matches, wanted)?;
+    let some = cb::get(scope, &rows, "some")?;
+    cb::call(scope, &some, rows, &[predicate], "some")
 }
 
-pub(super) fn equipment_equip<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    name: v8::Local<'s, v8::Value>,
-    equipment: v8::Local<'s, v8::Value>,
-    inventory: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let contains = cb::get(scope, equipment, "contains")?;
-    let equipped = cb::call(scope, contains, equipment, &[name], "Equipment.contains")?;
-    if cb::truthy(scope, equipped) {
-        return Ok(v8::Boolean::new(scope, true).into());
+pub(super) fn equipment_equip<'js>(
+    scope: &Scope<'js>,
+    name: Val<'js>,
+    equipment: Val<'js>,
+    inventory: Val<'js>,
+) -> cb::JsResult<'js, Val<'js>> {
+    let contains = cb::get(scope, &equipment, "contains")?;
+    let equipped = cb::call(
+        scope,
+        &contains,
+        equipment,
+        std::slice::from_ref(&name),
+        "Equipment.contains",
+    )?;
+    if cb::truthy(&equipped) {
+        return Ok(scope.bool(true));
     }
-    let first = cb::get(scope, inventory, "first")?;
-    let held = cb::call(scope, first, inventory, &[name], "Inventory.first")?;
-    if !cb::truthy(scope, held) {
-        return Ok(v8::Boolean::new(scope, false).into());
+    let first = cb::get(scope, &inventory, "first")?;
+    let held = cb::call(
+        scope,
+        &first,
+        inventory,
+        std::slice::from_ref(&name),
+        "Inventory.first",
+    )?;
+    if !cb::truthy(&held) {
+        return Ok(scope.bool(false));
     }
     let name = global_string(scope, name)?;
     let op = cb::string(scope, "wear");
@@ -97,20 +97,20 @@ fn inventory_slot<'a>(obs: &'a observed::Lens<'a>, id: i32) -> Option<(i32, &'a 
     None
 }
 
-pub(super) fn equipment_equip_by_id<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let Some(id) = value.is_int32().then(|| value.int32_value(scope)).flatten() else {
-        return Ok(v8::Boolean::new(scope, false).into());
+pub(super) fn equipment_equip_by_id<'js>(
+    scope: &Scope<'js>,
+    value: Val<'js>,
+) -> cb::JsResult<'js, Val<'js>> {
+    let Some(id) = value.as_small_integer().and_then(|n| i32::try_from(n).ok()) else {
+        return Ok(scope.bool(false));
     };
     observed::with(|scene| {
         let obs = scene.since_login();
         if equipment_has_id(obs, id) {
-            return Ok(v8::Boolean::new(scope, true).into());
+            return Ok(scope.bool(true));
         }
         let Some((slot, name)) = inventory_slot(&obs, id) else {
-            return Ok(v8::Boolean::new(scope, false).into());
+            return Ok(scope.bool(false));
         };
         // The 289 OPHELD path closes the bank and executes the item action
         // on the same packet (OpHeldHandler.ts:54–56, bank.rs2:16, equip.rs2:1).
@@ -118,21 +118,27 @@ pub(super) fn equipment_equip_by_id<'s>(
             ("op", cb::string(scope, "wear")),
             ("name", cb::string(scope, name)),
             ("id", value),
-            ("slot", v8::Integer::new(scope, slot).into()),
+            ("slot", scope.int(slot)),
         ];
         cb::object(scope, &fields)
     })
 }
 
-pub(super) fn equipment_unequip<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    name: v8::Local<'s, v8::Value>,
-    equipment: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let contains = cb::get(scope, equipment, "contains")?;
-    let equipped = cb::call(scope, contains, equipment, &[name], "Equipment.contains")?;
-    if !cb::truthy(scope, equipped) {
-        return Ok(v8::Boolean::new(scope, true).into());
+pub(super) fn equipment_unequip<'js>(
+    scope: &Scope<'js>,
+    name: Val<'js>,
+    equipment: Val<'js>,
+) -> cb::JsResult<'js, Val<'js>> {
+    let contains = cb::get(scope, &equipment, "contains")?;
+    let equipped = cb::call(
+        scope,
+        &contains,
+        equipment,
+        std::slice::from_ref(&name),
+        "Equipment.contains",
+    )?;
+    if !cb::truthy(&equipped) {
+        return Ok(scope.bool(true));
     }
     let name = global_string(scope, name)?;
     let op = cb::string(scope, "unequip");

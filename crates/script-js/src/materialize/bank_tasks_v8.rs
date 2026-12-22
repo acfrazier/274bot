@@ -19,10 +19,10 @@
 //! - `__rs2b0t_withdraw_op(ops, amount)`: frozen `withdrawOp`
 //!   ([`crate::bank::compat::withdraw_op`]), the matching op label or `null`.
 //! - `__rs2b0t_bank_snapshot('items')`: the legacy `Bank.items()` projection
-//!   (`name`, `count`, `id`, `slot`, `comId`, `ops`, `noted`, `cert`), frozen
-//!   from an install-time cached native shape; reuse requires both the posted
+//!   (`name`, `count`, `id`, `slot`, `comId`, `ops`, `noted`, `cert`), frozen;
+//!   reuse requires both the posted
 //!   bank-session and item-snapshot generations.
-use super::callback_v8::{self as cb, Callback, JsResult};
+use super::callback_v8::{self as cb, CallArgs, Callback, JsResult, RootVal, Scope, Val};
 use crate::compat::periodic_bank::{
     minutes_since_last_bank, parse_bank_strategy, should_bank_now, suppressed,
 };
@@ -44,7 +44,7 @@ struct BankItemsKey {
 #[derive(Default)]
 struct BankItemsCache {
     key: Option<BankItemsKey>,
-    items: Option<v8::Global<v8::Array>>,
+    items: Option<RootVal>,
 }
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
@@ -93,85 +93,49 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 /// Frozen `withdrawOp(ops, amount)` (`api/bank/bankOps.ts:5-21`): the first
 /// posted label matching the amount, `null` when none does, `undefined` for
 /// an amount outside the frozen cases (the `switch` falls through).
-fn withdraw_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = withdraw_result(scope, &args);
-    cb::finish(scope, rv, result);
-}
-
-fn withdraw_amount(
-    scope: &mut v8::PinScope,
-    amount: v8::Local<v8::Value>,
-) -> Option<crate::bank::compat::WithdrawAmount> {
-    amount
-        .is_string()
-        .then(|| amount.to_rust_string_lossy(scope))
-        .and_then(|amount| crate::bank::compat::WithdrawAmount::parse(&amount))
-}
-
-fn withdraw_flow<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    op: v8::Local<'s, v8::Value>,
-    amount: crate::bank::compat::WithdrawAmount,
-    index: u32,
-    index_result: bool,
-) -> cb::Flow<'s> {
-    use crate::bank::compat::withdraw_op;
-    if op.is_string() {
-        let label = op.to_rust_string_lossy(scope);
-        if withdraw_op([label.as_str()], amount).is_some() {
-            let value = if index_result {
-                cb::num(scope, f64::from(index) + 1.0)
-            } else {
-                op
-            };
-            return cb::Flow::Break(Some(value));
-        }
-    }
-    cb::Flow::Continue(None)
-}
-
-fn withdraw_result<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let amount = withdraw_amount(scope, args.get(1));
-    let ops = args.get(0);
-    let Ok(list) = v8::Local::<v8::Array>::try_from(ops) else {
+fn withdraw_op<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let amount = args
+        .get(scope, 1)
+        .as_rust_string()
+        .and_then(|amount| crate::bank::compat::WithdrawAmount::parse(&amount));
+    let ops = args.get(scope, 0);
+    let Some(list) = ops.as_arr() else {
         return Err(cb::type_error(scope, "ops.filter is not a function"));
     };
     let Some(amount) = amount else {
-        return Ok(v8::undefined(scope).into());
+        return Ok(scope.undefined());
     };
-    let index_result = args.get(2).is_true();
+    let index_result = args.get(scope, 2).is_true();
     let poll = cb::Poll::default();
-    for index in 0..list.length() {
+    for index in 0..list.len() {
         poll.check(scope)?;
-        v8::escapable_handle_scope!(let inner, scope);
-        let flow = cb::get_index(inner, ops, index)
-            .map(|op| withdraw_flow(inner, op, amount, index, index_result));
-        if let cb::Flow::Break(Some(value)) = cb::iteration(inner, flow)? {
-            return Ok(value);
+        let op = list.get(scope, index)?;
+        let Some(label) = op.as_rust_string() else {
+            continue;
+        };
+        if crate::bank::compat::withdraw_op([label.as_str()], amount).is_some() {
+            return Ok(if index_result {
+                cb::num(scope, index as f64 + 1.0)
+            } else {
+                op
+            });
         }
     }
     Ok(if index_result {
         cb::num(scope, -1.0)
     } else {
-        v8::null(scope).into()
+        scope.null()
     })
 }
 
-fn next_withdraw_chunk<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
+fn next_withdraw_chunk<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
     use script::bank::ops::{next_chunk, Chunk};
-    let result = cb::number(scope, args.get(0)).and_then(|need| match next_chunk(need) {
-        None => Ok(v8::null(scope).into()),
+    let need = cb::number(scope, &args.get(scope, 0))?;
+    match next_chunk(need) {
+        None => Ok(scope.null()),
         Some(Chunk::X(count)) => {
             let kind = cb::string(scope, "x");
             let count = cb::num(scope, count);
@@ -182,54 +146,47 @@ fn next_withdraw_chunk<'s>(
             let op = cb::string(scope, op);
             cb::object(scope, &[("kind", kind), ("op", op)])
         }
-    });
-    cb::finish(scope, rv, result);
+    }
 }
 
 /// `opts[key]()` when it is a function (receiver `opts`), else `None`.
-fn call_option<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    opts: v8::Local<'s, v8::Value>,
+fn call_option<'js>(
+    scope: &Scope<'js>,
+    opts: &Val<'js>,
     key: &'static str,
-) -> JsResult<'s, Option<v8::Local<'s, v8::Value>>> {
+) -> JsResult<'js, Option<Val<'js>>> {
     let func = cb::get(scope, opts, key)?;
     if !func.is_function() {
         return Ok(None);
     }
-    Callback::method(func, opts, key).call(scope, &[]).map(Some)
+    Callback::method(func, opts.clone(), key)
+        .call(scope, &[])
+        .map(Some)
 }
 
-fn number_option<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    opts: v8::Local<'s, v8::Value>,
+fn number_option<'js>(
+    scope: &Scope<'js>,
+    opts: &Val<'js>,
     key: &'static str,
     absent: f64,
-) -> JsResult<'s, f64> {
+) -> JsResult<'js, f64> {
     match call_option(scope, opts, key)? {
-        Some(value) => cb::number(scope, value),
+        Some(value) => cb::number(scope, &value),
         None => Ok(absent),
     }
 }
 
 /// The strategy string, or `None` for a non-string or an absent option.
-fn strategy<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    opts: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, Option<String>> {
-    Ok(call_option(scope, opts, "strategy")?
-        .filter(|value| value.is_string())
-        .map(|value| value.to_rust_string_lossy(scope)))
+fn strategy<'js>(scope: &Scope<'js>, opts: &Val<'js>) -> JsResult<'js, Option<String>> {
+    Ok(call_option(scope, opts, "strategy")?.and_then(|value| value.as_rust_string()))
 }
 
-fn periodic_due<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    opts: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, bool> {
+fn periodic_due<'js>(scope: &Scope<'js>, opts: &Val<'js>) -> JsResult<'js, bool> {
     let first = match call_option(scope, opts, "strategy")? {
         None => return Ok(false),
         Some(value) => value,
     };
-    let off = first.is_string() && first.to_rust_string_lossy(scope) == "off";
+    let off = first.as_rust_string().is_some_and(|text| text == "off");
     let in_combat =
         crate::scene::observed::with(|scene| scene.since_login().in_combat().unwrap_or(false));
     if off || in_combat || suppressed() {
@@ -249,31 +206,20 @@ fn periodic_due<'s>(
     ))
 }
 
-fn periodic_bank_rules<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = periodic_rule(scope, &args);
-    cb::finish(scope, rv, result);
-}
-
-fn periodic_rule<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    match args.get(0).to_rust_string_lossy(scope).as_str() {
-        "parseBankStrategy" => parse_strategy_label(scope, args.get(1)),
-        "configuredLootNames" => configured_loot_names(scope, args.get(1)),
+fn periodic_bank_rules<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let rule = args.get(scope, 0).as_rust_string().unwrap_or_default();
+    match rule.as_str() {
+        "parseBankStrategy" => parse_strategy_label(scope, &args.get(scope, 1)),
+        "configuredLootNames" => configured_loot_names(scope, &args.get(scope, 1)),
         _ => Err(cb::type_error(scope, "unknown periodic bank rule")),
     }
 }
 
-fn parse_strategy_label<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    label: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let label = if cb::truthy(scope, label) {
+fn parse_strategy_label<'js>(scope: &Scope<'js>, label: &Val<'js>) -> JsResult<'js, Val<'js>> {
+    let label = if cb::truthy(label) {
         cb::to_string(scope, label)?
     } else {
         String::new()
@@ -287,21 +233,21 @@ fn parse_strategy_label<'s>(
     Ok(cb::string(scope, strategy))
 }
 
-fn loot_names_selected<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    names: v8::Local<'s, v8::Array>,
-) -> cb::JsResult<'s, Vec<v8::Local<'s, v8::Value>>> {
+fn loot_names_selected<'js>(
+    scope: &Scope<'js>,
+    names: &crate::js_engine::Arr<'js>,
+) -> JsResult<'js, Vec<Val<'js>>> {
     let mut seen = HashSet::new();
     let mut selected = Vec::new();
-    for index in 0..names.length() {
-        let name = cb::get_index(scope, names.into(), index)?;
-        if !name.is_string() {
+    for index in 0..names.len() {
+        let name = names.get(scope, index)?;
+        let Some(name) = name.as_rust_string() else {
             return Err(cb::type_error(
                 scope,
                 "configuredLootNames: expected a string",
             ));
-        }
-        let name = name.to_rust_string_lossy(scope).trim().to_lowercase();
+        };
+        let name = name.trim().to_lowercase();
         if !name.is_empty() && !seen.contains(&name) {
             selected.push(cb::string(scope, &name));
             seen.insert(name);
@@ -313,30 +259,27 @@ fn loot_names_selected<'s>(
     Ok(selected)
 }
 
-fn configured_loot_names<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let names = v8::Local::<v8::Array>::try_from(value)
-        .map_err(|_| cb::type_error(scope, "configuredLootNames: expected an array"))?;
-    let selected = loot_names_selected(scope, names)?;
-    Ok(v8::Array::new_with_elements(scope, &selected).into())
+fn configured_loot_names<'js>(scope: &Scope<'js>, value: &Val<'js>) -> JsResult<'js, Val<'js>> {
+    let names = value
+        .as_arr()
+        .ok_or_else(|| cb::type_error(scope, "configuredLootNames: expected an array"))?;
+    let selected = loot_names_selected(scope, &names)?;
+    Ok(scope.new_array_from(&selected)?.into_val())
 }
 
-fn periodic_bank_validate<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = periodic_due(scope, args.get(0)).map(|due| v8::Boolean::new(scope, due).into());
-    cb::finish(scope, rv, result);
+fn periodic_bank_validate<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let due = periodic_due(scope, &args.get(scope, 0))?;
+    Ok(scope.bool(due))
 }
 
-fn death_due<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    instance: v8::Local<'s, v8::Object>,
-    opts: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, bool> {
+fn death_due<'js>(
+    scope: &Scope<'js>,
+    instance: &crate::js_engine::Obj<'js>,
+    opts: &Val<'js>,
+) -> JsResult<'js, bool> {
     use crate::compat::death_recovery as death;
     let observed = death::observe(scope, instance);
     if observed.died {
@@ -344,23 +287,15 @@ fn death_due<'s>(
     }
     if let Some(home) = observed.check_from {
         let anchor = cb::get(scope, opts, "anchor")?;
-        let radius = cb::get(scope, opts, "radius")?;
-        let radius = if radius.is_null_or_undefined() || !radius.is_number() {
-            None
-        } else {
-            radius.number_value(scope)
-        };
+        let radius = cb::get(scope, opts, "radius")?.as_f64();
         let radius = f64::from(death::normalized_radius(radius));
-        let level = cb::get(scope, anchor, "level")?;
-        let level = level
-            .is_number()
-            .then(|| level.number_value(scope).unwrap_or(f64::NAN));
+        let level = cb::get(scope, &anchor, "level")?.as_f64();
         let near = if level == Some(f64::from(home.level)) {
-            let x = cb::get(scope, anchor, "x")?;
-            let x = cb::number(scope, x)?;
+            let x = cb::get(scope, &anchor, "x")?;
+            let x = cb::number(scope, &x)?;
             if (f64::from(home.x) - x).abs() <= radius {
-                let z = cb::get(scope, anchor, "z")?;
-                let z = cb::number(scope, z)?;
+                let z = cb::get(scope, &anchor, "z")?;
+                let z = cb::number(scope, &z)?;
                 death::near(home, level, x, z, radius)
             } else {
                 false
@@ -376,83 +311,61 @@ fn death_due<'s>(
     Ok(death::due(scope, instance))
 }
 
-fn death_recovery_validate<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = match args.get(0).try_cast::<v8::Object>() {
-        Ok(instance) => {
-            death_due(scope, instance, args.get(1)).map(|due| v8::Boolean::new(scope, due).into())
-        }
-        Err(_) => Ok(v8::Boolean::new(scope, false).into()),
+fn death_recovery_validate<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let due = match args.get(scope, 0).as_obj() {
+        Some(instance) => death_due(scope, &instance, &args.get(scope, 1))?,
+        None => false,
     };
-    cb::finish(scope, rv, result);
+    Ok(scope.bool(due))
 }
-fn bank_sort_category_order<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    _args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let values: [v8::Local<'s, v8::Value>; 19] =
+
+fn bank_sort_category_order<'js>(
+    scope: &mut Scope<'js>,
+    _args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let values: [Val<'js>; 19] =
         std::array::from_fn(|index| cb::string(scope, bank_sort::CATEGORY_ORDER[index].as_str()));
-    let result = Ok(v8::Array::new_with_elements(scope, &values).into());
-    cb::finish(scope, rv, result);
+    Ok(scope.new_array_from(&values)?.into_val())
 }
 
-fn bank_sort_category_of<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = (|| {
-        let category = bank_sort_rule(scope, args.get(0))?.unwrap_or(BankCategory::Junk);
-        Ok(cb::string(scope, category.as_str()))
-    })();
-    cb::finish(scope, rv, result);
+fn bank_sort_category_of<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let category = bank_sort_rule(scope, &args.get(scope, 0))?.unwrap_or(BankCategory::Junk);
+    Ok(cb::string(scope, category.as_str()))
 }
 
-fn bank_sort_is_unmatched<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = (|| {
-        let unmatched = bank_sort_rule(scope, args.get(0))?.is_none();
-        Ok(v8::Boolean::new(scope, unmatched).into())
-    })();
-    cb::finish(scope, rv, result);
+fn bank_sort_is_unmatched<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let unmatched = bank_sort_rule(scope, &args.get(scope, 0))?.is_none();
+    Ok(scope.bool(unmatched))
 }
 
-fn bank_sort_rule<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    item: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, Option<BankCategory>> {
+fn bank_sort_rule<'js>(scope: &Scope<'js>, item: &Val<'js>) -> JsResult<'js, Option<BankCategory>> {
     let name_value = cb::get(scope, item, "name")?;
     let name = if name_value.is_null_or_undefined() {
         String::new()
     } else {
         let lowered = cb::call_method(
             scope,
-            name_value,
+            &name_value,
             "toLowerCase",
             &[],
             "item.name.toLowerCase",
         )?;
-        if !lowered.is_string() {
-            return Err(cb::type_error(
-                scope,
-                "item.name.toLowerCase did not return a string",
-            ));
-        }
-        lowered.to_rust_string_lossy(scope)
+        lowered
+            .as_rust_string()
+            .ok_or_else(|| cb::type_error(scope, "item.name.toLowerCase did not return a string"))?
     };
 
-    let id_value = cb::get(scope, item, "id")?;
-    let id = id_value
-        .is_number()
-        .then(|| id_value.number_value(scope))
-        .flatten()
+    let id = cb::get(scope, item, "id")?
+        .as_f64()
         .filter(|id| (0.0..=u32::MAX as f64).contains(id) && id.fract() == 0.0)
         .map(|id| id as u32)
         .unwrap_or(u32::MAX);
@@ -461,46 +374,26 @@ fn bank_sort_rule<'s>(
     Ok(bank_sort::rule_for_lowercase(id, &name))
 }
 
-fn bank_snapshot<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = bank_query(scope, &args);
-    cb::finish(scope, rv, result);
-}
-
-fn bank_query<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let operation = args.get(0);
-    if !operation.is_string() {
+fn bank_snapshot<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let Some(operation) = args.get(scope, 0).as_rust_string() else {
         return Err(cb::type_error(
             scope,
             "bank snapshot operation must be a string",
         ));
-    }
-    let operation = operation.to_rust_string_lossy(scope);
+    };
     if operation == "items" {
         return bank_items(scope);
     }
     let name = if operation == "count" {
-        let name = args.get(1);
-        if !name.is_string() {
+        let Some(name) = args.get(scope, 1).as_rust_string() else {
             return Err(cb::type_error(scope, "bank count name must be a string"));
-        }
-        Some(name.to_rust_string_lossy(scope))
+        };
+        Some(name)
     } else {
         None
     };
     let wanted_id = if operation == "countById" {
-        let id = args.get(1);
-        if id.is_number() {
-            id.number_value(scope).unwrap_or(f64::NAN)
-        } else {
-            f64::NAN
-        }
+        args.get(scope, 1).as_f64().unwrap_or(f64::NAN)
     } else {
         f64::NAN
     };
@@ -510,13 +403,13 @@ fn bank_query<'s>(
     })
 }
 
-fn bank_answer<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn bank_answer<'js>(
+    scope: &Scope<'js>,
     scene: &crate::scene::observed::Scene,
     operation: &str,
     name: Option<&str>,
     wanted_id: f64,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> JsResult<'js, Val<'js>> {
     let latest = scene.latest();
     let rows = latest.bank().map_or(&[][..], Vec::as_slice);
     if let Some(answer) = bank_state_answer(scope, &latest, rows.is_empty(), operation) {
@@ -559,22 +452,20 @@ fn bank_answer<'s>(
 }
 
 /// The open, loaded and snapshot state answers, or `None` for a count query.
-fn bank_state_answer<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn bank_state_answer<'js>(
+    scope: &Scope<'js>,
     latest: &crate::scene::observed::Lens<'_>,
     rows_empty: bool,
     operation: &str,
-) -> Option<v8::Local<'s, v8::Value>> {
+) -> Option<Val<'js>> {
     Some(match operation {
-        "isOpen" => v8::Boolean::new(scope, latest.bank_open().unwrap_or(false)).into(),
-        "loaded" => v8::Boolean::new(scope, !rows_empty).into(),
-        "ready" => v8::Boolean::new(
-            scope,
+        "isOpen" => scope.bool(latest.bank_open().unwrap_or(false)),
+        "loaded" => scope.bool(!rows_empty),
+        "ready" => scope.bool(
             latest.bank_open().unwrap_or(false)
                 && (latest.bank_loaded().unwrap_or(false) || !rows_empty),
-        )
-        .into(),
-        "snapshotReady" => v8::Boolean::new(scope, latest.bank_loaded().unwrap_or(false)).into(),
+        ),
+        "snapshotReady" => scope.bool(latest.bank_loaded().unwrap_or(false)),
         "snapshotGeneration" => {
             let generation = latest.bank_snapshot_generation().unwrap_or(-1);
             cb::num(scope, generation.max(-1) as f64)
@@ -583,7 +474,7 @@ fn bank_state_answer<'s>(
     })
 }
 
-fn bank_items<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+fn bank_items<'js>(scope: &Scope<'js>) -> JsResult<'js, Val<'js>> {
     let cache = crate::runtime::v8_runtime::slot::<RefCell<BankItemsCache>>(scope)
         .ok_or_else(|| cb::type_error(scope, "Bank item snapshot cache is not installed"))?;
     crate::scene::observed::with(|scene| {
@@ -598,7 +489,7 @@ fn bank_items<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s
             let cached = cache.borrow();
             if cached.key == Some(key) {
                 if let Some(items) = cached.items.as_ref() {
-                    return Ok(v8::Local::new(scope, items).into());
+                    return Ok(items.open(scope));
                 }
             }
         }
@@ -608,184 +499,132 @@ fn bank_items<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s
         let mut cached = cache.borrow_mut();
         if cacheable {
             cached.key = Some(key);
-            cached.items = Some(v8::Global::new(scope, items));
+            cached.items = Some(RootVal::new(scope, items.clone()));
         } else {
             cached.key = None;
             cached.items = None;
         }
-        Ok(items.into())
+        Ok(items)
     })
 }
 
-fn materialize_bank_items<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn materialize_bank_items<'js>(
+    scope: &Scope<'js>,
     rows: &[crate::scene::observed::ItemRow],
-) -> JsResult<'s, v8::Local<'s, v8::Array>> {
-    let length = i32::try_from(rows.len())
-        .map_err(|_| cb::type_error(scope, "bank items exceed the V8 array limit"))?;
-    let items = v8::Array::new(scope, length);
+) -> JsResult<'js, Val<'js>> {
+    let items = scope.new_array()?;
     for (index, row) in rows.iter().enumerate() {
-        let index = u32::try_from(index)
-            .map_err(|_| cb::type_error(scope, "bank items exceed the V8 array limit"))?;
         let ops = super::bank_backpack_v8::item_ops(scope, row)?;
-        super::bank_backpack_v8::freeze(scope, ops.into())?;
-        let item = super::bank_backpack_v8::legacy_bank_item(scope, row, ops)?;
-        super::bank_backpack_v8::freeze(scope, item)?;
-        if !cb::catching(scope, |s| items.set_index(s, index, item))? {
-            return Err(cb::type_error(scope, "could not materialize bank items"));
-        }
+        super::bank_backpack_v8::freeze(scope, &ops)?;
+        let item = super::bank_backpack_v8::legacy_bank_item(scope, row, &ops)?;
+        super::bank_backpack_v8::freeze(scope, &item)?;
+        items.set(scope, index, item)?;
     }
-    super::bank_backpack_v8::freeze(scope, items.into())?;
+    let items = items.into_val();
+    super::bank_backpack_v8::freeze(scope, &items)?;
     Ok(items)
 }
-fn deposit_matcher<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = (|| -> JsResult<'s, v8::Local<'s, v8::Value>> {
-        let own = args.get(0);
-        if !own.is_function() {
-            return Err(cb::not_impl(scope, "depositMatcher: requires a function"));
-        }
-        let include_common = cb::truthy(scope, args.get(1));
-        let include_common = v8::Boolean::new(scope, include_common).into();
-        let common = args.get(2);
-        let data = cb::object(
-            scope,
-            &[
-                ("own", own),
-                ("includeCommon", include_common),
-                ("common", common),
-            ],
-        )?;
-        let Some(function) = v8::Function::builder(deposit_matcher_predicate)
-            .data(data)
-            .build(scope)
-        else {
-            return Err(cb::type_error(
-                scope,
-                "could not create bank deposit matcher",
-            ));
-        };
-        Ok(function.into())
-    })();
-    cb::finish(scope, rv, result);
+
+fn deposit_matcher<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let own = args.get(scope, 0);
+    if !own.is_function() {
+        return Err(cb::not_impl(scope, "depositMatcher: requires a function"));
+    }
+    let include_common = scope.bool(cb::truthy(&args.get(scope, 1)));
+    let common = args.get(scope, 2);
+    let data = cb::object(
+        scope,
+        &[
+            ("own", own),
+            ("includeCommon", include_common),
+            ("common", common),
+        ],
+    )?;
+    let data = RootVal::new(scope, data);
+    Ok(scope
+        .new_fn(move |scope, args| deposit_matcher_predicate(scope, &args, &data))?
+        .into_val())
 }
 
-fn deposit_matcher_predicate<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = (|| -> JsResult<'s, v8::Local<'s, v8::Value>> {
-        let data = args.data();
-        let own = cb::get(scope, data, "own")?;
-        let own = Callback::plain(scope, own, "own");
-        let name = args.get(0);
-        let own_result = own.call(scope, &[name])?;
-        if cb::truthy(scope, own_result) {
-            return Ok(own_result);
-        }
+fn deposit_matcher_predicate<'js>(
+    scope: &Scope<'js>,
+    args: &CallArgs<'js>,
+    data: &RootVal,
+) -> JsResult<'js, Val<'js>> {
+    let data = data.open(scope);
+    let own = cb::get(scope, &data, "own")?;
+    let own = Callback::plain(scope, own, "own");
+    let name = args.get(scope, 0);
+    let own_result = own.call(scope, std::slice::from_ref(&name))?;
+    if cb::truthy(&own_result) {
+        return Ok(own_result);
+    }
 
-        let include_common = cb::get(scope, data, "includeCommon")?;
-        if !cb::truthy(scope, include_common) {
-            return Ok(v8::Boolean::new(scope, false).into());
-        }
-        let common = cb::get(scope, data, "common")?;
-        Callback::plain(scope, common, "matchesCommonBankLoot").call(scope, &[name, args.get(1)])
-    })();
-    cb::finish(scope, rv, result);
+    let include_common = cb::get(scope, &data, "includeCommon")?;
+    if !cb::truthy(&include_common) {
+        return Ok(scope.bool(false));
+    }
+    let common = cb::get(scope, &data, "common")?;
+    Callback::plain(scope, common, "matchesCommonBankLoot").call(scope, &[name, args.get(scope, 1)])
 }
 
-fn deposit_all_except<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = deposit_except_matcher(scope, &args);
-    cb::finish(scope, rv, result);
-}
-
-fn deposit_except_matcher<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let keep = args.get(0);
-    let keep = if cb::truthy(scope, keep) {
+fn deposit_all_except<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let keep = args.get(scope, 0);
+    let keep = if cb::truthy(&keep) {
         keep
     } else {
-        v8::Array::new(scope, 0).into()
+        scope.new_array()?.into_val()
     };
-    let global = scope.get_current_context().global(scope);
-    let array = cb::get(scope, global.into(), "Array")?;
-    let from = cb::get(scope, array, "from")?;
-    let array = cb::call(scope, from, array, &[keep], "Array.from")?;
-    let Some(mapper) = v8::Function::new(scope, lower_string) else {
-        return Err(cb::type_error(
-            scope,
-            "could not create bank matcher mapper",
-        ));
-    };
-    let mapped = cb::call_method(scope, array, "map", &[mapper.into()], "Array.from(...).map")?;
-    let set_constructor = cb::get(scope, global.into(), "Set")?;
-    let set = cb::construct(scope, set_constructor, &[mapped], "Set")?;
-    let data = cb::object(scope, &[("set", set)])?;
-    let Some(function) = v8::Function::builder(deposit_all_except_predicate)
-        .data(data)
-        .build(scope)
-    else {
-        return Err(cb::type_error(
-            scope,
-            "could not create bank deposit-except matcher",
-        ));
-    };
-    Ok(function.into())
+    let global = scope.global();
+    let array = global.get(scope, "Array")?;
+    let from = cb::get(scope, &array, "from")?;
+    let array = cb::call(scope, &from, array, &[keep], "Array.from")?;
+    let mapper = scope
+        .new_fn(|scope, args| lower_string(scope, &args))?
+        .into_val();
+    let mapped = cb::call_method(scope, &array, "map", &[mapper], "Array.from(...).map")?;
+    let set_constructor = global.get(scope, "Set")?;
+    let set = cb::construct(scope, &set_constructor, &[mapped], "Set")?;
+    let set = RootVal::new(scope, set);
+    Ok(scope
+        .new_fn(move |scope, args| deposit_all_except_predicate(scope, &args, &set))?
+        .into_val())
 }
 
-fn lower_string<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = (|| -> JsResult<'s, v8::Local<'s, v8::Value>> {
-        let global = scope.get_current_context().global(scope);
-        let string = cb::get(scope, global.into(), "String")?;
-        let undefined = v8::undefined(scope).into();
-        let value = cb::call(scope, string, undefined, &[args.get(0)], "String")?;
-        cb::call_method(scope, value, "toLowerCase", &[], "String(...).toLowerCase")
-    })();
-    cb::finish(scope, rv, result);
+fn lower_string<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let string = scope.global().get(scope, "String")?;
+    let value = cb::call(
+        scope,
+        &string,
+        scope.undefined(),
+        &[args.get(scope, 0)],
+        "String",
+    )?;
+    cb::call_method(scope, &value, "toLowerCase", &[], "String(...).toLowerCase")
 }
 
-fn deposit_all_except_predicate<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = (|| -> JsResult<'s, v8::Local<'s, v8::Value>> {
-        let name = args.get(0);
-        let length = cb::get(scope, name, "length")?;
-        let zero = cb::num(scope, 0.0);
-        if !cb::gt(scope, length, zero)? {
-            return Ok(v8::Boolean::new(scope, false).into());
-        }
-        let set = cb::get(scope, args.data(), "set")?;
-        let has = cb::get(scope, set, "has")?;
-        let lowered = cb::call_method(scope, name, "toLowerCase", &[], "name.toLowerCase")?;
-        let matched = cb::call(scope, has, set, &[lowered], "set.has")?;
-        let matched = cb::truthy(scope, matched);
-        Ok(v8::Boolean::new(scope, !matched).into())
-    })();
-    cb::finish(scope, rv, result);
+fn deposit_all_except_predicate<'js>(
+    scope: &Scope<'js>,
+    args: &CallArgs<'js>,
+    set: &RootVal,
+) -> JsResult<'js, Val<'js>> {
+    let name = args.get(scope, 0);
+    let length = cb::get(scope, &name, "length")?;
+    let zero = cb::num(scope, 0.0);
+    if !cb::gt(scope, length, zero)? {
+        return Ok(scope.bool(false));
+    }
+    let set = set.open(scope);
+    let has = cb::get(scope, &set, "has")?;
+    let lowered = cb::call_method(scope, &name, "toLowerCase", &[], "name.toLowerCase")?;
+    let matched = cb::call(scope, &has, set, &[lowered], "set.has")?;
+    Ok(scope.bool(!cb::truthy(&matched)))
 }
 
-fn periodic_bank_settings<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    _args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = crate::materialize::value_v8::to_v8(scope, &script::bank::PERIODIC_SETTINGS)
-        .map_err(|error| cb::type_error(scope, &format!("periodic bank settings: {error}")));
-    cb::finish(scope, rv, result);
+fn periodic_bank_settings<'js>(
+    scope: &mut Scope<'js>,
+    _args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    crate::materialize::value_v8::to_v8(scope, &script::bank::PERIODIC_SETTINGS)
+        .map_err(|error| cb::type_error(scope, &format!("periodic bank settings: {error}")))
 }

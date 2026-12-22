@@ -21,20 +21,10 @@ pub(crate) fn clean_stop_requested(runtime: &mut Runtime) -> bool {
 
 /// `__rs2b0t_clean_stop_drain()`: reject every wait of a stopping run except the native
 /// operations its `finally` blocks started. A run that was not asked to stop keeps its waits.
-pub(super) fn clean_stop_drain_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    _args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = drain_retiring_waits(scope);
-    cb::finish(scope, rv, result);
-}
-
-/// Rejects the waits of a stopping run's retiring handle; a run that was not asked to stop keeps
-/// its waits.
-fn drain_retiring_waits<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn clean_stop_drain_callback<'js>(
+    scope: &mut Scope<'js>,
+    _args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
     let state = state_for_scope(scope)
         .ok_or_else(|| cb::type_error(scope, "ScriptRunner runtime state is not installed"))?;
     let retiring = state
@@ -44,20 +34,20 @@ fn drain_retiring_waits<'s>(
         .map(|request| request.first_retiring_handle);
     match retiring {
         Some(first) => abort_waiters(scope, WaiterScope::All, Some(first)),
-        None => Ok(v8::undefined(scope).into()),
+        None => Ok(scope.undefined()),
     }
 }
 
 /// `ScriptRunner.stop(reason)` and `AbstractBot.requestFinish(reason)`: mark the host stop the
 /// tick loop reads, and enter `stopping` at once, as rs2b0t does inside `stop()`.
-pub(super) fn request_clean_stop<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn request_clean_stop<'js>(
+    scope: &mut Scope<'js>,
     state: &RegistryState,
-    reason: v8::Local<'s, v8::Value>,
-    finish: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, ()> {
-    let global = scope.get_current_context().global(scope);
-    let host = cb::get(scope, global.into(), "__rs2b0t_host")?;
+    reason: Val<'js>,
+    finish: Val<'js>,
+) -> JsResult<'js, ()> {
+    let global = scope.global();
+    let host = global.get(scope, "__rs2b0t_host")?;
     if !host.is_object() {
         return Err(cb::type_error(
             scope,
@@ -65,22 +55,20 @@ pub(super) fn request_clean_stop<'s>(
         ));
     }
     let requested = cb::string(scope, "stopRequested");
-    let yes = v8::Boolean::new(scope, true).into();
-    cb::assign(scope, host, requested, yes)?;
+    let yes = scope.bool(true);
+    cb::assign(scope, host.clone(), requested, yes.clone())?;
     if reason.is_string() {
         let key = cb::string(scope, "stopReason");
-        cb::assign(scope, host, key, reason)?;
+        cb::assign(scope, host.clone(), key, reason.clone())?;
     }
-    if cb::truthy(scope, finish) {
+    if cb::truthy(&finish) {
         let key = cb::string(scope, "requestFinishRequested");
         cb::assign(scope, host, key, yes)?;
     }
     let mut clean_stop = state.clean_stop.borrow_mut();
     if clean_stop.is_none() {
         *clean_stop = Some(CleanStopRequest {
-            reason: reason
-                .is_string()
-                .then(|| reason.to_rust_string_lossy(scope)),
+            reason: reason.as_rust_string(),
             first_retiring_handle: crate::machine::next_handle(),
         });
     }

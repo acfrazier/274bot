@@ -2,84 +2,51 @@
 //! selected content (`crate::compat_quests`).
 //!
 //! One native call builds the whole array once, when the module is first
-//! imported. Every object comes from an `ObjectTemplate` for its own-key list
-//! (built once per call), so it has fast properties without a JavaScript path
-//! warming it.
+//! imported.
 
-use super::callback_v8::{self as cb, JsResult};
+use super::callback_v8 as cb;
 use crate::compat_quests::{compat_quests, CompatQuest, CompatRequirements};
+use crate::js_engine::{CallArgs, JsResult, Scope, Val};
 use crate::runtime::v8_runtime::Runtime;
 use crate::scene::selected_data;
-use std::collections::HashMap;
-
-type Value<'s> = v8::Local<'s, v8::Value>;
-type Shapes<'s> = HashMap<Vec<&'static str>, v8::Local<'s, v8::ObjectTemplate>>;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_quest_records", callback)
 }
 
-fn callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    _args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = build(scope);
-    cb::finish(scope, rv, result);
-}
-
 /// Without selected quest content there are no records. The module is evaluated whenever a card's
 /// module graph keeps it, including isolates that run with no content, so this does not throw.
-fn build<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Value<'s>> {
+fn callback<'js>(scope: &mut Scope<'js>, _args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
     let quests = selected_data::selected_data()
         .and_then(|selected| compat_quests(&selected))
         .unwrap_or_default();
-    let mut shapes = Shapes::new();
     let mut rows = Vec::with_capacity(quests.len());
     for quest in &quests {
-        rows.push(record(scope, &mut shapes, quest)?);
+        rows.push(record(scope, quest)?);
     }
-    Ok(v8::Array::new_with_elements(scope, &rows).into())
+    Ok(scope.new_array_from(&rows)?.into_val())
 }
 
-fn record<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    shapes: &mut Shapes<'s>,
-    quest: &CompatQuest,
-) -> JsResult<'s, Value<'s>> {
-    let id = cb::string(scope, &quest.id);
-    let name = cb::string(scope, &quest.name);
-    let points = int(scope, i64::from(quest.quest_points));
-    match &quest.requirements {
-        Some(requirements) => {
-            let requirements = requirements_object(scope, shapes, requirements)?;
-            object(
-                scope,
-                shapes,
-                &["id", "name", "questPoints", "requirements"],
-                &[id, name, points, requirements],
-            )
-        }
-        None => object(
-            scope,
-            shapes,
-            &["id", "name", "questPoints"],
-            &[id, name, points],
-        ),
+fn record<'js>(scope: &Scope<'js>, quest: &CompatQuest) -> JsResult<'js, Val<'js>> {
+    let mut fields = vec![
+        ("id", cb::string(scope, &quest.id)),
+        ("name", cb::string(scope, &quest.name)),
+        ("questPoints", scope.num(f64::from(quest.quest_points))),
+    ];
+    if let Some(requirements) = &quest.requirements {
+        fields.push(("requirements", requirements_object(scope, requirements)?));
     }
+    cb::object(scope, &fields)
 }
 
 /// Only the requirements the Path states, in the order the catalog's type lists them.
-fn requirements_object<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    shapes: &mut Shapes<'s>,
+fn requirements_object<'js>(
+    scope: &Scope<'js>,
     requirements: &CompatRequirements,
-) -> JsResult<'s, Value<'s>> {
-    let mut keys = Vec::with_capacity(3);
-    let mut values = Vec::with_capacity(3);
+) -> JsResult<'js, Val<'js>> {
+    let mut fields = Vec::with_capacity(3);
     if let Some(points) = requirements.min_quest_points {
-        keys.push("minQuestPoints");
-        values.push(int(scope, i64::from(points)));
+        fields.push(("minQuestPoints", scope.num(f64::from(points))));
     }
     if !requirements.quests.is_empty() {
         let names: Vec<_> = requirements
@@ -87,61 +54,20 @@ fn requirements_object<'s>(
             .iter()
             .map(|name| cb::string(scope, name))
             .collect();
-        keys.push("quests");
-        values.push(v8::Array::new_with_elements(scope, &names).into());
+        fields.push(("quests", scope.new_array_from(&names)?.into_val()));
     }
     if !requirements.skills.is_empty() {
         let mut gates = Vec::with_capacity(requirements.skills.len());
         for (skill, level) in &requirements.skills {
-            let skill = cb::string(scope, skill);
-            let level = int(scope, i64::from(*level));
-            gates.push(object(scope, shapes, &["skill", "level"], &[skill, level])?);
-        }
-        keys.push("skills");
-        values.push(v8::Array::new_with_elements(scope, &gates).into());
-    }
-    object(scope, shapes, &keys, &values)
-}
-
-fn int<'s>(scope: &mut v8::PinScope<'s, '_>, value: i64) -> Value<'s> {
-    v8::Number::new(scope, value as f64).into()
-}
-
-/// A plain object with these own keys in this order, from the template for the key list.
-fn object<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    shapes: &mut Shapes<'s>,
-    keys: &[&'static str],
-    values: &[Value<'s>],
-) -> JsResult<'s, Value<'s>> {
-    debug_assert_eq!(keys.len(), values.len());
-    let template = match shapes.get(keys) {
-        Some(template) => *template,
-        None => {
-            let template = v8::ObjectTemplate::new(scope);
-            let placeholder: v8::Local<v8::Data> = v8::undefined(scope).into();
-            for name in keys {
-                let name = cb::string(scope, name);
-                template.set(name.cast(), placeholder);
-            }
-            shapes.insert(keys.to_vec(), template);
-            template
-        }
-    };
-    let Some(row) = template.new_instance(scope) else {
-        return Err(cb::type_error(
-            scope,
-            "quest records: object allocation failed",
-        ));
-    };
-    for (name, value) in keys.iter().zip(values) {
-        let name = cb::string(scope, name);
-        if !cb::catching(scope, |s| row.create_data_property(s, name.cast(), *value))? {
-            return Err(cb::type_error(
+            gates.push(cb::object(
                 scope,
-                "quest records: could not set a property",
-            ));
+                &[
+                    ("skill", cb::string(scope, skill)),
+                    ("level", scope.num(f64::from(*level))),
+                ],
+            )?);
         }
+        fields.push(("skills", scope.new_array_from(&gates)?.into_val()));
     }
-    Ok(row.into())
+    cb::object(scope, &fields)
 }

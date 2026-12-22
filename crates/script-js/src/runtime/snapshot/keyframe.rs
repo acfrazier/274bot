@@ -13,75 +13,51 @@ use super::rows::{
     tile_object,
 };
 use super::walk::{fill_bank_results, fill_bank_selection, fill_route_inspect, fill_walk_outcome};
+use crate::js_engine::{Obj, Scope};
 use crate::materialize::entity_pages::StagedEntityPages;
 use crate::materialize::js_values::js_string;
 use crate::runtime::v8_runtime::Runtime;
 use crate::scene::scene_query::EntityCategory;
 
-/// Materialise the decoded FlatBuffer snapshot as the JS object the
-/// shim reads (`__rs2b0t_host.snapshot`), merging it onto the last
-/// posted object. A post is a delta: `tick` is always carried, other
-/// fields only when they changed — so an omitted vector must NOT clear
-/// the previous JS rows. Only the fields the buffer carries are
-/// overwritten; the first post (keyframe on Start / isolate spawn)
-/// builds the object and fail-closes the fields the keyframe also
-/// lacks (absent `here`, empty rows, false flags), exactly like the
-/// old JSON blob. The object is built on the isolate thread directly
-/// from the buffer (v8 object construction — not `JSON.parse`): a wall
-/// of 50+ isolates never parses a JSON document per tick.
+/// Materialise one decoded snapshot, merging the delta onto the last posted object.
 pub(crate) fn materialize_snapshot(
     runtime: &mut Runtime,
     snap: &crate::wire::Snapshot<'_>,
     host_hold: bool,
 ) -> Result<(), String> {
     crate::materialize::entity_pages::ensure(runtime)?;
-    crate::runtime::v8_runtime::scope!(scope, runtime);
-    let pages_state = crate::materialize::entity_pages::state(scope)
-        .expect("entity page mapping installed before snapshot materialization");
-    let (common_row, npc_network_row, ground_row) = {
-        let pages = pages_state.borrow();
-        let shapes = pages
-            .shapes
-            .as_ref()
-            .expect("entity row templates installed before snapshot materialization");
-        (
-            v8::Local::new(scope, &shapes.common),
-            v8::Local::new(scope, &shapes.npc_network),
-            v8::Local::new(scope, &shapes.ground),
-        )
-    };
-    let mut staged_entity_pages = staged_pages(snap);
-    let (host, obj, had) = snapshot_target(scope)?;
-    let fill = Fill {
-        obj,
-        had,
-        falsy: v8::Boolean::new(scope, false).into(),
-        none: v8::null(scope).into(),
-        empty_rows: v8::Array::new(scope, 0).into(),
-    };
-    set_num(scope, obj, "tick", snap.tick() as f64)?;
-    fill_view(scope, fill, host, snap)?;
-    fill_panels(scope, fill, snap)?;
-    fill_host_scene(scope, fill, host, snap, host_hold)?;
-    fill_entities(
-        scope,
-        fill,
-        snap,
-        &mut staged_entity_pages,
-        (common_row, npc_network_row, ground_row),
-    )?;
-    player::fill_player_tail(scope, fill, snap)?;
-    set(scope, host, "snapshot", obj.into())?;
-    staged_entity_pages.commit(&pages_state);
-    Ok(())
+    runtime.with_scope(|scope| {
+        let pages_state = crate::materialize::entity_pages::state(scope).ok_or_else(|| {
+            "entity page mapping missing before snapshot materialization".to_string()
+        })?;
+        let mut staged_entity_pages = staged_pages(snap);
+        let (host, obj, had) = snapshot_target(scope)?;
+        let fill = Fill {
+            obj,
+            had,
+            falsy: scope.bool(false),
+            none: scope.null(),
+            empty_rows: scope
+                .new_array()
+                .map_err(|_| "js array allocation failed".to_string())?
+                .into_val(),
+        };
+        set_num(scope, &fill.obj, "tick", snap.tick() as f64)?;
+        fill_view(scope, &fill, &host, snap)?;
+        fill_panels(scope, &fill, snap)?;
+        fill_host_scene(scope, &fill, &host, snap, host_hold)?;
+        fill_entities(scope, &fill, snap, &mut staged_entity_pages)?;
+        player::fill_player_tail(scope, &fill, snap)?;
+        set(scope, &host, "snapshot", fill.obj.as_val())?;
+        staged_entity_pages.commit(&pages_state);
+        Ok(())
+    })
 }
 
-/// The view head: the here tile, the inventory, booths, banks and their flags, and the walk,
-/// route, bank selection and bank result records.
-fn fill_view<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
-    host: v8::Local<'s, v8::Object>,
+fn fill_view<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
+    host: &Obj<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     fill_here(scope, fill, host, snap)?;
@@ -98,11 +74,9 @@ fn fill_view<'s>(
     fill_bank_results(scope, fill, snap)
 }
 
-/// The panels and the self-side fields: the camera, trade, shop, make, reach and collision, the
-/// self target, the quest and NPC boxes, the chat hint and the retaliate controls.
-fn fill_panels<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+fn fill_panels<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     fill_camera(scope, fill, snap)?;
@@ -119,11 +93,10 @@ fn fill_panels<'s>(
     player::fill_retaliate_hold(scope, fill, snap)
 }
 
-/// The host-side mirrors: the hold gate, the canvas rect and the own flag.
-fn fill_host_scene<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
-    host: v8::Local<'s, v8::Object>,
+fn fill_host_scene<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
+    host: &Obj<'js>,
     snap: &crate::wire::Snapshot<'_>,
     host_hold: bool,
 ) -> Result<(), String> {
@@ -132,33 +105,30 @@ fn fill_host_scene<'s>(
     fill_ours(scope, fill, host, snap)
 }
 
-/// The host global's `__rs2b0t_host` object, the snapshot object a post fills (created on the
-/// first post), and whether that object already held a post.
-fn snapshot_target<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-) -> Result<(v8::Local<'s, v8::Object>, v8::Local<'s, v8::Object>, bool), String> {
-    let global = scope.get_current_context().global(scope);
-    let host_key = js_string(scope, "__rs2b0t_host")?;
-    let host = global
-        .get(scope, host_key)
-        .ok_or_else(|| "no __rs2b0t_host global".to_string())?
-        .to_object(scope)
+fn snapshot_target<'js>(scope: &Scope<'js>) -> Result<(Obj<'js>, Obj<'js>, bool), String> {
+    let global = scope.global();
+    let host_value = global
+        .get(scope, "__rs2b0t_host")
+        .map_err(|_| "no __rs2b0t_host global".to_string())?;
+    let host = host_value
+        .as_obj()
         .ok_or_else(|| "__rs2b0t_host is not an object".to_string())?;
-    let snap_key = js_string(scope, "snapshot")?;
-    let existing = host.get(scope, snap_key);
-    let had = existing.is_some_and(|v| v.is_object());
-    let obj = if had {
-        existing
-            .expect("checked above")
-            .to_object(scope)
-            .ok_or_else(|| "snapshot is not an object".to_string())?
+    let existing = host.get(scope, "snapshot").ok();
+    let obj = if let Some(value) = existing {
+        if let Some(obj) = value.as_obj() {
+            return Ok((host, obj, true));
+        }
+        scope
+            .new_object()
+            .map_err(|_| "snapshot object allocation failed".to_string())?
     } else {
-        v8::Object::new(scope)
+        scope
+            .new_object()
+            .map_err(|_| "snapshot object allocation failed".to_string())?
     };
-    Ok((host, obj, had))
+    Ok((host, obj, false))
 }
 
-/// The entity pages this post stages: the generation gates and the self slot a delta carries.
 fn staged_pages(snap: &crate::wire::Snapshot<'_>) -> StagedEntityPages {
     let generation = if snap.has_npcs()
         || snap.has_locs()
@@ -184,12 +154,11 @@ fn staged_pages(snap: &crate::wire::Snapshot<'_>) -> StagedEntityPages {
     } else {
         None
     };
-    let self_slot = snap.has_self_slot().then(|| {
-        generation
-            .as_ref()
-            .expect("self slot captures generation")
-            .self_slot
-    });
+    let self_slot = if snap.has_self_slot() {
+        generation.as_ref().map(|generation| generation.self_slot)
+    } else {
+        None
+    };
     StagedEntityPages {
         generation,
         self_slot,
@@ -197,38 +166,34 @@ fn staged_pages(snap: &crate::wire::Snapshot<'_>) -> StagedEntityPages {
     }
 }
 
-/// The here tile, mirrored onto the host handle the reader adapter reads.
-fn fill_here<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
-    host: v8::Local<'s, v8::Object>,
+fn fill_here<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
+    host: &Obj<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     if snap.has_here() {
         let here = match snap.here() {
             Some(tile) => tile_object(scope, &tile)?,
-            None => v8::null(scope).into(),
+            None => scope.null(),
         };
-        set(scope, fill.obj, "here", here)?;
+        set(scope, &fill.obj, "here", here.clone())?;
         set(scope, host, "tile", here)?;
     } else if !fill.had {
-        set(scope, fill.obj, "here", fill.none)?;
+        set(scope, &fill.obj, "here", fill.none.clone())?;
     }
     Ok(())
 }
 
-/// The inventory head: the inventory slot count (mirrored onto the host handle the reader
-/// adapter reads, 0 while the inv tab is tutorial-locked — the gate an onStart waits on), the
-/// in-game flag, the inventory rows and the stat rows.
-fn fill_inventory<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
-    host: v8::Local<'s, v8::Object>,
+fn fill_inventory<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
+    host: &Obj<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     if snap.has_inv_size() {
         set_num(scope, host, "invSize", snap.inv_size() as f64)?;
-        set_num(scope, fill.obj, "inv_size", snap.inv_size() as f64)?;
+        set_num(scope, &fill.obj, "inv_size", snap.inv_size() as f64)?;
     }
     put(
         scope,
@@ -236,7 +201,7 @@ fn fill_inventory<'s>(
         "ingame",
         snap.has_ingame(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.ingame()).into()),
+        |s| Ok(s.bool(snap.ingame())),
     )?;
     put(scope, fill, "inv", snap.has_inv(), Absent::EmptyRows, |s| {
         row_array(s, snap.inv())
@@ -251,10 +216,9 @@ fn fill_inventory<'s>(
     )
 }
 
-/// The booth tiles, the nearest booth and the bank stands.
-fn fill_booths<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+fn fill_booths<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -265,14 +229,19 @@ fn fill_booths<'s>(
         Absent::EmptyRows,
         |s| tile_array(s, snap.booths()),
     )?;
-    put(
-        scope,
-        fill,
-        "nearest_booth",
-        snap.has_nearest_booth(),
-        Absent::Null,
-        |s| nearest_booth_object(s, &snap.nearest_booth().expect("has flag")),
-    )?;
+    if snap.has_nearest_booth() {
+        match snap.nearest_booth() {
+            Some(booth) => set(
+                scope,
+                &fill.obj,
+                "nearest_booth",
+                nearest_booth_object(scope, &booth)?,
+            )?,
+            None => set(scope, &fill.obj, "nearest_booth", fill.none.clone())?,
+        }
+    } else if !fill.had {
+        set(scope, &fill.obj, "nearest_booth", fill.none.clone())?;
+    }
     put(
         scope,
         fill,
@@ -283,10 +252,9 @@ fn fill_booths<'s>(
     )
 }
 
-/// The bank rows and the bank panel's open and loaded flags, and the inventory-ready flag.
-fn fill_bank_tables<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+fn fill_bank_tables<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -311,7 +279,7 @@ fn fill_bank_tables<'s>(
         "bank_open",
         snap.has_bank_open(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.bank_open()).into()),
+        |s| Ok(s.bool(snap.bank_open())),
     )?;
     put(
         scope,
@@ -319,7 +287,7 @@ fn fill_bank_tables<'s>(
         "bank_loaded",
         snap.has_bank_loaded(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.bank_loaded()).into()),
+        |s| Ok(s.bool(snap.bank_loaded())),
     )?;
     put(
         scope,
@@ -327,14 +295,13 @@ fn fill_bank_tables<'s>(
         "inv_ready",
         snap.has_inv_ready(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.inv_ready()).into()),
+        |s| Ok(s.bool(snap.inv_ready())),
     )
 }
 
-/// The stats and bank-side ready flags.
-fn fill_ready_flags<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+fn fill_ready_flags<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -343,7 +310,7 @@ fn fill_ready_flags<'s>(
         "stats_ready",
         snap.has_stats_ready(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.stats_ready()).into()),
+        |s| Ok(s.bool(snap.stats_ready())),
     )?;
     put(
         scope,
@@ -351,14 +318,13 @@ fn fill_ready_flags<'s>(
         "bank_side_ready",
         snap.has_bank_side_ready(),
         Absent::Falsy,
-        |s| Ok(v8::Boolean::new(s, snap.bank_side_ready()).into()),
+        |s| Ok(s.bool(snap.bank_side_ready())),
     )
 }
 
-/// The guardian's active event name; an empty name posts as null.
-fn fill_guardian_event<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+fn fill_guardian_event<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -370,7 +336,7 @@ fn fill_guardian_event<'s>(
         |s| {
             let event = snap.guardian_active_event().unwrap_or("");
             if event.is_empty() {
-                Ok(fill.none)
+                Ok(fill.none.clone())
             } else {
                 js_string(s, event)
             }
@@ -378,10 +344,9 @@ fn fill_guardian_event<'s>(
     )
 }
 
-/// The bank and bank-snapshot generations.
-fn fill_generations<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+fn fill_generations<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -402,10 +367,9 @@ fn fill_generations<'s>(
     )
 }
 
-/// The bank approach rows and the user's move-intent sequence.
-fn fill_approaches<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+fn fill_approaches<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     put(
@@ -426,126 +390,91 @@ fn fill_approaches<'s>(
     )
 }
 
-/// Mirror the host-owned gate onto `__rs2b0t_host.hold` every post
-/// (hold is re-posted every tick — SEC-004). READ_ONLY so JS cannot
-/// overwrite the posted value; tick_loop also gates on `host_hold`.
-fn fill_hold_mirror<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    host: v8::Local<'s, v8::Object>,
+fn fill_hold_mirror<'js>(
+    scope: &Scope<'js>,
+    host: &Obj<'js>,
     host_hold: bool,
 ) -> Result<(), String> {
-    let hold_host = v8::Boolean::new(scope, host_hold);
-    set_readonly(scope, host, "hold", hold_host.into())
+    set_readonly(scope, host, "hold", scope.bool(host_hold))
 }
 
-/// The canvas rect the host reads: a canvas with both sides posted, else cleared.
-fn fill_canvas_rect<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    host: v8::Local<'s, v8::Object>,
+fn fill_canvas_rect<'js>(
+    scope: &Scope<'js>,
+    host: &Obj<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     if snap.has_canvas_width() && snap.canvas_width() > 0 && snap.canvas_height() > 0 {
         let w = snap.canvas_width();
         let h = snap.canvas_height();
-        let rect = v8::Object::new(scope);
-        set_num(scope, rect, "left", 0.0)?;
-        set_num(scope, rect, "top", 0.0)?;
-        set_num(scope, rect, "x", 0.0)?;
-        set_num(scope, rect, "y", 0.0)?;
+        let rect = scope
+            .new_object()
+            .map_err(|_| "js object allocation failed".to_string())?;
+        for key in ["left", "top", "x", "y"] {
+            set_num(scope, &rect, key, 0.0)?;
+        }
         let width = num(scope, w as f64);
         let height = num(scope, h as f64);
-        set(scope, rect, "width", width)?;
-        set(scope, rect, "height", height)?;
-        set(scope, rect, "right", width)?;
-        set(scope, rect, "bottom", height)?;
-        set_readonly(scope, host, "canvasRect", rect.into())?;
+        set(scope, &rect, "width", width.clone())?;
+        set(scope, &rect, "height", height.clone())?;
+        set(scope, &rect, "right", width)?;
+        set(scope, &rect, "bottom", height)?;
+        set_readonly(scope, host, "canvasRect", rect.into_val())?;
     } else {
         delete_key(scope, host, "canvasRect")?;
     }
     Ok(())
 }
 
-/// The local player's own-flag, mirrored onto the host handle read-only.
-fn fill_ours<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
-    host: v8::Local<'s, v8::Object>,
+fn fill_ours<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
+    host: &Obj<'js>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
     if snap.has_ours() {
-        let ours = v8::Boolean::new(scope, snap.ours());
-        set(scope, fill.obj, "ours", ours.into())?;
-        set_readonly(scope, host, "ours", ours.into())?;
+        let ours = scope.bool(snap.ours());
+        set(scope, &fill.obj, "ours", ours.clone())?;
+        set_readonly(scope, host, "ours", ours)?;
     } else if !fill.had {
-        set(scope, fill.obj, "ours", fill.falsy)?;
-        set_readonly(scope, host, "ours", fill.falsy)?;
+        set(scope, &fill.obj, "ours", fill.falsy.clone())?;
+        set_readonly(scope, host, "ours", fill.falsy.clone())?;
     }
     Ok(())
 }
 
-/// The four entity lists, each with its staged rows for the entity pages.
-fn fill_entities<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    fill: Fill<'s>,
+fn fill_entities<'js>(
+    scope: &Scope<'js>,
+    fill: &Fill<'js>,
     snap: &crate::wire::Snapshot<'_>,
     staged: &mut StagedEntityPages,
-    (common_row, npc_network_row, ground_row): (
-        v8::Local<'s, v8::ObjectTemplate>,
-        v8::Local<'s, v8::ObjectTemplate>,
-        v8::Local<'s, v8::ObjectTemplate>,
-    ),
 ) -> Result<(), String> {
     if snap.has_npcs() {
-        let (npcs, rows) = scene_entity_array(
-            scope,
-            snap.npcs(),
-            EntityCategory::Npcs,
-            common_row,
-            npc_network_row,
-        )?;
+        let (npcs, rows) = scene_entity_array(scope, snap.npcs(), EntityCategory::Npcs)?;
         staged.npcs = Some(rows);
-        set(scope, fill.obj, "npcs", npcs)?;
+        set(scope, &fill.obj, "npcs", npcs)?;
     } else if !fill.had {
-        set(scope, fill.obj, "npcs", fill.empty_rows)?;
+        set(scope, &fill.obj, "npcs", fill.empty_rows.clone())?;
     }
     if snap.has_locs() {
-        let (locs, rows) = scene_entity_array(
-            scope,
-            snap.locs(),
-            EntityCategory::Locs,
-            common_row,
-            npc_network_row,
-        )?;
+        let (locs, rows) = scene_entity_array(scope, snap.locs(), EntityCategory::Locs)?;
         staged.locs = Some(rows);
-        set(scope, fill.obj, "locs", locs)?;
+        set(scope, &fill.obj, "locs", locs)?;
     } else if !fill.had {
-        set(scope, fill.obj, "locs", fill.empty_rows)?;
+        set(scope, &fill.obj, "locs", fill.empty_rows.clone())?;
     }
     if snap.has_players() {
-        let (players, rows) = scene_entity_array(
-            scope,
-            snap.players(),
-            EntityCategory::Players,
-            common_row,
-            npc_network_row,
-        )?;
+        let (players, rows) = scene_entity_array(scope, snap.players(), EntityCategory::Players)?;
         staged.players = Some(rows);
-        set(scope, fill.obj, "players", players)?;
+        set(scope, &fill.obj, "players", players)?;
     } else if !fill.had {
-        set(scope, fill.obj, "players", fill.empty_rows)?;
+        set(scope, &fill.obj, "players", fill.empty_rows.clone())?;
     }
     if snap.has_ground() {
-        let (ground, rows) = scene_entity_array(
-            scope,
-            snap.ground(),
-            EntityCategory::Ground,
-            ground_row,
-            npc_network_row,
-        )?;
+        let (ground, rows) = scene_entity_array(scope, snap.ground(), EntityCategory::Ground)?;
         staged.ground = Some(rows);
-        set(scope, fill.obj, "ground", ground)?;
+        set(scope, &fill.obj, "ground", ground)?;
     } else if !fill.had {
-        set(scope, fill.obj, "ground", fill.empty_rows)?;
+        set(scope, &fill.obj, "ground", fill.empty_rows.clone())?;
     }
     Ok(())
 }

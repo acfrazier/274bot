@@ -1,244 +1,223 @@
 //! JavaScript value, private-data and callback-state helpers shared by the entity modules.
 
-use crate::materialize::callback_v8::{self as cb, JsResult};
+use crate::js_engine::Obj;
+use crate::materialize::callback_v8::{self as cb, CallArgs, JsResult, RootVal, Scope, Val};
 
-pub(super) const QUERY_CATEGORY: &str = "rs2b0t.entity-query.category";
-
-pub(super) const FILTER_DATA: &str = "rs2b0t.entity-query.filter";
-
-pub(super) const RANK_DISTANCE: &str = "rs2b0t.entity-query.distance";
-
-pub(super) fn boolean<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: bool,
-) -> v8::Local<'s, v8::Value> {
-    v8::Boolean::new(scope, value).into()
+/// The hidden per-context keys entity objects carry native metadata under.
+#[derive(Clone, Copy)]
+pub(super) enum PrivateKey {
+    QueryCategory,
+    Filter,
+    RankDistance,
 }
 
-pub(super) fn null<'s>(scope: &mut v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Value> {
-    v8::null(scope).into()
+pub(super) const QUERY_CATEGORY: PrivateKey = PrivateKey::QueryCategory;
+
+pub(super) const FILTER_DATA: PrivateKey = PrivateKey::Filter;
+
+pub(super) const RANK_DISTANCE: PrivateKey = PrivateKey::RankDistance;
+
+/// The unique symbols behind [`PrivateKey`], created once per context.
+pub(super) struct PrivateKeys {
+    category: RootVal,
+    filter: RootVal,
+    distance: RootVal,
 }
 
-pub(super) fn undefined<'s>(scope: &mut v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Value> {
-    v8::undefined(scope).into()
+impl PrivateKeys {
+    pub(super) fn create(scope: &mut Scope<'_>) -> Result<Self, String> {
+        let mut symbol = |name: &str| {
+            let value = scope
+                .eval(&format!("Symbol('{name}')"))
+                .map_err(|_| format!("entity private key `{name}`"))?;
+            Ok::<_, String>(RootVal::new(scope, value))
+        };
+        Ok(Self {
+            category: symbol("rs2b0t.entity-query.category")?,
+            filter: symbol("rs2b0t.entity-query.filter")?,
+            distance: symbol("rs2b0t.entity-query.distance")?,
+        })
+    }
 }
 
-pub(super) fn global<'s>(scope: &mut v8::PinScope<'s, '_>) -> v8::Local<'s, v8::Object> {
-    scope.get_current_context().global(scope)
+fn private_key<'js>(scope: &Scope<'js>, key: PrivateKey) -> JsResult<'js, Val<'js>> {
+    let keys = scope
+        .slot::<PrivateKeys>()
+        .ok_or_else(|| cb::type_error(scope, "entity private keys are not installed"))?;
+    let root = match key {
+        PrivateKey::QueryCategory => &keys.category,
+        PrivateKey::Filter => &keys.filter,
+        PrivateKey::RankDistance => &keys.distance,
+    };
+    Ok(root.open(scope))
 }
 
-pub(super) fn string_call<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let global = global(scope);
-    let constructor = cb::get(scope, global.into(), "String")?;
-    let receiver = undefined(scope);
-    cb::call(scope, constructor, receiver, &[value], "String")
+pub(super) fn string_call<'js>(scope: &Scope<'js>, value: Val<'js>) -> JsResult<'js, Val<'js>> {
+    let constructor = scope.global().get(scope, "String")?;
+    cb::call(scope, &constructor, scope.undefined(), &[value], "String")
 }
 
-pub(super) fn lower_case<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn lower_case<'js>(scope: &Scope<'js>, value: &Val<'js>) -> JsResult<'js, Val<'js>> {
     cb::call_method(scope, value, "toLowerCase", &[], "toLowerCase")
 }
 
-/// A JavaScript string built from a Rust literal, with the same fallback the callers always used.
-pub(super) fn js_text<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    text: &str,
-) -> v8::Local<'s, v8::String> {
-    v8::String::new(scope, text).unwrap_or_else(|| v8::String::empty(scope))
+pub(super) fn own_data<'js>(
+    scope: &Scope<'js>,
+    object: &Obj<'js>,
+    key: &str,
+    value: Val<'js>,
+) -> JsResult<'js, ()> {
+    object.create_data_property(scope, key, value)
 }
 
-pub(super) fn own_data<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    object: v8::Local<'s, v8::Object>,
+pub(super) fn data_object<'js>(
+    scope: &Scope<'js>,
     key: &str,
-    value: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, ()> {
-    let key = v8::String::new(scope, key).unwrap_or_else(|| v8::String::empty(scope));
-    let set = cb::catching(scope, |s| object.create_data_property(s, key.into(), value))?;
-    if set {
-        Ok(())
-    } else {
-        Err(cb::type_error(scope, "could not create entity property"))
-    }
-}
-
-pub(super) fn data_object<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    key: &str,
-    value: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+    value: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     cb::object(scope, &[(key, value)])
 }
 
-pub(super) fn build_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    callback: impl v8::MapFnTo<v8::FunctionCallback>,
-    data: v8::Local<'s, v8::Value>,
-    message: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let Some(callback) = v8::Function::builder(callback).data(data).build(scope) else {
-        return Err(cb::type_error(scope, message));
-    };
-    Ok(callback.into())
+/// A JS function that runs `callback(args, data)`; `data` stays alive with it.
+pub(super) fn build_callback<'js, F>(
+    scope: &Scope<'js>,
+    callback: F,
+    data: &Val<'js>,
+) -> JsResult<'js, Val<'js>>
+where
+    F: for<'a> Fn(&Scope<'a>, &CallArgs<'a>, &Val<'a>) -> JsResult<'a, Val<'a>> + 'static,
+{
+    let data = RootVal::new(scope, data.clone());
+    Ok(scope
+        .new_fn(move |scope, args| callback(scope, &args, &data.open(scope)))?
+        .into_val())
 }
 
-pub(super) fn private_key<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    name: &str,
-) -> v8::Local<'s, v8::Private> {
-    let name = v8::String::new(scope, name).unwrap_or_else(|| v8::String::empty(scope));
-    v8::Private::for_api(scope, Some(name))
-}
-
-pub(super) fn private_data<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    name: &str,
-) -> JsResult<'s, Option<v8::Local<'s, v8::Value>>> {
-    let Ok(object) = v8::Local::<v8::Object>::try_from(value) else {
+pub(super) fn private_data<'js>(
+    scope: &Scope<'js>,
+    value: &Val<'js>,
+    key: PrivateKey,
+) -> JsResult<'js, Option<Val<'js>>> {
+    let Some(object) = value.as_obj() else {
         return Ok(None);
     };
-    let key = private_key(scope, name);
-    let value = cb::catching(scope, |s| object.get_private(s, key))?;
-    Ok((!value.is_undefined()).then_some(value))
+    let key = private_key(scope, key)?;
+    let data = object.get_val(scope, &key)?;
+    Ok((!data.is_undefined()).then_some(data))
 }
 
-pub(super) fn set_private_data<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    name: &str,
-    data: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, ()> {
-    let Ok(object) = v8::Local::<v8::Object>::try_from(value) else {
+pub(super) fn set_private_data<'js>(
+    scope: &Scope<'js>,
+    value: &Val<'js>,
+    key: PrivateKey,
+    data: Val<'js>,
+) -> JsResult<'js, ()> {
+    let Some(object) = value.as_obj() else {
         return Ok(());
     };
-    let key = private_key(scope, name);
-    if cb::catching(scope, |s| object.set_private(s, key, data))? {
-        Ok(())
-    } else {
-        Err(cb::type_error(
-            scope,
-            "could not retain entity query metadata",
-        ))
-    }
+    let key = private_key(scope, key)?;
+    object.set_val(scope, &key, data)
 }
 
-pub(super) fn set_data<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    data: v8::Local<'s, v8::Value>,
+pub(super) fn set_data<'js>(
+    scope: &Scope<'js>,
+    data: &Val<'js>,
     key: &str,
-    value: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, ()> {
-    let object = data
-        .to_object(scope)
-        .ok_or_else(|| cb::type_error(scope, "invalid query callback state"))?;
-    let key = cb::string(scope, key);
-    if cb::catching(scope, |s| object.set(s, key, value))? {
-        Ok(())
-    } else {
-        Err(cb::type_error(
-            scope,
-            "could not update query callback state",
-        ))
-    }
+    value: Val<'js>,
+) -> JsResult<'js, ()> {
+    scope.to_object(data)?.set(scope, key, value)
 }
 
-pub(super) fn build_filter<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    callback: impl v8::MapFnTo<v8::FunctionCallback>,
+pub(super) fn build_filter<'js, F>(
+    scope: &Scope<'js>,
+    callback: F,
     kind: i32,
-    data: v8::Local<'s, v8::Value>,
-    message: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let kind = cb::num(scope, f64::from(kind));
-    set_data(scope, data, "kind", kind)?;
-    let predicate = build_callback(scope, callback, data, message)?;
-    set_private_data(scope, predicate, FILTER_DATA, data)?;
+    data: &Val<'js>,
+) -> JsResult<'js, Val<'js>>
+where
+    F: for<'a> Fn(&Scope<'a>, &CallArgs<'a>, &Val<'a>) -> JsResult<'a, Val<'a>> + 'static,
+{
+    set_data(scope, data, "kind", cb::num(scope, f64::from(kind)))?;
+    let predicate = build_callback(scope, callback, data)?;
+    set_private_data(scope, &predicate, FILTER_DATA, data.clone())?;
     Ok(predicate)
 }
 
-pub(super) fn number_is_integer<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let global = global(scope);
-    let number = cb::get(scope, global.into(), "Number")?;
-    let is_integer = cb::get(scope, number, "isInteger")?;
-    cb::call(scope, is_integer, number, &[value], "Number.isInteger")
+fn is_integer_fn<'js>(scope: &Scope<'js>) -> JsResult<'js, (Val<'js>, Val<'js>)> {
+    let number = scope.global().get(scope, "Number")?;
+    let is_integer = cb::get(scope, &number, "isInteger")?;
+    Ok((number, is_integer))
 }
 
-pub(super) fn snap_number_is_integer<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    instance: v8::Local<'s, v8::Value>,
+pub(super) fn number_is_integer<'js>(
+    scope: &Scope<'js>,
+    value: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let (number, is_integer) = is_integer_fn(scope)?;
+    cb::call(scope, &is_integer, number, &[value], "Number.isInteger")
+}
+
+pub(super) fn snap_number_is_integer<'js>(
+    scope: &Scope<'js>,
+    instance: &Val<'js>,
     key: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let global = global(scope);
-    let number = cb::get(scope, global.into(), "Number")?;
-    let is_integer = cb::get(scope, number, "isInteger")?;
+) -> JsResult<'js, Val<'js>> {
+    let (number, is_integer) = is_integer_fn(scope)?;
     let row = entity_instance_snap(scope, instance)?;
-    let value = cb::get(scope, row, key)?;
-    cb::call(scope, is_integer, number, &[value], "Number.isInteger")
+    let value = cb::get(scope, &row, key)?;
+    cb::call(scope, &is_integer, number, &[value], "Number.isInteger")
 }
 
-pub(super) fn queue_interaction<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    queue: v8::Local<'s, v8::Value>,
-    request: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let receiver = undefined(scope);
-    cb::call(scope, queue, receiver, &[request], "queue")
+pub(super) fn queue_interaction<'js>(
+    scope: &Scope<'js>,
+    queue: &Val<'js>,
+    request: Val<'js>,
+) -> JsResult<'js, Val<'js>> {
+    cb::call(scope, queue, scope.undefined(), &[request], "queue")
 }
 
-pub(super) fn entity_instance_snap<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    instance: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn entity_instance_snap<'js>(
+    scope: &Scope<'js>,
+    instance: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     cb::get(scope, instance, "snap")
 }
 
-pub(super) fn entity_name<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    instance: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn entity_name<'js>(scope: &Scope<'js>, instance: &Val<'js>) -> JsResult<'js, Val<'js>> {
     let row = entity_instance_snap(scope, instance)?;
-    let name = cb::get(scope, row, "name")?;
+    let name = cb::get(scope, &row, "name")?;
     if name.is_null_or_undefined() {
-        Ok(null(scope))
+        Ok(scope.null())
     } else {
         Ok(name)
     }
 }
 
-pub(super) fn entity_snap_field<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    instance: v8::Local<'s, v8::Value>,
+pub(super) fn entity_snap_field<'js>(
+    scope: &Scope<'js>,
+    instance: &Val<'js>,
     key: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> JsResult<'js, Val<'js>> {
     let row = entity_instance_snap(scope, instance)?;
-    cb::get(scope, row, key)
+    cb::get(scope, &row, key)
 }
 
-pub(super) fn entity_boolean_field<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    instance: v8::Local<'s, v8::Value>,
+pub(super) fn entity_boolean_field<'js>(
+    scope: &Scope<'js>,
+    instance: &Val<'js>,
     key: &str,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+) -> JsResult<'js, Val<'js>> {
     let value = entity_snap_field(scope, instance, key)?;
-    Ok(boolean(scope, value.is_true()))
+    Ok(scope.bool(value.is_true()))
 }
 
 /// The entity snapshot's `level`, or 0 when the snapshot does not carry one.
-pub(super) fn level_or_zero<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    instance: v8::Local<'s, v8::Value>,
-) -> JsResult<'s, v8::Local<'s, v8::Value>> {
+pub(super) fn level_or_zero<'js>(
+    scope: &Scope<'js>,
+    instance: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let row = entity_instance_snap(scope, instance)?;
-    let level = cb::get(scope, row, "level")?;
+    let level = cb::get(scope, &row, "level")?;
     if level.is_null_or_undefined() {
         Ok(cb::num(scope, 0.0))
     } else {

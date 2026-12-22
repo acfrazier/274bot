@@ -1,9 +1,29 @@
 use super::*;
-pub(super) fn set_pending_resolver<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+
+/// Local functions of the outer promise. Only the matching run can take the
+/// persistent pair, and it releases the state borrow before calling either one.
+pub(super) struct OuterResolver<'js> {
+    pub(super) resolve: FnVal<'js>,
+    pub(super) reject: FnVal<'js>,
+}
+
+impl<'js> OuterResolver<'js> {
+    pub(super) fn settle(&self, scope: &Scope<'js>, error: Option<Val<'js>>) -> JsResult<'js, ()> {
+        match error {
+            Some(error) => self.reject.call(scope, scope.undefined(), &[error])?,
+            None => self
+                .resolve
+                .call(scope, scope.undefined(), &[scope.undefined()])?,
+        };
+        Ok(())
+    }
+}
+
+pub(super) fn set_pending_resolver<'js>(
+    scope: &Scope<'js>,
     state: &ActivityState,
     child_id: u64,
-    resolver: v8::Local<'s, v8::PromiseResolver>,
+    resolver: &OuterResolver<'js>,
 ) -> bool {
     let mut pending = state.pending_outer.borrow_mut();
     if pending.is_some() {
@@ -11,114 +31,90 @@ pub(super) fn set_pending_resolver<'s>(
     }
     *pending = Some(PendingOuter {
         child_id,
-        resolver: v8::Global::new(scope, resolver),
+        resolve: RootFn::new(scope, resolver.resolve.clone()),
+        reject: RootFn::new(scope, resolver.reject.clone()),
     });
     true
 }
 
 pub(super) fn clear_pending_resolver(state: &ActivityState, child_id: u64) {
-    let mut pending = state.pending_outer.borrow_mut();
-    if pending
-        .as_ref()
-        .is_some_and(|pending| pending.child_id == child_id)
-    {
-        pending.take();
-    }
+    state
+        .pending_outer
+        .borrow_mut()
+        .take_if(|pending| pending.child_id == child_id);
 }
 
-pub(super) fn take_pending_resolver<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn take_pending_resolver<'js>(
+    scope: &Scope<'js>,
     state: &ActivityState,
     child_id: u64,
-) -> Option<v8::Local<'s, v8::PromiseResolver>> {
-    let pending = {
-        let mut pending = state.pending_outer.borrow_mut();
-        if pending
-            .as_ref()
-            .is_some_and(|pending| pending.child_id == child_id)
-        {
-            pending.take()
-        } else {
-            None
-        }
-    }?;
-    Some(v8::Local::new(scope, &pending.resolver))
+) -> Option<OuterResolver<'js>> {
+    let pending = state
+        .pending_outer
+        .borrow_mut()
+        .take_if(|pending| pending.child_id == child_id)?;
+    Some(OuterResolver {
+        resolve: pending.resolve.open(scope)?,
+        reject: pending.reject.open(scope)?,
+    })
 }
 
-/// The active child's id, child object, log function and meta object.
-pub(super) type ActiveChild<'s> = (
-    u64,
-    v8::Local<'s, v8::Value>,
-    v8::Local<'s, v8::Value>,
-    v8::Local<'s, v8::Value>,
-);
+/// The active child's id, child object and log function.
+pub(super) type ActiveChild<'js> = (u64, Val<'js>, Val<'js>);
 
-pub(super) fn active_for_owner<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn active_for_owner<'js>(
+    scope: &Scope<'js>,
     state: &ActivityState,
     generation: u64,
-    owner: v8::Local<'s, v8::Object>,
-) -> Option<ActiveChild<'s>> {
+    owner: &Obj<'js>,
+) -> Option<ActiveChild<'js>> {
+    let child_id = active_child_id(scope, state, generation, owner)?;
+    let active = state.active.borrow();
+    let active = active.as_ref()?;
+    Some((child_id, active.child.open(scope), active.log.open(scope)))
+}
+
+pub(super) fn active_child_id<'js>(
+    scope: &Scope<'js>,
+    state: &ActivityState,
+    generation: u64,
+    owner: &Obj<'js>,
+) -> Option<u64> {
     let context = context_for_generation(state, generation)?;
     let active = state.active.borrow();
     let active = active.as_ref()?;
-    if active.generation != generation
-        || !v8::Local::new(scope, &active.owner).strict_equals(owner.into())
-        || !context.owns_activity(active.child_id)
-    {
-        return None;
-    }
-    Some((
-        active.child_id,
-        v8::Local::new(scope, &active.child),
-        v8::Local::new(scope, &active.log),
-        v8::Local::new(scope, &active.meta),
-    ))
+    (active.generation == generation
+        && active.owner.open(scope)?.strict_equals(owner)
+        && context.owns_activity(active.child_id))
+    .then_some(active.child_id)
 }
 
-pub(super) fn active_child_id<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+pub(super) fn is_last_owner<'js>(
+    scope: &Scope<'js>,
     state: &ActivityState,
-    generation: u64,
-    owner: v8::Local<'s, v8::Object>,
-) -> Option<u64> {
-    active_for_owner(scope, state, generation, owner).map(|active| active.0)
-}
-
-pub(super) fn is_active_owner<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    state: &ActivityState,
-    generation: u64,
-    owner: v8::Local<'s, v8::Object>,
-) -> bool {
-    active_child_id(scope, state, generation, owner).is_some()
-}
-
-pub(super) fn is_last_owner<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    state: &ActivityState,
-    owner: v8::Local<'s, v8::Object>,
+    owner: &Obj<'js>,
 ) -> bool {
     state
         .last_owner
         .borrow()
         .as_ref()
-        .is_some_and(|current| v8::Local::new(scope, current).strict_equals(owner.into()))
+        .and_then(|current| current.open(scope))
+        .is_some_and(|current| current.strict_equals(owner))
 }
 
-pub(super) fn clear_active(
-    scope: &mut v8::PinScope,
+pub(super) fn clear_active<'js>(
+    scope: &Scope<'js>,
     state: &ActivityState,
     generation: u64,
     child_id: u64,
-    owner: v8::Local<v8::Object>,
+    owner: &Obj<'js>,
 ) {
-    let matches = state.active.borrow().as_ref().is_some_and(|active| {
+    state.active.borrow_mut().take_if(|active| {
         active.generation == generation
             && active.child_id == child_id
-            && v8::Local::new(scope, &active.owner).strict_equals(owner.into())
+            && active
+                .owner
+                .open(scope)
+                .is_some_and(|current| current.strict_equals(owner))
     });
-    if matches {
-        state.active.borrow_mut().take();
-    }
 }

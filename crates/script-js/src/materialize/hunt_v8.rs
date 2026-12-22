@@ -15,6 +15,7 @@ use super::callback_v8::{self, Throw};
 use crate::hunt::fight::{FightKind, HoldKind, RetreatKind, WalkSpotKind};
 use crate::hunt::lair::Enter;
 use crate::hunt::{self, Ended as HuntEnded, Host, Kind, HOOKS};
+use crate::js_engine::{CallArgs, Obj, Scope, Val};
 use crate::machine::Ended;
 use crate::materialize::value_v8;
 use crate::runtime::v8_runtime::Runtime;
@@ -29,62 +30,62 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 
 /// `__rs2b0t_hunt_logic(name, ...args)`: one frozen hunting function
 /// (`crate::hunt::catalog::call`) over the caller's plain arguments.
-fn logic_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let name = args.get(0).to_rust_string_lossy(scope);
-    let mut values = Vec::with_capacity(args.length().max(1) as usize - 1);
-    for i in 1..args.length() {
-        let arg = args.get(i);
+fn logic_callback<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> callback_v8::JsResult<'js, Val<'js>> {
+    let name = callback_v8::to_string(scope, &args.get(scope, 0))?;
+    let mut values = Vec::with_capacity(args.len().saturating_sub(1));
+    for i in 1..args.len() {
+        let arg = args.get(scope, i);
         values.push(if arg.is_undefined() {
             Value::Null
         } else {
             value_v8::from_v8(scope, arg).unwrap_or(Value::Null)
         });
     }
-    let result = match crate::hunt::catalog::call(&name, &values) {
-        Ok(value) => match value_v8::to_v8(scope, &value) {
-            Ok(value) => Ok(value),
-            Err(e) => Err(callback_v8::type_error(scope, &e.to_string())),
-        },
+    match crate::hunt::catalog::call(&name, &values) {
+        Ok(value) => value_v8::to_v8(scope, &value)
+            .map_err(|e| callback_v8::type_error(scope, &e.to_string())),
         Err(message) => Err(callback_v8::not_impl(
             scope,
             message.trim_start_matches("not impl: "),
         )),
-    };
-    callback_v8::finish(scope, rv, result);
+    }
 }
 
 /// Frozen `enclaveTargets(site, mode)`: the Rust adapter owns the enclave
 /// decision and returns the caller's original object for every other site.
-fn enclave_targets<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = enclave_target_value(scope, args.get(0), args.get(1));
-    callback_v8::finish(scope, rv, result);
+fn enclave_targets<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> callback_v8::JsResult<'js, Val<'js>> {
+    enclave_target_value(scope, args.get(scope, 0), args.get(scope, 1))
 }
 
-fn enclave_target_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    site: v8::Local<'s, v8::Value>,
-    mode: v8::Local<'s, v8::Value>,
-) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let key = callback_v8::get(scope, site, "key")?;
-    if !key.strict_equals(callback_v8::string(scope, "gutanoth-blue")) {
+fn enclave_target_value<'js>(
+    scope: &Scope<'js>,
+    site: Val<'js>,
+    mode: Val<'js>,
+) -> callback_v8::JsResult<'js, Val<'js>> {
+    let site_obj = scope.to_object(&site)?;
+    let key = site_obj.get(scope, "key")?;
+    if !key.strict_equals(&callback_v8::string(scope, "gutanoth-blue")) {
         return Ok(site);
     }
-    let demons = mode.strict_equals(callback_v8::string(scope, "demons"));
-    let dragons = mode.strict_equals(callback_v8::string(scope, "dragons"));
-    let global = scope.get_current_context().global(scope);
-    let object = callback_v8::get(scope, global.into(), "Object")?;
-    let assign = callback_v8::get(scope, object, "assign")?;
-    let clone = v8::Object::new(scope);
-    let target: v8::Local<v8::Value> = clone.into();
-    callback_v8::call(scope, assign, object, &[target, site], "Object.assign")?;
+    let demons = mode.strict_equals(&callback_v8::string(scope, "demons"));
+    let dragons = mode.strict_equals(&callback_v8::string(scope, "dragons"));
+    let global = scope.global();
+    let object = global.get(scope, "Object")?;
+    let assign = callback_v8::get(scope, &object, "assign")?;
+    let clone = scope.new_object()?;
+    let _ = callback_v8::call(
+        scope,
+        &assign,
+        object,
+        &[clone.clone().into_val(), site.clone()],
+        "Object.assign",
+    )?;
 
     let target = if demons {
         "Greater demon"
@@ -93,100 +94,96 @@ fn enclave_target_value<'s>(
     };
     let bones = if demons { "Ashes" } else { "Dragon bones" };
     let target_name = callback_v8::string(scope, target);
-    set_enclave_property(scope, clone, "target", target_name)?;
+    set_enclave_property(scope, &clone, "target", target_name)?;
     let bones_name = callback_v8::string(scope, bones);
-    set_enclave_property(scope, clone, "bones", bones_name)?;
+    set_enclave_property(scope, &clone, "bones", bones_name)?;
     if demons || dragons {
-        let also_hunt = v8::undefined(scope).into();
-        set_enclave_property(scope, clone, "alsoHunt", also_hunt)?;
+        set_enclave_property(scope, &clone, "alsoHunt", scope.undefined())?;
     } else {
-        let greater_demon = callback_v8::string(scope, "Greater demon");
-        let also_hunt = v8::Array::new_with_elements(scope, &[greater_demon]).into();
-        set_enclave_property(scope, clone, "alsoHunt", also_hunt)?;
+        let also_hunt = scope.new_array()?;
+        also_hunt.set(scope, 0, callback_v8::string(scope, "Greater demon"))?;
+        set_enclave_property(scope, &clone, "alsoHunt", also_hunt.into_val())?;
     }
-    Ok(clone.into())
+    Ok(clone.into_val())
 }
 
-fn set_enclave_property<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    target: v8::Local<'s, v8::Object>,
+fn set_enclave_property<'js>(
+    scope: &Scope<'js>,
+    target: &Obj<'js>,
     name: &str,
-    value: v8::Local<'s, v8::Value>,
-) -> callback_v8::JsResult<'s, ()> {
-    let name = callback_v8::string(scope, name);
-    callback_v8::catching(scope, |s| target.set(s, name, value)).map(|_| ())
+    value: Val<'js>,
+) -> callback_v8::JsResult<'js, ()> {
+    target.set(scope, name, value)
 }
 
 /// Frozen `doseToDrink(count, doses)`: the smallest held dose form, the
 /// caller's `count` asked in the frozen order (last dose form first).
-fn dose_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let count = args.get(0);
-    let doses: Vec<String> = value_v8::from_v8(scope, args.get(1)).unwrap_or_default();
-    let recv = v8::undefined(scope).into();
-    let mut result = Ok(v8::null(scope).into());
+fn dose_callback<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> callback_v8::JsResult<'js, Val<'js>> {
+    let count = args.get(scope, 0);
+    let doses: Vec<String> = value_v8::from_v8(scope, args.get(scope, 1)).unwrap_or_default();
     for name in doses.iter().rev() {
         let arg = callback_v8::string(scope, name);
-        let held = callback_v8::call(scope, count, recv, &[arg], "count")
-            .and_then(|held| callback_v8::number(scope, held));
+        let held = callback_v8::call(
+            scope,
+            &count,
+            scope.undefined(),
+            std::slice::from_ref(&arg),
+            "count",
+        )
+        .and_then(|held| callback_v8::number(scope, &held));
         match held {
-            Ok(held) if held > 0.0 => {
-                result = Ok(arg);
-                break;
-            }
+            Ok(held) if held > 0.0 => return Ok(arg),
             Ok(_) => {}
-            Err(throw) => {
-                result = Err(throw);
-                break;
-            }
+            Err(throw) => return Err(throw),
         }
     }
-    callback_v8::finish(scope, rv, result);
+    Ok(scope.null())
 }
 
-fn hunt_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let op = args.get(0).to_rust_string_lossy(scope);
-    let family = args.get(1).to_rust_string_lossy(scope);
-    let result = match op.as_str() {
-        "begin" => begin(scope, &family, args.get(2)),
-        "validate" | "blocksLoot" => read(scope, &op, &family, args.get(2), args.get(3)),
+fn hunt_callback<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> callback_v8::JsResult<'js, Val<'js>> {
+    let op = callback_v8::to_string(scope, &args.get(scope, 0))?;
+    let family = callback_v8::to_string(scope, &args.get(scope, 1))?;
+    match op.as_str() {
+        "begin" => begin(scope, &family, args.get(scope, 2)),
+        "validate" | "blocksLoot" => {
+            read(scope, &op, &family, args.get(scope, 2), args.get(scope, 3))
+        }
         "feePrepaid" => {
-            let key = args.get(2).to_rust_string_lossy(scope);
-            Ok(v8::Boolean::new(scope, crate::hunt::lair::fee_paid_for(&key)).into())
+            let key = callback_v8::to_string(scope, &args.get(scope, 2))?;
+            Ok(scope.bool(crate::hunt::lair::fee_paid_for(&key)))
         }
         "reset" | "interruptWatch" if family == FightKind::NAME => {
-            let token = token(scope, args.get(2));
+            let token = token(scope, &args.get(scope, 2));
             if op == "reset" {
                 crate::hunt::fight::reset(token);
             } else {
                 crate::hunt::fight::interrupt_watch(token);
             }
-            Ok(v8::undefined(scope).into())
+            Ok(scope.undefined())
         }
         _ => Err(callback_v8::not_impl(scope, &format!("hunt {op} {family}"))),
-    };
-    callback_v8::finish(scope, rv, result);
+    }
 }
 
-fn token(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> u64 {
-    value
-        .number_value(scope)
+fn token<'js>(scope: &Scope<'js>, value: &Val<'js>) -> u64 {
+    scope
+        .to_js_number(value)
+        .ok()
         .filter(|n| n.is_finite() && *n >= 0.0)
         .map_or(0, |n| n as u64)
 }
 
-fn begin<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn begin<'js>(
+    scope: &Scope<'js>,
     family: &str,
-    site: v8::Local<'s, v8::Value>,
-) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
+    site: Val<'js>,
+) -> callback_v8::JsResult<'js, Val<'js>> {
     let site: Value = match value_v8::from_v8(scope, site) {
         Ok(site @ Value::Object(_)) => site,
         _ => {
@@ -212,14 +209,14 @@ fn begin<'s>(
     Ok(callback_v8::num(scope, token as f64))
 }
 
-fn read<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn read<'js>(
+    scope: &mut Scope<'js>,
     op: &str,
     family: &str,
-    token: v8::Local<'s, v8::Value>,
-    hooks: v8::Local<'s, v8::Value>,
-) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let token = self::token(scope, token);
+    token: Val<'js>,
+    hooks: Val<'js>,
+) -> callback_v8::JsResult<'js, Val<'js>> {
+    let token = self::token(scope, &token);
     let mut host = V8Host {
         scope,
         hooks,
@@ -243,8 +240,8 @@ fn read<'s>(
     };
     let V8Host { scope, thrown, .. } = host;
     match answer {
-        None => Ok(v8::Boolean::new(scope, false).into()),
-        Some(Ok(value)) => Ok(v8::Boolean::new(scope, value).into()),
+        None => Ok(scope.bool(false)),
+        Some(Ok(value)) => Ok(scope.bool(value)),
         Some(Err(Ended)) => Err(thrown.unwrap_or(Throw::Terminated)),
     }
 }
@@ -260,23 +257,23 @@ fn ended<T, E>(result: Result<T, E>) -> Result<T, Ended> {
 
 /// The class's `hooks` object as the hunt host: each hook is read once,
 /// when first needed, and called with `this = hooks`.
-struct V8Host<'a, 's, 'i> {
-    scope: &'a mut v8::PinScope<'s, 'i>,
-    hooks: v8::Local<'s, v8::Value>,
-    held: Vec<Option<v8::Local<'s, v8::Value>>>,
-    thrown: Option<Throw<'s>>,
+struct V8Host<'a, 'js> {
+    scope: &'a mut Scope<'js>,
+    hooks: Val<'js>,
+    held: Vec<Option<Val<'js>>>,
+    thrown: Option<Throw<'js>>,
 }
 
-impl<'s> V8Host<'_, 's, '_> {
-    fn hook(&mut self, hook: usize) -> Result<v8::Local<'s, v8::Value>, Ended> {
-        if let Some(func) = self.held.get(hook).copied().flatten() {
+impl<'js> V8Host<'_, 'js> {
+    fn hook(&mut self, hook: usize) -> Result<Val<'js>, Ended> {
+        if let Some(func) = self.held.get(hook).cloned().flatten() {
             return Ok(func);
         }
         let name = HOOKS.get(hook).copied().unwrap_or("");
-        match callback_v8::get(self.scope, self.hooks, name) {
+        match callback_v8::get(self.scope, &self.hooks, name) {
             Ok(func) => {
                 if let Some(slot) = self.held.get_mut(hook) {
-                    *slot = Some(func);
+                    *slot = Some(func.clone());
                 }
                 Ok(func)
             }
@@ -288,7 +285,7 @@ impl<'s> V8Host<'_, 's, '_> {
     }
 }
 
-impl Host for V8Host<'_, '_, '_> {
+impl Host for V8Host<'_, '_> {
     fn has(&mut self, hook: usize) -> bool {
         self.thrown.is_none()
             && self
@@ -312,7 +309,7 @@ impl Host for V8Host<'_, '_, '_> {
                 }
             }
         }
-        let value = match callback_v8::call(self.scope, func, self.hooks, &argv, name) {
+        let value = match callback_v8::call(self.scope, &func, self.hooks.clone(), &argv, name) {
             Ok(value) => value,
             Err(throw) => {
                 self.thrown = Some(throw);

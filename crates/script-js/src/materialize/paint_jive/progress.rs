@@ -9,6 +9,7 @@ use super::js::{js_f64, js_i32_array, js_obj_i32, js_obj_string, js_opt_i32, set
 use super::ops::{js_paint_ops, PaintOp};
 use super::text::paint_skill_short;
 use super::{DEFAULT_EMPTY, MAX_LEVEL, STATE};
+use crate::js_engine::{CallArgs, Scope, Val};
 use crate::materialize::js_values::{js_string, js_string_arg, js_string_array};
 
 #[derive(Clone)]
@@ -31,11 +32,11 @@ struct Progress {
     remaining: f64,
 }
 
-pub(super) fn run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments,
+pub(super) fn run<'js>(
+    scope: &Scope<'js>,
+    args: CallArgs<'js>,
     op: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+) -> Result<Val<'js>, String> {
     match op {
         "construct" => construct(scope),
         "begin" => begin(scope, args),
@@ -50,7 +51,7 @@ pub(super) fn run<'s>(
     }
 }
 
-fn construct<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<v8::Local<'s, v8::Value>, String> {
+fn construct<'js>(scope: &Scope<'js>) -> Result<Val<'js>, String> {
     let id = STATE.with(|s| {
         let mut st = s.borrow_mut();
         let id = st.next_id.saturating_add(1);
@@ -58,16 +59,13 @@ fn construct<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<v8::Local<'s, v8::V
         st.baselines.entry(id).or_default();
         id
     });
-    Ok(v8::Number::new(scope, f64::from(id)).into())
+    Ok(scope.num(f64::from(id)))
 }
 
-fn begin<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let id = js_opt_i32(scope, args.get(1), 0) as u32;
-    let skills = js_string_array(scope, args.get(2))?;
-    let xps = js_i32_array(scope, args.get(3))?;
+fn begin<'js>(scope: &Scope<'js>, args: CallArgs<'js>) -> Result<Val<'js>, String> {
+    let id = js_opt_i32(scope, args.get(scope, 1), 0) as u32;
+    let skills = js_string_array(scope, &args.get(scope, 2))?;
+    let xps = js_i32_array(scope, &args.get(scope, 3))?;
     STATE.with(|s| {
         let mut st = s.borrow_mut();
         let map = st.baselines.entry(id).or_default();
@@ -76,94 +74,74 @@ fn begin<'s>(
             map.insert(skill, xp);
         }
     });
-    Ok(v8::undefined(scope).into())
+    Ok(scope.undefined())
 }
 
-fn progress_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+fn progress_op<'js>(scope: &Scope<'js>, args: CallArgs<'js>) -> Result<Val<'js>, String> {
     let gains = collect_progress(scope, args)?;
     js_gains(scope, &gains)
 }
 
-fn gains_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+fn gains_op<'js>(scope: &Scope<'js>, args: CallArgs<'js>) -> Result<Val<'js>, String> {
     let mut gains = collect_progress(scope, args)?;
     gains.retain(|g| g.gained > 0);
     gains.sort_by_key(|a| std::cmp::Reverse(a.gained));
     js_gains(scope, &gains)
 }
 
-fn level_row_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let gain = js_gain(scope, args.get(1))?;
-    let mins = js_f64(scope, args.get(2), 0.0);
+fn level_row_op<'js>(scope: &Scope<'js>, args: CallArgs<'js>) -> Result<Val<'js>, String> {
+    let gain = js_gain(scope, &args.get(scope, 1))?;
+    let mins = js_f64(scope, args.get(scope, 2), 0.0);
     js_level_row(scope, &level_row(&gain, mins))
 }
 
-fn paint_levels_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let gains = js_gain_array(scope, args.get(1))?;
-    let mins = js_f64(scope, args.get(2), 0.0);
-    let reserve = js_opt_i32(scope, args.get(3), 0);
-    let empty = if args.get(4).is_null_or_undefined() {
+fn paint_levels_op<'js>(scope: &Scope<'js>, args: CallArgs<'js>) -> Result<Val<'js>, String> {
+    let gains = js_gain_array(scope, &args.get(scope, 1))?;
+    let mins = js_f64(scope, args.get(scope, 2), 0.0);
+    let reserve = js_opt_i32(scope, args.get(scope, 3), 0);
+    let empty_arg = args.get(scope, 4);
+    let empty = if empty_arg.is_null_or_undefined() {
         DEFAULT_EMPTY.to_string()
     } else {
-        js_string_arg(scope, args.get(4))
+        js_string_arg(scope, &empty_arg)
     };
-    let rows_left = js_opt_i32(scope, args.get(5), 0);
+    let rows_left = js_opt_i32(scope, args.get(scope, 5), 0);
     js_paint_ops(
         scope,
         &paint_level_ops(&gains, mins, reserve, &empty, rows_left),
     )
 }
 
-fn xp_at_level_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let level = js_f64(scope, args.get(1), 0.0);
-    Ok(v8::Number::new(scope, xp_at_level(level)).into())
+fn xp_at_level_op<'js>(scope: &Scope<'js>, args: CallArgs<'js>) -> Result<Val<'js>, String> {
+    let level = js_f64(scope, args.get(scope, 1), 0.0);
+    Ok(scope.num(xp_at_level(level)))
 }
 
-fn level_progress_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let level = js_f64(scope, args.get(1), 0.0);
-    let xp = js_f64(scope, args.get(2), 0.0);
+fn level_progress_op<'js>(scope: &Scope<'js>, args: CallArgs<'js>) -> Result<Val<'js>, String> {
+    let level = js_f64(scope, args.get(scope, 1), 0.0);
+    let xp = js_f64(scope, args.get(scope, 2), 0.0);
     js_progress(scope, &level_progress(level, xp))
 }
 
-fn eta_hours_op<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let remaining = js_f64(scope, args.get(1), 0.0);
-    let xp_per_hour = js_f64(scope, args.get(2), 0.0);
+fn eta_hours_op<'js>(scope: &Scope<'js>, args: CallArgs<'js>) -> Result<Val<'js>, String> {
+    let remaining = js_f64(scope, args.get(scope, 1), 0.0);
+    let xp_per_hour = js_f64(scope, args.get(scope, 2), 0.0);
     match eta_hours(remaining, xp_per_hour) {
-        Some(hours) => Ok(v8::Number::new(scope, hours).into()),
-        None => Ok(v8::null(scope).into()),
+        Some(hours) => Ok(scope.num(hours)),
+        None => Ok(scope.null()),
     }
 }
 
 /// The gained XP of each skill since the session's baseline, in the order
 /// the caller listed them.
-fn collect_progress(
-    scope: &mut v8::PinScope,
-    args: &v8::FunctionCallbackArguments,
+fn collect_progress<'js>(
+    scope: &Scope<'js>,
+    args: CallArgs<'js>,
 ) -> Result<Vec<SkillGain>, String> {
-    let id = js_opt_i32(scope, args.get(1), 0) as u32;
-    let skills = js_string_array(scope, args.get(2))?;
-    let xps = js_i32_array(scope, args.get(3))?;
-    let levels = js_i32_array(scope, args.get(4))?;
+    let id = js_opt_i32(scope, args.get(scope, 1), 0) as u32;
+    let skills = js_string_array(scope, &args.get(scope, 2))?;
+    let xps = js_i32_array(scope, &args.get(scope, 3))?;
+    let levels = js_i32_array(scope, &args.get(scope, 4))?;
     Ok(STATE.with(|s| {
         let st = s.borrow();
         skill_gains(skills, &xps, &levels, st.baselines.get(&id))
@@ -316,7 +294,7 @@ fn xp_at_level(level: f64) -> f64 {
     f64::from(xp_table()[index as usize])
 }
 
-fn js_gain(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<SkillGain, String> {
+fn js_gain<'js>(scope: &Scope<'js>, value: &Val<'js>) -> Result<SkillGain, String> {
     Ok(SkillGain {
         skill: js_obj_string(scope, value, "skill", ""),
         level: js_obj_i32(scope, value, "level", 1),
@@ -325,79 +303,66 @@ fn js_gain(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<Skil
     })
 }
 
-fn js_gain_array(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-) -> Result<Vec<SkillGain>, String> {
+fn js_gain_array<'js>(scope: &Scope<'js>, value: &Val<'js>) -> Result<Vec<SkillGain>, String> {
     if value.is_null_or_undefined() {
         return Ok(Vec::new());
     }
     let arr = value
-        .to_object(scope)
-        .and_then(|o| v8::Local::<v8::Array>::try_from(o).ok())
+        .as_arr()
         .ok_or_else(|| "expected gains array".to_string())?;
-    let len = arr.length();
-    let mut out = Vec::with_capacity(len as usize);
+    let len = arr.len();
+    let mut out = Vec::with_capacity(len);
     for i in 0..len {
         let item = arr
-            .get_index(scope, i)
-            .ok_or_else(|| "gains get failed".to_string())?;
-        out.push(js_gain(scope, item)?);
+            .get(scope, i)
+            .map_err(|_| "gains get failed".to_string())?;
+        out.push(js_gain(scope, &item)?);
     }
     Ok(out)
 }
 
-fn js_progress<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    progress: &Progress,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let obj = v8::Object::new(scope);
-    let level = v8::Number::new(scope, progress.level).into();
-    set(scope, obj, "level", level)?;
-    let fraction = v8::Number::new(scope, progress.fraction).into();
-    set(scope, obj, "fraction", fraction)?;
-    let remaining = v8::Number::new(scope, progress.remaining).into();
-    set(scope, obj, "remaining", remaining)?;
-    Ok(obj.into())
+fn js_progress<'js>(scope: &Scope<'js>, progress: &Progress) -> Result<Val<'js>, String> {
+    let obj = scope
+        .new_object()
+        .map_err(|_| "js object alloc failed".to_string())?;
+    set(scope, &obj, "level", scope.num(progress.level))?;
+    set(scope, &obj, "fraction", scope.num(progress.fraction))?;
+    set(scope, &obj, "remaining", scope.num(progress.remaining))?;
+    Ok(obj.into_val())
 }
 
-fn js_gains<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    gains: &[SkillGain],
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let arr = v8::Array::new(scope, gains.len() as i32);
+fn js_gains<'js>(scope: &Scope<'js>, gains: &[SkillGain]) -> Result<Val<'js>, String> {
+    let arr = scope
+        .new_array()
+        .map_err(|_| "js array alloc failed".to_string())?;
     for (i, g) in gains.iter().enumerate() {
-        let obj = v8::Object::new(scope);
-        let skill = js_string(scope, &g.skill)?;
-        set(scope, obj, "skill", skill)?;
-        let level = v8::Number::new(scope, f64::from(g.level)).into();
-        set(scope, obj, "level", level)?;
-        let xp = v8::Number::new(scope, f64::from(g.xp)).into();
-        set(scope, obj, "xp", xp)?;
-        let gained = v8::Number::new(scope, f64::from(g.gained)).into();
-        set(scope, obj, "gained", gained)?;
-        arr.set_index(scope, i as u32, obj.into())
-            .ok_or_else(|| "v8 array set failed".to_string())?;
+        let obj = scope
+            .new_object()
+            .map_err(|_| "js object alloc failed".to_string())?;
+        set(scope, &obj, "skill", js_string(scope, &g.skill)?)?;
+        set(scope, &obj, "level", scope.num(f64::from(g.level)))?;
+        set(scope, &obj, "xp", scope.num(f64::from(g.xp)))?;
+        set(scope, &obj, "gained", scope.num(f64::from(g.gained)))?;
+        arr.set(scope, i, obj.into_val())
+            .map_err(|_| "js array set failed".to_string())?;
     }
-    Ok(arr.into())
+    Ok(arr.into_val())
 }
 
-fn js_level_row<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    row: &LevelRow,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let obj = v8::Object::new(scope);
-    let label = js_string(scope, &row.label)?;
-    set(scope, obj, "label", label)?;
-    let fraction = v8::Number::new(scope, row.fraction).into();
-    set(scope, obj, "fraction", fraction)?;
-    let cells = v8::Array::new(scope, 3);
+fn js_level_row<'js>(scope: &Scope<'js>, row: &LevelRow) -> Result<Val<'js>, String> {
+    let obj = scope
+        .new_object()
+        .map_err(|_| "js object alloc failed".to_string())?;
+    set(scope, &obj, "label", js_string(scope, &row.label)?)?;
+    set(scope, &obj, "fraction", scope.num(row.fraction))?;
+    let cells = scope
+        .new_array()
+        .map_err(|_| "js array alloc failed".to_string())?;
     for (i, cell) in row.cells.iter().enumerate() {
-        let value = js_string(scope, cell)?;
         cells
-            .set_index(scope, i as u32, value)
-            .ok_or_else(|| "v8 cell set failed".to_string())?;
+            .set(scope, i, js_string(scope, cell)?)
+            .map_err(|_| "js cell set failed".to_string())?;
     }
-    set(scope, obj, "cells", cells.into())?;
-    Ok(obj.into())
+    set(scope, &obj, "cells", cells.into_val())?;
+    Ok(obj.into_val())
 }

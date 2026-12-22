@@ -3,24 +3,24 @@
 
 use super::*;
 
+/// The global slot that remembers the open modal session between observations.
+const MODAL_SESSION_KEY: &str = "__rs2b0t_client_adapter_modal_session";
+
 /// A modal id as the shim read it: a number, else `-1`.
-pub(super) fn modal_id<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    snapshot: v8::Local<'s, v8::Value>,
+pub(super) fn modal_id<'js>(
+    scope: &Scope<'js>,
+    snapshot: &Val<'js>,
     key: &str,
-) -> Result<f64, String> {
+) -> JsResult<'js, f64> {
     let value = property(scope, snapshot, key)?;
     if value.is_number() {
-        value.number_value(scope).ok_or_else(|| PENDING.to_string())
+        cb::number(scope, &value)
     } else {
         Ok(-1.0)
     }
 }
 
-pub(super) fn modals<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    snapshot: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(super) fn modals<'js>(scope: &Scope<'js>, snapshot: &Val<'js>) -> JsResult<'js, Val<'js>> {
     let object = new_object(scope, ClientAdapterObjectShape::Modals)?;
     for (key, source) in [
         ("main", "main_modal_id"),
@@ -28,77 +28,73 @@ pub(super) fn modals<'s>(
         ("side", "side_modal_id"),
     ] {
         let value = property(scope, snapshot, source)?;
-        let value = js_i32(scope, value)?.unwrap_or(-1);
-        set_i32(scope, object, key, value);
+        let value = js_i32(&value).unwrap_or(-1);
+        set_i32(scope, &object, key, value)?;
     }
-    Ok(object.into())
+    Ok(object.into_val())
 }
 
-pub(super) fn chat_options<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    snapshot: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(super) fn chat_options<'js>(
+    scope: &Scope<'js>,
+    snapshot: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let source = property(scope, snapshot, "chat_options")?;
-    let Some(source) = array(source) else {
-        return Ok(empty_array(scope).into());
+    let Some(source) = array(&source) else {
+        return Ok(empty_array(scope)?.into_val());
     };
-    let output = v8::Array::new(scope, source.length() as i32);
-    for index in 0..source.length() {
-        let row = source
-            .get_index(scope, index)
-            .ok_or_else(|| PENDING.to_string())?;
-        let text = property(scope, row, "text")?;
-        let id = property(scope, row, "comId")?;
-        let id = js_i32(scope, id)?.unwrap_or(-1);
+    let output = scope.new_array()?;
+    for index in 0..source.len() {
+        let row = source.get(scope, index)?;
+        let text = property(scope, &row, "text")?;
+        let id = property(scope, &row, "comId")?;
+        let id = js_i32(&id).unwrap_or(-1);
         let result = new_object(scope, ClientAdapterObjectShape::ChatOption)?;
-        set_key(scope, result, "text", text);
-        set_i32(scope, result, "comId", id);
-        output
-            .set_index(scope, index, result.into())
-            .ok_or_else(|| PENDING.to_string())?;
+        set_key(scope, &result, "text", text)?;
+        set_i32(scope, &result, "comId", id)?;
+        output.set(scope, index, result.into_val())?;
     }
-    Ok(output.into())
+    Ok(output.into_val())
 }
 
-pub(super) fn modal_texts<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    owner: v8::Local<'s, v8::Value>,
+pub(super) fn modal_texts<'js>(
+    scope: &Scope<'js>,
+    owner: &Val<'js>,
     key: &str,
-    root_owner: Option<(v8::Local<'s, v8::Value>, &str)>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+    root_owner: Option<(&Val<'js>, &str)>,
+) -> JsResult<'js, Val<'js>> {
     let pair = property(scope, owner, key)?;
-    if pair.is_null() || pair.is_undefined() {
-        return Ok(empty_array(scope).into());
+    if pair.is_null_or_undefined() {
+        return Ok(empty_array(scope)?.into_val());
     }
     if let Some((root_owner, root_key)) = root_owner {
         let expected = object_i32(scope, root_owner, root_key)?.unwrap_or(-1);
-        let root = object_i32(scope, pair, "root")?.unwrap_or(-1);
+        let root = object_i32(scope, &pair, "root")?.unwrap_or(-1);
         if root != expected || expected < 0 {
-            return Ok(empty_array(scope).into());
+            return Ok(empty_array(scope)?.into_val());
         }
     }
-    let texts = property(scope, pair, "texts")?;
-    copy_string_array(scope, texts)
+    let texts = property(scope, &pair, "texts")?;
+    copy_string_array(scope, &texts)
 }
 
-pub(super) fn hint_tile<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    snapshot: v8::Local<'s, v8::Value>,
-    facts: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(super) fn hint_tile<'js>(
+    scope: &Scope<'js>,
+    snapshot: &Val<'js>,
+    facts: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let tile = property(scope, snapshot, "hint_tile")?;
-    if tile.is_null() || tile.is_undefined() {
-        return Ok(v8::null(scope).into());
+    if tile.is_null_or_undefined() {
+        return Ok(scope.null());
     }
-    let Some(x) = object_i32(scope, tile, "x")? else {
-        return Ok(v8::null(scope).into());
+    let Some(x) = object_i32(scope, &tile, "x")? else {
+        return Ok(scope.null());
     };
-    let Some(z) = object_i32(scope, tile, "z")? else {
-        return Ok(v8::null(scope).into());
+    let Some(z) = object_i32(scope, &tile, "z")? else {
+        return Ok(scope.null());
     };
     let here = property(scope, snapshot, "here")?;
-    let here_level = object_i32(scope, here, "level")?;
-    let facts_level = if facts.is_null() || facts.is_undefined() {
+    let here_level = object_i32(scope, &here, "level")?;
+    let facts_level = if facts.is_null_or_undefined() {
         None
     } else {
         object_i32(scope, facts, "hint_tile_level")?
@@ -107,50 +103,46 @@ pub(super) fn hint_tile<'s>(
     tile_object(scope, x, z, level)
 }
 
-pub(super) fn main_modal_button_near_text<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    snapshot: v8::Local<'s, v8::Value>,
-    facts: v8::Local<'s, v8::Value>,
-    label: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(super) fn main_modal_button_near_text<'js>(
+    scope: &Scope<'js>,
+    snapshot: &Val<'js>,
+    facts: &Val<'js>,
+    label: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let root = object_i32(scope, snapshot, "main_modal_id")?.unwrap_or(-1);
     if root < 0 {
-        return Ok(v8::Integer::new(scope, -1).into());
+        return Ok(scope.int(-1));
     }
     let wanted = js_to_string(scope, label)?.to_lowercase();
     let rows = widget_rows_under(scope, facts, root)?;
-    let text = rows
-        .iter()
-        .find(|row| text_row_matches(scope, **row, &wanted));
+    let mut text = None;
+    for row in &rows {
+        if text_row_matches(scope, row, &wanted)? {
+            text = Some(row);
+            break;
+        }
+    }
     let Some(text) = text else {
-        return Ok(v8::Integer::new(scope, -1).into());
+        return Ok(scope.int(-1));
     };
-    let (tx, ty) = widget_centre(scope, *text)?;
+    let (tx, ty) = widget_centre(scope, text)?;
     let id = nearest_button_id(scope, &rows, tx, ty)?;
-    Ok(v8::Integer::new(scope, id).into())
+    Ok(scope.int(id))
 }
 
 /// A text row (`type_` 4) whose lowercased text contains `wanted`.
-fn text_row_matches<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    row: v8::Local<'s, v8::Value>,
-    wanted: &str,
-) -> bool {
-    object_i32(scope, row, "type_").ok().flatten() == Some(4)
-        && property(scope, row, "text").ok().is_some_and(|value| {
-            value.is_string()
-                && value
-                    .to_rust_string_lossy(scope)
-                    .to_lowercase()
-                    .contains(wanted)
-        })
+fn text_row_matches<'js>(scope: &Scope<'js>, row: &Val<'js>, wanted: &str) -> JsResult<'js, bool> {
+    if object_i32(scope, row, "type_")? != Some(4) {
+        return Ok(false);
+    }
+    let text = property(scope, row, "text")?;
+    Ok(text
+        .as_rust_string()
+        .is_some_and(|text| text.to_lowercase().contains(wanted)))
 }
 
 /// The centre of a widget row, as `(x, y)` in the tile plane.
-fn widget_centre<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    row: v8::Local<'s, v8::Value>,
-) -> Result<(f64, f64), String> {
+fn widget_centre<'js>(scope: &Scope<'js>, row: &Val<'js>) -> JsResult<'js, (f64, f64)> {
     let x = object_i32(scope, row, "x")?.unwrap_or(0);
     let y = object_i32(scope, row, "y")?.unwrap_or(0);
     let width = object_i32(scope, row, "width")?.unwrap_or(0);
@@ -162,23 +154,23 @@ fn widget_centre<'s>(
 }
 
 /// The id of the button row nearest `(tx, ty)`, or `-1` when no button row is near.
-fn nearest_button_id<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    rows: &[v8::Local<'s, v8::Value>],
+fn nearest_button_id<'js>(
+    scope: &Scope<'js>,
+    rows: &[Val<'js>],
     tx: f64,
     ty: f64,
-) -> Result<i32, String> {
+) -> JsResult<'js, i32> {
     let mut closest: Option<(f64, i32)> = None;
     for row in rows {
-        if !matches!(object_i32(scope, *row, "button_type")?, Some(1 | 2 | 5)) {
+        if !matches!(object_i32(scope, row, "button_type")?, Some(1 | 2 | 5)) {
             continue;
         }
-        let x = f64::from(object_i32(scope, *row, "x")?.unwrap_or(0))
-            + f64::from(object_i32(scope, *row, "width")?.unwrap_or(0)) / 2.0;
-        let y = f64::from(object_i32(scope, *row, "y")?.unwrap_or(0))
-            + f64::from(object_i32(scope, *row, "height")?.unwrap_or(0)) / 2.0;
+        let x = f64::from(object_i32(scope, row, "x")?.unwrap_or(0))
+            + f64::from(object_i32(scope, row, "width")?.unwrap_or(0)) / 2.0;
+        let y = f64::from(object_i32(scope, row, "y")?.unwrap_or(0))
+            + f64::from(object_i32(scope, row, "height")?.unwrap_or(0)) / 2.0;
         let distance = (x - tx).hypot(y - ty);
-        let id = object_i32(scope, *row, "component_id")?.unwrap_or(-1);
+        let id = object_i32(scope, row, "component_id")?.unwrap_or(-1);
         if closest.is_none_or(|(best, _)| distance < best) {
             closest = Some((distance, id));
         }
@@ -186,17 +178,17 @@ fn nearest_button_id<'s>(
     Ok(closest.map_or(-1, |(_, id)| id))
 }
 
-pub(super) fn modal_buttons<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    facts: v8::Local<'s, v8::Value>,
-    root: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let root = js_i32(scope, root)?.unwrap_or(-1);
+pub(super) fn modal_buttons<'js>(
+    scope: &Scope<'js>,
+    facts: &Val<'js>,
+    root: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let root = js_i32(root).unwrap_or(-1);
     let rows = widget_rows_under(scope, facts, root)?;
     let mut hidden = HashMap::with_capacity(rows.len());
-    let output = v8::Array::new(scope, 0);
+    let output = scope.new_array()?;
     let mut out_index = 0;
-    for row in rows {
+    for row in &rows {
         let id = object_i32(scope, row, "component_id")?.unwrap_or(-1);
         let parent = object_i32(scope, row, "parent_id")?.unwrap_or(-1);
         let inherited = hidden.get(&parent).copied().unwrap_or(false);
@@ -207,105 +199,92 @@ pub(super) fn modal_buttons<'s>(
             continue;
         }
         let item = modal_button(scope, row, id, button_type, is_hidden)?;
-        output
-            .set_index(scope, out_index, item.into())
-            .ok_or_else(|| PENDING.to_string())?;
+        output.set(scope, out_index, item.into_val())?;
         out_index += 1;
     }
-    Ok(output.into())
+    Ok(output.into_val())
 }
 
 /// One modal button's `{ comId, label, menu, hidden, pause }` object.
-fn modal_button<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    row: v8::Local<'s, v8::Value>,
+fn modal_button<'js>(
+    scope: &Scope<'js>,
+    row: &Val<'js>,
     id: i32,
     button_type: i32,
     is_hidden: bool,
-) -> Result<v8::Local<'s, v8::Object>, String> {
-    let text = property(scope, row, "text")?;
-    let label = if text.is_string() {
-        text
-    } else {
-        v8_str(scope, "")?
-    };
-    let menu = property(scope, row, "button_text")?;
-    let menu = if menu.is_string() {
-        menu
-    } else {
-        v8_str(scope, "")?
-    };
+) -> JsResult<'js, Obj<'js>> {
+    let label = string_property(scope, row, "text")?;
+    let menu = string_property(scope, row, "button_text")?;
     let item = new_object(scope, ClientAdapterObjectShape::ModalButton)?;
-    set_i32(scope, item, "comId", id);
-    set_key(scope, item, "label", label);
-    set_key(scope, item, "menu", menu);
-    set_bool(scope, item, "hidden", is_hidden);
-    set_bool(scope, item, "pause", button_type == 6);
+    set_i32(scope, &item, "comId", id)?;
+    set_key(scope, &item, "label", label)?;
+    set_key(scope, &item, "menu", menu)?;
+    set_bool(scope, &item, "hidden", is_hidden)?;
+    set_bool(scope, &item, "pause", button_type == 6)?;
     Ok(item)
 }
 
-pub(super) fn trade_confirm_offers<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    facts: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(super) fn trade_confirm_offers<'js>(
+    scope: &Scope<'js>,
+    facts: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let result = new_object(scope, ClientAdapterObjectShape::TradeConfirmOffers)?;
     let mine_small = component_items(scope, facts, 3542)?;
     let mine_large = component_items(scope, facts, 3538)?;
     let their_small = component_items(scope, facts, 3532)?;
     let their_large = component_items(scope, facts, 3539)?;
-    let mine = concat_arrays(scope, mine_small, mine_large)?;
-    let theirs = concat_arrays(scope, their_small, their_large)?;
-    set_key(scope, result, "mine", mine);
-    set_key(scope, result, "theirs", theirs);
-    Ok(result.into())
+    let mine = concat_arrays(scope, &mine_small, &mine_large)?;
+    let theirs = concat_arrays(scope, &their_small, &their_large)?;
+    set_key(scope, &result, "mine", mine)?;
+    set_key(scope, &result, "theirs", theirs)?;
+    Ok(result.into_val())
 }
 
-pub(super) fn trade_confirm_ready<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    facts: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(super) fn trade_confirm_ready<'js>(
+    scope: &Scope<'js>,
+    facts: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let mine_ready = side_has_items(scope, facts, &[3542, 3538], 3557)?;
     let theirs_ready = side_has_items(scope, facts, &[3532, 3539], 3558)?;
-    Ok(v8::Boolean::new(scope, mine_ready && theirs_ready).into())
+    Ok(scope.bool(mine_ready && theirs_ready))
 }
 
 /// Whether one side of the trade confirm screen shows offered items or its status text.
-fn side_has_items<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    facts: v8::Local<'s, v8::Value>,
+fn side_has_items<'js>(
+    scope: &Scope<'js>,
+    facts: &Val<'js>,
     item_ids: &[i32],
     text_id: i32,
-) -> Result<bool, String> {
+) -> JsResult<'js, bool> {
     let lists = item_ids
         .iter()
         .map(|id| component_items(scope, facts, *id))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(lists.iter().any(|rows| has_item_rows(*rows))
-        || widget_text_nonempty(scope, facts, text_id)?)
+    Ok(lists.iter().any(has_item_rows) || widget_text_nonempty(scope, facts, text_id)?)
 }
 
 /// Whether a component's item list is an array with at least one row.
-fn has_item_rows(rows: v8::Local<'_, v8::Value>) -> bool {
-    array(rows).is_some_and(|rows| rows.length() > 0)
+fn has_item_rows(rows: &Val<'_>) -> bool {
+    array(rows).is_some_and(|rows| rows.len() > 0)
 }
 
-pub(super) fn widget_text_nonempty<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    facts: v8::Local<'s, v8::Value>,
+pub(super) fn widget_text_nonempty<'js>(
+    scope: &Scope<'js>,
+    facts: &Val<'js>,
     component_id: i32,
-) -> Result<bool, String> {
+) -> JsResult<'js, bool> {
     let Some(row) = widget_by_id(scope, facts, component_id)? else {
         return Ok(false);
     };
-    let text = property(scope, row, "text")?;
-    Ok(text.is_string() && !text.to_rust_string_lossy(scope).is_empty())
+    let text = property(scope, &row, "text")?;
+    Ok(text.as_rust_string().is_some_and(|text| !text.is_empty()))
 }
 
-pub(super) fn duel_offers<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    snapshot: v8::Local<'s, v8::Value>,
-    facts: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(super) fn duel_offers<'js>(
+    scope: &Scope<'js>,
+    snapshot: &Val<'js>,
+    facts: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let modal = object_i32(scope, snapshot, "main_modal_id")?.unwrap_or(-1);
     let ids = match modal {
         6575 => Some((6669, 6670)),
@@ -318,63 +297,75 @@ pub(super) fn duel_offers<'s>(
         let ready = duel_ready(scope, facts, modal, mine_id, their_id)?;
         (mine, theirs, ready)
     } else {
-        (empty_array(scope).into(), empty_array(scope).into(), false)
+        (
+            empty_array(scope)?.into_val(),
+            empty_array(scope)?.into_val(),
+            false,
+        )
     };
     let result = new_object(scope, ClientAdapterObjectShape::DuelOffers)?;
-    set_bool(scope, result, "ready", ready);
-    set_key(scope, result, "mine", mine);
-    set_key(scope, result, "theirs", theirs);
-    Ok(result.into())
+    set_bool(scope, &result, "ready", ready)?;
+    set_key(scope, &result, "mine", mine)?;
+    set_key(scope, &result, "theirs", theirs)?;
+    Ok(result.into_val())
+}
+
+/// Whether the widget row `component_id` exists and has its inventory ready.
+fn inventory_ready<'js>(
+    scope: &Scope<'js>,
+    facts: &Val<'js>,
+    component_id: i32,
+) -> JsResult<'js, bool> {
+    match widget_by_id(scope, facts, component_id)? {
+        Some(row) => bool_property(scope, &row, "inventory_ready"),
+        None => Ok(false),
+    }
 }
 
 /// Whether both duel sides are ready: the inventory flags on the first duel modal, else both
 /// sides' "Absolutely nothing!" text.
-fn duel_ready<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    facts: v8::Local<'s, v8::Value>,
+fn duel_ready<'js>(
+    scope: &Scope<'js>,
+    facts: &Val<'js>,
     modal: i32,
     mine_id: i32,
     their_id: i32,
-) -> Result<bool, String> {
+) -> JsResult<'js, bool> {
     if modal == 6575 {
-        let mine_ready = widget_by_id(scope, facts, mine_id)?
-            .is_some_and(|row| bool_property(scope, row, "inventory_ready").unwrap_or(false));
-        let theirs_ready = widget_by_id(scope, facts, their_id)?
-            .is_some_and(|row| bool_property(scope, row, "inventory_ready").unwrap_or(false));
+        let mine_ready = inventory_ready(scope, facts, mine_id)?;
+        let theirs_ready = inventory_ready(scope, facts, their_id)?;
         return Ok(mine_ready && theirs_ready);
     }
     let mine_text = duel_text(scope, facts, 6516)?;
     let their_text = duel_text(scope, facts, 6517)?;
-    Ok(trim_string(scope, mine_text) == "Absolutely nothing!"
-        && trim_string(scope, their_text) == "Absolutely nothing!")
+    Ok(trim_string(&mine_text) == "Absolutely nothing!"
+        && trim_string(&their_text) == "Absolutely nothing!")
 }
 
 /// The `text` of the widget row `component_id`, or `null` when there is no such row.
-fn duel_text<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    facts: v8::Local<'s, v8::Value>,
+fn duel_text<'js>(
+    scope: &Scope<'js>,
+    facts: &Val<'js>,
     component_id: i32,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let text = widget_by_id(scope, facts, component_id)?
-        .map(|row| property(scope, row, "text"))
-        .transpose()?;
-    Ok(text.unwrap_or(v8::null(scope).into()))
+) -> JsResult<'js, Val<'js>> {
+    match widget_by_id(scope, facts, component_id)? {
+        Some(row) => property(scope, &row, "text"),
+        None => Ok(scope.null()),
+    }
 }
 
-pub(super) fn modal_close_observation<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    snapshot: v8::Local<'s, v8::Value>,
-    facts: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(super) fn modal_close_observation<'js>(
+    scope: &Scope<'js>,
+    snapshot: &Val<'js>,
+    facts: &Val<'js>,
+) -> JsResult<'js, Val<'js>> {
     let attached = bool_property(scope, facts, "attached")?;
     let ingame = bool_property(scope, snapshot, "ingame")?;
     let session = property(scope, facts, "session_generation")?;
     let generation = property(scope, facts, "modal_close_generation")?;
-    let session_number = session.number_value(scope).unwrap_or(f64::NAN);
-    let generation_number = generation.number_value(scope).unwrap_or(f64::NAN);
-    let context = scope.get_current_context();
-    let global = context.global(scope);
-    let state_key = v8_str(scope, "__rs2b0t_client_adapter_modal_session")?;
+    let session_number = cb::number(scope, &session)?;
+    let generation_number = cb::number(scope, &generation)?;
+    let global = scope.global();
     if !attached
         || !ingame
         || !is_safe_count(session_number)
@@ -382,20 +373,18 @@ pub(super) fn modal_close_observation<'s>(
         || session_number < 0.0
         || generation_number < 0.0
     {
-        clear_modal_session(scope, global, state_key)?;
-        return Ok(v8::null(scope).into());
+        global.set(scope, MODAL_SESSION_KEY, scope.null())?;
+        return Ok(scope.null());
     }
-    let token = modal_session_token(scope, global, state_key, session_number)?;
+    let token = modal_session_token(scope, &global, session_number)?;
     let state = new_object(scope, ClientAdapterObjectShape::ModalCloseState)?;
-    set_number(scope, state, "session_generation", session_number);
-    set_key(scope, state, "token", token);
-    global
-        .set(scope, state_key, state.into())
-        .ok_or_else(|| PENDING.to_string())?;
+    set_number(scope, &state, "session_generation", session_number)?;
+    set_key(scope, &state, "token", token.clone())?;
+    global.set(scope, MODAL_SESSION_KEY, state.into_val())?;
     let result = new_object(scope, ClientAdapterObjectShape::ModalCloseObservation)?;
-    set_key(scope, result, "session", token);
-    set_number(scope, result, "generation", generation_number);
-    Ok(result.into())
+    set_key(scope, &result, "session", token)?;
+    set_number(scope, &result, "generation", generation_number)?;
+    Ok(result.into_val())
 }
 
 /// Whether a count is a finite whole number within the exact integer range of a double.
@@ -403,35 +392,19 @@ fn is_safe_count(value: f64) -> bool {
     value.is_finite() && value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0
 }
 
-/// Clears the stored modal session.
-fn clear_modal_session<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    global: v8::Local<'s, v8::Object>,
-    state_key: v8::Local<'s, v8::Value>,
-) -> Result<(), String> {
-    let null = v8::null(scope);
-    global
-        .set(scope, state_key, null.into())
-        .ok_or_else(|| PENDING.to_string())?;
-    Ok(())
-}
-
 /// The token of the stored modal session when it is the same session, else a fresh symbol.
-fn modal_session_token<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    global: v8::Local<'s, v8::Object>,
-    state_key: v8::Local<'s, v8::Value>,
+fn modal_session_token<'js>(
+    scope: &Scope<'js>,
+    global: &Obj<'js>,
     session_number: f64,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let previous = global
-        .get(scope, state_key)
-        .ok_or_else(|| PENDING.to_string())?;
-    let previous_session = property(scope, previous, "session_generation")?;
-    let previous_session = previous_session.number_value(scope).unwrap_or(f64::NAN);
+) -> JsResult<'js, Val<'js>> {
+    let previous = global.get(scope, MODAL_SESSION_KEY)?;
+    let previous_session = property(scope, &previous, "session_generation")?;
+    let previous_session = cb::number(scope, &previous_session)?;
     if previous.is_object() && previous_session == session_number {
-        return property(scope, previous, "token");
+        return property(scope, &previous, "token");
     }
-    let description =
-        v8::String::new(scope, "client-adapter-session").ok_or_else(|| PENDING.to_string())?;
-    Ok(v8::Symbol::new(scope, Some(description)).into())
+    let symbol = global.get(scope, "Symbol")?;
+    let description = scope.string("client-adapter-session")?;
+    cb::call(scope, &symbol, scope.undefined(), &[description], "Symbol")
 }

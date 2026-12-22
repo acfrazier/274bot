@@ -5,44 +5,39 @@ use super::js::{
     clear_paint_click, js_property, js_string, js_string_arg, record_buttons, set_property,
 };
 use super::list::pending_rows;
-use super::state::{shape_cache, PaintChromeShapes, STATE};
+use super::state::STATE;
 use super::{BUTTON_H, BUTTON_TRAIL};
-use std::rc::Rc;
+use crate::js_engine::{Arr, CallArgs, Scope, Val};
+use crate::materialize::callback_v8 as cb;
 
 /// The JS values one native paint stepper operation receives.
-struct StepperArgs<'s> {
-    record: v8::Local<'s, v8::Value>,
-    id: v8::Local<'s, v8::Value>,
-    label: v8::Local<'s, v8::Value>,
-    values: v8::Local<'s, v8::Value>,
-    current: v8::Local<'s, v8::Value>,
-    pending: v8::Local<'s, v8::Value>,
-    host: v8::Local<'s, v8::Value>,
+struct StepperArgs<'js> {
+    record: Val<'js>,
+    id: Val<'js>,
+    label: Val<'js>,
+    values: Val<'js>,
+    current: Val<'js>,
+    pending: Val<'js>,
+    host: Val<'js>,
 }
 
 /// `stepper(record, id, label, values, current, pending, host)`.
-pub(super) fn run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+pub(super) fn run<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> Result<Val<'js>, String> {
     stepper(
         scope,
         StepperArgs {
-            record: args.get(1),
-            id: args.get(2),
-            label: args.get(3),
-            values: args.get(4),
-            current: args.get(5),
-            pending: args.get(6),
-            host: args.get(7),
+            record: args.get(scope, 1),
+            id: args.get(scope, 2),
+            label: args.get(scope, 3),
+            values: args.get(scope, 4),
+            current: args.get(scope, 5),
+            pending: args.get(scope, 6),
+            host: args.get(scope, 7),
         },
     )
 }
 
-fn stepper<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: StepperArgs<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+fn stepper<'js>(scope: &Scope<'js>, args: StepperArgs<'js>) -> Result<Val<'js>, String> {
     let StepperArgs {
         record,
         id,
@@ -52,37 +47,35 @@ fn stepper<'s>(
         pending,
         host,
     } = args;
-    pending_rows(scope, pending);
+    pending_rows(scope, &pending);
     if STATE.with(|s| s.borrow().collapsed) {
-        return Ok(v8::null(scope).into());
+        return Ok(scope.null());
     }
-    let Some(options) = stepper_options_array(scope, values)? else {
-        return Ok(v8::null(scope).into());
+    let Some(options) = stepper_options_array(&values)? else {
+        return Ok(scope.null());
     };
-    if options.length() == 0 {
-        return Ok(v8::null(scope).into());
+    if options.len() == 0 {
+        return Ok(scope.null());
     }
-    let id = js_string_arg(scope, id);
-    let label = js_string_arg(scope, label);
-    let current_text = js_string_arg(scope, current);
-    let current = v8::String::new(scope, &current_text)
-        .ok_or_else(|| "paint stepper current string allocation failed".to_string())?;
-    let shapes = shape_cache(scope)?;
-    let template = v8::Local::new(scope, &shapes.stepper_button);
-    let buttons = record_buttons(scope, record)?;
-    add_stepper_buttons(scope, buttons, template, &id, &label, &current_text)?;
-    let delta = stepper_delta(scope, host, &id)?;
+    let id = js_string_arg(scope, &id);
+    let label = js_string_arg(scope, &label);
+    let current_text = js_string_arg(scope, &current);
+    let current = scope
+        .string(&current_text)
+        .map_err(|_| "paint stepper current string allocation failed".to_string())?;
+    let buttons = record_buttons(scope, &record)?;
+    add_stepper_buttons(scope, &buttons, &id, &label, &current_text)?;
+    let delta = stepper_delta(scope, &host, &id)?;
     if delta == 0 {
-        return Ok(v8::null(scope).into());
+        return Ok(scope.null());
     }
-    select_option(scope, &shapes, options, current, delta)
+    select_option(scope, &options, &current, delta)
 }
 
 /// Appends the prev, middle and next buttons, then spends the button row.
-fn add_stepper_buttons<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    buttons: v8::Local<'s, v8::Array>,
-    template: v8::Local<'s, v8::ObjectTemplate>,
+fn add_stepper_buttons<'js>(
+    scope: &Scope<'js>,
+    buttons: &Arr<'js>,
     id: &str,
     label: &str,
     current_text: &str,
@@ -96,10 +89,10 @@ fn add_stepper_buttons<'s>(
         (mid_id.as_str(), middle.as_str()),
         (next_id.as_str(), "▶"),
     ] {
-        let button = new_stepper_button(scope, template, button_id, text)?;
+        let button = new_stepper_button(scope, button_id, text)?;
         buttons
-            .set_index(scope, buttons.length(), button.into())
-            .ok_or_else(|| "paint stepper button append failed".to_string())?;
+            .set(scope, buttons.len(), button)
+            .map_err(|_| "paint stepper button append failed".to_string())?;
     }
     STATE.with(|s| s.borrow_mut().consume(BUTTON_H + BUTTON_TRAIL));
     Ok(())
@@ -107,22 +100,19 @@ fn add_stepper_buttons<'s>(
 
 /// The arrow the user clicked since the last frame: -1 for prev, 1 for next,
 /// 0 otherwise. A consumed arrow click is cleared from the host.
-fn stepper_delta<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    host: v8::Local<'s, v8::Value>,
-    id: &str,
-) -> Result<i64, String> {
+fn stepper_delta<'js>(scope: &Scope<'js>, host: &Val<'js>, id: &str) -> Result<i64, String> {
     let prev_id = format!("step:{id}:prev");
     let next_id = format!("step:{id}:next");
-    let host_object = v8::Local::<v8::Object>::try_from(host)
-        .map_err(|_| "paint click host is not an object".to_string())?;
-    let click = js_property(scope, host_object.into(), "paintClick")?;
-    let click = click.is_string().then(|| js_string_arg(scope, click));
+    let host_object = host
+        .as_obj()
+        .ok_or_else(|| "paint click host is not an object".to_string())?;
+    let click = js_property(scope, &host_object.as_val(), "paintClick")?;
+    let click = click.is_string().then(|| js_string_arg(scope, &click));
     if click.as_deref() == Some(prev_id.as_str()) {
-        clear_paint_click(scope, host_object)?;
+        clear_paint_click(scope, &host_object)?;
         Ok(-1)
     } else if click.as_deref() == Some(next_id.as_str()) {
-        clear_paint_click(scope, host_object)?;
+        clear_paint_click(scope, &host_object)?;
         Ok(1)
     } else {
         Ok(0)
@@ -132,94 +122,75 @@ fn stepper_delta<'s>(
 /// Moves the current option by `delta`, wrapping at both ends. The current
 /// value is matched case-insensitively; a value not in the list maps to the
 /// first option.
-fn select_option<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    shapes: &Rc<PaintChromeShapes>,
-    options: v8::Local<'s, v8::Array>,
-    current: v8::Local<'s, v8::String>,
+fn select_option<'js>(
+    scope: &Scope<'js>,
+    options: &Arr<'js>,
+    current: &Val<'js>,
     delta: i64,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let option_count = options.length();
-    let method_key = v8::Local::new(scope, &shapes.lowercase_method_key);
-    let current_lower = js_lowercase(scope, current, method_key)?;
+) -> Result<Val<'js>, String> {
+    let option_count = options.len();
+    let current_lower = js_lowercase(scope, current)?;
     let mut index = 0;
     for candidate_index in 0..option_count {
         let option = stepper_option(scope, options, candidate_index)?;
-        let option_lower = js_lowercase(scope, option, method_key)?;
-        if option_lower.strict_equals(current_lower) {
+        let option_lower = js_lowercase(scope, &option)?;
+        if option_lower.strict_equals(&current_lower) {
             index = candidate_index;
             break;
         }
     }
-    let len = i64::from(option_count);
-    let target = (i64::from(index) + delta).rem_euclid(len) as u32;
+    let len = option_count as i64;
+    let target = (index as i64 + delta).rem_euclid(len) as usize;
     options
-        .get_index(scope, target)
-        .ok_or_else(|| "paint stepper selected option lookup failed".to_string())
+        .get(scope, target)
+        .map_err(|_| "paint stepper selected option lookup failed".to_string())
 }
 
-fn new_stepper_button<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    template: v8::Local<'s, v8::ObjectTemplate>,
-    id: &str,
-    label: &str,
-) -> Result<v8::Local<'s, v8::Object>, String> {
-    let button = template
-        .new_instance(scope)
-        .ok_or_else(|| "paint stepper button allocation failed".to_string())?;
+fn new_stepper_button<'js>(scope: &Scope<'js>, id: &str, label: &str) -> Result<Val<'js>, String> {
+    let button = scope
+        .new_object()
+        .map_err(|_| "paint stepper button allocation failed".to_string())?;
     let id = js_string(scope, id)?;
-    set_property(scope, button, "id", id)?;
+    set_property(scope, &button, "id", id)?;
     let label = js_string(scope, label)?;
-    set_property(scope, button, "label", label)?;
-    Ok(button)
+    set_property(scope, &button, "label", label)?;
+    Ok(button.into_val())
 }
 
-fn js_lowercase<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::String>,
-    method_key: v8::Local<'s, v8::String>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let receiver: v8::Local<v8::Value> = value.into();
-    let boxed = receiver
-        .to_object(scope)
-        .ok_or_else(|| "paint stepper string conversion failed".to_string())?;
-    let method = boxed
-        .get(scope, method_key.into())
-        .ok_or_else(|| "paint stepper lowercase lookup failed".to_string())?;
-    let method = v8::Local::<v8::Function>::try_from(method)
-        .map_err(|_| "paint stepper lowercase method is not callable".to_string())?;
-    method
-        .call(scope, receiver, &[])
-        .ok_or_else(|| "paint stepper lowercase call failed".to_string())
+fn js_lowercase<'js>(scope: &Scope<'js>, value: &Val<'js>) -> Result<Val<'js>, String> {
+    cb::call_method(
+        scope,
+        value,
+        "toLowerCase",
+        &[],
+        "paint stepper lowercase method",
+    )
+    .map_err(|_| "paint stepper lowercase call failed".to_string())
 }
 
-fn stepper_options_array<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> Result<Option<v8::Local<'s, v8::Array>>, String> {
+fn stepper_options_array<'js>(value: &Val<'js>) -> Result<Option<Arr<'js>>, String> {
     if value.is_null_or_undefined() {
         return Ok(None);
     }
     value
-        .to_object(scope)
-        .and_then(|object| v8::Local::<v8::Array>::try_from(object).ok())
+        .as_arr()
         .map(Some)
         .ok_or_else(|| "expected paint stepper options".to_string())
 }
 
-fn stepper_option<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    options: v8::Local<'s, v8::Array>,
-    index: u32,
-) -> Result<v8::Local<'s, v8::String>, String> {
+fn stepper_option<'js>(
+    scope: &Scope<'js>,
+    options: &Arr<'js>,
+    index: usize,
+) -> Result<Val<'js>, String> {
     let item = options
-        .get_index(scope, index)
-        .ok_or_else(|| "paint stepper option lookup failed".to_string())?;
+        .get(scope, index)
+        .map_err(|_| "paint stepper option lookup failed".to_string())?;
     if item.is_null_or_undefined() {
-        return v8::String::new(scope, "")
-            .ok_or_else(|| "paint stepper option string allocation failed".to_string());
+        return js_string(scope, "");
     }
-    item.to_string(scope)
-        .or_else(|| v8::String::new(scope, ""))
-        .ok_or_else(|| "paint stepper option string allocation failed".to_string())
+    match scope.to_js_string(&item) {
+        Ok(text) => js_string(scope, &text),
+        Err(_) => js_string(scope, ""),
+    }
 }

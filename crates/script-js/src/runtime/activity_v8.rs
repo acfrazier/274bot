@@ -1,5 +1,8 @@
 //! Native ScriptActivity callbacks over the slot-owned run context.
 
+use crate::js_engine::{
+    CallArgs, FnVal, Obj, PromiseVal, ResolverVal, RootFn, RootObj, RootVal, Scope, Val,
+};
 use crate::materialize::callback_v8::{self as cb, JsResult, Throw};
 use crate::materialize::lineage_v8::{self, ActivityId};
 use crate::runtime::v8_runtime::Runtime;
@@ -27,41 +30,60 @@ const DISPATCHER: &str = "__rs2b0t_script_activity";
 struct ActiveActivity {
     generation: u64,
     child_id: u64,
-    owner: v8::Global<v8::Object>,
-    child: v8::Global<v8::Value>,
-    log: v8::Global<v8::Value>,
-    meta: v8::Global<v8::Value>,
+    owner: RootObj,
+    child: RootVal,
+    log: RootVal,
 }
 struct PendingOuter {
     child_id: u64,
-    resolver: v8::Global<v8::PromiseResolver>,
+    resolve: RootFn,
+    reject: RootFn,
 }
 
+/// JS owns the callback data, including cycles such as child → callback → owner.
+/// A Rust closure holding a persistent root would hide those edges from the GC.
+const ACTIVITY_OPS: &str = "[
+    (value, ctor) => value instanceof ctor,
+    (callback, data) => value => callback(data, value),
+    Promise.prototype.then,
+]";
+
 struct ActivityState {
+    instance_of: RootFn,
+    bind_callback: RootFn,
+    then: RootFn,
     context: RefCell<Option<Arc<ScriptRuntimeContext>>>,
     next_child_id: Cell<u64>,
     active: RefCell<Option<ActiveActivity>>,
     pending_outer: RefCell<Option<PendingOuter>>,
-    last_owner: RefCell<Option<v8::Global<v8::Object>>>,
+    last_owner: RefCell<Option<RootObj>>,
     randoms_override: Cell<bool>,
 }
 
 impl ActivityState {
-    fn new() -> Self {
-        Self {
+    fn new(scope: &mut Scope<'_>) -> Option<Self> {
+        let ops = scope.eval(ACTIVITY_OPS).ok()?.as_arr()?;
+        let op = |index| Some(RootFn::new(scope, ops.get(scope, index).ok()?.as_fn()?));
+        Some(Self {
+            instance_of: op(0)?,
+            bind_callback: op(1)?,
+            then: op(2)?,
             context: RefCell::new(None),
             next_child_id: Cell::new(1),
             active: RefCell::new(None),
             pending_outer: RefCell::new(None),
             last_owner: RefCell::new(None),
             randoms_override: Cell::new(false),
-        }
+        })
     }
 }
 
 /// Install the isolate-local activity dispatcher.
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    let state = Rc::new(ActivityState::new());
+    let state = runtime
+        .with_scope(ActivityState::new)
+        .ok_or_else(|| "could not create ScriptActivity operations".to_string())?;
+    let state = Rc::new(state);
     if !runtime.set_slot(state) {
         return Err("activity state already installed".into());
     }
@@ -83,7 +105,7 @@ pub(crate) fn bind_runtime_context(
     Ok(())
 }
 
-/// Release V8 handles before the isolate is retired.
+/// Release rooted values before the isolate is retired.
 pub(crate) fn clear_all(runtime: &mut Runtime) {
     if let Some(state) = runtime.slot::<ActivityState>() {
         state.active.borrow_mut().take();
@@ -94,7 +116,7 @@ pub(crate) fn clear_all(runtime: &mut Runtime) {
     }
 }
 
-fn state_for_scope(scope: &v8::PinScope) -> Option<Rc<ActivityState>> {
+fn state_for_scope(scope: &Scope<'_>) -> Option<Rc<ActivityState>> {
     crate::runtime::v8_runtime::slot::<ActivityState>(scope)
 }
 
@@ -106,8 +128,6 @@ fn context_for_generation(
     (context.snapshot().generation == generation).then_some(context)
 }
 
-pub(super) fn generation_arg(value: v8::Local<v8::Value>) -> Option<u64> {
-    let token = v8::Local::<v8::BigInt>::try_from(value).ok()?;
-    let (generation, lossless) = token.u64_value();
-    lossless.then_some(generation)
+pub(super) fn generation_arg(value: &Val<'_>) -> Option<u64> {
+    value.as_big_int_u64()
 }

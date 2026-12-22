@@ -1,47 +1,116 @@
 //! Render JS values for the console without running script code: property
 //! values come from own data descriptors, accessors print as `[Getter]`.
+
+use super::{slot, HostGlobals};
+use crate::js_engine::{FnVal, Obj, RootObj, Scope, Val};
+
+/// Capture the original intrinsics before any script can replace them. The
+/// descriptor helper distinguishes a missing property from an accessor without
+/// reading the property itself. Collection iterators are advanced only up to
+/// the display limit, never through a user-supplied iterator.
+const INTRINSICS: &str = r#"(() => {
+  const {getOwnPropertyDescriptor: desc, getPrototypeOf: proto, hasOwn} = Object;
+  const getter = (obj, key) => desc(obj, key).get;
+  const typed = proto(Uint8Array.prototype);
+  const tag = Symbol.toStringTag;
+  const regexpSource = Function.call.bind(getter(RegExp.prototype, 'source'));
+  const flags = [];
+  for (const [key, flag] of [['hasIndices', 'd'], ['global', 'g'], ['ignoreCase', 'i'],
+      ['multiline', 'm'], ['dotAll', 's'], ['unicode', 'u'], ['unicodeSets', 'v'], ['sticky', 'y']]) {
+    const d = desc(RegExp.prototype, key);
+    if (d) flags.push([Function.call.bind(d.get), flag]);
+  }
+  const objectString = Function.call.bind(Object.prototype.toString);
+  const isView = ArrayBuffer.isView;
+  const typedName = Function.call.bind(getter(typed, tag));
+  return {
+    string: String,
+    descriptor(obj, key) {
+      const d = desc(obj, key);
+      return !d || hasOwn(d, 'value') ? d : null;
+    },
+    kind(obj) {
+      if (isView(obj)) return typedName(obj);
+      if (!(tag in obj)) return objectString(obj);
+      for (let p = obj; p; p = proto(p)) {
+        const d = desc(p, tag);
+        if (d) return hasOwn(d, 'value') ? d.value : undefined;
+      }
+    },
+    date: Date.prototype.getTime,
+    number: Number.prototype.valueOf,
+    boolean: Boolean.prototype.valueOf,
+    bigint: BigInt.prototype.valueOf,
+    text: String.prototype.valueOf,
+    regexp() {
+      let result = '/' + regexpSource(this) + '/';
+      for (let i = 0; i < flags.length; i++) {
+        if (flags[i][0](this)) result += flags[i][1];
+      }
+      return result;
+    },
+    typedLength: getter(typed, 'length'),
+    mapSize: getter(Map.prototype, 'size'),
+    setSize: getter(Set.prototype, 'size'),
+    mapEntries: Map.prototype.entries,
+    setValues: Set.prototype.values,
+    mapNext: proto(new Map().entries()).next,
+    setNext: proto(new Set().values()).next,
+  };
+})()"#;
+
+pub(super) fn install(scope: &mut Scope<'_>) -> Result<RootObj, String> {
+    let methods = scope
+        .eval(INTRINSICS)
+        .map_err(|_| "console: inspection intrinsics")?
+        .as_obj()
+        .ok_or("console: inspection intrinsics")?;
+    Ok(RootObj::new(scope, methods))
+}
+
 /// Deepest nesting printed; deeper objects print as `[Object]`.
 const MAX_DEPTH: usize = 4;
 /// Most elements or properties printed per object.
-const MAX_ITEMS: u32 = 100;
+const MAX_ITEMS: usize = 100;
 /// Most bytes one value may render to.
 const MAX_OUTPUT: usize = 64 * 1024;
 /// A rendered object longer than this breaks across lines.
 const LINE_WIDTH: usize = 80;
 
 /// A primitive as JS `String()` gives it (`-0` kept).
-pub(super) fn primitive(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> String {
-    if value.is_symbol() {
-        let description = v8::Local::<v8::Symbol>::try_from(value)
-            .ok()
-            .and_then(|symbol| symbol.description(scope).to_string(scope))
-            .map(|text| text.to_rust_string_lossy(scope))
-            .filter(|text| text != "undefined")
-            .unwrap_or_default();
-        return format!("Symbol({description})");
+pub(super) fn primitive<'js>(scope: &Scope<'js>, value: Val<'js>) -> String {
+    if value
+        .as_f64()
+        .is_some_and(|n| n == 0.0 && n.is_sign_negative())
+    {
+        return "-0".to_string();
     }
-    if value.is_number() && value.number_value(scope) == Some(0.0) {
-        let negative = value.number_value(scope).is_some_and(f64::is_sign_negative);
-        return if negative { "-0" } else { "0" }.to_string();
+    let bigint = value.is_big_int();
+    let mut text = slot::<HostGlobals>(scope)
+        .and_then(|globals| globals.inspect.open(scope))
+        .and_then(|methods| methods.get(scope, "string").ok())
+        .and_then(|string| string.as_fn())
+        .and_then(|string| string.call(scope, scope.undefined(), &[value]).ok())
+        .and_then(|value| value.as_rust_string())
+        .unwrap_or_default();
+    if bigint {
+        text.push('n');
     }
-    if value.is_big_int() {
-        return format!("{}n", value.to_rust_string_lossy(scope));
-    }
-    value.to_rust_string_lossy(scope)
+    text
 }
 
-pub(super) fn value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    out: &mut String,
-) {
-    v8::tc_scope!(let tc, scope);
-    let mut seen = Vec::new();
-    let start = out.len();
-    render(tc, value, 0, &mut seen, out, start);
-    if tc.has_caught() && !tc.has_terminated() {
-        tc.reset();
-    }
+pub(super) fn value<'js>(scope: &Scope<'js>, value: Val<'js>, out: &mut String) {
+    let Some(methods) = slot::<HostGlobals>(scope).and_then(|globals| globals.inspect.open(scope))
+    else {
+        return;
+    };
+    let mut inspector = Inspector {
+        scope,
+        methods,
+        seen: Vec::new(),
+        remaining: MAX_OUTPUT,
+    };
+    inspector.render(value, out);
 }
 
 /// `Date.prototype.toISOString` of a time value, without calling it.
@@ -102,329 +171,307 @@ struct Listing {
     open: char,
     close: char,
     entries: Vec<String>,
-    more: u32,
+    more: usize,
 }
 
-fn render<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    depth: usize,
-    seen: &mut Vec<v8::Local<'s, v8::Object>>,
-    out: &mut String,
-    start: usize,
-) {
-    if out.len() - start > MAX_OUTPUT {
-        return;
-    }
-    if value.is_string() {
-        return quoted(&value.to_rust_string_lossy(scope), out);
-    }
-    let value = unwrap_proxy(scope, value);
-    let Ok(object) = v8::Local::<v8::Object>::try_from(value) else {
-        return out.push_str(&primitive(scope, value));
-    };
-    if let Some(text) = leaf_text(scope, value, object, seen, depth) {
-        return out.push_str(&text);
-    }
-    seen.push(object);
-    let listing = list_entries(scope, value, object, depth, seen);
-    seen.pop();
-    write_listing(out, listing, depth);
+struct Inspector<'a, 'js> {
+    scope: &'a Scope<'js>,
+    methods: Obj<'js>,
+    seen: Vec<Obj<'js>>,
+    remaining: usize,
 }
 
-/// A proxy answers through traps; show what it wraps.
-fn unwrap_proxy<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> v8::Local<'s, v8::Value> {
-    match v8::Local::<v8::Proxy>::try_from(value) {
-        Ok(proxy) => proxy.get_target(scope),
-        Err(_) => value,
+impl<'js> Inspector<'_, 'js> {
+    fn method(&self, key: &str) -> Option<FnVal<'js>> {
+        self.methods.get(self.scope, key).ok()?.as_fn()
     }
-}
 
-/// The text of a value printed without listing its entries, or `None` when it is listed.
-fn leaf_text<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    object: v8::Local<'s, v8::Object>,
-    seen: &[v8::Local<'s, v8::Object>],
-    depth: usize,
-) -> Option<String> {
-    if let Some(text) = typed_leaf_text(scope, value, object) {
-        return Some(text);
+    fn read(&self, key: &str, receiver: &Obj<'js>) -> Option<Val<'js>> {
+        self.method(key)?
+            .call(self.scope, receiver.as_val(), &[])
+            .ok()
     }
-    if seen.contains(&object) {
-        return Some("[Circular]".to_string());
-    }
-    (depth >= MAX_DEPTH).then(|| depth_limit_text(value))
-}
 
-fn typed_leaf_text<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    object: v8::Local<'s, v8::Object>,
-) -> Option<String> {
-    typed_object_text(scope, value, object).or_else(|| boxed_or_promise_text(scope, value))
-}
-
-/// The text of a function, an error or a date, which print by their kind.
-fn typed_object_text<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    object: v8::Local<'s, v8::Object>,
-) -> Option<String> {
-    if let Ok(function) = v8::Local::<v8::Function>::try_from(value) {
-        return Some(function_text(scope, function));
-    }
-    if value.is_native_error() {
-        return Some(error_text(scope, value, object));
-    }
-    let date = v8::Local::<v8::Date>::try_from(value).ok()?;
-    Some(iso_date(date.value_of()))
-}
-
-/// The text of a boxed primitive, a regular expression or a promise.
-fn boxed_or_promise_text<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> Option<String> {
-    if is_boxed_primitive(value) {
-        Some(value.to_rust_string_lossy(scope))
-    } else if value.is_promise() {
-        Some("Promise {}".to_string())
-    } else {
-        None
-    }
-}
-
-/// Regular expressions and boxed primitives print their string form.
-fn is_boxed_primitive(value: v8::Local<v8::Value>) -> bool {
-    value.is_reg_exp()
-        || value.is_number_object()
-        || value.is_string_object()
-        || value.is_boolean_object()
-        || value.is_big_int_object()
-}
-
-fn function_text<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    function: v8::Local<'s, v8::Function>,
-) -> String {
-    let function_name = function.get_name(scope).to_rust_string_lossy(scope);
-    match function_name.as_str() {
-        "" => "[Function (anonymous)]".to_string(),
-        name => format!("[Function: {name}]"),
-    }
-}
-
-fn error_text<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    object: v8::Local<'s, v8::Object>,
-) -> String {
-    let stack = v8::String::new(scope, "stack")
-        .and_then(|key| object.get_real_named_property(scope, key.into()))
-        .filter(|stack| stack.is_string());
-    match stack {
-        Some(stack) => stack.to_rust_string_lossy(scope),
-        None => value.to_rust_string_lossy(scope),
-    }
-}
-
-fn depth_limit_text(value: v8::Local<v8::Value>) -> String {
-    if value.is_array() {
-        "[Array]".to_string()
-    } else {
-        "[Object]".to_string()
-    }
-}
-
-fn list_entries<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    object: v8::Local<'s, v8::Object>,
-    depth: usize,
-    seen: &mut Vec<v8::Local<'s, v8::Object>>,
-) -> Listing {
-    let name = object.get_constructor_name().to_rust_string_lossy(scope);
-    let mut listing = if let Ok(array) = v8::Local::<v8::Array>::try_from(value) {
-        indexed_listing(scope, object, array.length(), depth, seen)
-    } else if let Ok(view) = v8::Local::<v8::TypedArray>::try_from(value) {
-        typed_listing(scope, object, &name, view.length())
-    } else if let Ok(map) = v8::Local::<v8::Map>::try_from(value) {
-        map_listing(scope, map, depth, seen)
-    } else if let Ok(set) = v8::Local::<v8::Set>::try_from(value) {
-        set_listing(scope, set, depth, seen)
-    } else {
-        plain_listing(&name)
-    };
-    if !value.is_array() && !value.is_typed_array() {
-        append_own_keys(scope, object, depth, seen, &mut listing);
-    }
-    listing
-}
-
-/// The listing of an object that is neither an array, a typed array, a map nor a set.
-fn plain_listing(name: &str) -> Listing {
-    Listing {
-        prefix: match name {
-            "Object" => String::new(),
-            name => format!("{name} "),
-        },
-        open: '{',
-        close: '}',
-        entries: Vec::new(),
-        more: 0,
-    }
-}
-
-fn indexed_listing<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    object: v8::Local<'s, v8::Object>,
-    length: u32,
-    depth: usize,
-    seen: &mut Vec<v8::Local<'s, v8::Object>>,
-) -> Listing {
-    let mut entries = Vec::new();
-    for index in 0..length.min(MAX_ITEMS) {
-        let mut entry = String::new();
-        let key = v8::Integer::new_from_unsigned(scope, index).to_string(scope);
-        match key.map(|key| own_data(scope, object, key.into())) {
-            Some(Own::Value(item)) => render(scope, item, depth + 1, seen, &mut entry, 0),
-            Some(Own::Accessor) => entry.push_str("[Getter]"),
-            Some(Own::Absent) | None => entry.push_str("<empty>"),
+    fn render(&mut self, mut value: Val<'js>, out: &mut String) {
+        if self.remaining == 0 {
+            return;
         }
-        entries.push(entry);
-    }
-    Listing {
-        prefix: String::new(),
-        open: '[',
-        close: ']',
-        entries,
-        more: length.saturating_sub(MAX_ITEMS),
-    }
-}
-
-fn typed_listing<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    object: v8::Local<'s, v8::Object>,
-    name: &str,
-    view_length: usize,
-) -> Listing {
-    let length = u32::try_from(view_length).unwrap_or(u32::MAX);
-    let mut entries = Vec::new();
-    for index in 0..length.min(MAX_ITEMS) {
-        let item = object
-            .get_index(scope, index)
-            .map(|item| primitive(scope, item))
-            .unwrap_or_default();
-        entries.push(item);
-    }
-    Listing {
-        prefix: format!("{name}({view_length}) "),
-        open: '[',
-        close: ']',
-        entries,
-        more: length.saturating_sub(MAX_ITEMS),
-    }
-}
-
-fn map_listing<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    map: v8::Local<'s, v8::Map>,
-    depth: usize,
-    seen: &mut Vec<v8::Local<'s, v8::Object>>,
-) -> Listing {
-    let pairs = map.as_array(scope);
-    let pair_count = pairs.length() / 2;
-    let mut entries = Vec::new();
-    for index in 0..pair_count.min(MAX_ITEMS) {
-        let mut entry = String::new();
-        if let Some(key) = pairs.get_index(scope, index * 2) {
-            render(scope, key, depth + 1, seen, &mut entry, 0);
+        while value.is_proxy() {
+            let Some(target) = value.proxy_target() else {
+                return out.push_str("[Proxy]");
+            };
+            value = target;
         }
-        entry.push_str(" => ");
-        if let Some(item) = pairs.get_index(scope, index * 2 + 1) {
-            render(scope, item, depth + 1, seen, &mut entry, 0);
+        let start = out.len();
+        let budget = self.remaining;
+        if let Some(text) = value.as_rust_string() {
+            quoted(&text, out);
+        } else if let Some(object) = value.as_obj() {
+            self.render_object(&value, object, out);
+        } else {
+            out.push_str(&primitive(self.scope, value));
         }
-        entries.push(entry);
+        self.remaining = budget.saturating_sub(out.len() - start);
     }
-    Listing {
-        prefix: format!("Map({}) ", map.size()),
-        open: '{',
-        close: '}',
-        entries,
-        more: pair_count.saturating_sub(MAX_ITEMS),
-    }
-}
 
-fn set_listing<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    set: v8::Local<'s, v8::Set>,
-    depth: usize,
-    seen: &mut Vec<v8::Local<'s, v8::Object>>,
-) -> Listing {
-    let items = set.as_array(scope);
-    let mut entries = Vec::new();
-    for index in 0..items.length().min(MAX_ITEMS) {
-        let mut entry = String::new();
-        if let Some(item) = items.get_index(scope, index) {
-            render(scope, item, depth + 1, seen, &mut entry, 0);
+    fn render_object(&mut self, value: &Val<'js>, object: Obj<'js>, out: &mut String) {
+        if value.is_function() {
+            let name = self.own_text(&object, "name").unwrap_or_default();
+            if name.is_empty() {
+                return out.push_str("[Function (anonymous)]");
+            }
+            return out.push_str(&format!("[Function: {name}]"));
         }
-        entries.push(entry);
+        if value.is_error() {
+            return out.push_str(&self.error_text(&object));
+        }
+        if value.is_promise() {
+            return out.push_str("Promise {}");
+        }
+        let array = value.as_arr();
+        let kind = if array.is_none() && !has_proxy_prototype(&object) {
+            self.method("kind")
+                .and_then(|f| {
+                    f.call(
+                        self.scope,
+                        self.scope.undefined(),
+                        std::slice::from_ref(value),
+                    )
+                    .ok()
+                })
+                .and_then(|value| value.as_rust_string())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        if let Some(text) = self.leaf_text(&object, &kind) {
+            return out.push_str(&text);
+        }
+        if self.seen.iter().any(|old| old.strict_equals(&object)) {
+            return out.push_str("[Circular]");
+        }
+        let depth = self.seen.len();
+        if depth >= MAX_DEPTH {
+            return out.push_str(if array.is_some() {
+                "[Array]"
+            } else {
+                "[Object]"
+            });
+        }
+        self.seen.push(object.clone());
+        let listing = if let Some(array) = array {
+            self.indexed_listing(&object, array.len(), None)
+        } else if let Some(length) = kind
+            .ends_with("Array")
+            .then(|| self.read("typedLength", &object))
+            .flatten()
+            .and_then(|n| n.as_f64())
+        {
+            self.indexed_listing(&object, length as usize, Some(&kind))
+        } else {
+            let mut listing = match kind.as_str() {
+                "Map" => self.collection_listing(&object, true),
+                "Set" => self.collection_listing(&object, false),
+                _ => None,
+            }
+            .unwrap_or_else(|| self.plain_listing(&object));
+            self.append_own_keys(&object, &mut listing);
+            listing
+        };
+        self.seen.pop();
+        write_listing(out, listing, depth);
     }
-    Listing {
-        prefix: format!("Set({}) ", set.size()),
-        open: '{',
-        close: '}',
-        entries,
-        more: items.length().saturating_sub(MAX_ITEMS),
-    }
-}
 
-fn append_own_keys<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    object: v8::Local<'s, v8::Object>,
-    depth: usize,
-    seen: &mut Vec<v8::Local<'s, v8::Object>>,
-    listing: &mut Listing,
-) {
-    let keys = object.get_own_property_names(
-        scope,
-        v8::GetPropertyNamesArgsBuilder::new()
-            .key_conversion(v8::KeyConversionMode::ConvertToString)
-            .build(),
-    );
-    let Some(keys) = keys else {
-        return;
-    };
-    for index in 0..keys.length().min(MAX_ITEMS) {
-        if let Some(entry) = own_key_entry(scope, object, keys, index, depth, seen) {
+    fn leaf_text(&self, object: &Obj<'js>, kind: &str) -> Option<String> {
+        let method = match kind {
+            "[object Date]" => return Some(iso_date(self.read("date", object)?.as_f64()?)),
+            "[object RegExp]" => "regexp",
+            "[object String]" => "text",
+            "[object Number]" => "number",
+            "[object Boolean]" => "boolean",
+            "BigInt" | "[object BigInt]" => "bigint",
+            _ => return None,
+        };
+        let raw = self.read(method, object)?;
+        self.method("string")?
+            .call(self.scope, self.scope.undefined(), &[raw])
+            .ok()?
+            .as_rust_string()
+    }
+
+    fn error_text(&self, object: &Obj<'js>) -> String {
+        let stack = self.own_text(object, "stack").unwrap_or_default();
+        if !stack.is_empty() && !stack.trim_start().starts_with("at ") {
+            return stack;
+        }
+        let mut text = self
+            .own_text(object, "name")
+            .or_else(|| self.constructor_name(object))
+            .unwrap_or_else(|| "Error".to_string());
+        if let Some(message) = self.own_text(object, "message").filter(|s| !s.is_empty()) {
+            text.push_str(": ");
+            text.push_str(&message);
+        }
+        if !stack.is_empty() {
+            text.push('\n');
+            text.push_str(stack.trim_end());
+        }
+        text
+    }
+
+    fn constructor_name(&self, object: &Obj<'js>) -> Option<String> {
+        let proto = object.get_prototype()?;
+        let Own::Value(ctor) = self.own_data(&proto, "constructor") else {
+            return None;
+        };
+        self.own_text(&ctor.as_obj()?, "name")
+    }
+
+    fn plain_listing(&self, object: &Obj<'js>) -> Listing {
+        let name = self.constructor_name(object).unwrap_or_default();
+        Listing {
+            prefix: match name.as_str() {
+                "" | "Object" => String::new(),
+                _ => format!("{name} "),
+            },
+            open: '{',
+            close: '}',
+            entries: Vec::new(),
+            more: 0,
+        }
+    }
+
+    fn indexed_listing(
+        &mut self,
+        object: &Obj<'js>,
+        length: usize,
+        typed: Option<&str>,
+    ) -> Listing {
+        let mut entries = Vec::new();
+        for index in 0..length.min(MAX_ITEMS) {
+            if self.remaining == 0 {
+                break;
+            }
+            let mut entry = String::new();
+            if typed.is_some() {
+                if let Ok(item) = object.get_index(self.scope, index as u32) {
+                    entry = primitive(self.scope, item);
+                }
+            } else {
+                self.render_property(object, &index.to_string(), "<empty>", &mut entry);
+            }
+            entries.push(entry);
+        }
+        Listing {
+            prefix: typed
+                .map(|name| format!("{name}({length}) "))
+                .unwrap_or_default(),
+            open: '[',
+            close: ']',
+            more: length - entries.len(),
+            entries,
+        }
+    }
+
+    fn collection_listing(&mut self, object: &Obj<'js>, map: bool) -> Option<Listing> {
+        let (name, size, iter, next) = if map {
+            ("Map", "mapSize", "mapEntries", "mapNext")
+        } else {
+            ("Set", "setSize", "setValues", "setNext")
+        };
+        let length = self.read(size, object)?.as_f64()? as usize;
+        let iter = self.read(iter, object)?;
+        let next = self.method(next)?;
+        let mut entries = Vec::new();
+        for _ in 0..length.min(MAX_ITEMS) {
+            if self.remaining == 0 {
+                break;
+            }
+            let result = next.call(self.scope, iter.clone(), &[]).ok()?.as_obj()?;
+            let item = result.get(self.scope, "value").ok()?;
+            let mut entry = String::new();
+            if map {
+                let pair = item.as_arr()?;
+                self.render(pair.get(self.scope, 0).ok()?, &mut entry);
+                entry.push_str(" => ");
+                self.render(pair.get(self.scope, 1).ok()?, &mut entry);
+            } else {
+                self.render(item, &mut entry);
+            }
+            entries.push(entry);
+        }
+        Some(Listing {
+            prefix: format!("{name}({length}) "),
+            open: '{',
+            close: '}',
+            more: length - entries.len(),
+            entries,
+        })
+    }
+
+    fn append_own_keys(&mut self, object: &Obj<'js>, listing: &mut Listing) {
+        let Ok(keys) = object.own_enumerable_keys(self.scope) else {
+            return;
+        };
+        let mut remaining = keys.len();
+        for key in keys.into_iter().take(MAX_ITEMS) {
+            if self.remaining == 0 {
+                break;
+            }
+            let mut entry = format!("{key}: ");
+            self.render_property(object, &key, "undefined", &mut entry);
             listing.entries.push(entry);
+            remaining -= 1;
+        }
+        listing.more += remaining;
+    }
+
+    fn render_property(&mut self, object: &Obj<'js>, key: &str, absent: &str, out: &mut String) {
+        match self.own_data(object, key) {
+            Own::Value(item) => self.render(item, out),
+            Own::Accessor => out.push_str("[Getter]"),
+            Own::Absent => out.push_str(absent),
         }
     }
-    listing.more += keys.length().saturating_sub(MAX_ITEMS);
+
+    fn own_text(&self, obj: &Obj<'js>, key: &str) -> Option<String> {
+        match self.own_data(obj, key) {
+            Own::Value(item) => item.as_rust_string(),
+            _ => None,
+        }
+    }
+
+    fn own_data(&self, obj: &Obj<'js>, key: &str) -> Own<'js> {
+        if obj.as_val().is_proxy() {
+            return Own::Absent;
+        }
+        let descriptor = self.method("descriptor").and_then(|get| {
+            let key = self.scope.string(key).ok()?;
+            get.call(self.scope, self.scope.undefined(), &[obj.as_val(), key])
+                .ok()
+        });
+        match descriptor {
+            Some(d) if d.is_null() => Own::Accessor,
+            Some(d) => d
+                .as_obj()
+                .and_then(|d| d.get(self.scope, "value").ok())
+                .map_or(Own::Absent, Own::Value),
+            None => Own::Absent,
+        }
+    }
 }
 
-fn own_key_entry<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    object: v8::Local<'s, v8::Object>,
-    keys: v8::Local<'s, v8::Array>,
-    index: u32,
-    depth: usize,
-    seen: &mut Vec<v8::Local<'s, v8::Object>>,
-) -> Option<String> {
-    let key = keys.get_index(scope, index)?;
-    let key_name = v8::Local::<v8::Name>::try_from(key).ok()?;
-    let mut entry = key.to_rust_string_lossy(scope);
-    entry.push_str(": ");
-    match own_data(scope, object, key_name) {
-        Own::Value(item) => render(scope, item, depth + 1, seen, &mut entry, 0),
-        Own::Accessor => entry.push_str("[Getter]"),
-        Own::Absent => entry.push_str("undefined"),
+/// `Object.prototype.toString` can reach a proxy's traps through an inherited
+/// `Symbol.toStringTag`. Do not enter script code to classify such an object.
+fn has_proxy_prototype(object: &Obj<'_>) -> bool {
+    let mut next = object.get_prototype();
+    while let Some(proto) = next {
+        if proto.as_val().is_proxy() {
+            return true;
+        }
+        next = proto.get_prototype();
     }
-    Some(entry)
+    false
 }
 
 fn write_listing(out: &mut String, listing: Listing, depth: usize) {
@@ -471,32 +518,8 @@ fn write_broken(out: &mut String, open: char, close: char, entries: &[String], d
     out.push(close);
 }
 
-enum Own<'s> {
-    Value(v8::Local<'s, v8::Value>),
+enum Own<'js> {
+    Value(Val<'js>),
     Accessor,
     Absent,
-}
-
-/// The own property `key` of `object` from its descriptor: its value
-/// when it is a data property, without calling an accessor.
-fn own_data<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    object: v8::Local<'s, v8::Object>,
-    key: v8::Local<'s, v8::Name>,
-) -> Own<'s> {
-    let descriptor = object
-        .get_own_property_descriptor(scope, key)
-        .and_then(|descriptor| v8::Local::<v8::Object>::try_from(descriptor).ok());
-    let Some(descriptor) = descriptor else {
-        return Own::Absent;
-    };
-    let Some(value_key) = v8::String::new(scope, "value") else {
-        return Own::Absent;
-    };
-    match descriptor.has_own_property(scope, value_key.into()) {
-        Some(true) => descriptor
-            .get(scope, value_key.into())
-            .map_or(Own::Absent, Own::Value),
-        _ => Own::Accessor,
-    }
 }

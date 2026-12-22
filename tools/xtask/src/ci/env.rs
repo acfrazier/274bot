@@ -7,7 +7,6 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::Step;
-use super::cli::resolve_path;
 
 const PYTHON_CANDIDATES: &[&str] = &[
     "python3",
@@ -39,49 +38,6 @@ pub(super) fn run_shell_step(
     process.arg("-c").arg(command).current_dir(root);
     configure_common_environment(&mut process, root);
     run_logged(process, log)
-}
-
-fn clear_stale_v8_cache(root: &Path, log: &mut File) {
-    let target_debug = resolve_target_debug(root);
-    let obj_dir = target_debug.join("gn_out/obj");
-    if obj_dir.join("librusty_v8.a").is_file() || obj_dir.join("rusty_v8.lib").is_file() {
-        return;
-    }
-    let removed = remove_v8_dirs(&target_debug);
-    if removed > 0 {
-        let _ = writeln!(
-            log,
-            "xtask: cleared {removed} stale v8 cache dir(s) (missing {})",
-            obj_dir.display()
-        );
-    }
-}
-
-fn resolve_target_debug(root: &Path) -> PathBuf {
-    env::var_os("CARGO_TARGET_DIR")
-        .filter(|value| !value.is_empty())
-        .map(|value| resolve_path(root, PathBuf::from(value)))
-        .unwrap_or_else(|| root.join("target"))
-        .join("debug")
-}
-
-fn remove_v8_dirs(target_debug: &Path) -> usize {
-    let mut removed = 0;
-    for sub in ["build", ".fingerprint"] {
-        let Ok(entries) = fs::read_dir(target_debug.join(sub)) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let is_v8 = entry
-                .file_name()
-                .to_str()
-                .is_some_and(|name| name.starts_with("v8-"));
-            if is_v8 && fs::remove_dir_all(entry.path()).is_ok() {
-                removed += 1;
-            }
-        }
-    }
-    removed
 }
 
 const HOSTED_NO_DATA_KEEP_VARS: &[&str] = &[
@@ -135,7 +91,6 @@ fn prepare_hosted_no_data_home(
 
 fn run_test_step(step: &Step, command: &str, root: &Path, log: &mut File) -> Result<i32, String> {
     writeln!(log, "== {}: {command}", step.name).map_err(io_error)?;
-    clear_stale_v8_cache(root, log);
     let mut process = Command::new("bash");
     process
         .arg("-c")

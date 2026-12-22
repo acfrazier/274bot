@@ -15,8 +15,8 @@ use crate::scene::selected_data::{self, GAME_DATA_UNAVAILABLE};
 use api::game_data::SelectedGameData;
 use serde::Serialize;
 
-type Value<'s> = v8::Local<'s, v8::Value>;
-type Args<'s> = v8::FunctionCallbackArguments<'s>;
+type Value<'s> = crate::js_engine::Val<'s>;
+type Args<'s> = crate::js_engine::CallArgs<'s>;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_herblore_secondary_sources", sources)
@@ -255,29 +255,31 @@ impl<'a> Source<'a> {
     }
 }
 
-fn plain_error<'s>(scope: &mut v8::PinScope<'s, '_>, message: &str) -> cb::Throw<'s> {
-    let message = v8::String::new(scope, message).unwrap_or_else(|| v8::String::empty(scope));
-    cb::Throw::Value(v8::Exception::error(scope, message))
+fn plain_error<'s>(scope: &crate::js_engine::Scope<'s>, message: &str) -> cb::Throw<'s> {
+    scope.error(message)
 }
 
 /// `catalog`, `byName(name)` and `byId(id)` over the selected object table.
-fn sources<'s>(scope: &mut v8::PinScope<'s, '_>, args: Args<'s>, rv: v8::ReturnValue) {
-    let result = sources_result(scope, &args);
-    cb::finish(scope, rv, result);
+fn sources<'s>(
+    scope: &mut crate::js_engine::Scope<'s>,
+    args: Args<'s>,
+) -> cb::JsResult<'s, Value<'s>> {
+    sources_result(scope, args)
 }
 
 fn sources_result<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &Args<'s>,
+    scope: &mut crate::js_engine::Scope<'s>,
+    args: Args<'s>,
 ) -> cb::JsResult<'s, Value<'s>> {
-    let operation = cb::to_string(scope, args.get(0))?;
+    let operation_arg = args.get(scope, 0);
+    let operation = cb::to_string(scope, &operation_arg)?;
     let Some(data) = selected_data::selected_data() else {
         return unselected_sources(scope, &operation);
     };
     match operation.as_str() {
         "catalog" => catalog_value(scope, &data),
-        "byName" => by_name(scope, &data, args.get(1)),
-        "byId" => by_id(scope, &data, args.get(1)),
+        "byName" => by_name(scope, &data, args.get(scope, 1)),
+        "byId" => by_id(scope, &data, args.get(scope, 1)),
         _ => Err(cb::not_impl(scope, "herblore secondary-source operation")),
     }
 }
@@ -285,7 +287,7 @@ fn sources_result<'s>(
 /// The module still loads without selected facts, as `item-db` does: `catalog`
 /// answers an empty shape and every lookup fails closed.
 fn unselected_sources<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+    scope: &mut crate::js_engine::Scope<'s>,
     operation: &str,
 ) -> cb::JsResult<'s, Value<'s>> {
     if operation == "catalog" {
@@ -298,7 +300,7 @@ fn unselected_sources<'s>(
 }
 
 fn catalog_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+    scope: &mut crate::js_engine::Scope<'s>,
     data: &SelectedGameData,
 ) -> cb::JsResult<'s, Value<'s>> {
     let mut rows = Vec::with_capacity(POLICIES.len());
@@ -317,7 +319,7 @@ fn catalog_value<'s>(
 
 /// `name.trim().toLowerCase()` matched against each policy's display name or id.
 fn by_name<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+    scope: &mut crate::js_engine::Scope<'s>,
     data: &SelectedGameData,
     given: Value<'s>,
 ) -> cb::JsResult<'s, Value<'s>> {
@@ -331,7 +333,7 @@ fn by_name<'s>(
     if !given.is_string() {
         return Err(cb::type_error(scope, "name.trim is not a function"));
     }
-    let want = cb::to_string(scope, given)?.trim().to_lowercase();
+    let want = cb::to_string(scope, &given)?.trim().to_lowercase();
     for policy in &POLICIES {
         let display = name(data, policy.item).map_err(|message| cb::not_impl(scope, &message))?;
         if display.to_lowercase() == want || policy.id == want {
@@ -340,22 +342,22 @@ fn by_name<'s>(
             return materialize(scope, &row);
         }
     }
-    Ok(v8::null(scope).into())
+    Ok(scope.null())
 }
 
 fn by_id<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+    scope: &mut crate::js_engine::Scope<'s>,
     data: &SelectedGameData,
     given: Value<'s>,
 ) -> cb::JsResult<'s, Value<'s>> {
     let found = if given.is_string() {
-        let id = cb::to_string(scope, given)?;
+        let id = cb::to_string(scope, &given)?;
         POLICIES.iter().find(|policy| policy.id == id)
     } else {
         None
     };
     let Some(policy) = found else {
-        let id = cb::to_string(scope, given)?;
+        let id = cb::to_string(scope, &given)?;
         return Err(plain_error(scope, &format!("unknown secondary {id}")));
     };
     let row = Source::selected(data, policy).map_err(|message| cb::not_impl(scope, &message))?;

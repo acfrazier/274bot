@@ -321,7 +321,7 @@ struct Shared {
     loc_projection_interest: Arc<AtomicBool>,
     frame_ack_state: Arc<Mutex<FrameAckState>>,
     frame_ready: Arc<AtomicBool>,
-    terminate: Arc<OnceLock<v8::IsolateHandle>>,
+    terminate: Arc<OnceLock<InterruptHandle>>,
     logs: Arc<Mutex<Vec<String>>>,
     queued: Arc<AtomicUsize>,
     teardown: Arc<Mutex<Teardown>>,

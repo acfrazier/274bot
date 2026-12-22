@@ -107,8 +107,8 @@ function makeMatchers(actual, negate, hint) {
                 const text = String(thrown?.message ?? thrown);
                 ok = expected instanceof RegExp ? expected.test(text)
                     : typeof expected === 'string' ? text.includes(expected)
-                    : typeof expected === 'function' ? thrown instanceof expected
-                    : false;
+                        : typeof expected === 'function' ? thrown instanceof expected
+                            : false;
             }
             assert(ok, 'to throw', expected);
         },
@@ -171,6 +171,18 @@ export const it = test;
 export function beforeEach(body) { suites[suites.length - 1].before.push(body); }
 export function afterEach(body) { suites[suites.length - 1].after.push(body); }
 
+function formatError(error) {
+    if (error instanceof Error) {
+        const name = error.name || 'Error';
+        const message = error.message ?? '';
+        const header = message ? `${name}: ${message}` : name;
+        const stack = typeof error.stack === 'string' ? error.stack : '';
+        if (!stack) return header;
+        return stack.startsWith(header) ? stack : `${header}\n${stack}`;
+    }
+    return String(error?.stack ?? error?.message ?? error);
+}
+
 export async function runTests() {
     const results = [];
     for (const item of cases) {
@@ -179,11 +191,11 @@ export async function runTests() {
             for (const suite of item.suites) for (const hook of suite.before) await hook();
             await item.body();
         } catch (error) {
-            errors.push(String(error?.stack ?? error?.message ?? error));
+            errors.push(formatError(error));
         } finally {
             for (const suite of [...item.suites].reverse()) {
                 for (const hook of [...suite.after].reverse()) {
-                    try { await hook(); } catch (error) { errors.push(String(error?.stack ?? error?.message ?? error)); }
+                    try { await hook(); } catch (error) { errors.push(formatError(error)); }
                 }
             }
         }

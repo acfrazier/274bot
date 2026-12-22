@@ -166,13 +166,13 @@ impl LoopState {
             return;
         }
         use std::sync::atomic::Ordering::Relaxed;
-        let heap = self.runtime.isolate().get_heap_statistics();
+        let heap = self.runtime.heap_usage();
         self.counters
             .heap_used
-            .store(heap.used_heap_size() as u64, Relaxed);
+            .store(heap.used_heap_size as u64, Relaxed);
         self.counters
             .heap_total
-            .store(heap.total_heap_size() as u64, Relaxed);
+            .store(heap.total_heap_size as u64, Relaxed);
         self.counters.heap_updated_ms.store(
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

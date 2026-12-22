@@ -1,52 +1,59 @@
-//! Typed local V8 marshalling for the held-step identify helper.
+//! Typed local JS marshalling for the held-step identify helper.
 //! Not a clue machine.
 
+use crate::materialize::callback_v8::{self as cb, CallArgs, JsResult, Scope, Throw, Val};
 use crate::materialize::js_values::set_key;
 use crate::runtime::v8_runtime::Runtime;
 use crate::scene::selected_data;
 use serde_json::Value;
 
-const PENDING: &str = "__pending__";
+/// Why the helper stops: a wrapper error token the shim reads as `{ ok: false }`,
+/// or a JS exception from the caller's own objects, which propagates unchanged.
+enum Failure<'js> {
+    Token(String),
+    Thrown(Throw<'js>),
+}
+
+impl From<String> for Failure<'_> {
+    fn from(token: String) -> Self {
+        Self::Token(token)
+    }
+}
+
+impl From<&str> for Failure<'_> {
+    fn from(token: &str) -> Self {
+        Self::Token(token.to_owned())
+    }
+}
+
+impl<'js> From<Throw<'js>> for Failure<'js> {
+    fn from(thrown: Throw<'js>) -> Self {
+        Self::Thrown(thrown)
+    }
+}
+
+type Outcome<'js, T> = Result<T, Failure<'js>>;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    crate::runtime::v8_runtime::scope!(scope, runtime);
-    let global = scope.get_current_context().global(scope);
-    let name = v8::String::new(scope, "__rs2b0t_clue_logic_v2")
-        .ok_or_else(|| "clue logic name".to_string())?;
-    let func =
-        v8::Function::new(scope, clue_logic_callback).ok_or_else(|| "clue logic fn".to_string())?;
-    global
-        .set(scope, name.into(), func.into())
-        .ok_or_else(|| "clue logic set".to_string())?;
-    Ok(())
+    cb::install(runtime, "__rs2b0t_clue_logic_v2", clue_logic_callback)
 }
 
-fn clue_logic_callback(
-    scope: &mut v8::PinScope,
-    args: v8::FunctionCallbackArguments,
-    mut rv: v8::ReturnValue,
-) {
+fn clue_logic_callback<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
     match run_clue_logic(scope, &args) {
-        Ok(value) => rv.set(value),
-        Err(err) if err == PENDING => {}
-        Err(err) => match helper_err(scope, &err) {
-            Ok(value) => rv.set(value),
-            Err(_) => rv.set(v8::null(scope).into()),
-        },
+        Ok(value) => Ok(value),
+        Err(Failure::Thrown(thrown)) => Err(thrown),
+        Err(Failure::Token(token)) => {
+            Ok(helper_err(scope, &token).unwrap_or_else(|_| scope.null()))
+        }
     }
 }
 
-fn run_clue_logic<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let op = args.get(0);
-    if !op.is_string() {
-        return Err("invalid-args".into());
-    }
-    let op = js_to_string(scope, op)?;
-    match op.as_str() {
-        "heldStep" => held_step_op(scope),
+fn run_clue_logic<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> Outcome<'js, Val<'js>> {
+    match args.get(scope, 0).as_rust_string().as_deref() {
+        Some("heldStep") => held_step_op(scope),
         _ => Err("invalid-args".into()),
     }
 }
@@ -55,7 +62,7 @@ fn run_clue_logic<'s>(
 /// token, then `none-held`, then the landed row. The page is the already
 /// posted `host().snapshot.inv`; nothing here rebuilds the tab or accepts a
 /// caller-supplied page.
-fn held_step_op<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<v8::Local<'s, v8::Value>, String> {
+fn held_step_op<'js>(scope: &Scope<'js>) -> Outcome<'js, Val<'js>> {
     let Some(data) = selected_data::selected_data() else {
         return Err(selected_data::GAME_DATA_UNAVAILABLE.into());
     };
@@ -76,37 +83,32 @@ fn held_step_op<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<v8::Local<'s, v8
 /// materializer wrote — including a delta that kept the last rows. A missing
 /// host handle, snapshot, or page is an empty held list, never a second
 /// snapshot error token. A row that is not an `i32` pair cannot be held.
-fn posted_page<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<Vec<(i32, i32)>, String> {
-    let global = scope.get_current_context().global(scope);
-    let snapshot = match optional_field(scope, global.into(), "__rs2b0t_host")? {
-        Some(host) => optional_field(scope, host, "snapshot")?,
+fn posted_page<'js>(scope: &Scope<'js>) -> Outcome<'js, Vec<(i32, i32)>> {
+    let global = scope.global().into_val();
+    let snapshot = match optional_field(scope, &global, "__rs2b0t_host")? {
+        Some(host) => optional_field(scope, &host, "snapshot")?,
         None => None,
     };
     let page = match snapshot {
-        Some(snapshot) => optional_field(scope, snapshot, "inv")?,
+        Some(snapshot) => optional_field(scope, &snapshot, "inv")?,
         None => None,
     };
-    let Some(page) = page else {
+    let Some(array) = page.and_then(|page| page.as_arr()) else {
         return Ok(Vec::new());
     };
-    let Ok(array) = v8::Local::<v8::Array>::try_from(page) else {
-        return Ok(Vec::new());
-    };
-    let mut held = Vec::with_capacity(array.length() as usize);
-    for index in 0..array.length() {
-        let row = array
-            .get_index(scope, index)
-            .ok_or_else(|| PENDING.to_string())?;
+    let mut held = Vec::with_capacity(array.len());
+    for index in 0..array.len() {
+        let row = array.get(scope, index)?;
         if !row.is_object() || row.is_array() {
             continue;
         }
         let (Some(id), Some(count)) = (
-            optional_field(scope, row, "id")?,
-            optional_field(scope, row, "count")?,
+            optional_field(scope, &row, "id")?,
+            optional_field(scope, &row, "count")?,
         ) else {
             continue;
         };
-        if let (Some(id), Some(count)) = (page_i32(scope, id), page_i32(scope, count)) {
+        if let (Some(id), Some(count)) = (page_i32(&id), page_i32(&count)) {
             held.push((id, count));
         }
     }
@@ -116,11 +118,8 @@ fn posted_page<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<Vec<(i32, i32)>, 
 /// The host writes page numbers as doubles. A finite integral value in `i32`
 /// range is a pair member; anything else (a string, a bigint, a fraction, a
 /// double out of range) is skipped the same way an unheld pair is.
-fn page_i32(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Option<i32> {
-    if !value.is_number() {
-        return None;
-    }
-    let number = value.number_value(scope)?;
+fn page_i32(value: &Val<'_>) -> Option<i32> {
+    let number = value.as_f64()?;
     if !number.is_finite() || number.fract() != 0.0 {
         return None;
     }
@@ -130,116 +129,81 @@ fn page_i32(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Option<i32
     Some(number as i32)
 }
 
-fn optional_field<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
+fn optional_field<'js>(
+    scope: &Scope<'js>,
+    value: &Val<'js>,
     name: &str,
-) -> Result<Option<v8::Local<'s, v8::Value>>, String> {
-    let Some(obj) = value.to_object(scope) else {
+) -> Outcome<'js, Option<Val<'js>>> {
+    let Ok(obj) = scope.to_object(value) else {
         return Ok(None);
     };
-    let key = v8::String::new(scope, name).ok_or_else(|| "string".to_string())?;
-    let field = obj
-        .get(scope, key.into())
-        .ok_or_else(|| PENDING.to_string())?;
+    let field = obj.get(scope, name)?;
     if field.is_null_or_undefined() {
         return Ok(None);
     }
     Ok(Some(field))
 }
 
-fn js_to_string(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<String, String> {
-    match value.to_string(scope) {
-        Some(text) => Ok(text.to_rust_string_lossy(scope)),
-        None => Err(PENDING.into()),
-    }
+fn helper_ok<'js>(scope: &Scope<'js>, value: Val<'js>) -> Outcome<'js, Val<'js>> {
+    let obj = scope.new_object()?;
+    set_key(scope, &obj, "ok", scope.bool(true));
+    set_key(scope, &obj, "value", value);
+    Ok(obj.into_val())
 }
 
-fn helper_ok<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let obj = v8::Object::new(scope);
-    let ok = v8::Boolean::new(scope, true);
-    set_key(scope, obj, "ok", ok.into());
-    set_key(scope, obj, "value", value);
-    Ok(obj.into())
-}
-
-fn helper_err<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    error: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let obj = v8::Object::new(scope);
-    let ok = v8::Boolean::new(scope, false);
-    set_key(scope, obj, "ok", ok.into());
+fn helper_err<'js>(scope: &Scope<'js>, error: &str) -> Outcome<'js, Val<'js>> {
+    let obj = scope.new_object()?;
+    set_key(scope, &obj, "ok", scope.bool(false));
     let error = if error == "missing-selected-data" {
         selected_data::GAME_DATA_UNAVAILABLE
     } else {
         error
     };
-    let error = v8_str(scope, error)?;
-    set_key(scope, obj, "error", error);
-    Ok(obj.into())
+    set_key(scope, &obj, "error", scope.string(error)?);
+    Ok(obj.into_val())
 }
 
-fn materialize<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    value: &Value,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+fn materialize<'js>(scope: &Scope<'js>, value: &Value) -> Outcome<'js, Val<'js>> {
     match value {
-        Value::Null => Ok(v8::null(scope).into()),
-        Value::Bool(flag) => Ok(v8::Boolean::new(scope, *flag).into()),
+        Value::Null => Ok(scope.null()),
+        Value::Bool(flag) => Ok(scope.bool(*flag)),
         Value::Number(number) => materialize_number(scope, number),
-        Value::String(text) => v8_str(scope, text),
+        Value::String(text) => Ok(scope.string(text)?),
         Value::Array(items) => materialize_array(scope, items),
         Value::Object(map) => materialize_object(scope, map),
     }
 }
 
-fn materialize_number<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn materialize_number<'js>(
+    scope: &Scope<'js>,
     number: &serde_json::Number,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+) -> Outcome<'js, Val<'js>> {
     if let Some(integer) = number.as_i64() {
         let integer = i32::try_from(integer).map_err(|_| "number".to_string())?;
-        Ok(v8::Integer::new(scope, integer).into())
+        Ok(scope.int(integer))
     } else {
         let float = number.as_f64().ok_or_else(|| "number".to_string())?;
-        Ok(v8::Number::new(scope, float).into())
+        Ok(scope.num(float))
     }
 }
 
-fn materialize_array<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    items: &[Value],
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let arr = v8::Array::new(scope, i32::try_from(items.len()).unwrap_or(i32::MAX));
+fn materialize_array<'js>(scope: &Scope<'js>, items: &[Value]) -> Outcome<'js, Val<'js>> {
+    let arr = scope.new_array()?;
     for (index, item) in items.iter().enumerate() {
         let value = materialize(scope, item)?;
-        arr.set_index(scope, index as u32, value)
-            .ok_or_else(|| "array".to_string())?;
+        arr.set(scope, index, value)?;
     }
-    Ok(arr.into())
+    Ok(arr.into_val())
 }
 
-fn materialize_object<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
+fn materialize_object<'js>(
+    scope: &Scope<'js>,
     map: &serde_json::Map<String, Value>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    let obj = v8::Object::new(scope);
+) -> Outcome<'js, Val<'js>> {
+    let obj = scope.new_object()?;
     for (key, item) in map {
         let value = materialize(scope, item)?;
-        set_key(scope, obj, key, value);
+        set_key(scope, &obj, key, value);
     }
-    Ok(obj.into())
-}
-
-fn v8_str<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    text: &str,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    v8::String::new(scope, text)
-        .map(|value| value.into())
-        .ok_or_else(|| "string".to_string())
+    Ok(obj.into_val())
 }

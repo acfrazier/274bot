@@ -1,22 +1,21 @@
-//! Typed local V8 marshalling for v1 food supply helpers.
+//! Typed local JS marshalling for v1 food supply helpers.
 
-use super::callback_v8;
+use super::callback_v8 as cb;
 use crate::food_policy::{self, InvItemName};
+use crate::js_engine::{CallArgs, JsResult, Scope, Val};
 use crate::runtime::v8_runtime::Runtime;
 use crate::scene::selected_data;
-const PENDING: &str = "__pending__";
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    crate::runtime::v8_runtime::scope!(scope, runtime);
-    callback_v8::install_in(scope, "__rs2b0t_food_count", food_count_v1_callback)?;
-    callback_v8::install_in(scope, "__rs2b0t_food_heal_amount", food_heal_v1_callback)?;
-    callback_v8::install_in(
-        scope,
+    cb::install(runtime, "__rs2b0t_food_count", food_count_v1_callback)?;
+    cb::install(runtime, "__rs2b0t_food_heal_amount", food_heal_v1_callback)?;
+    cb::install(
+        runtime,
         "__rs2b0t_should_eat_to_use_food",
         should_eat_to_use_food,
     )?;
-    callback_v8::install_in(scope, "__rs2b0t_eat_at_hp_threshold", eat_at_hp_threshold)?;
-    callback_v8::install_in(scope, "__rs2b0t_food_is_edible", food_is_edible)
+    cb::install(runtime, "__rs2b0t_eat_at_hp_threshold", eat_at_hp_threshold)?;
+    cb::install(runtime, "__rs2b0t_food_is_edible", food_is_edible)
 }
 
 /// JS `Math.max(a, b)`: NaN wins, and `+0` beats `-0`.
@@ -49,36 +48,28 @@ fn js_min(a: f64, b: f64) -> f64 {
     }
 }
 
-/// Frozen `eatAtHpThreshold(maxHp, heal, minHp = MIN_EAT_HP)`
-/// (`api/combat/food.ts:112-118`): `minHp` as given when `maxHp <= 0`; else
-/// the HP a full heal fits under, kept below `maxHp` and at least `minHp`.
-fn eat_at_hp_threshold<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
+/// Frozen `eatAtHpThreshold(maxHp, heal, minHp = MIN_EAT_HP)`.
+fn eat_at_hp_threshold<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
     #[cfg(feature = "memory-profile")]
-    let capture_max_hp = number_or_none(scope, args.get(0));
+    let capture_max_hp = number_or_none(&args.get(scope, 0));
     #[cfg(feature = "memory-profile")]
-    let capture_heal = number_or_none(scope, args.get(1));
+    let capture_heal = number_or_none(&args.get(scope, 1));
     #[cfg(feature = "memory-profile")]
     let capture_min_hp = {
-        let value = args.get(2);
+        let value = args.get(scope, 2);
         if value.is_undefined() {
             Some(f64::from(food_policy::MIN_EAT_HP))
-        } else if value.is_number() {
-            value.number_value(scope)
         } else {
-            None
+            value.as_f64()
         }
     };
     let result = eat_at_hp_threshold_value(scope, &args);
     #[cfg(feature = "memory-profile")]
     {
-        let returned_hp = result
-            .as_ref()
-            .ok()
-            .and_then(|value| number_or_none(scope, *value));
+        let returned_hp = result.as_ref().ok().and_then(Val::as_f64);
         crate::runtime::memory_profile::capture_eat_threshold(
             capture_max_hp,
             capture_heal,
@@ -86,147 +77,109 @@ fn eat_at_hp_threshold<'s>(
             returned_hp,
         );
     }
-    callback_v8::finish(scope, rv, result);
+    result
 }
 
-/// The JS number a value holds, when it is a number at all.
 #[cfg(feature = "memory-profile")]
-fn number_or_none(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Option<f64> {
-    value
-        .is_number()
-        .then(|| value.number_value(scope))
-        .flatten()
+fn number_or_none(value: &Val<'_>) -> Option<f64> {
+    value.as_f64()
 }
 
-/// The threshold `eatAtHpThreshold` returns for `args`: `minHp` as given when
-/// `maxHp <= 0`, else the HP a full heal fits under, kept below `maxHp` and at
-/// least `minHp`.
-fn eat_at_hp_threshold_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> callback_v8::JsResult<'s, v8::Local<'s, v8::Value>> {
-    let max_hp = args.get(0);
-    let heal = args.get(1);
-    let min_hp = match args.get(2) {
-        min_hp if min_hp.is_undefined() => {
-            callback_v8::num(scope, f64::from(food_policy::MIN_EAT_HP))
-        }
+fn eat_at_hp_threshold_value<'js>(
+    scope: &mut Scope<'js>,
+    args: &CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let max_hp = args.get(scope, 0);
+    let heal = args.get(scope, 1);
+    let min_hp = match args.get(scope, 2) {
+        min_hp if min_hp.is_undefined() => cb::num(scope, f64::from(food_policy::MIN_EAT_HP)),
         min_hp => min_hp,
     };
-    let zero = callback_v8::num(scope, 0.0);
-    if callback_v8::le(scope, max_hp, zero)? {
+    let zero = cb::num(scope, 0.0);
+    if cb::le(scope, max_hp.clone(), zero.clone())? {
         return Ok(min_hp);
     }
-    let heal = js_max(0.0, callback_v8::number(scope, heal)?);
-    let heal = callback_v8::num(scope, heal);
-    let full_use = callback_v8::sub(scope, max_hp, heal)?;
-    let one = callback_v8::num(scope, 1.0);
-    let below_max = callback_v8::sub(scope, max_hp, one)?;
-    let below_max = callback_v8::number(scope, below_max)?;
-    let full_use = callback_v8::number(scope, full_use)?;
-    let capped = js_min(below_max, full_use);
-    let floor = callback_v8::number(scope, min_hp)?;
-    Ok(callback_v8::num(scope, js_max(floor, capped)))
+    let heal = js_max(0.0, cb::number(scope, &heal)?);
+    let full_use = cb::sub(scope, max_hp.clone(), cb::num(scope, heal))?;
+    let below_max = cb::number(scope, &cb::sub(scope, max_hp, cb::num(scope, 1.0))?)?;
+    let full_use = cb::number(scope, &full_use)?;
+    let floor = cb::number(scope, &min_hp)?;
+    Ok(cb::num(scope, js_max(floor, js_min(below_max, full_use))))
 }
 
-/// Frozen `shouldEatToUseFood` (`api/combat/food.ts:124-143`) with the
-/// caller's option values under JS comparison semantics: nothing to eat or
-/// no HP read (`:131-133`); at or below the floor (`:134-137`); a heal of
-/// zero or less never eats (`:138-141`); else only when the full heal fits
-/// (`:142`).
-fn should_eat_to_use_food<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    rv: v8::ReturnValue,
-) {
-    let result = (|| {
-        let opts = args.get(0);
-        let zero = callback_v8::num(scope, 0.0);
-        let food_count = callback_v8::get(scope, opts, "foodCount")?;
-        if callback_v8::le(scope, food_count, zero)? {
-            return Ok(false);
-        }
-        let hp = callback_v8::get(scope, opts, "hp")?;
-        if callback_v8::le(scope, hp, zero)? {
-            return Ok(false);
-        }
-        let max_hp = callback_v8::get(scope, opts, "maxHp")?;
-        if callback_v8::le(scope, max_hp, zero)? {
-            return Ok(false);
-        }
-        let min_hp = callback_v8::get(scope, opts, "minHp")?;
-        let min_hp = if min_hp.is_null_or_undefined() {
-            callback_v8::num(scope, f64::from(food_policy::MIN_EAT_HP))
-        } else {
-            min_hp
-        };
-        if callback_v8::le(scope, hp, min_hp)? {
-            return Ok(true);
-        }
-        let heal = callback_v8::get(scope, opts, "heal")?;
-        let heal = js_max(0.0, callback_v8::number(scope, heal)?);
-        if heal <= 0.0 {
-            return Ok(false);
-        }
-        let room = callback_v8::sub(scope, max_hp, hp)?;
-        let heal = callback_v8::num(scope, heal);
-        callback_v8::ge(scope, room, heal)
-    })()
-    .map(|eat| v8::Boolean::new(scope, eat).into());
-    callback_v8::finish(scope, rv, result);
-}
-
-fn food_count_v1_callback(
-    scope: &mut v8::PinScope,
-    args: v8::FunctionCallbackArguments,
-    mut rv: v8::ReturnValue,
-) {
-    match run_food_count_v1(scope, &args) {
-        Ok(count) => {
-            rv.set(v8::Integer::new(scope, i32::try_from(count).unwrap_or(i32::MAX)).into())
-        }
-        Err(err) if err == PENDING => {}
-        Err(err) => throw_error(scope, &err),
+/// Frozen `shouldEatToUseFood` with the caller's option values under JS comparison semantics.
+fn should_eat_to_use_food<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let opts = args.get(scope, 0);
+    let zero = cb::num(scope, 0.0);
+    let food_count = cb::get(scope, &opts, "foodCount")?;
+    if cb::le(scope, food_count, zero.clone())? {
+        return Ok(cb::boolean(scope, false));
     }
+    let hp = cb::get(scope, &opts, "hp")?;
+    if cb::le(scope, hp.clone(), zero.clone())? {
+        return Ok(cb::boolean(scope, false));
+    }
+    let max_hp = cb::get(scope, &opts, "maxHp")?;
+    if cb::le(scope, max_hp.clone(), zero)? {
+        return Ok(cb::boolean(scope, false));
+    }
+    let min_hp = cb::get(scope, &opts, "minHp")?;
+    let min_hp = if min_hp.is_null_or_undefined() {
+        cb::num(scope, f64::from(food_policy::MIN_EAT_HP))
+    } else {
+        min_hp
+    };
+    if cb::le(scope, hp.clone(), min_hp)? {
+        return Ok(cb::boolean(scope, true));
+    }
+    let heal = cb::get(scope, &opts, "heal")?;
+    let heal = js_max(0.0, cb::number(scope, &heal)?);
+    if heal <= 0.0 {
+        return Ok(cb::boolean(scope, false));
+    }
+    let room = cb::sub(scope, max_hp, hp)?;
+    cb::ge(scope, room, cb::num(scope, heal)).map(|eat| cb::boolean(scope, eat))
 }
 
-/// Frozen v1 `foodHealAmount`: the heal as a number, or the explicit
-/// "game data unavailable" error when the answer needs selected facts.
-fn food_heal_v1_callback(
-    scope: &mut v8::PinScope,
-    args: v8::FunctionCallbackArguments,
-    mut rv: v8::ReturnValue,
-) {
-    let food_name = match js_to_string(scope, args.get(0)) {
-        Ok(name) => name,
-        Err(err) if err == PENDING => return,
-        Err(err) => {
-            throw_error(scope, &err);
-            return;
-        }
-    };
+fn food_count_v1_callback<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let count = run_food_count_v1(scope, &args)?;
+    Ok(cb::num(
+        scope,
+        i32::try_from(count).unwrap_or(i32::MAX) as f64,
+    ))
+}
+
+/// Frozen v1 `foodHealAmount`.
+fn food_heal_v1_callback<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    let food_name = cb::to_string(scope, &args.get(scope, 0))?;
     match food_policy::frozen_food_heal_amount(
         selected_data::selected_data().as_deref(),
         &food_name,
     ) {
-        Some(heal) => rv.set(v8::Integer::new(scope, heal).into()),
-        None => throw_error(scope, selected_data::GAME_DATA_UNAVAILABLE),
+        Some(heal) => Ok(cb::num(scope, f64::from(heal))),
+        None => Err(cb::type_error(scope, selected_data::GAME_DATA_UNAVAILABLE)),
     }
 }
 
-fn run_food_count_v1(
-    scope: &mut v8::PinScope,
-    args: &v8::FunctionCallbackArguments,
-) -> Result<usize, String> {
-    let items_val = args.get(0);
-    if !js_array_is_array(scope, items_val) {
+fn run_food_count_v1<'js>(scope: &mut Scope<'js>, args: &CallArgs<'js>) -> JsResult<'js, usize> {
+    let items_val = args.get(scope, 0);
+    let Some(items) = items_val.as_arr() else {
         return Ok(0);
-    }
-    let items = parse_v1_items(scope, items_val)?;
+    };
+    let items = parse_v1_items(scope, &items)?;
     if items.is_empty() {
         return Ok(0);
     }
-    let food_name = js_to_string(scope, args.get(1))?;
+    let food_name = cb::to_string(scope, &args.get(scope, 1))?;
     Ok(food_policy::food_count(
         selected_data::selected_data().as_deref(),
         &items,
@@ -234,162 +187,57 @@ fn run_food_count_v1(
     ))
 }
 
-fn food_is_edible(
-    scope: &mut v8::PinScope,
-    args: v8::FunctionCallbackArguments,
-    mut rv: v8::ReturnValue,
-) {
-    let result = (|| {
-        let item = args.get(0);
-        if item.is_null_or_undefined() {
-            return Err("invalid-args".to_string());
-        }
-        let noted = item_noted(scope, item)?;
-        if noted {
-            return Ok(false);
-        }
-        let item = InvItemName {
-            name: item_name(scope, item)?,
-            noted,
-        };
-        let food_name = js_to_string(scope, args.get(1))?;
-        Ok(food_policy::is_edible_food(
-            selected_data::selected_data().as_deref(),
-            &item,
-            &food_name,
-        ))
-    })();
-    match result {
-        Ok(edible) => rv.set(v8::Boolean::new(scope, edible).into()),
-        Err(err) if err == PENDING => {}
-        Err(err) => throw_error(scope, &err),
+fn food_is_edible<'js>(scope: &mut Scope<'js>, args: CallArgs<'js>) -> JsResult<'js, Val<'js>> {
+    let item = args.get(scope, 0);
+    if item.is_null_or_undefined() {
+        return Err(cb::type_error(scope, "invalid-args"));
     }
+    let noted = item_noted(scope, &item)?;
+    if noted {
+        return Ok(cb::boolean(scope, false));
+    }
+    let food_name = cb::to_string(scope, &args.get(scope, 1))?;
+    let item = InvItemName {
+        name: item_name(scope, &item)?,
+        noted,
+    };
+    let edible =
+        food_policy::is_edible_food(selected_data::selected_data().as_deref(), &item, &food_name);
+    Ok(cb::boolean(scope, edible))
 }
 
-fn parse_v1_items(
-    scope: &mut v8::PinScope,
-    value: v8::Local<v8::Value>,
-) -> Result<Vec<InvItemName>, String> {
-    let Some(obj) = value.to_object(scope) else {
-        return Ok(Vec::new());
-    };
-    let len = array_len(scope, obj)?;
+fn parse_v1_items<'js>(
+    scope: &Scope<'js>,
+    values: &crate::js_engine::Arr<'js>,
+) -> JsResult<'js, Vec<InvItemName>> {
     let mut out = Vec::new();
-    for i in 0..len {
-        let item = index_at(scope, obj, i)?;
-        if js_is_falsy(scope, item) {
+    for index in 0..values.len() {
+        let item = values.get(scope, index)?;
+        if !item.is_truthy() {
             continue;
         }
         out.push(InvItemName {
-            name: item_name(scope, item)?,
-            noted: item_noted(scope, item)?,
+            name: item_name(scope, &item)?,
+            noted: item_noted(scope, &item)?,
         });
     }
     Ok(out)
 }
 
-fn item_noted(scope: &mut v8::PinScope, item: v8::Local<v8::Value>) -> Result<bool, String> {
-    let Some(obj) = item.to_object(scope) else {
+fn item_noted<'js>(scope: &Scope<'js>, item: &Val<'js>) -> JsResult<'js, bool> {
+    let Some(obj) = item.as_obj() else {
         return Ok(false);
     };
-    let key = v8::String::new(scope, "noted").ok_or_else(|| "string".to_string())?;
-    let Some(noted) = obj.get(scope, key.into()) else {
-        return Err(PENDING.into());
-    };
-    Ok(noted.boolean_value(scope))
+    Ok(cb::truthy(&obj.get(scope, "noted")?))
 }
 
-fn item_name(
-    scope: &mut v8::PinScope,
-    item: v8::Local<v8::Value>,
-) -> Result<Option<String>, String> {
-    let Some(obj) = item.to_object(scope) else {
+fn item_name<'js>(scope: &Scope<'js>, item: &Val<'js>) -> JsResult<'js, Option<String>> {
+    let Some(obj) = item.as_obj() else {
         return Ok(None);
     };
-    let key = v8::String::new(scope, "name").ok_or_else(|| "string".to_string())?;
-    let Some(name) = obj.get(scope, key.into()) else {
-        return Err(PENDING.into());
-    };
+    let name = obj.get(scope, "name")?;
     if name.is_null_or_undefined() {
         return Ok(None);
     }
-    Ok(Some(js_to_string(scope, name)?))
-}
-
-fn js_is_falsy(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> bool {
-    if value.is_null_or_undefined() || value.is_false() {
-        return true;
-    }
-    if value.is_number() {
-        let n = value.number_value(scope).unwrap_or(f64::NAN);
-        return n == 0.0 || n.is_nan();
-    }
-    if value.is_string() {
-        return value.to_rust_string_lossy(scope).is_empty();
-    }
-    false
-}
-
-fn js_array_is_array(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> bool {
-    if value.is_array() {
-        return true;
-    }
-    array_is_array_call(scope, value).unwrap_or(false)
-}
-
-/// `Array.isArray(value)` read through the global `Array`; `None` when any
-/// step of that lookup or call produces no value.
-fn array_is_array_call(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Option<bool> {
-    let context = scope.get_current_context();
-    let global = context.global(scope);
-    let array_key = v8::String::new(scope, "Array")?;
-    let array_val = global.get(scope, array_key.into())?;
-    let array_obj = array_val.to_object(scope)?;
-    let is_array_key = v8::String::new(scope, "isArray")?;
-    let fn_val = array_obj.get(scope, is_array_key.into())?;
-    let func = v8::Local::<v8::Function>::try_from(fn_val).ok()?;
-    let result = func.call(scope, array_val, &[value])?;
-    Some(result.boolean_value(scope))
-}
-
-fn array_len(scope: &mut v8::PinScope, obj: v8::Local<v8::Object>) -> Result<u32, String> {
-    let key = v8::String::new(scope, "length").ok_or_else(|| "string".to_string())?;
-    let Some(len) = obj.get(scope, key.into()) else {
-        return Err(PENDING.into());
-    };
-    let n = len
-        .number_value(scope)
-        .ok_or_else(|| "invalid-args".to_string())?;
-    if !n.is_finite() || n < 0.0 {
-        return Err("invalid-args".into());
-    }
-    Ok(n as u32)
-}
-
-fn index_at<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    obj: v8::Local<'s, v8::Object>,
-    i: u32,
-) -> Result<v8::Local<'s, v8::Value>, String> {
-    obj.get_index(scope, i).ok_or_else(|| PENDING.to_string())
-}
-
-fn js_to_string(scope: &mut v8::PinScope, value: v8::Local<v8::Value>) -> Result<String, String> {
-    if value.is_null() {
-        return Ok("null".into());
-    }
-    if value.is_undefined() {
-        return Ok("undefined".into());
-    }
-    match value.to_string(scope) {
-        Some(s) => Ok(s.to_rust_string_lossy(scope)),
-        None => Err(PENDING.into()),
-    }
-}
-
-fn throw_error(scope: &mut v8::PinScope, message: &str) {
-    if let Some(s) = v8::String::new(scope, message) {
-        let exc = v8::Exception::error(scope, s);
-        scope.throw_exception(exc);
-    }
+    Ok(Some(cb::to_string(scope, &name)?))
 }

@@ -5,6 +5,8 @@
 //! calls onto this typed callback. Not a FlatBuffer RPC and not a host
 //! game-action wire.
 
+use crate::js_engine::{CallArgs, JsResult, Scope, Val};
+use crate::materialize::callback_v8 as cb;
 use crate::runtime::v8_runtime::Runtime;
 
 pub(super) mod js;
@@ -50,7 +52,7 @@ pub(crate) fn store_select(key: &str, name: &str) {
 /// records the frame itself (`paint_jive`'s frame plan) instead of marshalling
 /// the call.
 pub(super) fn strip_select(
-    scope: &mut v8::PinScope,
+    scope: &Scope<'_>,
     id: &str,
     names: &[String],
 ) -> Result<String, String> {
@@ -63,11 +65,7 @@ pub(super) fn strip_select(
 
 /// Resolve a rail band's selection. The rail is vertical, so it spends no
 /// dock rows.
-pub(super) fn rail_select(
-    scope: &mut v8::PinScope,
-    id: &str,
-    names: &[String],
-) -> Result<String, String> {
+pub(super) fn rail_select(scope: &Scope<'_>, id: &str, names: &[String]) -> Result<String, String> {
     state::STATE.with(|s| s.borrow().resolve_rail(scope, &format!("rail:{id}"), names))
 }
 
@@ -76,46 +74,21 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     if !runtime.set_slot(shapes) {
         return Err("paint chrome object shape cache already installed".to_string());
     }
-    install_callback(runtime)
+    cb::install(runtime, "__rs2b0t_paint_chrome", paint_chrome_callback)
+        .map_err(|e| format!("paint chrome {e}"))
 }
 
-fn install_callback(runtime: &mut Runtime) -> Result<(), String> {
-    crate::runtime::v8_runtime::scope!(scope, runtime);
-    let global = scope.get_current_context().global(scope);
-    let name = v8::String::new(scope, "__rs2b0t_paint_chrome")
-        .ok_or_else(|| "paint chrome name".to_string())?;
-    let func = v8::Function::new(scope, paint_chrome_callback)
-        .ok_or_else(|| "paint chrome function".to_string())?;
-    global
-        .set(scope, name.into(), func.into())
-        .ok_or_else(|| "paint chrome set".to_string())?;
-    Ok(())
+fn paint_chrome_callback<'js>(
+    scope: &mut Scope<'js>,
+    args: CallArgs<'js>,
+) -> JsResult<'js, Val<'js>> {
+    run(scope, &args).map_err(|reason| scope.error_val(&reason))
 }
 
-fn paint_chrome_callback<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: v8::FunctionCallbackArguments<'s>,
-    mut rv: v8::ReturnValue,
-) {
-    match run(scope, &args) {
-        Ok(value) => rv.set(value),
-        Err(reason) => match v8::String::new(scope, &reason) {
-            Some(msg) => {
-                let exc = v8::Exception::error(scope, msg);
-                scope.throw_exception(exc);
-            }
-            None => rv.set(v8::undefined(scope).into()),
-        },
-    }
-}
-
-fn run<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    args: &v8::FunctionCallbackArguments<'s>,
-) -> Result<v8::Local<'s, v8::Value>, String> {
+fn run<'js>(scope: &Scope<'js>, args: &CallArgs<'js>) -> Result<Val<'js>, String> {
     state::apply_pending_state_store_reset(scope)?;
     state::apply_pending_store_selections(scope)?;
-    let op = js::js_string_arg(scope, args.get(0));
+    let op = js::js_string_arg(scope, &args.get(scope, 0));
     match op.as_str() {
         "begin" | "title" | "rows" | "gap" | "buttons" | "select" | "rowsLeft" | "cols" => {
             layout::run(scope, &op, args)
