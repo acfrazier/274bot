@@ -49,7 +49,7 @@ while IFS= read -r run; do
     run=${run%$'\r'}
     run=${run%/}
     run=${run##*/}
-    [[ "$run" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]+-windows(-r[0-9]+)?$ ]] || continue
+    [[ "$run" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]+-windows(-quest)?(-r[0-9]+)?$ ]] || continue
     [ -e "$DEST/$run" ] && continue
     # Only finished runs: the runner writes DONE last.
     if ! printf '@ls %s/%s/DONE\n' "$REMOTE" "$run" | sftp_batch >/dev/null 2>&1; then

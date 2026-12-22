@@ -1343,6 +1343,27 @@ class NightlyOrchestrationTests(unittest.TestCase):
                     )
                     self.assertIn("stop requested before cell batch", output.getvalue())
 
+    def test_reclaims_stale_lock_from_dead_pid_and_refuses_live_pid(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            settings = self.make_settings(Path(temporary))
+            settings.root.mkdir(parents=True, exist_ok=True)
+            settings.runs.mkdir(parents=True, exist_ok=True)
+            settings.lock_dir.mkdir()
+            settings.status.write_text("pid=999999\nstate=running\n", encoding="utf-8")
+
+            controller = nightly.NightlyOrchestrator(settings, ["dev"])
+            with mock.patch("os.kill", side_effect=ProcessLookupError):
+                self.assertTrue(controller.acquire_lock())
+            self.assertTrue(settings.lock_dir.exists())
+            self.assertIn(f"pid={os.getpid()}", settings.status.read_text(encoding="utf-8"))
+
+            second = nightly.NightlyOrchestrator(settings, ["dev"])
+            with mock.patch("os.kill", return_value=None):
+                self.assertFalse(second.acquire_lock())
+
+            settings.status.unlink(missing_ok=True)
+            settings.lock_dir.rmdir()
+
     def test_stops_clone_and_releases_lock_after_start_fails(self):
         with tempfile.TemporaryDirectory() as temporary:
             settings = self.make_settings(Path(temporary))
