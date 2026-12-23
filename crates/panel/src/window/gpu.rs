@@ -332,6 +332,23 @@ impl AppWindow {
             .unwrap_or(60.0)
     }
 
+    fn try_configure_current_surface(&mut self) -> Result<bool, PanelError> {
+        let _ = self.faults.take_uncaptured();
+        self.surface.configure(&self.device, &self.surface_desc);
+        if let Some(msg) = self.faults.take_device_lost() {
+            return Err(PanelError::GpuFault(msg));
+        }
+        Ok(self.faults.take_uncaptured().is_none())
+    }
+
+    fn recreate_and_configure_surface(&mut self) -> Result<bool, PanelError> {
+        let Ok(fresh_surface) = self.instance.create_surface(Arc::clone(&self.window)) else {
+            return Ok(false);
+        };
+        self.surface = fresh_surface;
+        self.try_configure_current_surface()
+    }
+
     fn configure_surface(&mut self, width: u32, height: u32) -> Result<bool, PanelError> {
         if let Some(msg) = self.faults.take_device_lost() {
             return Err(PanelError::GpuFault(msg));
@@ -342,35 +359,62 @@ impl AppWindow {
         }
         self.surface_desc.width = width;
         self.surface_desc.height = height;
-        let _ = self.faults.take_uncaptured();
-        self.surface.configure(&self.device, &self.surface_desc);
-        if let Some(msg) = self.faults.take_device_lost() {
-            return Err(PanelError::GpuFault(msg));
-        }
-        if self.faults.take_uncaptured().is_some() {
-            let Ok(fresh_surface) = self.instance.create_surface(Arc::clone(&self.window)) else {
-                self.surface_needs_configure = true;
-                return Ok(false);
-            };
-            self.surface = fresh_surface;
-            self.surface.configure(&self.device, &self.surface_desc);
-            if let Some(msg) = self.faults.take_device_lost() {
-                return Err(PanelError::GpuFault(msg));
-            }
-            if self.faults.take_uncaptured().is_some() {
-                self.surface_needs_configure = true;
-                return Ok(false);
-            }
-        }
-        self.surface_needs_configure = false;
-        if !self.surface_copyable {
+        let configured = if self.try_configure_current_surface()? {
+            true
+        } else {
+            self.recreate_and_configure_surface()?
+        };
+        self.surface_needs_configure = !configured;
+        if configured && !self.surface_copyable {
             self.offscreen = Some(make_offscreen(&self.device, &self.surface_desc));
         }
-        Ok(true)
+        Ok(configured)
     }
 
     pub(super) fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
         let _ = self.configure_surface(new_size.width, new_size.height);
+    }
+
+    fn build_gui_frame<F>(
+        &mut self,
+        gui: &mut F,
+        docking: &DockingConfig,
+        shots: &Mutex<ShotState>,
+        #[cfg(feature = "render-diagnostics")] diagnostics: &mut WindowDiagnostics,
+    ) -> Result<bool, PanelError>
+    where
+        F: FnMut(&imgui::Ui, &mut Gpu) -> bool,
+    {
+        self.imgui
+            .platform
+            .prepare_frame(&mut self.imgui.context, &self.window)?;
+        let ui = self.imgui.context.frame();
+        build_dockspace(ui, docking)?;
+        let mut gpu = Gpu {
+            device: &self.device,
+            queue: &self.queue,
+            renderer: &mut self.imgui.renderer,
+            #[cfg(feature = "render-diagnostics")]
+            window_paints: UiPaintObservation::default(),
+        };
+        reset_actor_confirmation(shots);
+        let exit_requested = gui(ui, &mut gpu);
+        #[cfg(feature = "render-diagnostics")]
+        diagnostics.record_ui_frame(gpu.window_paint_observation(), Instant::now());
+        self.imgui.platform.prepare_render(ui, &self.window)?;
+        Ok(exit_requested)
+    }
+
+    fn finish_skipped_frame(
+        &mut self,
+        reconfigure_size: Option<winit::dpi::PhysicalSize<u32>>,
+    ) -> Result<bool, PanelError> {
+        self.last_frame_presented = false;
+        submit_queued_uploads(&self.queue);
+        if let Some(size) = reconfigure_size {
+            let _ = self.configure_surface(size.width, size.height)?;
+        }
+        Ok(false)
     }
 
     pub(super) fn render<F>(
@@ -393,48 +437,26 @@ impl AppWindow {
         let _profile_frame = client_adapter::profiling::UI_FRAME.start();
         #[cfg(feature = "memory-profile")]
         let memory_profile_frame = frontend_core::bench::PanelFrameTimer::start();
-        self.imgui
-            .platform
-            .prepare_frame(&mut self.imgui.context, &self.window)?;
-        let ui = self.imgui.context.frame();
-        build_dockspace(ui, docking)?;
-        let mut gpu = Gpu {
-            device: &self.device,
-            queue: &self.queue,
-            renderer: &mut self.imgui.renderer,
-            #[cfg(feature = "render-diagnostics")]
-            window_paints: UiPaintObservation::default(),
-        };
-        reset_actor_confirmation(shots);
-        let exit_requested = gui(ui, &mut gpu);
         #[cfg(feature = "render-diagnostics")]
-        diagnostics.record_ui_frame(gpu.window_paint_observation(), Instant::now());
-        self.imgui.platform.prepare_render(ui, &self.window)?;
-        let renderer = &mut self.imgui.renderer;
-        let frame = imgui_frame_data(&mut self.imgui.context, renderer)?;
+        let exit_requested = self.build_gui_frame(gui, docking, shots, diagnostics)?;
+        #[cfg(not(feature = "render-diagnostics"))]
+        let exit_requested = self.build_gui_frame(gui, docking, shots)?;
+        let frame = imgui_frame_data(&mut self.imgui.context, &mut self.imgui.renderer)?;
         if exit_requested {
-            reconcile_pending_frame(renderer, frame)?;
+            reconcile_pending_frame(&mut self.imgui.renderer, frame)?;
             return Ok(true);
         }
         if inner.width == 0 || inner.height == 0 || self.surface_needs_configure {
-            self.last_frame_presented = false;
             reconcile_pending_frame(&mut self.imgui.renderer, frame)?;
-            submit_queued_uploads(&self.queue);
-            return Ok(false);
+            return self.finish_skipped_frame(None);
         }
         let next_paint_sequence = self.paint_sequence.checked_add(1);
         let surface_frame = self.surface.get_current_texture();
-        let acquired_kind = acquired_surface_frame(&surface_frame)?;
-        let Some(acquired) = acquired_kind else {
+        let Some(acquired) = acquired_surface_frame(&surface_frame)? else {
             let need_reconfigure = surface_frame_needs_reconfigure(&surface_frame, shots);
             drop(surface_frame);
-            self.last_frame_presented = false;
             reconcile_pending_frame(&mut self.imgui.renderer, frame)?;
-            submit_queued_uploads(&self.queue);
-            if need_reconfigure {
-                let _ = self.configure_surface(inner.width, inner.height)?;
-            }
-            return Ok(false);
+            return self.finish_skipped_frame(need_reconfigure.then_some(inner));
         };
         let submission = submit_acquired_frame(
             &mut self.imgui.renderer,
