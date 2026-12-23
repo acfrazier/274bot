@@ -158,7 +158,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "api"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "allocation-counter",
  "api",
@@ -572,7 +572,7 @@ dependencies = [
 
 [[package]]
 name = "client"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "bytemuck",
  "bzip2",
@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "client-adapter"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "api",
  "client",
@@ -1493,7 +1493,7 @@ dependencies = [
 
 [[package]]
 name = "frontend-core"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "api",
  "client-adapter",
@@ -1761,7 +1761,7 @@ dependencies = [
 
 [[package]]
 name = "host"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "allocation-counter",
  "api",
@@ -2436,7 +2436,7 @@ dependencies = [
 
 [[package]]
 name = "nav-bake"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "api",
  "client-adapter",
@@ -2449,7 +2449,7 @@ dependencies = [
 
 [[package]]
 name = "nav-executor"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "api",
  "nav-planner",
@@ -2458,7 +2458,7 @@ dependencies = [
 
 [[package]]
 name = "nav-planner"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "allocation-counter",
  "api",
@@ -3105,7 +3105,7 @@ dependencies = [
 
 [[package]]
 name = "panel"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "api",
  "arboard",
@@ -3830,7 +3830,7 @@ dependencies = [
 
 [[package]]
 name = "rs2vm"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -4003,7 +4003,7 @@ dependencies = [
 
 [[package]]
 name = "scenario"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "api",
  "client-adapter",
@@ -4066,7 +4066,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "script"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "ab_glyph",
  "allocation-counter",
@@ -4088,7 +4088,7 @@ dependencies = [
 
 [[package]]
 name = "script-js"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "allocation-counter",
  "api",
@@ -4112,7 +4112,7 @@ dependencies = [
 
 [[package]]
 name = "script-luau"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "allocation-counter",
  "api",
@@ -5302,7 +5302,7 @@ checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
 name = "tui"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "api",
  "client-adapter",
@@ -5451,7 +5451,7 @@ dependencies = [
 
 [[package]]
 name = "vault"
-version = "0.3.2"
+version = "0.9.0"
 dependencies = [
  "aes",
  "aes-gcm",

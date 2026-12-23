@@ -3,6 +3,21 @@
 > **Who this is for:** you downloaded a 274bot package and want to see it run.
 > At the end you have a bot logged in to the public server, ready for a script.
 
+## Upgrading to 0.9.0
+
+Close 274bot and back up the vaults and SQLite files together before starting
+0.9.0. 0.9.0 opens 0.3.2 saved state and its sealed vaults as they are.
+
+- **JavaScript runtime switched to QuickJS-ng.** Imported rs2b0t catalog and
+  file scripts run on QuickJS-ng with much lower memory per bot and faster
+  startup; your saved script settings and loadouts carry over unchanged.
+- **Upgraded bundled neural combat policies.** Both bundled PvE and PvP
+  policies are updated to the newer RLG3 format. **Combat engine** still starts
+  on **Legacy** in 0.9.0; pick **Neural policy** in **General Config → Combat**
+  when you want them.
+- **From older versions:** follow [Upgrading to 0.3.2](#upgrading-to-032) and
+  [Upgrading to 0.3.1](#upgrading-to-031) first.
+
 ## Upgrading to 0.3.2
 
 Close 274bot and back up the vaults and SQLite files together before starting
@@ -63,7 +78,7 @@ To back up your saved state, stop 274bot and copy the vaults together with
 together. Each profile's settings now live in the database, not in the vault,
 so restoring a vault alone cannot bring your profile settings back.
 
-See `CHANGELOG.md` in the repository or the 0.3.2 release notes for full
+See `CHANGELOG.md` in the repository or the 0.9.0 release notes for full
 migration details.
 
 ## What you need
@@ -206,8 +221,9 @@ the terminal. See the
 
 ## Upgrading from earlier versions
 
-For the steps to reach 0.3.2, read [Upgrading to 0.3.2](#upgrading-to-032) and,
-from an older version, [Upgrading to 0.3.1](#upgrading-to-031).
+For the steps to reach 0.9.0, read [Upgrading to 0.9.0](#upgrading-to-090) and,
+from an older version, [Upgrading to 0.3.2](#upgrading-to-032) and
+[Upgrading to 0.3.1](#upgrading-to-031).
 
 ## Build from source
 

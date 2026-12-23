@@ -20,7 +20,7 @@ already have.
 The default and release builds include two bundled neural combat policies, a PvE
 model and a PvP model, that fight for your bots with no setup (see [Fight with a
 neural policy](docs/manual/neural-combat.md)). **Combat engine** still starts on
-**Legacy** in 0.3.2; switch it to **Neural policy** when you want them. The
+**Legacy** in 0.9.0; switch it to **Neural policy** when you want them. The
 builds also list a **Kalphite Queen team** script that is built in.
 
 ## Download
@@ -37,9 +37,9 @@ Get the package for your computer from the
 You do not need Rust, a game server of your own or any other tool.
 
 > **Upgrading?** Close 274bot and back up your SQLite database together with
-> your sealed vaults. 0.3.2 opens 0.3.1 saved state only. If you are on an older
-> version, run 0.3.0 and then 0.3.1 first and unlock each vault there. See
-> [Upgrading to 0.3.2](FIRST-START.md#upgrading-to-032).
+> your sealed vaults. 0.9.0 opens 0.3.2 saved state as it is. If you are on an
+> older version, step through 0.3.0, 0.3.1 and 0.3.2 first. See
+> [Upgrading to 0.9.0](FIRST-START.md#upgrading-to-090).
 
 ## Your first run
 
@@ -80,7 +80,7 @@ save a profile.
 | Run live navigation checks | [Navigation API](docs/api/nav.md) |
 | Look up a word | [Glossary](docs/manual/glossary.md) |
 | See what changed | [CHANGELOG.md](CHANGELOG.md) |
-| Upgrade saved state to 0.3.2 | [Upgrading to 0.3.2](FIRST-START.md#upgrading-to-032) |
+| Upgrade saved state to 0.9.0 | [Upgrading to 0.9.0](FIRST-START.md#upgrading-to-090) |
 | Write a script | [Scripts](docs/api/script.md), [Writing Luau scripts](docs/api/writing-luau-scripts.md) and [Luau API v2](docs/api/luau-api-v2.md) |
 | Build 274bot from source | [CONTRIBUTING.md](CONTRIBUTING.md) and [build notes](docs/dev/build-from-source.md) |
 

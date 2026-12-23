@@ -1,7 +1,88 @@
 # Changelog
 
-All notable public changes to 274bot. Host workspace crate versions are `0.3.2` and
+All notable public changes to 274bot. Host workspace crate versions are `0.9.0` and
 `publish = false` (not on crates.io). Git tags are `0.1.0`, `0.1.1`, …
+
+## [0.9.0] — 2026-12-22 — RC 1
+
+### JavaScript runtime
+
+- Replaced V8 with **QuickJS-ng** for imported rs2b0t catalog and file scripts,
+  cutting per-bot memory, binary size and build complexity while keeping the
+  existing rs2b0t script API and fault isolation intact.
+- Exposed equipment slot indices on `Equipment.items()` so scripts that check
+  worn shields and slot-specific gear (such as dragon-fighting cards) read the
+  same shape as upstream rs2b0t.
+
+### Neural combat
+
+- Upgraded both bundled combat policies (`pve` and `pvp`) to the versioned
+  `RLG3` format with the expanded 288-feature observation layout, covering
+  10–99 Hitpoints accounts, Base-40 quest bosses, random-event Guardians and
+  2v2 friendly-set awareness. **Combat engine** still starts on **Legacy** by
+  default in 0.9.0.
+- Compiled low-HP survival eating and prayer-potion sipping directly into the
+  bundled PvE policy weights, removing host-side emergency sip overrides, and
+  moved Quester boss combat onto the bundled PvE policy.
+- Added an equipment-switch lock option to Luau's `api.combat.neural` surface.
+
+### Performance and memory
+
+- Eliminated hot-path allocations, per-step scene clones and redundant widget
+  materialisation across the client, snapshot adapter, navigation planner and
+  host frame loop, and shared immutable map/loc/collision storage across bots
+  in a fleet to substantially reduce per-bot memory use.
+- Eliminated compatibility-layer banking tick stalls and redundant deposit
+  re-scans (cutting multi-item bank round trips roughly 3×) and requested a
+  1 ms multimedia timer period on Windows so frame cadence stays tight.
+
+### Scripts and host responsiveness
+
+- Eliminated systemic tick stalls across JavaScript and Luau input seats,
+  gathering and combat join/begin wakes, dialogue close timers and cold child
+  script polls.
+- Hardened multi-player contention paths: `UseOn` verifies the live NPC type
+  before clicking, shop buying handles concurrent buyers cleanly, acquisition
+  bounds missing targets and backs off briefly after a lost race, and Quester
+  `UseOn` skips unreachable wandering NPCs instead of exhausting retries on one
+  fenced-off target.
+- Improved random-event Guardian reliability: raised the lost-tool spawn grace
+  window to six ticks for long-range flying tool heads, and kept the script
+  held across Genie Lamp re-Rub retries so in-flight bone burials or skilling
+  delays no longer block lamp redemption.
+- Fixed Imp Catcher preflight and `skip_if` conditions when beads are already
+  held, and fixed an audio filter feedback bound in the client sound synth.
+
+### Licensing
+
+- Relicensed 274bot's original source code from MIT to MITNC-1.0.
+
+### Developer tooling
+
+- Added TCP loopback transport to lockstep mode and forwarded lockstep
+  configuration through both frontends.
+- Removed retired V8 shims, obsolete benchmarks and dead fixtures, renamed
+  legacy Quester v2 / Paths v2 and V8-named metrics to runtime-agnostic names,
+  zeroed the documentation link-check baseline, and wired live-map validation
+  and local-data tool tests into CI.
+
+### Fixed during development
+
+- Fixed Windows MSVC compilation of QuickJS typed-array enum tags and cleared
+  Windows-only Clippy lints in process memory/CPU readers and tests.
+- Recorded staged engine and content Git commits for macOS Tart remote-engine
+  runs so Luau file scenarios resolve provenance cleanly inside `.git`-free
+  guests.
+
+### Not in this release
+
+- Experimental `tui-play --tern` SVG cockpit still requires building from
+  source with `--features tern` on Rust 1.99 or newer (release binaries built
+  on pinned Rust 1.98.1 print a notice and launch the standard terminal app).
+
+### Known issues
+
+- None tracked as open `known-issue` defects at the 0.9.0 RC 1 cut.
 
 ## [0.3.2] — 2026-12-18 — Beta 4
 
