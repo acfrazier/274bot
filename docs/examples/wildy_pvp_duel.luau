@@ -389,12 +389,12 @@ return {
     end,
     onPaint = function(ctx: PaintContext)
         ctx.fillStyle = "rgba(0, 0, 0, 0.65)"
-        ctx.fillRect(8, 8, 260, 66)
+        ctx:fillRect(8, 8, 260, 66)
         ctx.fillStyle = "#ffffff"
         ctx.font = "12px sans-serif"
-        ctx.fillText("Wildy PvP Duel  round " .. state.round .. "  (" .. state.policy .. ")", 16, 26)
-        ctx.fillText(state.status, 16, 42)
-        ctx.fillText("last outcome: " .. state.outcome, 16, 58)
+        ctx:fillText("Wildy PvP Duel  round " .. state.round .. "  (" .. state.policy .. ")", 16, 26)
+        ctx:fillText(state.status, 16, 42)
+        ctx:fillText("last outcome: " .. state.outcome, 16, 58)
     end,
     onStop = function(reason: string)
         api.log("Stopped:", reason, "rounds", state.round)

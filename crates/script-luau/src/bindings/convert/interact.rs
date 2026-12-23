@@ -439,7 +439,7 @@ fn parse_acquire_opts(
         Value::Table(table) => table,
         _ => return Err(refuse("opts", "a table")),
     };
-    reject_unknown_keys(lua, table, ACQUIRE_OPT_KEYS, STEPS_4, "opts")?;
+    reject_unknown_keys(lua, table, ACQUIRE_OPT_KEYS, STEPS_5, "opts")?;
     let method = match table.raw_get::<Value>("method")? {
         Value::Nil => AcquireMethod::Auto,
         Value::String(s) => {

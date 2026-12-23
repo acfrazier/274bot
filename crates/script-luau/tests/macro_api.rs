@@ -881,6 +881,7 @@ fn acquire_and_can_acquire_start_acquire_seat_and_decode_receipts() {
                 method = "ground",
                 allow_wilderness = true,
                 allow_teleports = false,
+                allow_bank_fetch = true,
             })
             api.log("acq", r.status, tostring(r.ok), tostring(r.complete), tostring(r.held), tostring(r.steps))
         end }
@@ -903,6 +904,7 @@ fn acquire_and_can_acquire_start_acquire_seat_and_decode_receipts() {
             walk: WalkOptions {
                 allow_wilderness: WalkBit::Allow,
                 allow_teleports: WalkBit::Forbid,
+                allow_bank_fetch: WalkBit::Allow,
                 ..WalkOptions::default()
             },
             dry_run: false,
